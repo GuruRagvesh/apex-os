@@ -91,6 +91,7 @@ model User {
   compOffCredits            CompOffCredit[]
   managedDepts              ManagerDeptAccess[]            @relation("ManagerAccess")
   notifications             Notification[]
+  workdayReminders          WorkdayReminder[]
   operationalEvents         OperationalEvent[]             @relation("EventActor")
   projectMembers            ProjectMember[]
   assigneeCycles            ReviewCycleLog[]               @relation("CycleAssignee")
@@ -556,6 +557,7 @@ model WorkSession {
   leaveRequest            LeaveRequest?             @relation(fields: [leaveId], references: [id])
   user                    User                      @relation(fields: [userId], references: [id])
   compOffCredits          CompOffCredit[]
+  workdayReminders        WorkdayReminder[]
 
   @@index([userId])
   @@index([date])
@@ -564,7 +566,7 @@ model WorkSession {
 }
 
 model BreakLog {
-  id               String          @id @default(cuid())
+  id               String            @id @default(cuid())
   userId           String
   workSessionId    String
   breakType        String
@@ -572,14 +574,15 @@ model BreakLog {
   startAt          DateTime
   endAt            DateTime?
   durationMinutes  Int?
-  autoDetected     Boolean         @default(false)
+  autoDetected     Boolean           @default(false)
   note             String?
-  createdAt        DateTime        @default(now())
+  createdAt        DateTime          @default(now())
   reason           String?
   source           String?
-  user             User            @relation(fields: [userId], references: [id])
-  workSession      WorkSession     @relation(fields: [workSessionId], references: [id])
+  user             User              @relation(fields: [userId], references: [id])
+  workSession      WorkSession       @relation(fields: [workSessionId], references: [id])
   ticketTimeLogs   TicketTimeLog[]
+  workdayReminders WorkdayReminder[]
 
   @@index([userId])
   @@index([workSessionId])
@@ -1868,7 +1871,7 @@ model AttendanceMonthClose {
 
   /// Copied from the setting AT SEND TIME. Changing the configured recipient
   /// next month must not rewrite who an already-sent report went to.
-  recipientEmail String?
+  recipientEmail         String?
   /// When the FIRST delivery attempt was made -- not when one succeeded.
   ///
   /// sentAt records success and updatedAt moves on every write, so neither can
@@ -1881,8 +1884,8 @@ model AttendanceMonthClose {
   /// Set once and NEVER reset. Resetting it on each retry would slide the
   /// window forward indefinitely and defeat the guard entirely.
   deliveryFirstAttemptAt DateTime?
-  sentAt         DateTime?
-  deliveryStatus String?
+  sentAt                 DateTime?
+  deliveryStatus         String?
 
   /// SHA-256 of the CANONICAL REPORT DATA. NOT a digest of the .xlsx file.
   ///
@@ -1894,7 +1897,7 @@ model AttendanceMonthClose {
   /// is a ZIP whose entry headers carry clock timestamps, so file digests are
   /// not reproducible. A true file digest becomes possible only once the
   /// finalized bytes are themselves stored.
-  reportSha256   String?
+  reportSha256 String?
 
   /// Size of the actual generated and sent .xlsx. This one IS about the file.
   reportByteSize Int?
@@ -1951,7 +1954,6 @@ enum PolicyDecisionAction {
   MARK_LWP
 }
 
-
 // ════════════════════════════════════════════════════════════════════════════
 // Attendance Data Control — import batches (staging and audit only)
 //
@@ -1966,45 +1968,45 @@ enum PolicyDecisionAction {
 // ════════════════════════════════════════════════════════════════════════════
 
 model AttendanceImportBatch {
-  id            String                 @id @default(cuid())
+  id        String                 @id @default(cuid())
   /// Human-facing, e.g. ATI-2026-3F9A2C. Random suffix rather than a counter:
   /// a MAX(reference)+1 read is a race two concurrent uploads can lose, and
   /// this is a label, not an accounting sequence.
-  reference     String                 @unique
-  mode          AttendanceImportMode
-  status        AttendanceImportStatus @default(UPLOADING)
+  reference String                 @unique
+  mode      AttendanceImportMode
+  status    AttendanceImportStatus @default(UPLOADING)
 
-  fileName      String
-  fileByteSize  Int
+  fileName       String
+  fileByteSize   Int
   /// Indexed, deliberately NOT unique. The same workbook may legitimately be
   /// uploaded again to see what has changed since; a repeat is worth saying
   /// out loud and is never a reason to refuse the file.
-  fileSha256    String
+  fileSha256     String
   /// Private object key in the attendance-imports namespace. Never a signed or
   /// public URL -- those expire, and an audit trail cannot depend on a link
   /// that stops resolving.
   vaultObjectKey String?
 
-  periodFrom    DateTime? @db.Date
-  periodTo      DateTime? @db.Date
+  periodFrom DateTime? @db.Date
+  periodTo   DateTime? @db.Date
 
-  totalRows     Int @default(0)
-  newRows       Int @default(0)
-  matchRows     Int @default(0)
-  changeRows    Int @default(0)
-  conflictRows  Int @default(0)
-  invalidRows   Int @default(0)
-  warningRows   Int @default(0)
+  totalRows    Int @default(0)
+  newRows      Int @default(0)
+  matchRows    Int @default(0)
+  changeRows   Int @default(0)
+  conflictRows Int @default(0)
+  invalidRows  Int @default(0)
+  warningRows  Int @default(0)
 
   /// Populated only by Phase 5. Zero here means nothing has been applied,
   /// which is also true of every batch this phase can produce.
-  appliedRows   Int @default(0)
-  failedRows    Int @default(0)
+  appliedRows Int @default(0)
+  failedRows  Int @default(0)
 
-  uploadedById  String
-  uploadedAt    DateTime @default(now())
-  approvedById  String?
-  approvedAt    DateTime?
+  uploadedById String
+  uploadedAt   DateTime  @default(now())
+  approvedById String?
+  approvedAt   DateTime?
   /// WHO executed the apply, not merely when.
   ///
   /// A batch can be uploaded by an operator, approved by HR and applied by an
@@ -2012,8 +2014,8 @@ model AttendanceImportBatch {
   /// actor answers "when did six thousand attendance records change" and not
   /// "who did it", which is the half a payroll dispute actually needs.
   /// Deliberately not approvedById reused: those are different decisions.
-  appliedById   String?
-  appliedAt     DateTime?
+  appliedById  String?
+  appliedAt    DateTime?
 
   /// ── The apply lease ──────────────────────────────────────────────────
   ///
@@ -2028,20 +2030,20 @@ model AttendanceImportBatch {
   applyAttemptId   String?
   applyStartedAt   DateTime?
   applyHeartbeatAt DateTime?
-  cancelledAt   DateTime?
-  failureReason String?
+  cancelledAt      DateTime?
+  failureReason    String?
 
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   /// Restrict, not Cascade. An import that changed official attendance is the
   /// evidence explaining that change, and it must be harder to destroy than
   /// the spreadsheet it came from. A finished batch is CANCELLED, never
   /// deleted, and there is no endpoint that deletes one.
-  uploadedBy    User  @relation("AttendanceImportUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
-  approvedBy    User? @relation("AttendanceImportApprover", fields: [approvedById], references: [id], onDelete: Restrict)
-  appliedBy     User? @relation("AttendanceImportApplier", fields: [appliedById], references: [id], onDelete: Restrict)
-  rows          AttendanceImportRow[]
+  uploadedBy User                  @relation("AttendanceImportUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  approvedBy User?                 @relation("AttendanceImportApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  appliedBy  User?                 @relation("AttendanceImportApplier", fields: [appliedById], references: [id], onDelete: Restrict)
+  rows       AttendanceImportRow[]
 
   @@index([status])
   @@index([uploadedById])
@@ -2078,7 +2080,7 @@ model AttendanceImportRow {
   // DailyAttendance: this is a historical statement about who a row resolved
   // to, and it has to survive whatever happens to the account later.
   userId            String?
-  businessDate      DateTime?             @db.Date
+  businessDate      DateTime?              @db.Date
   proposedStatus    DailyAttendanceStatus?
   proposedPunchIn   DateTime?
   proposedPunchOut  DateTime?
@@ -2093,27 +2095,27 @@ model AttendanceImportRow {
   // Evidence is recorded as the actual evidence ids rather than a new
   // has-evidence taxonomy: it invents no second vocabulary, and it points at
   // the specific rows that backed the day.
-  currentStatus           DailyAttendanceStatus?
-  currentPunchIn          DateTime?
-  currentPunchOut         DateTime?
+  currentStatus             DailyAttendanceStatus?
+  currentPunchIn            DateTime?
+  currentPunchOut           DateTime?
   currentPunchInEvidenceId  String?
   currentPunchOutEvidenceId String?
-  currentFingerprint      String?
+  currentFingerprint        String?
 
   // ── VERDICT ─────────────────────────────────────────────────────────────
   classification AttendanceImportRowClass?
   /// Structured problem codes; the human sentences are rendered from them.
-  messages       String[] @default([])
+  messages       String[]                  @default([])
   /// Non-blocking findings a reviewer should still see -- a name that does not
   /// match the ID it was filed under, most of all.
-  warnings       String[] @default([])
+  warnings       String[]                  @default([])
 
   // ── APPLICATION (Phase 5 populates these) ───────────────────────────────
   /// Deliberately an enum rather than a Boolean. "Never attempted", "skipped
   /// because the day moved between preview and apply" and "failed unexpectedly"
   /// need opposite responses -- re-preview, investigate, or nothing -- and a
   /// Boolean would collapse the last two into one indistinguishable false.
-  applyState       AttendanceImportRowState @default(PENDING)
+  applyState       AttendanceImportRowState  @default(PENDING)
   appliedAt        DateTime?
   failureReason    String?
   /// The single link to the correction this row produced. The FK lives HERE,
@@ -2181,4 +2183,112 @@ enum AttendanceImportRowState {
   /// applying, so the approved comparison no longer described it.
   SKIPPED_STALE
   FAILED
+}
+
+/// A reminder the SERVER owes an employee about their own workday.
+///
+/// Owned by Workday, not Attendance. Nothing here is read when attendance is
+/// calculated, and no reminder state affects presence, break allowance or punch
+/// truth. A reminder is a nudge; it never changes what happened.
+///
+/// One row per thing being reminded about, updated in place across snoozes --
+/// which is why snoozeCount, firstSentAt and lastSentAt live on the row rather
+/// than a chain of rows. The partial unique indexes that make "one per break"
+/// and "one per workday" true are in the migration, NOT here: Prisma cannot
+/// express a partial index, so schema.prisma understates the guarantees.
+model WorkdayReminder {
+  id String @id @default(cuid())
+
+  userId        String
+  workSessionId String
+  /// Null for WORKDAY_END, which is about the session rather than a break.
+  breakLogId    String?
+
+  type   WorkdayReminderType
+  /// When it should fire. Moved forward by a snooze; never backwards.
+  dueAt  DateTime
+  status WorkdayReminderStatus @default(SCHEDULED)
+
+  /// Snoozes taken so far, against the limit snapshotted below.
+  snoozeCount Int @default(0)
+
+  /// The snooze limit AS IT WAS when this reminder was created.
+  ///
+  /// Snapshotted rather than read live: if HR lowers the company maximum from
+  /// six to three while somebody is already on a break, that break's reminder
+  /// should not change its behaviour halfway through its own lifecycle. New
+  /// reminders get the new limit; this one keeps the deal it started with.
+  maxSnoozes Int @default(6)
+
+  /// WHO IS CURRENTLY DELIVERING THIS, AND SINCE WHEN.
+  ///
+  /// Delivery is at-least-once by choice. A crash between emitting and
+  /// recording SENT must not swallow the alarm, so a claim expires and the
+  /// SAME reminder is emitted again -- same id, so the client can recognise it
+  /// and refresh rather than sound twice.
+  ///
+  /// The claim token is what stops a woken zombie worker finishing a delivery
+  /// another worker has since taken over. Same protection as the importer's
+  /// apply lease, for the same reason.
+  deliveryClaimId      String?
+  deliveryClaimedAt    DateTime?
+  deliveryAttemptCount Int       @default(0)
+
+  /// Which tone to play, resolved at schedule time from employee override ->
+  /// HR default -> system default, and snapshotted so a later settings change
+  /// does not alter an alarm already scheduled.
+  soundKey String
+
+  firstSentAt    DateTime?
+  lastSentAt     DateTime?
+  acknowledgedAt DateTime?
+
+  /// WHAT THE EMPLOYEE DID, not merely that they responded. "Stopped the alarm
+  /// and stayed on break" and "resumed work" are different facts, and a boolean
+  /// acknowledgement would lose the distinction we most want to keep.
+  action WorkdayReminderAction?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// Cascade on all three: a reminder is operational ephemera, meaningless
+  /// without the session it belongs to. The durable record of what somebody did
+  /// lives in the event log, so nothing auditable is lost -- and this avoids
+  /// adding another RESTRICT blocker to user deletion.
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workSession WorkSession @relation(fields: [workSessionId], references: [id], onDelete: Cascade)
+  breakLog    BreakLog?   @relation(fields: [breakLogId], references: [id], onDelete: Cascade)
+
+  /// The scheduler's only query: due, and not yet resolved.
+  @@index([status, dueAt])
+  @@index([userId, status])
+  @@map("workday_reminders")
+}
+
+enum WorkdayReminderType {
+  BREAK_RESUME
+  WORKDAY_END
+}
+
+enum WorkdayReminderStatus {
+  SCHEDULED
+  /// Fired, and pushed forward by the employee. Still a future obligation.
+  SNOOZED
+  /// Claimed by a worker and in flight. A stale one is reclaimable, which is
+  /// what makes delivery at-least-once rather than at-most-once.
+  DELIVERING
+  SENT
+  ACKNOWLEDGED
+  /// The world moved: the break ended, the workday closed, somebody resumed
+  /// elsewhere. Cancelled rather than delivered.
+  CANCELLED
+  EXPIRED
+}
+
+enum WorkdayReminderAction {
+  RESUME_WORK
+  SNOOZE
+  STOP_ALARM
+  END_WORKDAY
+  DISMISS
 }
