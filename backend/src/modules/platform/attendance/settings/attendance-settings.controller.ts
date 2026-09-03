@@ -21,6 +21,12 @@ import { AttendanceSettingsService } from './attendance-settings.service';
 export class AttendanceSettingsController {
   constructor(private readonly settings: AttendanceSettingsService) {}
 
+  @Get('overview')
+  @ApiOperation({ summary: 'The whole settings snapshot, in one read' })
+  overview(@CurrentUser() user: any) {
+    return this.settings.overview(user);
+  }
+
   @Get('authority')
   @ApiOperation({ summary: 'Who holds attendance authority, and how' })
   authority(@CurrentUser() user: any) {

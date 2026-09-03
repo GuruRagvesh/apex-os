@@ -66,11 +66,31 @@ function rig(over: any = {}) {
     },
   };
 
+  prisma.weeklyOffPolicy = {
+    findFirst: jest.fn(async () => over.weeklyOff ?? null),
+  };
+
   const accessPolicy = new AccessPolicyService(prisma);
   const eventLogger: any = { log: jest.fn(async (e: any) => void audit.push(e)) };
-  const service = new AttendanceSettingsService(prisma, accessPolicy, eventLogger);
+  const settings: any = {
+    get: jest.fn(async (key: string) =>
+      key === 'attendance.payrollReportRecipient' ? over.recipients ?? null : over.processing ?? null,
+    ),
+  };
+  const policyVersions: any = {
+    resolvePolicyOn: jest.fn(async (kind: string) =>
+      kind === 'ATTENDANCE_POLICY' ? over.activePolicy ?? null : over.activeShift ?? null,
+    ),
+    listVersions: jest.fn(async () => over.versions ?? []),
+  };
+  const service = new AttendanceSettingsService(
+    prisma, accessPolicy, eventLogger, settings, policyVersions,
+  );
 
-  return { service, prisma, updates, audit, target, get operators() { return operators; } };
+  return {
+    service, prisma, updates, audit, target, settings, policyVersions,
+    get operators() { return operators; },
+  };
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -293,5 +313,161 @@ describe('the authority summary shows authority without conferring it', () => {
     expect(source).not.toContain('...data');
     expect(source).not.toContain('...body');
     expect(source).not.toContain('...input');
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+describe('the settings snapshot', () => {
+  const ACTIVE_POLICY = {
+    id: 'ap-1', name: 'Default Attendance Policy', policyKey: 'ATT', version: 3,
+    status: 'ACTIVE', effectiveFrom: new Date('2026-04-01'), effectiveTo: null,
+    createdById: 'u-hr', approvedById: 'u-admin', approvedAt: new Date('2026-03-30'),
+    minimumWorkingMinutes: 540, permittedBreakMinutes: 60,
+    lateExemptionEnabled: true, regularizationEnabled: true, geoFenceEnabled: false,
+    faceCaptureRequired: true, locationCaptureRequired: true,
+    isActive: true, financialYear: '2026-2027',
+    automaticHalfDayEnabled: false, minimumEffectiveWorkMinutes: null,
+    afterPunchWindowAction: 'REQUIRE_REVIEW', insufficientHoursAction: 'REQUIRE_REVIEW',
+  };
+
+  it('19. is refused to everyone who may not administer', async () => {
+    const { service } = rig();
+    await expect(service.overview(KOMAL)).rejects.toThrow(ForbiddenException);
+    await expect(service.overview(EMPLOYEE)).rejects.toThrow(ForbiddenException);
+    await expect(service.overview(LEAD)).rejects.toThrow(ForbiddenException);
+  });
+
+  it('20. answers the whole landing page in one read', async () => {
+    const { service } = rig({ activePolicy: ACTIVE_POLICY });
+    const o = await service.overview(HR);
+
+    // One call, not eight. The frontend should not have to understand the
+    // backend module boundaries to render a settings page.
+    for (const section of ['policy', 'calendar', 'dataOperators', 'finance',
+                           'protectedState', 'invariants', 'capabilities']) {
+      expect(o).toHaveProperty(section);
+    }
+  });
+
+  it('21. CLASSIFIES FIELDS, so a dead column never becomes a control', async () => {
+    const { service } = rig({ activePolicy: ACTIVE_POLICY });
+    const o = await service.overview(HR);
+    const byKey = Object.fromEntries(o.policy.active!.fields.map((f: any) => [f.key, f]));
+
+    // These two are exactly the toggles an HR settings page wants to offer,
+    // and nothing in the codebase reads either of them.
+    expect(byKey.faceCaptureRequired.class).toBe('NOT_IMPLEMENTED');
+    expect(byKey.locationCaptureRequired.class).toBe('NOT_IMPLEMENTED');
+    expect(byKey.faceCaptureRequired.note).toMatch(/no reader|no effect/i);
+
+    // While the genuinely load-bearing ones are editable.
+    expect(byKey.minimumWorkingMinutes.class).toBe('HR_EDITABLE');
+    expect(byKey.permittedBreakMinutes.class).toBe('HR_EDITABLE');
+
+    // And the legacy flag is shown as superseded rather than as a switch.
+    expect(byKey.isActive.class).toBe('LEGACY_UNUSED');
+  });
+
+  it('22. surfaces a version that will govern LATER, not just today', async () => {
+    // A change somebody already approved for next month is the single most
+    // important thing this page can tell HR, and showing only the active
+    // version would hide it.
+    const { service } = rig({
+      activePolicy: ACTIVE_POLICY,
+      versions: [
+        ACTIVE_POLICY,
+        { ...ACTIVE_POLICY, id: 'ap-2', version: 4, status: 'APPROVED',
+          effectiveFrom: new Date('2099-01-01') },
+      ],
+    });
+    const o = await service.overview(HR);
+
+    expect(o.policy.scheduled).toHaveLength(1);
+    expect(o.policy.scheduled[0].version).toBe(4);
+    expect(o.policy.scheduled[0].status).toBe('APPROVED');
+    // The currently-active one is not mistaken for a scheduled change.
+    expect(o.policy.active!.version).toBe(3);
+  });
+
+  it('23. reads Finance recipients from the payroll setting, and names the owner of writes', async () => {
+    const { service, settings } = rig({
+      recipients: { to: 'finance@x.invalid', cc: ['accounts@x.invalid', 'hr@x.invalid'] },
+    });
+    const o = await service.overview(HR);
+
+    expect(settings.get).toHaveBeenCalledWith('attendance.payrollReportRecipient');
+    expect(o.finance.recipients).toEqual({
+      to: 'finance@x.invalid',
+      cc: ['accounts@x.invalid', 'hr@x.invalid'],
+    });
+    // No second store: the write path is named, and it is the payroll module.
+    expect(o.finance.managedAt).toBe('/attendance/payroll/recipient');
+  });
+
+  it('24. tolerates the legacy flat recipient shape', async () => {
+    const { service } = rig({ recipients: 'finance@x.invalid' });
+    const o = await service.overview(HR);
+    expect(o.finance.recipients).toEqual({ to: 'finance@x.invalid', cc: [] });
+  });
+
+  it('25. shows the processing flags as state, never as HR toggles', async () => {
+    const { service } = rig();
+    const o = await service.overview(HR);
+
+    // Defaults are OFF and must stay that way.
+    expect(o.protectedState.automaticEvaluationEnabled).toBe(false);
+    expect(o.protectedState.shadowEnabled).toBe(false);
+    expect(o.protectedState.officialWriteEnabled).toBe(false);
+    expect(o.protectedState.note).toMatch(/not editable from this screen/i);
+  });
+
+  it('26. states that this screen cannot grant HR authority', async () => {
+    const { service } = rig();
+    const o = await service.overview(HR);
+    expect(o.capabilities.mayGrantHrAuthority).toBe(false);
+    expect(o.capabilities.mayEditPolicyInPlace).toBe(false);
+  });
+
+  it('27. admits that weekly offs are not yet effective-dated', async () => {
+    // Honest rather than tidy: this is a real historical-integrity gap, and the
+    // screen says so instead of offering an edit that would rewrite the past.
+    const { service } = rig({
+      weeklyOff: {
+        name: 'Default', everySunday: true, secondSaturday: true, fourthSaturday: true,
+        effectiveFrom: new Date('2026-04-01'),
+      },
+    });
+    const o = await service.overview(HR);
+
+    expect(o.calendar.weeklyOff!.versioned).toBe(false);
+    expect(o.calendar.weeklyOff!.warning).toMatch(/not yet effective-dated/i);
+  });
+
+  it('28. survives a source being unavailable', async () => {
+    // A settings page that 500s because one optional read failed is worse than
+    // one that renders with a section missing.
+    const { service, policyVersions } = rig();
+    policyVersions.resolvePolicyOn.mockRejectedValue(new Error('down'));
+    policyVersions.listVersions.mockRejectedValue(new Error('down'));
+
+    const o = await service.overview(HR);
+    expect(o.policy.active).toBeNull();
+    expect(o.policy.history).toEqual([]);
+    expect(o.invariants.length).toBeGreaterThan(0);
+  });
+
+  it('29. lists the system invariants as facts, not settings', async () => {
+    const { service } = rig();
+    const o = await service.overview(HR);
+
+    const labels = o.invariants.map((i: any) => i.label.toLowerCase()).join(' | ');
+    expect(labels).toMatch(/timestamp/);
+    expect(labels).toMatch(/evidence/);
+    expect(labels).toMatch(/finance delivery/);
+    // Nothing a UI could bind a control to.
+    for (const inv of o.invariants) {
+      expect(inv).not.toHaveProperty('value');
+      expect(inv).not.toHaveProperty('editable');
+    }
   });
 });

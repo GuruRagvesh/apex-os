@@ -7,6 +7,19 @@ import {
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
 import { EventLoggerService } from '../../../../common/services/event-logger.service';
+import { SettingsService } from '../../settings/settings.service';
+import { PolicyVersionService } from '../policy/policy-version.service';
+import { RECIPIENT_SETTING_KEY } from '../reports/payroll-report.service';
+import {
+  ATTENDANCE_V2_DEFAULTS,
+  ATTENDANCE_V2_SETTING_KEY,
+} from '../punch/punch-evidence.types';
+import {
+  POLICY_FIELD_CLASSES,
+  SHIFT_FIELD_CLASSES,
+  SYSTEM_INVARIANTS,
+  type ClassifiedField,
+} from './attendance-settings.types';
 
 /**
  * Attendance Settings — the control plane.
@@ -53,6 +66,8 @@ export class AttendanceSettingsService {
     private readonly prisma: PrismaService,
     private readonly accessPolicy: AccessPolicyService,
     private readonly eventLogger: EventLoggerService,
+    private readonly settings: SettingsService,
+    private readonly policyVersions: PolicyVersionService,
   ) {}
 
   private actorId(actor: any): string {
@@ -217,4 +232,161 @@ export class AttendanceSettingsService {
         'Attendance settings can grant the data operator capability only.',
     };
   }
+
+  // ── The settings snapshot ─────────────────────────────────────────────────
+
+  /**
+   * One curated read for the whole settings landing page.
+   *
+   * ONE ENDPOINT, DELIBERATELY. The alternative is a frontend that assembles
+   * this page from eight internal domain APIs, which makes the screen depend on
+   * the backend's module boundaries -- so every refactor behind those
+   * boundaries becomes a frontend change.
+   *
+   * Every value here is READ from its existing owner. No second source of truth
+   * is created: the policy comes from PolicyVersionService, the Finance
+   * recipients from the same AppSetting key the payroll module writes, the
+   * processing flags from the same key the processing service reads. This
+   * method is a view, and writes go to the owners.
+   */
+  async overview(actor: any) {
+    this.assertMayAdminister(actor);
+
+    const today = new Date().toISOString().slice(0, 10);
+
+    const [activePolicy, policyHistory, operators, financeValue, processingCfg, weeklyOff] =
+      await Promise.all([
+        this.policyVersions.resolvePolicyOn('ATTENDANCE_POLICY', today).catch(() => null),
+        this.policyVersions.listVersions('ATTENDANCE_POLICY').catch(() => []),
+        this.listDataOperators(actor),
+        this.settings.get(RECIPIENT_SETTING_KEY).catch(() => null),
+        this.settings.get(ATTENDANCE_V2_SETTING_KEY).catch(() => null),
+        this.prisma.weeklyOffPolicy.findFirst({
+          where: { isActive: true },
+          orderBy: { effectiveFrom: 'desc' },
+        }).catch(() => null),
+      ]);
+
+    const shift = activePolicy
+      ? await this.policyVersions
+          .resolvePolicyOn('SHIFT_POLICY', today, { attendancePolicyId: activePolicy.id })
+          .catch(() => null)
+      : null;
+
+    const flag = (key: keyof typeof ATTENDANCE_V2_DEFAULTS) =>
+      ((processingCfg as any)?.[key] ?? ATTENDANCE_V2_DEFAULTS[key]) === true;
+
+    return {
+      policy: {
+        active: activePolicy ? this.describePolicy(activePolicy, POLICY_FIELD_CLASSES) : null,
+        shift: shift ? this.describePolicy(shift, SHIFT_FIELD_CLASSES) : null,
+        // A version whose effective date has not arrived yet. HR needs to see
+        // this: it is the change that will alter interpretation, and the date
+        // it starts mattering.
+        scheduled: this.scheduledVersions(policyHistory, today),
+        history: (policyHistory as any[]).map((v) => this.versionSummary(v)),
+      },
+      calendar: {
+        weeklyOff: weeklyOff
+          ? {
+              name: weeklyOff.name,
+              everySunday: weeklyOff.everySunday,
+              secondSaturday: weeklyOff.secondSaturday,
+              fourthSaturday: weeklyOff.fourthSaturday,
+              effectiveFrom: weeklyOff.effectiveFrom,
+              // Named honestly. This is the one calendar model with no version
+              // series, so changing it reinterprets past dates.
+              versioned: false,
+              warning:
+                'Weekly offs are not yet effective-dated. Changing them would alter how ' +
+                'past dates are interpreted, so they are read-only here until versioned.',
+            }
+          : null,
+      },
+      dataOperators: operators,
+      finance: {
+        // Read through the payroll module's own setting key. Edits go to
+        // POST /attendance/payroll/recipient, which stays the only writer.
+        recipients: this.describeRecipients(financeValue),
+        managedAt: '/attendance/payroll/recipient',
+      },
+      protectedState: {
+        automaticEvaluationEnabled: flag('automaticEvaluationEnabled' as any),
+        shadowEnabled: flag('shadowEnabled' as any),
+        officialWriteEnabled: flag('officialWriteEnabled' as any),
+        note:
+          'Processing mode is a deployment decision, not an HR setting. It is shown here ' +
+          'so its state is visible, and it is not editable from this screen.',
+      },
+      invariants: SYSTEM_INVARIANTS,
+      capabilities: {
+        // What THIS actor may do, so the frontend need not re-derive it.
+        mayAdministerSettings: true,
+        mayManageDataOperators: true,
+        mayManageFinanceRecipients: true,
+        // Stated explicitly because it is the thing this screen must never do.
+        mayGrantHrAuthority: false,
+        mayEditPolicyInPlace: false,
+      },
+    };
+  }
+
+  /** A policy row as classified fields. Unclassified columns are not exposed. */
+  private describePolicy(
+    row: Record<string, any>,
+    classes: Record<string, { class: string; label: string; note?: string; unit?: any }>,
+  ) {
+    const fields: ClassifiedField[] = Object.entries(classes).map(([key, meta]) => ({
+      key,
+      label: meta.label,
+      value: row[key] ?? null,
+      class: meta.class as ClassifiedField['class'],
+      note: meta.note,
+      unit: meta.unit,
+    }));
+
+    return { ...this.versionSummary(row), fields };
+  }
+
+  private versionSummary(row: Record<string, any>) {
+    return {
+      id: row.id,
+      name: row.name,
+      policyKey: row.policyKey,
+      version: row.version,
+      status: row.status,
+      effectiveFrom: row.effectiveFrom,
+      effectiveTo: row.effectiveTo ?? null,
+      createdById: row.createdById ?? null,
+      approvedById: row.approvedById ?? null,
+      approvedAt: row.approvedAt ?? null,
+    };
+  }
+
+  /**
+   * Versions that will start governing attendance later.
+   *
+   * Surfaced separately from history because they are the only entries that
+   * change the future. A settings page that showed only what is active today
+   * would hide a change somebody already approved.
+   */
+  private scheduledVersions(versions: any[], today: string) {
+    return (versions ?? [])
+      .filter(
+        (v) =>
+          (v.status === 'APPROVED' || v.status === 'DRAFT') &&
+          v.effectiveFrom &&
+          new Date(v.effectiveFrom).toISOString().slice(0, 10) > today,
+      )
+      .map((v) => this.versionSummary(v));
+  }
+
+  /** Tolerates the legacy flat-string shape, exactly as the payroll module does. */
+  private describeRecipients(value: unknown) {
+    if (!value) return null;
+    const to = typeof value === 'string' ? value : ((value as any)?.to ?? (value as any)?.email ?? null);
+    const cc = Array.isArray((value as any)?.cc) ? (value as any).cc : [];
+    return to ? { to, cc } : null;
+  }
+
 }
