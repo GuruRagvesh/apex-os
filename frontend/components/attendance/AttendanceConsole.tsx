@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@apex/core-identity';
-import { canPrepare } from './import-presentation';
+import { canPrepare, isHrOrAdmin } from './import-presentation';
 import { ManualRecoveryForm } from './ManualRecoveryForm';
 import {
   downloadRegister,
@@ -280,14 +280,27 @@ export function AttendanceConsole() {
             flow; a permanent tab would put it beside the two questions HR
             actually asks daily, and the console was deliberately reduced to
             those two. It is styled as a link so it does not read as a tab. */}
-        {canPrepare(user as any) && (
-          <Link
-            href="/attendance/import"
-            className="apex-text-muted text-sm underline underline-offset-2"
-          >
-            Import / Update Data →
-          </Link>
-        )}
+        <div className="flex items-center gap-4">
+          {canPrepare(user as any) && (
+            <Link
+              href="/attendance/import"
+              className="apex-text-muted text-sm underline underline-offset-2"
+            >
+              Import / Update Data →
+            </Link>
+          )}
+          {/* Settings is HR's, not an everyday tab. The server refuses anyone
+              else regardless of what is rendered here. */}
+          {isHrOrAdmin(user as any) && (
+            <Link
+              href="/attendance/settings"
+              aria-label="Attendance settings"
+              className="apex-text-muted text-sm underline underline-offset-2"
+            >
+              ⚙ Settings
+            </Link>
+          )}
+        </div>
       </div>
 
       {recovering && (
