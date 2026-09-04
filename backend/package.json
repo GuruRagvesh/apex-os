@@ -12,6 +12,7 @@
     "backup:pre-migration": "ts-node --transpile-only scripts/backup/run-database-backup.ts --type=PRE_MIGRATION",
     "backup:retention": "ts-node --transpile-only scripts/backup/run-retention-sweep.ts",
     "backup:restore-test": "ts-node --transpile-only scripts/backup/run-restore-test.ts",
+    "backup:vault-health": "ts-node --transpile-only scripts/backup/run-vault-health.ts",
     "backup:archive-photos": "ts-node --transpile-only scripts/backup/run-photo-archive.ts",
     "backup:reconcile-photos": "ts-node --transpile-only scripts/backup/run-photo-reconcile.ts",
     "typecheck:scripts": "tsc --noEmit -p tsconfig.scripts.json",
