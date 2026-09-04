@@ -1,7 +1,14 @@
 'use client';
 
-import { useState, useMemo, createContext, useContext } from 'react';
+import { useState, useMemo, useEffect, createContext, useContext } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import {
+  describeLastWorkingDate,
+  formatProfileDate,
+  seedEditForm,
+  wantsEditMode,
+  withoutAuthorityFields,
+} from '@apex/core-users-profiles/shared/profile-fields';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@apex/core-identity';
 import { analyticsApi } from '@apex/intelligence-analytics/api';
@@ -72,7 +79,10 @@ const Field = ({ label, field, type = 'text', readOnly = false }: any) => {
           className={inputCls}
         />
       ) : (
-        <div className={readCls}>{profile?.[field] || <span className="text-slate-500">Not set</span>}</div>
+        <div className={readCls}>
+          {(type === 'date' ? formatProfileDate(profile?.[field]) : profile?.[field]) ||
+            <span className="text-slate-500">Not set</span>}
+        </div>
       )}
     </div>
   );
@@ -116,6 +126,7 @@ export default function UserProfileScreen() {
   const [activeTab, setActiveTab] = useState('personal');
   const [editMode, setEditMode] = useState(false);
   const [formData, setFormData] = useState<any>({});
+  const [editIntentApplied, setEditIntentApplied] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
 
   const currentRoleName = (currentUser?.role as any)?.name ?? '';
@@ -254,12 +265,38 @@ export default function UserProfileScreen() {
     adminCorrectionMutation.mutate();
   };
 
+  /**
+   * "Edit" from the user list lands here, already in edit mode.
+   *
+   * Gated on canEditAll AND on the profile having arrived: opening the form
+   * before the data does would seed it from an empty object and present blank
+   * fields as though the employee had none. Applied once, so a viewer who
+   * cancels is not put straight back into editing by the URL they arrived on.
+   */
+  useEffect(() => {
+    if (editIntentApplied) return;
+    if (!profile) return;
+    if (!wantsEditMode(searchParams.get('edit'))) return;
+    if (!(canEditAll || isOwnProfile)) return;
+    setActiveTab('employment');
+    setFormData(seedEditForm(profile));
+    setEditMode(true);
+    setEditIntentApplied(true);
+  }, [profile, searchParams, canEditAll, isOwnProfile, editIntentApplied]);
+
   const handleEditToggle = () => {
-    setFormData({ ...profile });
+    // Through seedEditForm, never a raw { ...profile }. The API returns
+    // joiningDate as a full instant and <input type="date"> renders anything
+    // but yyyy-MM-dd as EMPTY -- which is why the joining date looked blank
+    // for employees who had one.
+    setFormData(seedEditForm(profile));
     setEditMode((v) => !v);
   };
 
-  const handleSave = () => updateMutation.mutate(formData);
+  // Authority is stripped at the boundary rather than trusted to the server's
+  // allow-list. The form seeds itself from the whole profile object, so roleId
+  // and isHR are sitting in formData on every save.
+  const handleSave = () => updateMutation.mutate(withoutAuthorityFields(formData));
 
   const handleDocumentUpload = async (docType: string, file: File) => {
     if (file.size > 5 * 1024 * 1024) { toast.error('Max 5MB'); return; }
@@ -569,6 +606,26 @@ export default function UserProfileScreen() {
                   <SelectField label="Employment Type *" field="employmentType" options={['Full-time','Part-time','Contract','Intern','Consultant']} readOnly={!canEditAll} />
                   <SelectField label="Work Mode *" field="workMode" options={['Office','Remote','Hybrid']} readOnly={!canEditAll} />
                   <Field label="Joining Date *" field="joiningDate" type="date" readOnly={!canEditAll} />
+                  {/* Blank is the NORMAL state for everybody currently employed,
+                      so it is never rendered as "Not set" -- which next to a
+                      leaving date reads as missing data somebody should fill in.
+                      Attendance must not classify anyone absent after this date;
+                      that wiring lands with the policy foundation, not here. */}
+                  {editMode && canEditAll ? (
+                    <Field label="Last Working Date" field="lastWorkingDate" type="date" />
+                  ) : (
+                    <div>
+                      <label className={labelCls}>Last Working Date</label>
+                      <div className={readCls}>
+                        {(() => {
+                          const d = describeLastWorkingDate(profile?.lastWorkingDate);
+                          return d.isCurrent
+                            ? <span className="text-emerald-400">{d.text}</span>
+                            : d.text;
+                        })()}
+                      </div>
+                    </div>
+                  )}
                   <Field label="Probation Period" field="probationPeriod" readOnly={!canEditAll} />
                   <Field label="Reporting Manager *" field="reportingManager" readOnly={!canEditAll} />
                   <Field label="Team Lead" field="teamLeadName" readOnly={!canEditAll} />

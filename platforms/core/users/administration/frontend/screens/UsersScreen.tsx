@@ -8,7 +8,7 @@ import { usersApi } from '@apex/core-users/api';
 import { departmentsApi } from '@apex/core-organization-departments/api';
 import { useAuthStore } from '@apex/core-identity';
 import { cn, getInitials } from '@apex/shared-utilities';
-import { Plus, Search, UserCheck, UserX, Edit2, ExternalLink, ShieldAlert, Download, Loader2, Trash2 } from 'lucide-react';
+import { Plus, Search, UserCheck, UserX, SquarePen, ShieldCheck, ExternalLink, ShieldAlert, Download, Loader2, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 
@@ -49,7 +49,10 @@ export default function UsersPage() {
   const [showNew, setShowNew] = useState(false);
   const [form, setForm] = useState({ name: '', email: '', password: '', roleId: '', departmentId: '' });
   const [editUser, setEditUser] = useState<any | null>(null);
-  const [editForm, setEditForm] = useState({ name: '', roleId: '', departmentId: '', isActive: true, isHR: false });
+  // isActive was carried here and never rendered or sent -- dead state that
+  // made the dialog look like it could archive somebody. Archiving has its own
+  // backup-first flow and must not become a checkbox on an authority dialog.
+  const [editForm, setEditForm] = useState({ name: '', roleId: '', departmentId: '', isHR: false });
   const [deactivateTarget, setDeactivateTarget] = useState<any | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<any | null>(null);
@@ -316,15 +319,34 @@ export default function UsersPage() {
                         e.preventDefault();
                         e.stopPropagation();
                         setEditUser(u);
-                        setEditForm({ name: u.name, roleId: u.role?.id ?? '', departmentId: u.departmentId ?? '', isActive: u.isActive, isHR: !!u.isHR });
+                        setEditForm({ name: u.name, roleId: u.role?.id ?? '', departmentId: u.departmentId ?? '', isHR: !!u.isHR });
                       }}
                       className="p-1.5 rounded-lg transition-colors"
                       style={{ color: 'var(--text-tertiary)' }}
                       onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent)'; e.currentTarget.style.backgroundColor = 'var(--accent-subtle)'; }}
                       onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-tertiary)'; e.currentTarget.style.backgroundColor = 'transparent'; }}
-                      title="Edit user"
+                      title="Role & access — changes role, department or HR authority"
                     >
-                      <Edit2 size={14} />
+                      <ShieldCheck size={14} />
+                    </button>
+                    {/* THE REAL EDIT. The dialog beside this one changes who
+                        somebody IS to the system; this changes what we know
+                        about them. Calling both "Edit user" is what sent people
+                        to an authority dialog to fix a joining date. */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        router.push(`/users/${u.id}/profile?edit=1`);
+                      }}
+                      className="p-1.5 rounded-lg transition-colors"
+                      style={{ color: 'var(--text-tertiary)' }}
+                      onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent)'; e.currentTarget.style.backgroundColor = 'var(--accent-subtle)'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-tertiary)'; e.currentTarget.style.backgroundColor = 'transparent'; }}
+                      title="Edit employment and personal details"
+                    >
+                      <SquarePen size={14} />
                     </button>
                     <button
                       type="button"
@@ -419,11 +441,16 @@ export default function UsersPage() {
         </div>
       )}
 
-      {/* Edit User Modal */}
+      {/* Role & access dialog. NOT a profile editor -- it writes the four
+          fields that decide what somebody may do, and nothing about them. */}
       {editUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="apex-modal w-full max-w-md p-6 modal-enter">
-            <h3 className="font-bold text-lg mb-5" style={{ color: 'var(--text-primary)' }}>Edit User</h3>
+            <h3 className="font-bold text-lg mb-1" style={{ color: 'var(--text-primary)' }}>Role &amp; access</h3>
+            <p className="text-xs mb-5" style={{ color: 'var(--text-muted)' }}>
+              Decides what {editUser.name?.split(' ')[0] || 'this person'} may do in Apex OS.
+              Employment and personal details are edited on their profile.
+            </p>
             <div className="space-y-3">
               <div>
                 <label className="apex-label">Full Name</label>
