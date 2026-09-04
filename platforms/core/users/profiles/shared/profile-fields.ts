@@ -180,3 +180,63 @@ export function rowActions(userId: string): ActionDescriptor[] {
 export function wantsEditMode(searchParam: string | null | undefined): boolean {
   return searchParam === '1' || searchParam === 'true';
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Employment facts
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Employment facts. HR states them; the employee does not.
+ *
+ * These are NOT ordinary self-service profile fields, and the distinction is
+ * about to matter a great deal more than it does today. Stage 3 makes them
+ * authoritative inputs to attendance eligibility, leave accrual, financial-year
+ * proration, and the suppression of absence before joining and after leaving.
+ *
+ * An employee who could move their own joining date could grant themselves a
+ * year of casual leave accrual, and one who could clear their own last working
+ * date could keep accruing after leaving. Neither is a hypothetical once the
+ * dates drive the evaluator.
+ *
+ * The server already enforces this: updateProfile() builds the self branch from
+ * PERSONAL_EDITABLE_BY_SELF, which contains neither field, so a crafted request
+ * carrying them is simply never copied into the update. This list exists so the
+ * SCREEN agrees with the server rather than discovering the refusal by being
+ * ignored.
+ */
+export const EMPLOYMENT_FACT_FIELDS = [
+  'joiningDate',
+  'lastWorkingDate',
+] as const;
+
+export function isEmploymentFact(field: string): boolean {
+  return (EMPLOYMENT_FACT_FIELDS as readonly string[]).includes(field);
+}
+
+/**
+ * May this viewer state employment facts about this person?
+ *
+ * Deliberately NOT `canEditAll || isOwnProfile`. Owning the profile is what
+ * lets somebody correct their own phone number; it is not what lets them
+ * decide when they joined the company.
+ */
+export function mayEditEmploymentFacts(canEditAll: boolean): boolean {
+  return canEditAll;
+}
+
+/**
+ * Which tab an edit deep-link should open.
+ *
+ * A self-editor sent to the employment tab lands on a section where every
+ * field is read-only to them -- "edit mode" with nothing to edit, which reads
+ * as broken. They go to the fields they can actually change.
+ */
+export function editLandingTab(canEditAll: boolean): 'employment' | 'personal' {
+  return canEditAll ? 'employment' : 'personal';
+}
+
+/** Why the employment section is read-only, said plainly rather than implied. */
+export const EMPLOYMENT_READ_ONLY_NOTE =
+  'Employment details are maintained by HR. They determine attendance and leave ' +
+  'entitlement, so they are not editable from your own profile. Contact HR if ' +
+  'something here is wrong.';

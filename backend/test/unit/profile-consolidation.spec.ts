@@ -1,6 +1,11 @@
 import {
   AUTHORITY_FIELDS,
   DATE_FIELDS,
+  EMPLOYMENT_FACT_FIELDS,
+  EMPLOYMENT_READ_ONLY_NOTE,
+  editLandingTab,
+  isEmploymentFact,
+  mayEditEmploymentFacts,
   carriesAuthorityChange,
   describeLastWorkingDate,
   formatProfileDate,
@@ -230,6 +235,49 @@ describe('the three row actions are named for what they do', () => {
   it('23. no two actions share a label', () => {
     const labels = actions.map((a) => a.label);
     expect(new Set(labels).size).toBe(labels.length);
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+describe('employment facts are HR’s statement, not self-service', () => {
+  it('26. OWNING A PROFILE DOES NOT GRANT EMPLOYMENT-DATE EDITING', () => {
+    // The distinction C1.1 exists for. Owning the profile is what lets somebody
+    // correct their own phone number; it is not what lets them decide when they
+    // joined the company. Once Stage 3 reads these dates, an employee who could
+    // move their own joining date could grant themselves a year of accrual.
+    expect(mayEditEmploymentFacts(true)).toBe(true);
+    expect(mayEditEmploymentFacts(false)).toBe(false);
+  });
+
+  it('27. both employment dates are classified as facts', () => {
+    expect([...EMPLOYMENT_FACT_FIELDS].sort()).toEqual(['joiningDate', 'lastWorkingDate']);
+    expect(isEmploymentFact('joiningDate')).toBe(true);
+    expect(isEmploymentFact('lastWorkingDate')).toBe(true);
+  });
+
+  it('28. a genuine self-service field is NOT one', () => {
+    // dateOfBirth is a date on the same screen and is legitimately editable by
+    // its owner. Flattening the two would either lock somebody out of their own
+    // birthday or open up their joining date.
+    for (const field of ['dateOfBirth', 'phone', 'currentAddress', 'bloodGroup']) {
+      expect(isEmploymentFact(field)).toBe(false);
+    }
+  });
+
+  it('29. an edit deep-link lands a self-editor where they can actually edit', () => {
+    // Sending an employee to the employment tab in "edit mode" puts them on a
+    // section where every field is read-only to them, which reads as broken.
+    expect(editLandingTab(true)).toBe('employment');
+    expect(editLandingTab(false)).toBe('personal');
+  });
+
+  it('30. the read-only note explains, and does not claim a permission problem', () => {
+    // Same rule as the attendance settings screen: an explanation, never a
+    // disabled control implying the reader lacks a right they could be granted.
+    expect(EMPLOYMENT_READ_ONLY_NOTE).toMatch(/maintained by HR/i);
+    expect(EMPLOYMENT_READ_ONLY_NOTE).toMatch(/attendance and leave entitlement/i);
+    expect(EMPLOYMENT_READ_ONLY_NOTE).toMatch(/contact HR/i);
+    expect(EMPLOYMENT_READ_ONLY_NOTE).not.toMatch(/permission|not allowed|denied/i);
   });
 });
 

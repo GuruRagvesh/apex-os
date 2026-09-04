@@ -3,8 +3,11 @@
 import { useState, useMemo, useEffect, createContext, useContext } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
+  EMPLOYMENT_READ_ONLY_NOTE,
   describeLastWorkingDate,
+  editLandingTab,
   formatProfileDate,
+  mayEditEmploymentFacts,
   seedEditForm,
   wantsEditMode,
   withoutAuthorityFields,
@@ -278,7 +281,7 @@ export default function UserProfileScreen() {
     if (!profile) return;
     if (!wantsEditMode(searchParams.get('edit'))) return;
     if (!(canEditAll || isOwnProfile)) return;
-    setActiveTab('employment');
+    setActiveTab(editLandingTab(canEditAll));
     setFormData(seedEditForm(profile));
     setEditMode(true);
     setEditIntentApplied(true);
@@ -598,6 +601,16 @@ export default function UserProfileScreen() {
                 )}
               </div>
               <div className={sectionCls}>
+                {/* An EXPLANATION, never a row of disabled inputs. A greyed-out
+                    date box says "you lack permission for this control"; the
+                    truth is that this is HR's statement about the employment,
+                    and knowing that is what stops somebody hunting for a
+                    permission they are never going to be given. */}
+                {!mayEditEmploymentFacts(canEditAll) && (
+                  <p className="text-xs mb-5 text-slate-400 leading-relaxed">
+                    {EMPLOYMENT_READ_ONLY_NOTE}
+                  </p>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   <Field label="Employee ID *" field="employeeId" readOnly={!canEditAll} />
                   <div><label className={labelCls}>Company</label><div className={readCls}>TechnoEdge Learning Solutions</div></div>
@@ -605,13 +618,24 @@ export default function UserProfileScreen() {
                   <Field label="Designation *" field="designation" readOnly={!canEditAll} />
                   <SelectField label="Employment Type *" field="employmentType" options={['Full-time','Part-time','Contract','Intern','Consultant']} readOnly={!canEditAll} />
                   <SelectField label="Work Mode *" field="workMode" options={['Office','Remote','Hybrid']} readOnly={!canEditAll} />
-                  <Field label="Joining Date *" field="joiningDate" type="date" readOnly={!canEditAll} />
+                  {/* EMPLOYMENT FACTS, not self-service fields. HR states when
+                      somebody joined and when they left; from Stage 3 those dates
+                      decide attendance eligibility and leave accrual, so an
+                      employee editing their own profile must never move them.
+                      The server refuses independently -- its self branch is built
+                      from PERSONAL_EDITABLE_BY_SELF, which contains neither. */}
+                  <Field
+                    label="Joining Date *"
+                    field="joiningDate"
+                    type="date"
+                    readOnly={!mayEditEmploymentFacts(canEditAll)}
+                  />
                   {/* Blank is the NORMAL state for everybody currently employed,
                       so it is never rendered as "Not set" -- which next to a
                       leaving date reads as missing data somebody should fill in.
                       Attendance must not classify anyone absent after this date;
                       that wiring lands with the policy foundation, not here. */}
-                  {editMode && canEditAll ? (
+                  {editMode && mayEditEmploymentFacts(canEditAll) ? (
                     <Field label="Last Working Date" field="lastWorkingDate" type="date" />
                   ) : (
                     <div>

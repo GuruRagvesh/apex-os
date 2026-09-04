@@ -161,6 +161,36 @@ check(
   '"Not set" beside a leaving date reads as data somebody forgot to fill in.',
 );
 
+// ── 5c. Employment dates are HR's statement, not self-service ───────────────
+check(
+  '5c. Employment dates are gated on canEditAll, never on owning the profile',
+  /readOnly=\{!mayEditEmploymentFacts\(canEditAll\)\}/.test(PROFILE_CODE) &&
+    /editMode && mayEditEmploymentFacts\(canEditAll\)/.test(PROFILE_CODE),
+  'Owning a profile lets somebody fix their phone number; it must not let them ' +
+    'decide when they joined the company. From Stage 3 these dates drive ' +
+    'attendance eligibility and leave accrual.',
+);
+check(
+  '5d. Employment dates are never gated on isOwnProfile',
+  !/(joiningDate|lastWorkingDate)[\s\S]{0,200}isOwnProfile/.test(PROFILE_CODE),
+  'isOwnProfile must play no part in whether an employment date is editable.',
+);
+check(
+  '5e. An edit deep-link lands a self-editor where they can actually edit',
+  /setActiveTab\(editLandingTab\(canEditAll\)\)/.test(PROFILE_CODE),
+  'Sending an employee to a wholly read-only tab in "edit mode" reads as broken.',
+);
+check(
+  '5f. The read-only employment section explains itself',
+  // Checks the JSX USAGE, not the identifier. Testing for the name anywhere in
+  // the file was satisfied by the import line alone -- a mutation that emptied
+  // the rendered note survived, leaving employees a read-only section with no
+  // explanation of why.
+  /\{EMPLOYMENT_READ_ONLY_NOTE\}/.test(PROFILE_CODE) &&
+    /maintained by HR/.test(SHARED),
+  'An explanation, not a row of disabled inputs claiming a permission problem.',
+);
+
 // ── 6. No dead form state ───────────────────────────────────────────────────
 const editFormDecl = LIST_CODE.match(/const \[editForm, setEditForm\] = useState\(\{([^}]*)\}\)/);
 const editFormKeys = editFormDecl
