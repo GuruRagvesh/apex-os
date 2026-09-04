@@ -10,6 +10,7 @@ import {
 } from '../../src/modules/platform/attendance/punch/punch-evidence.types';
 import { TVAService } from '../../src/common/services/tva.service';
 import { ConfigService } from '@nestjs/config';
+import { createReminderHookDouble } from '../helpers/workday-reminder-store';
 
 // PE-4: the punch and the workday mutation must commit as one unit.
 //
@@ -544,7 +545,8 @@ function realWorkdayRig(
     ticketLedger,
     notificationEventService,
     attendanceAuthority,
-    tva,
+    tva,
+    createReminderHookDouble() as any,
   );
 
   return {

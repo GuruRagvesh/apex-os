@@ -83,4 +83,36 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
   emitLeaveStatusChanged(leaveId: string, status: string, userId: string) {
     this.server.to(`user:${userId}`).emit('leave:status_changed', { leaveId, status });
   }
+
+  /**
+   * Is anybody actually listening as this user right now.
+   *
+   * Asked before a reminder is delivered so a hand-off into an empty room is
+   * reported as what it is. Emitting into nothing always "succeeds", and a
+   * subsystem whose entire purpose is making sure somebody hears an alarm must
+   * not record that as a delivery.
+   */
+  async hasUserConnection(userId: string): Promise<boolean> {
+    if (!this.server) return false;
+    const sockets = await this.server.in(`user:${userId}`).fetchSockets();
+    return sockets.length > 0;
+  }
+
+  /**
+   * A workday reminder, on its own channel.
+   *
+   * Deliberately NOT 'notification:new'. That event means a row was written to
+   * the Notification table and belongs in the bell menu; a reminder is
+   * transient delivery state that the client must be able to dedupe, re-render
+   * and dismiss on its own terms. Overloading one event would have made every
+   * re-delivery of an at-least-once alarm look like a second unread item.
+   */
+  emitWorkdayReminder(userId: string, reminder: any) {
+    this.server?.to(`user:${userId}`).emit('workday:reminder', { reminder });
+  }
+
+  /** Tell every device of this user that a reminder is finished with. */
+  emitWorkdayReminderResolved(userId: string, payload: { reminderId: string; action: string }) {
+    this.server?.to(`user:${userId}`).emit('workday:reminder_resolved', payload);
+  }
 }

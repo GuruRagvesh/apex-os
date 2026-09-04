@@ -8,6 +8,8 @@ import { EventLoggerService } from '../../src/common/services/event-logger.servi
 import { TicketLedgerService } from '../../src/modules/operations/tickets/ticket-ledger.service';
 import { NotificationEventService } from '../../src/modules/operations/notifications/notification-event.service';
 import { TimezoneUtil } from '../../src/common/utils/timezone.util';
+import { WorkdayReminderService } from '../../src/modules/platform/workday/reminders/workday-reminder.service';
+import { createReminderHookDouble } from '../helpers/workday-reminder-store';
 
 jest.mock('../../src/common/utils/timezone.util', () => ({
   TimezoneUtil: {
@@ -45,6 +47,7 @@ describe('TVA Attendance Authority (Unit)', () => {
       providers: [
         { provide: TVAService, useValue: { now: () => new Date(), companyTimezone: () => 'Asia/Kolkata', companyNow: () => new Date(), companyDayStart: () => new Date(), companyDateOnly: () => new Date('2023-10-25T00:00:00.000Z'), formatZoned: () => 'mock', companyDayEnd: () => new Date(), elapsedSeconds: () => 0 } },
         WorkdayService,
+        { provide: WorkdayReminderService, useValue: createReminderHookDouble() },
         { provide: PrismaService, useValue: mockPrisma },
         { provide: AccessPolicyService, useValue: { checkAccess: jest.fn() } },
         { provide: EventLoggerService, useValue: { log: jest.fn().mockResolvedValue(null) } },

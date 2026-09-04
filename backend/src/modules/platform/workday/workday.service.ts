@@ -12,6 +12,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 
 import { AttendanceAuthorityService } from '../../../common/services/attendance-authority.service';
 import { TVAService } from '../../../common/services/tva.service';
+import { WorkdayReminderService } from './reminders/workday-reminder.service';
 
 // Combined daily allowance for all break types (lunch + restroom + tea + other).
 // Soft policy only — usage beyond this is reported via exceededBreakMinutes, never blocked.
@@ -39,7 +40,29 @@ export class WorkdayService {
     private notificationEventService: NotificationEventService,
     private attendanceAuthority: AttendanceAuthorityService,
     private tva: TVAService,
+    private workdayReminders: WorkdayReminderService,
   ) {}
+
+  /**
+   * Reminder bookkeeping, which is never allowed to break a workday operation.
+   *
+   * Every call into the reminder subsystem from this file goes through here.
+   * A reminder is a nudge; a break and a workday are records. If the nudge
+   * cannot be scheduled or cancelled, the record still stands and the employee
+   * still gets their break -- so the failure is logged and swallowed rather
+   * than thrown back into a flow that has already committed.
+   *
+   * Cancellation failing is survivable for a second reason: the reminder
+   * service re-checks the world at delivery time, so a reminder that outlives
+   * its break still refuses to fire.
+   */
+  private async reminders(what: string, run: () => Promise<unknown>) {
+    try {
+      await run();
+    } catch (err: any) {
+      console.error(`[workday] reminder ${what} failed: ${err?.message}`);
+    }
+  }
 
   async getHistory(userId: string, requester: any) {
     const targetUser = await this.prisma.user.findUnique({
@@ -257,6 +280,18 @@ export class WorkdayService {
       entityId: session.id,
       action: OperationalAction.WORKDAY_STARTED,
     }).catch(() => {});
+
+    // Scheduled here rather than at the shift's start time, because there is no
+    // job that runs at the start of a shift -- and because a reminder for a day
+    // somebody never began is a reminder that should not exist.
+    await this.reminders('schedule workday end', () =>
+      this.workdayReminders.scheduleWorkdayEndReminder({
+        userId,
+        workSessionId: session.id,
+        businessDate: this.tva.companyBusinessDate(),
+        now: this.tva.now(),
+      }),
+    );
   }
 
   async startWork(userId: string) {
@@ -475,6 +510,14 @@ export class WorkdayService {
         action: OperationalAction.WORKDAY_ENDED,
         metadata: { closureReason: txResult.session.closureReason, source: options.eventSource },
       }).catch(() => {});
+
+      // The single shared closer, so ONE hook covers every path a workday can
+      // end by: the employee pressing end, the auto-close sweep, an admin
+      // closing it. Hooking endWork alone would have left an auto-closed
+      // session's reminders alive to ring at midnight.
+      await this.reminders('cancel for workday end', () =>
+        this.workdayReminders.cancelForWorkdayEnd(txResult.session.id),
+      );
     }
 
     return {
@@ -559,6 +602,15 @@ export class WorkdayService {
       metadata: { breakType: dto.breakType, estimatedMinutes: dto.estimatedMinutes },
     }).catch(() => {});
 
+    await this.reminders('schedule for break', () =>
+      this.workdayReminders.scheduleBreakReminder({
+        userId,
+        workSessionId: session.id,
+        breakLogId: breakLog.id,
+        startedAt: now,
+      }),
+    );
+
     return { breakLog };
   }
 
@@ -617,6 +669,12 @@ export class WorkdayService {
       action: OperationalAction.BREAK_ENDED,
       metadata: { durationMinutes },
     }).catch(() => {});
+
+    // THIS is the method that closes BreakLog.endAt -- resumeWork only bumps
+    // the session status -- so this is the only correct place to cancel.
+    await this.reminders('cancel for break end', () =>
+      this.workdayReminders.cancelForBreakEnd(openBreak.id),
+    );
 
     return { breakLog: updated, durationMinutes };
   }

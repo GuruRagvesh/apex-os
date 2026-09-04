@@ -1,5 +1,6 @@
 import { WorkdayService } from '../../src/modules/platform/workday/workday.service';
 import { createTvaDouble } from '../helpers/tva-double';
+import { createReminderHookDouble } from '../helpers/workday-reminder-store';
 
 const NOW   = new Date('2026-06-10T10:00:00.000Z');
 
@@ -73,7 +74,8 @@ describe('WorkdayService — Phase A1 (MEETING excluded from break totals)', () 
       ticketLedger,
       { sendNotification: jest.fn().mockResolvedValue({}) } as any,
       attendanceAuthority,
-      createTvaDouble(NOW) as any,
+      createTvaDouble(NOW) as any,
+      createReminderHookDouble() as any,
     );
   });
 

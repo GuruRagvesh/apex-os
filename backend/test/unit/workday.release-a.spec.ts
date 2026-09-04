@@ -1,5 +1,6 @@
 import { WorkdayService } from '../../src/modules/platform/workday/workday.service';
 import { createTvaDouble } from '../helpers/tva-double';
+import { createReminderHookDouble } from '../helpers/workday-reminder-store';
 
 describe('WorkdayService Release A corruption guards', () => {
   const today = new Date('2026-06-10T00:00:00.000Z');
@@ -51,7 +52,8 @@ describe('WorkdayService Release A corruption guards', () => {
       ticketLedger,
       { sendNotification: jest.fn().mockResolvedValue({}) } as any,
       attendanceAuthority,
-      createTvaDouble(now) as any,
+      createTvaDouble(now) as any,
+      createReminderHookDouble() as any,
     );
   });
 

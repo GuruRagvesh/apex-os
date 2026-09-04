@@ -1,4 +1,5 @@
 import { WorkdayService } from '../../src/modules/platform/workday/workday.service';
+import { createReminderHookDouble } from '../helpers/workday-reminder-store';
 
 // Covers WorkdayService.finalizeWorkSession — the single shared closer that
 // manual endWork, policy auto-stop, stale/midnight auto-close, and idle
@@ -88,6 +89,7 @@ describe('WorkdayService.finalizeWorkSession — unified session-closing finaliz
         companyDayStart: jest.fn(() => TODAY),
         companyDateOnly: jest.fn(() => TODAY),
       } as any,
+      createReminderHookDouble() as any,
     );
   });
 
@@ -357,6 +359,7 @@ describe('WorkdayService.endWork — routes through finalizeWorkSession', () => 
       { sendNotification: jest.fn().mockResolvedValue({}) } as any,
       attendanceAuthority,
       { now: jest.fn(() => NOW), companyDayStart: jest.fn(() => TODAY), companyDateOnly: jest.fn(() => TODAY) } as any,
+      createReminderHookDouble() as any,
     );
   });
 
@@ -439,6 +442,7 @@ describe('WorkdayService.continueWorking — unaffected by the finalizer change'
       {} as any,
       attendanceAuthority,
       { now: jest.fn(() => now), companyDayStart: jest.fn(() => new Date('2026-06-10T00:00:00.000Z')), companyDateOnly: jest.fn(() => new Date('2026-06-10T00:00:00.000Z')) } as any,
+      createReminderHookDouble() as any,
     );
 
     const result = await service.continueWorking('user-1');

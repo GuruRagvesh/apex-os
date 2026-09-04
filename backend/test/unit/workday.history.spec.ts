@@ -10,6 +10,8 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { DEFAULT_COMPANY_TIMEZONE } from '../../src/common/utils/timezone.util';
 
 import { AttendanceAuthorityService } from '../../src/common/services/attendance-authority.service';
+import { WorkdayReminderService } from '../../src/modules/platform/workday/reminders/workday-reminder.service';
+import { createReminderHookDouble } from '../helpers/workday-reminder-store';
 
 describe('WorkdayService — FP-19B Daily Summary', () => {
   let service: WorkdayService;
@@ -20,6 +22,7 @@ describe('WorkdayService — FP-19B Daily Summary', () => {
       providers: [
         { provide: TVAService, useValue: { now: () => new Date(), companyTimezone: () => 'Asia/Kolkata', companyNow: () => new Date(), companyDayStart: () => new Date(), formatZoned: () => 'mock', companyDayEnd: () => new Date(), elapsedSeconds: () => 0 } },
         WorkdayService,
+        { provide: WorkdayReminderService, useValue: createReminderHookDouble() },
         {
           provide: PrismaService,
           useValue: {
