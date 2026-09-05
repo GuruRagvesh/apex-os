@@ -7,6 +7,7 @@ import { useAuthStore } from '@apex/core-identity';
 import { LEAVE_STATUS_COLORS } from '../lib/leave-status';
 import { CompOffGrantPanel } from '../components/CompOffGrantPanel';
 import { CompOffWorkflow } from '../components/CompOffWorkflow';
+import { compOffKeys } from '../api/comp-off-requests-api';
 import { cn, formatDate, getInitials } from '@apex/shared-utilities';
 import { Plus, CheckCircle, XCircle, Clock, AlertTriangle, Info, ChevronDown } from 'lucide-react';
 import { EmptyState } from '@apex/shared-ui/components/empty-state';
@@ -71,8 +72,13 @@ export default function LeavePage() {
   // fallback into the Casual or Emergency pools -- so the employee has to see
   // how many unexpired credits they hold before requesting one.
   const { data: compOffCredits } = useQuery({
-    queryKey: ['comp-off-mine'],
+    // Viewer-scoped, and not fetched until the viewer is known. This count
+    // feeds the COMP_OFF shortfall check on the apply form below, so serving
+    // the previous viewer's cached credits here does not merely mislead -- it
+    // wrongly blocks or allows a leave application.
+    queryKey: compOffKeys.credits(user?.id),
     queryFn: () => compOffApi.mine() as Promise<any[]>,
+    enabled: Boolean(user?.id),
     staleTime: 60_000,
     retry: false,
   });

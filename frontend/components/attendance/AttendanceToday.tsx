@@ -3,7 +3,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Camera, MapPin } from 'lucide-react';
 import { workdayApi } from '@/lib/api';
-import { compOffApi } from '@apex/workforce-leave/api';
+import { compOffApi, compOffKeys } from '@apex/workforce-leave/api';
+import { useAuthStore } from '@apex/core-identity';
 import { getMyAttendanceToday } from './attendance-api';
 import { getMyPunchEvidence, type OwnPunchEvidence } from './punch-api';
 import { formatAccuracy, presentLocation } from './location-presentation';
@@ -128,6 +129,10 @@ function EvidenceRow({ evidence }: { evidence: OwnPunchEvidence }) {
 }
 
 export function AttendanceToday() {
+  // Comp off credits below are this person's entitlement, so the key carries
+  // them and the fetch waits for them.
+  const viewerId = useAuthStore((s) => s.user?.id) ?? null;
+
   const { data: day, isLoading } = useQuery({
     queryKey: ['my-attendance-today'],
     queryFn: getMyAttendanceToday,
@@ -150,8 +155,9 @@ export function AttendanceToday() {
   });
 
   const { data: credits } = useQuery({
-    queryKey: ['comp-off-mine'],
+    queryKey: compOffKeys.credits(viewerId),
     queryFn: () => compOffApi.mine() as Promise<any[]>,
+    enabled: Boolean(viewerId),
     staleTime: 5 * 60_000,
     retry: false,
   });

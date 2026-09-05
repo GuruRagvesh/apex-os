@@ -1,6 +1,8 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { useAuthStore } from '@apex/core-identity';
+import { compOffKeys } from '@apex/workforce-leave/api';
 import {
   expiringSoon,
   getMyCompOffCredits,
@@ -56,23 +58,33 @@ function Row({
 }
 
 export function LeaveBalanceCard({ compact = false }: { compact?: boolean }) {
+  // Every read below is one person's entitlement. The key carries the viewer
+  // and the fetch waits for them, so a logout followed by a different login in
+  // the same tab cannot render the previous person's balances.
+  const viewerId = useAuthStore((s) => s.user?.id) ?? null;
   // One query per type, because the endpoint answers per type. They are
   // independent, so a failure in one does not blank the others.
   const casual = useQuery({
-    queryKey: ['my-leave-balance', 'CASUAL'],
+    queryKey: ['my-leave-balance', viewerId ?? 'anonymous', 'CASUAL'],
     queryFn: () => getMyLeaveBalance('CASUAL' as PersonalLeaveType),
+    enabled: Boolean(viewerId),
     staleTime: 5 * 60_000,
     retry: false,
   });
   const emergency = useQuery({
-    queryKey: ['my-leave-balance', 'EMERGENCY'],
+    queryKey: ['my-leave-balance', viewerId ?? 'anonymous', 'EMERGENCY'],
     queryFn: () => getMyLeaveBalance('EMERGENCY' as PersonalLeaveType),
+    enabled: Boolean(viewerId),
     staleTime: 5 * 60_000,
     retry: false,
   });
   const compOff = useQuery({
-    queryKey: ['my-comp-off'],
+    // The SAME key the leave screen and today card use, because all three read
+    // /leave/comp-off/me. Three spellings meant a granted credit refreshed one
+    // and left the other two stale.
+    queryKey: compOffKeys.credits(viewerId),
     queryFn: getMyCompOffCredits,
+    enabled: Boolean(viewerId),
     staleTime: 5 * 60_000,
     retry: false,
   });

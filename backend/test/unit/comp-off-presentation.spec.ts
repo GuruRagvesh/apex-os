@@ -1,5 +1,7 @@
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { readFileSync, readdirSync } from 'fs';
+import { join, resolve, sep } from 'path';
+
+const SLICE_API = '../../../platforms/workforce/leave/applications/frontend/api';
 import {
   NO_CREDIT_ACTIONS,
   NO_REQUEST_ACTIONS,
@@ -348,11 +350,12 @@ describe('the shell decides nothing for itself', () => {
 
     // Counted, not merely present. One query losing the gate while the others
     // keep it is the realistic regression, and a single toMatch cannot see it.
-    // The enabled-switch read is the one query that is NOT personal.
+    // EVERY query here is personal, the workflow-switch read included: its
+    // response carries this viewer's own validity rule.
     const queries = source.match(/useQuery\(\{/g) ?? [];
     const gated = source.match(/enabled: identityResolved/g) ?? [];
     expect(queries.length).toBeGreaterThan(1);
-    expect(gated.length).toBe(queries.length - 1);
+    expect(gated.length).toBe(queries.length);
 
     // And nothing opts out by hardcoding the switch open.
     expect(source).not.toMatch(/enabled: true/);
@@ -364,5 +367,164 @@ describe('the shell decides nothing for itself', () => {
     const source = read('components/CompOffWorkflow.tsx');
     expect(source).toContain('workflowOn');
     expect(source).toMatch(/enabled\.data\?\.enabled === true/);
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+describe('no personal comp off data is cached without its viewer', () => {
+  /**
+   * Scanned across the whole frontend rather than asserted file by file.
+   *
+   * The bug this guards was not in one place: the same endpoint was read under
+   * three different unscoped keys on three different screens, and a check
+   * written against one of them would have passed while the other two leaked.
+   * So the files are DISCOVERED, and a screen added later is covered without
+   * anybody remembering to add it here.
+   */
+  const ROOTS = [
+    resolve(__dirname, '../../../platforms/workforce/leave/applications/frontend'),
+    resolve(__dirname, '../../../frontend/components/attendance'),
+  ];
+
+  /**
+   * Comments are removed before anything is matched.
+   *
+   * Twice in this programme a guard has been satisfied — or tripped — by the
+   * prose explaining it rather than by the code. The comment above this very
+   * block names the unscoped keys it forbids.
+   */
+  const stripComments = (src: string) =>
+    src
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+
+  const sources = (): { path: string; code: string }[] => {
+    const out: { path: string; code: string }[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) { walk(full); continue; }
+        if (!/\.tsx?$/.test(entry.name)) continue;
+        const raw = readFileSync(full, 'utf8');
+        if (!/comp-?off/i.test(raw)) continue;
+        out.push({ path: full, code: stripComments(raw) });
+      }
+    };
+    for (const root of ROOTS) walk(root);
+    return out;
+  };
+
+  it('39. the scan actually finds the files it claims to check', () => {
+    // A discovery guard that discovers nothing passes every assertion below.
+    const found = sources();
+    expect(found.length).toBeGreaterThanOrEqual(5);
+    const names = found.map((f) => f.path.split(sep).join('/'));
+    expect(names.some((n) => n.endsWith('LeaveScreen.tsx'))).toBe(true);
+    expect(names.some((n) => n.endsWith('AttendanceToday.tsx'))).toBe(true);
+    expect(names.some((n) => n.endsWith('LeaveBalanceCard.tsx'))).toBe(true);
+    expect(names.some((n) => n.endsWith('CompOffGrantPanel.tsx'))).toBe(true);
+  });
+
+  it('40. NO BARE PERSONAL CACHE KEY SURVIVES ANYWHERE', () => {
+    // Every literal key array a READ is stored under, whose first element names
+    // a per-person endpoint, must also carry something identifying who is
+    // looking.
+    //
+    // NOT LIMITED TO COMP OFF. The leave-balance keys sit in the same card, are
+    // read over the same session, and leak the same way; a check matching only
+    // /comp-off/ passed while ['my-leave-balance', 'CASUAL'] beside it served
+    // one person's entitlement to the next.
+    //
+    // READS ONLY. invalidateQueries takes a PREFIX, and a deliberately short
+    // one there matches every viewer's entry — which causes a refetch, never a
+    // disclosure. Failing those was this guard reporting a leak that does not
+    // exist.
+    const PERSONAL_ENDPOINT = /^(my-)?(comp-?off|leave-balance|comp-off-credits)/i;
+    const CARRIES_VIEWER = /viewerId|user\?\.id|'anonymous'/;
+
+    let keysChecked = 0;
+    for (const { path, code } of sources()) {
+      for (const rest of code.split('useQuery({').slice(1)) {
+        const block = rest.slice(0, rest.indexOf('})'));
+        const literal = (block.match(/queryKey:\s*\[[^\]]*\]/) ?? [])[0];
+        if (!literal) continue;
+        const first = literal.match(/\[\s*'([^']+)'/);
+        if (!first || !PERSONAL_ENDPOINT.test(first[1])) continue;
+        keysChecked += 1;
+        expect({ path, literal, scoped: CARRIES_VIEWER.test(literal) })
+          .toEqual({ path, literal, scoped: true });
+      }
+    }
+    expect(keysChecked).toBeGreaterThanOrEqual(3);
+  });
+
+  it('41. every comp off key declaration carries the viewer', () => {
+    const api = readFileSync(
+      resolve(__dirname, `${SLICE_API}/comp-off-requests-api.ts`), 'utf8',
+    );
+    // Checked declaration by declaration. A whole-file assertion passes while
+    // one key out of five has lost the viewer.
+    for (const key of ['enabled', 'credits', 'myRequests', 'awaitingMe', 'forEmployee']) {
+      const at = api.indexOf(`${key}: (`);
+      expect(at).toBeGreaterThan(-1);
+      const declaration = api.slice(at, api.indexOf('as const', at));
+      expect(declaration).toContain("userId ?? 'anonymous'");
+    }
+  });
+
+  it('42. EVERY PERSONAL READ WAITS FOR THE VIEWER TO RESOLVE', () => {
+    // Not merely keyed — gated. Without this the first render fires with an
+    // anonymous key, and the previous viewer's data is what fills it.
+    //
+    // Each useQuery block is examined on its own. Matching `queryKey:` across
+    // the whole file counted invalidateQueries calls as reads, which made a
+    // correctly gated component look under-gated — a guard failing for a
+    // reason that was not true.
+    const PERSONAL = /queryKey:\s*(compOffKeys\.\w+\(|\[\s*'my-leave-balance')/;
+    // The gate is whatever expression `enabled:` is given, and it counts only
+    // if it actually depends on who is looking. Listing the accepted spellings
+    // instead — Boolean(...), !!user, identityResolved — made the guard fail on
+    // a query that was correctly gated in a form the list did not happen to
+    // include, which is a guard reporting a defect that is not there.
+    const gateOf = (block: string): string | null => {
+      const found = block.match(/enabled:\s*([^,\n]+)/);
+      return found ? found[1].trim() : null;
+    };
+    const dependsOnViewer = (expression: string | null) =>
+      Boolean(expression) && /\b(user|viewerId|identityResolved)\b/.test(expression as string);
+
+    let readsChecked = 0;
+    for (const { path, code } of sources()) {
+      const blocks = code.split('useQuery({').slice(1);
+      for (const rest of blocks) {
+        const block = rest.slice(0, rest.indexOf('})'));
+        if (!PERSONAL.test(block)) continue;
+        readsChecked += 1;
+        const gate = gateOf(block);
+        expect({ path, block, gate, gated: dependsOnViewer(gate) })
+          .toEqual({ path, block, gate, gated: true });
+      }
+    }
+    // The loop must have had something to examine.
+    expect(readsChecked).toBeGreaterThanOrEqual(6);
+  });
+
+  it('43. and nothing opts out by hardcoding the gate open', () => {
+    for (const { path, code } of sources()) {
+      expect({ path, open: /enabled:\s*true/.test(code) }).toEqual({ path, open: false });
+    }
+  });
+
+  it('44. INVALIDATION TARGETS THE SCOPED KEYS, not a legacy bare one', () => {
+    // An invalidation naming a key nothing writes under is a line that looks
+    // like it refreshes the screen and never does.
+    for (const { path, code } of sources()) {
+      const calls = code.match(/invalidateQueries\(\{\s*queryKey:\s*[^}]*\}/g) ?? [];
+      for (const call of calls) {
+        if (!/comp-?off/i.test(call)) continue;
+        expect({ path, call, scoped: /compOffKeys\.\w+\(/.test(call) })
+          .toEqual({ path, call, scoped: true });
+      }
+    }
   });
 });

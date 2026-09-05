@@ -1,27 +1,49 @@
 import { api, unwrap as r } from '@apex/shared-auth';
 import type { CompOffCreditView, CompOffRequestView } from '../lib/comp-off-presentation';
 
-/**
- * Comp off claim transport.
- *
- * CACHE KEYS CARRY THE VIEWER'S IDENTITY, for the same reason the settings keys
- * do: these lists are one person's entitlement and one person's queue. A key of
- * ['comp-off-mine'] would serve the previous viewer's credits to the next
- * person in the same tab after a re-login, and the failure is silent -- a
- * plausible-looking list of somebody else's comp off.
- */
+/** Comp off claim transport. Cache keys are defined once, below. */
 
 const BASE = '/leave/comp-off';
 const REQUESTS = `${BASE}/requests`;
 
+/**
+ * THE ONLY PLACE COMP OFF CACHE KEYS ARE SPELLED.
+ *
+ * Every one of these reads is authenticated and personal, so every one carries
+ * the viewer. Nothing here may be called with the viewer omitted -- an unscoped
+ * key hands the previous viewer's comp off to the next person in the same tab
+ * after a logout, and the failure is silent: a plausible list of somebody
+ * else's credits, and a balance that can wrongly block or allow a leave
+ * application.
+ *
+ * They live in one factory because the same endpoint was previously read under
+ * three different unscoped spellings across three screens, which also meant
+ * granting a credit refreshed one of them and left the other two showing a
+ * stale count. One endpoint, one key.
+ */
 export const compOffKeys = {
-  enabled: () => ['comp-off-enabled'] as const,
+  /**
+   * Workflow switch AND the viewer's own validity rule, which is why it is
+   * viewer-scoped despite sounding like a global setting.
+   */
+  enabled: (userId: string | null | undefined) =>
+    ['comp-off-enabled', userId ?? 'anonymous'] as const,
+  /** GET /leave/comp-off/me -- the viewer's own credits. */
   credits: (userId: string | null | undefined) =>
     ['comp-off-credits', userId ?? 'anonymous'] as const,
   myRequests: (userId: string | null | undefined) =>
     ['comp-off-requests-mine', userId ?? 'anonymous'] as const,
   awaitingMe: (userId: string | null | undefined) =>
     ['comp-off-requests-awaiting', userId ?? 'anonymous'] as const,
+  /**
+   * GET /leave/comp-off/employee/:id -- HR reading somebody else's.
+   *
+   * Keyed by BOTH, not just the subject. The server refuses a non-HR caller
+   * with 403, so a key holding only the subject lets an HR viewer's result be
+   * served from cache to a non-HR viewer who asks for the same employee.
+   */
+  forEmployee: (userId: string | null | undefined, employeeId: string) =>
+    ['comp-off-employee', userId ?? 'anonymous', employeeId] as const,
 };
 
 /** What the viewer's leave policy says about comp off validity, as configured. */

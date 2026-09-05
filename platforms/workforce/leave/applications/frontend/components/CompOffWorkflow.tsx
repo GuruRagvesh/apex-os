@@ -59,8 +59,10 @@ export function CompOffWorkflow({ viewerId }: { viewerId: string | null }) {
   // switch because credits granted by HR expire whether or not claiming is on,
   // and a second endpoint for it would be a second thing to keep in step.
   const enabled = useQuery({
-    queryKey: compOffKeys.enabled(),
+    queryKey: compOffKeys.enabled(viewerId),
     queryFn: getWorkflowEnabled,
+    // Personal too: the response carries THIS viewer's validity rule.
+    enabled: identityResolved,
   });
   const workflowOn = enabled.data?.enabled === true;
   const validity: CompOffValidityConfig = enabled.data?.validity ?? {};

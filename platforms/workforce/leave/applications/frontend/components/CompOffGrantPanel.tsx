@@ -6,6 +6,8 @@ import { AlertTriangle, Gift, Info } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { usersApi } from '@apex/core-users/api';
 import { compOffApi } from '../api';
+import { compOffKeys } from '../api/comp-off-requests-api';
+import { useAuthStore } from '@apex/core-identity';
 
 /**
  * Manual comp off grant (HR/Admin).
@@ -22,6 +24,7 @@ import { compOffApi } from '../api';
  */
 export function CompOffGrantPanel() {
   const qc = useQueryClient();
+  const viewerId = useAuthStore((s) => s.user?.id) ?? null;
   const [employeeId, setEmployeeId] = useState('');
   const [earnedFromBusinessDate, setEarnedFromBusinessDate] = useState('');
   const [reason, setReason] = useState('');
@@ -37,9 +40,12 @@ export function CompOffGrantPanel() {
   // Existing credits for the selected employee, so HR can see what is already
   // there before granting another.
   const { data: existing } = useQuery({
-    queryKey: ['comp-off-employee', employeeId],
+    // Keyed by viewer AND subject. The server refuses a non-HR caller with 403,
+    // so a key holding only the subject would serve this HR viewer's result to
+    // whoever asked about the same employee next in this tab.
+    queryKey: compOffKeys.forEmployee(viewerId, employeeId),
     queryFn: () => compOffApi.forEmployee(employeeId) as Promise<any[]>,
-    enabled: !!employeeId,
+    enabled: !!employeeId && Boolean(viewerId),
     retry: false,
   });
 
@@ -50,8 +56,12 @@ export function CompOffGrantPanel() {
       toast.success('Comp off credit granted');
       setEarnedFromBusinessDate('');
       setReason('');
-      qc.invalidateQueries({ queryKey: ['comp-off-employee', employeeId] });
-      qc.invalidateQueries({ queryKey: ['comp-off-mine'] });
+      qc.invalidateQueries({ queryKey: compOffKeys.forEmployee(viewerId, employeeId) });
+      // The granting HR user's own list, if they granted to themselves. The
+      // RECIPIENT's cache lives in their browser and is refreshed by their own
+      // next read -- invalidating a key here could never reach it, and a bare
+      // key that looked like it did was worse than no line at all.
+      qc.invalidateQueries({ queryKey: compOffKeys.credits(viewerId) });
     },
     onError: (err: any) => {
       const status = err?.response?.status;
