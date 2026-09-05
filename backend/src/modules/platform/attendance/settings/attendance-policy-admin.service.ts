@@ -95,12 +95,35 @@ export const FORBIDDEN_INPUT_FIELDS = [
 
 export interface SanitiseResult {
   data: Record<string, any>;
+  /** Fields the caller may not set: lifecycle, provenance, protected values. */
   refused: string[];
+  /** Fields nothing recognises. Almost always a typo. */
+  unknown: string[];
 }
 
+/**
+ * FAIL CLOSED. Anything not on the business allow-list is an error.
+ *
+ * The tempting alternative is to drop unknown keys quietly, on the grounds
+ * that a stale tab sending a field this build has not heard of is version skew
+ * rather than an attack. That reasoning is fine for a preferences endpoint and
+ * wrong for this one:
+ *
+ *     { lateArrvalUntil: '10:47' }
+ *
+ * A single transposed letter would return success, change nothing, and leave
+ * HR believing the company's late cutoff had moved. On a settings API whose
+ * values decide leave balances and salary impact, a caller being told to
+ * refresh is a far smaller cost than a policy change that silently did not
+ * happen.
+ *
+ * Unknown and forbidden are reported SEPARATELY because they need different
+ * sentences: one is "check the spelling", the other is "you cannot set that".
+ */
 export function sanitisePolicyInput(input: Record<string, any> = {}): SanitiseResult {
   const data: Record<string, any> = {};
   const refused: string[] = [];
+  const unknown: string[] = [];
 
   for (const [key, value] of Object.entries(input ?? {})) {
     if ((FORBIDDEN_INPUT_FIELDS as readonly string[]).includes(key)) {
@@ -108,15 +131,28 @@ export function sanitisePolicyInput(input: Record<string, any> = {}): SanitiseRe
       continue;
     }
     if (!(POLICY_BUSINESS_FIELDS as readonly string[]).includes(key)) {
-      // Unknown fields are dropped rather than refused: a client sending a
-      // field this version does not know about is a version skew, not an
-      // attack, and failing the whole save would block HR on a stale tab.
+      unknown.push(key);
       continue;
     }
     data[key] = value;
   }
 
-  return { data, refused };
+  return { data, refused, unknown };
+}
+
+/** Turns a rejection into a sentence somebody can act on. */
+export function describeRejection(result: SanitiseResult): string[] {
+  const messages: string[] = [];
+  if (result.refused.length > 0) {
+    messages.push(`These fields cannot be set directly: ${result.refused.join(', ')}.`);
+  }
+  if (result.unknown.length > 0) {
+    messages.push(
+      `Unrecognised field(s): ${result.unknown.join(', ')}. ` +
+        'Check the spelling, or refresh the page if it is out of date.',
+    );
+  }
+  return messages;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -203,12 +239,10 @@ export class AttendancePolicyAdminService {
     if (!fromVersionId) throw new BadRequestException('fromVersionId is required.');
     if (!effectiveFrom) throw new BadRequestException('effectiveFrom is required.');
 
-    const { data, refused } = sanitisePolicyInput(rest);
-    if (refused.length > 0) {
-      throw new BadRequestException(
-        `These fields cannot be set directly: ${refused.join(', ')}.`,
-      );
-    }
+    const sanitised = sanitisePolicyInput(rest);
+    const problems = describeRejection(sanitised);
+    if (problems.length > 0) throw new BadRequestException(problems);
+    const data = sanitised.data;
 
     const previous = await this.policyVersions.resolveById('ATTENDANCE_POLICY', fromVersionId);
     this.assertCoherent({ ...(previous ?? {}), ...data });
@@ -235,12 +269,10 @@ export class AttendancePolicyAdminService {
   async updateDraft(actor: PolicyActorLike, id: string, patch: Record<string, any>) {
     this.assertMayAdministerPolicy(actor);
 
-    const { data, refused } = sanitisePolicyInput(patch);
-    if (refused.length > 0) {
-      throw new BadRequestException(
-        `These fields cannot be set directly: ${refused.join(', ')}.`,
-      );
-    }
+    const sanitised = sanitisePolicyInput(patch);
+    const problems = describeRejection(sanitised);
+    if (problems.length > 0) throw new BadRequestException(problems);
+    const data = sanitised.data;
 
     const current = await this.policyVersions.resolveById('ATTENDANCE_POLICY', id);
     this.assertCoherent({ ...(current ?? {}), ...data });

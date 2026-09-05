@@ -3,6 +3,7 @@ import {
   AttendancePolicyAdminService,
   FORBIDDEN_INPUT_FIELDS,
   POLICY_BUSINESS_FIELDS,
+  describeRejection,
   sanitisePolicyInput,
 } from '../../src/modules/platform/attendance/settings/attendance-policy-admin.service';
 import { AccessPolicyService } from '../../src/common/services/access-policy.service';
@@ -164,10 +165,11 @@ describe('who is allowed', () => {
 describe('a request cannot supply what it does not own', () => {
   it('11. LIFECYCLE STATE CANNOT BE SMUGGLED IN', () => {
     // A payload must not be able to declare itself active.
-    const { data, refused } = sanitisePolicyInput({
+    const { data, refused, unknown } = sanitisePolicyInput({
       lateLoginPenaltyUnits: 2, status: 'ACTIVE', version: 9,
     });
     expect(refused).toEqual(expect.arrayContaining(['status', 'version']));
+    expect(unknown).toEqual([]);
     expect(data).not.toHaveProperty('status');
     expect(data.lateLoginPenaltyUnits).toBe(2);
   });
@@ -200,18 +202,48 @@ describe('a request cannot supply what it does not own', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('15. an UNKNOWN field is dropped rather than refused', () => {
-    // Version skew, not an attack: a stale tab sending a field this build does
-    // not know about should not block HR from saving.
-    const { data, refused } = sanitisePolicyInput({ lateLoginPenaltyUnits: 2, someFutureField: 1 });
-    expect(refused).toEqual([]);
-    expect(data).toEqual({ lateLoginPenaltyUnits: 2 });
+  it('15. A TYPO IS REJECTED, NOT QUIETLY IGNORED', () => {
+    // The reason this endpoint fails closed. One transposed letter would
+    // otherwise return success, change nothing, and leave HR believing the
+    // company's late cutoff had moved.
+    const result = sanitisePolicyInput({ lateArrvalUntil: '10:47' });
+    expect(result.unknown).toEqual(['lateArrvalUntil']);
+    expect(result.data).toEqual({});
+    expect(describeRejection(result)[0]).toMatch(/check the spelling/i);
+  });
+
+  it('15b. and a typo fails the whole save rather than half of it', async () => {
+    const { service, policyVersions } = makeService();
+    await expect(
+      service.updateDraft(HR, 'd1', { lateArrivalUntil: '11:55', lateArrvalUntil: '10:47' }),
+    ).rejects.toThrow(BadRequestException);
+    // The correctly-spelled sibling must not have been applied on its own.
+    expect(policyVersions.updateDraft).not.toHaveBeenCalled();
+  });
+
+  it('15c. an unknown future field is rejected too', async () => {
+    const { service } = makeService();
+    await expect(service.updateDraft(HR, 'd1', { someFutureField: 1 } as any))
+      .rejects.toThrow(BadRequestException);
+  });
+
+  it('15d. UNKNOWN AND FORBIDDEN GET DIFFERENT SENTENCES', () => {
+    // "Check the spelling" and "you cannot set that" are different problems and
+    // a caller can only act on the right one.
+    const result = sanitisePolicyInput({ status: 'ACTIVE', lateArrvalUntil: '10:47' });
+    const messages = describeRejection(result);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toMatch(/cannot be set directly/i);
+    expect(messages[1]).toMatch(/unrecognised/i);
   });
 
   it('16. required presence is NOT a business field a client may set', () => {
     // Two columns still hold it and neither is canonical yet.
     expect(POLICY_BUSINESS_FIELDS as readonly string[]).not.toContain('minimumWorkingMinutes');
-    expect(sanitisePolicyInput({ minimumWorkingMinutes: 400 }).data).toEqual({});
+    const result = sanitisePolicyInput({ minimumWorkingMinutes: 400 });
+    expect(result.data).toEqual({});
+    // Not settable, and the caller is told rather than left guessing.
+    expect([...result.refused, ...result.unknown]).toContain('minimumWorkingMinutes');
   });
 
   it('17. the two lists never overlap', () => {

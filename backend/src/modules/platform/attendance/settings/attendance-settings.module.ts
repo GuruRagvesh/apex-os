@@ -3,6 +3,8 @@ import { SettingsModule } from '../../settings/settings.module';
 import { PolicyVersionModule } from '../policy/policy-version.module';
 import { AttendanceSettingsService } from './attendance-settings.service';
 import { AttendanceSettingsController } from './attendance-settings.controller';
+import { AttendancePolicyAdminService } from './attendance-policy-admin.service';
+import { AttendancePolicyController } from './attendance-policy.controller';
 
 /**
  * Attendance Settings (Phase 8).
@@ -23,8 +25,8 @@ import { AttendanceSettingsController } from './attendance-settings.controller';
   // through PolicyVersionService's lifecycle, Finance recipients through the
   // payroll controller. This module introduces no second store.
   imports: [SettingsModule, PolicyVersionModule],
-  controllers: [AttendanceSettingsController],
-  providers: [AttendanceSettingsService],
-  exports: [AttendanceSettingsService],
+  controllers: [AttendanceSettingsController, AttendancePolicyController],
+  providers: [AttendanceSettingsService, AttendancePolicyAdminService],
+  exports: [AttendanceSettingsService, AttendancePolicyAdminService],
 })
 export class AttendanceSettingsModule {}

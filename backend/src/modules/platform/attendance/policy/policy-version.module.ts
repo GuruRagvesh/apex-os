@@ -4,10 +4,13 @@ import { PolicyVersionService } from './policy-version.service';
 /**
  * Versioned policy lifecycle (Attendance Base Layer, BL-4).
  *
- * No controller yet, matching the calendar and timeline modules: policy
- * activation is a maker-checker action and must not be exposed over HTTP until
- * the admin surface (BL-6) defines its permissions. TVAService and
- * PrismaService arrive through the global CommonModule.
+ * Still no controller of its own. The admin surface this module was waiting
+ * for now exists: AttendancePolicyController, in the attendance settings
+ * module, which supplies the authority that approve() does not carry and maps
+ * the maker-checker refusals onto status codes. Activation stays restricted
+ * here, to ADMIN or SUPER_ADMIN and never the draft's creator.
+ *
+ * TVAService and PrismaService arrive through the global CommonModule.
  */
 @Module({
   providers: [PolicyVersionService],
