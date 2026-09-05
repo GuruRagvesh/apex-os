@@ -5,23 +5,27 @@
  * are an authority question and a date question, and both are decidable from
  * their arguments.
  *
- * THE UNIT IS DAYS, NOT CALENDAR MONTHS.
+ * TWO UNITS, AND WHICH ONE APPLIES IS A PROPERTY OF THE POLICY.
  *
- * Management describes the rule as "one month, extendable to two". The shipped
- * schema describes it as LeavePolicy.compOffExpiryDays, defaulting to 30, and
- * the existing grant path already computes expiry by adding days. Those agree
- * for a 30-day month and disagree elsewhere: 5 August plus thirty days is
- * 4 September, not 5 September.
+ * Management approved calendar months: one month by default, two months from
+ * the original grant as the absolute ceiling. A 5 September grant therefore
+ * expires 5 October and can never outlive 5 November.
  *
- * Days are kept, because changing the unit would silently move the expiry of
- * every credit already granted. The discrepancy is real and is reported rather
- * than papered over -- see COMP_OFF_UNIT_NOTE.
+ * The shipped schema predates that decision. LeavePolicy.compOffExpiryDays is
+ * a DAYS field defaulting to 30, and the existing grant path adds days. Those
+ * two rules agree for a 30-day month and disagree elsewhere -- 5 August plus
+ * thirty days is 4 September, not 5 September.
+ *
+ * So the old field is not reinterpreted. A policy carrying the new month fields
+ * uses calendar months; a policy without them keeps doing exactly what it does
+ * today. Nothing already granted moves, because a stored expiry is authoritative
+ * and this module never recomputes one.
  */
 
 export const COMP_OFF_UNIT_NOTE =
-  'Comp off validity is configured and calculated in DAYS (compOffExpiryDays), ' +
-  'not calendar months. Thirty days and one month coincide only for a 30-day ' +
-  'month.';
+  'Comp off validity is configured in calendar months on current policy ' +
+  'versions. Older policies still carry a days-based expiry, which is left ' +
+  'alone: thirty days and one month coincide only for a 30-day month.';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Authority
@@ -126,10 +130,25 @@ export function mayTransition(from: string, to: RequestStatus): boolean {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface CompOffValidityPolicy {
-  /** Days a credit lives by default. LeavePolicy.compOffExpiryDays. */
-  defaultValidityDays: number;
-  /** Absolute days from the GRANT date, extensions included. */
-  maximumTotalValidityDays: number;
+  /** VNext. Calendar months a credit lives by default. */
+  defaultValidityMonths?: number | null;
+  /** VNext. Absolute calendar months from the GRANT date, extensions included. */
+  maximumTotalValidityMonths?: number | null;
+  /** Legacy. LeavePolicy.compOffExpiryDays. Left meaning exactly what it means. */
+  defaultValidityDays?: number | null;
+}
+
+export type ValidityUnit = 'MONTHS' | 'DAYS';
+
+/**
+ * Which arithmetic this policy asks for.
+ *
+ * Presence of the month fields is the signal. A policy version issued before
+ * the month decision has none, and must keep behaving as it always has rather
+ * than having its stored intent reinterpreted.
+ */
+export function validityUnit(policy: CompOffValidityPolicy): ValidityUnit {
+  return typeof policy.defaultValidityMonths === 'number' ? 'MONTHS' : 'DAYS';
 }
 
 export function addDays(from: Date, days: number): Date {
@@ -138,8 +157,39 @@ export function addDays(from: Date, days: number): Date {
   return out;
 }
 
+/**
+ * Calendar months, with the month-end case handled rather than left to
+ * JavaScript.
+ *
+ * setUTCMonth OVERFLOWS: 31 January plus one month becomes 3 March, because
+ * February has no 31st and the excess spills forward. A comp off granted on the
+ * 31st would then outlive one granted on the 28th, which is not a rule anybody
+ * wrote. The day is clamped to the last day of the target month instead, so
+ * 31 January plus one month is 28 February -- or the 29th in a leap year.
+ */
+export function addMonths(from: Date, months: number): Date {
+  const year = from.getUTCFullYear();
+  const month = from.getUTCMonth();
+  const day = from.getUTCDate();
+
+  const targetMonthStart = new Date(Date.UTC(year, month + months, 1));
+  const lastDayOfTarget = new Date(
+    Date.UTC(targetMonthStart.getUTCFullYear(), targetMonthStart.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+
+  return new Date(
+    Date.UTC(
+      targetMonthStart.getUTCFullYear(),
+      targetMonthStart.getUTCMonth(),
+      Math.min(day, lastDayOfTarget),
+    ),
+  );
+}
+
 export function defaultExpiry(grantedOn: Date, policy: CompOffValidityPolicy): Date {
-  return addDays(grantedOn, policy.defaultValidityDays);
+  return validityUnit(policy) === 'MONTHS'
+    ? addMonths(grantedOn, policy.defaultValidityMonths as number)
+    : addDays(grantedOn, policy.defaultValidityDays ?? 30);
 }
 
 /**
@@ -149,14 +199,20 @@ export function defaultExpiry(grantedOn: Date, policy: CompOffValidityPolicy): D
  * mistake that makes the ceiling meaningless: each extension would move the
  * baseline, and a credit could be walked forward indefinitely one extension at
  * a time. Management's rule is a total, not an increment.
+ *
+ * Returns NULL for a legacy policy, which never defined a maximum. That is not
+ * an unlimited ceiling -- it is an absent rule, and mayExtend refuses rather
+ * than inventing one.
  */
-export function expiryCeiling(grantedOn: Date, policy: CompOffValidityPolicy): Date {
-  return addDays(grantedOn, policy.maximumTotalValidityDays);
+export function expiryCeiling(grantedOn: Date, policy: CompOffValidityPolicy): Date | null {
+  if (typeof policy.maximumTotalValidityMonths !== 'number') return null;
+  return addMonths(grantedOn, policy.maximumTotalValidityMonths);
 }
 
 export type ExtensionRefusal =
   | 'NOT_LATER_THAN_CURRENT'
   | 'BEYOND_MAXIMUM_VALIDITY'
+  | 'NO_MAXIMUM_CONFIGURED'
   | 'CREDIT_ALREADY_USED'
   | 'CREDIT_EXPIRED'
   | 'CREDIT_CANCELLED'
@@ -166,8 +222,8 @@ export interface ExtensionVerdict {
   allowed: boolean;
   refusal: ExtensionRefusal | null;
   reason: string | null;
-  /** The latest date this extension could have asked for. */
-  ceiling: Date;
+  /** The latest date this extension could have asked for, or null if unruled. */
+  ceiling: Date | null;
 }
 
 export interface CreditFacts {
@@ -202,6 +258,16 @@ export function mayExtend(
     ceiling,
   });
 
+  // An absent maximum is an unwritten rule, not permission. Extending under a
+  // policy that never defined a ceiling would let this feature invent one.
+  if (ceiling === null) {
+    return verdict(
+      'NO_MAXIMUM_CONFIGURED',
+      'This leave policy does not define a maximum comp off validity. HR must ' +
+        'set one before a credit can be extended.',
+    );
+  }
+
   if (!(proposedExpiry instanceof Date) || Number.isNaN(proposedExpiry.getTime())) {
     return verdict('MALFORMED_DATE', 'The new expiry date could not be read.');
   }
@@ -224,7 +290,8 @@ export function mayExtend(
     return verdict(
       'BEYOND_MAXIMUM_VALIDITY',
       `A comp off cannot be valid beyond ${ceiling.toISOString().slice(0, 10)}, ` +
-        `which is ${policy.maximumTotalValidityDays} days from the date it was granted.`,
+        `which is ${policy.maximumTotalValidityMonths} months from the date it ` +
+        'was granted.',
     );
   }
 

@@ -1,6 +1,8 @@
 import {
   COMP_OFF_UNIT_NOTE,
   addDays,
+  addMonths,
+  validityUnit,
   claimEligibility,
   defaultExpiry,
   expiryCeiling,
@@ -14,15 +16,18 @@ import {
 /**
  * Comp off authority and validity.
  *
- * The policy fixture is deliberately NOT the shipped default. Production is
- * 30/60; these are 21/45, so a hardcoded default cannot pass for a
- * configuration lookup.
+ * The policy fixture is deliberately NOT the approved default. Management
+ * approved 1 and 2 months; these are 2 and 5, so a hardcoded default cannot
+ * pass for a configuration lookup.
  */
 
 const POLICY: CompOffValidityPolicy = {
-  defaultValidityDays: 21,
-  maximumTotalValidityDays: 45,
+  defaultValidityMonths: 2,
+  maximumTotalValidityMonths: 5,
 };
+
+/** A policy version issued before the month decision. Days, as it always was. */
+const LEGACY: CompOffValidityPolicy = { defaultValidityDays: 21 };
 
 const GRANTED = new Date(Date.UTC(2026, 8, 5)); // 5 September 2026
 
@@ -135,28 +140,73 @@ describe('a request is decided once', () => {
 });
 
 // ════════════════════════════════════════════════════════════════════════════
-describe('validity is measured in days, from the grant', () => {
-  it('16. THE UNIT IS DAYS AND THE DISCREPANCY IS RECORDED', () => {
-    // The shipped schema is compOffExpiryDays. Management says "one month".
-    // Those coincide only for a 30-day month, and changing the unit would move
-    // the expiry of every credit already granted.
-    expect(COMP_OFF_UNIT_NOTE).toMatch(/DAYS/);
-    expect(COMP_OFF_UNIT_NOTE).toMatch(/coincide only/i);
+describe('validity is calendar months, from the grant', () => {
+  it('16. the unit is a property of the POLICY, not a constant', () => {
+    expect(validityUnit(POLICY)).toBe('MONTHS');
+    expect(validityUnit(LEGACY)).toBe('DAYS');
+    expect(COMP_OFF_UNIT_NOTE).toMatch(/calendar months/i);
   });
 
-  it('17. default expiry uses the CONFIGURED days, not 30', () => {
-    // 5 Sep + 21 = 26 Sep.
-    expect(defaultExpiry(GRANTED, POLICY).toISOString().slice(0, 10)).toBe('2026-09-26');
+  it('17. MANAGEMENT’S WORKED EXAMPLE, with the approved defaults', () => {
+    // 5 Sep grant, 1 month default, 2 month ceiling.
+    const approved: CompOffValidityPolicy = {
+      defaultValidityMonths: 1, maximumTotalValidityMonths: 2,
+    };
+    expect(defaultExpiry(GRANTED, approved).toISOString().slice(0, 10)).toBe('2026-10-05');
+    expect(expiryCeiling(GRANTED, approved)!.toISOString().slice(0, 10)).toBe('2026-11-05');
   });
 
-  it('18. THE CEILING IS MEASURED FROM THE GRANT DATE', () => {
-    // 5 Sep + 45 = 20 Oct.
-    expect(expiryCeiling(GRANTED, POLICY).toISOString().slice(0, 10)).toBe('2026-10-20');
+  it('18. default expiry uses the CONFIGURED months', () => {
+    // 5 Sep + 2 months = 5 Nov, not 5 Oct.
+    expect(defaultExpiry(GRANTED, POLICY).toISOString().slice(0, 10)).toBe('2026-11-05');
   });
 
-  it('19. and the configured maximum is read, not assumed', () => {
-    const wider = { ...POLICY, maximumTotalValidityDays: 60 };
-    expect(expiryCeiling(GRANTED, wider).toISOString().slice(0, 10)).toBe('2026-11-04');
+  it('19. THE CEILING IS MEASURED FROM THE GRANT DATE', () => {
+    // 5 Sep + 5 months = 5 Feb.
+    expect(expiryCeiling(GRANTED, POLICY)!.toISOString().slice(0, 10)).toBe('2027-02-05');
+  });
+
+  it('20. A LEGACY POLICY KEEPS DOING EXACTLY WHAT IT DID', () => {
+    // Reinterpreting compOffExpiryDays as months would silently move the
+    // expiry of every credit granted under it.
+    expect(defaultExpiry(GRANTED, LEGACY).toISOString().slice(0, 10)).toBe('2026-09-26');
+  });
+
+  it('21. AND A LEGACY POLICY HAS NO CEILING — an absent rule, not an open one', () => {
+    // It never defined a maximum. Inventing one here would be this feature
+    // writing policy.
+    expect(expiryCeiling(GRANTED, LEGACY)).toBeNull();
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+describe('calendar month arithmetic', () => {
+  it('22. THE MONTH END IS CLAMPED, NOT OVERFLOWED', () => {
+    // setUTCMonth would make 31 January plus one month into 3 March, so a comp
+    // off granted on the 31st would outlive one granted on the 28th. Nobody
+    // wrote that rule.
+    expect(addMonths(new Date(Date.UTC(2026, 0, 31)), 1).toISOString().slice(0, 10))
+      .toBe('2026-02-28');
+  });
+
+  it('23. and a leap February takes the 29th', () => {
+    expect(addMonths(new Date(Date.UTC(2028, 0, 31)), 1).toISOString().slice(0, 10))
+      .toBe('2028-02-29');
+  });
+
+  it('24. 31 May plus one month is 30 June', () => {
+    expect(addMonths(new Date(Date.UTC(2026, 4, 31)), 1).toISOString().slice(0, 10))
+      .toBe('2026-06-30');
+  });
+
+  it('25. an ordinary date keeps its day of month', () => {
+    expect(addMonths(new Date(Date.UTC(2026, 8, 5)), 2).toISOString().slice(0, 10))
+      .toBe('2026-11-05');
+  });
+
+  it('26. and it crosses a year boundary', () => {
+    expect(addMonths(new Date(Date.UTC(2026, 10, 15)), 3).toISOString().slice(0, 10))
+      .toBe('2027-02-15');
   });
 });
 
@@ -165,77 +215,82 @@ describe('extension cannot outrun the ceiling', () => {
   const credit = (over: any = {}) => ({
     status: 'AVAILABLE',
     grantedOn: GRANTED,
-    currentExpiry: defaultExpiry(GRANTED, POLICY), // 26 Sep
+    currentExpiry: defaultExpiry(GRANTED, POLICY), // 5 Nov
     ...over,
   });
 
-  it('20. a later date within the ceiling is allowed', () => {
-    const v = mayExtend(credit(), new Date(Date.UTC(2026, 9, 10)), POLICY); // 10 Oct
-    expect(v.allowed).toBe(true);
+  // Grant 5 Sep, default +2 months = 5 Nov, ceiling +5 months = 5 Feb 2027.
+  it('27. a later date within the ceiling is allowed', () => {
+    expect(mayExtend(credit(), new Date(Date.UTC(2026, 11, 10)), POLICY).allowed).toBe(true);
   });
 
-  it('21. the ceiling date ITSELF is allowed', () => {
-    const v = mayExtend(credit(), new Date(Date.UTC(2026, 9, 20)), POLICY); // 20 Oct
-    expect(v.allowed).toBe(true);
+  it('28. the ceiling date ITSELF is allowed', () => {
+    expect(mayExtend(credit(), new Date(Date.UTC(2027, 1, 5)), POLICY).allowed).toBe(true);
   });
 
-  it('22. ONE DAY BEYOND IS REFUSED', () => {
-    const v = mayExtend(credit(), new Date(Date.UTC(2026, 9, 21)), POLICY); // 21 Oct
+  it('29. ONE DAY BEYOND IS REFUSED', () => {
+    const v = mayExtend(credit(), new Date(Date.UTC(2027, 1, 6)), POLICY);
     expect(v.allowed).toBe(false);
     expect(v.refusal).toBe('BEYOND_MAXIMUM_VALIDITY');
-    expect(v.reason).toMatch(/2026-10-20/);
-    expect(v.reason).toMatch(/45 days from the date it was granted/i);
+    expect(v.reason).toMatch(/2027-02-05/);
+    expect(v.reason).toMatch(/5 months from the date it was granted/i);
   });
 
-  it('23. REPEATED EXTENSIONS CANNOT WALK PAST THE CEILING', () => {
+  it('40. REPEATED EXTENSIONS CANNOT WALK PAST THE CEILING', () => {
     // The mistake this guards: computing the ceiling from the CURRENT expiry
     // would move the baseline each time, and a credit could be extended
     // forever one step at a time.
-    let expiry = defaultExpiry(GRANTED, POLICY);       // 26 Sep
-    for (const target of [Date.UTC(2026, 9, 5), Date.UTC(2026, 9, 15), Date.UTC(2026, 9, 20)]) {
+    let expiry = defaultExpiry(GRANTED, POLICY); // 5 Nov
+    for (const target of [Date.UTC(2026, 11, 1), Date.UTC(2027, 0, 10), Date.UTC(2027, 1, 5)]) {
       const v = mayExtend(credit({ currentExpiry: expiry }), new Date(target), POLICY);
       expect(v.allowed).toBe(true);
       expiry = new Date(target);
     }
-    // Now at the ceiling. Nothing further is possible.
     const past = mayExtend(credit({ currentExpiry: expiry }),
-      new Date(Date.UTC(2026, 9, 21)), POLICY);
-    expect(past.allowed).toBe(false);
+      new Date(Date.UTC(2027, 1, 6)), POLICY);
     expect(past.refusal).toBe('BEYOND_MAXIMUM_VALIDITY');
   });
 
-  it('24. an extension must move FORWARD', () => {
-    const v = mayExtend(credit(), new Date(Date.UTC(2026, 8, 20)), POLICY); // 20 Sep, earlier
-    expect(v.refusal).toBe('NOT_LATER_THAN_CURRENT');
+  it('41. an extension must move FORWARD', () => {
+    expect(mayExtend(credit(), new Date(Date.UTC(2026, 9, 20)), POLICY).refusal)
+      .toBe('NOT_LATER_THAN_CURRENT');
   });
 
-  it('25. AN EXTENSION TO THE SAME DATE IS NOT AN EXTENSION', () => {
+  it('42. AN EXTENSION TO THE SAME DATE IS NOT AN EXTENSION', () => {
     // Recording one would put a decision in the audit trail that had no effect.
-    const v = mayExtend(credit(), defaultExpiry(GRANTED, POLICY), POLICY);
-    expect(v.refusal).toBe('NOT_LATER_THAN_CURRENT');
+    expect(mayExtend(credit(), defaultExpiry(GRANTED, POLICY), POLICY).refusal)
+      .toBe('NOT_LATER_THAN_CURRENT');
   });
 
-  it('26. a spent credit cannot be extended', () => {
+  it('43. a spent credit cannot be extended', () => {
     // Lengthening its life would imply it could be spent again.
-    expect(mayExtend(credit({ status: 'USED' }), new Date(Date.UTC(2026, 9, 10)), POLICY).refusal)
+    expect(mayExtend(credit({ status: 'USED' }), new Date(Date.UTC(2026, 11, 10)), POLICY).refusal)
       .toBe('CREDIT_ALREADY_USED');
   });
 
-  it('27. nor an expired or cancelled one', () => {
-    expect(mayExtend(credit({ status: 'EXPIRED' }), new Date(Date.UTC(2026, 9, 10)), POLICY).refusal)
+  it('44. nor an expired or cancelled one', () => {
+    expect(mayExtend(credit({ status: 'EXPIRED' }), new Date(Date.UTC(2026, 11, 10)), POLICY).refusal)
       .toBe('CREDIT_EXPIRED');
-    expect(mayExtend(credit({ status: 'CANCELLED' }), new Date(Date.UTC(2026, 9, 10)), POLICY).refusal)
+    expect(mayExtend(credit({ status: 'CANCELLED' }), new Date(Date.UTC(2026, 11, 10)), POLICY).refusal)
       .toBe('CREDIT_CANCELLED');
   });
 
-  it('28. a malformed date is refused, never coerced', () => {
+  it('35. a malformed date is refused, never coerced', () => {
     expect(mayExtend(credit(), new Date('not a date'), POLICY).refusal).toBe('MALFORMED_DATE');
   });
 
-  it('29. every verdict carries the ceiling, so a screen can explain itself', () => {
+  it('36. A LEGACY POLICY REFUSES EXTENSION RATHER THAN INVENTING A CEILING', () => {
+    const v = mayExtend(credit(), new Date(Date.UTC(2026, 11, 10)), LEGACY);
+    expect(v.allowed).toBe(false);
+    expect(v.refusal).toBe('NO_MAXIMUM_CONFIGURED');
+    expect(v.ceiling).toBeNull();
+    expect(v.reason).toMatch(/HR must set one/i);
+  });
+
+  it('37. every verdict carries the ceiling, so a screen can explain itself', () => {
     for (const status of ['AVAILABLE', 'USED', 'EXPIRED']) {
-      const v = mayExtend(credit({ status }), new Date(Date.UTC(2026, 9, 10)), POLICY);
-      expect(v.ceiling.toISOString().slice(0, 10)).toBe('2026-10-20');
+      const v = mayExtend(credit({ status }), new Date(Date.UTC(2026, 11, 10)), POLICY);
+      expect(v.ceiling!.toISOString().slice(0, 10)).toBe('2027-02-05');
     }
   });
 });
@@ -269,14 +324,14 @@ describe('the claimed day must fall inside employment', () => {
 });
 
 // ════════════════════════════════════════════════════════════════════════════
-describe('day arithmetic', () => {
-  it('35. adding days crosses month ends correctly', () => {
+describe('day arithmetic, for legacy policies', () => {
+  it('38. adding days crosses month ends correctly', () => {
     // 5 Aug + 30 = 4 Sep, NOT 5 Sep. Precisely why the unit is worth naming.
     expect(addDays(new Date(Date.UTC(2026, 7, 5)), 30).toISOString().slice(0, 10))
       .toBe('2026-09-04');
   });
 
-  it('36. and leap days', () => {
+  it('39. and leap days', () => {
     expect(addDays(new Date(Date.UTC(2028, 1, 20)), 10).toISOString().slice(0, 10))
       .toBe('2028-03-01');
   });
