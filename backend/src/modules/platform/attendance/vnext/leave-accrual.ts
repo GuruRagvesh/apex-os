@@ -112,13 +112,42 @@ export interface AccrualInput {
   policy?: LeaveEntitlementPolicy;
 }
 
+/**
+ * Whether this entitlement is an ANSWER or an OPEN QUESTION.
+ *
+ * The distinction that must survive into analytics. "This employee has accrued
+ * nothing" and "we cannot say what this employee has accrued" are different
+ * facts that happen to carry the same number, and a report that averages them
+ * together, or shows both as a clean zero, is quietly wrong about people.
+ *
+ * UNRESOLVED never settles. A caller may DISPLAY zero provisionally, but it may
+ * not deduct against it.
+ */
+export type AccrualResolution = 'RESOLVED' | 'UNRESOLVED';
+
+export type UnresolvedReason =
+  /** No joining date on the employee master. Accrual has no start. */
+  | 'MISSING_JOINING_DATE'
+  /** Management has not defined a leave policy for this category. */
+  | 'NO_POLICY_FOR_CATEGORY';
+
 export interface Accrual {
+  resolution: AccrualResolution;
+  /** Empty when RESOLVED. Never collapsed to a single reason -- a consultant
+   *  with no joining date is unresolved twice over, and fixing one does not
+   *  make the answer knowable. */
+  unresolvedReasons: UnresolvedReason[];
   financialYear: string;
   eligibleMonths: number;
   casualLeaveUnits: Units;
   emergencyLeaveUnits: Units;
   /** Set when the answer rests on something nobody has ruled on. */
   warnings: string[];
+}
+
+/** May this entitlement be settled against? Never true when unresolved. */
+export function isEntitlementKnown(accrual: Accrual): boolean {
+  return accrual.resolution === 'RESOLVED';
 }
 
 /**
@@ -141,23 +170,32 @@ export interface Accrual {
 export function accrue(input: AccrualInput): Accrual {
   const policy = input.policy ?? ENTITLEMENT_BY_CATEGORY[input.category];
   const warnings: string[] = [];
+  const unresolvedReasons: UnresolvedReason[] = [];
   const fyStart = financialYearStart(input.asOf);
   const label = financialYearLabel(input.asOf);
 
   if (!isPolicyRuled(input.category)) {
     warnings.push(`NO_LEAVE_POLICY_FOR_${input.category}`);
+    unresolvedReasons.push('NO_POLICY_FOR_CATEGORY');
   }
 
   if (!input.joiningDate) {
     warnings.push('MISSING_JOINING_DATE');
-    return {
-      financialYear: label,
-      eligibleMonths: 0,
-      casualLeaveUnits: 0,
-      emergencyLeaveUnits: 0,
-      warnings,
-    };
+    unresolvedReasons.push('MISSING_JOINING_DATE');
   }
+
+  const unresolved = (over: Partial<Accrual> = {}): Accrual => ({
+    resolution: 'UNRESOLVED',
+    unresolvedReasons,
+    financialYear: label,
+    eligibleMonths: 0,
+    casualLeaveUnits: 0,
+    emergencyLeaveUnits: 0,
+    warnings,
+    ...over,
+  });
+
+  if (unresolvedReasons.length > 0) return unresolved();
 
   // Accrual begins at the later of joining and the start of this financial
   // year: last year's entitlement belongs to last year's balance.
@@ -171,7 +209,10 @@ export function accrue(input: AccrualInput): Accrual {
 
   if (to < from) {
     // Joined after the date being asked about, or left before this year began.
+    // This IS a resolved answer: we know exactly why it is zero.
     return {
+      resolution: 'RESOLVED',
+      unresolvedReasons: [],
       financialYear: label,
       eligibleMonths: 0,
       casualLeaveUnits: 0,
@@ -183,6 +224,8 @@ export function accrue(input: AccrualInput): Accrual {
   const eligibleMonths = inclusiveMonthSpan(from, to);
 
   return {
+    resolution: 'RESOLVED',
+    unresolvedReasons: [],
     financialYear: label,
     eligibleMonths,
     casualLeaveUnits: eligibleMonths * policy.casualLeaveUnitsPerMonth,

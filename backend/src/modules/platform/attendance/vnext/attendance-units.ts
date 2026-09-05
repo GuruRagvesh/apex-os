@@ -246,7 +246,16 @@ export interface ConsequenceInput {
   policy: PenaltyPolicy;
 }
 
+/**
+ * Whether this layer reached a verdict at all.
+ *
+ * DEFER_TO_CONTEXT is not a small penalty; it is the absence of a decision, and
+ * a caller must route it to the evaluator rather than settle it.
+ */
+export type ConsequenceOutcome = 'SETTLED' | 'DEFER_TO_CONTEXT';
+
 export interface Consequence {
+  outcome: ConsequenceOutcome;
   arrivalUnits: Units;
   shortfallUnits: Units;
   /** Before the cap. Kept so the cap is visible rather than implied. */
@@ -257,7 +266,20 @@ export interface Consequence {
   reasons: string[];
 }
 
-export function arrivalPenaltyUnits(arrival: ArrivalClass, policy: PenaltyPolicy): Units {
+/**
+ * Units for an arrival, or NULL when this layer cannot answer.
+ *
+ * NO_ARRIVAL returns null, NOT zero. Zero is a verdict -- "nothing owed" -- and
+ * an absent punch is not a verdict, it is an open question: approved leave, a
+ * holiday, a weekly off, somebody not yet employed, a missing punch, or a
+ * genuine no-show. Only the evaluator, holding the calendar and the leave
+ * ledger, can tell which.
+ *
+ * Returning zero would have been numerically identical and semantically a lie,
+ * and the lie is the dangerous kind: a no-show and a public holiday would both
+ * read as a clean day in every report built on top of this.
+ */
+export function arrivalPenaltyUnits(arrival: ArrivalClass, policy: PenaltyPolicy): Units | null {
   switch (arrival) {
     case 'ON_TIME':
     case 'FLEXI':
@@ -269,11 +291,7 @@ export function arrivalPenaltyUnits(arrival: ArrivalClass, policy: PenaltyPolicy
     case 'FULL_DAY_ABSENCE':
       return policy.fullDayPenaltyUnits;
     case 'NO_ARRIVAL':
-      // Deliberately NOT a full-day penalty. An absent punch may be a missing
-      // punch, a leave, a holiday or a weekly off, and this function cannot
-      // tell which. The evaluator decides; inventing a consequence here would
-      // charge somebody a day for a hardware failure.
-      return 0;
+      return null;
   }
 }
 
@@ -292,6 +310,22 @@ export function arrivalPenaltyUnits(arrival: ArrivalClass, policy: PenaltyPolicy
 export function computeConsequence(input: ConsequenceInput): Consequence {
   const reasons: string[] = [];
   const arrivalUnits = arrivalPenaltyUnits(input.arrival, input.policy);
+
+  // No arrival means no verdict. Every field below stays zero so a caller that
+  // ignores `outcome` under-charges rather than over-charges, but the honest
+  // answer is that this employee-day has not been decided.
+  if (arrivalUnits === null) {
+    return {
+      outcome: 'DEFER_TO_CONTEXT',
+      arrivalUnits: 0,
+      shortfallUnits: 0,
+      rawUnits: 0,
+      totalUnits: 0,
+      capped: false,
+      reasons: ['NO_ARRIVAL', 'DEFER_TO_CONTEXT'],
+    };
+  }
+
   if (arrivalUnits > 0) reasons.push(input.arrival);
 
   const shortfallUnits = input.shortfall ? input.policy.presenceShortfallPenaltyUnits : 0;
@@ -302,7 +336,20 @@ export function computeConsequence(input: ConsequenceInput): Consequence {
   const capped = totalUnits < rawUnits;
   if (capped) reasons.push('DAILY_MAXIMUM_APPLIED');
 
-  return { arrivalUnits, shortfallUnits, rawUnits, totalUnits, capped, reasons };
+  return {
+    outcome: 'SETTLED',
+    arrivalUnits,
+    shortfallUnits,
+    rawUnits,
+    totalUnits,
+    capped,
+    reasons,
+  };
+}
+
+/** May this consequence be settled against a leave balance? */
+export function maySettle(consequence: Consequence): boolean {
+  return consequence.outcome === 'SETTLED';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

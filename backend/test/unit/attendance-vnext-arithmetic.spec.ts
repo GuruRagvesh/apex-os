@@ -8,6 +8,7 @@ import {
   expectedCompletionMinutes,
   hasPresenceShortfall,
   legacyFloatToUnits,
+  maySettle,
   minutesOfDay,
   presenceMinutes,
   settle,
@@ -22,6 +23,7 @@ import {
   financialYearLabel,
   financialYearOf,
   inclusiveMonthSpan,
+  isEntitlementKnown,
   isPolicyRuled,
 } from '../../src/modules/platform/attendance/vnext/leave-accrual';
 
@@ -112,12 +114,34 @@ describe('arrival bands, on the exact boundaries', () => {
     expect(classifyArrival(at('14:01'), POLICY)).toBe('FULL_DAY_ABSENCE');
   });
 
-  it('11. NO PUNCH IS NOT AN ARRIVAL, AND COSTS NOTHING HERE', () => {
-    // It may be a missing punch, a leave, a holiday or a weekly off, and this
-    // function cannot tell which. Charging a day for a hardware failure is the
-    // failure mode being avoided.
+  it('11. NO PUNCH IS NOT AN ARRIVAL, AND HAS NO VERDICT HERE', () => {
+    // NULL, not zero. Zero is a verdict -- "nothing owed" -- and an absent
+    // punch is an open question: leave, holiday, weekly off, not yet employed,
+    // missing punch, or a genuine no-show. Returning zero would be numerically
+    // identical and semantically a lie, and the lie is the dangerous kind: a
+    // no-show and a public holiday would both read as a clean day.
     expect(classifyArrival(null, POLICY)).toBe('NO_ARRIVAL');
-    expect(arrivalPenaltyUnits('NO_ARRIVAL', DEFAULT_PENALTY_POLICY)).toBe(0);
+    expect(arrivalPenaltyUnits('NO_ARRIVAL', DEFAULT_PENALTY_POLICY)).toBeNull();
+  });
+
+  it('11b. and the consequence DEFERS rather than settling at zero', () => {
+    const result = computeConsequence({
+      arrival: 'NO_ARRIVAL', shortfall: true, policy: DEFAULT_PENALTY_POLICY,
+    });
+    expect(result.outcome).toBe('DEFER_TO_CONTEXT');
+    expect(maySettle(result)).toBe(false);
+    expect(result.reasons).toContain('DEFER_TO_CONTEXT');
+    // Every number stays zero, so a caller ignoring `outcome` under-charges
+    // rather than over-charges -- but it must not settle on this.
+    expect(result.totalUnits).toBe(0);
+  });
+
+  it('11c. a real arrival always reaches a verdict', () => {
+    for (const arrival of ['ON_TIME', 'FLEXI', 'LATE', 'HALF_DAY_ARRIVAL', 'FULL_DAY_ABSENCE'] as const) {
+      const r = computeConsequence({ arrival, shortfall: false, policy: DEFAULT_PENALTY_POLICY });
+      expect(r.outcome).toBe('SETTLED');
+      expect(maySettle(r)).toBe(true);
+    }
   });
 });
 
@@ -273,6 +297,14 @@ describe('casual leave accrues; emergency leave does not', () => {
   const march = new Date(Date.UTC(2027, 2, 31)); // end of FY 2026-27
   const joined = (m: number) => new Date(Date.UTC(2026, m, 1));
 
+  it('31b. an ordinary accrual is RESOLVED', () => {
+    const a = accrue({
+      joiningDate: joined(3), lastWorkingDate: null, category: 'CONFIRMED', asOf: march,
+    });
+    expect(a.resolution).toBe('RESOLVED');
+    expect(isEntitlementKnown(a)).toBe(true);
+  });
+
   it('32. MANAGEMENT’S PRORATION TABLE, EXACTLY', () => {
     const expected: Array<[number, number]> = [
       [3, 12], // April
@@ -336,34 +368,56 @@ describe('casual leave accrues; emergency leave does not', () => {
     expect(a.eligibleMonths).toBe(6); // April-September
   });
 
-  it('38. A MISSING JOINING DATE ACCRUES NOTHING, AND SAYS WHY', () => {
+  it('38. A MISSING JOINING DATE IS UNRESOLVED, NOT A VALID ZERO', () => {
     // Treating it as "joined in April" would hand a full year to whoever has
-    // the worst master data. The least-known employee must not get the most
-    // generous answer.
+    // the worst master data. But a bare zero is equally wrong in the other
+    // direction: analytics would read it as a real entitlement of nothing.
+    // "We cannot say" and "nothing" are different facts.
     const a = accrue({
       joiningDate: null, lastWorkingDate: null, category: 'CONFIRMED', asOf: march,
     });
+    expect(a.resolution).toBe('UNRESOLVED');
+    expect(a.unresolvedReasons).toContain('MISSING_JOINING_DATE');
+    expect(isEntitlementKnown(a)).toBe(false);
     expect(a.casualLeaveUnits).toBe(0);
-    expect(a.emergencyLeaveUnits).toBe(0);
     expect(a.warnings).toContain('MISSING_JOINING_DATE');
   });
 
-  it('39. CONSULTANT ACCRUES NOTHING AND IS FLAGGED, NOT GUESSED', () => {
-    // Nobody has ruled on a consultant leave policy. Zero with a warning is
-    // honest; a plausible number is an invention.
+  it('39. CONSULTANT IS UNRESOLVED POLICY, NOT A ZERO ENTITLEMENT', () => {
+    // Nobody has ruled on a consultant leave policy. Reporting zero as though
+    // it were the answer would let a policy nobody wrote become the policy.
     expect(isPolicyRuled('CONSULTANT')).toBe(false);
     const a = accrue({
       joiningDate: joined(3), lastWorkingDate: null, category: 'CONSULTANT', asOf: march,
     });
-    expect(a.casualLeaveUnits).toBe(0);
+    expect(a.resolution).toBe('UNRESOLVED');
+    expect(a.unresolvedReasons).toContain('NO_POLICY_FOR_CATEGORY');
+    expect(isEntitlementKnown(a)).toBe(false);
     expect(a.warnings).toContain('NO_LEAVE_POLICY_FOR_CONSULTANT');
   });
 
-  it('40. joining after the date asked about accrues nothing', () => {
+  it('39b. two unknowns are both reported, not collapsed to one', () => {
+    // A consultant with no joining date is unresolved twice over, and fixing
+    // one does not make the answer knowable.
+    const a = accrue({
+      joiningDate: null, lastWorkingDate: null, category: 'CONSULTANT', asOf: march,
+    });
+    expect(a.unresolvedReasons).toEqual(
+      expect.arrayContaining(['NO_POLICY_FOR_CATEGORY', 'MISSING_JOINING_DATE']),
+    );
+  });
+
+  it('40. JOINING LATER IS A RESOLVED ZERO — we know exactly why', () => {
+    // The contrast that makes UNRESOLVED meaningful. Nothing is missing here:
+    // the employee had not joined yet, so zero is the correct answer and may
+    // be settled against.
     const a = accrue({
       joiningDate: new Date(Date.UTC(2027, 0, 1)), lastWorkingDate: null,
       category: 'CONFIRMED', asOf: new Date(Date.UTC(2026, 5, 1)),
     });
+    expect(a.resolution).toBe('RESOLVED');
+    expect(a.unresolvedReasons).toEqual([]);
+    expect(isEntitlementKnown(a)).toBe(true);
     expect(a.casualLeaveUnits).toBe(0);
   });
 
