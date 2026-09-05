@@ -633,6 +633,59 @@ describe('approved half-day leave, on repository semantics', () => {
     expect(r.arrivalPenaltyUnits).toBe(0);
   });
 
+  it('53b. THE HALF-DAY WINDOWS AND DURATION COME FROM POLICY', () => {
+    // The same trap as the penalty units, and it caught me: the fixture's
+    // required duration is 240, so hardcoding 240 was indistinguishable from
+    // reading the policy in every test that existed. A company configuring a
+    // 200-minute first half must actually get one.
+    const custom: ResolvedPolicy = {
+      ...POLICY,
+      halfDay: {
+        firstHalfInEarliest: '08:00',
+        firstHalfInLatest: '08:30',
+        firstHalfRequiredPresenceMinutes: 200,
+        secondHalfInEarliest: '13:00',
+        secondHalfInLatest: '13:30',
+        secondHalfOutTime: '17:00',
+      },
+    };
+
+    // 200 minutes exactly: short under the default 240, complete under this one.
+    const shortUnderDefault = halfDay({
+      policy: custom, halfDaySession: 'FIRST_HALF',
+      punchInMinutes: at('08:00'), punchOutMinutes: at('11:20'),
+    });
+    expect(shortUnderDefault.resolution).toBe('RESOLVED');
+    expect(shortUnderDefault.presenceMinutes).toBe(200);
+
+    // ...and 199 is one minute short of the CONFIGURED duration.
+    const oneShort = halfDay({
+      policy: custom, halfDaySession: 'FIRST_HALF',
+      punchInMinutes: at('08:00'), punchOutMinutes: at('11:19'),
+    });
+    expect(oneShort.resolution).toBe('UNRESOLVED');
+    expect(oneShort.reasonCodes).toContain('HALF_DAY_INSUFFICIENT_PRESENCE');
+
+    // The arrival window moved too -- 09:30 is outside 08:00-08:30.
+    const outsideWindow = halfDay({
+      policy: custom, halfDaySession: 'FIRST_HALF',
+      punchInMinutes: at('09:30'), punchOutMinutes: at('13:30'),
+    });
+    expect(outsideWindow.reasonCodes).toContain('HALF_DAY_PUNCH_IN_OUTSIDE_WINDOW');
+
+    // ...as did the second-half out time.
+    const secondHalf = halfDay({
+      policy: custom, halfDaySession: 'SECOND_HALF',
+      punchInMinutes: at('13:00'), punchOutMinutes: at('17:00'),
+    });
+    expect(secondHalf.resolution).toBe('RESOLVED');
+    const secondHalfEarly = halfDay({
+      policy: custom, halfDaySession: 'SECOND_HALF',
+      punchInMinutes: at('13:00'), punchOutMinutes: at('16:59'),
+    });
+    expect(secondHalfEarly.reasonCodes).toContain('HALF_DAY_EARLY_PUNCH_OUT');
+  });
+
   it('54. an unknown session is unresolved, never guessed', () => {
     expect(halfDay({ halfDaySession: null }).reasonCodes)
       .toContain('HALF_DAY_SESSION_UNRESOLVED');
