@@ -34,6 +34,14 @@ const POLICY: ResolvedPolicy = {
   dailyMaximumPenaltyUnits: 6,
   policyKey: 'attendance-standard',
   policyVersion: 4,
+  halfDay: {
+    firstHalfInEarliest: '09:30',
+    firstHalfInLatest: '10:30',
+    firstHalfRequiredPresenceMinutes: 240,
+    secondHalfInEarliest: '14:00',
+    secondHalfInLatest: '14:30',
+    secondHalfOutTime: '18:30',
+  },
 };
 
 const at = (hhmm: string) => minutesOfDay(hhmm)!;
@@ -48,6 +56,7 @@ const ctx = (over: Partial<EvaluationContext> = {}): EvaluationContext => ({
   isHoliday: false,
   isWeeklyOff: false,
   approvedLeave: null,
+  halfDaySession: null,
   authoritativeCorrection: null,
   punchInMinutes: at('09:30'),
   punchOutMinutes: at('18:30'),
@@ -122,6 +131,7 @@ describe('context precedence', () => {
       'CALENDAR',
       'FULL_DAY_LEAVE',
       'HALF_DAY_LEAVE',
+      'AUTHORITATIVE_CORRECTION',
       'EVIDENCE_CONFLICT',
       'MISSING_EVIDENCE',
     ]);
@@ -183,13 +193,16 @@ describe('context precedence', () => {
     expect(r.reasonCodes).not.toContain('MISSING_PUNCH');
   });
 
-  it('14. an approved half day is UNRESOLVED, not scored under full-day rules', () => {
-    // Its own expectations are not modelled yet, and scoring it under the
-    // full-day ladder would charge somebody for arriving at two o'clock on a
-    // day they were approved to arrive at two o'clock.
-    const r = evaluateDay(ctx({ approvedLeave: 'HALF_DAY_PAID', punchInMinutes: at('14:30') }));
-    expect(r.resolution).toBe('UNRESOLVED');
-    expect(r.reasonCodes).toContain('HALF_DAY_RULES_NOT_MODELLED');
+  it('14. an approved half day never reaches the full-day ladder', () => {
+    // Scoring it there would charge somebody for arriving at two o'clock on a
+    // day they were approved to arrive at two o'clock, and then charge them
+    // again for the shortfall the approval created.
+    const r = evaluateDay(ctx({
+      approvedLeave: 'HALF_DAY_PAID', halfDaySession: 'SECOND_HALF',
+      punchInMinutes: at('14:00'), punchOutMinutes: at('18:30'),
+    }));
+    expect(r.status).toBe('HALF_DAY');
+    expect(r.arrivalClassification).toBeNull();
     expect(r.cappedPenaltyUnits).toBe(0);
   });
 
@@ -330,6 +343,7 @@ describe('the shadow run carries the balance forward', () => {
       isHoliday: false,
       isWeeklyOff: false,
       approvedLeave: null,
+      halfDaySession: null,
       authoritativeCorrection: null,
       punchInMinutes: at(inAt),
       punchOutMinutes: at(outAt),
@@ -437,6 +451,27 @@ describe('the shadow run carries the balance forward', () => {
     expect(result.totalCasualLeaveUnits).toBe(3);
   });
 
+  it('34b. A LEDGER THAT DOES NOT RECONCILE SAYS SO', () => {
+    // Official consumption exceeding anything that ever accrued. The balance is
+    // clamped at zero because a negative entitlement is not a balance -- but
+    // clamping silently would present a reconciled-looking number over a ledger
+    // that does not reconcile.
+    const result = run([workingDay(4, '11:00', '20:00')], {
+      officiallyConsumedUnits: 99,
+    });
+    expect(result.days[0].openingUnits).toBe(0);
+    expect(result.days[0].balanceInconsistency).toBe(true);
+    expect(result.days[0].result.reasonCodes).toContain('LEAVE_BALANCE_INCONSISTENCY');
+    // Clamped, so the whole penalty lands as unpaid rather than throwing.
+    expect(result.days[0].result.unpaidUnits).toBe(3);
+  });
+
+  it('34c. a reconciling ledger is not flagged', () => {
+    const result = run([workingDay(4, '11:00', '20:00')], { officiallyConsumedUnits: 6 });
+    expect(result.days[0].balanceInconsistency).toBe(false);
+    expect(result.days[0].result.reasonCodes).not.toContain('LEAVE_BALANCE_INCONSISTENCY');
+  });
+
   it('35. an unreadable official ledger refuses the whole run', () => {
     const result = run([workingDay(4, '11:00', '20:00')], {
       officiallyConsumedUnits: null,
@@ -463,10 +498,196 @@ describe('the shadow run carries the balance forward', () => {
 });
 
 // ════════════════════════════════════════════════════════════════════════════
+describe('an authoritative correction outranks the evidence', () => {
+  it('43. it is an explicit step, not something buried in a helper', () => {
+    const codes = CONTEXT_RULES.map((r) => r.code);
+    expect(codes).toContain('AUTHORITATIVE_CORRECTION');
+    // AFTER leave (an approval explains the day) and BEFORE the evidence rules
+    // (which must see corrected punches). Position IS the precedence.
+    expect(codes.indexOf('AUTHORITATIVE_CORRECTION'))
+      .toBeGreaterThan(codes.indexOf('HALF_DAY_LEAVE'));
+    expect(codes.indexOf('AUTHORITATIVE_CORRECTION'))
+      .toBeLessThan(codes.indexOf('EVIDENCE_CONFLICT'));
+    expect(codes.indexOf('AUTHORITATIVE_CORRECTION'))
+      .toBeLessThan(codes.indexOf('MISSING_EVIDENCE'));
+  });
+
+  it('44. A CORRECTION SETTLES A CONFLICT THE RAW SOURCES COULD NOT', () => {
+    const r = evaluateDay(ctx({
+      evidenceConflict: true,
+      authoritativeCorrection: { punchInMinutes: at('09:30'), punchOutMinutes: at('18:30') },
+    }));
+    expect(r.resolution).toBe('RESOLVED');
+    expect(r.reasonCodes).toContain('AUTHORITATIVE_CORRECTION_APPLIED');
+  });
+
+  it('45. an INCOMPLETE correction does not settle a conflict', () => {
+    // Half an answer is not adjudication.
+    const r = evaluateDay(ctx({
+      evidenceConflict: true,
+      authoritativeCorrection: { punchInMinutes: at('09:30'), punchOutMinutes: null },
+    }));
+    expect(r.resolution).toBe('CONFLICT');
+  });
+
+  it('46. a correction survives missing raw evidence', () => {
+    const r = evaluateDay(ctx({
+      punchInMinutes: null, punchOutMinutes: null,
+      authoritativeCorrection: { punchInMinutes: at('11:00'), punchOutMinutes: at('20:00') },
+    }));
+    expect(r.resolution).toBe('RESOLVED');
+    expect(r.arrivalClassification).toBe('LATE');
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+describe('approved half-day leave, on repository semantics', () => {
+  // FIRST_HALF means the employee WORKS the morning and is on leave in the
+  // afternoon. Backwards for a leave request, and the shipped meaning.
+  const halfDay = (over: Partial<EvaluationContext>) =>
+    evaluateDay(ctx({ approvedLeave: 'HALF_DAY_PAID', ...over }));
+
+  it('47. FIRST_HALF: morning window plus the required DURATION', () => {
+    const r = halfDay({
+      halfDaySession: 'FIRST_HALF',
+      punchInMinutes: at('09:30'), punchOutMinutes: at('13:30'),
+    });
+    expect(r.resolution).toBe('RESOLVED');
+    expect(r.status).toBe('HALF_DAY');
+    expect(r.reasonCodes).toContain('HALF_DAY_COMPLETED');
+    expect(r.cappedPenaltyUnits).toBe(0);
+  });
+
+  it('48. FIRST_HALF short of the duration goes to HR, not to a deduction', () => {
+    // Management has defined no penalty for failing the half you were supposed
+    // to work. Inventing one would be this system writing policy.
+    const r = halfDay({
+      halfDaySession: 'FIRST_HALF',
+      punchInMinutes: at('09:30'), punchOutMinutes: at('12:00'),
+    });
+    expect(r.resolution).toBe('UNRESOLVED');
+    expect(r.reasonCodes).toContain('HALF_DAY_INSUFFICIENT_PRESENCE');
+    expect(r.reasonCodes).toContain('HALF_DAY_WORKED_PORTION_INCOMPLETE');
+    expect(r.casualLeaveUnitsToConsume).toBe(0);
+    expect(r.unpaidUnits).toBe(0);
+  });
+
+  it('49. SECOND_HALF: afternoon window plus a minimum OUT TIME', () => {
+    const r = halfDay({
+      halfDaySession: 'SECOND_HALF',
+      punchInMinutes: at('14:00'), punchOutMinutes: at('18:30'),
+    });
+    expect(r.resolution).toBe('RESOLVED');
+    expect(r.reasonCodes).toContain('HALF_DAY_COMPLETED');
+  });
+
+  it('50. THE ASYMMETRY IS REAL AND PRESERVED', () => {
+    // 14:30 to 18:30 is four hours and valid; 14:00 to 18:30 is four and a half
+    // and equally valid. The second half is specified by an out time, the first
+    // by a duration. Inventing symmetry would change business behaviour under
+    // cover of tidying it up.
+    const late = halfDay({
+      halfDaySession: 'SECOND_HALF',
+      punchInMinutes: at('14:30'), punchOutMinutes: at('18:30'),
+    });
+    expect(late.resolution).toBe('RESOLVED');
+    expect(late.presenceMinutes).toBe(240);
+
+    const early = halfDay({
+      halfDaySession: 'SECOND_HALF',
+      punchInMinutes: at('14:00'), punchOutMinutes: at('18:30'),
+    });
+    expect(early.resolution).toBe('RESOLVED');
+    expect(early.presenceMinutes).toBe(270);
+  });
+
+  it('51. SECOND_HALF leaving before the out time goes to HR', () => {
+    const r = halfDay({
+      halfDaySession: 'SECOND_HALF',
+      punchInMinutes: at('14:00'), punchOutMinutes: at('18:00'),
+    });
+    expect(r.resolution).toBe('UNRESOLVED');
+    expect(r.reasonCodes).toContain('HALF_DAY_EARLY_PUNCH_OUT');
+    expect(r.cappedPenaltyUnits).toBe(0);
+  });
+
+  it('52. arriving outside the worked half window is flagged', () => {
+    const r = halfDay({
+      halfDaySession: 'FIRST_HALF',
+      punchInMinutes: at('11:00'), punchOutMinutes: at('15:00'),
+    });
+    expect(r.reasonCodes).toContain('HALF_DAY_PUNCH_IN_OUTSIDE_WINDOW');
+    expect(r.resolution).toBe('UNRESOLVED');
+  });
+
+  it('53. THE APPROVED HALF IS NEVER CHARGED', () => {
+    // A 13:30 finish on a FIRST_HALF day is not an early punch-out and not a
+    // shortfall: the afternoon was approved leave. Under the full-day ladder it
+    // would have been a shortfall on top of whatever the arrival cost.
+    const r = halfDay({
+      halfDaySession: 'FIRST_HALF',
+      punchInMinutes: at('09:30'), punchOutMinutes: at('13:30'),
+    });
+    expect(r.presenceShortfall).toBe(false);
+    expect(r.shortfallPenaltyUnits).toBe(0);
+    expect(r.arrivalPenaltyUnits).toBe(0);
+  });
+
+  it('54. an unknown session is unresolved, never guessed', () => {
+    expect(halfDay({ halfDaySession: null }).reasonCodes)
+      .toContain('HALF_DAY_SESSION_UNRESOLVED');
+  });
+
+  it('55. a missing half-day policy is unresolved, never defaulted', () => {
+    const r = halfDay({
+      halfDaySession: 'FIRST_HALF', policy: { ...POLICY, halfDay: null },
+    });
+    expect(r.reasonCodes).toContain('HALF_DAY_POLICY_MISSING');
+  });
+
+  it('56. a correction applies to a half day too', () => {
+    const r = halfDay({
+      halfDaySession: 'FIRST_HALF', punchInMinutes: null, punchOutMinutes: null,
+      authoritativeCorrection: { punchInMinutes: at('09:30'), punchOutMinutes: at('13:30') },
+    });
+    expect(r.resolution).toBe('RESOLVED');
+    expect(r.reasonCodes).toContain('AUTHORITATIVE_CORRECTION_APPLIED');
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+describe('the invariant that keeps unresolved days free', () => {
+  it('57. NO NON-RESOLVED RESULT EVER CARRIES CONSUMABLE UNITS', () => {
+    // The shadow run relies on this, and the reliance is only meaningful if the
+    // property actually holds at the source.
+    const cases: Partial<EvaluationContext>[] = [
+      { policy: null },
+      { joiningDate: null },
+      { joiningDate: new Date(Date.UTC(2026, 8, 1)) },
+      { isHoliday: true },
+      { isWeeklyOff: true },
+      { approvedLeave: 'FULL_DAY_PAID' },
+      { approvedLeave: 'HALF_DAY_PAID', halfDaySession: 'FIRST_HALF',
+        punchOutMinutes: at('11:00') },
+      { evidenceConflict: true },
+      { punchInMinutes: null },
+      { availableCasualLeaveUnits: null, punchInMinutes: at('11:00') },
+      { punchInMinutes: at('18:00'), punchOutMinutes: at('09:00') },
+    ];
+    for (const over of cases) {
+      const r = evaluateDay(ctx(over));
+      if (r.resolution === 'RESOLVED') continue;
+      expect(r.casualLeaveUnitsToConsume).toBe(0);
+      expect(r.unpaidUnits).toBe(0);
+    }
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
 describe('difference classification', () => {
   const candidate = (over: any = {}) => ({
-    resolution: 'RESOLVED', status: 'LATE', casualLeaveUnitsToConsume: 3,
-    unpaidUnits: 0, reasonCodes: ['LATE'], ...over,
+    resolution: 'RESOLVED', status: 'LATE', cappedPenaltyUnits: 3,
+    casualLeaveUnitsToConsume: 3, unpaidUnits: 0, reasonCodes: ['LATE'], ...over,
   }) as any;
 
   it('38. identical outcomes are SAME', () => {
@@ -475,6 +696,30 @@ describe('difference classification', () => {
       candidate(),
     );
     expect(d.differenceClass).toBe('SAME');
+  });
+
+  it('38b. SAME STATUS WITH A DIFFERENT FINANCIAL RESULT IS NOT SAME', () => {
+    // The gap a mutation found. Comparing status alone reported this as SAME:
+    // both say LATE, one deducts half a day and the other deducts nothing.
+    // Catching exactly this is why the comparison exists.
+    const d = classifyDifference(
+      { status: 'LATE', casualLeaveUnits: 0, unpaidUnits: 0, penaltyUnits: 0 },
+      candidate(),
+    );
+    expect(d.differenceClass).not.toBe('SAME');
+    expect(d.differenceClass).toBe('POLICY_DIFFERENCE');
+  });
+
+  it('38c. every financial field participates, not just one', () => {
+    const official = { status: 'LATE', casualLeaveUnits: 3, unpaidUnits: 0, penaltyUnits: 3 };
+    expect(classifyDifference(official, candidate()).differenceClass).toBe('SAME');
+    // Move each independently; each must break sameness on its own.
+    expect(classifyDifference({ ...official, penaltyUnits: 5 }, candidate()).differenceClass)
+      .not.toBe('SAME');
+    expect(classifyDifference({ ...official, casualLeaveUnits: 2 }, candidate()).differenceClass)
+      .not.toBe('SAME');
+    expect(classifyDifference({ ...official, unpaidUnits: 1 }, candidate()).differenceClass)
+      .not.toBe('SAME');
   });
 
   it('39. a plain disagreement is a POLICY difference, not a bug', () => {

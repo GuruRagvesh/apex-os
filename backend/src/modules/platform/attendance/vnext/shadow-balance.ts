@@ -67,6 +67,16 @@ export interface ShadowDayResult {
   openingUnits: Units | null;
   /** ...and after. */
   closingUnits: Units | null;
+  /**
+   * Set when the official ledger says more casual leave was consumed than ever
+   * accrued.
+   *
+   * The balance is clamped at zero because a negative entitlement is not a
+   * thing -- but clamping silently would present a reconciled-looking balance
+   * over a ledger that does not reconcile, and the shadow run is exactly where
+   * that should surface.
+   */
+  balanceInconsistency: boolean;
 }
 
 export interface ShadowRunResult {
@@ -106,6 +116,7 @@ export function runShadow(input: ShadowRunInput): ShadowRunResult {
         result: evaluateDay({ ...d.context, availableCasualLeaveUnits: null }),
         openingUnits: null,
         closingUnits: null,
+        balanceInconsistency: false,
       })),
       totalCasualLeaveUnits: 0,
       totalUnpaidUnits: 0,
@@ -121,6 +132,7 @@ export function runShadow(input: ShadowRunInput): ShadowRunResult {
         result: evaluateDay({ ...d.context, availableCasualLeaveUnits: null }),
         openingUnits: null,
         closingUnits: null,
+        balanceInconsistency: false,
       })),
       totalCasualLeaveUnits: 0,
       totalUnpaidUnits: 0,
@@ -146,11 +158,16 @@ export function runShadow(input: ShadowRunInput): ShadowRunResult {
     // An entitlement nobody can determine cannot be spent. Passing null makes
     // the evaluator refuse to settle rather than treating it as an empty
     // balance, which would silently convert the whole penalty to unpaid.
-    const opening: Units | null = isEntitlementKnown(accrual)
-      ? Math.max(0, accrual.casualLeaveUnits - spentUnits)
-      : null;
+    const uncapped = accrual.casualLeaveUnits - spentUnits;
+    const inconsistent = isEntitlementKnown(accrual) && uncapped < 0;
+    // Clamped by construction. A negative entitlement is not a balance, and
+    // handing one to settle() would throw on assertUnits -- but the clamp is
+    // reported rather than hidden, because reaching it means official
+    // consumption exceeded anything that ever accrued.
+    const opening: Units | null = isEntitlementKnown(accrual) ? Math.max(0, uncapped) : null;
 
     const result = evaluateDay({ ...day.context, availableCasualLeaveUnits: opening });
+    if (inconsistent) result.reasonCodes.push('LEAVE_BALANCE_INCONSISTENCY');
 
     // Only a RESOLVED day spends anything. An unresolved or deferred day leaves
     // the balance exactly where it was -- a day awaiting a human decision must
@@ -167,6 +184,7 @@ export function runShadow(input: ShadowRunInput): ShadowRunResult {
       result,
       openingUnits: opening,
       closingUnits: opening === null ? null : opening - consumed,
+      balanceInconsistency: inconsistent,
     });
   }
 
@@ -235,8 +253,12 @@ export function classifyDifference(
     };
   }
 
+  // STATUS ALONE IS NOT SAMENESS. Official LATE with nothing deducted and
+  // candidate LATE with half a day deducted carry the same label and different
+  // money, and catching precisely that is why the comparison exists at all.
   const same =
     official.status === candidate.status &&
+    (official.penaltyUnits ?? 0) === candidate.cappedPenaltyUnits &&
     (official.casualLeaveUnits ?? 0) === candidate.casualLeaveUnitsToConsume &&
     (official.unpaidUnits ?? 0) === candidate.unpaidUnits;
 

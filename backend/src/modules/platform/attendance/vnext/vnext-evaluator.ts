@@ -49,8 +49,36 @@ import { employmentEligibility, type EmploymentCategory } from './leave-accrual'
  * inventing a policy nobody approved and then charging somebody for it. The
  * defaults live in the settings layer where HR can see and change them.
  */
+/**
+ * Half-day windows, from the EXISTING LeavePolicy. Not a second policy system.
+ *
+ * FIRST_HALF AND SECOND_HALF NAME THE HALF THAT IS *WORKED*, not the half taken
+ * as leave. That reads backwards for a leave request, and it is nonetheless the
+ * shipped, tested meaning -- daily-attendance-evaluator.spec.ts pins a
+ * FIRST_HALF day to a 09:30-10:30 arrival with four hours of presence.
+ * Reinterpreting it would silently invert every half-day already recorded.
+ *
+ * THE TWO HALVES ARE SPECIFIED IN DIFFERENT UNITS, and that asymmetry is
+ * preserved rather than corrected: the first half requires a DURATION, the
+ * second a minimum OUT TIME. So an employee arriving 14:00 owes 4h30 while one
+ * arriving 14:30 owes 4h00. Inventing a secondHalfRequiredPresenceMinutes to
+ * make it symmetrical would be changing business behaviour under cover of
+ * tidying it up.
+ */
+export interface HalfDayPolicy {
+  firstHalfInEarliest: string;
+  firstHalfInLatest: string;
+  firstHalfRequiredPresenceMinutes: number;
+  secondHalfInEarliest: string;
+  secondHalfInLatest: string;
+  /** An absolute time, deliberately -- not a duration. See above. */
+  secondHalfOutTime: string;
+}
+
 export interface ResolvedPolicy extends ArrivalPolicy, PenaltyPolicy {
   requiredPresenceMinutes: number;
+  /** Absent until a half-day arises; validated only when one does. */
+  halfDay?: HalfDayPolicy | null;
   /** Provenance, carried into the shadow row so a comparison is explainable. */
   policyKey: string;
   policyVersion: number;
@@ -140,6 +168,8 @@ export interface EvaluationContext {
 
   // Leave, already approved through its own workflow
   approvedLeave: LeaveKind | null;
+  /** Which half is WORKED. See HalfDayPolicy -- the naming is inverted. */
+  halfDaySession: 'FIRST_HALF' | 'SECOND_HALF' | null;
 
   /** An HR-approved correction outranks raw evidence. */
   authoritativeCorrection: {
@@ -232,10 +262,21 @@ function nothingOwed(
 // The precedence
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * A step in the precedence. Most decide; one transforms.
+ *
+ * AUTHORITATIVE_CORRECTION is a transform, and it is IN THIS LIST rather than
+ * buried inside an evidence helper. Its position is the whole point: everything
+ * after it sees corrected evidence, which is what "a correction outranks raw
+ * evidence" actually means. Hiding it downstream would make that precedence a
+ * property of call order rather than a stated rule.
+ */
 export interface ContextRule {
   code: string;
   /** Returns a verdict, or null to hand on to the next rule. */
-  decide(ctx: EvaluationContext): EvaluationResult | null;
+  decide?(ctx: EvaluationContext): EvaluationResult | null;
+  /** Replaces the context for every later rule. Never returns a verdict. */
+  transform?(ctx: EvaluationContext): EvaluationContext;
 }
 
 /**
@@ -318,16 +359,27 @@ export const CONTEXT_RULES: ContextRule[] = [
       if (ctx.approvedLeave !== 'HALF_DAY_PAID' && ctx.approvedLeave !== 'HALF_DAY_UNPAID') {
         return null;
       }
-      // An approved half day has its own expectations (which half, and how much
-      // presence within it) that this evaluator does not yet model. Scoring it
-      // under the full-day ladder would charge somebody for arriving at two
-      // o'clock on a day they were approved to arrive at two o'clock.
-      return nothingOwed(
-        'UNRESOLVED',
-        'HALF_DAY',
-        ['APPROVED_HALF_DAY_LEAVE', 'HALF_DAY_RULES_NOT_MODELLED'],
-        ctx.policy,
-      );
+      return evaluateHalfDay(ctx);
+    },
+  },
+  {
+    // A TRANSFORM, not a verdict, and explicitly positioned. Everything after
+    // this point sees corrected evidence -- which is what it means to say an
+    // approved correction outranks the raw punches.
+    code: 'AUTHORITATIVE_CORRECTION',
+    transform: (ctx) => {
+      const correction = ctx.authoritativeCorrection;
+      if (!correction) return ctx;
+      const complete =
+        correction.punchInMinutes !== null && correction.punchOutMinutes !== null;
+      return {
+        ...ctx,
+        punchInMinutes: correction.punchInMinutes,
+        punchOutMinutes: correction.punchOutMinutes,
+        // HR has adjudicated. A complete correction settles a disagreement the
+        // raw sources could not, so the conflict no longer stands.
+        evidenceConflict: complete ? false : ctx.evidenceConflict,
+      };
     },
   },
   {
@@ -340,9 +392,11 @@ export const CONTEXT_RULES: ContextRule[] = [
   {
     code: 'MISSING_EVIDENCE',
     decide: (ctx) => {
-      const correction = ctx.authoritativeCorrection;
-      const punchIn = correction ? correction.punchInMinutes : ctx.punchInMinutes;
-      const punchOut = correction ? correction.punchOutMinutes : ctx.punchOutMinutes;
+      // Reads ctx directly: AUTHORITATIVE_CORRECTION ran earlier in the list
+      // and has already substituted the punches, so a correction that supplies
+      // a missing punch is simply not missing by the time we get here.
+      const punchIn = ctx.punchInMinutes;
+      const punchOut = ctx.punchOutMinutes;
       if (punchIn !== null && punchOut !== null) return null;
 
       // NO PUNCH IS NOT A NO-SHOW. On an ordinary working day with no approved
@@ -357,6 +411,97 @@ export const CONTEXT_RULES: ContextRule[] = [
   },
 ];
 
+/**
+ * An approved half-day, judged only on the half the employee was expected to
+ * work.
+ *
+ * THE APPROVED HALF IS NOT CHARGED. It is an authorised absence that already
+ * went through its own approval; passing the day through the full-day arrival
+ * ladder would charge somebody for arriving at two o'clock on a day they were
+ * approved to arrive at two o'clock, and then charge them again for the
+ * shortfall the approval created.
+ *
+ * A worked half that falls short is NOT automatically deducted either.
+ * Management has defined penalties for late arrival, shortfall, half-day
+ * arrival and full-day absence -- but not for "had an approved half day, then
+ * failed the half they were supposed to work". Inventing one would be this
+ * system writing policy, so it goes to HR instead.
+ */
+export function evaluateHalfDay(ctx: EvaluationContext): EvaluationResult {
+  const base = ['APPROVED_HALF_DAY_LEAVE'];
+  const policy = ctx.policy as ResolvedPolicy;
+
+  if (!ctx.halfDaySession) {
+    return nothingOwed('UNRESOLVED', 'HALF_DAY', [...base, 'HALF_DAY_SESSION_UNRESOLVED'], policy);
+  }
+  const half = policy.halfDay;
+  if (!half) {
+    return nothingOwed('UNRESOLVED', 'HALF_DAY', [...base, 'HALF_DAY_POLICY_MISSING'], policy);
+  }
+
+  const correction = ctx.authoritativeCorrection;
+  const punchIn = correction ? correction.punchInMinutes : ctx.punchInMinutes;
+  const punchOut = correction ? correction.punchOutMinutes : ctx.punchOutMinutes;
+  const codes = correction ? [...base, 'AUTHORITATIVE_CORRECTION_APPLIED'] : [...base];
+
+  if (punchIn === null || punchOut === null) {
+    return nothingOwed('UNRESOLVED', 'HALF_DAY', [...codes, 'MISSING_PUNCH'], policy);
+  }
+
+  const worksFirstHalf = ctx.halfDaySession === 'FIRST_HALF';
+  const earliest = minutesOfDay(
+    worksFirstHalf ? half.firstHalfInEarliest : half.secondHalfInEarliest,
+  );
+  const latest = minutesOfDay(
+    worksFirstHalf ? half.firstHalfInLatest : half.secondHalfInLatest,
+  );
+  if (earliest === null || latest === null) {
+    return nothingOwed('UNRESOLVED', 'HALF_DAY', [...codes, 'HALF_DAY_POLICY_MISSING'], policy);
+  }
+
+  const problems: string[] = [];
+  if (punchIn < earliest || punchIn > latest) {
+    problems.push('HALF_DAY_PUNCH_IN_OUTSIDE_WINDOW');
+  }
+
+  const presence = presenceMinutes(punchIn, punchOut);
+  if (presence !== null && presence <= 0) {
+    return nothingOwed('CONFLICT', 'NEEDS_REVIEW', [...codes, 'IMPOSSIBLE_PRESENCE'], policy);
+  }
+
+  if (worksFirstHalf) {
+    // A DURATION.
+    if ((presence ?? 0) < half.firstHalfRequiredPresenceMinutes) {
+      problems.push('HALF_DAY_INSUFFICIENT_PRESENCE');
+    }
+  } else {
+    // AN ABSOLUTE OUT TIME. Asymmetric with the first half on purpose.
+    const requiredOut = minutesOfDay(half.secondHalfOutTime);
+    if (requiredOut === null) {
+      return nothingOwed('UNRESOLVED', 'HALF_DAY', [...codes, 'HALF_DAY_POLICY_MISSING'], policy);
+    }
+    if (punchOut < requiredOut) problems.push('HALF_DAY_EARLY_PUNCH_OUT');
+  }
+
+  if (problems.length > 0) {
+    return {
+      ...nothingOwed(
+        'UNRESOLVED',
+        'HALF_DAY',
+        [...codes, ...problems, 'HALF_DAY_WORKED_PORTION_INCOMPLETE'],
+        policy,
+      ),
+      presenceMinutes: presence,
+    };
+  }
+
+  // The worked half was completed. The approved half costs nothing.
+  return {
+    ...nothingOwed('RESOLVED', 'HALF_DAY', [...codes, 'HALF_DAY_COMPLETED'], policy),
+    presenceMinutes: presence,
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Evaluation
 // ─────────────────────────────────────────────────────────────────────────────
@@ -369,20 +514,25 @@ export const CONTEXT_RULES: ContextRule[] = [
  * person, with no approved absence, under a readable policy, with both punches
  * present.
  */
-export function evaluateDay(ctx: EvaluationContext): EvaluationResult {
+export function evaluateDay(input: EvaluationContext): EvaluationResult {
+  let ctx = input;
   for (const rule of CONTEXT_RULES) {
-    const verdict = rule.decide(ctx);
+    if (rule.transform) {
+      ctx = rule.transform(ctx);
+      continue;
+    }
+    const verdict = rule.decide!(ctx);
     if (verdict) return verdict;
   }
 
-  // validatePolicy has already passed, so the policy is readable.
+  // validatePolicy has already passed, so the policy is readable. The punches
+  // are whatever survived AUTHORITATIVE_CORRECTION.
   const policy = ctx.policy as ResolvedPolicy;
-  const correction = ctx.authoritativeCorrection;
-  const punchIn = correction ? correction.punchInMinutes : ctx.punchInMinutes;
-  const punchOut = correction ? correction.punchOutMinutes : ctx.punchOutMinutes;
+  const punchIn = ctx.punchInMinutes;
+  const punchOut = ctx.punchOutMinutes;
 
   const reasonCodes: string[] = [];
-  if (correction) reasonCodes.push('AUTHORITATIVE_CORRECTION_APPLIED');
+  if (ctx.authoritativeCorrection) reasonCodes.push('AUTHORITATIVE_CORRECTION_APPLIED');
 
   const arrival = classifyArrival(punchIn, policy);
   const presence = presenceMinutes(punchIn, punchOut);
