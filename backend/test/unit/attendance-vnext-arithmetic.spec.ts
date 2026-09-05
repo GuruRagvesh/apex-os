@@ -322,6 +322,51 @@ describe('casual leave accrues; emergency leave does not', () => {
     }
   });
 
+  it('32b. A LONG-TENURED EMPLOYEE GETS THIS YEAR, NOT EVERY YEAR', () => {
+    // THE GAP EVERY OTHER TEST IN THIS FILE MISSED. Every accrual case above
+    // uses a joining date INSIDE the current financial year, where
+    // max(joining, fyStart) and joining are the same date -- so none of them
+    // could tell the two apart. Most of the company joined before this year
+    // began, which makes the untested path the COMMON path.
+    //
+    // Dropping the fyStart floor gives somebody who joined in June 2024 a span
+    // of 34 months and therefore 34 casual leaves, against a true entitlement
+    // of 12. Last year's accrual belongs to last year's balance.
+    const a = accrue({
+      joiningDate: new Date(Date.UTC(2024, 5, 1)),
+      lastWorkingDate: null,
+      category: 'CONFIRMED',
+      asOf: march,
+    });
+    expect(a.eligibleMonths).toBe(12);
+    expect(a.casualLeaveUnits).toBe(12 * UNITS_PER_DAY);
+    expect(a.casualLeaveUnits).not.toBe(34 * UNITS_PER_DAY);
+  });
+
+  it('32c. mid-year, a long-tenured employee has accrued only to date', () => {
+    // April through September of THIS year, not since they joined.
+    const a = accrue({
+      joiningDate: new Date(Date.UTC(2023, 0, 9)),
+      lastWorkingDate: null,
+      category: 'CONFIRMED',
+      asOf: new Date(Date.UTC(2026, 8, 15)),
+    });
+    expect(a.eligibleMonths).toBe(6);
+    expect(a.casualLeaveUnits).toBe(6 * UNITS_PER_DAY);
+  });
+
+  it('32d. a long-tenured leaver accrues from April to their last day', () => {
+    // Both bounds active at once: the floor from the financial year, the
+    // ceiling from the leaving date.
+    const a = accrue({
+      joiningDate: new Date(Date.UTC(2022, 10, 3)),
+      lastWorkingDate: new Date(Date.UTC(2026, 6, 31)),
+      category: 'CONFIRMED',
+      asOf: march,
+    });
+    expect(a.eligibleMonths).toBe(4); // April, May, June, July
+  });
+
   it('33. AN APRIL JOINER CANNOT SPEND TWELVE LEAVES IN APRIL', () => {
     // The sentence that shapes this whole module.
     const april = accrue({
