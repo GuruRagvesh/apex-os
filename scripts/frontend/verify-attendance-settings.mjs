@@ -139,9 +139,15 @@ check(
 
 // ── 5. No policy mutation in this slice ─────────────────────────────────────
 check(
-  '5. No policy create/approve/activate call exists yet',
-  !/(activatePolicy|approvePolicy|createNextVersion|updateDraft)/.test(SURFACE),
-  'Policy editing has a lifecycle, not a Save button. It is a later slice.',
+  '5. Policy changes go through the lifecycle, never a bare save',
+  // This rule used to forbid policy mutation outright, because the lifecycle
+  // did not exist yet. It does now. The ORIGINAL INTENT survives unchanged: a
+  // Save button that writes straight to the active policy would bypass
+  // drafting, approval, the effective date and the second pair of eyes.
+  !/updatePolicy\(|savePolicy\(|putPolicy\(/.test(SURFACE) &&
+    !/api\.(post|patch|put)\(`?\$\{?BASE\}?\/policy'?`?,/.test(API),
+  'A policy write must address a draft, an approval or an activation -- never ' +
+    'the policy itself.',
 );
 
 // ── 6. One writer for Finance recipients ────────────────────────────────────
@@ -172,6 +178,38 @@ check(
   /treatmentFor|renderableFields/.test(SETTINGS) &&
     !/class\s*===\s*'HR_EDITABLE'/.test(SETTINGS),
   'A component deciding editability would drift from the server that classifies it.',
+);
+
+// ── 9. Capabilities come from the server, and are cached per viewer ─────────
+const POLICY_PRESENTATION = read('frontend/components/attendance/policy-presentation.ts');
+
+check(
+  '9a. Every settings cache key carries the viewer',
+  // These responses now include `actions` -- what THIS person may do. A shared
+  // key would hand one user's capabilities to the next in the same tab.
+  /settingsKeys/.test(API) &&
+    !/queryKey: \['attendance-settings-overview'\]/.test(SETTINGS),
+  'A cache key without the viewer serves one user the capabilities of another.',
+);
+check(
+  '9b. Lifecycle authority is not re-derived in the browser',
+  // STRIPPED FIRST. The doc comment in that file quotes the very expression it
+  // is warning against, and an unstripped scan flagged the warning as the
+  // offence.
+  !/createdById\s*!==/.test(strip(POLICY_PRESENTATION)) &&
+    !/role\s*===\s*'ADMIN'/.test(strip(POLICY_PRESENTATION)),
+  'The server decides who may activate; React only renders the answer.',
+);
+check(
+  '9c. Absent capabilities mean none',
+  /NO_ACTIONS/.test(POLICY_PRESENTATION) &&
+    /canActivate: false/.test(POLICY_PRESENTATION),
+  'A response without actions must not be read as permission.',
+);
+check(
+  '9d. A blocked activation replaces the control rather than disabling it',
+  !/disabled[^>]*Activate/i.test(SETTINGS),
+  'A greyed-out Activate reads as a permission problem the reader might solve.',
 );
 
 // ── 8. No notification controls ─────────────────────────────────────────────

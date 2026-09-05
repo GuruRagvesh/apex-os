@@ -9,6 +9,7 @@ import {
   removeDataOperator,
   searchUsers,
   setFinanceRecipients,
+  settingsKeys,
   type SettingsOperator,
   type SettingsOverview,
 } from './settings-api';
@@ -51,14 +52,26 @@ export function AttendanceSettings() {
   // anyone who reaches these endpoints another way.
   const mayAdminister = isHrOrAdmin(user as any);
 
+  /**
+   * THE CACHE KEY CARRIES THE VIEWER.
+   *
+   * This response includes `actions` -- what THIS person may do. The policy is
+   * the same for everybody; the capabilities are not. A key without the viewer
+   * would hand one user's capabilities to the next person in the same tab after
+   * a re-login, and the failure is silent: an Activate button the server then
+   * refuses, or a hidden one it would have allowed.
+   */
+  const viewerId = (user as any)?.id ?? (user as any)?.sub ?? null;
+
   const { data: overview, isLoading, isError } = useQuery({
-    queryKey: ['attendance-settings-overview'],
+    queryKey: settingsKeys.overview(viewerId),
     queryFn: getOverview,
     enabled: mayAdminister,
     retry: false,
   });
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['attendance-settings-overview'] });
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: settingsKeys.overview(viewerId) });
 
   const act = <T,>(fn: () => Promise<T>, success: string) => {
     setError(null);
