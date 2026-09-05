@@ -212,6 +212,50 @@ check(
   'A greyed-out Activate reads as a permission problem the reader might solve.',
 );
 
+// ── 10. The lifecycle console obeys the same rules ──────────────────────────
+const LIFECYCLE = read('frontend/components/attendance/PolicyLifecycle.tsx');
+const LIFECYCLE_CODE = strip(LIFECYCLE);
+
+check(
+  '10a. Lifecycle controls are rendered from server capabilities',
+  /actions\.canEdit/.test(LIFECYCLE_CODE) &&
+    /controls\.showApprove/.test(LIFECYCLE_CODE) &&
+    /controls\.showActivate/.test(LIFECYCLE_CODE),
+  'A control must appear only where the server said it may.',
+);
+check(
+  '10b. Authority is NOT re-derived in the lifecycle console',
+  !/role\s*===/.test(LIFECYCLE_CODE) &&
+    !/isHR/.test(LIFECYCLE_CODE) &&
+    !/createdById/.test(LIFECYCLE_CODE),
+  'The second copy of an authority rule is the one nobody tests.',
+);
+check(
+  '10c. No disabled Activate for a blocked state',
+  // The explanation replaces the button. A greyed-out control reads as a
+  // permission problem the reader might solve.
+  !/showActivate[\s\S]{0,200}disabled=\{!/.test(LIFECYCLE_CODE),
+  'A blocked activation is explained, never disabled.',
+);
+check(
+  '10d. A rejected save never reports success',
+  // The API refuses a misspelt field rather than dropping it; the point is
+  // lost if the screen then says "Saved".
+  /setNotice\(null\)/.test(LIFECYCLE_CODE) && /isStaleError/.test(LIFECYCLE_CODE),
+  'A failed mutation must clear any success notice.',
+);
+check(
+  '10e. Capability data waits for the viewer',
+  /identityResolved/.test(LIFECYCLE_CODE) &&
+    /enabled: identityResolved/.test(LIFECYCLE_CODE),
+  'Old capabilities must not render during an account switch.',
+);
+check(
+  '10f. Writes address a draft, never the active policy',
+  /updatePolicyDraft\(/.test(LIFECYCLE_CODE) && !/updatePolicy\(/.test(LIFECYCLE_CODE),
+  'Editing the active policy in place would bypass drafting and approval.',
+);
+
 // ── 8. No notification controls ─────────────────────────────────────────────
 check(
   '8. No notification toggles are offered',

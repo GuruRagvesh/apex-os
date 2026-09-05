@@ -13,6 +13,7 @@ import {
   type SettingsOperator,
   type SettingsOverview,
 } from './settings-api';
+import { PolicyLifecycle } from './PolicyLifecycle';
 import {
   CompOffSettings,
   HalfDayRules,
@@ -178,7 +179,15 @@ export function AttendanceSettings() {
           {overview && section === 'LEAVE' && <LeaveAccrual />}
           {overview && section === 'COMP_OFF' && <CompOffSettings data={overview} />}
           {overview && section === 'REMINDERS' && <ReminderSettings />}
-          {overview && section === 'POLICY' && <Policy data={overview} />}
+          {overview && section === 'POLICY' && (
+            <div className="space-y-5">
+              {/* Lifecycle first: what version is in force and what this viewer
+                  may do about it. The classified-field view below stays, since
+                  it describes fields the lifecycle console does not. */}
+              <PolicyLifecycle viewerId={viewerId} />
+              <Policy data={overview} />
+            </div>
+          )}
           {overview && section === 'CAPTURE' && <Capture data={overview} />}
           {overview && section === 'CORRECTIONS' && (
             <Corrections data={overview} act={act} />
