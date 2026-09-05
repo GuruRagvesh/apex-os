@@ -197,6 +197,6 @@ ALTER TABLE "comp_off_credits" ADD CONSTRAINT "comp_off_credits_extendedById_fke
 ALTER TABLE "comp_off_requests" ADD CONSTRAINT "comp_off_requests_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "comp_off_requests" ADD CONSTRAINT "comp_off_requests_decidedById_fkey" FOREIGN KEY ("decidedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "comp_off_requests" ADD CONSTRAINT "comp_off_requests_grantedCreditId_fkey" FOREIGN KEY ("grantedCreditId") REFERENCES "comp_off_credits"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-ALTER TABLE "comp_off_extension_requests" ADD CONSTRAINT "comp_off_extension_requests_creditId_fkey" FOREIGN KEY ("creditId") REFERENCES "comp_off_credits"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "comp_off_extension_requests" ADD CONSTRAINT "comp_off_extension_requests_creditId_fkey" FOREIGN KEY ("creditId") REFERENCES "comp_off_credits"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "comp_off_extension_requests" ADD CONSTRAINT "comp_off_extension_requests_requestedById_fkey" FOREIGN KEY ("requestedById") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "comp_off_extension_requests" ADD CONSTRAINT "comp_off_extension_requests_decidedById_fkey" FOREIGN KEY ("decidedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;

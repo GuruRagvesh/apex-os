@@ -634,7 +634,15 @@ describe('PHASE 3 WRITES NOTHING', () => {
     // authoritative fact still lives on DailyAttendance, written only through
     // an approved AttendanceRegularization.
     const schema = readFileSync(resolve(__dirname, '../../prisma/schema.prisma'), 'utf8');
-    const importModels = schema.slice(schema.indexOf('model AttendanceImportBatch'));
+    // BOUNDED. This used to slice from AttendanceImportBatch to the END OF THE
+    // FILE, so it silently policed every model declared below it and failed the
+    // first time an unrelated one legitimately cascaded. The assertions below
+    // are about the import tables, so the text under test has to be them.
+    const start = schema.indexOf('model AttendanceImportBatch');
+    const end = schema.indexOf('model ', schema.indexOf('model AttendanceImportRow') + 1);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const importModels = schema.slice(start, end);
 
     expect(schema).toContain('model AttendanceImportBatch');
     expect(schema).toContain('model AttendanceImportRow');

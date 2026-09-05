@@ -90,12 +90,34 @@ export class CompOffService {
     };
   }
 
-  /** Expiry exactly N company-calendar days after the earned business date. */
+  /**
+   * Expiry exactly N company-calendar days after a given date.
+   *
+   * @deprecated Prefer expiresFromGrant. Kept because callers outside this
+   * service may still date an expiry from the worked day.
+   */
   expiresOn(earnedFromBusinessDate: string, expiryDays = 30): Date {
     const earned = new Date(`${earnedFromBusinessDate}T00:00:00.000Z`);
     if (Number.isNaN(earned.getTime())) throw new Error('Invalid earned business date');
     earned.setUTCDate(earned.getUTCDate() + expiryDays);
     return earned;
+  }
+
+  /**
+   * Expiry measured from the GRANT, which is the rule management stated.
+   *
+   * THIS CHANGES WHAT A LATE MANUAL GRANT IS WORTH, and deliberately. Expiry
+   * used to be counted from the day that was WORKED, so HR granting a credit in
+   * September for a Sunday worked in July handed over something that had already
+   * expired in August -- a credit nobody could ever spend. Counting from the
+   * grant gives the employee the validity period the company actually promised.
+   *
+   * Nothing already granted moves: a stored expiresAt is never recomputed.
+   */
+  expiresFromGrant(grantedOn: Date, expiryDays: number): Date {
+    const out = new Date(grantedOn.getTime());
+    out.setUTCDate(out.getUTCDate() + expiryDays);
+    return out;
   }
 
   /** Expiry days from the employee's effective leave policy, defaulting to 30. */
@@ -146,6 +168,8 @@ export class CompOffService {
       input.employeeId,
       input.earnedFromBusinessDate,
     );
+    // The day the company granted this, which is what validity now runs from.
+    const grantedOn = this.tva.companyDateOnly(this.tva.now());
 
     let credit;
     try {
@@ -154,7 +178,8 @@ export class CompOffService {
           employeeId: input.employeeId,
           earnedFromBusinessDate: earnedDate,
           earnedFromWorkSessionId: input.earnedFromWorkSessionId ?? null,
-          expiresAt: this.expiresOn(input.earnedFromBusinessDate, expiryDays),
+          grantedOn,
+          expiresAt: this.expiresFromGrant(grantedOn, expiryDays),
           status: 'AVAILABLE',
         },
       });
@@ -176,6 +201,7 @@ export class CompOffService {
         employeeId: input.employeeId,
         earnedFromBusinessDate: input.earnedFromBusinessDate,
         qualifyingReasons: qualification.reasons,
+        grantedOn,
         expiresAt: credit.expiresAt,
         reason: input.reason.trim(),
       },

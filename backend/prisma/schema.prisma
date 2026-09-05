@@ -1773,7 +1773,11 @@ model CompOffExtensionRequest {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  credit      CompOffCredit @relation(fields: [creditId], references: [id], onDelete: Cascade)
+  /// Restrict, not Cascade. A credit that somebody asked to extend carries a
+  /// decision history, and deleting the credit out from under it would erase
+  /// the record that the ask was made. Nothing deletes credits today; this
+  /// makes sure nothing starts doing so quietly.
+  credit      CompOffCredit @relation(fields: [creditId], references: [id], onDelete: Restrict)
   requestedBy User          @relation("CompOffExtensionRequester", fields: [requestedById], references: [id])
   decidedBy   User?         @relation("CompOffExtensionDecider", fields: [decidedById], references: [id], onDelete: SetNull)
 

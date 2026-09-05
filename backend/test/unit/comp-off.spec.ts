@@ -173,14 +173,29 @@ describe('Comp off manual grant', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('grants on a qualifying day with expiry 30 days out', async () => {
+  it('VALIDITY RUNS FROM THE GRANT, NOT FROM THE DAY THAT WAS WORKED', async () => {
     const { service, created } = rig({ isHr: true });
     const credit = await service.grantManual(HR, input);
 
     expect(created).toHaveLength(1);
     expect(created[0].employeeId).toBe('emp-1');
     expect(created[0].status).toBe('AVAILABLE');
-    expect(credit.expiresAt.toISOString().slice(0, 10)).toBe('2026-12-08');
+
+    // Asserted as a RELATIONSHIP, not a fixed date. grantedOn is today by
+    // definition, so a hardcoded expected date would pass on the day it was
+    // written and fail every day after.
+    const grantedOn = created[0].grantedOn as Date;
+    expect(grantedOn).toBeInstanceOf(Date);
+    const thirtyDaysOn = new Date(grantedOn.getTime());
+    thirtyDaysOn.setUTCDate(thirtyDaysOn.getUTCDate() + 30);
+    expect(credit.expiresAt.toISOString().slice(0, 10))
+      .toBe(thirtyDaysOn.toISOString().slice(0, 10));
+
+    // And the anchor really moved. Under the old rule this credit expired
+    // thirty days after 8 November whether it was granted in November or the
+    // following March -- which is how HR handed out credits that were already
+    // dead on arrival.
+    expect(credit.expiresAt.toISOString().slice(0, 10)).not.toBe('2026-12-08');
   });
 
   it('never inspects how long anybody worked', async () => {

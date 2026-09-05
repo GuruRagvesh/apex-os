@@ -12,6 +12,8 @@ import { EmployeeTimelineModule } from '../../platform/attendance/timeline/emplo
 import { BusinessCalendarModule } from '../../platform/attendance/calendar/business-calendar.module';
 import { CompOffService } from './comp-off.service';
 import { CompOffController } from './comp-off.controller';
+import { CompOffRequestService } from './comp-off-request.service';
+import { CompOffRequestController } from './comp-off-request.controller';
 
 @Module({
   imports: [
@@ -24,8 +26,8 @@ import { CompOffController } from './comp-off.controller';
     EmployeeTimelineModule,
     BusinessCalendarModule,
   ],
-  providers: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, CompOffService],
-  controllers: [LeaveController, CompOffController],
-  exports: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, CompOffService],
+  providers: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, CompOffService, CompOffRequestService],
+  controllers: [LeaveController, CompOffController, CompOffRequestController],
+  exports: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, CompOffService, CompOffRequestService],
 })
 export class LeaveModule {}
