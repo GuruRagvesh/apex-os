@@ -14,6 +14,13 @@ import {
   type SettingsOverview,
 } from './settings-api';
 import {
+  CompOffSettings,
+  HalfDayRules,
+  LeaveAccrual,
+  ReminderSettings,
+  WorkingHours,
+} from './SettingsSections';
+import {
   CAPTURE_CONCEPTS,
   CAPTURE_EXPLANATION,
   POLICY_STATUS,
@@ -63,10 +70,24 @@ export function AttendanceSettings() {
    */
   const viewerId = (user as any)?.id ?? (user as any)?.sub ?? null;
 
+  /**
+   * NOTHING CAPABILITY-BEARING IS FETCHED UNTIL WE KNOW WHO IS ASKING.
+   *
+   * A distinct cache key stops one viewer's capabilities being SERVED to
+   * another. It does not stop them being RENDERED during the moment between an
+   * account switch and the new identity resolving -- the old component is still
+   * mounted with the old data, and a page that decides what to show from
+   * `actions` would briefly show the previous person's controls.
+   *
+   * So the query does not run at all until an id exists, and the render below
+   * treats an unresolved identity as loading rather than as an empty result.
+   */
+  const identityResolved = Boolean(viewerId);
+
   const { data: overview, isLoading, isError } = useQuery({
     queryKey: settingsKeys.overview(viewerId),
     queryFn: getOverview,
-    enabled: mayAdminister,
+    enabled: mayAdminister && identityResolved,
     retry: false,
   });
 
@@ -152,6 +173,11 @@ export function AttendanceSettings() {
           )}
 
           {overview && section === 'OVERVIEW' && <Overview data={overview} />}
+          {overview && section === 'HOURS' && <WorkingHours data={overview} />}
+          {overview && section === 'HALF_DAY' && <HalfDayRules data={overview} />}
+          {overview && section === 'LEAVE' && <LeaveAccrual />}
+          {overview && section === 'COMP_OFF' && <CompOffSettings data={overview} />}
+          {overview && section === 'REMINDERS' && <ReminderSettings />}
           {overview && section === 'POLICY' && <Policy data={overview} />}
           {overview && section === 'CAPTURE' && <Capture data={overview} />}
           {overview && section === 'CORRECTIONS' && (

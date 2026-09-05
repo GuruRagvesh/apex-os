@@ -141,6 +141,35 @@ describe('the dead capture columns', () => {
 });
 
 // ════════════════════════════════════════════════════════════════════════════
+describe('the settings console covers the policy it governs', () => {
+  it('5b. every section management asked for has a home', () => {
+    const keys = SETTINGS_SECTIONS.map((s) => s.key);
+    for (const key of ['OVERVIEW', 'HOURS', 'POLICY', 'HALF_DAY', 'LEAVE',
+      'COMP_OFF', 'REMINDERS', 'CORRECTIONS', 'FINANCE', 'ACCESS']) {
+      expect(keys).toContain(key);
+    }
+  });
+
+  it('5c. the labels are what HR would call them', () => {
+    const byKey = Object.fromEntries(SETTINGS_SECTIONS.map((s) => [s.key, s.label]));
+    expect(byKey.HOURS).toBe('Working Hours');
+    expect(byKey.POLICY).toBe('Attendance Rules');
+    expect(byKey.HALF_DAY).toBe('Half-Day Rules');
+    expect(byKey.LEAVE).toBe('Leave & Accrual');
+    // No section is named after a table or a column.
+    for (const s of SETTINGS_SECTIONS) {
+      expect(s.label).not.toMatch(/_|Policy Version|Units$/);
+    }
+  });
+
+  it('5d. Punch & Capture survives rather than being dropped', () => {
+    // It was not on the latest list, and removing a working section because a
+    // brief did not repeat it would delete functionality nobody asked to lose.
+    expect(SETTINGS_SECTIONS.map((s) => s.key)).toContain('CAPTURE');
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
 describe('values are rendered for people', () => {
   it('13. minutes become hours and minutes', () => {
     expect(formatDuration(540)).toBe('9h');
@@ -226,10 +255,16 @@ describe('the screen and the server agree', () => {
   });
 
   it('22. the sections match what this slice actually builds', () => {
+    // This list grew when the policy control plane landed. What has NOT changed
+    // is the rule underneath it: a section exists only where there is something
+    // real to show.
     const keys = SETTINGS_SECTIONS.map((s) => s.key);
-    expect(keys).toEqual(['OVERVIEW', 'POLICY', 'CAPTURE', 'CORRECTIONS', 'FINANCE', 'ACCESS']);
-    // Notifications are deferred until real attendance events exist; offering
-    // the section would promise toggles that could not do anything.
+    expect(keys).toContain('POLICY');
+    expect(keys).toContain('HOURS');
+
+    // Still no notifications section. Reminders DESCRIBE a domain that exists;
+    // attendance-event notifications would be toggles for events that never
+    // fire, which is a lie with a checkbox.
     expect(keys).not.toContain('NOTIFICATIONS');
   });
 

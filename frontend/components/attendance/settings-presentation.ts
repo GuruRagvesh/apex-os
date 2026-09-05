@@ -183,7 +183,12 @@ export const CAPTURE_EXPLANATION =
 
 export const SETTINGS_SECTIONS = [
   { key: 'OVERVIEW', label: 'Overview' },
-  { key: 'POLICY', label: 'Attendance Policy' },
+  { key: 'HOURS', label: 'Working Hours' },
+  { key: 'POLICY', label: 'Attendance Rules' },
+  { key: 'HALF_DAY', label: 'Half-Day Rules' },
+  { key: 'LEAVE', label: 'Leave & Accrual' },
+  { key: 'COMP_OFF', label: 'Comp Off' },
+  { key: 'REMINDERS', label: 'Reminders & Alarms' },
   { key: 'CAPTURE', label: 'Punch & Capture' },
   { key: 'CORRECTIONS', label: 'Corrections & Data Control' },
   { key: 'FINANCE', label: 'Month Close & Finance' },
