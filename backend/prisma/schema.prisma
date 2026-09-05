@@ -89,6 +89,11 @@ model User {
   changeRequestsTarget      EmployeeProfileChangeRequest[] @relation("ChangeRequestTarget")
   leaveRequests             LeaveRequest[]
   compOffCredits            CompOffCredit[]
+  compOffRequests           CompOffRequest[]               @relation("CompOffRequestEmployee")
+  compOffRequestsDecided    CompOffRequest[]               @relation("CompOffRequestDecider")
+  compOffExtensionsAsked    CompOffExtensionRequest[]      @relation("CompOffExtensionRequester")
+  compOffExtensionsDecided  CompOffExtensionRequest[]      @relation("CompOffExtensionDecider")
+  compOffCreditsExtended    CompOffCredit[]                @relation("CompOffCreditExtender")
   managedDepts              ManagerDeptAccess[]            @relation("ManagerAccess")
   notifications             Notification[]
   workdayReminders          WorkdayReminder[]
@@ -1226,47 +1231,57 @@ model BusinessDayOverride {
 }
 
 model LeavePolicy {
-  id                               String                      @id @default(cuid())
-  financialYear                    String
-  name                             String
-  totalPaidLeaves                  Int                         @default(14)
-  combinedPoolTypes                Json                        @default("[]")
-  lwpAfterBalanceExhausted         Boolean                     @default(true)
-  approvedLeavePriorityOverAbsent  Boolean                     @default(true)
-  weeklyOffExcluded                Boolean                     @default(true)
-  holidaysExcluded                 Boolean                     @default(true)
+  id                                String                      @id @default(cuid())
+  financialYear                     String
+  name                              String
+  totalPaidLeaves                   Int                         @default(14)
+  combinedPoolTypes                 Json                        @default("[]")
+  lwpAfterBalanceExhausted          Boolean                     @default(true)
+  approvedLeavePriorityOverAbsent   Boolean                     @default(true)
+  weeklyOffExcluded                 Boolean                     @default(true)
+  holidaysExcluded                  Boolean                     @default(true)
   /// Separate management-confirmed authorities. totalPaidLeaves remains for
   /// historical/legacy leave types; new CASUAL/EMERGENCY funding never pools.
-  casualLeaveAllocation            Int                         @default(10)
-  emergencyLeaveAllocation         Int                         @default(4)
+  casualLeaveAllocation             Int                         @default(10)
+  emergencyLeaveAllocation          Int                         @default(4)
   /// Explicit approved half-day attendance expectations.
-  firstHalfInEarliest              String                      @default("09:30")
-  firstHalfInLatest                String                      @default("10:30")
-  firstHalfRequiredPresenceMinutes Int                         @default(240)
-  secondHalfInEarliest             String                      @default("14:00")
-  secondHalfInLatest               String                      @default("14:30")
-  secondHalfOutTime                String                      @default("18:30")
+  firstHalfInEarliest               String                      @default("09:30")
+  firstHalfInLatest                 String                      @default("10:30")
+  firstHalfRequiredPresenceMinutes  Int                         @default(240)
+  secondHalfInEarliest              String                      @default("14:00")
+  secondHalfInLatest                String                      @default("14:30")
+  secondHalfOutTime                 String                      @default("18:30")
   /// Comp Off credits are independent of annual paid-leave allocations.
-  compOffExpiryDays                Int                         @default(30)
-  isActive                         Boolean                     @default(true)
-  createdAt                        DateTime                    @default(now())
-  updatedAt                        DateTime                    @updatedAt
+  /// LEGACY UNIT: DAYS. Still authoritative for any policy that has not been
+  /// given both month values below. Never reinterpreted as months.
+  compOffExpiryDays                 Int                         @default(30)
+  /// Calendar months a credit lives by default. Management approved 1.
+  /// Nullable with NO default, deliberately: a default would convert every
+  /// existing policy to month arithmetic without anybody editing one.
+  compOffDefaultValidityMonths      Int?
+  /// Absolute calendar months from the GRANT date, extensions included.
+  /// Management approved 2. Must be >= the default. Set together with it or
+  /// not at all -- a half-configured policy is rejected by the database.
+  compOffMaximumTotalValidityMonths Int?
+  isActive                          Boolean                     @default(true)
+  createdAt                         DateTime                    @default(now())
+  updatedAt                         DateTime                    @updatedAt
   // Immutable identity of the logical policy SERIES. V1/V2/V3 of the same
   // policy share it; a different series (e.g. Team Leader shift vs Regular
   // Employee shift) has its own. Never derived from the mutable display name.
-  policyKey                        String
+  policyKey                         String
   // ── Versioned policy lifecycle (BL-4) ──────────────────────────────────
   // status is AUTHORITATIVE. isActive above is kept as a derived mirror so the
   // pre-existing readers and seed keep working; PolicyVersionService writes both.
-  version                          Int                         @default(1)
-  status                           PolicyStatus                @default(DRAFT)
-  effectiveFrom                    DateTime                    @default(now())
-  effectiveTo                      DateTime?
-  approvedById                     String?
-  approvedAt                       DateTime?
-  createdById                      String?
-  supersededById                   String?
-  employeeProfiles                 EmployeeAttendanceProfile[]
+  version                           Int                         @default(1)
+  status                            PolicyStatus                @default(DRAFT)
+  effectiveFrom                     DateTime                    @default(now())
+  effectiveTo                       DateTime?
+  approvedById                      String?
+  approvedAt                        DateTime?
+  createdById                       String?
+  supersededById                    String?
+  employeeProfiles                  EmployeeAttendanceProfile[]
 
   @@unique([policyKey, version])
   @@index([financialYear])
@@ -1279,20 +1294,36 @@ model LeavePolicy {
 /// Manually granted Comp Off entitlement. No WorkSession automatically creates
 /// this row: management has not defined a qualifying work-duration threshold.
 model CompOffCredit {
-  id                      String              @id @default(cuid())
+  id                      String                    @id @default(cuid())
   employeeId              String
-  earnedFromBusinessDate  DateTime            @db.Date
+  earnedFromBusinessDate  DateTime                  @db.Date
   earnedFromWorkSessionId String?
-  earnedAt                DateTime            @default(now())
-  expiresAt               DateTime            @db.Date
+  earnedAt                DateTime                  @default(now())
+  /// THE DATE VALIDITY RUNS FROM, and the anchor the maximum-validity ceiling
+  /// is measured against. This is the day the credit was GRANTED, which is not
+  /// the day that was worked: a claim for 10 August approved on 5 September is
+  /// valid from 5 September. Anchoring to the worked day instead would shorten
+  /// every credit by however long its approval took.
+  grantedOn               DateTime                  @db.Date
+  expiresAt               DateTime                  @db.Date
+  /// The expiry BEFORE the first extension. Preserved so "was this extended,
+  /// and from what" survives; overwriting expiresAt alone loses the original
+  /// deal. The ceiling is measured from grantedOn, never from this.
+  originalExpiresAt       DateTime?                 @db.Date
+  extendedById            String?
+  extendedAt              DateTime?
+  extensionReason         String?
   usedAt                  DateTime?
   leaveRequestId          String?
-  status                  CompOffCreditStatus @default(AVAILABLE)
-  createdAt               DateTime            @default(now())
-  updatedAt               DateTime            @updatedAt
-  employee                User                @relation(fields: [employeeId], references: [id])
-  earnedFromWorkSession   WorkSession?        @relation(fields: [earnedFromWorkSessionId], references: [id], onDelete: SetNull)
-  leaveRequest            LeaveRequest?       @relation(fields: [leaveRequestId], references: [id], onDelete: SetNull)
+  status                  CompOffCreditStatus       @default(AVAILABLE)
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
+  employee                User                      @relation(fields: [employeeId], references: [id])
+  earnedFromWorkSession   WorkSession?              @relation(fields: [earnedFromWorkSessionId], references: [id], onDelete: SetNull)
+  leaveRequest            LeaveRequest?             @relation(fields: [leaveRequestId], references: [id], onDelete: SetNull)
+  extendedBy              User?                     @relation("CompOffCreditExtender", fields: [extendedById], references: [id], onDelete: SetNull)
+  grantedFromRequest      CompOffRequest?           @relation("CompOffRequestGrant")
+  extensionRequests       CompOffExtensionRequest[]
 
   /// One credit per employee per source day. Enforced here rather than by a
   /// service check, so a concurrent double-grant fails on the constraint.
@@ -1669,6 +1700,94 @@ enum LeaveType {
 enum HalfDaySession {
   FIRST_HALF
   SECOND_HALF
+}
+
+/// A claim that a qualifying day was worked, awaiting a decision.
+///
+/// The claim and the credit are separate rows on purpose. A credit is an
+/// entitlement the company has actually granted; a request is somebody saying
+/// they think they earned one. Collapsing them would mean either creating
+/// entitlement before anybody approved it, or losing the record that a claim
+/// was made and refused.
+model CompOffRequest {
+  id          String               @id @default(cuid())
+  employeeId  String
+  /// The qualifying day actually worked. NOT the date validity runs from --
+  /// that is CompOffCredit.grantedOn, set when this request is approved.
+  workedDate  DateTime             @db.Date
+  reason      String
+  status      CompOffRequestStatus @default(PENDING)
+  requestedAt DateTime             @default(now())
+
+  decidedById  String?
+  decidedAt    DateTime?
+  decisionNote String?
+
+  /// The credit this approval created. Exactly one, and only when APPROVED.
+  /// Unique, so a second approval of the same request cannot attach a second
+  /// credit even if two decisions race.
+  grantedCreditId String? @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  employee      User           @relation("CompOffRequestEmployee", fields: [employeeId], references: [id])
+  decidedBy     User?          @relation("CompOffRequestDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  grantedCredit CompOffCredit? @relation("CompOffRequestGrant", fields: [grantedCreditId], references: [id], onDelete: SetNull)
+
+  /// Deliberately NOT @@unique([employeeId, workedDate]): a rejected claim for
+  /// a mistyped date must be re-submittable. Only ONE OPEN claim per day is
+  /// forbidden, and that is a partial unique index the migration adds by hand
+  /// because Prisma cannot express a WHERE on an index. The real double-grant
+  /// guard is CompOffCredit's own unique constraint on the source day.
+  @@index([employeeId, status])
+  @@index([status, requestedAt])
+  @@index([workedDate])
+  @@map("comp_off_requests")
+}
+
+/// A request to move a granted credit's expiry later.
+///
+/// Kept as its own row rather than folded into the credit so a REFUSED
+/// extension leaves a trace. A credit that silently keeps its old expiry tells
+/// nobody that somebody asked and was told no.
+model CompOffExtensionRequest {
+  id              String               @id @default(cuid())
+  creditId        String
+  requestedById   String
+  /// The expiry being asked for. Checked against the ceiling measured from the
+  /// credit's grantedOn -- never from its current expiry, which would let a
+  /// credit be walked forward indefinitely one extension at a time.
+  requestedExpiry DateTime             @db.Date
+  reason          String
+  status          CompOffRequestStatus @default(PENDING)
+  requestedAt     DateTime             @default(now())
+
+  decidedById    String?
+  decidedAt      DateTime?
+  decisionNote   String?
+  /// The expiry the credit actually had at the moment this was decided, so the
+  /// audit trail says what moved rather than only what was asked for.
+  previousExpiry DateTime? @db.Date
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  credit      CompOffCredit @relation(fields: [creditId], references: [id], onDelete: Cascade)
+  requestedBy User          @relation("CompOffExtensionRequester", fields: [requestedById], references: [id])
+  decidedBy   User?         @relation("CompOffExtensionDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  /// One OPEN extension request per credit, again as a partial unique index in
+  /// the migration.
+  @@index([creditId, status])
+  @@index([status, requestedAt])
+  @@map("comp_off_extension_requests")
+}
+
+enum CompOffRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum CompOffCreditStatus {
