@@ -41,10 +41,17 @@ import {
 export class CompOffRequestController {
   constructor(private readonly requests: CompOffRequestService) {}
 
+  /**
+   * Answers whether the workflow is on AND what the viewer's validity rule is.
+   *
+   * Deliberately NOT guarded by the switch. The screen has to be able to ask
+   * whether the feature exists, and the validity rule applies to credits HR
+   * granted by hand whether or not claiming is on.
+   */
   @Get('enabled')
-  @ApiOperation({ summary: 'Whether the comp off claim workflow is switched on' })
-  enabled() {
-    return { enabled: this.requests.isEnabled() };
+  @ApiOperation({ summary: 'Comp off workflow state and the viewer validity rule' })
+  async enabled(@CurrentUser() user: any) {
+    return this.requests.workflowContext(user);
   }
 
   @Get('mine')

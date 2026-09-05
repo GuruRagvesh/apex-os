@@ -205,6 +205,40 @@ export class CompOffRequestService {
     return { policy, leavePolicyId, unresolved: null, reason: null };
   }
 
+  /**
+   * What the comp off screen needs before it renders anything.
+   *
+   * The validity rule comes back even when the claim workflow is OFF, because
+   * credits granted by HR still exist and still expire, and the employee has no
+   * other way to tell which of the two policy generations they are under.
+   *
+   * `problem` is populated rather than swallowed. A half-configured policy is a
+   * thing the employee should see stated, not a screen that quietly shows the
+   * legacy days figure as though it were the rule.
+   */
+  async workflowContext(actor: any) {
+    const employeeId = actor?.id ?? actor?.sub;
+    const today = this.tva.companyBusinessDate(this.tva.now());
+    const enabled = this.isEnabled();
+
+    if (!employeeId) return { enabled, validity: null, problem: null };
+
+    const resolved = await this.resolveValidityFor(employeeId, today);
+    return {
+      enabled,
+      // The raw configuration, so the screen states what is set rather than
+      // what this service decided to do about it.
+      validity: resolved.policy
+        ? {
+            defaultValidityMonths: resolved.policy.defaultValidityMonths ?? null,
+            maximumTotalValidityMonths: resolved.policy.maximumTotalValidityMonths ?? null,
+            defaultValidityDays: resolved.policy.defaultValidityDays ?? null,
+          }
+        : null,
+      problem: resolved.unresolved ? resolved.reason : null,
+    };
+  }
+
   // ───────────────────────────────────────────────────────────────────────────
   // Claiming
   // ───────────────────────────────────────────────────────────────────────────

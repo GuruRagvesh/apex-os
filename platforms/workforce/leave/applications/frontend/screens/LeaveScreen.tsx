@@ -6,6 +6,7 @@ import { leaveApi, compOffApi } from '../api';
 import { useAuthStore } from '@apex/core-identity';
 import { LEAVE_STATUS_COLORS } from '../lib/leave-status';
 import { CompOffGrantPanel } from '../components/CompOffGrantPanel';
+import { CompOffWorkflow } from '../components/CompOffWorkflow';
 import { cn, formatDate, getInitials } from '@apex/shared-utilities';
 import { Plus, CheckCircle, XCircle, Clock, AlertTriangle, Info, ChevronDown } from 'lucide-react';
 import { EmptyState } from '@apex/shared-ui/components/empty-state';
@@ -266,6 +267,11 @@ export default function LeavePage() {
       {/* Manual comp off grant. Shown to HR/Admin; the server is the authority
           and refuses anyone else with 403, which the panel reports. */}
       {(_isAdmin || (user as any)?.isHR === true) && <CompOffGrantPanel />}
+
+      {/* The employee's own comp off: credits, claims, and -- when the workflow
+          is switched on -- the manager's decision queue. Shown to everybody;
+          which controls appear is the server's answer, not this screen's. */}
+      <CompOffWorkflow viewerId={user?.id ?? null} />
 
       {/* Stats & Personal Leave Balance */}
       <div className="grid grid-cols-1 md:grid-cols-5 gap-4">

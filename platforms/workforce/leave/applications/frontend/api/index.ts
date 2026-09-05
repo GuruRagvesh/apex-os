@@ -9,3 +9,7 @@
 
 export { leaveApi, compOffApi } from './leave-api';
 export type { CompOffCredit } from './leave-api';
+
+// The claim workflow's own transport. Separate from compOffApi above, which
+// covers HR's manual grant and is unchanged.
+export * from './comp-off-requests-api';
