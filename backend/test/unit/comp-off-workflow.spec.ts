@@ -1,5 +1,7 @@
 import {
   COMP_OFF_UNIT_NOTE,
+  POLICY_PROBLEM_REASON,
+  resolveValidity,
   addDays,
   addMonths,
   validityUnit,
@@ -334,5 +336,100 @@ describe('day arithmetic, for legacy policies', () => {
   it('39. and leap days', () => {
     expect(addDays(new Date(Date.UTC(2028, 1, 20)), 10).toISOString().slice(0, 10))
       .toBe('2028-03-01');
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+describe('a half-configured policy is INVALID, never a fallback', () => {
+  const held = (currentExpiry: Date) => ({
+    status: 'AVAILABLE', grantedOn: GRANTED, currentExpiry,
+  });
+
+  /**
+   * The dangerous shape. Somebody sets the default in months and leaves the
+   * maximum empty. Answering the missing half from compOffExpiryDays would
+   * produce a credit whose default is measured in months and whose ceiling is
+   * measured in days — a rule nobody wrote and nobody would spot.
+   */
+
+  it('40. DEFAULT MONTHS WITHOUT A MAXIMUM IS REFUSED, NOT COMPLETED FROM DAYS', () => {
+    const half: CompOffValidityPolicy = {
+      defaultValidityMonths: 1,
+      defaultValidityDays: 21, // present, and deliberately NOT used
+    };
+    const resolution = resolveValidity(half);
+    expect(resolution.unit).toBe('INVALID');
+    expect(resolution.problems).toEqual(['PARTIAL_MONTH_CONFIGURATION']);
+
+    // The specific failure being guarded: it must NOT quietly become 26 Sep.
+    expect(defaultExpiry(GRANTED, half)).toBeNull();
+    expect(expiryCeiling(GRANTED, half)).toBeNull();
+  });
+
+  it('41. A MAXIMUM WITHOUT A DEFAULT IS REFUSED THE SAME WAY', () => {
+    const half: CompOffValidityPolicy = {
+      maximumTotalValidityMonths: 2,
+      defaultValidityDays: 21, // again present, again not consulted
+    };
+    expect(resolveValidity(half).unit).toBe('INVALID');
+    expect(defaultExpiry(GRANTED, half)).toBeNull();
+
+    // The ceiling must key on COHERENCE, not merely on the maximum field being
+    // populated. Reading the field alone would hand mayExtend a real ceiling
+    // and let a credit be extended under a policy nobody finished writing.
+    expect(expiryCeiling(GRANTED, half)).toBeNull();
+    expect(mayExtend(held(new Date(Date.UTC(2026, 9, 5))),
+      new Date(Date.UTC(2026, 10, 1)), half).refusal).toBe('NO_MAXIMUM_CONFIGURED');
+  });
+
+  it('42. zero or negative months are refused', () => {
+    expect(resolveValidity({ defaultValidityMonths: 0, maximumTotalValidityMonths: 2 })
+      .problems).toContain('DEFAULT_MONTHS_NOT_POSITIVE');
+    expect(resolveValidity({ defaultValidityMonths: 1, maximumTotalValidityMonths: -1 })
+      .problems).toContain('MAXIMUM_MONTHS_NOT_POSITIVE');
+  });
+
+  it('43. A MAXIMUM SHORTER THAN THE DEFAULT IS REFUSED', () => {
+    // Every credit would be born already past its own ceiling.
+    const inverted: CompOffValidityPolicy = {
+      defaultValidityMonths: 3, maximumTotalValidityMonths: 2,
+    };
+    expect(resolveValidity(inverted).problems).toEqual(['MAXIMUM_BELOW_DEFAULT']);
+    expect(defaultExpiry(GRANTED, inverted)).toBeNull();
+  });
+
+  it('44. equal default and maximum is valid — it means “no extensions”', () => {
+    const rigid: CompOffValidityPolicy = {
+      defaultValidityMonths: 2, maximumTotalValidityMonths: 2,
+    };
+    expect(resolveValidity(rigid).unit).toBe('MONTHS');
+    expect(defaultExpiry(GRANTED, rigid)!.toISOString().slice(0, 10)).toBe('2026-11-05');
+    // The ceiling equals the default expiry, so nothing later can be asked for.
+    const expiry = defaultExpiry(GRANTED, rigid)!;
+    expect(mayExtend(held(expiry), addDays(expiry, 1), rigid).refusal)
+      .toBe('BEYOND_MAXIMUM_VALIDITY');
+  });
+
+  it('45. a nonsense legacy days value is refused rather than defaulted to 30', () => {
+    expect(resolveValidity({ defaultValidityDays: 0 }).problems)
+      .toEqual(['LEGACY_DAYS_NOT_POSITIVE']);
+  });
+
+  it('46. AN INCOHERENT POLICY CANNOT BE EXTENDED, and says why', () => {
+    const half: CompOffValidityPolicy = { defaultValidityMonths: 1 };
+    const verdict = mayExtend(
+      held(new Date(Date.UTC(2026, 9, 5))), new Date(Date.UTC(2026, 11, 1)), half);
+    expect(verdict.allowed).toBe(false);
+    expect(verdict.refusal).toBe('NO_MAXIMUM_CONFIGURED');
+    // The message must name the real problem, not the legacy “no ceiling” one.
+    expect(verdict.reason).toMatch(/half configured/i);
+  });
+
+  it('47. every problem code carries a message a human can act on', () => {
+    for (const [code, message] of Object.entries(POLICY_PROBLEM_REASON)) {
+      expect(message.length).toBeGreaterThan(20);
+      expect(message).not.toMatch(/undefined|null/);
+      expect(code).toMatch(/^[A-Z_]+$/);
+    }
   });
 });

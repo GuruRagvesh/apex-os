@@ -138,17 +138,86 @@ export interface CompOffValidityPolicy {
   defaultValidityDays?: number | null;
 }
 
-export type ValidityUnit = 'MONTHS' | 'DAYS';
+export type ValidityUnit = 'MONTHS' | 'DAYS' | 'INVALID';
+
+export type PolicyProblem =
+  /** One month field set and not the other. */
+  | 'PARTIAL_MONTH_CONFIGURATION'
+  | 'DEFAULT_MONTHS_NOT_POSITIVE'
+  | 'MAXIMUM_MONTHS_NOT_POSITIVE'
+  | 'MAXIMUM_BELOW_DEFAULT'
+  | 'LEGACY_DAYS_NOT_POSITIVE';
+
+export interface ValidityResolution {
+  unit: ValidityUnit;
+  problems: PolicyProblem[];
+  reason: string | null;
+}
+
+export const POLICY_PROBLEM_REASON: Record<PolicyProblem, string> = {
+  PARTIAL_MONTH_CONFIGURATION:
+    'Comp off validity is half configured: set both the default and the maximum ' +
+    'in months, or neither.',
+  DEFAULT_MONTHS_NOT_POSITIVE: 'Default comp off validity must be at least one month.',
+  MAXIMUM_MONTHS_NOT_POSITIVE: 'Maximum comp off validity must be at least one month.',
+  MAXIMUM_BELOW_DEFAULT:
+    'Maximum comp off validity cannot be shorter than the default validity.',
+  LEGACY_DAYS_NOT_POSITIVE: 'Comp off expiry days must be a positive number.',
+};
 
 /**
- * Which arithmetic this policy asks for.
+ * Which arithmetic this policy asks for, and whether it asks coherently.
  *
- * Presence of the month fields is the signal. A policy version issued before
- * the month decision has none, and must keep behaving as it always has rather
- * than having its stored intent reinterpreted.
+ * BOTH MONTH FIELDS OR NEITHER. Half a configuration is INVALID and is never
+ * completed from the legacy days field: somebody who sets a one-month default
+ * and forgets the maximum has stated an intention about months, and quietly
+ * answering the other half from a thirty-day column mixes two policy
+ * generations inside a single credit. The likely result is a default measured
+ * in months and a ceiling measured in days, which nobody would ever write down
+ * and nobody would notice.
+ *
+ * A maximum shorter than the default is refused too. It would make every credit
+ * born already past its ceiling and therefore un-extendable from the moment it
+ * was granted.
  */
+export function resolveValidity(policy: CompOffValidityPolicy): ValidityResolution {
+  const hasDefault = typeof policy.defaultValidityMonths === 'number';
+  const hasMaximum = typeof policy.maximumTotalValidityMonths === 'number';
+  const problems: PolicyProblem[] = [];
+
+  const fail = (): ValidityResolution => ({
+    unit: 'INVALID',
+    problems,
+    reason: problems.map((p) => POLICY_PROBLEM_REASON[p]).join(' '),
+  });
+
+  if (hasDefault !== hasMaximum) {
+    problems.push('PARTIAL_MONTH_CONFIGURATION');
+    return fail();
+  }
+
+  if (hasDefault && hasMaximum) {
+    const def = policy.defaultValidityMonths as number;
+    const max = policy.maximumTotalValidityMonths as number;
+    if (!Number.isInteger(def) || def <= 0) problems.push('DEFAULT_MONTHS_NOT_POSITIVE');
+    if (!Number.isInteger(max) || max <= 0) problems.push('MAXIMUM_MONTHS_NOT_POSITIVE');
+    if (problems.length === 0 && max < def) problems.push('MAXIMUM_BELOW_DEFAULT');
+    if (problems.length > 0) return fail();
+    return { unit: 'MONTHS', problems: [], reason: null };
+  }
+
+  // Neither month field: a policy version from before the month decision.
+  const days = policy.defaultValidityDays;
+  if (days !== null && days !== undefined && (!Number.isInteger(days) || days <= 0)) {
+    problems.push('LEGACY_DAYS_NOT_POSITIVE');
+    return fail();
+  }
+  return { unit: 'DAYS', problems: [], reason: null };
+}
+
+/** Convenience for callers that only need the unit. */
 export function validityUnit(policy: CompOffValidityPolicy): ValidityUnit {
-  return typeof policy.defaultValidityMonths === 'number' ? 'MONTHS' : 'DAYS';
+  return resolveValidity(policy).unit;
 }
 
 export function addDays(from: Date, days: number): Date {
@@ -186,8 +255,22 @@ export function addMonths(from: Date, months: number): Date {
   );
 }
 
-export function defaultExpiry(grantedOn: Date, policy: CompOffValidityPolicy): Date {
-  return validityUnit(policy) === 'MONTHS'
+/**
+ * When a credit granted today would expire.
+ *
+ * MEASURED FROM THE GRANT, not from the day the work was done. A request for
+ * work on 10 August approved on 5 September is valid from 5 September --
+ * management said validity starts when the credit is granted, and dating it
+ * from the worked day would silently shorten every credit by however long the
+ * approval took.
+ *
+ * Returns NULL for an incoherent policy rather than guessing. A caller that
+ * ignored that would be granting a credit whose expiry nobody could defend.
+ */
+export function defaultExpiry(grantedOn: Date, policy: CompOffValidityPolicy): Date | null {
+  const resolution = resolveValidity(policy);
+  if (resolution.unit === 'INVALID') return null;
+  return resolution.unit === 'MONTHS'
     ? addMonths(grantedOn, policy.defaultValidityMonths as number)
     : addDays(grantedOn, policy.defaultValidityDays ?? 30);
 }
@@ -205,8 +288,8 @@ export function defaultExpiry(grantedOn: Date, policy: CompOffValidityPolicy): D
  * than inventing one.
  */
 export function expiryCeiling(grantedOn: Date, policy: CompOffValidityPolicy): Date | null {
-  if (typeof policy.maximumTotalValidityMonths !== 'number') return null;
-  return addMonths(grantedOn, policy.maximumTotalValidityMonths);
+  if (resolveValidity(policy).unit !== 'MONTHS') return null;
+  return addMonths(grantedOn, policy.maximumTotalValidityMonths as number);
 }
 
 export type ExtensionRefusal =
@@ -259,12 +342,17 @@ export function mayExtend(
   });
 
   // An absent maximum is an unwritten rule, not permission. Extending under a
-  // policy that never defined a ceiling would let this feature invent one.
+  // policy that never defined a ceiling would let this feature invent one, and
+  // an incoherent policy is refused for the same reason rather than being
+  // half-honoured.
   if (ceiling === null) {
+    const resolution = resolveValidity(policy);
     return verdict(
       'NO_MAXIMUM_CONFIGURED',
-      'This leave policy does not define a maximum comp off validity. HR must ' +
-        'set one before a credit can be extended.',
+      resolution.unit === 'INVALID'
+        ? `${resolution.reason} A credit cannot be extended until this is corrected.`
+        : 'This leave policy does not define a maximum comp off validity. HR must ' +
+          'set one before a credit can be extended.',
     );
   }
 
