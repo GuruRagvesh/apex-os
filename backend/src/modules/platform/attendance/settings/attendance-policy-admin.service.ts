@@ -1,0 +1,353 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
+import { AccessPolicyService } from '../../../../common/services/access-policy.service';
+import { EventLoggerService } from '../../../../common/services/event-logger.service';
+import { PolicyVersionService } from '../policy/policy-version.service';
+import {
+  previewChanges,
+  resolveRequiredPresence,
+  presenceDiverges,
+  stackingExamples,
+  validateLadder,
+  validatePenalties,
+  type PolicyChange,
+} from './attendance-policy-settings';
+
+/**
+ * HR's authority over attendance policy.
+ *
+ * A THIN WRAPPER. PolicyVersionService already owns DRAFT -> APPROVED -> ACTIVE
+ * -> SUPERSEDED, effective dating, series locking and historical resolution,
+ * and none of that is reimplemented here. This class owns exactly four things
+ * that are specific to attendance: who may act, which fields a client may
+ * supply, whether the resulting policy is coherent, and what gets audited.
+ *
+ * AUTHORITY IS ENFORCED HERE, NOT ONLY ON THE ROUTE.
+ *
+ * A guard on a controller protects one path. The next internal caller, or the
+ * next route somebody adds, protects nothing. Every mutation below asserts
+ * authority before it does anything else, so a decorator is defence in depth
+ * rather than the defence.
+ */
+
+// ─────────────────────────────────────────────────────────────────────────────
+// What a client may supply
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The ONLY fields a request may set.
+ *
+ * An allow-list, not a deny-list. Lifecycle state, provenance and identity are
+ * absent by construction, so a payload cannot smuggle `status: 'ACTIVE'` or a
+ * forged `approvedById` past this boundary however it is composed. Adding a
+ * business field here is a deliberate act; forgetting to exclude a new internal
+ * one is not possible.
+ *
+ * requiredPresenceMinutes is DELIBERATELY ABSENT. Two columns still hold that
+ * value and neither has been made canonical, so it is read-only until the
+ * restored-production audit says how often they disagree.
+ */
+export const POLICY_BUSINESS_FIELDS = [
+  'name',
+  'officialStart',
+  'flexiArrivalUntil',
+  'lateArrivalUntil',
+  'halfDayArrivalUntil',
+  'lateLoginPenaltyUnits',
+  'halfDayArrivalPenaltyUnits',
+  'fullDayPenaltyUnits',
+  'presenceShortfallPenaltyUnits',
+  'dailyMaximumPenaltyUnits',
+  'permittedBreakMinutes',
+  'lateExemptionEnabled',
+  'geoFenceEnabled',
+  'regularizationEnabled',
+] as const;
+
+export type PolicyBusinessField = (typeof POLICY_BUSINESS_FIELDS)[number];
+
+/**
+ * Values a request may never set, whatever it claims.
+ *
+ * Listed separately from the allow-list so a rejection can NAME what was
+ * refused. Silently dropping `status` would let a caller believe a lifecycle
+ * change had been requested and accepted.
+ */
+export const FORBIDDEN_INPUT_FIELDS = [
+  'id',
+  'status',
+  'version',
+  'policyKey',
+  'createdById',
+  'approvedById',
+  'approvedAt',
+  'supersededById',
+  'effectiveTo',
+  'isActive',
+  'createdAt',
+  'updatedAt',
+  'sourceFingerprint',
+  'automaticSettlementScope',
+] as const;
+
+export interface SanitiseResult {
+  data: Record<string, any>;
+  refused: string[];
+}
+
+export function sanitisePolicyInput(input: Record<string, any> = {}): SanitiseResult {
+  const data: Record<string, any> = {};
+  const refused: string[] = [];
+
+  for (const [key, value] of Object.entries(input ?? {})) {
+    if ((FORBIDDEN_INPUT_FIELDS as readonly string[]).includes(key)) {
+      refused.push(key);
+      continue;
+    }
+    if (!(POLICY_BUSINESS_FIELDS as readonly string[]).includes(key)) {
+      // Unknown fields are dropped rather than refused: a client sending a
+      // field this version does not know about is a version skew, not an
+      // attack, and failing the whole save would block HR on a stale tab.
+      continue;
+    }
+    data[key] = value;
+  }
+
+  return { data, refused };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface PolicyActorLike {
+  id?: string;
+  sub?: string;
+  isHR?: boolean;
+  role?: { name?: string } | string;
+}
+
+@Injectable()
+export class AttendancePolicyAdminService {
+  constructor(
+    private readonly accessPolicy: AccessPolicyService,
+    private readonly policyVersions: PolicyVersionService,
+    private readonly eventLogger: EventLoggerService,
+  ) {}
+
+  /**
+   * May this person change attendance policy at all?
+   *
+   * isHrOrAdmin is the canonical helper and is used rather than a literal role
+   * list, so this cannot drift from the rest of the codebase.
+   *
+   * THE ATTENDANCE DATA OPERATOR CAPABILITY IS NOT CONSULTED, on purpose. It
+   * grants authority to prepare and preview an import; letting it also decide
+   * the company's late-arrival penalty would turn an operational convenience
+   * into policy authority. A TEAM_LEAD carrying that flag and no HR authority
+   * is refused here, which is the case this service was written around.
+   */
+  assertMayAdministerPolicy(actor: PolicyActorLike): void {
+    if (!this.accessPolicy.isHrOrAdmin(actor as any)) {
+      throw new ForbiddenException(
+        'Attendance policy is managed by HR and administrators.',
+      );
+    }
+  }
+
+  private actorId(actor: PolicyActorLike): string {
+    const id = actor?.id ?? actor?.sub;
+    if (!id) throw new ForbiddenException('Not authorized');
+    return id;
+  }
+
+  private roleName(actor: PolicyActorLike): string {
+    const role = actor?.role;
+    return typeof role === 'string' ? role : (role?.name ?? '');
+  }
+
+  // ── Validation ────────────────────────────────────────────────────────────
+
+  /**
+   * Validates the WHOLE resulting policy, never the patch alone.
+   *
+   * A change is only coherent against what it lands on. Moving the late cutoff
+   * to 10:00 is fine in isolation and invalid against a flexi window that ends
+   * at 10:30 -- validating the patch alone would accept it and leave a policy
+   * whose late band classifies nobody.
+   */
+  assertCoherent(merged: Record<string, any>): void {
+    const problems = [...validateLadder(merged), ...validatePenalties(merged)];
+    if (problems.length > 0) {
+      throw new BadRequestException(problems.map((p) => `${p.field}: ${p.message}`));
+    }
+  }
+
+  // ── Lifecycle ─────────────────────────────────────────────────────────────
+
+  /**
+   * A new DRAFT derived from an existing version.
+   *
+   * Derived, never blank. PolicyVersionService.createNextVersion copies the
+   * previous version forward, so a field HR did not touch keeps its value --
+   * building a draft from only the submitted fields would silently blank
+   * everything else.
+   */
+  async createDraft(
+    actor: PolicyActorLike,
+    input: { fromVersionId: string; effectiveFrom: string | Date; reason?: string } & Record<string, any>,
+  ) {
+    this.assertMayAdministerPolicy(actor);
+    const { fromVersionId, effectiveFrom, reason, ...rest } = input ?? ({} as any);
+    if (!fromVersionId) throw new BadRequestException('fromVersionId is required.');
+    if (!effectiveFrom) throw new BadRequestException('effectiveFrom is required.');
+
+    const { data, refused } = sanitisePolicyInput(rest);
+    if (refused.length > 0) {
+      throw new BadRequestException(
+        `These fields cannot be set directly: ${refused.join(', ')}.`,
+      );
+    }
+
+    const previous = await this.policyVersions.resolveById('ATTENDANCE_POLICY', fromVersionId);
+    this.assertCoherent({ ...(previous ?? {}), ...data });
+
+    const created = await this.policyVersions.createNextVersion(
+      'ATTENDANCE_POLICY',
+      fromVersionId,
+      data,
+      { userId: this.actorId(actor), role: this.roleName(actor) },
+      effectiveFrom,
+    );
+
+    this.audit(actor, 'ATTENDANCE_POLICY_DRAFT_CREATED', created?.id, {
+      fromVersionId,
+      effectiveFrom: String(effectiveFrom),
+      reason: reason ?? null,
+      fieldsChanged: Object.keys(data),
+    });
+
+    return created;
+  }
+
+  /** Edits a DRAFT. PolicyVersionService refuses anything else. */
+  async updateDraft(actor: PolicyActorLike, id: string, patch: Record<string, any>) {
+    this.assertMayAdministerPolicy(actor);
+
+    const { data, refused } = sanitisePolicyInput(patch);
+    if (refused.length > 0) {
+      throw new BadRequestException(
+        `These fields cannot be set directly: ${refused.join(', ')}.`,
+      );
+    }
+
+    const current = await this.policyVersions.resolveById('ATTENDANCE_POLICY', id);
+    this.assertCoherent({ ...(current ?? {}), ...data });
+
+    const updated = await this.policyVersions.updateDraft('ATTENDANCE_POLICY', id, data);
+
+    this.audit(actor, 'ATTENDANCE_POLICY_DRAFT_UPDATED', id, {
+      fieldsChanged: Object.keys(data),
+    });
+
+    return updated;
+  }
+
+  async approveDraft(actor: PolicyActorLike, id: string) {
+    // PolicyVersionService.approve() checks the state transition and NOTHING
+    // else -- no role gate, no self-approval rule. Both of those live on
+    // activate(). So the authority for approval has to be supplied here.
+    this.assertMayAdministerPolicy(actor);
+
+    const approved = await this.policyVersions.approve('ATTENDANCE_POLICY', id, {
+      userId: this.actorId(actor),
+      role: this.roleName(actor),
+    });
+
+    this.audit(actor, 'ATTENDANCE_POLICY_APPROVED', id, {});
+    return approved;
+  }
+
+  /**
+   * Activation.
+   *
+   * NARROWER THAN THE REST, and not by this class's choosing:
+   * PolicyVersionService restricts activation to ADMIN or SUPER_ADMIN and
+   * refuses an actor who created the draft. HR may write and approve a policy;
+   * turning it on takes a second person with administrative authority. That is
+   * the existing maker-checker rule and it is passed through untouched.
+   *
+   * ACTIVATING A POLICY IS NOT A PROCESSING CUTOVER. The three attendance
+   * processing flags are not touched here; a policy can be live and still be
+   * evaluated by nothing until somebody deliberately switches evaluation on.
+   */
+  async activateDraft(actor: PolicyActorLike, id: string) {
+    this.assertMayAdministerPolicy(actor);
+
+    const activated = await this.policyVersions.activate('ATTENDANCE_POLICY', id, {
+      userId: this.actorId(actor),
+      role: this.roleName(actor),
+    });
+
+    this.audit(actor, 'ATTENDANCE_POLICY_ACTIVATED', id, {
+      effectiveFrom: activated?.effectiveFrom ? String(activated.effectiveFrom) : null,
+    });
+
+    return activated;
+  }
+
+  // ── Reads ─────────────────────────────────────────────────────────────────
+
+  /** What HR is about to approve, in words. */
+  async preview(
+    actor: PolicyActorLike,
+    currentId: string,
+    draftId: string,
+  ): Promise<PolicyChange[]> {
+    this.assertMayAdministerPolicy(actor);
+    const [current, draft] = await Promise.all([
+      this.policyVersions.resolveById('ATTENDANCE_POLICY', currentId),
+      this.policyVersions.resolveById('ATTENDANCE_POLICY', draftId),
+    ]);
+    return previewChanges(current ?? {}, draft ?? {});
+  }
+
+  /**
+   * The resolved policy as a control plane reads it.
+   *
+   * Required presence arrives as ONE number with its source, and no setter.
+   */
+  describePolicy(
+    policy: Record<string, any> | null,
+    shiftMinutes: number | null | undefined,
+  ) {
+    const presence = resolveRequiredPresence(shiftMinutes, policy?.minimumWorkingMinutes);
+    return {
+      policy,
+      resolvedRequiredPresenceMinutes: presence.minutes,
+      requiredPresenceSource: presence.source,
+      requiredPresenceReadOnly: presence.readOnly,
+      requiredPresenceNote: presence.note,
+      requiredPresenceDiverges: presenceDiverges(shiftMinutes, policy?.minimumWorkingMinutes),
+      stacking: policy ? stackingExamples(policy as any) : [],
+    };
+  }
+
+  private audit(
+    actor: PolicyActorLike,
+    action: string,
+    entityId: string | undefined,
+    metadata: Record<string, any>,
+  ) {
+    this.eventLogger
+      .log({
+        actorId: this.actorId(actor),
+        entityType: 'AttendancePolicy',
+        entityId: entityId ?? '(unknown)',
+        action,
+        metadata,
+      })
+      .catch(() => {});
+  }
+}

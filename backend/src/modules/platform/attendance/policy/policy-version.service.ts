@@ -391,6 +391,19 @@ export class PolicyVersionService {
   }
 
   /** Every version of one policy family, oldest first. */
+  /**
+   * One version by id, or null.
+   *
+   * A plain read. Callers that need to validate a patch against what it lands
+   * on need the current row, and reaching around this service into the Prisma
+   * delegate would put a second reader of the policy tables outside the one
+   * class that understands their lifecycle.
+   */
+  async resolveById(kind: VersionedPolicyKind, id: string) {
+    const d = this.delegate(kind, this.prisma);
+    return d.findUnique({ where: { id } });
+  }
+
   async listVersions(kind: VersionedPolicyKind, where: Record<string, any> = {}) {
     const d = this.delegate(kind, this.prisma);
     return d.findMany({ where, orderBy: [{ effectiveFrom: 'asc' }, { version: 'asc' }] });
