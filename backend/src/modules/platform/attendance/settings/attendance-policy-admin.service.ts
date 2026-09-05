@@ -6,6 +6,7 @@ import {
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
 import { EventLoggerService } from '../../../../common/services/event-logger.service';
 import { PolicyVersionService } from '../policy/policy-version.service';
+import { policyCapabilities, type PolicyCapabilities } from './policy-capabilities';
 import {
   previewChanges,
   resolveRequiredPresence,
@@ -288,8 +289,13 @@ export class AttendancePolicyAdminService {
 
   async approveDraft(actor: PolicyActorLike, id: string) {
     // PolicyVersionService.approve() checks the state transition and NOTHING
-    // else -- no role gate, no self-approval rule. Both of those live on
-    // activate(). So the authority for approval has to be supplied here.
+    // else: no role gate, and no rule against approving your own draft. So the
+    // authority for approval has to be supplied here.
+    //
+    // AND THAT IS ALL IT IS. A creator MAY approve their own draft under the
+    // current semantics. The two-person safeguard lives on activation, not
+    // here, and describing this as maker-checker would claim a protection the
+    // system does not provide.
     this.assertMayAdministerPolicy(actor);
 
     const approved = await this.policyVersions.approve('ATTENDANCE_POLICY', id, {
@@ -364,6 +370,26 @@ export class AttendancePolicyAdminService {
       requiredPresenceDiverges: presenceDiverges(shiftMinutes, policy?.minimumWorkingMinutes),
       stacking: policy ? stackingExamples(policy as any) : [],
     };
+  }
+
+  /**
+   * What this actor may do to this version, answered by the server.
+   *
+   * The frontend would otherwise rebuild the rule as
+   * `role === 'ADMIN' && createdById !== me`, which is a second copy of an
+   * authority rule that already exists -- and the copy nobody tests against the
+   * real lifecycle is the one that ends up offering a button the server
+   * refuses.
+   */
+  capabilitiesFor(actor: PolicyActorLike, version: any): PolicyCapabilities {
+    return policyCapabilities(
+      {
+        id: actor?.id ?? actor?.sub ?? '',
+        isHrOrAdmin: this.accessPolicy.isHrOrAdmin(actor as any),
+        isAdmin: this.accessPolicy.isAdmin(actor as any),
+      },
+      version,
+    );
   }
 
   private audit(

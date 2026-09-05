@@ -36,10 +36,10 @@ import {
  * WHY THE ERROR MAPPING IS EXPLICIT
  *
  * PolicyVersionService throws typed errors for the things that genuinely go
- * wrong in a lifecycle: a stale draft, a second activation, somebody approving
- * their own work. Left unmapped they surface as 500s, and a 500 tells HR the
- * system is broken when the truth is that somebody else activated first. These
- * are expected outcomes and they get status codes that say so.
+ * wrong in a lifecycle: a stale draft, a second activation, somebody trying to
+ * ACTIVATE a version they created. Left unmapped they surface as 500s, and a
+ * 500 tells HR the system is broken when the truth is that somebody else
+ * activated first. These are expected outcomes and get status codes saying so.
  */
 @ApiTags('Attendance Policy')
 @Controller('attendance/settings/policy')
@@ -54,11 +54,12 @@ export class AttendancePolicyController {
   /**
    * Domain errors as HTTP.
    *
-   * A conflict is 409 because the request was well-formed and the world moved;
-   * self-approval is 409 rather than 403 because the actor's authority is fine
-   * and it is the pairing that is refused. Anything unrecognised is rethrown
-   * untouched -- swallowing an unexpected error into a tidy 400 would hide a
-   * real fault behind a validation message.
+   * A conflict is 409 because the request was well-formed and the world moved.
+   * Self-ACTIVATION is 409 rather than 403 because the actor's authority is
+   * fine and it is the pairing that is refused -- they may approve this policy,
+   * they simply may not be the one who switches it on. Anything unrecognised is
+   * rethrown untouched: swallowing an unexpected error into a tidy 400 would
+   * hide a real fault behind a validation message.
    */
   private rethrow(err: any): never {
     if (err instanceof PolicyTransitionError) {
@@ -67,6 +68,11 @@ export class AttendancePolicyController {
     if (err instanceof PolicyImmutableError) {
       throw new ConflictException(err.message);
     }
+    // NAMED FOR APPROVAL, ENFORCED ON ACTIVATION. The class name is
+    // PolicyVersionService's and is left alone; what it actually guards is a
+    // creator activating their own version. The message says what the rule is,
+    // because a screen repeating the class name would promise a two-person
+    // approval safeguard this system does not have.
     if (err instanceof PolicySelfApprovalError) {
       throw new ConflictException(
         'This version must be activated by a different administrator.',
@@ -94,7 +100,12 @@ export class AttendancePolicyController {
     // must keep being explained by the policy that governed it.
     const policy = await this.policyVersions.resolvePolicyOn('ATTENDANCE_POLICY', date);
     const shift = await this.policyVersions.resolvePolicyOn('SHIFT_POLICY', date);
-    return this.admin.describePolicy(policy, (shift as any)?.minimumWorkingMinutes ?? null);
+    return {
+      ...this.admin.describePolicy(policy, (shift as any)?.minimumWorkingMinutes ?? null),
+      // Server-decided. The screen renders this rather than re-deriving who may
+      // activate what.
+      actions: this.admin.capabilitiesFor(user, policy),
+    };
   }
 
   @Get('versions')
@@ -104,7 +115,10 @@ export class AttendancePolicyController {
     const rows = await this.policyVersions.listVersions('ATTENDANCE_POLICY');
     // Facts only. Internal provenance (fingerprints, superseded pointers) is
     // not something an HR history screen should carry.
-    return (rows as any[]).map((r) => this.policyVersions.facts('ATTENDANCE_POLICY', r));
+    return (rows as any[]).map((r) => ({
+      ...this.policyVersions.facts('ATTENDANCE_POLICY', r),
+      actions: this.admin.capabilitiesFor(user, r),
+    }));
   }
 
   @Get('preview')
