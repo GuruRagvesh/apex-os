@@ -73,10 +73,19 @@ export class WorkdayReminderController {
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
+  /**
+   * Push a reminder forward by a duration the employee CHOSE.
+   *
+   * The body's minutes are a request, not an instruction: the service checks
+   * them against the configured menu. Without that check this endpoint would
+   * accept any number a caller cared to send, which turns a five-or-ten-minute
+   * snooze into "postpone until whenever" -- a different feature, and one
+   * nobody approved.
+   */
   @Post(':id/snooze')
   @ApiOperation({ summary: 'Push a reminder forward. Grants no break time.' })
-  snooze(@CurrentUser() user: any, @Param('id') id: string) {
-    return this.reminders.snooze(this.idOf(user), id);
+  snooze(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
+    return this.reminders.snooze(this.idOf(user), id, body?.minutes);
   }
 
   /** Silence it and stay on break. A different fact from resuming. */

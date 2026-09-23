@@ -48,6 +48,10 @@ export function createTvaDouble(now: Date, timezone = 'Asia/Kolkata') {
   const elapsedSeconds = (start: Date, end?: Date): number =>
     Math.max(0, Math.floor((at(end).getTime() - start.getTime()) / 1000));
 
+  /** Matching TVAService.elapsedMinutes(): whole minutes, floored, never negative. */
+  const elapsedMinutes = (start: Date, end?: Date): number =>
+    Math.floor(elapsedSeconds(start, end) / 60);
+
   /**
    * The instant a wall-clock company time falls on, matching
    * TVAService.companyInstantAt() line for line -- including its rejections.
@@ -84,5 +88,6 @@ export function createTvaDouble(now: Date, timezone = 'Asia/Kolkata') {
     companyBusinessDate: jest.fn(companyBusinessDate),
     companyToday: jest.fn(() => companyBusinessDate()),
     elapsedSeconds: jest.fn(elapsedSeconds),
+    elapsedMinutes: jest.fn(elapsedMinutes),
   };
 }

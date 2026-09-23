@@ -1,9 +1,5 @@
-import { WorkdayReminderService } from '../../src/modules/platform/workday/reminders/workday-reminder.service';
 import { WorkdayReminderSchedulerService } from '../../src/modules/platform/workday/reminders/workday-reminder-scheduler.service';
-import { DEFAULT_REMINDER_SETTINGS } from '../../src/modules/platform/workday/reminders/workday-reminder.types';
-import { createReminderStore } from '../helpers/workday-reminder-store';
-import { makeRawSqlDouble } from '../helpers/raw-sql-double';
-import { createTvaDouble } from '../helpers/tva-double';
+import { build, NOW, SESSION, USER, BREAK } from '../helpers/workday-reminder-rig';
 
 /**
  * The reminder service, against a store that refuses what PostgreSQL refuses.
@@ -15,95 +11,6 @@ import { createTvaDouble } from '../helpers/tva-double';
  * enforces the two partial unique indexes the migration hand-writes.
  */
 
-const NOW = new Date('2026-09-04T09:00:00.000Z'); // 14:30 IST
-const SESSION = 'sess-1';
-const USER = 'user-1';
-const BREAK = 'brk-1';
-
-function build(options: {
-  seeds?: any[];
-  settings?: Partial<typeof DEFAULT_REMINDER_SETTINGS>;
-  session?: any;
-  breakLog?: any;
-  scheduledEnd?: string | null;
-  canReach?: boolean;
-  handOff?: boolean;
-  now?: Date;
-} = {}) {
-  const now = options.now ?? NOW;
-  const store = createReminderStore(options.seeds ?? []);
-
-  const claimStatements: string[] = [];
-  const raw = makeRawSqlDouble((sql) => {
-    claimStatements.push(sql);
-    // Stands in for the UPDATE ... RETURNING. Deliberately mirrors only the
-    // row selection, never the locking: SKIP LOCKED is an engine behaviour and
-    // pretending to reproduce it here would be the double lying about the one
-    // thing it cannot know.
-    const due = store.rows
-      .filter((r) => ['SCHEDULED', 'SNOOZED'].includes(r.status) && +r.dueAt <= +now)
-      .sort((a, b) => +a.dueAt - +b.dueAt)
-      .slice(0, 50);
-    for (const r of due) {
-      Object.assign(r, {
-        status: 'DELIVERING',
-        deliveryClaimId: 'claim-x',
-        deliveryClaimedAt: now,
-        deliveryAttemptCount: r.deliveryAttemptCount + 1,
-      });
-    }
-    return due.map((r) => ({ ...r }));
-  });
-
-  const prisma: any = {
-    ...raw,
-    workdayReminder: store.table,
-    workSession: {
-      findUnique: jest.fn(async () =>
-        options.session === undefined
-          ? { id: SESSION, status: 'ON_BREAK', logoutAt: null }
-          : options.session,
-      ),
-    },
-    breakLog: {
-      findUnique: jest.fn(async () =>
-        options.breakLog === undefined
-          ? { id: BREAK, startAt: new Date(+now - 15 * 60_000), endAt: null }
-          : options.breakLog,
-      ),
-    },
-  };
-
-  const settings = {
-    companySettings: jest.fn(async () => ({
-      ...DEFAULT_REMINDER_SETTINGS,
-      enabled: true,
-      ...(options.settings ?? {}),
-    })),
-    resolveSoundFor: jest.fn(async () => 'bell'),
-    resolveScheduledEndFor: jest.fn(async () =>
-      options.scheduledEnd === undefined ? '18:30' : options.scheduledEnd,
-    ),
-  };
-
-  const eventLogger = { log: jest.fn(async () => undefined) };
-  const tva = createTvaDouble(now);
-  const channel = {
-    channel: 'in-app',
-    canReach: jest.fn(async (_userId: string) => options.canReach ?? true),
-    deliver: jest.fn(async (_envelope: any) => ({ handedOff: options.handOff ?? true })),
-  };
-
-  const service = new WorkdayReminderService(
-    prisma,
-    settings as any,
-    eventLogger as any,
-    tva as any,
-    [channel] as any,
-  );
-
-  return { service, store, settings, eventLogger, channel, prisma, raw, claimStatements, now };
-}
 
 const auditActions = (logger: any) =>
   logger.log.mock.calls.map((c: any[]) => c[0].action as string);
@@ -160,8 +67,21 @@ describe('scheduling', () => {
     expect(store.rows).toHaveLength(1);
   });
 
-  it('6. ONE END REMINDER PER WORKDAY, likewise', async () => {
-    const { service, store } = build();
+  // ── The completion trigger ────────────────────────────────────────────────
+  //
+  // Fixtures deliberately avoid the approved defaults. The shift starts 09:30
+  // and requires 540 minutes in production; these use 10:00 and 400, so a
+  // hardcoded 18:30 cannot pass for a policy lookup.
+  const SHIFT = { startTime: '10:00', minimumWorkingMinutes: 400 };
+  const withAttendance = (punchIso: string | null, over: any = {}) => ({
+    profile: { assignedShiftId: 'shift-1' },
+    shift: SHIFT,
+    attendance: punchIso ? { punchInAt: new Date(punchIso) } : null,
+    ...over,
+  });
+
+  it('6. ONE COMPLETION REMINDER PER WORKDAY, likewise', async () => {
+    const { service, store } = build(withAttendance('2026-09-04T04:00:00.000Z'));
     const input = { userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW };
     await service.scheduleWorkdayEndReminder(input);
     const second = await service.scheduleWorkdayEndReminder(input);
@@ -169,11 +89,11 @@ describe('scheduling', () => {
     expect(store.rows.filter((r) => r.type === 'WORKDAY_END')).toHaveLength(1);
   });
 
-  it('7. NO CONFIGURED CUTOFF MEANS NO REMINDER', async () => {
-    // Flexible roles have no scheduled end. Inventing one -- half six, because
-    // that is when most people leave -- would be the system asserting a fact
-    // about somebody's day that nobody configured.
-    const { service, store } = build({ scheduledEnd: null });
+  it('7. NO PUNCH IN MEANS NO COMPLETION. Nothing is fabricated.', async () => {
+    // At login there is often no punch yet. A completion banner states that
+    // somebody finished their day; inventing one from absent attendance data
+    // says something the record does not.
+    const { service, store } = build(withAttendance(null));
     const r = await service.scheduleWorkdayEndReminder({
       userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW,
     });
@@ -181,11 +101,21 @@ describe('scheduling', () => {
     expect(store.rows).toHaveLength(0);
   });
 
-  it('8. starting work AFTER your own cutoff schedules nothing', async () => {
-    // Otherwise somebody clocking in at eight in the evening is told their
-    // workday is over the instant they begin it.
+  it('7b. no shift, and no required presence, are equally unresolved', async () => {
+    for (const broken of [{ profile: null }, { shift: null }]) {
+      const { service, store } = build(withAttendance('2026-09-04T04:00:00.000Z', broken));
+      expect(
+        await service.scheduleWorkdayEndReminder({
+          userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW,
+        }),
+      ).toBeNull();
+      expect(store.rows).toHaveLength(0);
+    }
+  });
+
+  it('8. somebody whose required presence is already behind them is not congratulated', async () => {
     const late = new Date('2026-09-04T15:00:00.000Z'); // 20:30 IST
-    const { service, store } = build({ now: late });
+    const { service, store } = build(withAttendance('2026-09-04T02:00:00.000Z', { now: late }));
     const r = await service.scheduleWorkdayEndReminder({
       userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: late,
     });
@@ -193,17 +123,44 @@ describe('scheduling', () => {
     expect(store.rows).toHaveLength(0);
   });
 
-  it('9. the end reminder lands on the shift cutoff in COMPANY time', async () => {
-    const { service, store } = build();
+  it('9. AN EARLY ARRIVAL DOES NOT FINISH EARLY', async () => {
+    // Punch 08:00 IST, shift starts 10:00. The clock does not start before the
+    // company day does, so completion is 10:00 + 400 = 16:40 IST, not 14:40.
+    const { service, store } = build(withAttendance('2026-09-04T02:30:00.000Z')); // 08:00 IST
     await service.scheduleWorkdayEndReminder({
       userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW,
     });
-    // 18:30 IST is 13:00Z.
-    expect(store.rows[0].dueAt.toISOString()).toBe('2026-09-04T13:00:00.000Z');
+    // 16:40 IST is 11:10Z.
+    expect(store.rows[0].dueAt.toISOString()).toBe('2026-09-04T11:10:00.000Z');
   });
 
-  it('10. a malformed cutoff schedules nothing rather than a wrong time', async () => {
-    const { service, store } = build({ scheduledEnd: 'half six' });
+  it('9b. A LATE ARRIVAL MOVES COMPLETION LATER', async () => {
+    // Punch 11:00 IST, after the 10:00 start. Completion is 11:00 + 400 =
+    // 17:40 IST. The flexi window is genuinely flexible, not a free hour.
+    const { service, store } = build(withAttendance('2026-09-04T05:30:00.000Z')); // 11:00 IST
+    await service.scheduleWorkdayEndReminder({
+      userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW,
+    });
+    // 17:40 IST is 12:10Z.
+    expect(store.rows[0].dueAt.toISOString()).toBe('2026-09-04T12:10:00.000Z');
+  });
+
+  it('9c. A COMPLETION NEITHER SNOOZES NOR REPEATS, by its own snapshotted limits', async () => {
+    const { service, store } = build(withAttendance('2026-09-04T04:00:00.000Z'));
+    await service.scheduleWorkdayEndReminder({
+      userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW,
+    });
+    const row = store.rows[0];
+    expect(row.maxSnoozes).toBe(0);
+    expect(row.maxRingAttempts).toBe(1);
+  });
+
+  it('10. a malformed shift start schedules nothing rather than a wrong time', async () => {
+    const { service, store } = build(
+      withAttendance('2026-09-04T04:00:00.000Z', {
+        shift: { startTime: 'half six', minimumWorkingMinutes: 400 },
+      }),
+    );
     expect(
       await service.scheduleWorkdayEndReminder({
         userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW,
@@ -478,7 +435,11 @@ describe('a scheduler pass', () => {
     expect(result.claimed).toBe(1);
     expect(result.delivered).toBe(1);
     expect(channel.deliver).toHaveBeenCalledTimes(1);
-    expect(store.byId('r1').status).toBe('SENT');
+    // RE-ARMED, not finished. Ring 1 of 3 was delivered, so the row goes back
+    // into the queue for the next automatic repeat; it rests at SENT only once
+    // the cycle is spent.
+    expect(store.byId('r1').status).toBe('SCHEDULED');
+    expect(store.byId('r1').ringAttempt).toBe(1);
   });
 
   it('35. the payload carries the presentation key and the snapshotted sound', async () => {
@@ -486,7 +447,7 @@ describe('a scheduler pass', () => {
     await service.runDueReminders(NOW);
     const sent = channel.deliver.mock.calls[0][0] as any;
     expect(sent.userId).toBe(USER);
-    expect(sent.presentation.presentationKey).toBe('r1:2');
+    expect(sent.presentation.presentationKey).toBe('r1:2:1');
     expect(sent.presentation.soundKey).toBe('marimba');
   });
 
@@ -548,7 +509,11 @@ describe('a scheduler pass', () => {
     const result = await service.runDueReminders(NOW);
     expect(result.reclaimed).toBe(1);
     expect(result.delivered).toBe(1);
-    expect(store.byId('r1').status).toBe('SENT');
+    // RE-ARMED, not finished. Ring 1 of 3 was delivered, so the row goes back
+    // into the queue for the next automatic repeat; it rests at SENT only once
+    // the cycle is spent.
+    expect(store.byId('r1').status).toBe('SCHEDULED');
+    expect(store.byId('r1').ringAttempt).toBe(1);
   });
 
   it('42. one bad row does not stop the batch', async () => {
@@ -571,8 +536,8 @@ describe('what the employee does about it', () => {
   });
 
   it('43. snoozing moves the reminder and counts the snooze', async () => {
-    const { service, store } = build({ seeds: [sent()], settings: { snoozeMinutes: 7 } });
-    await service.snooze(USER, 'r1');
+    const { service, store } = build({ seeds: [sent()], settings: { allowedSnoozeMinutes: [7] } });
+    await service.snooze(USER, 'r1', 7);
     const r = store.byId('r1');
     expect(r.status).toBe('SNOOZED');
     expect(r.snoozeCount).toBe(1);
@@ -582,7 +547,7 @@ describe('what the employee does about it', () => {
   it('44. SNOOZING GRANTS NO BREAK TIME AND TOUCHES NO ATTENDANCE', async () => {
     // The rule the whole subsystem is built around. A reminder is a nudge.
     const { service, prisma } = build({ seeds: [sent()] });
-    await service.snooze(USER, 'r1');
+    await service.snooze(USER, 'r1', 5);
     expect(prisma.breakLog.findUnique).not.toHaveBeenCalled();
     expect(prisma.workSession.findUnique).not.toHaveBeenCalled();
     expect(prisma.$executeRaw).not.toHaveBeenCalled();
@@ -590,7 +555,7 @@ describe('what the employee does about it', () => {
 
   it('45. the limit is refused with a message naming the number', async () => {
     const { service } = build({ seeds: [sent({ snoozeCount: 6, maxSnoozes: 6 })] });
-    await expect(service.snooze(USER, 'r1')).rejects.toThrow(/all 6 snoozes/);
+    await expect(service.snooze(USER, 'r1', 5)).rejects.toThrow(/all 6 snoozes/);
   });
 
   it('46. TWO DEVICES TAPPING SNOOZE AT ONCE ADD ONE SNOOZE, NOT TWO', async () => {
@@ -598,10 +563,10 @@ describe('what the employee does about it', () => {
     // buys ten minutes nobody asked for and burns two of six.
     const { service, store } = build({ seeds: [sent()] });
     const stale = { ...store.byId('r1') };
-    await service.snooze(USER, 'r1');
+    await service.snooze(USER, 'r1', 5);
     // The second device is still holding the pre-snooze row it read.
     store.table.findFirst.mockImplementationOnce(async () => stale);
-    const second = await service.snooze(USER, 'r1');
+    const second = await service.snooze(USER, 'r1', 5);
     expect(store.byId('r1').snoozeCount).toBe(1);
     expect(second.message).toMatch(/already snoozed/i);
   });
@@ -681,7 +646,10 @@ describe('what the employee does about it', () => {
     await expect(
       service.resumeFromReminder(USER, 'r1', async () => { throw new Error('no active break'); }),
     ).rejects.toThrow('no active break');
+    // UNTOUCHED. This row was seeded SENT and no delivery ran, so nothing
+    // should have advanced it -- not the status, not the cycle, not the action.
     expect(store.byId('r1').status).toBe('SENT');
+    expect(store.byId('r1').ringAttempt).toBe(0);
     expect(store.byId('r1').action).toBeNull();
   });
 
@@ -712,7 +680,7 @@ describe('what the employee does about it', () => {
   it('52. SOMEBODY ELSE\'S REMINDER IS NOT FOUND, not forbidden', async () => {
     // A 403 would confirm the reminder exists. Ownership is in the WHERE.
     const { service } = build({ seeds: [sent()] });
-    await expect(service.snooze('someone-else', 'r1')).rejects.toThrow(/not found/i);
+    await expect(service.snooze('someone-else', 'r1', 5)).rejects.toThrow(/not found/i);
     await expect(service.stopAlarm('someone-else', 'r1')).rejects.toThrow(/not found/i);
   });
 
@@ -739,7 +707,7 @@ describe('what the employee does about it', () => {
 
   it('55. snoozing a finished reminder is a no-op, not an error', async () => {
     const { service, store } = build({ seeds: [sent({ status: 'CANCELLED' })] });
-    const result = await service.snooze(USER, 'r1');
+    const result = await service.snooze(USER, 'r1', 5);
     expect(result.message).toMatch(/already finished with/i);
     expect(store.byId('r1').status).toBe('CANCELLED');
   });
@@ -754,7 +722,7 @@ describe('what I currently owe a response to', () => {
     });
     const active = await service.activeForUser(USER);
     expect(active).toHaveLength(1);
-    expect(active[0].presentationKey).toBe('r1:0');
+    expect(active[0].presentationKey).toBe('r1:0:1');
   });
 
   it('57. does NOT return one that is merely scheduled', async () => {

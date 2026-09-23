@@ -10,6 +10,10 @@ import { PrismaService } from '../../../../prisma/prisma.service';
 import { EventLoggerService } from '../../../../common/services/event-logger.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { WorkdayReminderSettingsService } from './workday-reminder-settings.service';
+import { EmployeeTimelineService } from '../../attendance/timeline/employee-timeline.service';
+// The attendance domain already parses a policy time. A second parser here
+// would be a second place for '10:30' to mean something slightly different.
+import { minutesOfDay } from '../../attendance/vnext/attendance-units';
 import {
   WORKDAY_REMINDER_DELIVERIES,
   type WorkdayReminderDelivery,
@@ -23,10 +27,17 @@ import {
   isStale,
   isTerminal,
   maySnooze,
+  mayRingAgain,
   nextDueAt,
+  nextRingAt,
   outcomeFor,
   presentationKey,
+  requestSnooze,
+  ringsRemaining,
   snoozesRemaining,
+  completionTrigger,
+  type CompletionSummary,
+  type CompletionUnresolved,
   type ReminderPresentation,
   type TruthFailure,
   type WorkdayReminderAction,
@@ -88,6 +99,8 @@ interface ReminderRow {
   status: string;
   snoozeCount: number;
   maxSnoozes: number;
+  ringAttempt: number;
+  maxRingAttempts: number;
   deliveryClaimId: string | null;
   deliveryClaimedAt: Date | null;
   deliveryAttemptCount: number;
@@ -99,7 +112,13 @@ interface ReminderRow {
 }
 
 export type TruthResult =
-  | { ok: true; breakMinutes?: number; scheduledEndLabel?: string }
+  | {
+      ok: true;
+      breakMinutes?: number;
+      scheduledEndLabel?: string;
+      /** WORKDAY_END only. Null when the day's numbers are not trustworthy. */
+      completion?: CompletionSummary | null;
+    }
   | { ok: false; failure: TruthFailure };
 
 @Injectable()
@@ -111,6 +130,10 @@ export class WorkdayReminderService {
     private readonly settings: WorkdayReminderSettingsService,
     private readonly eventLogger: EventLoggerService,
     private readonly tva: TVAService,
+    // Read-only, and only for the profile in force on a date. The effective
+    // dating rule lives there; re-deriving it here would be a second answer to
+    // "which shift applied that day".
+    private readonly timeline: EmployeeTimelineService,
     @Inject(WORKDAY_REMINDER_DELIVERIES)
     private readonly channels: WorkdayReminderDelivery[],
   ) {}
@@ -159,9 +182,10 @@ export class WorkdayReminderService {
           type: 'BREAK_RESUME',
           dueAt,
           status: 'SCHEDULED',
-          // Snapshotted: HR lowering the company limit mid-break must not
-          // change the deal this reminder started with.
+          // Snapshotted, both of them: HR changing a company limit mid-break
+          // must not change the deal this reminder started with.
           maxSnoozes: settings.maximumSnoozes,
+          maxRingAttempts: settings.automaticRingCount,
           soundKey,
         },
       });
@@ -180,35 +204,105 @@ export class WorkdayReminderService {
   }
 
   /**
-   * One end-of-day reminder per workday, created when the workday starts.
+   * WHEN THIS EMPLOYEE WILL HAVE COMPLETED THEIR REQUIRED OFFICE PRESENCE.
    *
-   * NO SCHEDULED END, NO REMINDER. Flexible roles have no cutoff to remind
-   * anybody about, and inventing one — six-thirty because that is when most
-   * people leave — would be the system asserting a fact about somebody's day
-   * that nobody configured.
+   * Read from ATTENDANCE, not from the Workday engine:
+   *
+   *     max(attendance punch in, shift start) + minimum working minutes
+   *
+   * Every part of that matters. The punch is attendance's own evidence of
+   * arrival, not the moment somebody logged in. The max stops an early arriver
+   * finishing early -- the company day had not started yet. And the required
+   * span is PRESENCE, so breaks do not move it: an employee who takes a long
+   * lunch has still been present for nine hours at the same clock time, and
+   * telling them otherwise would be reporting the Workday engine's effective
+   * work under an attendance heading.
+   *
+   * UNRESOLVED IS NOT A REASON TO GUESS. Without a punch, a shift, or a
+   * configured span there is no completion time, and the honest answer is
+   * silence. A banner saying somebody finished their day is a statement about
+   * their attendance record; inventing one from missing data says something the
+   * record does not.
+   */
+  async resolveCompletionAt(
+    userId: string,
+    businessDate: string,
+  ): Promise<{ at: Date | null; unresolved: CompletionUnresolved | null }> {
+    const [profile, attendance] = await Promise.all([
+      this.timeline.findProfileOn(userId, businessDate),
+      this.prisma.dailyAttendance.findFirst({
+        where: { userId, date: this.tva.companyDateOnly(new Date(`${businessDate}T00:00:00.000Z`)) },
+        select: { punchInAt: true },
+      }),
+    ]);
+
+    const shift = profile?.assignedShiftId
+      ? await this.prisma.shiftPolicy.findUnique({
+          where: { id: profile.assignedShiftId },
+          select: { startTime: true, minimumWorkingMinutes: true },
+        })
+      : null;
+
+    const trigger = completionTrigger({
+      // Minutes since the company day began, which is what the shift start is
+      // also expressed in. Comparing an instant to a wall-clock string without
+      // this step is how a punch ends up 5.5 hours from where it belongs.
+      punchInMinutes: attendance?.punchInAt
+        ? this.tva.elapsedMinutes(this.tva.companyDayStart(attendance.punchInAt), attendance.punchInAt)
+        : null,
+      officialStartMinutes: shift ? minutesOfDay(shift.startTime) : null,
+      requiredPresenceMinutes: shift?.minimumWorkingMinutes ?? null,
+    });
+
+    if (trigger.completesAtMinutes === null) {
+      return { at: null, unresolved: trigger.unresolved };
+    }
+
+    // Minutes from midnight back into a company instant, so a completion past
+    // midnight lands on the right day rather than wrapping to this morning.
+    const hh = Math.floor(trigger.completesAtMinutes / 60);
+    const mm = trigger.completesAtMinutes % 60;
+    const sameDay = this.tva.companyInstantAt(
+      businessDate,
+      `${String(hh % 24).padStart(2, '0')}:${String(mm).padStart(2, '0')}`,
+    );
+    if (!sameDay) return { at: null, unresolved: 'NO_ARRIVAL_POLICY' };
+    const overflowDays = Math.floor(hh / 24);
+    const at =
+      overflowDays === 0
+        ? sameDay
+        : new Date(sameDay.getTime() + overflowDays * 24 * 60 * 60 * 1000);
+    return { at, unresolved: null };
+  }
+
+  /**
+   * One completion reminder per workday.
+   *
+   * Safe to call more than once -- from the workday start and again when the
+   * punch lands -- because the partial unique index permits exactly one
+   * WORKDAY_END row per session and a second attempt is swallowed. That
+   * matters: at login there is often no punch yet, so the first call resolves
+   * to nothing and the second is the one that succeeds.
    */
   async scheduleWorkdayEndReminder(input: {
     userId: string;
     workSessionId: string;
     businessDate: string;
     now: Date;
-    /** Overrides the policy lookup. Tests pass it; production does not. */
-    endHhmm?: string | null;
+    /** Overrides the attendance lookup. Tests pass it; production does not. */
+    completesAt?: Date | null;
   }): Promise<ReminderRow | null> {
     const settings = await this.settings.companySettings();
     if (!settings.enabled || !settings.workdayEndRemindersEnabled) return null;
 
-    const endHhmm =
-      input.endHhmm !== undefined
-        ? input.endHhmm
-        : await this.settings.resolveScheduledEndFor(input.userId);
-    if (!endHhmm) return null;
-
-    const dueAt = this.tva.companyInstantAt(input.businessDate, endHhmm);
+    const dueAt =
+      input.completesAt !== undefined
+        ? input.completesAt
+        : (await this.resolveCompletionAt(input.userId, input.businessDate)).at;
     if (!dueAt) return null;
 
-    // Somebody starting work after their own cutoff would otherwise be told
-    // their workday is over the instant they begin it.
+    // Somebody whose required presence is already behind them would otherwise
+    // be congratulated the instant they start.
     if (dueAt.getTime() <= input.now.getTime()) return null;
 
     const soundKey = await this.settings.resolveSoundFor(input.userId);
@@ -222,14 +316,16 @@ export class WorkdayReminderService {
           type: 'WORKDAY_END',
           dueAt,
           status: 'SCHEDULED',
-          maxSnoozes: settings.maximumSnoozes,
+          // A completion neither snoozes nor repeats. Both limits say so.
+          maxSnoozes: 0,
+          maxRingAttempts: 1,
           soundKey,
         },
       });
       this.audit(input.userId, created.id, REMINDER_EVENTS.SCHEDULED, {
         type: 'WORKDAY_END',
         dueAt: dueAt.toISOString(),
-        scheduledEnd: endHhmm,
+        basis: 'ATTENDANCE_REQUIRED_PRESENCE',
       });
       return created;
     } catch (err: any) {
@@ -396,21 +492,48 @@ export class WorkdayReminderService {
     handedOff: boolean;
     hadFirstSend: boolean;
     now: Date;
+    /** The ring cycle this row is in. Absent means do not re-arm. */
+    cycle?: { ringAttempt: number; maxRingAttempts: number; repeatIntervalMinutes: number } | null;
   }): Promise<boolean> {
-    const data = input.handedOff
-      ? {
-          status: 'SENT',
-          lastSentAt: input.now,
-          ...(input.hadFirstSend ? {} : { firstSentAt: input.now }),
-          deliveryClaimId: null,
-          deliveryClaimedAt: null,
-        }
-      : {
-          // Back into the queue. The next pass re-checks truth and tries again.
-          status: 'SCHEDULED',
-          deliveryClaimId: null,
-          deliveryClaimedAt: null,
-        };
+    // A DELIVERED RING ADVANCES THE CYCLE; A FAILED TRANSPORT DOES NOT.
+    //
+    // The distinction matters more than it looks. A socket that was not there
+    // is the same alarm still owed, so it goes back in the queue at the same
+    // ringAttempt and the employee still gets three audible rings. Counting a
+    // failed hand-off as a ring would silently spend the cycle on alarms nobody
+    // heard, which is precisely the failure this feature exists to prevent.
+    let data: Record<string, any>;
+
+    if (!input.handedOff) {
+      // Back into the queue. The next pass re-checks truth and tries again.
+      data = { status: 'SCHEDULED', deliveryClaimId: null, deliveryClaimedAt: null };
+    } else {
+      const cycle = input.cycle ?? null;
+      const rung = (cycle?.ringAttempt ?? 0) + 1;
+      const mayRepeat =
+        cycle !== null && mayRingAgain({ ringAttempt: rung, maxRingAttempts: cycle.maxRingAttempts });
+
+      data = {
+        lastSentAt: input.now,
+        ...(input.hadFirstSend ? {} : { firstSentAt: input.now }),
+        ringAttempt: rung,
+        deliveryClaimId: null,
+        deliveryClaimedAt: null,
+        ...(mayRepeat
+          ? {
+              // Re-armed for the next automatic ring. SCHEDULED rather than
+              // SENT is what makes the scheduler pick it up again; nothing else
+              // needs to know a repeat is pending.
+              status: 'SCHEDULED',
+              dueAt: nextRingAt(input.now, cycle.repeatIntervalMinutes),
+            }
+          : {
+              // The cycle is spent. The row stays SENT and the system says no
+              // more, until the employee does something.
+              status: 'SENT',
+            }),
+      };
+    }
 
     const res = await this.table.updateMany({
       where: { id: input.reminderId, deliveryClaimId: input.claimId, status: 'DELIVERING' },
@@ -491,12 +614,17 @@ export class WorkdayReminderService {
           type: reminder.type,
           snoozeCount: reminder.snoozeCount,
           maxSnoozes: reminder.maxSnoozes,
+          // 1-based for the reader: the ring being delivered now, not the count
+          // of ones already done.
+          ringAttempt: reminder.ringAttempt + 1,
+          maxRingAttempts: reminder.maxRingAttempts,
           soundKey: reminder.soundKey,
           dueAt: reminder.dueAt,
           deliveryAttemptCount: reminder.deliveryAttemptCount,
           breakMinutes: truth.breakMinutes,
-          scheduledEndLabel: truth.scheduledEndLabel,
-          snoozeMinutes: settings.snoozeMinutes,
+          completedAtLabel: truth.scheduledEndLabel,
+          completion: truth.completion ?? null,
+          snoozeChoices: settings.allowedSnoozeMinutes,
         });
 
         const handedOff = await this.attemptDelivery(reminder.userId, presentation);
@@ -506,6 +634,16 @@ export class WorkdayReminderService {
           handedOff,
           hadFirstSend: reminder.firstSentAt !== null,
           now,
+          // A COMPLETION NEVER REPEATS. It reports something that has already
+          // happened, so there is no second thing to say about it.
+          cycle:
+            reminder.type === 'BREAK_RESUME'
+              ? {
+                  ringAttempt: reminder.ringAttempt,
+                  maxRingAttempts: reminder.maxRingAttempts,
+                  repeatIntervalMinutes: settings.automaticRepeatIntervalMinutes,
+                }
+              : null,
         });
 
         if (handedOff) {
@@ -595,26 +733,43 @@ export class WorkdayReminderService {
    * moved and returns the current state instead of adding five more minutes
    * nobody asked for.
    */
-  async snooze(userId: string, reminderId: string) {
+  /**
+   * Postpone, by a duration the employee chose from the offered menu.
+   *
+   * THE DURATION IS NOT THE CLIENT'S TO INVENT. It is checked against the
+   * configured choices, because "snooze" and "postpone by whatever number you
+   * send" are different features and only one of them was approved.
+   *
+   * A snooze STARTS A NEW RING CYCLE. The employee has been told the system
+   * will speak again in five or ten minutes, and when it does it should be
+   * willing to insist as many times as a first alarm would -- not stay silent
+   * because an earlier cycle had already used its repeats.
+   */
+  async snooze(userId: string, reminderId: string, minutes: unknown) {
     const reminder = await this.ownedReminder(userId, reminderId);
     if (isTerminal(reminder.status as any)) {
       return this.stateOf(reminder, 'This reminder is already finished with.');
     }
-    if (!maySnooze(reminder)) {
-      throw new BadRequestException(
-        `You have used all ${reminder.maxSnoozes} snoozes for this reminder.`,
-      );
+    if (reminder.type !== 'BREAK_RESUME') {
+      throw new BadRequestException('That reminder cannot be snoozed.');
     }
 
     const settings = await this.settings.companySettings();
+    const request = requestSnooze(reminder, minutes, settings.allowedSnoozeMinutes);
+    if (!request.allowed) {
+      throw new BadRequestException(request.reason ?? 'That snooze is not available.');
+    }
+
     const now = this.tva.now();
-    const due = nextDueAt(now, settings.snoozeMinutes);
+    const due = nextDueAt(now, request.minutes as number);
 
     const res = await this.table.updateMany({
       where: { id: reminder.id, userId, snoozeCount: reminder.snoozeCount },
       data: {
         status: 'SNOOZED',
         snoozeCount: reminder.snoozeCount + 1,
+        // The new cycle starts from nothing.
+        ringAttempt: 0,
         dueAt: due,
         action: 'SNOOZE',
         deliveryClaimId: null,
@@ -632,11 +787,15 @@ export class WorkdayReminderService {
       type: reminder.type,
       snoozeCount: reminder.snoozeCount + 1,
       maxSnoozes: reminder.maxSnoozes,
+      snoozeMinutes: request.minutes,
+      // Recorded so a later reading can tell an employee who was insisted at
+      // from one who chose to postpone.
+      ringsIgnoredBeforeSnooze: reminder.ringAttempt,
       dueAt: due.toISOString(),
     });
 
     const updated = await this.ownedReminder(userId, reminderId);
-    return this.stateOf(updated, `Reminder snoozed for ${settings.snoozeMinutes} minutes.`);
+    return this.stateOf(updated, `Reminder snoozed for ${request.minutes} minutes.`);
   }
 
   /**
@@ -784,12 +943,17 @@ export class WorkdayReminderService {
           type: reminder.type,
           snoozeCount: reminder.snoozeCount,
           maxSnoozes: reminder.maxSnoozes,
+          // 1-based for the reader: the ring being delivered now, not the count
+          // of ones already done.
+          ringAttempt: reminder.ringAttempt + 1,
+          maxRingAttempts: reminder.maxRingAttempts,
           soundKey: reminder.soundKey,
           dueAt: reminder.dueAt,
           deliveryAttemptCount: reminder.deliveryAttemptCount,
           breakMinutes: truth.breakMinutes,
-          scheduledEndLabel: truth.scheduledEndLabel,
-          snoozeMinutes: settings.snoozeMinutes,
+          completedAtLabel: truth.scheduledEndLabel,
+          completion: truth.completion ?? null,
+          snoozeChoices: settings.allowedSnoozeMinutes,
         }),
       );
     }
@@ -806,6 +970,8 @@ export class WorkdayReminderService {
         status: reminder.status,
         snoozeCount: reminder.snoozeCount,
         snoozesRemaining: snoozesRemaining(reminder),
+        ringAttempt: reminder.ringAttempt,
+        ringsRemaining: ringsRemaining(reminder),
         dueAt: reminder.dueAt,
         action: reminder.action,
       },

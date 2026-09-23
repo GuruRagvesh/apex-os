@@ -2332,8 +2332,25 @@ model WorkdayReminder {
   dueAt  DateTime
   status WorkdayReminderStatus @default(SCHEDULED)
 
-  /// Snoozes taken so far, against the limit snapshotted below.
+  /// EXPLICIT snoozes the employee asked for, against the limit below.
+  ///
+  /// Not the same number as ringAttempt and deliberately never merged with it.
+  /// A snooze is the employee deciding; a ring is the system insisting. Merged,
+  /// "ignored three times" and "postponed three times" become the same figure
+  /// and no report can tell an employee who is busy from one who is away.
   snoozeCount Int @default(0)
+
+  /// AUTOMATIC rings already delivered in the CURRENT cycle.
+  ///
+  /// Reset to zero by a snooze, which starts a new cycle. Bounded by
+  /// maxRingAttempts, after which the system stops ringing by itself -- an
+  /// alarm that repeats forever is one people learn to ignore.
+  ringAttempt Int @default(0)
+
+  /// The cycle limit AS IT WAS when this reminder was created, snapshotted for
+  /// the same reason maxSnoozes is: HR changing the company figure mid-break
+  /// must not change the deal a running reminder started with.
+  maxRingAttempts Int @default(3)
 
   /// The snooze limit AS IT WAS when this reminder was created.
   ///

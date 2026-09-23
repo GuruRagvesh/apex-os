@@ -41,10 +41,19 @@ CREATE TABLE "workday_reminders" (
     "type" "WorkdayReminderType" NOT NULL,
     "dueAt" TIMESTAMP(3) NOT NULL,
     "status" "WorkdayReminderStatus" NOT NULL DEFAULT 'SCHEDULED',
+    -- EXPLICIT snoozes the employee asked for.
     "snoozeCount" INTEGER NOT NULL DEFAULT 0,
     -- Snapshotted at creation. HR lowering the company limit mid-break must not
     -- change the deal an already-running reminder started with.
     "maxSnoozes" INTEGER NOT NULL DEFAULT 6,
+    -- AUTOMATIC rings delivered in the CURRENT cycle, reset to zero by a snooze.
+    --
+    -- A SEPARATE COUNTER, not a reuse of snoozeCount. Overloading one column
+    -- would make an employee who ignored three rings indistinguishable from one
+    -- who deliberately postponed three times, and would silently consume their
+    -- snooze allowance every time the system rang by itself.
+    "ringAttempt" INTEGER NOT NULL DEFAULT 0,
+    "maxRingAttempts" INTEGER NOT NULL DEFAULT 3,
     "deliveryClaimId" TEXT,
     "deliveryClaimedAt" TIMESTAMP(3),
     "deliveryAttemptCount" INTEGER NOT NULL DEFAULT 0,
@@ -123,6 +132,17 @@ CREATE UNIQUE INDEX "workday_reminders_one_end_per_session_key"
 ALTER TABLE "workday_reminders"
   ADD CONSTRAINT "workday_reminders_snooze_count_non_negative"
   CHECK ("snoozeCount" >= 0);
+
+-- AND NEITHER CAN A RING COUNT, NOR MAY IT EXCEED ITS OWN CYCLE LIMIT.
+--
+-- The limit is what stops the cycle. A row that has rung more times than its
+-- snapshotted maximum is a scheduler that has lost count, and the cheapest
+-- place to notice that is the write that would have recorded the fourth ring of
+-- a three-ring cycle -- not a month later, from an employee complaining that an
+-- alarm would not stop.
+ALTER TABLE "workday_reminders"
+  ADD CONSTRAINT "workday_reminders_ring_attempt_within_cycle"
+  CHECK ("ringAttempt" >= 0 AND "maxRingAttempts" >= 1 AND "ringAttempt" <= "maxRingAttempts");
 
 -- THE TYPE AND THE BREAK MUST AGREE.
 --

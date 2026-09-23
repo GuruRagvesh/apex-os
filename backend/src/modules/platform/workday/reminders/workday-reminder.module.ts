@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { EmployeeTimelineModule } from '../../attendance/timeline/employee-timeline.module';
 import { GatewayModule } from '../../gateway/gateway.module';
 import { SettingsModule } from '../../settings/settings.module';
 import { InAppSocketDelivery } from './in-app-socket-delivery';
@@ -23,7 +24,9 @@ import { WORKDAY_REMINDER_DELIVERIES } from './workday-reminder-delivery.interfa
  * workday-reminder.controller.ts.
  */
 @Module({
-  imports: [GatewayModule, SettingsModule],
+  // The completion trigger is an ATTENDANCE fact, so this module reads the
+  // employee timeline rather than keeping its own idea of which shift applied.
+  imports: [GatewayModule, SettingsModule, EmployeeTimelineModule],
   providers: [
     WorkdayReminderSettingsService,
     WorkdayReminderService,

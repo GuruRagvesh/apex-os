@@ -47,6 +47,12 @@ const row = (seed: ReminderSeed) => ({
   status: 'SCHEDULED',
   snoozeCount: 0,
   maxSnoozes: 6,
+  // The ring cycle. Defaulted here so a seed that does not care about repeats
+  // still produces a row the service can count with -- an absent ringAttempt
+  // makes every presentation key end in NaN, which looks like a formatting bug
+  // rather than a missing column.
+  ringAttempt: 0,
+  maxRingAttempts: 3,
   deliveryClaimId: null,
   deliveryClaimedAt: null,
   deliveryAttemptCount: 0,

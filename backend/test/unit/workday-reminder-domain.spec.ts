@@ -35,36 +35,46 @@ const base = {
   dueAt: new Date('2026-09-04T09:00:00.000Z'),
   deliveryAttemptCount: 1,
   breakMinutes: 15,
-  snoozeMinutes: 5,
+  ringAttempt: 1,
+  maxRingAttempts: 3,
+  snoozeChoices: [5, 10],
 };
 
 // ════════════════════════════════════════════════════════════════════════════
 describe('presentation identity', () => {
-  it('1. folds the snooze count into the key, not just the id', () => {
-    expect(presentationKey({ id: 'r1', snoozeCount: 0 })).toBe('r1:0');
-    expect(presentationKey({ id: 'r1', snoozeCount: 1 })).toBe('r1:1');
+  const key = (over: Partial<{ id: string; snoozeCount: number; ringAttempt: number }> = {}) =>
+    presentationKey({ id: 'r1', snoozeCount: 0, ringAttempt: 1, ...over });
+
+  it('1. carries BOTH the snooze generation and the ring attempt', () => {
+    expect(key()).toBe('r1:0:1');
+    expect(key({ snoozeCount: 1 })).toBe('r1:1:1');
+    expect(key({ ringAttempt: 2 })).toBe('r1:0:2');
   });
 
   it('2. a re-delivery of the SAME attempt keeps one identity', () => {
     // At-least-once transport: the client must recognise this and refresh the
     // banner rather than sound a second alarm for one obligation.
-    const first = presentationKey({ id: 'r1', snoozeCount: 2 });
-    const retry = presentationKey({ id: 'r1', snoozeCount: 2 });
-    expect(retry).toBe(first);
+    expect(key({ snoozeCount: 2, ringAttempt: 2 })).toBe(key({ snoozeCount: 2, ringAttempt: 2 }));
+  });
+
+  it('2b. AN AUTOMATIC REPEAT IS A NEW IDENTITY, or two of three alarms vanish', () => {
+    // The bug a key of id:snoozeCount would ship with. All three rings in a
+    // cycle would share one key, the client would dedupe the second and third,
+    // and nobody would notice -- because the first ring still worked.
+    expect(key({ ringAttempt: 2 })).not.toBe(key({ ringAttempt: 1 }));
+    expect(key({ ringAttempt: 3 })).not.toBe(key({ ringAttempt: 2 }));
   });
 
   it('3. a snooze produces a NEW identity, so the alarm is allowed to sound', () => {
     // THE BUG THIS PREVENTS. Deduping on reminder.id alone would swallow the
     // exact alarm the employee asked for when they pressed snooze.
-    const before = presentationKey({ id: 'r1', snoozeCount: 2 });
-    const after = presentationKey({ id: 'r1', snoozeCount: 3 });
+    const before = key({ snoozeCount: 2, ringAttempt: 3 });
+    const after = key({ snoozeCount: 3, ringAttempt: 1 });
     expect(after).not.toBe(before);
   });
 
   it('4. two different reminders never collide', () => {
-    expect(presentationKey({ id: 'r1', snoozeCount: 1 })).not.toBe(
-      presentationKey({ id: 'r2', snoozeCount: 1 }),
-    );
+    expect(key({ id: 'r1', snoozeCount: 1 })).not.toBe(key({ id: 'r2', snoozeCount: 1 }));
   });
 });
 
@@ -131,8 +141,8 @@ describe('settings', () => {
   it('14. a fractional interval is refused, not rounded', () => {
     // Rounding would accept "every 2.5 minutes" and then behave as 2 or 3
     // without telling anybody which.
-    expect(validateReminderSettings({ snoozeMinutes: 2.5 }).ok).toBe(false);
-    expect(validateReminderSettings({ snoozeMinutes: '5' as any }).ok).toBe(false);
+    expect(validateReminderSettings({ automaticRepeatIntervalMinutes: 2.5 }).ok).toBe(false);
+    expect(validateReminderSettings({ automaticRepeatIntervalMinutes: '5' as any }).ok).toBe(false);
   });
 
   it('15. an unregistered sound cannot be made the company default', () => {
@@ -154,12 +164,16 @@ describe('settings', () => {
     // A person typing a bad number is told. The scheduler reading one bad row
     // keeps going on defaults -- every alarm in the company stopping over a
     // single JSON field would be far worse than one setting reverting.
-    const corrupt = { enabled: true, firstReminderAfterMinutes: 9999, snoozeMinutes: 7 };
+    const corrupt = {
+      enabled: true,
+      firstReminderAfterMinutes: 9999,
+      automaticRepeatIntervalMinutes: 7,
+    };
     expect(validateReminderSettings(corrupt).ok).toBe(false);
 
     const read = readReminderSettings(corrupt);
     expect(read.enabled).toBe(true);
-    expect(read.snoozeMinutes).toBe(7);
+    expect(read.automaticRepeatIntervalMinutes).toBe(7);
     expect(read.firstReminderAfterMinutes).toBe(
       DEFAULT_REMINDER_SETTINGS.firstReminderAfterMinutes,
     );
@@ -197,10 +211,20 @@ describe('snoozing', () => {
 
 // ════════════════════════════════════════════════════════════════════════════
 describe('what the client is told to show', () => {
-  it('23. a break reminder offers resume, snooze and stop', () => {
+  it('23. a break reminder offers resume, ONE SNOOZE PER OFFERED DURATION, and stop', () => {
     const p = buildPresentation(base);
-    expect(p.actions.map((a) => a.action)).toEqual(['RESUME_WORK', 'SNOOZE', 'STOP_ALARM']);
+    expect(p.actions.map((a) => a.action))
+      .toEqual(['RESUME_WORK', 'SNOOZE', 'SNOOZE', 'STOP_ALARM']);
     expect(p.actions.find((a) => a.primary)!.action).toBe('RESUME_WORK');
+
+    // Each button names the duration it asks for. A single "Snooze" that
+    // silently picked the first choice would make the ten-minute option
+    // unreachable from the alarm itself, which is where it is needed.
+    const snoozes = p.actions.filter((a) => a.action === 'SNOOZE');
+    expect(snoozes.map((a) => a.snoozeMinutes)).toEqual([5, 10]);
+    expect(snoozes.map((a) => a.label)).toEqual([
+      'Remind me in 5 min', 'Remind me in 10 min',
+    ]);
   });
 
   it('24. SNOOZE IS NOT OFFERED once it would be refused', () => {
@@ -211,21 +235,38 @@ describe('what the client is told to show', () => {
     expect(p.snoozesRemaining).toBe(0);
   });
 
-  it('25. an end-of-day reminder offers end, snooze and dismiss', () => {
+  it('25. A COMPLETION IS NOT AN ALARM: no snooze, no repeat, no remaining rings', () => {
+    // It reports something that has already happened. Snoozing "your day is
+    // complete" asks the system to tell you later that something was true
+    // earlier, which is not a request anybody means to make.
     const p = buildPresentation({
       ...base,
       type: 'WORKDAY_END',
       breakMinutes: undefined,
-      scheduledEndLabel: '18:30',
+      completedAtLabel: '18:30',
+      snoozeCount: 0,
+      maxSnoozes: 6, // offered in general, and still not offered here
     });
-    expect(p.actions.map((a) => a.action)).toEqual(['END_WORKDAY', 'SNOOZE', 'DISMISS']);
+    expect(p.actions.map((a) => a.action)).toEqual(['END_WORKDAY', 'DISMISS']);
+    expect(p.snoozesRemaining).toBe(0);
+    expect(p.snoozeChoices).toEqual([]);
+    expect(p.ringsRemaining).toBe(0);
     expect(p.body).toContain('18:30');
+    expect(p.body).toMatch(/required office presence/i);
   });
 
-  it('26. an end reminder with no known cutoff still reads as a sentence', () => {
-    const p = buildPresentation({ ...base, type: 'WORKDAY_END', scheduledEndLabel: undefined });
-    expect(p.body).toBe('Your workday was scheduled to end.');
+  it('26. a completion with no known time still reads as a sentence', () => {
+    const p = buildPresentation({ ...base, type: 'WORKDAY_END', completedAtLabel: undefined });
+    expect(p.body).toBe('You have completed your required office presence.');
     expect(p.body).not.toContain('undefined');
+  });
+
+  it('26b. the completion title says COMPLETE, not "over"', () => {
+    // "Your workday is over" is the shift ending. This banner is about having
+    // been present for the required time, which is a different claim and the
+    // only one the attendance record supports.
+    const p = buildPresentation({ ...base, type: 'WORKDAY_END' });
+    expect(p.title).toBe('Your workday is complete');
   });
 
   it('27. the break body states elapsed time and NOTHING about attendance', () => {
@@ -237,13 +278,13 @@ describe('what the client is told to show', () => {
   });
 
   it('28. the snooze label says how long, in the configured interval', () => {
-    const p = buildPresentation({ ...base, snoozeMinutes: 10 });
+    const p = buildPresentation({ ...base, snoozeChoices: [10] });
     expect(p.actions.find((a) => a.action === 'SNOOZE')!.label).toContain('10');
   });
 
   it('29. the payload carries the presentation key, not just the id', () => {
     const p = buildPresentation({ ...base, snoozeCount: 3 });
-    expect(p.presentationKey).toBe('rem-1:3');
+    expect(p.presentationKey).toBe('rem-1:3:1');
     expect(p.reminderId).toBe('rem-1');
   });
 
