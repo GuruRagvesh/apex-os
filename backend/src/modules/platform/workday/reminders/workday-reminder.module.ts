@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
-import { EmployeeTimelineModule } from '../../attendance/timeline/employee-timeline.module';
+import { DailyContextModule } from '../../attendance/context/daily-context.module';
+import { DailyAttendanceModule } from '../../attendance/evaluation/daily-attendance.module';
 import { GatewayModule } from '../../gateway/gateway.module';
 import { SettingsModule } from '../../settings/settings.module';
 import { InAppSocketDelivery } from './in-app-socket-delivery';
@@ -11,22 +12,21 @@ import { WORKDAY_REMINDER_DELIVERIES } from './workday-reminder-delivery.interfa
 /**
  * Workday reminders (Phase 8C-A).
  *
- * DEPENDS ON NOTHING IN ATTENDANCE, DELIBERATELY.
- *
- * The settings screen HR uses will live in the attendance control centre,
- * because that is where HR already goes. Ownership is the opposite direction: a
- * break alarm is a workday concern, and an import here from the attendance
- * evaluator or the payroll report would be the first step towards a reminder
- * becoming an attendance input. It never is one.
+ * READS FROM ATTENDANCE; WRITES NOTHING BACK. A break or completion reminder
+ * is a nudge, not an attendance input -- nothing in this module ever creates,
+ * revises or persists a DailyAttendance row, a punch, or a policy value. But
+ * the WORKDAY_END completion time IS an attendance fact, and Section 12's
+ * ruling was explicit: it must use the exact resolvers Attendance itself uses
+ * for the required-presence figure and the effective (correction-aware)
+ * punch in, not a second interpretation kept in this module. DailyContextModule
+ * and DailyAttendanceModule are imported for exactly that read, and only that.
  *
  * There is no controller in this module. The action API needs WorkdayService,
  * which depends on this module, so WorkdayModule declares that controller. See
  * workday-reminder.controller.ts.
  */
 @Module({
-  // The completion trigger is an ATTENDANCE fact, so this module reads the
-  // employee timeline rather than keeping its own idea of which shift applied.
-  imports: [GatewayModule, SettingsModule, EmployeeTimelineModule],
+  imports: [GatewayModule, SettingsModule, DailyContextModule, DailyAttendanceModule],
   providers: [
     WorkdayReminderSettingsService,
     WorkdayReminderService,

@@ -57,6 +57,10 @@ function build(over: any = {}) {
   };
   const settings: any = { get: jest.fn().mockResolvedValue({ regularizationEnabled: true }) };
   const evaluator: any = { reviseForApprovedCorrection: jest.fn() };
+  // Not exercised by anything in this file -- it covers createManualRecovery,
+  // never approveAsHr -- so a bare stub is honest rather than a fuller double
+  // this suite would never call.
+  const workdayReminders: any = { rescheduleCompletionForCorrection: jest.fn() };
 
   const service = new RegularizationService(
     prisma,
@@ -66,6 +70,7 @@ function build(over: any = {}) {
     accessPolicy,
     settings,
     evaluator,
+    workdayReminders,
   );
   // The feature gate reads settings; short-circuit it for these cases.
   (service as any).enabled = async () => over.enabled !== false;

@@ -518,6 +518,8 @@ interface LifecycleFixtures {
   isHR?: boolean;
   official?: any;
   openRequest?: any;
+  workSessionIds?: string[];
+  rescheduleThrows?: any;
 }
 
 function lifecycleRig(f: LifecycleFixtures = {}) {
@@ -563,9 +565,23 @@ function lifecycleRig(f: LifecycleFixtures = {}) {
   const evaluator: any = {
     reviseForApprovedCorrection: jest.fn().mockResolvedValue({
       before: { id: 'da-1', status: 'MISSING_PUNCH', revision: 0 },
-      after: { id: 'da-1', status: 'PRESENT', revision: 1 },
+      after: {
+        id: 'da-1', status: 'PRESENT', revision: 1,
+        // Non-empty and realistic, so a test can assert reschedule was asked
+        // about the actual sessions this correction revised -- not merely
+        // called with something.
+        workSessionIds: f.workSessionIds ?? ['sess-1'],
+      },
       result: {},
     }),
+  };
+
+  const workdayReminders: any = {
+    rescheduleCompletionForCorrection: jest.fn(
+      f.rescheduleThrows
+        ? () => Promise.reject(f.rescheduleThrows)
+        : () => Promise.resolve({ updated: true, cancelled: false }),
+    ),
   };
 
   const service = new RegularizationService(
@@ -579,9 +595,10 @@ function lifecycleRig(f: LifecycleFixtures = {}) {
     { isHrOrAdmin: () => f.isHR === true } as any,
     { get: jest.fn().mockResolvedValue({ regularizationEnabled: f.enabled !== false }) } as any,
     evaluator,
+    workdayReminders,
   );
 
-  return { service, prisma, tx, updates, created, audit, lockOrder, evaluator };
+  return { service, prisma, tx, updates, created, audit, lockOrder, evaluator, workdayReminders };
 }
 
 describe('AR-1 correction lifecycle', () => {
@@ -701,6 +718,33 @@ describe('AR-1 correction lifecycle', () => {
     expect(evaluator.reviseForApprovedCorrection).toHaveBeenCalledWith(
       expect.anything(), 'emp-1', DATE, 'reg-1',
     );
+  });
+
+  it('28b. HR APPROVAL RESCHEDULES A PENDING COMPLETION REMINDER', async () => {
+    // A pending WORKDAY_END reminder can be pointed at a time this exact
+    // correction just moved. Asked about the SESSIONS the revision actually
+    // touched, not merely called.
+    const { service, workdayReminders } = lifecycleRig({
+      isHR: true, workSessionIds: ['sess-9'],
+    });
+
+    await service.approveAsHr({ id: 'hr-1' }, 'reg-1');
+
+    expect(workdayReminders.rescheduleCompletionForCorrection).toHaveBeenCalledWith({
+      userId: 'emp-1', businessDate: DATE, workSessionIds: ['sess-9'],
+    });
+  });
+
+  it('28c. A FAILING RESCHEDULE NEVER FAILS THE APPROVAL', async () => {
+    // HR has already approved the attendance record. A reminder is a nudge
+    // about it, not the record itself, and cannot be allowed to unwind an
+    // approval that already committed.
+    const { service, updates } = lifecycleRig({
+      isHR: true, rescheduleThrows: new Error('reminder table unavailable'),
+    });
+
+    await expect(service.approveAsHr({ id: 'hr-1' }, 'reg-1')).resolves.toBeDefined();
+    expect(updates[0].status).toBe('HR_APPROVED');
   });
 
   it('29. approval serializes on the request, then on the official record', async () => {

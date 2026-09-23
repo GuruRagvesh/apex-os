@@ -1,5 +1,9 @@
 import { WorkdayReminderSchedulerService } from '../../src/modules/platform/workday/reminders/workday-reminder-scheduler.service';
 import { build, NOW, SESSION, USER, BREAK } from '../helpers/workday-reminder-rig';
+import {
+  resolveRequiredPresence,
+  SYSTEM_FALLBACK_PRESENCE_MINUTES,
+} from '../../src/modules/platform/attendance/settings/attendance-policy-settings';
 
 /**
  * The reminder service, against a store that refuses what PostgreSQL refuses.
@@ -16,6 +20,11 @@ const auditActions = (logger: any) =>
   logger.log.mock.calls.map((c: any[]) => c[0].action as string);
 
 // ════════════════════════════════════════════════════════════════════════════
+// Deliberately not the approved default (09:30 / 540): the shift here
+// used throughout this file, so a hardcoded fixture cannot pass for a
+// configuration read.
+const SHIFT = { startTime: '10:00', minimumWorkingMinutes: 400 };
+
 describe('scheduling', () => {
   it('1. THE MASTER SWITCH OFF MEANS NO ROW IS EVER WRITTEN', () => {
     // A deploy must not be the thing that starts alarming fifty-six people.
@@ -72,11 +81,12 @@ describe('scheduling', () => {
   // Fixtures deliberately avoid the approved defaults. The shift starts 09:30
   // and requires 540 minutes in production; these use 10:00 and 400, so a
   // hardcoded 18:30 cannot pass for a policy lookup.
-  const SHIFT = { startTime: '10:00', minimumWorkingMinutes: 400 };
+  // The effective (correction-aware) punch in, exactly as
+  // DailyAttendanceEvaluatorService.evaluate() would report it -- never a raw
+  // evidence row the resolver reads for itself.
   const withAttendance = (punchIso: string | null, over: any = {}) => ({
-    profile: { assignedShiftId: 'shift-1' },
     shift: SHIFT,
-    attendance: punchIso ? { punchInAt: new Date(punchIso) } : null,
+    punchInAt: punchIso ? new Date(punchIso) : null,
     ...over,
   });
 
@@ -101,16 +111,18 @@ describe('scheduling', () => {
     expect(store.rows).toHaveLength(0);
   });
 
-  it('7b. no shift, and no required presence, are equally unresolved', async () => {
-    for (const broken of [{ profile: null }, { shift: null }]) {
-      const { service, store } = build(withAttendance('2026-09-04T04:00:00.000Z', broken));
-      expect(
-        await service.scheduleWorkdayEndReminder({
-          userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW,
-        }),
-      ).toBeNull();
-      expect(store.rows).toHaveLength(0);
-    }
+  it('7b. no shift assigned is equally unresolved', async () => {
+    // DailyContextService already collapses "no profile" and "profile names a
+    // shift that no longer exists" into one answer -- ShiftContext | null --
+    // so this module has no second case to distinguish here; that distinction
+    // belongs to DailyContextService's own suite.
+    const { service, store } = build(withAttendance('2026-09-04T04:00:00.000Z', { shift: null }));
+    expect(
+      await service.scheduleWorkdayEndReminder({
+        userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW,
+      }),
+    ).toBeNull();
+    expect(store.rows).toHaveLength(0);
   });
 
   it('8. somebody whose required presence is already behind them is not congratulated', async () => {
@@ -167,6 +179,231 @@ describe('scheduling', () => {
       }),
     ).toBeNull();
     expect(store.rows).toHaveLength(0);
+  });
+
+  // ── Required presence: the LOCKED resolver, not a second interpretation ──
+  //
+  // resolveRequiredPresence(shiftMinutes, policyMinutes) already exists for the
+  // Settings screen: shift wins, AttendancePolicy is the fallback, the system
+  // default under that. These prove the reminder calls exactly that function,
+  // rather than reading ShiftPolicy alone -- which would let Attendance report
+  // one completion time while the reminder rang at another.
+
+  it('11. A SHIFT VALUE PRESENT WINS OVER THE POLICY VALUE', async () => {
+    // 09:12 punch, a shift requiring 371 minutes and a policy requiring 540 --
+    // neither the approved default nor this file's other fixture (400), and
+    // deliberately disagreeing with each other, so a hardcoded figure cannot
+    // pass for a configuration read and the resolver's OWN precedence is what
+    // is actually being exercised.
+    const { service, store } = build({
+      punchInAt: new Date('2026-09-04T03:42:00.000Z'), // 09:12 IST
+      shift: { startTime: '09:00', minimumWorkingMinutes: 371 },
+      attendancePolicyMinutes: 540,
+    });
+    await service.scheduleWorkdayEndReminder({
+      userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW,
+    });
+    // 09:12 + 371m = 15:23 IST = 09:53Z. 540 would have landed at 17:12 IST.
+    expect(store.rows[0].dueAt.toISOString()).toBe('2026-09-04T09:53:00.000Z');
+  });
+
+  it('12. NO SHIFT MEANS NO COMPLETION, even with a usable AttendancePolicy figure', async () => {
+    // A DELIBERATE FINDING, not an oversight: AttendancePolicyContext carries a
+    // required-PRESENCE minutes figure but no start-of-day time at all -- only
+    // ShiftContext does. So the one case where the resolver would reach for
+    // AttendancePolicy's number is exactly the case where there is no official
+    // start to add it to, and the completion stays unresolved regardless of
+    // what the policy says. This is not a gap to fix; it is what happens when
+    // "how long you must be present" and "when the day starts" are asked of two
+    // different records and only one of them answers the second question.
+    const { service, store } = build({
+      punchInAt: new Date('2026-09-04T03:30:00.000Z'),
+      shift: null,
+      attendancePolicyMinutes: 525,
+    });
+    expect(
+      await service.scheduleWorkdayEndReminder({
+        userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW,
+      }),
+    ).toBeNull();
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it('12b. A SHIFT WITH ZERO REQUIRED MINUTES FALLS THROUGH TO THE POLICY', async () => {
+    // The one case where the AttendancePolicy branch IS reachable through a
+    // real dueAt: the shift still supplies a usable start TIME, but its own
+    // required-minutes figure is unusable (0), so the resolver's own >0 guard
+    // is what has to fire -- a bypass reading `shift.minimumWorkingMinutes ??
+    // 540` directly would not reject a zero the way the resolver does, and
+    // would silently produce a completion at the punch time itself.
+    const { service, store } = build({
+      punchInAt: new Date('2026-09-04T03:30:00.000Z'), // 09:00 IST
+      shift: { startTime: '09:00', minimumWorkingMinutes: 0 },
+      attendancePolicyMinutes: 495,
+    });
+    await service.scheduleWorkdayEndReminder({
+      userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW,
+    });
+    // 09:00 + 495m = 17:15 IST = 11:45Z.
+    expect(store.rows[0].dueAt.toISOString()).toBe('2026-09-04T11:45:00.000Z');
+  });
+
+  it('13. BOTH ABSENT: the resolver’s own system fallback, proved directly', () => {
+    // Not reachable through a scheduled dueAt for the reason test 12 explains
+    // -- absent shift means absent official start regardless of which
+    // required-presence source would have won. Proved at the resolver itself,
+    // confirming the reminder and the Settings screen would report the exact
+    // same number rather than two constants that happen to match today.
+    const resolved = resolveRequiredPresence(null, null);
+    expect(resolved.minutes).toBe(SYSTEM_FALLBACK_PRESENCE_MINUTES);
+    expect(resolved.source).toBe('SYSTEM_FALLBACK');
+  });
+
+  it('14. WORKDAY START BEFORE THE PUNCH, THEN THE PUNCH RETRIES SCHEDULING', async () => {
+    // The exact chain workday.service.ts:afterWorkStarted documents: it is
+    // called from BOTH the plain startWork() and PunchEvidenceService.submit()
+    // -- and submit() calls it EVEN WHEN startWorkInTransaction finds a session
+    // already open (it returns the existing session rather than creating one,
+    // but the post-commit call still fires). So "start Workday, punch in
+    // afterward" already calls this method twice on the SAME workSessionId,
+    // once before evidence exists and once after -- no separate hook was
+    // missing; what was wrong was that the first implementation of this method
+    // could not have resolved correctly even on the second call.
+    const { service, store, evaluator } = build({ shift: SHIFT });
+    const input = { userId: USER, workSessionId: SESSION, businessDate: '2026-09-04', now: NOW };
+
+    // The plain workday start: no punch evidence exists yet.
+    expect(await service.scheduleWorkdayEndReminder(input)).toBeNull();
+    expect(store.rows).toHaveLength(0);
+
+    // The Attendance Punch In has now been recorded, and afterWorkStarted
+    // fires again for the same session.
+    evaluator.evaluate.mockResolvedValueOnce({
+      punchInAt: new Date('2026-09-04T04:00:00.000Z'),
+    });
+    expect(await service.scheduleWorkdayEndReminder(input)).not.toBeNull();
+    expect(store.rows).toHaveLength(1);
+
+    // A THIRD call -- a duplicate retry, or Workday start and Punch In racing
+    // -- must not create a second row. The partial unique index is the final
+    // guard; this proves it holds even once a punch makes the row resolvable.
+    evaluator.evaluate.mockResolvedValueOnce({
+      punchInAt: new Date('2026-09-04T04:00:00.000Z'),
+    });
+    expect(await service.scheduleWorkdayEndReminder(input)).toBeNull();
+    expect(store.rows).toHaveLength(1);
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+describe('a correction reschedules a pending completion', () => {
+  const completion = (over: any = {}) => ({
+    id: 'wr-end', userId: USER, workSessionId: SESSION, breakLogId: null,
+    type: 'WORKDAY_END' as const, dueAt: new Date('2026-09-04T13:00:00.000Z'),
+    status: 'SCHEDULED', maxSnoozes: 0, maxRingAttempts: 1, ...over,
+  });
+
+  it('15. AN APPROVED CORRECTION MOVES THE PENDING dueAt', async () => {
+    // 10:00 punch, 400-minute shift -- deliberately not the fixture the
+    // original reminder used, so this proves recomputation, not the row
+    // keeping its old value.
+    const { service, store } = build({
+      seeds: [completion()],
+      shift: SHIFT,
+      punchInAt: new Date('2026-09-04T04:30:00.000Z'), // 10:00 IST
+    });
+    const updated = await service.rescheduleCompletionForCorrection({
+      userId: USER, businessDate: '2026-09-04', workSessionIds: [SESSION],
+    });
+    expect(updated).toEqual({ updated: true, cancelled: false });
+    // 10:00 + 400m = 16:40 IST = 11:10Z.
+    expect(store.byId('wr-end').dueAt.toISOString()).toBe('2026-09-04T11:10:00.000Z');
+  });
+
+  it('16. A CORRECTION THAT REMOVES THE BASIS CANCELS THE REMINDER, not leaves it stale', async () => {
+    const { service, store } = build({
+      seeds: [completion()],
+      shift: null, // the correction left this employee with no resolvable day
+      punchInAt: null,
+    });
+    const out = await service.rescheduleCompletionForCorrection({
+      userId: USER, businessDate: '2026-09-04', workSessionIds: [SESSION],
+    });
+    expect(out).toEqual({ updated: false, cancelled: true });
+    expect(store.byId('wr-end').status).toBe('CANCELLED');
+  });
+
+  it.each(['SENT', 'ACKNOWLEDGED', 'CANCELLED', 'EXPIRED'])(
+    '17. A %s COMPLETION IS NEVER RESURRECTED', async (status) => {
+      // The employee has already been told, or the row has already decided it
+      // was not going to fire. A correction does not un-happen either one.
+      const { service, store } = build({
+        seeds: [completion({ status })],
+        shift: SHIFT,
+        punchInAt: new Date('2026-09-04T04:00:00.000Z'),
+      });
+      const out = await service.rescheduleCompletionForCorrection({
+        userId: USER, businessDate: '2026-09-04', workSessionIds: [SESSION],
+      });
+      expect(out).toEqual({ updated: false, cancelled: false });
+      expect(store.byId('wr-end').status).toBe(status);
+      expect(store.byId('wr-end').dueAt.toISOString()).toBe('2026-09-04T13:00:00.000Z');
+    },
+  );
+
+  it('17b. A COMPLETION FOR A SESSION OUTSIDE THIS CORRECTION IS LEFT ALONE', async () => {
+    // Scoped by the workSessionIds the CALLER passed -- the sessions THIS
+    // correction actually revised -- not by userId alone. A userId-only
+    // filter would touch a reminder for a different day of the same
+    // employee's history whenever the ids happened to collide in a test, and
+    // would be wrong in production the moment an employee has more than one
+    // day's worth of history in the table at once, which is always.
+    const { service, store } = build({
+      seeds: [completion({ workSessionId: 'other-session' })],
+      shift: SHIFT,
+      punchInAt: new Date('2026-09-04T04:00:00.000Z'),
+    });
+    const out = await service.rescheduleCompletionForCorrection({
+      userId: USER, businessDate: '2026-09-04', workSessionIds: [SESSION],
+    });
+    expect(out).toEqual({ updated: false, cancelled: false });
+    expect(store.byId('wr-end').dueAt.toISOString()).toBe('2026-09-04T13:00:00.000Z');
+  });
+
+  it('18. no reminder for these sessions: nothing happens, and nothing throws', async () => {
+    const { service } = build({ seeds: [] });
+    const out = await service.rescheduleCompletionForCorrection({
+      userId: USER, businessDate: '2026-09-04', workSessionIds: [SESSION],
+    });
+    expect(out).toEqual({ updated: false, cancelled: false });
+  });
+
+  it('19. A GENUINE RACE — SCHEDULED at the read, SENT by the write — IS NOT CLOBBERED', async () => {
+    // The row is SCHEDULED when rescheduleCompletionForCorrection reads it
+    // (so it passes the initial findFirst and the method proceeds to
+    // recompute), but the alarm delivers and moves it to SENT in the gap
+    // before the update runs. The write is guarded by the STATUS it actually
+    // read, not merely the id -- without that guard this would silently
+    // overwrite dueAt on a reminder the employee has already been shown.
+    const { service, store } = build({
+      seeds: [completion()], // SCHEDULED
+      shift: SHIFT,
+      punchInAt: new Date('2026-09-04T04:00:00.000Z'),
+    });
+    store.table.findFirst.mockImplementationOnce(async () => {
+      const snapshot = { ...store.byId('wr-end') };
+      // The race: the alarm resolves the real row between this read and the
+      // update that follows it.
+      Object.assign(store.byId('wr-end'), { status: 'SENT' });
+      return snapshot;
+    });
+
+    const out = await service.rescheduleCompletionForCorrection({
+      userId: USER, businessDate: '2026-09-04', workSessionIds: [SESSION],
+    });
+    expect(out).toEqual({ updated: false, cancelled: false });
+    expect(store.byId('wr-end').status).toBe('SENT');
+    expect(store.byId('wr-end').dueAt.toISOString()).toBe('2026-09-04T13:00:00.000Z');
   });
 });
 

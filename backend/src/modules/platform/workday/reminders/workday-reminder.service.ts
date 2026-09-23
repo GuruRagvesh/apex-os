@@ -10,10 +10,23 @@ import { PrismaService } from '../../../../prisma/prisma.service';
 import { EventLoggerService } from '../../../../common/services/event-logger.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { WorkdayReminderSettingsService } from './workday-reminder-settings.service';
-import { EmployeeTimelineService } from '../../attendance/timeline/employee-timeline.service';
+// THE SAME TWO SOURCES ATTENDANCE ITSELF READS. Not a second interpretation:
+// DailyContextService is what BL-5 and the evaluator both resolve the shift and
+// policy from, and DailyAttendanceEvaluatorService.evaluate() is the one place
+// that already knows how to fold an approved correction over raw punch
+// evidence. Reaching around either would let this subsystem's completion time
+// disagree with what Attendance itself would say.
+import { DailyContextService } from '../../attendance/context/daily-context.service';
+import { DailyAttendanceEvaluatorService } from '../../attendance/evaluation/daily-attendance-evaluator.service';
 // The attendance domain already parses a policy time. A second parser here
 // would be a second place for '10:30' to mean something slightly different.
 import { minutesOfDay } from '../../attendance/vnext/attendance-units';
+// THE LOCKED RESOLVER. Shift value wins, else AttendancePolicy's, else the
+// system fallback -- exactly what the Settings screen shows as
+// resolvedRequiredPresenceMinutes. Reusing it means a divergence between the
+// two policy records can never make the reminder ring at a different required
+// presence than Attendance itself would report.
+import { resolveRequiredPresence } from '../../attendance/settings/attendance-policy-settings';
 import {
   WORKDAY_REMINDER_DELIVERIES,
   type WorkdayReminderDelivery,
@@ -130,10 +143,10 @@ export class WorkdayReminderService {
     private readonly settings: WorkdayReminderSettingsService,
     private readonly eventLogger: EventLoggerService,
     private readonly tva: TVAService,
-    // Read-only, and only for the profile in force on a date. The effective
-    // dating rule lives there; re-deriving it here would be a second answer to
-    // "which shift applied that day".
-    private readonly timeline: EmployeeTimelineService,
+    // Both READ-ONLY, and both here for one reason: the completion trigger
+    // must answer exactly as Attendance itself would, never a second opinion.
+    private readonly dailyContext: DailyContextService,
+    private readonly evaluator: DailyAttendanceEvaluatorService,
     @Inject(WORKDAY_REMINDER_DELIVERIES)
     private readonly channels: WorkdayReminderDelivery[],
   ) {}
@@ -228,30 +241,42 @@ export class WorkdayReminderService {
     userId: string,
     businessDate: string,
   ): Promise<{ at: Date | null; unresolved: CompletionUnresolved | null }> {
-    const [profile, attendance] = await Promise.all([
-      this.timeline.findProfileOn(userId, businessDate),
-      this.prisma.dailyAttendance.findFirst({
-        where: { userId, date: this.tva.companyDateOnly(new Date(`${businessDate}T00:00:00.000Z`)) },
-        select: { punchInAt: true },
-      }),
+    const at0 = new Date(`${businessDate}T00:00:00.000Z`);
+
+    const [context, evaluated] = await Promise.all([
+      // The shift and the policy, effective-dated the same way every other
+      // Attendance surface reads them.
+      this.dailyContext.resolveDailyContext(userId, at0),
+      // THE EFFECTIVE PUNCH IN, corrections included. This is a READ, never
+      // persisted here: evaluate() folds an HR-approved correction over the
+      // raw punch evidence exactly as the official record would, so calling it
+      // is reusing Attendance's own answer rather than re-deriving one that can
+      // drift from it. Untouched raw evidence when no correction exists.
+      this.evaluator.evaluate(userId, businessDate),
     ]);
 
-    const shift = profile?.assignedShiftId
-      ? await this.prisma.shiftPolicy.findUnique({
-          where: { id: profile.assignedShiftId },
-          select: { startTime: true, minimumWorkingMinutes: true },
-        })
-      : null;
+    // BOTH OR NEITHER, per the locked resolver: a shift figure wins, an
+    // AttendancePolicy figure is the fallback, and the system default under
+    // that is the same 540 the Settings screen would show as
+    // SYSTEM_FALLBACK. Nothing here invents a number Attendance would not.
+    const requiredPresenceMinutes = resolveRequiredPresence(
+      context.shift?.minimumWorkingMinutes ?? null,
+      context.attendancePolicy?.minimumWorkingMinutes ?? null,
+    ).minutes;
 
     const trigger = completionTrigger({
       // Minutes since the company day began, which is what the shift start is
       // also expressed in. Comparing an instant to a wall-clock string without
       // this step is how a punch ends up 5.5 hours from where it belongs.
-      punchInMinutes: attendance?.punchInAt
-        ? this.tva.elapsedMinutes(this.tva.companyDayStart(attendance.punchInAt), attendance.punchInAt)
+      punchInMinutes: evaluated.punchInAt
+        ? this.tva.elapsedMinutes(this.tva.companyDayStart(evaluated.punchInAt), evaluated.punchInAt)
         : null,
-      officialStartMinutes: shift ? minutesOfDay(shift.startTime) : null,
-      requiredPresenceMinutes: shift?.minimumWorkingMinutes ?? null,
+      // Official start has no AttendancePolicy fallback -- it is not a
+      // concept that policy record carries -- so an unassigned shift stays
+      // unresolved rather than borrowing a time from somewhere it was never
+      // configured.
+      officialStartMinutes: context.shift ? minutesOfDay(context.shift.startTime) : null,
+      requiredPresenceMinutes,
     });
 
     if (trigger.completesAtMinutes === null) {
@@ -332,6 +357,80 @@ export class WorkdayReminderService {
       if (err?.code !== 'P2002') throw err;
       return null;
     }
+  }
+
+  /**
+   * An HR-approved correction can move WHEN a completion was expected, after
+   * the reminder for it already exists.
+   *
+   * ONLY A PENDING REMINDER MOVES. A row already SENT or ACKNOWLEDGED
+   * describes something that already happened -- the employee was told their
+   * day was complete -- and a correction does not un-happen that; resurrecting
+   * a resolved reminder because the underlying time moved would be a second,
+   * silent notification for an event the employee has already seen answered. A
+   * CANCELLED or EXPIRED row is equally left alone: something already decided
+   * it was not going to fire.
+   *
+   * The workSessionIds are the caller's, deliberately. DailyAttendance already
+   * knows which sessions compose a business date -- reviseForApprovedCorrection
+   * computes exactly that set as part of writing the revision -- so this method
+   * is not a second place that decides what "this day's sessions" means.
+   *
+   * BEST-EFFORT. A reminder is an operational nudge, not the attendance record
+   * itself; a failure here must never unwind or block an HR-approved
+   * correction, which is why every caller wraps this in its own try/catch.
+   */
+  async rescheduleCompletionForCorrection(input: {
+    userId: string;
+    businessDate: string;
+    workSessionIds: string[];
+  }): Promise<{ updated: boolean; cancelled: boolean }> {
+    if (input.workSessionIds.length === 0) return { updated: false, cancelled: false };
+
+    const pending: ReminderRow | null = await this.table.findFirst({
+      where: {
+        type: 'WORKDAY_END',
+        status: { in: ['SCHEDULED', 'SNOOZED'] },
+        workSessionId: { in: input.workSessionIds },
+      },
+    });
+    if (!pending) return { updated: false, cancelled: false };
+
+    const { at } = await this.resolveCompletionAt(input.userId, input.businessDate);
+
+    if (!at) {
+      // The correction removed the very evidence the reminder was counting
+      // on -- a punch it relied on was cleared, say. A reminder with no basis
+      // left behind is cancelled outright rather than left pointing at
+      // whatever time it last happened to hold.
+      const res = await this.table.updateMany({
+        where: { id: pending.id, status: pending.status },
+        data: { status: 'CANCELLED' },
+      });
+      if (res.count === 1) {
+        this.audit(input.userId, pending.id, REMINDER_EVENTS.RESOLVED_BY_WORLD, {
+          type: 'WORKDAY_END',
+          reason: 'CORRECTION_REMOVED_COMPLETION_BASIS',
+        });
+      }
+      return { updated: false, cancelled: res.count === 1 };
+    }
+
+    // Guarded by the status this row actually holds, so a reminder that fired
+    // -- or was stopped -- in the moment between the read above and this write
+    // is left exactly as it is rather than being quietly rewound.
+    const res = await this.table.updateMany({
+      where: { id: pending.id, status: pending.status },
+      data: { dueAt: at },
+    });
+    if (res.count === 1) {
+      this.audit(input.userId, pending.id, REMINDER_EVENTS.SCHEDULED, {
+        type: 'WORKDAY_END',
+        dueAt: at.toISOString(),
+        basis: 'ATTENDANCE_CORRECTION_RESCHEDULE',
+      });
+    }
+    return { updated: res.count === 1, cancelled: false };
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

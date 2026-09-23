@@ -25,12 +25,20 @@ export function build(options: {
   session?: any;
   breakLog?: any;
   scheduledEnd?: string | null;
-  /** The attendance profile in force, which names the shift. */
-  profile?: any;
-  /** The shift row that shift id resolves to. */
-  shift?: any;
-  /** The day's attendance row, which carries the punch. */
-  attendance?: any;
+  /**
+   * ShiftContext, as DailyContextService.resolveDailyContext would return it.
+   * Absent (undefined) means no shift assigned -- distinct from an explicit
+   * `null`, which this rig treats the same way; both read as "no shift".
+   */
+  shift?: { startTime: string; minimumWorkingMinutes: number } | null;
+  /** AttendancePolicyContext's required-presence figure, the resolver's fallback. */
+  attendancePolicyMinutes?: number | null;
+  /**
+   * What DailyAttendanceEvaluatorService.evaluate() would report as the
+   * EFFECTIVE punch in -- an approved correction already folded over the raw
+   * evidence, exactly as Attendance itself resolves it. Not a raw evidence row.
+   */
+  punchInAt?: Date | null;
   canReach?: boolean;
   handOff?: boolean;
   now?: Date;
@@ -104,27 +112,39 @@ export function build(options: {
     deliver: jest.fn(async (_envelope: any) => ({ handedOff: options.handOff ?? true })),
   };
 
-  const timeline = {
-    findProfileOn: jest.fn(async () => (options.profile === undefined ? null : options.profile)),
+  // Stands in for BOTH DailyContextService and DailyAttendanceEvaluatorService.
+  // A double, not the real services, for the same reason the rest of this rig
+  // is doubled: the reminder service's own tests are about the reminder's
+  // logic, not about re-proving the attendance context resolver or the
+  // evaluator -- those already have their own suites.
+  const dailyContext = {
+    resolveDailyContext: jest.fn(async () => ({
+      shift: options.shift === undefined ? null : options.shift,
+      attendancePolicy:
+        options.attendancePolicyMinutes === undefined
+          ? null
+          : { minimumWorkingMinutes: options.attendancePolicyMinutes },
+    })),
   };
-  prisma.dailyAttendance = {
-    findFirst: jest.fn(async () => (options.attendance === undefined ? null : options.attendance)),
-  } as any;
-  prisma.shiftPolicy = {
-    findUnique: jest.fn(async () => (options.shift === undefined ? null : options.shift)),
-  } as any;
+  const evaluator = {
+    evaluate: jest.fn(async () => ({
+      punchInAt: options.punchInAt === undefined ? null : options.punchInAt,
+    })),
+  };
 
   const service = new WorkdayReminderService(
     prisma,
     settings as any,
     eventLogger as any,
     tva as any,
-    timeline as any,
+    dailyContext as any,
+    evaluator as any,
     [channel] as any,
   );
 
   return {
     service, store, settings, eventLogger, channel, prisma, raw, claimStatements,
+    dailyContext, evaluator,
     now,
     /** Move the rig's clock. The service still takes its own `now` argument. */
     advanceTo,

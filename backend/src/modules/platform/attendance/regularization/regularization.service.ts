@@ -12,6 +12,7 @@ import { HierarchyApprovalService } from '../../../../common/services/hierarchy-
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
 import { SettingsService } from '../../settings/settings.service';
 import { DailyAttendanceEvaluatorService } from '../evaluation/daily-attendance-evaluator.service';
+import { WorkdayReminderService } from '../../workday/reminders/workday-reminder.service';
 import {
   ATTENDANCE_V2_DEFAULTS,
   ATTENDANCE_V2_SETTING_KEY,
@@ -111,6 +112,9 @@ export class RegularizationService {
     private readonly accessPolicy: AccessPolicyService,
     private readonly settings: SettingsService,
     private readonly evaluator: DailyAttendanceEvaluatorService,
+    // Best-effort only, and never awaited into the approval's own outcome --
+    // see the reschedule call below.
+    private readonly workdayReminders: WorkdayReminderService,
   ) {}
 
   /** Feature flag, defaulting OFF like every other Attendance V2 capability. */
@@ -547,6 +551,18 @@ export class RegularizationService {
       fromState: 'MANAGER_APPROVED',
       toState: 'HR_APPROVED',
     }).catch(() => {});
+
+    // A pending WORKDAY_END reminder can be pointed at a time this correction
+    // just moved. Best-effort and never allowed to unwind the approval: HR has
+    // already approved the attendance record, and a reminder is a nudge about
+    // it, not the record itself.
+    this.workdayReminders
+      .rescheduleCompletionForCorrection({
+        userId: approved.userId,
+        businessDate,
+        workSessionIds: revision.after.workSessionIds ?? [],
+      })
+      .catch(() => {});
 
     // The official change is audited against the ATTENDANCE record, not just
     // the request, so a payroll dispute can be answered from either side.
