@@ -9,6 +9,7 @@ import { ColdStartBanner } from '@apex/apps-web/components/cold-start-banner';
 import { QuickActionDock } from '@/components/ui/QuickActionDock';
 import { QuickActionPalette } from '@apex/shared-ui/components/QuickActionPalette';
 import { DesktopNotificationManager } from '@/components/notifications/DesktopNotificationManager';
+import { ReminderAlarm } from '@/components/workday/ReminderAlarm';
 import {
   Ticket, CalendarDays, AlertTriangle, FolderKanban,
   Calendar, Activity, LogIn,
@@ -161,6 +162,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       />
       {/* Desktop notification opt-in + workday/approval reminder polling (Phase 1) */}
       <DesktopNotificationManager />
+      {/* Break-resume alarm and workday-completion banner (Reminder V2). A
+          separate surface from the polling above: this one is driven by the
+          server's own WorkdayReminder engine, with real snooze/stop/resume
+          actions, not a client-side desktop-notification nudge. */}
+      <ReminderAlarm />
     </div>
   );
 }

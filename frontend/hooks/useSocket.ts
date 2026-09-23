@@ -9,6 +9,12 @@ export interface SocketEvents {
   onTicketStatusChanged?: (data: { ticketId: string; newStatus: string; updatedBy: string }) => void;
   onNotificationNew?: (data: { notification: any }) => void;
   onLeaveStatusChanged?: (data: { leaveId: string; status: string }) => void;
+  /** A workday reminder is due, or has re-delivered. Envelope: { reminder }. */
+  onWorkdayReminder?: (data: { reminder: any }) => void;
+  /** Another device resolved a reminder. Not emitted by the server today --
+   * see workday-reminder.service.ts, which owns that decision -- but wired
+   * here so a listener does not silently miss it the day it is. */
+  onWorkdayReminderResolved?: (data: { reminderId: string; action: string }) => void;
 }
 
 export function useSocket(events: SocketEvents = {}) {
@@ -34,6 +40,8 @@ export function useSocket(events: SocketEvents = {}) {
     socket.on('ticket:status_changed', (data) => eventsRef.current.onTicketStatusChanged?.(data));
     socket.on('notification:new', (data) => eventsRef.current.onNotificationNew?.(data));
     socket.on('leave:status_changed', (data) => eventsRef.current.onLeaveStatusChanged?.(data));
+    socket.on('workday:reminder', (data) => eventsRef.current.onWorkdayReminder?.(data));
+    socket.on('workday:reminder_resolved', (data) => eventsRef.current.onWorkdayReminderResolved?.(data));
 
     socket.on('connect_error', (err) => {
       console.debug('[Socket] connection error:', err.message);
