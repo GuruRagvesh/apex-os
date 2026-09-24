@@ -2,6 +2,7 @@
 // routes: the screen lives in a component, the route just mounts it.
 import { AttendanceCalendar } from '@/components/attendance/AttendanceCalendar';
 import { AttendanceToday } from '@/components/attendance/AttendanceToday';
+import { EmployeeAttendanceDashboard } from '@/components/attendance/EmployeeAttendanceDashboard';
 
 export default function AttendancePage() {
   return (
@@ -12,7 +13,13 @@ export default function AttendancePage() {
           Your recorded attendance for each day, and why it looks the way it does.
         </p>
       </div>
-      {/* Today first: the question the page is opened with. History below. */}
+      {/*
+        Summary, then detail. The dashboard answers the month-level question
+        the page is usually opened with; AttendanceToday below it is the
+        operational view of today's punches, sessions and evidence, which is a
+        different question and keeps its own live reads.
+      */}
+      <EmployeeAttendanceDashboard />
       <AttendanceToday />
       <AttendanceCalendar />
     </div>

@@ -38,6 +38,22 @@ export const workdayStatusKeys = {
     ['my-punch-evidence', viewerId ?? 'anonymous'] as const,
 
   /**
+   * getMyAttendanceSummary()/getEmployeeAttendanceSummary() -- one employee's
+   * composed month.
+   *
+   * Carries BOTH the viewer and the subject, and they are not the same thing.
+   * The subject alone was the exact shape of the comp off grant-panel leak: a
+   * manager's or HR's result cached under the employee's id, then served from
+   * cache to a viewer the server would have refused with 403. The month is in
+   * the key because it is a different answer, not a different rendering of one.
+   */
+  employeeSummary: (
+    viewerId: string | null | undefined,
+    subjectId: string | null | undefined,
+    month: string,
+  ) => ['employee-attendance-summary', viewerId ?? 'anonymous', subjectId ?? 'self', month] as const,
+
+  /**
    * PREFIXES, for invalidateQueries only -- never for a read. Passing one of
    * these to useQuery would create a THIRD, unscoped cache entry alongside
    * the real per-viewer ones above; passing it to invalidateQueries reaches
