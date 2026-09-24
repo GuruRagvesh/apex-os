@@ -232,6 +232,11 @@ export class EmployeeAttendanceSummaryService {
         workedMinutes: f.workedMinutes,
         breakMinutes: f.breakMinutes,
         locked: f.locked,
+        // Without this, a day with no row reads identically to the frontend
+        // whether it was exempt (nothing wrong) or a genuine unrecorded gap
+        // (something wrong) -- the same disclosure the ordering fix protects
+        // in the aggregate counts, but here for the per-day trend row.
+        notApplicable: f.notApplicable ?? false,
       })),
       today: {
         businessDate: today,

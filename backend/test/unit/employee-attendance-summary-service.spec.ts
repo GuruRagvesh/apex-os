@@ -256,6 +256,35 @@ describe('not applicable days are told apart from genuine gaps', () => {
     expect(out.employee.employmentCategory).toBe('MANAGEMENT_EXEMPT');
   });
 
+  it('13b. EACH DAY carries its OWN notApplicable flag, not just the aggregate count', async () => {
+    const { service } = rig({
+      rows: [],
+      context: {
+        shift: null, attendancePolicy: null, attendanceApplicability: 'EXEMPT',
+        profile: { category: 'MANAGEMENT_EXEMPT' },
+      },
+      liveEvaluate: {
+        official: false, status: null, evaluationState: 'CALCULATED',
+        calculationReason: 'NOT_APPLICABLE_EXEMPT',
+        punchInAt: null, punchOutAt: null, workedMinutes: 0, breakMinutes: 0, lateMinutes: 0,
+      },
+    });
+    const out = await service.summary(SELF, SELF, '2026-08');
+    const earlierDay = out.days.find((d: any) => d.businessDate === '2026-08-05');
+    const today = out.days.find((d: any) => d.businessDate === '2026-08-17');
+    expect(earlierDay.notApplicable).toBe(true);
+    expect(today.notApplicable).toBe(true);
+  });
+
+  it('13c. a day that IS a genuine gap carries notApplicable: false, not merely an absent field', async () => {
+    const { service } = rig({ rows: [row()] });
+    const out = await service.summary(SELF, SELF, '2026-08');
+    const stored = out.days.find((d: any) => d.businessDate === '2026-08-05');
+    const laterGap = out.days.find((d: any) => d.businessDate === '2026-08-06');
+    expect(stored.notApplicable).toBe(false);
+    expect(laterGap.notApplicable).toBe(false);
+  });
+
   it('14. a CONTEXT-BLOCKED day is a REAL gap, not swallowed as not-applicable', async () => {
     const { service } = rig({
       rows: [],
