@@ -76,6 +76,9 @@ const TEAMLEAD_NAV  = [
 const MANAGER_NAV   = [
   { href: '/analytics',        label: 'Analytics',         icon: BarChart3    },
   { href: '/attendance/admin', label: 'Attendance Console', icon: CalendarCheck },
+  // Beside the console because it answers about the same people: the server
+  // narrows a manager to their own team on every request.
+  { href: '/attendance/analytics', label: 'Attendance Analytics', icon: BarChart3 },
 ];
 const ADMIN_NAV     = [
   { href: '/users',       label: 'Users & Roles',  icon: Users     },

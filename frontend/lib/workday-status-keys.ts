@@ -54,6 +54,20 @@ export const workdayStatusKeys = {
   ) => ['employee-attendance-summary', viewerId ?? 'anonymous', subjectId ?? 'self', month] as const,
 
   /**
+   * getCompanyAttendanceAnalytics() -- the company or team analytics read.
+   *
+   * CARRIES THE VIEWER even though the subject is a whole company, because
+   * the ANSWER depends on who asked: the same endpoint and the same filters
+   * return the company to HR and one team to a manager. Keyed on the filters
+   * alone, a manager's narrower result would be served to HR, or worse, HR's
+   * company-wide result to a manager the server would have scoped down.
+   */
+  companyAnalytics: (
+    viewerId: string | null | undefined,
+    filterKey: string,
+  ) => ['attendance-analytics-company', viewerId ?? 'anonymous', filterKey] as const,
+
+  /**
    * PREFIXES, for invalidateQueries only -- never for a read. Passing one of
    * these to useQuery would create a THIRD, unscoped cache entry alongside
    * the real per-viewer ones above; passing it to invalidateQueries reaches
