@@ -44,6 +44,7 @@ import { EmployeeAttendanceSummaryModule } from './modules/platform/attendance/s
 import { AttendanceActivityModule } from './modules/platform/attendance/activity/attendance-activity.module';
 import { PayrollReportModule } from './modules/platform/attendance/reports/payroll-report.module';
 import { AttendanceConsoleModule } from './modules/platform/attendance/console/attendance-console.module';
+import { CompanyAttendanceAnalyticsModule } from './modules/platform/attendance/analytics/company-attendance-analytics.module';
 import { AttendanceImportModule } from './modules/platform/attendance/import/attendance-import.module';
 import { AttendanceSettingsModule } from './modules/platform/attendance/settings/attendance-settings.module';
 import { AttendanceExceptionModule } from './modules/platform/attendance/exceptions/attendance-exception.module';
@@ -101,6 +102,7 @@ const isTest = process.env.NODE_ENV === 'test';
     AttendanceActivityModule,
     PayrollReportModule,
     AttendanceConsoleModule,
+    CompanyAttendanceAnalyticsModule,
     AttendanceImportModule,
     AttendanceSettingsModule,
     AttendanceProcessingModule,
