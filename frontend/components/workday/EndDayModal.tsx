@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { workdayApi } from '@/lib/api';
+import { workdayStatusKeys } from '@/lib/workday-status-keys';
 import toast from 'react-hot-toast';
 import { CheckCircle, Clock } from 'lucide-react';
 import { ModalPortal } from '../ui/ModalPortal';
@@ -37,7 +38,8 @@ export function EndDayModal({ session, elapsedWorkMinutes, totalBreakMinutes, on
       onEnded();
     } catch (err: any) { 
       toast.error(err?.message || 'Failed to end workday'); 
-      queryClient.invalidateQueries({ queryKey: ['workday-today'] });
+      // Prefix invalidation -- see workday-status-keys.ts.
+      queryClient.invalidateQueries({ queryKey: workdayStatusKeys.todayPrefix });
     }
     finally { setLoading(false); }
   };

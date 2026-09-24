@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Camera, MapPin } from 'lucide-react';
 import { workdayApi } from '@/lib/api';
+import { workdayStatusKeys } from '@/lib/workday-status-keys';
 import { compOffApi, compOffKeys } from '@apex/workforce-leave/api';
 import { useAuthStore } from '@apex/core-identity';
 import { getMyAttendanceToday } from './attendance-api';
@@ -134,22 +135,25 @@ export function AttendanceToday() {
   const viewerId = useAuthStore((s) => s.user?.id) ?? null;
 
   const { data: day, isLoading } = useQuery({
-    queryKey: ['my-attendance-today'],
+    queryKey: workdayStatusKeys.attendanceToday(viewerId),
     queryFn: getMyAttendanceToday,
+    enabled: Boolean(viewerId),
     staleTime: 60_000,
     retry: false,
   });
 
   const { data: workday } = useQuery({
-    queryKey: ['workday-today'],
+    queryKey: workdayStatusKeys.today(viewerId),
     queryFn: () => workdayApi.getToday() as Promise<any>,
+    enabled: Boolean(viewerId),
     refetchInterval: 60_000,
     retry: false,
   });
 
   const { data: evidence } = useQuery({
-    queryKey: ['my-punch-evidence'],
+    queryKey: workdayStatusKeys.punchEvidence(viewerId),
     queryFn: () => getMyPunchEvidence(60),
+    enabled: Boolean(viewerId),
     staleTime: 60_000,
     retry: false,
   });

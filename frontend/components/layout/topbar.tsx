@@ -7,6 +7,7 @@ import { Bell, Plus, CheckCheck, RefreshCw, Search, Loader2, User, Palette, Slid
 import { useAuthStore } from '@/store/auth.store';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { notificationsApi, workdayApi } from '@/lib/api';
+import { workdayStatusKeys } from '@/lib/workday-status-keys';
 import { formatRelativeTime } from '@apex/shared-utilities';
 import { useSocket } from '@/hooks/useSocket';
 import { CommandPalette } from '@apex/apps-web/components/command-palette';
@@ -76,7 +77,7 @@ export function TopBar() {
   });
 
   const { data: workdayData } = useQuery({
-    queryKey: ['workday-today'],
+    queryKey: workdayStatusKeys.today(user?.id ?? null),
     queryFn: () => workdayApi.getToday() as Promise<any>,
     refetchInterval: 60000,
     staleTime: 30000,

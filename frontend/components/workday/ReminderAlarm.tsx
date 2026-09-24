@@ -28,6 +28,7 @@ import { useAuthStore } from '@/store/auth.store';
 import { useSocket } from '@/hooks/useSocket';
 import { useDesktopNotifications } from '@/hooks/useDesktopNotifications';
 import { ModalPortal } from '@/components/ui/ModalPortal';
+import { workdayStatusKeys } from '@/lib/workday-status-keys';
 import {
   dismissReminder,
   endWorkdayFromReminder,
@@ -51,16 +52,19 @@ import {
 import { playReminderSound } from './reminder-sound';
 
 /**
- * The Workday bar's own status queries. Bare keys, not viewer-scoped -- a
- * pre-existing gap in WorkdayBar/useAttendanceV2 this component did not
- * introduce and does not fix here, since fixing it changes files outside
- * Reminder V2's scope. Invalidated by their existing spelling so a Resume or
- * End Workday from the alarm updates the bar exactly as the bar's own actions
+ * The Workday bar's own status queries, invalidated after a Resume or End
+ * Workday from the alarm so the bar updates exactly as its own actions
  * already do.
+ *
+ * The first two are PREFIX invalidations against workdayStatusKeys -- see
+ * that module. 'attendance-v2-punch-status' stays a bare literal deliberately:
+ * it is a company-wide deployment flag with no viewer in it at all (the
+ * backend endpoint behind it takes no user parameter), so there is nothing to
+ * scope and refreshing it after every viewer's action is harmless and correct.
  */
 const WORKDAY_STATUS_KEYS = [
-  ['my-attendance-today'],
-  ['workday-today'],
+  workdayStatusKeys.attendanceTodayPrefix,
+  workdayStatusKeys.todayPrefix,
   ['attendance-v2-punch-status'],
 ] as const;
 

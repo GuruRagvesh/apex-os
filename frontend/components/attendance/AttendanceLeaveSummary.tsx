@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { LeaveBalanceCard } from './LeaveBalanceCard';
 import { getMyAttendanceToday } from './attendance-api';
 import { presentStatus } from './attendance-status';
+import { useAuthStore } from '@apex/core-identity';
+import { workdayStatusKeys } from '@/lib/workday-status-keys';
 
 /**
  * "Attendance & Leave" for the employee's own profile.
@@ -20,9 +22,11 @@ import { presentStatus } from './attendance-status';
  * is a boundary violation the architecture validator rejects.
  */
 export function AttendanceLeaveSummary() {
+  const viewerId = useAuthStore((s) => s.user?.id) ?? null;
   const { data: today } = useQuery({
-    queryKey: ['my-attendance-today'],
+    queryKey: workdayStatusKeys.attendanceToday(viewerId),
     queryFn: getMyAttendanceToday,
+    enabled: Boolean(viewerId),
     staleTime: 60_000,
     retry: false,
   });

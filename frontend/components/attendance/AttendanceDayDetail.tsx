@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
 import { workdayApi } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
+import { workdayStatusKeys } from '@/lib/workday-status-keys';
 import { DrawerFact, DrawerSection } from './AttendanceDrawer';
 import { LeaveBalanceCard } from './LeaveBalanceCard';
 import { PunchPhoto } from './PunchPhoto';
@@ -71,10 +72,12 @@ export function AttendanceDayDetail({
   const userId = useAuthStore((s) => s.user?.id);
 
   // Own evidence for the whole visible window; React Query dedupes this with
-  // the today panel's identical key rather than fetching twice.
+  // the today panel's identical (now viewer-scoped) key rather than fetching
+  // twice.
   const { data: allEvidence } = useQuery({
-    queryKey: ['my-punch-evidence'],
+    queryKey: workdayStatusKeys.punchEvidence(userId ?? null),
     queryFn: () => getMyPunchEvidence(90),
+    enabled: Boolean(userId),
     staleTime: 60_000,
     retry: false,
   });

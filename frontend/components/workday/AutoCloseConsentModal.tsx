@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { workdayApi } from '@/lib/api';
+import { workdayStatusKeys } from '@/lib/workday-status-keys';
 import toast from 'react-hot-toast';
 import { Clock } from 'lucide-react';
 import { ModalPortal } from '../ui/ModalPortal';
@@ -25,7 +26,11 @@ export function AutoCloseConsentModal({ autoCloseTime, onClose }: Props) {
   const continueBtnRef = useRef<HTMLButtonElement>(null);
   const endBtnRef = useRef<HTMLButtonElement>(null);
 
-  const refetchWorkday = () => queryClient.invalidateQueries({ queryKey: ['workday-today'] });
+  // A deliberate PREFIX invalidation -- reaches every viewer's scoped entry
+  // in one call, which is correct for a write (there is only one viewer who
+  // could have just acted). See workday-status-keys.ts.
+  const refetchWorkday = () =>
+    queryClient.invalidateQueries({ queryKey: workdayStatusKeys.todayPrefix });
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;

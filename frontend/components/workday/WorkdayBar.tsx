@@ -12,6 +12,8 @@ import { PunchModal } from '../attendance/PunchModal';
 import { useAttendanceV2 } from '../attendance/useAttendanceV2';
 import { getMyAttendanceToday } from '../attendance/attendance-api';
 import { todaySummary } from '../attendance/attendance-status';
+import { useAuthStore } from '@/store/auth.store';
+import { workdayStatusKeys } from '@/lib/workday-status-keys';
 
 const STATUS_COLORS: Record<string, string> = {
   WORKING: 'bg-green-500',
@@ -31,6 +33,11 @@ function formatMinutes(minutes: number) {
 }
 
 export function WorkdayBar() {
+  // Every query below is this person's own workday/attendance state, so the
+  // key carries them and the fetch waits for them -- a logout followed by a
+  // different login in the same tab must never render the previous person's
+  // status here, even for the instant before their own fetch resolves.
+  const viewerId = useAuthStore((s) => s.user?.id) ?? null;
   const [showBreakModal, setShowBreakModal] = useState(false);
   const [showEndModal, setShowEndModal] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -46,16 +53,18 @@ export function WorkdayBar() {
   // workday. Failing quietly is deliberate -- the workday controls must keep
   // working even if the evaluation layer is unavailable.
   const { data: todayAttendance } = useQuery({
-    queryKey: ['my-attendance-today'],
+    queryKey: workdayStatusKeys.attendanceToday(viewerId),
     queryFn: getMyAttendanceToday,
+    enabled: Boolean(viewerId),
     staleTime: 60_000,
     retry: false,
   });
   const attendanceLine = todaySummary(todayAttendance);
 
   const { data: todayData, dataUpdatedAt, refetch } = useQuery({
-    queryKey: ['workday-today'],
+    queryKey: workdayStatusKeys.today(viewerId),
     queryFn: () => workdayApi.getToday() as Promise<any>,
+    enabled: Boolean(viewerId),
     refetchInterval: 60000,
     refetchOnMount: true,
     refetchOnWindowFocus: true,

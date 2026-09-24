@@ -7,6 +7,7 @@ import { useAuthStore } from '@/store/auth.store';
 import { cn } from '@apex/shared-utilities';
 import { useQuery } from '@tanstack/react-query';
 import { workdayApi } from '@/lib/api';
+import { workdayStatusKeys } from '@/lib/workday-status-keys';
 import {
   LayoutDashboard, Ticket, Kanban, FolderKanban, CalendarOff,
   Users, UsersRound, Building2, BarChart3, LogOut, Zap, Settings,
@@ -121,8 +122,12 @@ export function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [sidebarMounted, setSidebarMounted] = useState(false);
 
+  // Reads WorkdayBar's / the topbar's own cache entry rather than fetching its
+  // own copy -- no queryFn here on purpose. That only works if the key matches
+  // theirs EXACTLY, viewer included, which is why this imports the same
+  // factory rather than spelling ['workday-today'] itself.
   const { data: workdayData } = useQuery({
-    queryKey: ['workday-today'],
+    queryKey: workdayStatusKeys.today(user?.id ?? null),
     enabled: !!user,
   });
   const workStatus = (workdayData as any)?.session?.status ?? 'OFFLINE';
