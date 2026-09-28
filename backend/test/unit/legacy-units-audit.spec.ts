@@ -367,3 +367,68 @@ describe('no write path is reachable', () => {
     }
   });
 });
+
+// ════════════════════════════════════════════════════════════════════════════
+describe('the Gate 4 SQL and the strict converter cannot drift apart', () => {
+  const SQL_PATH = 'scripts/audit/gate4-float-distribution.sql';
+
+  const sql = (): string => {
+    const { readFileSync } = require('fs');
+    const { resolve } = require('path');
+    return readFileSync(resolve(__dirname, '../..', SQL_PATH), 'utf8');
+  };
+
+  it('31. THE SQL IS READ-ONLY — no statement can write', () => {
+    // The operator runs this against a restored copy, but a stray write here
+    // would be a write against whatever database was connected.
+    const body = sql().replace(/--[^\n]*/g, '');
+    // ONE STATIC REGEX, NOT A TEMPLATE-BUILT ONE. The first version of this
+    // guard built `new RegExp(`\b${verb}\b`)` -- and `\b` inside a template
+    // literal is the BACKSPACE character, not a word boundary, so the pattern
+    // was /\u0008UPDATE\u0008/ and matched nothing ever. It passed against an
+    // SQL file with a real UPDATE in it. Mutation testing caught that; reading
+    // it did not.
+    const writes = /\b(UPDATE|INSERT|DELETE|DROP|TRUNCATE|ALTER|CREATE|GRANT|COPY)\b/i;
+    expect(writes.test(body)).toBe(false);
+    // Proves the pattern itself works, so a future edit cannot silently
+    // neuter it again.
+    expect(writes.test('UPDATE daily_attendance SET x = 0')).toBe(true);
+    expect(writes.test('SELECT 1')).toBe(false);
+  });
+
+  it('32. THE TOLERANCE IN THE SQL IS THE TOLERANCE IN THE CODE', () => {
+    // Derived from the constant, not hardcoded in the assertion: changing
+    // UNIT_TOLERANCE without changing the SQL fails here rather than leaving
+    // the two classifying production differently.
+    const literal = UNIT_TOLERANCE.toExponential().replace('e-', 'e-');
+    expect(sql()).toContain(literal);
+    expect(sql()).not.toContain('1e-6');
+  });
+
+  it('33. THE RECOGNISED SET IN THE SQL IS THE SET IN THE CODE', () => {
+    const expected = `(${RECOGNISED_UNITS.join(', ')})`;
+    expect(sql()).toContain(expected);
+    // And the SQL says IN/NOT IN against exactly that list everywhere it
+    // classifies, so one stale copy cannot survive.
+    const occurrences = sql().split(expected).length - 1;
+    expect(occurrences).toBeGreaterThanOrEqual(4);
+  });
+
+  it('34. the SQL rejects the same four reasons the converter does', () => {
+    const body = sql();
+    for (const reason of ['NEGATIVE', 'NOT_A_SIXTH', 'EXCEEDS_ONE_DAY', 'UNSUPPORTED_FRACTION']) {
+      expect({ reason, present: body.includes(reason) }).toEqual({ reason, present: true });
+    }
+  });
+
+  it('35. the SQL reports exceptions by id and date, and selects no name or email', () => {
+    const body = sql();
+    expect(body).toMatch(/"userId"/);
+    expect(body).not.toMatch(/\bu\.name\b|\bemail\b|\bphone\b/i);
+  });
+
+  it('36. the SQL splits exceptions by month-close state', () => {
+    expect(sql()).toMatch(/attendance_month_closes/);
+    expect(sql()).toMatch(/month_close_status/);
+  });
+});

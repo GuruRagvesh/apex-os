@@ -79,3 +79,9 @@ recovered_*.json
 # Exception: real Prisma migrations must stay tracked despite the blanket
 # *.sql rule above, or `git add` will silently skip new migration files.
 !backend/prisma/migrations/**/*.sql
+
+# Exception: read-only audit queries. Same failure as the migrations above --
+# `git add` skips them silently, so a documented operator command referenced a
+# file that was never committed. These are SELECT-only and hold no data; the
+# blanket rule exists for dumps and recovery artifacts, which these are not.
+!backend/scripts/audit/*.sql
