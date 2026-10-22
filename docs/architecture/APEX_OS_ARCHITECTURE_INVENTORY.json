@@ -1,0 +1,1217 @@
+{
+  "$comment": "Machine-readable inventory produced by a read-only source audit. Source code is authoritative; where documentation disagreed, the disagreement is recorded rather than reconciled. Anything not provable from the repository is stated as UNKNOWN_NOT_PROVABLE_FROM_REPOSITORY.",
+  "schemaVersion": "1.0.0",
+  "audit": {
+    "date": "2026-09-30",
+    "method": "read-only static audit of repository source",
+    "repository": "C:/Projects/nexus-app",
+    "branch": "feature/attendance-settings-control-center",
+    "head": "cf35fc6",
+    "originMain": "d2829d7",
+    "workingTreeClean": false,
+    "workingTreeNote": "14 files from PR #57 were already staged in the index by another session before this audit began, plus 2 untracked protected paths. Nothing outside docs/architecture/ was modified by this audit.",
+    "filesModifiedOutsideDocsArchitecture": 0,
+    "depthCaveat": "Attendance, Leave, Comp Off, Workday, analytics surfaces and the authorization layer were read in detail. Tickets were read at service-surface and schema level. Sales CRM, Comments, Task Types, Projects, Teams and the AI module were enumerated structurally but not read line by line."
+  },
+  "scale": {
+    "nestModules": 46,
+    "controllers": 41,
+    "services": 69,
+    "guards": 4,
+    "prismaModels": 58,
+    "prismaEnums": 38,
+    "migrationsThisCheckout": 50,
+    "migrationsInReleaseCandidateWorktree": 52,
+    "routePrefixes": 40,
+    "frontendRoutes": 48,
+    "backendUnitSpecs": 142,
+    "backendIntegrationSpecs": 3,
+    "testHelpers": 7,
+    "e2eSpecs": 14,
+    "frontendUnitSpecs": 0
+  },
+  "stack": {
+    "backend": {
+      "framework": "NestJS",
+      "version": "^10.0.0"
+    },
+    "frontend": {
+      "framework": "Next.js App Router",
+      "version": "14.2.3",
+      "react": "^18.3.1"
+    },
+    "orm": {
+      "name": "Prisma",
+      "version": "^5.13.0"
+    },
+    "database": "PostgreSQL",
+    "frontendData": "@tanstack/react-query ^5.37.1",
+    "frontendAuthState": "Zustand",
+    "charts": "Recharts 2.12",
+    "realtime": "socket.io",
+    "validation": "class-validator with global ValidationPipe",
+    "passwordHashing": {
+      "library": "bcryptjs",
+      "cost": 12
+    },
+    "scheduling": "@nestjs/schedule",
+    "nodeVersion": "UNKNOWN_NOT_PROVABLE_FROM_REPOSITORY",
+    "nodeVersionNote": "No engines field in either package.json."
+  },
+  "roles": {
+    "source": "src/shared/constants/roles.ts",
+    "values": [
+      "SUPER_ADMIN",
+      "ADMIN",
+      "MANAGER",
+      "TEAM_LEAD",
+      "EMPLOYEE",
+      "INTERN"
+    ],
+    "notARole": [
+      {
+        "name": "HR",
+        "actual": "boolean flag User.isHR, checked via AccessPolicyService.isHrOrAdmin()",
+        "why": "HR authority is deliberately orthogonal to the organisational ladder"
+      },
+      {
+        "name": "Finance recipient",
+        "actual": "email address in AppSetting key attendance.payrollReportRecipient"
+      },
+      {
+        "name": "Attendance data operator",
+        "actual": "anyone passing AttendanceConsoleService.resolveScope eligibility"
+      }
+    ]
+  },
+  "authentication": {
+    "mechanism": "Passport JWT bearer",
+    "tokenPayload": [
+      "sub",
+      "email"
+    ],
+    "roleInToken": false,
+    "roleResolution": "JWT strategy re-reads the user with role and department on every request and rejects !isActive",
+    "consequence": "A role change or deactivation takes effect on the next request, and no authorization decision can be influenced by a forged claim.",
+    "refreshTokens": "UNKNOWN_NOT_PROVABLE_FROM_REPOSITORY",
+    "serverSideSessionInvalidation": "UNKNOWN_NOT_PROVABLE_FROM_REPOSITORY",
+    "logout": "client-side; auth store clears apex_token and apexMode"
+  },
+  "authorization": {
+    "orthogonalConcepts": [
+      {
+        "concept": "role",
+        "source": "User.role.name"
+      },
+      {
+        "concept": "capability",
+        "source": "boolean on User, e.g. isHR"
+      },
+      {
+        "concept": "scope",
+        "source": "resolved id sets, e.g. ConsoleScope.userIds"
+      },
+      {
+        "concept": "workflowAuthority",
+        "source": "domain assertions, e.g. assertCanApproveReject"
+      }
+    ],
+    "scopePattern": {
+      "reference": "AttendanceConsoleService.resolveScope()",
+      "shape": {
+        "userIds": "string[] | null (null = unrestricted)",
+        "isHr": "boolean",
+        "eligible": "boolean"
+      },
+      "whyEligibleIsSeparate": "A manager with no reports is permitted with nothing to show; an employee is not permitted. Both used to produce an empty list, making a refusal indistinguishable from a quiet day."
+    },
+    "authorityServices": [
+      {
+        "name": "AccessPolicyService",
+        "owns": "role naming, isHrOrAdmin, canViewUser, managed departments, payroll masking"
+      },
+      {
+        "name": "TicketAccessService",
+        "owns": "ticket visibility, transitions, assignment, block, delete"
+      },
+      {
+        "name": "LeaveAccessService",
+        "owns": "leave visibility and approve/reject authority"
+      },
+      {
+        "name": "SalesAccessService",
+        "owns": "CRM scope"
+      },
+      {
+        "name": "HierarchyApprovalService",
+        "owns": "organisational ladder"
+      },
+      {
+        "name": "AttendanceAuthorityService",
+        "owns": "the only permitted writer of WorkSession"
+      },
+      {
+        "name": "TicketTimingService",
+        "owns": "SLA configuration and timing state"
+      },
+      {
+        "name": "TVAService",
+        "owns": "company time, business dates, financial year"
+      },
+      {
+        "name": "CompanyDateService",
+        "owns": "company date helpers"
+      },
+      {
+        "name": "EventLoggerService",
+        "owns": "OperationalEvent audit ledger"
+      }
+    ],
+    "selfApprovalRefused": [
+      "leave",
+      "compOffClaim",
+      "ticketApprovalByOwner"
+    ]
+  },
+  "sourceOfTruth": [
+    {
+      "concept": "user identity",
+      "authoritative": "User",
+      "derived": [
+        "JWT sub"
+      ]
+    },
+    {
+      "concept": "role",
+      "authoritative": "User.role, re-read per request",
+      "derived": []
+    },
+    {
+      "concept": "HR capability",
+      "authoritative": "User.isHR",
+      "derived": [
+        "isHrOrAdmin()"
+      ]
+    },
+    {
+      "concept": "department scope",
+      "authoritative": "User.departmentId, ManagerDeptAccess",
+      "derived": [
+        "managedDepartmentIds()"
+      ]
+    },
+    {
+      "concept": "ticket state",
+      "authoritative": "Ticket.status",
+      "derived": [
+        "TicketHistory"
+      ]
+    },
+    {
+      "concept": "ticket productive time",
+      "authoritative": "TicketTimeLog",
+      "derived": [
+        "getTicketTimers"
+      ]
+    },
+    {
+      "concept": "rework estimate and seconds",
+      "authoritative": "ReviewCycleLog",
+      "derived": []
+    },
+    {
+      "concept": "workday state",
+      "authoritative": "WorkSession and BreakLog",
+      "derived": [
+        "elapsedWorkMinutes"
+      ]
+    },
+    {
+      "concept": "punch evidence",
+      "authoritative": "AttendancePunchEvidence (immutable)",
+      "derived": [
+        "effective punches"
+      ]
+    },
+    {
+      "concept": "authoritative correction",
+      "authoritative": "AttendanceRegularization, HR_APPROVED and dated",
+      "derived": [
+        "overrides punches"
+      ]
+    },
+    {
+      "concept": "attendance daily outcome",
+      "authoritative": "DailyAttendance (stored, official)",
+      "derived": [
+        "register",
+        "analytics",
+        "employee dashboard"
+      ]
+    },
+    {
+      "concept": "attendance presence",
+      "authoritative": "effective punch out minus effective punch in",
+      "derived": []
+    },
+    {
+      "concept": "working day",
+      "authoritative": "BusinessCalendarService over holiday and weekly-off policies",
+      "derived": [
+        "eligible days"
+      ]
+    },
+    {
+      "concept": "employment window",
+      "authoritative": "User.joiningDate and lastWorkingDate via EmployeeTimelineService",
+      "derived": [
+        "eligibility"
+      ]
+    },
+    {
+      "concept": "attendance policy",
+      "authoritative": "versioned AttendancePolicy resolved by business date",
+      "derived": [
+        "ResolvedPolicy"
+      ]
+    },
+    {
+      "concept": "required presence",
+      "authoritative": "resolveRequiredPresence(shift, policy) - shift first, else policy, else system fallback 540",
+      "derived": []
+    },
+    {
+      "concept": "leave approval",
+      "authoritative": "LeaveRequest.status AND approvalStage",
+      "derived": [
+        "LeaveFactsService"
+      ]
+    },
+    {
+      "concept": "leave balance",
+      "authoritative": "computed in LeaveBalanceService over the financial year (April-March)",
+      "derived": []
+    },
+    {
+      "concept": "comp off credit",
+      "authoritative": "CompOffCredit.status and expiresAt",
+      "derived": [
+        "availability counts"
+      ]
+    },
+    {
+      "concept": "month close",
+      "authoritative": "AttendanceMonthClose.status and per-row locked",
+      "derived": [
+        "period badges"
+      ]
+    },
+    {
+      "concept": "processing mode",
+      "authoritative": "AppSetting key attendance_v2",
+      "derived": [
+        "ProcessingModeState"
+      ]
+    },
+    {
+      "concept": "audit trail",
+      "authoritative": "OperationalEvent",
+      "derived": [
+        "activity feed"
+      ]
+    },
+    {
+      "concept": "backup integrity",
+      "authoritative": "R2 manifest sha256",
+      "derived": [
+        "restore verdict"
+      ]
+    }
+  ],
+  "modules": [
+    {
+      "path": "core/auth",
+      "routes": [
+        "auth"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "core/users",
+      "routes": [
+        "users"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "core/departments",
+      "routes": [
+        "departments"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "core/roles",
+      "routes": [
+        "roles"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "operations/tickets",
+      "routes": [
+        "tickets",
+        "tickets/:id/comments"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "operations/leave",
+      "routes": [
+        "leave",
+        "leave/comp-off",
+        "leave/comp-off/requests"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL",
+      "note": "comp-off request flow depends on an unapplied migration"
+    },
+    {
+      "path": "operations/projects",
+      "routes": [
+        "projects"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "operations/team",
+      "routes": [
+        "team",
+        "teams"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "operations/notifications",
+      "routes": [
+        "notifications"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "operations/comments",
+      "routes": [],
+      "maturity": "SUPPORTING"
+    },
+    {
+      "path": "platform/attendance/punch",
+      "routes": [
+        "attendance/punch-evidence",
+        "attendance/punch-photo",
+        "attendance/punch-handoff"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/attendance/evaluation",
+      "routes": [
+        "attendance/daily"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/attendance/context",
+      "routes": [],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/attendance/calendar",
+      "routes": [
+        "attendance/calendar"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/attendance/timeline",
+      "routes": [],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/attendance/policy",
+      "routes": [],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/attendance/settings",
+      "routes": [
+        "attendance/settings",
+        "attendance/settings/policy"
+      ],
+      "maturity": "PRODUCTION_PARTIAL",
+      "note": "no editor for the new ladder fields"
+    },
+    {
+      "path": "platform/attendance/console",
+      "routes": [
+        "attendance/console"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/attendance/regularization",
+      "routes": [
+        "attendance/regularization"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/attendance/exceptions",
+      "routes": [
+        "attendance/exceptions"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/attendance/import",
+      "routes": [
+        "attendance/import"
+      ],
+      "maturity": "PRODUCTION_PARTIAL"
+    },
+    {
+      "path": "platform/attendance/reports",
+      "routes": [
+        "attendance/payroll"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/attendance/summary",
+      "routes": [
+        "attendance/employee",
+        "attendance/me"
+      ],
+      "maturity": "FUNCTIONAL_BUT_UNPROVEN",
+      "note": "never run against real data"
+    },
+    {
+      "path": "platform/attendance/analytics",
+      "routes": [
+        "attendance/analytics"
+      ],
+      "maturity": "FUNCTIONAL_BUT_UNPROVEN",
+      "note": "never run against real data"
+    },
+    {
+      "path": "platform/attendance/processing",
+      "routes": [],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/attendance/activity",
+      "routes": [],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/attendance/vnext",
+      "routes": [],
+      "maturity": "DEVELOPMENT",
+      "note": "pure computation, no persistence, never compared against real data"
+    },
+    {
+      "path": "platform/attendance/audit",
+      "routes": [],
+      "maturity": "DEVELOPMENT",
+      "note": "Gate 4/5 audit tooling"
+    },
+    {
+      "path": "platform/workday",
+      "routes": [
+        "workday"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/workday/reminders",
+      "routes": [],
+      "maturity": "FUNCTIONAL_BUT_UNPROVEN",
+      "note": "depends on an unapplied migration"
+    },
+    {
+      "path": "platform/scheduler",
+      "routes": [],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/analytics",
+      "routes": [
+        "analytics"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL",
+      "note": "ticket and SLA analytics, not attendance"
+    },
+    {
+      "path": "platform/dashboard",
+      "routes": [
+        "dashboard"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/settings",
+      "routes": [
+        "settings"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/events",
+      "routes": [],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/gateway",
+      "routes": [],
+      "maturity": "PRODUCTION_OPERATIONAL",
+      "note": "carries the global-broadcast defect"
+    },
+    {
+      "path": "platform/email",
+      "routes": [],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/uploads",
+      "routes": [
+        "uploads"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/task-types",
+      "routes": [
+        "task-types"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL",
+      "auditDepth": "structural only"
+    },
+    {
+      "path": "platform/automation",
+      "routes": [],
+      "maturity": "PRODUCTION_OPERATIONAL",
+      "auditDepth": "structural only"
+    },
+    {
+      "path": "platform/backup-vault",
+      "routes": [],
+      "maturity": "PRODUCTION_PARTIAL",
+      "note": "restore never executed against a real artifact"
+    },
+    {
+      "path": "platform/health",
+      "routes": [
+        "health"
+      ],
+      "maturity": "PRODUCTION_OPERATIONAL"
+    },
+    {
+      "path": "platform/ai",
+      "routes": [
+        "ai"
+      ],
+      "maturity": "PRODUCTION_PARTIAL",
+      "note": "degrades to no-op without keys",
+      "auditDepth": "structural only"
+    },
+    {
+      "path": "platform/business/sales-crm",
+      "routes": [
+        "sales-crm/leads"
+      ],
+      "maturity": "PRODUCTION_PARTIAL",
+      "auditDepth": "mapped end to end",
+      "note": "Leads is real. Backend is 3 files exposing only sales-crm/leads. Of 8 frontend routes, 2 render a PlannedPane placeholder badged \"Launching Soon\" (deals, requirements-sourcing) and 4 more render with no API call anywhere in their slice (dashboard, analytics, database, settings).",
+      "frontendRoutes": 8,
+      "backendFiles": 3
+    }
+  ],
+  "cronJobs": [
+    {
+      "schedule": "20 10-20 * * *",
+      "name": "attendance-inday",
+      "service": "AttendanceSchedulerService",
+      "timezoneDeclared": true,
+      "mutates": [
+        "DailyAttendance"
+      ]
+    },
+    {
+      "schedule": "30 0 * * *",
+      "name": "attendance-postday",
+      "service": "AttendanceSchedulerService",
+      "timezoneDeclared": true,
+      "mutates": [
+        "DailyAttendance"
+      ]
+    },
+    {
+      "schedule": "0 2 * * *",
+      "name": "attendance-finalize",
+      "service": "AttendanceSchedulerService",
+      "timezoneDeclared": true,
+      "mutates": [
+        "DailyAttendance"
+      ]
+    },
+    {
+      "schedule": "1 0 * * *",
+      "name": "setLeaveStatuses",
+      "service": "SchedulerService",
+      "timezoneDeclared": true,
+      "mutates": [
+        "LeaveRequest"
+      ]
+    },
+    {
+      "schedule": "30 18 * * 1-6",
+      "name": "workdayEndReminder",
+      "service": "SchedulerService",
+      "timezoneDeclared": true,
+      "mutates": [
+        "Notification"
+      ]
+    },
+    {
+      "schedule": "* * * * *",
+      "name": "workday-reminders",
+      "service": "WorkdayReminderSchedulerService",
+      "timezoneDeclared": false,
+      "mutates": [
+        "WorkdayReminder"
+      ]
+    },
+    {
+      "schedule": "*/15 * * * *",
+      "name": "autoCloseMidnightSessions",
+      "service": "SchedulerService",
+      "timezoneDeclared": false,
+      "mutates": [
+        "WorkSession"
+      ]
+    },
+    {
+      "schedule": "0 * * * *",
+      "name": "autoLogoutInactive",
+      "service": "SchedulerService",
+      "timezoneDeclared": false,
+      "mutates": [
+        "WorkSession"
+      ]
+    },
+    {
+      "schedule": "0 * * * *",
+      "name": "scheduled-ticket-reminders",
+      "service": "SchedulerService",
+      "timezoneDeclared": false,
+      "mutates": [
+        "Notification"
+      ]
+    },
+    {
+      "schedule": "0 9 * * *",
+      "name": "overdue-check",
+      "service": "AutomationService",
+      "timezoneDeclared": false,
+      "mutates": [
+        "Ticket"
+      ]
+    },
+    {
+      "schedule": "0 18 * * *",
+      "name": "daily-digest",
+      "service": "AiCronService",
+      "timezoneDeclared": false,
+      "mutates": []
+    }
+  ],
+  "cronJobsSummary": {
+    "total": 11,
+    "timezoneDeclared": 5,
+    "timezoneNotDeclared": 6,
+    "untimezonedMutatingWorkSession": 2
+  },
+  "cronJobsNote": "Counted from 11 @Cron decorators; a twelfth grep hit is a comment in company-time.constants.ts, not a decorator. Jobs without a declared timezone run on the host clock, which is UTC on Render. There is no backup cron anywhere in the repository. No @Interval or @Timeout decorators exist.",
+  "integrations": [
+    {
+      "provider": "Cloudflare R2",
+      "purpose": "backup vault",
+      "code": "backup-vault/r2-vault.ts",
+      "failureBehaviour": "scripts abort",
+      "productionDependency": "backup only"
+    },
+    {
+      "provider": "Cloudinary",
+      "purpose": "attachments and punch photos",
+      "code": "platform/uploads",
+      "failureBehaviour": "base64 stored in PostgreSQL",
+      "productionDependency": "soft"
+    },
+    {
+      "provider": "Resend",
+      "purpose": "email",
+      "code": "platform/email/email.service.ts",
+      "failureBehaviour": "SMTP fallback then no-op",
+      "productionDependency": "soft"
+    },
+    {
+      "provider": "OpenAI",
+      "purpose": "AI features",
+      "code": "ai/ai.service.ts",
+      "failureBehaviour": "client is null when key absent",
+      "productionDependency": "soft"
+    },
+    {
+      "provider": "Anthropic",
+      "purpose": "key read only",
+      "code": "ai.cron.service.ts",
+      "failureBehaviour": "digest disabled if both keys absent",
+      "productionDependency": "soft",
+      "note": "no SDK import found"
+    },
+    {
+      "provider": "Render",
+      "purpose": "backend and PostgreSQL",
+      "code": "render.yaml",
+      "productionDependency": "hard"
+    },
+    {
+      "provider": "Vercel",
+      "purpose": "frontend",
+      "code": "no configuration in repository",
+      "productionDependency": "hard"
+    },
+    {
+      "provider": "socket.io",
+      "purpose": "realtime",
+      "code": "platform/gateway",
+      "failureBehaviour": "degrades to polling",
+      "productionDependency": "soft"
+    },
+    {
+      "provider": "Sentry",
+      "purpose": "error monitoring",
+      "code": "SENTRY_DSN env var read",
+      "productionDependency": "soft",
+      "status": "CONFIGURED_BUT_UNPROVEN",
+      "note": "no Sentry SDK import found"
+    }
+  ],
+  "environmentVariableNames": [
+    "DATABASE_URL",
+    "JWT_SECRET",
+    "FRONTEND_URL",
+    "NODE_ENV",
+    "APP_ENV",
+    "PORT",
+    "COMPANY_TIMEZONE",
+    "RESEND_API_KEY",
+    "RESEND_FROM_EMAIL",
+    "CLOUDINARY_CLOUD_NAME",
+    "CLOUDINARY_API_KEY",
+    "CLOUDINARY_API_SECRET",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "SENTRY_DSN",
+    "R2_ACCOUNT_ID",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_BUCKET",
+    "RESTORE_TARGET_DATABASE_URL",
+    "AUDIT_DATABASE_URL",
+    "EXPECTED_PRODUCTION_DB_HOST",
+    "EXPECTED_PRODUCTION_DB_NAME",
+    "EXPECTED_STAGING_DB_HOST",
+    "EXPECTED_STAGING_DB_NAME",
+    "ALLOW_DESTRUCTIVE_OPERATIONS",
+    "CONFIRM_REPAIR"
+  ],
+  "environmentVariableNote": "Names only. No values were read, printed or recorded.",
+  "deployment": {
+    "backend": {
+      "platform": "Render",
+      "rootDir": "backend",
+      "buildCommand": "npm install --include=dev && npm run build",
+      "startCommand": "node dist/main.js"
+    },
+    "frontend": {
+      "platform": "Vercel",
+      "configurationInRepository": false
+    },
+    "migrationsRunOnDeploy": false,
+    "migrationsRunOnDeployEvidence": "render.yaml startCommand is 'node dist/main.js'. An explicit comment records that 'npx prisma migrate deploy &&' was removed because starting the application must never mutate a database, and that migration is now an explicit human-run release step.",
+    "migrationsRunOnDeployResidualRisk": "Render's dashboard start command overrides render.yaml, and a dashboard check on 2026-08-21 recorded both services running 'npm run start:prod'. That script is 'node dist/main.js' in this checkout and on origin/main at d2829d7, so every start command the repository can name is clean. The only residual unknown is whether the dashboard field has been edited since 2026-08-21.",
+    "correctsPriorClaim": "This contradicts docs/operations/deployment/ATTENDANCE_VNEXT_CUTOVER_RUNBOOK.md section 7, which asserted that migrations run on deploy.",
+    "rootDirConsequence": "rootDir: backend places platforms/, database/ and shared/ outside the deployment root, which is why the backend cannot import them and stays in the legacy layout.",
+    "startCommandPaths": {
+      "render.yaml startCommand": "node dist/main.js",
+      "backend/package.json start:prod": "node dist/main.js",
+      "backend/package.json start": "node dist/main.js",
+      "verifiedOnOriginMain": "d2829d7"
+    },
+    "buildCommandDetail": "npm install --include=dev && npm run build, where build is 'npx prisma generate && npx tsc -p tsconfig.json' - it generates the client, it does not migrate.",
+    "history": "Both render.yaml's startCommand and package.json's start:prod once began with 'npx prisma migrate deploy'. Removed in 44bdd0a; d2829d7 confirms the clean script reached main."
+  },
+  "staging": {
+    "classification": "NOT_OPERATIONALLY_USEFUL_OR_UNKNOWN",
+    "evidenceFor": [
+      "backend/scripts/run-staging-preflight.ps1 exists (untracked)",
+      "EXPECTED_STAGING_DB_HOST and EXPECTED_STAGING_DB_NAME are read by the backup identity guards",
+      "a staging branch is referenced by CI",
+      "apex_os_staging is a recognised non-production marker"
+    ],
+    "evidenceAgainst": [
+      "render.yaml defines one service, apex-os-backend, with no staging counterpart",
+      "no staging Vercel configuration in the repository"
+    ]
+  },
+  "invariants": [
+    {
+      "id": 1,
+      "statement": "Attendance presence equals effective punch out minus effective punch in. Breaks never reduce it.",
+      "evidence": "three independent implementations, each mutation-tested"
+    },
+    {
+      "id": 2,
+      "statement": "Workday effective work and attendance presence are separate figures, never substituted."
+    },
+    {
+      "id": 3,
+      "statement": "Ticket productive time belongs to the assignee via TicketTimeLog, not to a status duration."
+    },
+    {
+      "id": 4,
+      "statement": "A missing DailyAttendance row is NOT_EVALUATED, never absence."
+    },
+    {
+      "id": 5,
+      "statement": "Exempt, not-yet-employed and blocked days produce no official record at all."
+    },
+    {
+      "id": 6,
+      "statement": "Days before joining or after leaving are not absences."
+    },
+    {
+      "id": 7,
+      "statement": "A missing joining date is unresolved, not employed since the epoch."
+    },
+    {
+      "id": 8,
+      "statement": "Historical policy is resolved by business date, never by today's active row."
+    },
+    {
+      "id": 9,
+      "statement": "Approved full-day leave leaves the attendance denominator; unpaid leave does not."
+    },
+    {
+      "id": 10,
+      "statement": "Attendance consequences settle against Casual Leave only; Emergency Leave is never auto-consumed."
+    },
+    {
+      "id": 11,
+      "statement": "Consequence arithmetic is integer sixths. One day is six units."
+    },
+    {
+      "id": 12,
+      "statement": "Attendance reaches nothing until leave is both APPROVED and approvalStage COMPLETE."
+    },
+    {
+      "id": 13,
+      "statement": "An employee cannot approve their own leave or decide their own comp off."
+    },
+    {
+      "id": 14,
+      "statement": "A leave request's owner comes from the token, never the body; status starts PENDING by statement, not by schema default."
+    },
+    {
+      "id": 15,
+      "statement": "A finalized or SENT month is read from stored rows and never re-evaluated."
+    },
+    {
+      "id": 16,
+      "statement": "Month close never skips a lifecycle step and is never sent by a scheduler."
+    },
+    {
+      "id": 17,
+      "statement": "Shadow results are never official; shadow and official modes cannot both be enabled."
+    },
+    {
+      "id": 18,
+      "statement": "A restore may never target production, and a backup may never target non-production."
+    },
+    {
+      "id": 19,
+      "statement": "Same-day re-login must not overwrite the original startWorkAt."
+    },
+    {
+      "id": 20,
+      "statement": "Meeting time is work time, not break time."
+    },
+    {
+      "id": 21,
+      "statement": "AttendanceAuthorityService is the only writer of WorkSession."
+    },
+    {
+      "id": 22,
+      "statement": "A half-configured comp-off validity policy is invalid and never falls back to legacy days."
+    }
+  ],
+  "risks": [
+    {
+      "id": 1,
+      "issue": "GET /attendance/daily live-evaluates history; a finalized month can display differently from what was finalized",
+      "area": "attendance",
+      "severity": "HIGH",
+      "releaseBlocking": false,
+      "evidence": "daily-attendance.controller.ts:82"
+    },
+    {
+      "id": 2,
+      "issue": "Global socket broadcast of ticket:created and ticket:status_changed",
+      "area": "events",
+      "severity": "HIGH",
+      "releaseBlocking": false,
+      "evidence": "events.gateway.ts:69,74"
+    },
+    {
+      "id": 3,
+      "issue": "@Body() body: any silently disables the global ValidationPipe for that route",
+      "area": "security",
+      "severity": "HIGH",
+      "releaseBlocking": false,
+      "evidence": "attendance console and comp-off grant handlers"
+    },
+    {
+      "id": 4,
+      "issue": "Five cron jobs run on the host clock; two of them mutate WorkSession",
+      "area": "operational",
+      "severity": "HIGH",
+      "releaseBlocking": false,
+      "evidence": "scheduler.service.ts"
+    },
+    {
+      "id": 5,
+      "issue": "Three migrations written and applied nowhere",
+      "area": "database",
+      "severity": "HIGH",
+      "releaseBlocking": true,
+      "evidence": "prisma/migrations versus production"
+    },
+    {
+      "id": 6,
+      "issue": "Monthly Register derives lateness from a hardcoded 10:30 cutoff for every employee",
+      "area": "analytics correctness",
+      "severity": "MEDIUM",
+      "releaseBlocking": false,
+      "evidence": "attendance-console.service.ts:50,761"
+    },
+    {
+      "id": 7,
+      "issue": "No editor for the new policy ladder; HR cannot change a threshold without a migration",
+      "area": "operational",
+      "severity": "MEDIUM",
+      "releaseBlocking": false,
+      "evidence": "absence of settings UI"
+    },
+    {
+      "id": 8,
+      "issue": "frontend/ sits outside the architecture validator's enforced roots",
+      "area": "architecture",
+      "severity": "MEDIUM",
+      "releaseBlocking": false,
+      "evidence": "validator output names frontend, backend and e2e as legacy-active and unenforced"
+    },
+    {
+      "id": 9,
+      "issue": "Comp off expiry rule duplicated in two files with no import linking them",
+      "area": "correctness",
+      "severity": "MEDIUM",
+      "releaseBlocking": false,
+      "evidence": "comp-off-presentation.ts versus leave-balance-api.ts"
+    },
+    {
+      "id": 10,
+      "issue": "Analytics Late % includes LATE_EXEMPTED, so it measures arrival punctuality rather than penalty",
+      "area": "naming",
+      "severity": "LOW",
+      "releaseBlocking": false,
+      "evidence": "analytics-presentation.ts"
+    },
+    {
+      "id": 11,
+      "issue": "Leave audit-event writes are fire-and-forget, so a missing audit event does not prove a missing action",
+      "area": "observability",
+      "severity": "MEDIUM",
+      "releaseBlocking": false,
+      "evidence": ".catch(() => {}) in leave.service.ts"
+    },
+    {
+      "id": 12,
+      "issue": "Attachment binaries are split between Cloudinary and base64 in PostgreSQL depending on configuration at upload time",
+      "area": "data",
+      "severity": "MEDIUM",
+      "releaseBlocking": false,
+      "evidence": "uploads fallback path"
+    },
+    {
+      "id": 13,
+      "issue": "No backup cron defined anywhere in the repository",
+      "area": "disaster recovery",
+      "severity": "HIGH",
+      "releaseBlocking": false,
+      "evidence": "absence; backup:database exists only as an npm script"
+    },
+    {
+      "id": 14,
+      "issue": "Render dashboard start command not re-verified since 2026-08-21",
+      "area": "deployment",
+      "severity": "MEDIUM",
+      "releaseBlocking": false,
+      "evidence": "render.yaml and backend/package.json on d2829d7 both run 'node dist/main.js'; only the live dashboard field is unverified",
+      "resolvedDuringAudit": true,
+      "previouslyBelieved": "HIGH and release-blocking"
+    },
+    {
+      "id": 15,
+      "issue": "Staging is not operationally useful, so 'test on staging first' is a rule the infrastructure cannot keep",
+      "area": "operational",
+      "severity": "MEDIUM",
+      "releaseBlocking": false,
+      "evidence": "one service in render.yaml"
+    },
+    {
+      "id": 16,
+      "issue": "No frontend test framework",
+      "area": "test",
+      "severity": "MEDIUM",
+      "releaseBlocking": false,
+      "evidence": "absence"
+    },
+    {
+      "id": 17,
+      "issue": "Three test suites red on main",
+      "area": "test",
+      "severity": "MEDIUM",
+      "releaseBlocking": false,
+      "evidence": "auth.otp from a PR #57 DI change, tva-attendance-authority from a PR #59 mock gap, plus two long-standing ticket/SLA failures"
+    },
+    {
+      "id": 18,
+      "issue": "SENTRY_DSN is read but no Sentry SDK import was found",
+      "area": "observability",
+      "severity": "MEDIUM",
+      "releaseBlocking": false,
+      "evidence": "env var without a corresponding import"
+    },
+    {
+      "id": 19,
+      "issue": "Working tree carries another session's staged work",
+      "area": "process",
+      "severity": "MEDIUM",
+      "releaseBlocking": false,
+      "evidence": "14 staged files from PR #57"
+    },
+    {
+      "id": 20,
+      "issue": "analytics.spec.ts is time-dependent and flakes in a full-suite run",
+      "area": "test",
+      "severity": "LOW",
+      "releaseBlocking": false,
+      "evidence": "passes in isolation"
+    },
+    {
+      "id": 21,
+      "issue": "Four Sales CRM screens render with no API call and no placeholder badge",
+      "area": "product surface",
+      "severity": "LOW",
+      "releaseBlocking": false,
+      "evidence": "dashboard, analytics, database and settings slices import no API; deals and requirements-sourcing at least render a badged PlannedPane"
+    }
+  ],
+  "riskCounts": {
+    "high": 6,
+    "medium": 12,
+    "low": 3,
+    "releaseBlocking": 1
+  },
+  "documentationDisagreements": [
+    {
+      "document": "docs/operations/deployment/ATTENDANCE_VNEXT_CUTOVER_RUNBOOK.md",
+      "section": "7",
+      "documentSays": "migrations run on deploy",
+      "codeSays": "render.yaml startCommand is 'node dist/main.js'; migrate deploy was deliberately removed",
+      "resolution": "The code is authoritative. The runbook section is wrong and is recorded here rather than edited, because this audit is authorized only to write under docs/architecture/."
+    },
+    {
+      "document": "docs/architecture/README.md",
+      "section": "Also here",
+      "documentSays": "system/, data/ and decisions/ hold service-level design, data model design and recorded decisions",
+      "codeSays": "all three directories exist and are empty",
+      "resolution": "Recorded, not reconciled. The README's promise is currently unfulfilled."
+    }
+  ],
+  "releaseState": {
+    "originMain": "d2829d7",
+    "onMain": [
+      "PR #57 auth and users attendance onboarding",
+      "PR #58 leave authority P0 patch",
+      "PR #59 productive ticket time engine"
+    ],
+    "releaseCandidate": {
+      "branch": "release/attendance-vnext-rc3",
+      "location": "separate worktree",
+      "pushed": false,
+      "baseCommit": "d2829d7"
+    },
+    "unappliedMigrations": [
+      "20260903120000_workday_reminders",
+      "20260905000000_comp_off_requests",
+      "20260929000000_attendance_policy_arrival_ladder"
+    ],
+    "unappliedMigrationsNote": "Whether 20260928000000_review_cycle_rework_estimate (PR #59, on main) has been applied to production is UNKNOWN_NOT_PROVABLE_FROM_REPOSITORY.",
+    "runbook": "docs/operations/deployment/ATTENDANCE_VNEXT_CUTOVER_RUNBOOK.md"
+  },
+  "unknowns": [
+    {
+      "question": "Has the Render dashboard start command been edited since 2026-08-21?",
+      "status": "UNKNOWN_NOT_PROVABLE_FROM_REPOSITORY",
+      "note": "Narrow: every start command the repository can name is clean."
+    },
+    {
+      "question": "How are production database backups triggered?",
+      "status": "UNKNOWN_NOT_PROVABLE_FROM_REPOSITORY"
+    },
+    {
+      "question": "Does a usable staging environment exist?",
+      "status": "UNKNOWN_NOT_PROVABLE_FROM_REPOSITORY"
+    },
+    {
+      "question": "Does the Sentry integration do anything?",
+      "status": "CONFIGURED_BUT_UNPROVEN"
+    },
+    {
+      "question": "Which Node.js version is the system meant to run on?",
+      "status": "UNKNOWN_NOT_PROVABLE_FROM_REPOSITORY"
+    },
+    {
+      "question": "What is the purpose of the /(workspaces)/hrms route?",
+      "status": "UNKNOWN_NOT_PROVABLE_FROM_REPOSITORY"
+    },
+    {
+      "question": "Has 20260928000000_review_cycle_rework_estimate been applied to production?",
+      "status": "UNKNOWN_NOT_PROVABLE_FROM_REPOSITORY"
+    },
+    {
+      "question": "What is the depth and maturity of the AI module, comments and task types?",
+      "status": "NOT_AUDITED_IN_DEPTH"
+    }
+  ]
+}
