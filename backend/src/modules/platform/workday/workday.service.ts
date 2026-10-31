@@ -236,11 +236,15 @@ export class WorkdayService {
         status: 'WORKING',
         ...(latestSession ? { continuationOfSessionId: latestSession.id } : {}),
       }, tx);
-    } else if (session.status === 'LOGGED_IN') {
+    } else if (session.status === 'LOGGED_IN' || session.status === 'ON_LEAVE') {
+      // ON_LEAVE is the scheduler's placeholder for an approved leave day; it
+      // carries no evidence, so working on that day promotes it like
+      // LOGGED_IN. The leave itself is auto-cancelled below.
       session = await this.attendanceAuthority.updateWorkSession(session.id, {
         status: 'WORKING',
         startWorkAt: session.startWorkAt ?? now,
         loginAt: session.loginAt ?? now,
+        ...(session.status === 'ON_LEAVE' ? { leaveId: null } : {}),
       }, tx);
     } else if (!this.isOpenWorkSession(session)) {
       throw new Error('No active session');

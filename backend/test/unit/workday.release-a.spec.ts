@@ -141,6 +141,28 @@ describe('WorkdayService Release A corruption guards', () => {
     expect(attendanceAuthority.updateWorkSession).not.toHaveBeenCalled();
   });
 
+  it('startWork on an approved leave day promotes the ON_LEAVE placeholder instead of failing', async () => {
+    prisma.workSession.findFirst.mockResolvedValue({
+      id: 'leave-session',
+      status: 'ON_LEAVE',
+      logoutAt: null,
+      loginAt: null,
+      startWorkAt: null,
+      leaveId: 'leave-1',
+    });
+
+    const result = await service.startWork('user-1');
+
+    expect(result.session.id).toBe('leave-session');
+    expect(attendanceAuthority.createWorkSession).not.toHaveBeenCalled();
+    expect(attendanceAuthority.updateWorkSession).toHaveBeenCalledWith(
+      'leave-session',
+      { status: 'WORKING', startWorkAt: now, loginAt: now, leaveId: null },
+      expect.anything(),
+    );
+    expect(prisma.leaveRequest.findMany).toHaveBeenCalled();
+  });
+
   it('atomically cancels approved leave and restores comp-off credit when work starts', async () => {
     prisma.workSession.findFirst.mockResolvedValue(null);
     prisma.leaveRequest.findMany.mockResolvedValue([{

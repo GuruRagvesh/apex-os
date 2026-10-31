@@ -184,18 +184,18 @@ export class SchedulerService {
   // part of its own run.
   @Cron('1 0 * * *', { timeZone: COMPANY_CRON_TIMEZONE })
   async setLeaveStatuses() {
-    // Two distinct values on purpose: `today` is the real instant, correct
-    // for comparing against LeaveRequest's DateTime start/end range below.
-    // `todayDateOnly` is the @db.Date-safe encoding, correct for
-    // WorkSession.date (see TVAService.companyDateOnly).
-    const today = this.tva.companyDayStart();
+    // Leave dates are stored as UTC midnight (05:30 IST), so a leave covers
+    // today when it overlaps the whole IST day -- the same window
+    // leave-facts.service uses. Comparing against midnight IST alone missed
+    // every leave on its first day. `todayDateOnly` is the @db.Date-safe
+    // encoding for WorkSession.date (see TVAService.companyDateOnly).
     const todayDateOnly = this.tva.companyDateOnly();
 
     const approvedLeaves = await this.prisma.leaveRequest.findMany({
       where: {
         status: 'APPROVED',
-        startDate: { lte: today },
-        endDate: { gte: today },
+        startDate: { lte: this.tva.companyDayEnd() },
+        endDate: { gte: this.tva.companyDayStart() },
       },
     });
 
