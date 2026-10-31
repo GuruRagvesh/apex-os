@@ -63,7 +63,8 @@ no restricted content.
 | TP12, D23 | Rehire = new employment period; joining and leaving dates inclusive | Approved | `EmploymentPeriod` exists |
 | D24 | Missing employment dates never inferred | Approved | — |
 | D16–D22 | Hiring/attrition definitions; intern conversion not a hire; transfers tracked separately; effective-dated department | Approved | Transfers effective-dated; employee type not |
-| D25–D29 | Hierarchical RBAC on APIs, exports, photos and GPS; post-transfer/post-exit access limits | Approved | Not reviewed |
+| D25–D29 | Hierarchical RBAC on APIs, exports, photos and GPS; post-transfer/post-exit access limits | Approved | Not implemented as date-limited (see analytics review 2026-10-31) |
+| H1 | **`HierarchyAssignment` is the single authority for Manager/Team Lead scope** in attendance, analytics and exports (effective-dated via `effectiveFrom`/`effectiveTo`; scopes EMPLOYEE/DEPARTMENT/COMPANY; roles TEAM_LEAD/MANAGER) | Approved (user, 2026-10-31) | **Not yet applied.** Already used by leave routing and correction authority; attendance console uses free-text `reportingManager`/`teamLeadName`, Team Insights uses `Team`/`TeamMember`, ticket analytics uses `managedDepartmentIds`. Table coverage in production unverified |
 
 ## 4. Personal-information change requests
 
