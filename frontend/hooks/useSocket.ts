@@ -7,7 +7,8 @@ const SOCKET_URL =
   (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001').replace(/\/api\/?$/, '');
 
 export interface SocketEvents {
-  onTicketCreated?: (data: { ticket: any }) => void;
+  // Id only: the server never broadcasts ticket content; refetch via the scoped API.
+  onTicketCreated?: (data: { ticket: { id: string } }) => void;
   onTicketStatusChanged?: (data: { ticketId: string; newStatus: string; updatedBy: string }) => void;
   onNotificationNew?: (data: { notification: any }) => void;
   onLeaveStatusChanged?: (data: { leaveId: string; status: string }) => void;

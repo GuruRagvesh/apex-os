@@ -96,9 +96,12 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     this.logger.log(`Disconnected: ${client.id}`);
   }
 
-  /** Broadcast to every connected client */
-  emitTicketCreated(ticket: any) {
-    this.server?.emit('ticket:created', { ticket });
+  /**
+   * Broadcast to every connected client. Only the id goes out: sockets are not
+   * ticket-scoped, so clients refetch through the scoped tickets API.
+   */
+  emitTicketCreated(ticket: { id: string }) {
+    this.server?.emit('ticket:created', { ticket: { id: ticket.id } });
   }
 
   /** Broadcast status change to everyone (kanban/list pages update live) */

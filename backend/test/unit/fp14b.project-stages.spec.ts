@@ -8,6 +8,7 @@
 import { ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { ProjectsService } from '../../src/modules/operations/projects/projects.service';
 import { AccessPolicyService } from '../../src/common/services/access-policy.service';
+import { TicketAccessService } from '../../src/common/services/ticket-access.service';
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
 
@@ -59,7 +60,8 @@ describe('FP-14B — ProjectsService', () => {
     prisma.operationalEvent.findMany.mockResolvedValue([]);
     prisma.user.findUnique.mockResolvedValue(null);
     prisma.managerDeptAccess.findMany.mockResolvedValue([]);
-    service = new ProjectsService(prisma, new AccessPolicyService(prisma), mockEventLogger);
+    const access = new AccessPolicyService(prisma);
+    service = new ProjectsService(prisma, access, mockEventLogger, new TicketAccessService(prisma, access, {} as any));
   });
 
   // ── Stage list ────────────────────────────────────────────────────────────
@@ -165,8 +167,8 @@ describe('FP-14B — ProjectsService', () => {
   // ── Activity ──────────────────────────────────────────────────────────────
 
   it('activity endpoint returns project events and linked ticket events', async () => {
-    setupFindOne(mockProject);
-    prisma.ticket.findMany.mockResolvedValue([{ id: 't1' }, { id: 't2' }]);
+    // Linked ticket ids come from findOne's caller-scoped ticket list.
+    setupFindOne({ ...mockProject, tickets: [{ id: 't1' }, { id: 't2' }] } as any);
     prisma.operationalEvent.findMany.mockResolvedValue([
       { id: 'e1', entityType: 'Project', entityId: 'p1', action: 'PROJECT_CREATED' },
       { id: 'e2', entityType: 'Ticket',  entityId: 't1', action: 'TICKET_CREATED'  },

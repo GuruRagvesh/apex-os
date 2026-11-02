@@ -14,6 +14,8 @@
  */
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { AccessPolicyService } from '../../src/common/services/access-policy.service';
+import { TicketAccessService } from '../../src/common/services/ticket-access.service';
+import { HierarchyApprovalService } from '../../src/common/services/hierarchy-approval.service';
 import { EventLoggerService } from '../../src/common/services/event-logger.service';
 import { ProjectsService } from '../../src/modules/operations/projects/projects.service';
 import { ProjectsController } from '../../src/modules/operations/projects/projects.controller';
@@ -53,7 +55,8 @@ describe('T20 projects: scope, search and safe edits (PostgreSQL)', () => {
     prisma = new PrismaService();
     await prisma.$connect();
     await assertServerIdentity(prisma as any);
-    projects = new ProjectsService(prisma, new AccessPolicyService(prisma), new EventLoggerService(prisma));
+    const access = new AccessPolicyService(prisma);
+    projects = new ProjectsService(prisma, access, new EventLoggerService(prisma), new TicketAccessService(prisma, access, new HierarchyApprovalService(prisma)));
 
     await prisma.$executeRawUnsafe(`TRUNCATE TABLE projects, users, roles, departments RESTART IDENTITY CASCADE`);
     await prisma.department.createMany({ data: [{ id: D1, name: 'T20 Ops' }, { id: D2, name: 'T20 Other' }, { id: D3, name: 'T20 Managed' }] as any });

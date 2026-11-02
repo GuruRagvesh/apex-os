@@ -6,7 +6,7 @@ describe('Phase 7 project productivity benchmarks', () => {
     department: { findUnique: jest.fn() },
     team: { count: jest.fn() },
   };
-  const service = new ProjectsService(prisma, {} as any, {} as any) as any;
+  const service = new ProjectsService(prisma, {} as any, {} as any, {} as any) as any;
 
   beforeEach(() => jest.clearAllMocks());
 

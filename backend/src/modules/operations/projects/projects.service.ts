@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, ForbiddenException,
 import { PrismaService } from '../../../prisma/prisma.service';
 import { ProjectStatus, Priority } from '@prisma/client';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
+import { TicketAccessService } from '../../../common/services/ticket-access.service';
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
 import { ROLES } from '../../../shared/constants/roles';
 import { NotificationEventService } from '../notifications/notification-event.service';
@@ -19,6 +20,7 @@ export class ProjectsService {
     private prisma: PrismaService,
     private accessPolicy: AccessPolicyService,
     private eventLogger: EventLoggerService,
+    private ticketAccess: TicketAccessService,
     @Optional() private notificationEventService?: NotificationEventService,
   ) {}
 
@@ -80,6 +82,9 @@ export class ProjectsService {
     });
     if (!existing) throw new NotFoundException('Project not found');
     const scope = user ? await this.buildProjectScope(user) : {};
+    // Project membership does not widen ticket visibility: list only the
+    // tickets GET /tickets/:id would also return to this caller.
+    const ticketScope = await this.ticketAccess.buildTicketWhereForUser({}, user);
     const project = await this.prisma.project.findFirst({
       where: this.andWhere({ id: existing.id }, scope),
       include: {
@@ -87,6 +92,7 @@ export class ProjectsService {
         teamAssignments: { include: { team: { select: { id: true, name: true, isActive: true } } } },
         members: { include: { user: { select: { id: true, name: true, email: true, avatar: true, role: true } } } },
         tickets: {
+          where: ticketScope,
           include: { assignedTo: { select: { id: true, name: true, avatar: true } }, createdBy: { select: { id: true, name: true } } },
           orderBy: { createdAt: 'desc' },
         },
@@ -95,10 +101,12 @@ export class ProjectsService {
     if (!project) throw new ForbiddenException('You do not have permission to view this project');
 
     // Compute progress: percentage of linked tickets in terminal state (DONE or CLOSED).
-    // Returned as an integer 0–100 for direct use in progress bars.
-    const tickets = project.tickets ?? [];
-    const total = tickets.length;
-    const done  = tickets.filter((t) => t.status === 'DONE' || t.status === 'CLOSED').length;
+    // Returned as an integer 0–100 for direct use in progress bars. Counted over
+    // ALL project tickets (counts reveal no ticket content), not the scoped list.
+    const [total, done] = await Promise.all([
+      this.prisma.ticket.count({ where: { projectId: project.id } }),
+      this.prisma.ticket.count({ where: { projectId: project.id, status: { in: ['DONE', 'CLOSED'] } } }),
+    ]);
     const progress = total > 0 ? Math.round((done / total) * 100) : 0;
 
     return { ...project, progress, ticketStats: { total, done, open: total - done } };
@@ -615,12 +623,8 @@ export class ProjectsService {
     const project = await this.findOne(projectId, user);
     const safeLimit = Math.min(Math.max(1, limit || 50), 100);
 
-    // Get IDs of tickets linked to this project for event correlation
-    const linkedTickets = await this.prisma.ticket.findMany({
-      where: { projectId: project.id },
-      select: { id: true },
-    });
-    const ticketIds = linkedTickets.map((t) => t.id);
+    // Ticket events only for the tickets this caller may see (findOne's scoped list).
+    const ticketIds = (project.tickets ?? []).map((t) => t.id);
 
     return this.prisma.operationalEvent.findMany({
       where: {
