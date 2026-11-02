@@ -95,7 +95,7 @@ export class UsersController {
   }
 
   @Get()
-  findAll(@Query() query: { search?: string; departmentId?: string; roleId?: string }, @CurrentUser() user: any) {
+  findAll(@Query() query: { search?: string; departmentId?: string; roleId?: string; employmentState?: string }, @CurrentUser() user: any) {
     return this.usersService.findAll(query, user);
   }
 

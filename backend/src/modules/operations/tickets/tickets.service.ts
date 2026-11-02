@@ -776,15 +776,20 @@ export class TicketsService {
       };
     }
 
+    // Analytics' "Open Tickets — Age": every unfinished ticket in scope, oldest first.
+    const openOldest = query.filter === 'open-oldest';
+    const listWhere = openOldest ? this.andWhere(where, { status: { notIn: [TicketStatus.DONE, TicketStatus.CLOSED] } }) : where;
+    const listOrder: Prisma.TicketOrderByWithRelationInput[] = openOldest ? [{ createdAt: 'asc' }, { id: 'asc' }] : orderBy;
+
     const [tickets, total] = await Promise.all([
       this.prisma.ticket.findMany({
-        where,
+        where: listWhere,
         include: this.includeOptions,
-        orderBy,
+        orderBy: listOrder,
         skip,
         take: limit,
       }),
-      this.prisma.ticket.count({ where }),
+      this.prisma.ticket.count({ where: listWhere }),
     ]);
 
     return {

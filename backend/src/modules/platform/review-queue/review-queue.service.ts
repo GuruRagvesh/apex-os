@@ -34,6 +34,10 @@ const dateOnly = (value: Date | string | null | undefined) => value
   ? (typeof value === 'string' ? value.slice(0, 10) : value.toISOString().slice(0, 10))
   : '';
 
+/** The queue is every pending row, never capped; decided rows are only history, so keep the newest 200. */
+const pendingThenRecent = async <T>(pending: string[], decided: string[], find: (status: any[], take?: number) => Promise<T[]>) =>
+  (await Promise.all([find(pending), find(decided, 200)])).flat();
+
 @Injectable()
 export class ReviewQueueService {
   constructor(
@@ -379,18 +383,18 @@ export class ReviewQueueService {
 
   private async pendingItems(): Promise<ReviewQueueItem[]> {
     const [corrections, leaves, transfers, punches, proposals, holds, fnf] = await Promise.all([
-      this.prisma.attendanceRegularization.findMany({
-        where: { status: { in: ['PENDING', 'STALE_REVIEW_REQUIRED', 'MANAGER_APPROVED', 'HR_APPROVED', 'APPROVED', 'REJECTED'] } },
-        include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { createdAt: 'desc' }, take: 200,
-      }),
-      this.prisma.leaveRequest.findMany({
-        where: { status: { in: ['PENDING', 'APPROVED', 'REJECTED'] } }, include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { createdAt: 'desc' }, take: 200,
-      }),
-      this.prisma.departmentTransfer.findMany({
-        where: { status: { in: ['REVIEW_REQUIRED', 'COMPLETED', 'CANCELLED'] } }, include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { updatedAt: 'desc' }, take: 200,
-      }),
-      this.prisma.punchEvidenceReview.findMany({
-        where: { status: { in: ['PENDING', 'REVIEWED', 'DISMISSED'] } },
+      pendingThenRecent(['PENDING', 'STALE_REVIEW_REQUIRED', 'MANAGER_APPROVED'], ['HR_APPROVED', 'APPROVED', 'REJECTED'], (status, take) => this.prisma.attendanceRegularization.findMany({
+        where: { status: { in: status } },
+        include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { createdAt: 'desc' }, take,
+      })),
+      pendingThenRecent(['PENDING'], ['APPROVED', 'REJECTED'], (status, take) => this.prisma.leaveRequest.findMany({
+        where: { status: { in: status } }, include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { createdAt: 'desc' }, take,
+      })),
+      pendingThenRecent(['REVIEW_REQUIRED'], ['COMPLETED', 'CANCELLED'], (status, take) => this.prisma.departmentTransfer.findMany({
+        where: { status: { in: status } }, include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { updatedAt: 'desc' }, take,
+      })),
+      pendingThenRecent(['PENDING'], ['REVIEWED', 'DISMISSED'], (status, take) => this.prisma.punchEvidenceReview.findMany({
+        where: { status: { in: status } },
         include: {
           evidence: {
             include: {
@@ -404,11 +408,11 @@ export class ReviewQueueService {
           },
         },
         orderBy: { createdAt: 'desc' },
-        take: 200,
-      }),
-      this.prisma.retentionRuleProposal.findMany({ where: { status: { in: ['PENDING', 'APPROVED', 'REJECTED'] } }, orderBy: { proposedAt: 'desc' }, take: 200 }),
-      this.prisma.userLegalHold.findMany({ where: { status: { in: ['REQUESTED', 'ACTIVE', 'REJECTED'] } }, orderBy: { requestedAt: 'desc' }, take: 200 }),
-      this.prisma.fnfAdjustmentRequest.findMany({ where: { status: { in: ['PENDING', 'APPROVED', 'REJECTED'] } }, orderBy: { requestedAt: 'desc' }, take: 200 }),
+        take,
+      })),
+      pendingThenRecent(['PENDING'], ['APPROVED', 'REJECTED'], (status, take) => this.prisma.retentionRuleProposal.findMany({ where: { status: { in: status } }, orderBy: { proposedAt: 'desc' }, take })),
+      pendingThenRecent(['REQUESTED'], ['ACTIVE', 'REJECTED'], (status, take) => this.prisma.userLegalHold.findMany({ where: { status: { in: status } }, orderBy: { requestedAt: 'desc' }, take })),
+      pendingThenRecent(['PENDING'], ['APPROVED', 'REJECTED'], (status, take) => this.prisma.fnfAdjustmentRequest.findMany({ where: { status: { in: status } }, orderBy: { requestedAt: 'desc' }, take })),
     ]);
     const official = corrections.length ? await this.prisma.dailyAttendance.findMany({
       where: { OR: corrections.map((row) => ({ userId: row.userId, date: row.date })) },

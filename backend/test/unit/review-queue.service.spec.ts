@@ -85,4 +85,32 @@ describe('ReviewQueueService', () => {
       confirmCreatorDecision: false,
     });
   });
+
+  it('keeps an old pending leave in the queue when more than 200 newer decided rows exist', async () => {
+    const employee = { id: 'employee-1', employeeId: 'TE-1', name: 'Asha', avatar: null, photoUrl: null, designation: null, role: { name: 'EMPLOYEE' }, department: null };
+    const leave = (id: string, status: string, day: number) => ({
+      id, userId: employee.id, user: employee, reason: 'Leave', status, type: 'CASUAL', isHalfDay: false,
+      createdAt: new Date(Date.UTC(2026, 0, day)), startDate: new Date('2026-11-02'), endDate: new Date('2026-11-02'),
+    });
+    const leaves = [leave('old-pending', 'PENDING', 1), ...Array.from({ length: 250 }, (_, i) => leave(`decided-${i}`, 'APPROVED', 2 + i))];
+    // Mimics the database: filter by status, newest first, then apply take.
+    const leaveRequest = {
+      findMany: jest.fn(async ({ where, take }: any) => leaves
+        .filter((row) => where.status.in.includes(row.status))
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(0, take ?? Infinity)),
+    };
+    const none = { findMany: jest.fn().mockResolvedValue([]) };
+    const prisma = {
+      leaveRequest, attendanceRegularization: none, departmentTransfer: none, punchEvidenceReview: none,
+      retentionRuleProposal: none, userLegalHold: none, fnfAdjustmentRequest: none,
+    };
+    const { service } = makeService({ prisma });
+
+    const items = await (service as any).pendingItems();
+
+    expect(items.filter((item: any) => item.status === 'PENDING').map((item: any) => item.id)).toEqual(['old-pending']);
+    // Decided history stays bounded.
+    expect(items.filter((item: any) => item.status === 'APPROVED')).toHaveLength(200);
+  });
 });

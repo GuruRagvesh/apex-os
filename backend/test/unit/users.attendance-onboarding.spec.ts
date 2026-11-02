@@ -444,3 +444,34 @@ describe('UsersService attendance onboarding', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });
+
+describe('users list employmentState filter (HRMS onboarding)', () => {
+  function service(requester: { hrOrAdmin: boolean; role?: string }) {
+    const svc = Object.create(UsersService.prototype) as any;
+    svc.prisma = {
+      user: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
+      operationalEvent: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    svc.accessPolicy = {
+      isHrOrAdmin: () => requester.hrOrAdmin,
+      roleName: () => requester.role ?? 'EMPLOYEE',
+      managedDepartmentIds: async () => ['department-1'],
+      safeUser: (u: any) => u,
+    };
+    return svc;
+  }
+
+  it('filters scheduled joiners in the database, every row for HR and still department-scoped for a manager', async () => {
+    const hr = service({ hrOrAdmin: true });
+    await hr.findAll({ employmentState: 'SCHEDULED_TO_JOIN' }, { id: 'hr-1' });
+    expect(hr.prisma.user.findMany.mock.calls[0][0].where).toEqual({ employmentState: 'SCHEDULED_TO_JOIN' });
+
+    const manager = service({ hrOrAdmin: false, role: 'MANAGER' });
+    await manager.findAll({ employmentState: 'SCHEDULED_TO_JOIN' }, { id: 'manager-1' });
+    expect(manager.prisma.user.count.mock.calls[0][0].where).toEqual({ employmentState: 'SCHEDULED_TO_JOIN', departmentId: { in: ['department-1'] } });
+  });
+
+  it('rejects states that are derived for legacy null rows instead of filtering them wrongly', async () => {
+    await expect(service({ hrOrAdmin: true }).findAll({ employmentState: 'ACTIVE' }, { id: 'hr-1' })).rejects.toBeInstanceOf(BadRequestException);
+  });
+});

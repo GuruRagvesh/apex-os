@@ -572,11 +572,10 @@ function EmployeesPanel({ isAdmin, onBack }: { isAdmin: boolean; onBack: () => v
 function OnboardingPanel({ isAdmin, onBack }: { isAdmin: boolean; onBack: () => void }) {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['hrms-onboarding-users'],
-    queryFn: () => usersApi.getAll({ limit: 100 }) as Promise<any>,
+    queryFn: () => usersApi.getAll({ employmentState: 'SCHEDULED_TO_JOIN', limit: 100 }) as Promise<any>,
   });
   const users: any[] = (data as any)?.users ?? [];
-  const scheduled = users
-    .filter((u: any) => u.employmentState === 'SCHEDULED_TO_JOIN')
+  const scheduled = [...users]
     .sort((a: any, b: any) => String(a.scheduledActivationOn ?? a.joiningDate ?? '').localeCompare(String(b.scheduledActivationOn ?? b.joiningDate ?? '')));
 
   return (

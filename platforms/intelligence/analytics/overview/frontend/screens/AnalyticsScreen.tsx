@@ -210,8 +210,9 @@ export default function AnalyticsScreen() {
     enabled: canAccess && tab === 'overview',
   });
   const { data: allTickets } = useQuery({
-    queryKey: ['all-tickets-analytics'],
-    queryFn: () => ticketsApi.getAll({ limit: 200, page: 1 }) as Promise<any>,
+    queryKey: ['open-tickets-age'],
+    // The server filters to unfinished tickets and sorts oldest first, so the table is the 20 oldest in scope.
+    queryFn: () => ticketsApi.getAll({ filter: 'open-oldest', limit: 20, page: 1 }) as Promise<any>,
     enabled: canAccess && tab === 'overview',
   });
 
@@ -458,7 +459,7 @@ export default function AnalyticsScreen() {
                   <tr><th>Ticket</th><th>Title</th><th>Status</th><th>Priority</th><th>Assignee</th><th className="text-right">Age</th></tr>
                 </thead>
                 <tbody>
-                  {tickets.filter((t) => !['DONE', 'CLOSED'].includes(t.status)).slice(0, 20).map((t) => {
+                  {tickets.map((t) => {
                     const ageDays = Math.floor((Date.now() - new Date(t.createdAt).getTime()) / 86400000);
                     return (
                       <tr key={t.id}>
@@ -471,7 +472,7 @@ export default function AnalyticsScreen() {
                       </tr>
                     );
                   })}
-                  {tickets.filter((t) => !['DONE', 'CLOSED'].includes(t.status)).length === 0 && (
+                  {allTickets && tickets.length === 0 && (
                     <tr><td colSpan={6} className="text-center py-8" style={{ color: 'var(--text-tertiary)' }}>No open tickets</td></tr>
                   )}
                 </tbody>

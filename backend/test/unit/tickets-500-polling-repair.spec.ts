@@ -377,6 +377,17 @@ describe('ticket list page size', () => {
     expect(service.prisma.ticket.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 0, take: 25 }));
   });
 
+  it('filter=open-oldest asks for unfinished tickets in scope, oldest first', async () => {
+    const service = serviceOver(5);
+    service.ticketAccess.buildTicketWhereForUser.mockResolvedValue({ departmentId: 'd1' });
+    await service.findAll({ filter: 'open-oldest', limit: 20 }, { id: 'u' });
+    const scoped = { AND: [{ departmentId: 'd1' }, { status: { notIn: [TicketStatus.DONE, TicketStatus.CLOSED] } }] };
+    expect(service.prisma.ticket.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: scoped, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 20,
+    }));
+    expect(service.prisma.ticket.count).toHaveBeenLastCalledWith({ where: scoped });
+  });
+
   it('the CSV export still includes every ticket past 200 (and past one 500 page)', async () => {
     const service = serviceOver(522);
     const csv: string = await service.exportCsv({}, { id: 'u' });

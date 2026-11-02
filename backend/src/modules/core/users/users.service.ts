@@ -363,7 +363,7 @@ export class UsersService {
     void actorId;
   }
 
-  async findAll(query: { search?: string; departmentId?: string; roleId?: string; page?: number; limit?: number }, requester?: any) {
+  async findAll(query: { search?: string; departmentId?: string; roleId?: string; employmentState?: string; page?: number; limit?: number }, requester?: any) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 50));
     const skip = (page - 1) * limit;
@@ -377,6 +377,12 @@ export class UsersService {
     }
     if (query.departmentId) where.departmentId = query.departmentId;
     if (query.roleId) where.roleId = query.roleId;
+    // Only SCHEDULED_TO_JOIN is filterable: it is always stored, never derived. A null
+    // legacy row reads as ACTIVE or DEACTIVATED, so filtering those on the column would miss rows.
+    if (query.employmentState) {
+      if (query.employmentState !== 'SCHEDULED_TO_JOIN') throw new BadRequestException('employmentState filter supports SCHEDULED_TO_JOIN only');
+      where.employmentState = 'SCHEDULED_TO_JOIN';
+    }
 
     if (requester && !this.accessPolicy.isHrOrAdmin(requester)) {
       const roleName = this.accessPolicy.roleName(requester);

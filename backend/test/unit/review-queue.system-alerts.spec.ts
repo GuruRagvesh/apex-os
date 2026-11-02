@@ -64,8 +64,8 @@ function rig(reviews: Review[], opts: { corrections?: any[]; leaves?: any[] } = 
     return true;
   };
   const prisma: any = {
-    attendanceRegularization: { findMany: jest.fn().mockResolvedValue(corrections) },
-    leaveRequest: { findMany: jest.fn().mockResolvedValue(leaves) },
+    attendanceRegularization: { findMany: jest.fn(async ({ where }: any) => corrections.filter((r) => where.status.in.includes(r.status))) },
+    leaveRequest: { findMany: jest.fn(async ({ where }: any) => leaves.filter((r) => where.status.in.includes(r.status))) },
     departmentTransfer: { findMany: jest.fn().mockResolvedValue([]) },
     retentionRuleProposal: { findMany: jest.fn().mockResolvedValue([]) },
     userLegalHold: { findMany: jest.fn().mockResolvedValue([]) },
