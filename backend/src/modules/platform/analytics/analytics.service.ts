@@ -1,9 +1,10 @@
-import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Injectable, ForbiddenException, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TicketAccessService } from '../../../common/services/ticket-access.service';
 import { TicketTimingService } from '../../../common/services/ticket-timing.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
 import { LeaveAccessService } from '../../../common/services/leave-access.service';
+import { HierarchyScopeService } from '../../../common/services/hierarchy-scope.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { LEDGER_OWNER_TYPES, LEDGER_STAGES } from '../../operations/tickets/ticket-ledger.service';
 import { computeReviewerMetrics, REVIEW_METRICS_CYCLE_SELECT, toMetricsCycle } from '../../../common/services/review-metrics';
@@ -54,6 +55,7 @@ export class AnalyticsService {
     private accessPolicy: AccessPolicyService,
     private tva: TVAService,
     private leaveAccess: LeaveAccessService,
+    @Optional() private hierarchyScope?: HierarchyScopeService,
   ) {}
 
   private andWhere(...clauses: any[]): any {
@@ -68,7 +70,10 @@ export class AnalyticsService {
     const roleName = this.accessPolicy.roleName(currentUser);
     if (['ADMIN', 'SUPER_ADMIN'].includes(roleName)) return;
 
-    if (['MANAGER', 'TEAM_LEAD'].includes(roleName)) {
+    if (['MANAGER', 'TEAM_LEAD'].includes(roleName) && await this.hierarchyScope?.enabled()) {
+      const supervised = await this.hierarchyScope!.supervised(currentUser.id);
+      if (supervised.company || supervised.userIds.includes(targetUserId)) return;
+    } else if (['MANAGER', 'TEAM_LEAD'].includes(roleName)) {
       const managedDepts = await this.accessPolicy.managedDepartmentIds(currentUser);
       const targetUser = await this.prisma.user.findUnique({ where: { id: targetUserId }, select: { departmentId: true } });
       if (targetUser?.departmentId && managedDepts.includes(targetUser.departmentId)) {
@@ -82,7 +87,13 @@ export class AnalyticsService {
   private async peopleWhere(currentUser: any): Promise<{ where: any; scope: 'self' | 'team' | 'company' }> {
     const roleName = this.accessPolicy.roleName(currentUser);
     if (this.accessPolicy.isAdmin(currentUser)) return { where: {}, scope: 'company' };
-    if (['MANAGER', 'TEAM_LEAD'].includes(roleName)) {
+    if (['MANAGER', 'TEAM_LEAD'].includes(roleName) && await this.hierarchyScope?.enabled()) {
+      const supervised = await this.hierarchyScope!.supervised(currentUser.id);
+      if (supervised.company) return { where: {}, scope: 'company' };
+      if (supervised.userIds.length > 0) {
+        return { where: { OR: [{ id: currentUser.id }, { id: { in: supervised.userIds } }] }, scope: 'team' };
+      }
+    } else if (['MANAGER', 'TEAM_LEAD'].includes(roleName)) {
       const deptIds = await this.accessPolicy.managedDepartmentIds(currentUser);
       if (deptIds.length > 0) {
         return { where: { OR: [{ id: currentUser.id }, { departmentId: { in: deptIds } }] }, scope: 'team' };

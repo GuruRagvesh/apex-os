@@ -4,6 +4,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
 import { TicketTimingService } from '../../../common/services/ticket-timing.service';
+import { HierarchyScopeService } from '../../../common/services/hierarchy-scope.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { LeaveBalanceService } from '../../operations/leave/leave-balance.service';
 import { BusinessCalendarService } from '../attendance/calendar/business-calendar.service';
@@ -195,6 +196,7 @@ export class TeamInsightsService {
     @Optional() private readonly businessCalendar?: BusinessCalendarService,
     @Optional() private readonly leaveBalanceService?: LeaveBalanceService,
     @Optional() private readonly myAttendance?: MyAttendanceV2Service,
+    @Optional() private readonly hierarchyScope?: HierarchyScopeService,
   ) {}
 
   private async scheduledDates(range: Range) {
@@ -306,6 +308,23 @@ export class TeamInsightsService {
   private async allowedScope(viewer: any, departmentId?: string) {
     const role = this.access.roleName(viewer);
     if (!LEADER_ROLES.includes(role)) throw new ForbiddenException('Team insights are available to authorized leaders only.');
+
+    // H1: once switched on, HierarchyAssignment decides who a TL or Manager sees;
+    // the role filters below still apply, and a department only narrows.
+    if ((role === 'TEAM_LEAD' || role === 'MANAGER') && await this.hierarchyScope?.enabled()) {
+      const supervised = await this.hierarchyScope!.supervised(viewer.id);
+      const users = await this.prisma.user.findMany({
+        where: {
+          isActive: true,
+          isSystemAccount: false,
+          id: supervised.company ? { not: viewer.id } : { in: supervised.userIds, not: viewer.id },
+          role: { name: { in: role === 'TEAM_LEAD' ? ['EMPLOYEE', 'INTERN'] : ['TEAM_LEAD', 'EMPLOYEE', 'INTERN'] } },
+          ...(departmentId ? { departmentId } : {}),
+        },
+        select: { id: true },
+      });
+      return { role, departmentId: departmentId || null, userIds: users.map((user) => user.id) };
+    }
 
     if (role === 'TEAM_LEAD') {
       const teams = await this.prisma.team.findMany({

@@ -1,8 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
 import { HierarchyApprovalService } from '../../../../common/services/hierarchy-approval.service';
+import { HierarchyScopeService } from '../../../../common/services/hierarchy-scope.service';
 import { EventLoggerService, OperationalAction } from '../../../../common/services/event-logger.service';
 import { DailyAttendanceEvaluatorService } from '../evaluation/daily-attendance-evaluator.service';
 import { AttendanceProcessingService } from '../processing/attendance-processing.service';
@@ -83,6 +84,7 @@ export class AttendanceConsoleService {
     private readonly processing: AttendanceProcessingService,
     private readonly businessCalendar: BusinessCalendarService,
     private readonly leaveBalance: LeaveBalanceService,
+    @Optional() private readonly hierarchyScope?: HierarchyScopeService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────
@@ -135,6 +137,12 @@ export class AttendanceConsoleService {
     // Nothing below this line runs for them, so no inference can reach them.
     if (!CONSOLE_ROLES.has(me.role?.name as any)) {
       return { userIds: [], isHr: false, eligible: false };
+    }
+
+    // H1: once switched on, HierarchyAssignment alone decides the population.
+    if (await this.hierarchyScope?.enabled()) {
+      const supervised = await this.hierarchyScope!.supervised(me.id);
+      return { userIds: supervised.company ? null : supervised.userIds, isHr: false, eligible: true };
     }
 
     const departmentIds = await this.accessPolicy.managedDepartmentIds({

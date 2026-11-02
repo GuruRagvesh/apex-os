@@ -43,6 +43,9 @@ const DEFAULTS: Record<string, any> = {
     shadowEnabled: false,
     automaticEvaluationEnabled: false,
     officialWriteEnabled: false,
+    // H1. HierarchyAssignment decides Manager/Team Lead scope in attendance
+    // and analytics. Off until every active employee has a current assignment.
+    hierarchyScopeEnabled: false,
   },
   sla: { URGENT: 4, HIGH: 8, MEDIUM: 24, LOW: 72 },
   review_sla: { URGENT: 2, HIGH: 4, MEDIUM: 24, LOW: 48 },
