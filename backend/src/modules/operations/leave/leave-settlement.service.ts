@@ -209,6 +209,16 @@ export class LeaveSettlementService {
             : 'This request has not completed reporting-manager review yet',
         );
       }
+      // Re-checked under the row lock, so a reroute that committed after the
+      // caller's own check cannot leave approvedBy different from the approver.
+      if (input.routed) {
+        const snapshot = leave.routingSnapshotId
+          ? await (tx as any).routingSnapshot.findUnique({ where: { id: leave.routingSnapshotId }, select: { resolvedApproverId: true } })
+          : null;
+        if (snapshot?.resolvedApproverId !== approverId) {
+          throw new ForbiddenException('This request is no longer routed to you');
+        }
+      }
 
       await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${leave.userId} FOR UPDATE`;
 

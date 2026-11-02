@@ -366,10 +366,10 @@ function TransferPicker({ item, onDone, onCancel }: { item: UnifiedReviewItem; o
           </button>
         ))}
       </div>
-      <textarea value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Transfer note (optional)" rows={2} className="mt-3 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" />
+      <textarea value={reason} onChange={(event) => setReason(event.target.value)} placeholder={item.requestType === 'LEAVE_REQUEST' ? 'Reason for transfer (required)' : 'Transfer note (optional)'} rows={2} className="mt-3 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" />
       <div className="mt-3 flex justify-end gap-2">
         <button type="button" onClick={onCancel} className="apex-btn apex-btn-secondary">Cancel</button>
-        <button type="button" disabled={!selected || transfer.isPending} onClick={() => transfer.mutate()} className="apex-btn bg-blue-600 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{transfer.isPending ? 'Transferring…' : 'Confirm Transfer'}</button>
+        <button type="button" disabled={!selected || transfer.isPending || (item.requestType === 'LEAVE_REQUEST' && !reason.trim())} onClick={() => transfer.mutate()} className="apex-btn bg-blue-600 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{transfer.isPending ? 'Transferring…' : 'Confirm Transfer'}</button>
       </div>
     </div>
   );

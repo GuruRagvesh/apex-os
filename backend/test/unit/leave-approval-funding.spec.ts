@@ -845,3 +845,25 @@ describe('LH-2 migration invents no history', () => {
     expect(/DELETE\s+FROM/i.test(sql)).toBe(false);
   });
 });
+
+describe('S2 routed settlement re-checks the approver under the row lock', () => {
+  const ROUTED = { ...LEAVE, approvalStage: 'MANAGER_REVIEW', routingSnapshotId: 'snap-2' };
+
+  it('refuses when the request was rerouted after the caller checked its approver', async () => {
+    const { service, tx, updates } = settlementRig({ leave: { ...ROUTED } });
+    tx.routingSnapshot = { findUnique: jest.fn().mockResolvedValue({ resolvedApproverId: 'someone-else' }) };
+
+    await expect(service.settleAndApprove({ leaveId: 'lv-1', approverId: 'tl-1', routed: true }))
+      .rejects.toThrow('This request is no longer routed to you');
+    expect(updates).toHaveLength(0);
+    expect(tx.routingSnapshot.findUnique).toHaveBeenCalledWith({ where: { id: 'snap-2' }, select: { resolvedApproverId: true } });
+  });
+
+  it('settles when the locked request is still routed to the approver', async () => {
+    const { service, tx, updates } = settlementRig({ leave: { ...ROUTED } });
+    tx.routingSnapshot = { findUnique: jest.fn().mockResolvedValue({ resolvedApproverId: 'tl-1' }) };
+
+    await service.settleAndApprove({ leaveId: 'lv-1', approverId: 'tl-1', routed: true });
+    expect(updates[0]).toMatchObject({ status: 'APPROVED', approvedBy: 'tl-1' });
+  });
+});

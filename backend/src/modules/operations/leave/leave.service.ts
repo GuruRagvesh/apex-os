@@ -460,7 +460,7 @@ export class LeaveService {
    * first when that approver has since become unavailable, so the request is
    * never stranded.
    */
-  private async assertRoutedApprover(leave: any, actorId: string) {
+  private async assertRoutedApprover(leave: any, actorId: string): Promise<string> {
     if (leave.userId === actorId) throw new ForbiddenException('You cannot act on your own leave request');
     if (leave.status !== LeaveStatus.PENDING) throw new ForbiddenException('Only pending leave requests can be processed');
     await this.routing?.rerouteIfUnavailable(leave.id).catch(() => false);
@@ -478,6 +478,7 @@ export class LeaveService {
           : 'This request has no available approver yet; it will be rerouted automatically.',
       );
     }
+    return snapshot.id;
   }
 
   async approve(id: string, approverId: string, user?: any) {
@@ -632,8 +633,9 @@ export class LeaveService {
     const raw = await this.prisma.leaveRequest.findUnique({ where: { id }, include });
     if (!raw) throw new NotFoundException();
 
+    let routedSnapshotId: string | null = null;
     if (raw.routingSnapshotId) {
-      await this.assertRoutedApprover(raw, rejectorId);
+      routedSnapshotId = await this.assertRoutedApprover(raw, rejectorId);
     } else {
       const leave = user ? await this.leaveAccess.findAccessibleLeave(id, user, include) : raw;
       const actor = user ?? await this.prisma.user.findUnique({ where: { id: rejectorId }, include: { role: true, department: true } });
@@ -645,9 +647,10 @@ export class LeaveService {
     }
 
     // Conditional on PENDING, so a reject cannot overwrite an approval that
-    // committed while this request was being read.
+    // committed while this request was being read; and on the route checked
+    // above, so a reroute in between refuses instead of rejecting.
     const changed = await this.prisma.leaveRequest.updateMany({
-      where: { id, status: LeaveStatus.PENDING },
+      where: { id, status: LeaveStatus.PENDING, ...(routedSnapshotId ? { routingSnapshotId: routedSnapshotId } : {}) },
       data: { status: LeaveStatus.REJECTED, rejectedBy: rejectorId, rejectedAt: this.tva.now() },
     });
     if (changed.count !== 1) throw new ForbiddenException('Only pending leave requests can be processed');

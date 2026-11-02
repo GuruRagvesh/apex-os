@@ -174,6 +174,7 @@ export class ReviewQueueService {
     const targetId = typeof body?.reviewerId === 'string' ? body.reviewerId : '';
     const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
     if (!targetId) throw new BadRequestException('Choose a reviewer');
+    if (type === 'LEAVE_REQUEST' && !reason) throw new BadRequestException('A reason is required to forward a leave request');
     const candidates = await this.forwardCandidates(user, type, id);
     if (!candidates.items.some((candidate) => candidate.id === targetId)) {
       throw new ForbiddenException('That person is not eligible to review this request');
@@ -221,7 +222,9 @@ export class ReviewQueueService {
           : this.corrections.decideCompatibility(actorId, id, correctionInput);
         break;
       case 'LEAVE_REQUEST':
-        await this.ensureLeaveReviewer(id, actorId);
+        // No reassignment here: LeaveService lets only the current routed
+        // approver decide (legacy requests keep their LH-2 rules). Handing a
+        // request on is the explicit, reasoned forward action.
         result = decision === 'APPROVE'
           ? await this.leave.approve(id, actorId, user)
           : await this.leave.reject(id, actorId, user);
@@ -349,6 +352,11 @@ export class ReviewQueueService {
     const leave = await tx.leaveRequest.findUnique({ where: { id: leaveId }, include: { routingSnapshot: true } });
     if (!leave || leave.status !== 'PENDING') throw new BadRequestException('Leave request is no longer pending');
     const current = leave.routingSnapshot;
+    // Checked under the row lock: only the current routed approver hands a
+    // leave request on. A legacy request has none, so it is not forwarded.
+    if (!current?.resolvedApproverId || current.resolvedApproverId !== actorId) {
+      throw new ForbiddenException('Only the current approver can forward this leave request');
+    }
     const reviewer = await tx.user.findUnique({
       where: { id: reviewerId },
       select: { isHR: true, role: { select: { name: true } } },
@@ -369,12 +377,6 @@ export class ReviewQueueService {
       supersedesId: current?.id ?? null, createdById: actorId,
     } });
     await tx.leaveRequest.update({ where: { id: leave.id }, data: { routingSnapshotId: next.id } });
-  }
-
-  private async ensureLeaveReviewer(leaveId: string, reviewerId: string) {
-    const row = await this.prisma.leaveRequest.findUnique({ where: { id: leaveId }, select: { routingSnapshot: { select: { resolvedApproverId: true } } } });
-    if (row?.routingSnapshot?.resolvedApproverId === reviewerId) return;
-    await this.prisma.$transaction((tx) => this.routeLeave(tx, leaveId, reviewerId, reviewerId));
   }
 
   private async pendingItems(): Promise<ReviewQueueItem[]> {
