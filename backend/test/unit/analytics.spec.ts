@@ -88,6 +88,8 @@ describe('AnalyticsService', () => {
       const result = await service.getEmployeeMetrics('user-1', { id: 'user-1' });
 
       expect(result.ticketsCompleted).toBe(5);
+      // CLOSED is a cancellation, not completed work.
+      expect(prisma.ticket.count).toHaveBeenCalledWith({ where: { assignedToId: 'user-1', status: { in: ['DONE'] } } });
       expect(result.ticketsUnderReview).toBe(2);
       expect(result.ticketsReworked).toBe(1);
       expect(result.productiveHours).toBe(3);
@@ -163,6 +165,7 @@ describe('AnalyticsService', () => {
       const result = await service.getManagerMetrics({ id: 'mgr-1' });
 
       expect(result.departmentThroughput).toBe(10);
+      expect(prisma.ticket.count).toHaveBeenCalledWith({ where: { departmentId: { in: ['dept-1'] }, status: { in: ['DONE'] } } });
       expect(result.overdueTickets).toBe(1);
       expect(result.blockedTickets).toBe(3);
     });
@@ -190,6 +193,8 @@ describe('AnalyticsService', () => {
       expect(result.slaBreaches).toBe(1);
       expect(result.noDueBasis).toBe(1);
       expect(result.averageDelaySeconds).toBe(2 * 3600);
+      // Only DONE tickets are deliveries; CLOSED (cancelled) tickets are not judged.
+      expect(JSON.stringify(prisma.ticket.findMany.mock.calls[0][0].where)).toContain('"status":{"in":["DONE"]}');
     });
   });
 

@@ -978,7 +978,7 @@ export default function TicketDetailPage() {
   const deleteTicket = useMutation({
     mutationFn: () => ticketsApi.remove(ticket.id),
     onSuccess: () => { refreshTicketViews(); router.push('/tickets'); toast.success('Ticket deleted'); },
-    onError: () => toast.error('Failed to delete ticket'),
+    onError: (e: any) => toast.error(e?.message || 'Failed to delete ticket'),
   });
 
   const approveCreationMutation = useMutation({

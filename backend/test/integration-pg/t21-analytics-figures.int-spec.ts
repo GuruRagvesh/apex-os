@@ -153,7 +153,8 @@ describe('T21 analytics figures, scope and company dates (PostgreSQL)', () => {
     it('Command Center period counts use company midnight', async () => {
       // Today (07 Oct IST) starts 2026-10-06 18:30Z: only T6 was created since.
       expect((await analytics.getCommandCenter(actor(ADM), 'today')).createdInPeriod).toBe(1);
-      expect((await analytics.getCommandCenter(actor(ADM), 'week')).completedInPeriod).toBe(3);
+      // T5 is CLOSED (a cancellation) and is not counted as completed.
+      expect((await analytics.getCommandCenter(actor(ADM), 'week')).completedInPeriod).toBe(2);
     });
 
     it('Home "pending reviews" is scoped too', async () => {
@@ -230,7 +231,7 @@ describe('T21 analytics figures, scope and company dates (PostgreSQL)', () => {
       const sla: any = await analytics.getSlaAnalytics(actor(TL));
       expect(sla.onTimeCount).toBe(1);   // T1
       expect(sla.slaBreaches).toBe(1);   // T2: delivered an hour late with 10 minutes of work
-      expect(sla.noDueBasis).toBe(1);    // T5
+      expect(sla.noDueBasis).toBe(0);    // T5 is CLOSED (cancelled): not a delivery
       expect(sla.averageDelaySeconds).toBe(3600);
     });
 

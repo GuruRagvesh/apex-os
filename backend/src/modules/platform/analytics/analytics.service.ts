@@ -26,7 +26,8 @@ const REVIEWER_ACTIVE_LOGS = {
   countsAsWork: true,
 };
 
-const COMPLETED = ['DONE', 'CLOSED'];
+// CLOSED is always a cancellation (closing stamps cancelledAt), never delivered work.
+const COMPLETED = ['DONE'];
 
 export interface ProductivityQuery {
   from?: string;
@@ -116,7 +117,7 @@ export class AnalyticsService {
     await this.assertCanViewUser(targetUserId, currentUser);
 
     const [ticketsCompleted, ticketsUnderReview, ticketsReworked] = await Promise.all([
-      this.prisma.ticket.count({ where: { assignedToId: targetUserId, status: { in: ['DONE', 'CLOSED'] } } }),
+      this.prisma.ticket.count({ where: { assignedToId: targetUserId, status: { in: COMPLETED as any } } }),
       this.prisma.ticket.count({ where: { assignedToId: targetUserId, status: 'REVIEW' } }),
       this.prisma.ticket.count({ where: { assignedToId: targetUserId, reworkCount: { gt: 0 } } }),
     ]);
@@ -380,7 +381,7 @@ export class AnalyticsService {
       : await this.accessPolicy.managedDepartmentIds(currentUser);
 
     const ticketsCompleted = await this.prisma.ticket.count({
-      where: { departmentId: { in: deptIds }, status: { in: ['DONE', 'CLOSED'] } },
+      where: { departmentId: { in: deptIds }, status: { in: COMPLETED as any } },
     });
 
     const overdueTickets = await this.prisma.ticket.findMany({

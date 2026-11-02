@@ -28,7 +28,9 @@ const mockPrisma: any = {
     findFirst: jest.fn(),
     update: jest.fn(),
     count: jest.fn(),
+    delete: jest.fn(),
   },
+  ticketTimeLog: { count: jest.fn().mockResolvedValue(0) },
   ticketHistory: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
   activityLog: { create: jest.fn() },
   notification: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
@@ -216,5 +218,32 @@ describe('TicketsService — FP-13.1A Guardrails', () => {
     mockPrisma.ticket.findFirst.mockResolvedValue(t);
     mockPrisma.ticket.findUnique.mockResolvedValue(t);
     await expect(service.remove('tkt1', 'emp1', manager)).rejects.toThrow(BadRequestException);
+  });
+
+  describe('14. delete never cascades away worked time', () => {
+    const admin = { id: 'adm1', role: { name: 'ADMIN' } };
+
+    it('refuses a ticket that has time logs', async () => {
+      mockPrisma.ticket.findFirst.mockResolvedValue(makeTicket({ status: 'OPEN' }));
+      mockPrisma.ticket.findUnique.mockResolvedValue(makeTicket({ status: 'OPEN' }));
+      mockPrisma.ticketTimeLog.count.mockResolvedValueOnce(2);
+      await expect(service.remove('tkt1', 'adm1', admin)).rejects.toThrow(/Close \(cancel\) this ticket instead/);
+      expect(mockPrisma.ticket.delete).not.toHaveBeenCalled();
+    });
+
+    it('refuses a ticket that is not OPEN', async () => {
+      mockPrisma.ticket.findFirst.mockResolvedValue(makeTicket({ status: 'IN_PROGRESS' }));
+      mockPrisma.ticket.findUnique.mockResolvedValue(makeTicket({ status: 'IN_PROGRESS' }));
+      await expect(service.remove('tkt1', 'adm1', admin)).rejects.toThrow(BadRequestException);
+      expect(mockPrisma.ticket.delete).not.toHaveBeenCalled();
+    });
+
+    it('deletes an untouched OPEN ticket', async () => {
+      mockPrisma.ticket.findFirst.mockResolvedValue(makeTicket({ status: 'OPEN' }));
+      mockPrisma.ticket.findUnique.mockResolvedValue(makeTicket({ status: 'OPEN' }));
+      mockPrisma.ticket.delete.mockResolvedValue({ id: 'tkt1' });
+      await expect(service.remove('tkt1', 'adm1', admin)).resolves.toEqual({ id: 'tkt1' });
+      expect(mockPrisma.ticket.delete).toHaveBeenCalledWith({ where: { id: 'tkt1' } });
+    });
   });
 });

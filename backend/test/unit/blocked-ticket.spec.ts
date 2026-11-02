@@ -35,6 +35,8 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 const mockPrisma: any = {
   // Phase 2D2: a ticket/workday change and its timer change run in one transaction.
   $transaction: jest.fn((fn: any) => fn(mockPrisma)),
+  // Unblock takes the ticket row lock, then re-reads the row with findUnique.
+  $queryRaw: jest.fn().mockResolvedValue([{ status: 'IN_PROGRESS', assignedToId: 'emp1', type: 'TASK' }]),
   ticket: {
     findFirst:  jest.fn(),
     findUnique: jest.fn(),
@@ -139,6 +141,7 @@ describe('Blocked Ticket — TicketTimingService', () => {
 describe('Blocked Ticket — TicketsService', () => {
   let service: TicketsService;
   let ticketAccess: TicketAccessService;
+  let tva: TVAService;
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -182,6 +185,7 @@ describe('Blocked Ticket — TicketsService', () => {
 
     service = module.get<TicketsService>(TicketsService);
     ticketAccess = module.get<TicketAccessService>(TicketAccessService);
+    tva = module.get<TVAService>(TVAService);
   });
 
   // ── blockTicket ─────────────────────────────────────────────────────────────
@@ -310,6 +314,7 @@ describe('Blocked Ticket — TicketsService', () => {
       createdById: 'emp1'
     });
     mockPrisma.ticket.findFirst.mockResolvedValue(ticket);
+    mockPrisma.ticket.findUnique.mockResolvedValue(ticket);
     jest.spyOn(ticketAccess, 'findAccessibleTicket').mockResolvedValueOnce(ticket as any);
     mockPrisma.ticket.update.mockResolvedValue({ ...ticket, isBlocked: false, blockedReason: null, blockedAt: null });
 
@@ -347,6 +352,7 @@ describe('Blocked Ticket — TicketsService', () => {
       status: TicketStatus.IN_PROGRESS
     });
     mockPrisma.ticket.findFirst.mockResolvedValue(ticket);
+    mockPrisma.ticket.findUnique.mockResolvedValue(ticket);
     jest.spyOn(ticketAccess, 'findAccessibleTicket').mockResolvedValueOnce(ticket as any);
     mockPrisma.ticket.update.mockResolvedValue({ ...ticket, isBlocked: false });
 
@@ -354,6 +360,62 @@ describe('Blocked Ticket — TicketsService', () => {
     await service.unblockTicket('tkt1', 'emp1', user);
 
     expect(mockGateway.emitTicketStatusChanged).toHaveBeenCalledWith('tkt1', TicketStatus.IN_PROGRESS, 'emp1');
+  });
+
+  // ── unblockTicket: SLA paused while blocked ───────────────────────────────
+  describe('unblockTicket adds the blocked time back to the deadline', () => {
+    const NOW = new Date('2026-06-02T09:00:00Z');
+    const BLOCKED_AT = new Date('2026-06-01T18:00:00Z'); // blocked 15h
+    const BLOCKED_MS = NOW.getTime() - BLOCKED_AT.getTime();
+    const admin = { id: 'adm1', role: { name: 'ADMIN' } };
+
+    async function unblock(overrides: any) {
+      const ticket = makeActiveTicket({ isBlocked: true, blockedAt: BLOCKED_AT, blockedReason: 'waiting', blockedById: 'emp1', ...overrides });
+      mockPrisma.ticket.findFirst.mockResolvedValue(ticket);
+      mockPrisma.ticket.findUnique.mockResolvedValue(ticket);
+      jest.spyOn(ticketAccess, 'findAccessibleTicket').mockResolvedValueOnce(ticket as any);
+      jest.spyOn(tva, 'now').mockReturnValue(NOW);
+      await service.unblockTicket('tkt1', 'adm1', admin);
+      return mockPrisma.ticket.update.mock.calls[0][0].data;
+    }
+
+    it('moves executionDueAt forward by exactly the blocked duration while executing', async () => {
+      const due = new Date('2026-06-01T20:00:00Z');
+      const data = await unblock({ status: TicketStatus.IN_PROGRESS, executionDueAt: due, reviewDueAt: new Date('2026-06-03T00:00:00Z') });
+      expect(mockPrisma.$queryRaw).toHaveBeenCalled(); // ticket row locked
+      expect(data.executionDueAt).toEqual(new Date(due.getTime() + BLOCKED_MS));
+      expect(data).not.toHaveProperty('reviewDueAt');
+      expect(data).toMatchObject({ isBlocked: false, blockedAt: null });
+    });
+
+    it('shifts executionDueAt for an OPEN ticket too', async () => {
+      const due = new Date('2026-06-01T20:00:00Z');
+      const data = await unblock({ status: TicketStatus.OPEN, executionDueAt: due });
+      expect(data.executionDueAt).toEqual(new Date(due.getTime() + BLOCKED_MS));
+    });
+
+    it('leaves null due fields null', async () => {
+      const data = await unblock({ status: TicketStatus.IN_PROGRESS, executionDueAt: null, reviewDueAt: null });
+      expect(data).not.toHaveProperty('executionDueAt');
+      expect(data).not.toHaveProperty('reviewDueAt');
+    });
+
+    it('REVIEW shifts reviewDueAt only', async () => {
+      const execDue = new Date('2026-06-01T12:00:00Z');
+      const reviewDue = new Date('2026-06-01T22:00:00Z');
+      const data = await unblock({ status: TicketStatus.REVIEW, executionDueAt: execDue, reviewDueAt: reviewDue });
+      expect(data.reviewDueAt).toEqual(new Date(reviewDue.getTime() + BLOCKED_MS));
+      expect(data).not.toHaveProperty('executionDueAt');
+    });
+
+    it('refuses when a concurrent unblock already cleared the block (re-read under the lock)', async () => {
+      const ticket = makeActiveTicket({ isBlocked: true, blockedAt: BLOCKED_AT });
+      mockPrisma.ticket.findFirst.mockResolvedValue(ticket);
+      mockPrisma.ticket.findUnique.mockResolvedValue({ ...ticket, isBlocked: false, blockedAt: null });
+      jest.spyOn(ticketAccess, 'findAccessibleTicket').mockResolvedValueOnce(ticket as any);
+      await expect(service.unblockTicket('tkt1', 'adm1', admin)).rejects.toThrow(BadRequestException);
+      expect(mockPrisma.ticket.update).not.toHaveBeenCalled();
+    });
   });
 
   // ── getSlaRiskCategories ────────────────────────────────────────────────────

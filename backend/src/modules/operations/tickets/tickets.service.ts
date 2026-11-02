@@ -2632,9 +2632,29 @@ export class TicketsService {
 
     // The unblock and the resume decision commit together.
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Re-read under the row lock so a concurrent unblock cannot shift the deadline twice.
+      await this.lockTicketRow(tx, ticket.id);
+      const locked = await tx.ticket.findUnique({
+        where: { id: ticket.id },
+        select: { status: true, isBlocked: true, blockedAt: true, executionDueAt: true, reviewDueAt: true },
+      });
+      if (!locked?.isBlocked) throw new BadRequestException('Ticket is not currently blocked');
+
+      // SLA is paused while blocked: push the current stage's deadline out by the blocked time.
+      const data: Prisma.TicketUncheckedUpdateInput = { isBlocked: false, blockedAt: null, blockedReason: null, blockedById: null };
+      const pausedMs = locked.blockedAt ? Math.max(0, this.tva.now().getTime() - locked.blockedAt.getTime()) : 0;
+      if (pausedMs > 0) {
+        const isExecuting = locked.status === TicketStatus.OPEN || locked.status === TicketStatus.IN_PROGRESS;
+        if (isExecuting && locked.executionDueAt) {
+          data.executionDueAt = new Date(locked.executionDueAt.getTime() + pausedMs);
+        } else if (locked.status === TicketStatus.REVIEW && locked.reviewDueAt) {
+          data.reviewDueAt = new Date(locked.reviewDueAt.getTime() + pausedMs);
+        }
+      }
+
       const unblocked = await tx.ticket.update({
         where: { id: ticket.id },
-        data: { isBlocked: false, blockedAt: null, blockedReason: null, blockedById: null },
+        data,
         include: this.includeOptions,
       });
       await tx.ticketHistory.create({
@@ -3401,10 +3421,19 @@ export class TicketsService {
       throw new BadRequestException('Cannot delete a closed ticket');
     }
     if (user) await this.ticketAccess.assertCanDeleteTicket(user, ticket);
+    // Time logs cascade on delete, so only an untouched OPEN ticket may be deleted.
+    const deleted = await this.prisma.$transaction(async (tx) => {
+      const locked = await this.lockTicketRow(tx, ticket.id);
+      const timeLogs = await tx.ticketTimeLog.count({ where: { ticketId: ticket.id } });
+      if (locked.status !== TicketStatus.OPEN || timeLogs > 0) {
+        throw new BadRequestException('Only an open ticket with no logged time can be deleted. Close (cancel) this ticket instead.');
+      }
+      return tx.ticket.delete({ where: { id: ticket.id } });
+    });
     if (userId) {
       this.eventLogger.log({ actorId: userId, entityType: 'Ticket', entityId: ticket.id, action: OperationalAction.TICKET_DELETED }).catch(() => {});
     }
-    return this.prisma.ticket.delete({ where: { id: ticket.id } });
+    return deleted;
   }
 
   async getStats(user?: any) {
