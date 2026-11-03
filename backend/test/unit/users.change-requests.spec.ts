@@ -246,6 +246,13 @@ describe('ChangeRequestsService', () => {
         expect(prisma.employeeProfileChangeRequest.update).not.toHaveBeenCalled();
       });
 
+      it.each(['APPROVED', 'REJECTED', 'CANCELLED'])('a %s request cannot be rejected, even by an admin', async (status) => {
+        prisma.employeeProfileChangeRequest.findUnique.mockResolvedValue({ ...request, status });
+        accessPolicy.roleName.mockReturnValue('ADMIN');
+        await expect(service.rejectChangeRequest('req1', { id: 'admin1' }, 'no')).rejects.toThrow(BadRequestException);
+        expect(prisma.employeeProfileChangeRequest.update).not.toHaveBeenCalled();
+      });
+
       it('an admin can still decide it', async () => {
         accessPolicy.roleName.mockReturnValue('ADMIN');
         const res = await service.approveChangeRequest('req1', { id: 'admin1' });

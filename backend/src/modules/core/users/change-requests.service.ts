@@ -580,6 +580,10 @@ export class ChangeRequestsService {
     if (req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
       throw new ForbiddenException('Not authorized to reject this request');
     }
+    // An approved request has already changed the user; relabelling it REJECTED would falsify the record.
+    if (!['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL', 'PENDING_ADMIN_APPROVAL'].includes(req.status)) {
+      throw new BadRequestException(`Cannot reject request in status ${req.status}`);
+    }
 
     const updateData: any = {
       status: 'REJECTED',
