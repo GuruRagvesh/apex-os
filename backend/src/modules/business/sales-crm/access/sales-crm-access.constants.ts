@@ -55,6 +55,22 @@ export const SALES_CRM_ACTIONS = [
   'analytics.view',
   'crm.settings.manage',
   'crm.access.admin',
+  // WP-02: catalogue completed from the ported CRM permissions (phase-2 doc 05 §1).
+  'leads.sensitive.edit',
+  'leads.owner.approve',
+  'leads.import',
+  'requirements.budget.view',
+  'sourcing.trainer_budget.view',
+  'clients.view',
+  'clients.manage',
+  'trainers.view',
+  'trainers.manage',
+  'database.view',
+  'database.manage',
+  'database.archive',
+  'database.import',
+  'database.export',
+  'crm.audit.view',
 ] as const;
 export type SalesCrmAction = (typeof SALES_CRM_ACTIONS)[number];
 
@@ -66,31 +82,68 @@ export function isSalesCrmFunction(value: unknown): value is SalesCrmFunctionId 
   return typeof value === 'string' && (SALES_CRM_FUNCTIONS as readonly string[]).includes(value);
 }
 
-/** Approved function-to-capability baseline (user decision, 2026-11-02). */
+/**
+ * Approved function-to-capability baseline (user decision, 2026-11-02), with
+ * the WP-02 additions that restore what each function could do in the
+ * standalone CRM (phase-2 doc 05 §2). A function grants actions; it never
+ * widens record scope.
+ */
 export const FUNCTION_ACTIONS: Record<SalesCrmFunctionId, readonly SalesCrmAction[]> = {
-  PRE_SALES: ['leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.activity.create', 'presales.work', 'requirements.manage'],
-  SALES: ['leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.activity.create', 'sales.pipeline.update', 'deals.work'],
-  SOURCING: ['sourcing.work', 'leads.activity.create'],
-  CLIENT_MEETING: ['leads.view', 'meetings.manage', 'leads.activity.create', 'followups.manage'],
+  PRE_SALES: [
+    'leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.activity.create', 'presales.work', 'requirements.manage',
+    'followups.manage', 'clients.view', 'database.view', 'leads.import',
+  ],
+  SALES: [
+    'leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.activity.create', 'sales.pipeline.update', 'deals.work',
+    'followups.manage', 'requirements.manage', 'clients.view', 'clients.manage', 'database.view',
+  ],
+  SOURCING: [
+    'sourcing.work', 'leads.activity.create',
+    'requirements.manage', 'trainers.view', 'trainers.manage', 'clients.view', 'database.view', 'sourcing.trainer_budget.view',
+  ],
+  CLIENT_MEETING: ['leads.view', 'meetings.manage', 'leads.activity.create', 'followups.manage', 'clients.view'],
   FOLLOW_UP: ['leads.view', 'followups.manage', 'leads.activity.create'],
-  DEAL_CLOSING: ['leads.view', 'deals.work'],
-  DELIVERY_OPERATION: ['leads.view', 'delivery.work'],
-  LEADERSHIP: ['leads.view', 'analytics.view', 'leads.reassign', 'leads.bulk'],
-  SYSTEM_ADMINISTRATION: ['crm.settings.manage'],
+  DEAL_CLOSING: ['leads.view', 'deals.work', 'deals.amount.view'],
+  DELIVERY_OPERATION: ['leads.view', 'delivery.work', 'requirements.manage', 'trainers.view', 'clients.view'],
+  LEADERSHIP: [
+    'leads.view', 'analytics.view', 'leads.reassign', 'leads.bulk',
+    'deals.amount.view', 'requirements.budget.view', 'clients.view', 'trainers.view', 'database.view', 'crm.audit.view',
+  ],
+  SYSTEM_ADMINISTRATION: ['crm.settings.manage', 'crm.audit.view', 'database.manage', 'database.archive', 'database.import'],
 };
 
-/** Never granted by a function or an override: Apex ADMIN/SUPER_ADMIN only. */
-export const ADMIN_ONLY_ACTIONS: readonly SalesCrmAction[] = ['leads.delete', 'leads.export', 'crm.access.admin'];
+/**
+ * Never granted by a function or an override: Apex ADMIN/SUPER_ADMIN only.
+ * Export was Admin/SA in the standalone CRM and sensitive edits (activity and
+ * follow-up edit/delete, lead archive) were Super Admin only.
+ */
+export const ADMIN_ONLY_ACTIONS: readonly SalesCrmAction[] = ['leads.delete', 'leads.export', 'crm.access.admin', 'database.export', 'leads.sensitive.edit'];
 
-/** Bulk management stays with MANAGER (and admins), matching the ported CRM rules. */
-export const MANAGER_ONLY_ACTIONS: readonly SalesCrmAction[] = ['leads.bulk'];
+/**
+ * Bulk management and ownership-transfer approval stay with MANAGER (and
+ * admins), matching the ported CRM rules. Applied after overrides, so an
+ * ALLOW override cannot hand them to anyone else.
+ */
+export const MANAGER_ONLY_ACTIONS: readonly SalesCrmAction[] = ['leads.bulk', 'leads.owner.approve'];
 
 /** Interns work their own records with limited actions. */
-export const INTERN_EXCLUDED_ACTIONS: readonly SalesCrmAction[] = ['leads.reassign', 'leads.bulk', 'analytics.view'];
+export const INTERN_EXCLUDED_ACTIONS: readonly SalesCrmAction[] = [
+  'leads.reassign', 'leads.bulk', 'analytics.view',
+  'leads.import', 'database.import', 'database.export', 'leads.owner.approve',
+];
 
-/** Role-derived actions that do not come from any function. */
-export const ROLE_EXTRA_ACTIONS: Record<string, readonly SalesCrmAction[]> = {
-  MANAGER: ['deals.amount.view'],
+/**
+ * Role-derived actions held whenever the role has workspace access, with or
+ * without functions. A standalone-CRM manager skipped function checks
+ * (rbac/permissions.guard.ts), so a manager with no functions keeps that
+ * working set; a team lead kept deal-money visibility (dashboard.service.ts).
+ */
+export const ROLE_BASELINE_ACTIONS: Record<string, readonly SalesCrmAction[]> = {
+  MANAGER: [
+    'leads.view', 'requirements.manage', 'leads.owner.approve', 'analytics.view',
+    'deals.amount.view', 'requirements.budget.view', 'sourcing.trainer_budget.view',
+  ],
+  TEAM_LEAD: ['deals.amount.view'],
 };
 
 export const SALES_CRM_SCOPE_LEVELS = ['COMPANY', 'DEPARTMENT', 'TEAM', 'OWN'] as const;

@@ -31,11 +31,22 @@ export interface CrmRoute {
 export const CRM_ROUTES: CrmRoute[] = [
   { href: '/sales-crm/dashboard', label: 'Dashboard', anyOf: [], migrated: false },
   { href: '/sales-crm/leads', label: 'Leads', anyOf: ['leads.view'], migrated: true },
-  { href: '/sales-crm/requirements-sourcing', label: 'Requirements & Sourcing', anyOf: ['requirements.manage', 'sourcing.work'], migrated: false },
+  { href: '/sales-crm/requirements-sourcing', label: 'Requirements & Sourcing', anyOf: ['requirements.manage', 'sourcing.work', 'delivery.work'], migrated: false },
   { href: '/sales-crm/deals', label: 'Deals', anyOf: ['deals.work'], migrated: false },
-  { href: '/sales-crm/database', label: 'Database', anyOf: ['leads.view', 'sourcing.work'], migrated: false },
+  { href: '/sales-crm/database', label: 'Database', anyOf: ['database.view'], migrated: false },
   { href: '/sales-crm/analytics', label: 'Analytics', anyOf: ['analytics.view'], migrated: false },
-  { href: '/sales-crm/settings', label: 'Settings', anyOf: ['crm.settings.manage'], migrated: false },
+  { href: '/sales-crm/settings', label: 'Settings', anyOf: ['crm.settings.manage', 'crm.audit.view'], migrated: false },
+];
+
+/**
+ * WP-02: gates for pages whose screens are built in later work packages
+ * (WP-13). Kept out of CRM_ROUTES so the sidebar never links to a page that
+ * does not exist yet; they move into CRM_ROUTES when the page lands.
+ */
+export const CRM_PLANNED_ROUTES: CrmRoute[] = [
+  { href: '/sales-crm/pipeline', label: 'Pipeline', anyOf: ['clients.view'], migrated: false },
+  { href: '/sales-crm/clients', label: 'Clients', anyOf: ['clients.view'], migrated: false },
+  { href: '/sales-crm/trainers', label: 'Trainers', anyOf: ['trainers.view'], migrated: false },
 ];
 
 /** Written out in full so Next.js inlines it at build time. */

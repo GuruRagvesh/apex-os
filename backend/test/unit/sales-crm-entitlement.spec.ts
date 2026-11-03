@@ -210,15 +210,23 @@ describe('Sales CRM entitlement — functions and actions', () => {
 
   it('System Administration grants CRM settings, never access administration', () => {
     const a = actionsFor('EMPLOYEE', ['SYSTEM_ADMINISTRATION']);
-    expect(a).toEqual(['crm.workspace.open', 'crm.settings.manage']);
+    expect(a).toEqual([
+      'crm.workspace.open',
+      'crm.settings.manage',
+      'database.manage',
+      'database.archive',
+      'database.import',
+      'crm.audit.view',
+    ]);
     expect(a).not.toContain('crm.access.admin');
+    expect(a).not.toContain('database.export');
   });
 
-  it('Deal Closing does not grant delete or deal amount visibility for an employee', () => {
+  it('Deal Closing grants deal amount visibility but never delete for an employee', () => {
     const a = actionsFor('EMPLOYEE', ['DEAL_CLOSING']);
     expect(a).toContain('deals.work');
     expect(a).not.toContain('leads.delete');
-    expect(a).not.toContain('deals.amount.view');
+    expect(a).toContain('deals.amount.view');
   });
 
   it('Leadership bulk management is Manager-only; Team Lead and Employee do not get it', () => {
@@ -228,9 +236,17 @@ describe('Sales CRM entitlement — functions and actions', () => {
     expect(actionsFor('EMPLOYEE', ['LEADERSHIP'])).not.toContain('leads.bulk');
   });
 
-  it('Manager role adds deal amount visibility when any function is held', () => {
+  it('Manager role keeps its baseline even with no functions', () => {
     expect(actionsFor('MANAGER', ['SALES'])).toContain('deals.amount.view');
-    expect(actionsFor('MANAGER', [])).not.toContain('deals.amount.view');
+    expect(actionsFor('MANAGER', [])).toEqual(expect.arrayContaining([
+      'leads.view',
+      'requirements.manage',
+      'leads.owner.approve',
+      'analytics.view',
+      'deals.amount.view',
+      'requirements.budget.view',
+      'sourcing.trainer_budget.view',
+    ]));
   });
 
   it('Interns get limited actions', () => {

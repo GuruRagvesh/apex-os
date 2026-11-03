@@ -3,7 +3,7 @@ import {
   FUNCTION_ACTIONS,
   INTERN_EXCLUDED_ACTIONS,
   MANAGER_ONLY_ACTIONS,
-  ROLE_EXTRA_ACTIONS,
+  ROLE_BASELINE_ACTIONS,
   SALES_CRM_ACTIONS,
   SALES_CRM_FUNCTIONS,
   SalesCrmAccessSource,
@@ -158,14 +158,16 @@ export function actionsFor(roleName: string, functions: SalesCrmFunctionId[], ov
   if (ADMIN_ROLES.includes(roleName)) return [...SALES_CRM_ACTIONS];
   const set = new Set<SalesCrmAction>(['crm.workspace.open']);
   for (const fn of functions) for (const action of FUNCTION_ACTIONS[fn] ?? []) set.add(action);
-  if (functions.length > 0) for (const action of ROLE_EXTRA_ACTIONS[roleName] ?? []) set.add(action);
-  if (roleName !== 'MANAGER') for (const action of MANAGER_ONLY_ACTIONS) set.delete(action);
+  // Role baselines apply with or without functions (a manager with none keeps the source CRM's working set).
+  for (const action of ROLE_BASELINE_ACTIONS[roleName] ?? []) set.add(action);
   if (roleName === 'INTERN') for (const action of INTERN_EXCLUDED_ACTIONS) set.delete(action);
   for (const override of overrides) {
     if (!isSalesCrmAction(override.action)) continue;
     if (override.effect === 'DENY') set.delete(override.action);
     else if (!ADMIN_ONLY_ACTIONS.includes(override.action) && override.action !== 'crm.workspace.open') set.add(override.action);
   }
+  // Manager-only actions stay with managers even when an ALLOW override names them.
+  if (roleName !== 'MANAGER') for (const action of MANAGER_ONLY_ACTIONS) set.delete(action);
   // Admin-only actions can never reach a non-admin, whatever was stored.
   for (const action of ADMIN_ONLY_ACTIONS) set.delete(action);
   // Workspace access itself is decided above, not by an override.

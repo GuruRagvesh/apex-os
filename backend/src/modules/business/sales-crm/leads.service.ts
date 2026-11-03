@@ -38,7 +38,7 @@ export class LeadsService {
       followups: { orderBy: { createdAt: 'desc' }, include: { createdBy: { select: { id: true, name: true } } } },
       requirements: { orderBy: { createdAt: 'desc' }, include: { owner: { select: { id: true, name: true } } } },
       deals: { orderBy: { createdAt: 'desc' } },
-    });
+    }, 'read');
   }
 
   async create(body: any, user: any) {
