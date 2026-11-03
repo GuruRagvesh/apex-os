@@ -39,6 +39,7 @@ export const USER_REQUEST_TYPES: ReadonlyArray<readonly [string, string]> = [
   ['RETENTION_RULE_PROPOSAL', 'Retention Rule Proposal'],
   ['LEGAL_HOLD_REQUEST', 'Legal Hold Request'],
   ['FNF_ADJUSTMENT_REQUEST', 'F&F Adjustment Request'],
+  ['SALES_CRM_ACCESS_REQUEST', 'Sales CRM Access Request'],
 ];
 
 /** Which list the server is asked for. Anything but System Requests is the default list. */

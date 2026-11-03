@@ -19,3 +19,23 @@
 // is public; any deeper path into this folder is private and rejected.
 
 export { salesCrmLeadsApi } from './sales-crm-leads-api';
+export {
+  salesCrmAccessApi,
+  useSalesCrmAccess,
+  showsSalesCrmWorkspace,
+  describeNoAccess,
+  functionLabel,
+  SALES_CRM_FUNCTION_IDS,
+  SALES_CRM_FUNCTION_LABELS,
+  SALES_CRM_STATUS_LABEL,
+  SALES_CRM_SOURCE_LABEL,
+  SALES_CRM_WORKSPACE_CODES,
+} from './sales-crm-access-api';
+export type {
+  SalesCrmEntitlementSummary,
+  SalesCrmAccessConfigInput,
+  SalesCrmAccessStatus,
+  SalesCrmAccessSource,
+  SalesCrmScopeLevel,
+  SalesCrmFunctionId,
+} from './sales-crm-access-api';

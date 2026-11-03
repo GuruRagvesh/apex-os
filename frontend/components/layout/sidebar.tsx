@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useAuthStore } from '@/store/auth.store';
+import { showsSalesCrmWorkspace, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 import { cn } from '@apex/shared-utilities';
 import { useQuery } from '@tanstack/react-query';
 import { workdayApi } from '@/lib/api';
@@ -115,6 +116,14 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   const pathname            = usePathname();
   const router              = useRouter();
   const { user, logout, hasHydrated } = useAuthStore();
+  // Sales CRM entitlement from the backend (/auth/me → salesCrm), re-read on
+  // login, after rehydration and whenever the signed-in user changes.
+  const salesCrm = useSalesCrmAccess();
+  const refreshSalesCrm = salesCrm.refresh;
+  useEffect(() => {
+    if (!hasHydrated) return;
+    void refreshSalesCrm(user?.id);
+  }, [hasHydrated, user?.id, refreshSalesCrm]);
   const [apexMode, setApexMode]       = useState<string>('super_admin');
   const [showModuleMenu, setShowModuleMenu] = useState(false);
   const moduleMenuRef = useRef<HTMLDivElement>(null);
@@ -243,9 +252,11 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // isAdmin already includes isSuperAdmin (see role flags above). No MANAGER preview
   // tier — MANAGER has no existing explicit product permission for HRMS/CRM data.
   const showHRMS = isHR || isAdmin;
-  // No SALES role exists in frontend/lib/roles.ts yet — Sales CRM is Admin/SuperAdmin
-  // only until a real Sales role is introduced. Do not invent one here.
-  const showCRM  = isAdmin;
+  // Sales CRM: shown only when the backend's central evaluator says this person
+  // has workspace access (role, department default or explicit grant). No
+  // SALES role exists and none is inferred here; the backend still authorizes
+  // every CRM request on its own.
+  const showCRM  = showsSalesCrmWorkspace(salesCrm, user?.id);
   const showModuleSwitcher = showHRMS || showCRM;
 
   const moduleItems = [

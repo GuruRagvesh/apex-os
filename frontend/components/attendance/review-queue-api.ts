@@ -7,7 +7,8 @@ export type UnifiedRequestType =
   | 'PUNCH_EVIDENCE_REVIEW'
   | 'RETENTION_RULE_PROPOSAL'
   | 'LEGAL_HOLD_REQUEST'
-  | 'FNF_ADJUSTMENT_REQUEST';
+  | 'FNF_ADJUSTMENT_REQUEST'
+  | 'SALES_CRM_ACCESS_REQUEST';
 
 export interface UnifiedReviewItem {
   id: string;

@@ -21,22 +21,25 @@ import Topbar from './Topbar';
 import { ThemeProvider, useTheme } from '../lib/theme';
 import tokens from '../styles/tokens.module.css';
 import shell from '../styles/shell.module.css';
+import type { CrmEntitlementLike } from '../lib/crm-routes';
 
 const COLLAPSE_KEY = 'salescrm-sidebar-collapsed';
 
 interface SalesCrmShellProps {
   children: React.ReactNode;
+  /** Backend entitlement: decides which pages the sidebar lists. */
+  entitlement?: CrmEntitlementLike | null;
 }
 
-export default function SalesCrmShell({ children }: SalesCrmShellProps) {
+export default function SalesCrmShell({ children, entitlement = null }: SalesCrmShellProps) {
   return (
     <ThemeProvider>
-      <SalesCrmShellInner>{children}</SalesCrmShellInner>
+      <SalesCrmShellInner entitlement={entitlement}>{children}</SalesCrmShellInner>
     </ThemeProvider>
   );
 }
 
-function SalesCrmShellInner({ children }: { children: React.ReactNode }) {
+function SalesCrmShellInner({ children, entitlement }: { children: React.ReactNode; entitlement: CrmEntitlementLike | null }) {
   const { theme } = useTheme();
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -64,7 +67,7 @@ function SalesCrmShellInner({ children }: { children: React.ReactNode }) {
   return (
     <div className={tokens.salesCrmRoot} data-salescrm-theme={theme} suppressHydrationWarning>
       <div className={shellClassName}>
-        <Sidebar collapsed={collapsed} onToggleCollapse={toggleCollapse} onNavItemClick={closeMobile} />
+        <Sidebar collapsed={collapsed} onToggleCollapse={toggleCollapse} onNavItemClick={closeMobile} entitlement={entitlement} />
         <div className={shell['sidebar-overlay']} onClick={closeMobile} aria-hidden="true" />
         <div className={shell['shell-main']}>
           <Suspense fallback={<div style={{ height: 'var(--topbar-height)' }} />}>

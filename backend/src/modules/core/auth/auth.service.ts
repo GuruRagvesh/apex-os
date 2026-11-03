@@ -62,6 +62,10 @@ export class AuthService {
     const accessEndsAt = (user as any).accessEndsAt as Date | null | undefined;
     if (accessEndsAt && accessEndsAt.getTime() <= Date.now()) throw new UnauthorizedException('Invalid credentials');
 
+    // Invitation-first accounts (Phase 0C) hold a random credential nobody
+    // knows until the person sets their own password through the link.
+    if ((user as any).passwordSetupRequired) throw new UnauthorizedException('Invalid credentials');
+
     const isPasswordValid = await bcrypt.compare(dto.password, user.password);
     if (!isPasswordValid) throw new UnauthorizedException('Invalid credentials');
 
@@ -169,6 +173,9 @@ export class AuthService {
     // Do NOT store an OTP or call EmailService for unknown addresses. Inactive,
     // archived and system accounts are treated the same way.
     if (!user || !user.isActive || (user as any).isSystemAccount) return OTP_GENERIC_RESPONSE;
+    // Someone who has not used their setup link yet gets a new link from an
+    // administrator, not a reset code (same generic response).
+    if ((user as any).passwordSetupRequired) return OTP_GENERIC_RESPONSE;
 
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
 

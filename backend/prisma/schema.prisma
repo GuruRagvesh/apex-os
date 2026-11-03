@@ -162,6 +162,15 @@ model User {
   reviewQueueForwards    ReviewQueueAssignment[] @relation("ReviewQueueForwardedBy")
   reviewQueueSubjects    ReviewQueueAssignment[] @relation("ReviewQueueSubject")
 
+  // ── Sales CRM access (Phase 0B) ────────────────────────────────────────────
+  salesCrmAccessProfile SalesCrmAccessProfile?
+  salesCrmAccessState   SalesCrmAccessState?
+  // ── Invitation-first onboarding (Phase 0C) ─────────────────────────────────
+  /// True from invitation-first creation until the person sets their own
+  /// password through a single-use invitation link. Login is refused meanwhile.
+  passwordSetupRequired Boolean                @default(false)
+  invitations           UserInvitation[]
+
   @@index([departmentId])
   @@index([roleId])
   @@index([isActive])
@@ -202,11 +211,11 @@ model Role {
 }
 
 model Department {
-  id                         String                      @id @default(cuid())
-  name                       String                      @unique
+  id                         String                            @id @default(cuid())
+  name                       String                            @unique
   description                String?
-  color                      String                      @default("#6366f1")
-  createdAt                  DateTime                    @default(now())
+  color                      String                            @default("#6366f1")
+  createdAt                  DateTime                          @default(now())
   managerAccess              ManagerDeptAccess[]
   projects                   Project[]
   taskTypes                  TaskType[]
@@ -215,12 +224,17 @@ model Department {
   userMemberships            UserDepartmentMembership[]
   roleAssignments            UserRoleAssignment[]
   teams                      Team[]
-  requestedTickets           Ticket[]                    @relation("TicketRequestingDepartment")
-  targetedTickets            Ticket[]                    @relation("TicketTargetDepartment")
+  requestedTickets           Ticket[]                          @relation("TicketRequestingDepartment")
+  targetedTickets            Ticket[]                          @relation("TicketTargetDepartment")
   salesLeads                 Lead[]
   meetings                   Meeting[]
   hierarchyAssignments       HierarchyAssignment[]
   organizationReportingLines OrganizationReportingLine[]
+  /// Sales CRM Phase 0B: members of this department receive CRM workspace
+  /// access by default. Off for every department until an admin turns it on.
+  salesCrmDefaultAccess      Boolean                           @default(false)
+  salesCrmScopeProfiles      SalesCrmScopeDepartment[]
+  salesCrmRequestScopes      SalesCrmAccessRequestDepartment[]
 
   @@map("departments")
 }
@@ -990,20 +1004,22 @@ model UserRoleAssignment {
 }
 
 model Team {
-  id                 String                  @id @default(cuid())
-  name               String
-  departmentId       String
-  teamLeadId         String?
-  isActive           Boolean                 @default(true)
-  createdAt          DateTime                @default(now())
-  updatedAt          DateTime                @updatedAt
-  department         Department              @relation(fields: [departmentId], references: [id])
-  teamLead           User?                   @relation("TeamLeadOf", fields: [teamLeadId], references: [id])
-  members            TeamMember[]
-  roleAssignments    UserRoleAssignment[]
-  requestingTickets  Ticket[]                @relation("TicketRequestingTeam")
-  targetTickets      Ticket[]                @relation("TicketTargetTeam")
-  projectAssignments ProjectTeamAssignment[]
+  id                    String                      @id @default(cuid())
+  name                  String
+  departmentId          String
+  teamLeadId            String?
+  isActive              Boolean                     @default(true)
+  createdAt             DateTime                    @default(now())
+  updatedAt             DateTime                    @updatedAt
+  department            Department                  @relation(fields: [departmentId], references: [id])
+  teamLead              User?                       @relation("TeamLeadOf", fields: [teamLeadId], references: [id])
+  members               TeamMember[]
+  roleAssignments       UserRoleAssignment[]
+  requestingTickets     Ticket[]                    @relation("TicketRequestingTeam")
+  targetTickets         Ticket[]                    @relation("TicketTargetTeam")
+  projectAssignments    ProjectTeamAssignment[]
+  salesCrmScopeProfiles SalesCrmScopeTeam[]
+  salesCrmRequestScopes SalesCrmAccessRequestTeam[]
 
   @@unique([departmentId, name])
   @@index([departmentId])
@@ -3149,23 +3165,24 @@ model EmployeeIdAllocation {
 
 /// One employment stint. At most one open period per user (partial unique).
 model EmploymentPeriod {
-  id                    String                @id
-  userId                String
-  startDate             DateTime              @db.Date
-  endDate               DateTime?             @db.Date
-  startReason           EmploymentStartReason
-  endReason             EmploymentEndReason?
+  id                     String                  @id
+  userId                 String
+  startDate              DateTime                @db.Date
+  endDate                DateTime?               @db.Date
+  startReason            EmploymentStartReason
+  endReason              EmploymentEndReason?
   /// Null on a REHIRE period means the rehire terms are still pending.
-  probationStatus       ProbationStatus?
-  benefitEligibleFrom   DateTime?             @db.Date
+  probationStatus        ProbationStatus?
+  benefitEligibleFrom    DateTime?               @db.Date
   /// Phase 4: HR/Admin confirmed probationStatus. An exit needs it.
-  probationVerifiedById String?
-  probationVerifiedAt   DateTime?
-  createdById           String?
-  createdAt             DateTime              @default(now())
-  updatedAt             DateTime              @updatedAt
-  user                  User                  @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  exitCases             ExitCase[]
+  probationVerifiedById  String?
+  probationVerifiedAt    DateTime?
+  createdById            String?
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  user                   User                    @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  exitCases              ExitCase[]
+  salesCrmAccessProfiles SalesCrmAccessProfile[]
 
   @@index([userId, startDate])
   @@map("employment_periods")
@@ -3891,4 +3908,273 @@ model AssetImportBatch {
   @@index([fileSha256])
   @@index([createdAt])
   @@map("asset_import_batches")
+}
+
+// ── Sales CRM access foundation (Phase 0B) ───────────────────────────────────
+// Who may open the Sales CRM workspace, with which work functions and over
+// which record scope. Every calculation lives in SalesCrmAuthorizationService;
+// these tables only hold the explicit decisions an admin made. Nothing here
+// changes a user's Apex role, department or team.
+
+enum SalesCrmFunction {
+  CLIENT_MEETING
+  DEAL_CLOSING
+  DELIVERY_OPERATION
+  FOLLOW_UP
+  LEADERSHIP
+  PRE_SALES
+  SALES
+  SOURCING
+  SYSTEM_ADMINISTRATION
+}
+
+/// DERIVED: no explicit decision; access follows the department default and
+/// the profile may only add functions/scope. GRANT / DENY are explicit.
+enum SalesCrmAccessMode {
+  DERIVED
+  GRANT
+  DENY
+}
+
+enum SalesCrmScopeLevel {
+  COMPANY
+  DEPARTMENT
+  TEAM
+  OWN
+}
+
+enum SalesCrmAccessEndCause {
+  MANUAL
+  EXPIRED
+  ARCHIVED
+  EXITED
+  REHIRED
+}
+
+enum SalesCrmOverrideEffect {
+  ALLOW
+  DENY
+}
+
+enum SalesCrmAccessRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model SalesCrmAccessProfile {
+  id                 String                    @id @default(cuid())
+  userId             String                    @unique
+  mode               SalesCrmAccessMode        @default(DERIVED)
+  startsAt           DateTime?
+  expiresAt          DateTime?
+  /// Replaces the role default scope when set. Never touches the Apex role.
+  scopeLevel         SalesCrmScopeLevel?
+  reason             String?
+  endedAt            DateTime?
+  endedCause         SalesCrmAccessEndCause?
+  endedById          String?
+  /// The employment period the decision was made in. A rehire opens a new
+  /// period, so a decision from an earlier stint never comes back.
+  employmentPeriodId String?
+  /// Optimistic concurrency: writers update WHERE version = expected.
+  version            Int                       @default(1)
+  createdById        String
+  updatedById        String
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  user               User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employmentPeriod   EmploymentPeriod?         @relation(fields: [employmentPeriodId], references: [id], onDelete: SetNull)
+  functions          SalesCrmAccessFunction[]
+  scopeDepartments   SalesCrmScopeDepartment[]
+  scopeTeams         SalesCrmScopeTeam[]
+  actionOverrides    SalesCrmActionOverride[]
+
+  @@index([mode])
+  @@index([employmentPeriodId])
+  @@map("sales_crm_access_profiles")
+}
+
+model SalesCrmAccessFunction {
+  id        String                @id @default(cuid())
+  profileId String
+  function  SalesCrmFunction
+  createdAt DateTime              @default(now())
+  profile   SalesCrmAccessProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, function])
+  @@map("sales_crm_access_functions")
+}
+
+model SalesCrmScopeDepartment {
+  id           String                @id @default(cuid())
+  profileId    String
+  departmentId String
+  createdAt    DateTime              @default(now())
+  profile      SalesCrmAccessProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  department   Department            @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, departmentId])
+  @@index([departmentId])
+  @@map("sales_crm_scope_departments")
+}
+
+model SalesCrmScopeTeam {
+  id        String                @id @default(cuid())
+  profileId String
+  teamId    String
+  createdAt DateTime              @default(now())
+  profile   SalesCrmAccessProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  team      Team                  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, teamId])
+  @@index([teamId])
+  @@map("sales_crm_scope_teams")
+}
+
+/// action is one of SALES_CRM_ACTIONS (validated in code; unknown ids rejected).
+model SalesCrmActionOverride {
+  id        String                 @id @default(cuid())
+  profileId String
+  action    String
+  effect    SalesCrmOverrideEffect
+  createdAt DateTime               @default(now())
+  profile   SalesCrmAccessProfile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, action])
+  @@map("sales_crm_action_overrides")
+}
+
+/// Append-only. before/after are snapshots of the profile, never read back as
+/// the source of truth. Plain ids, not foreign keys, so the trail outlives the
+/// rows it describes.
+model SalesCrmAccessAudit {
+  id        String   @id @default(cuid())
+  userId    String
+  actorId   String?
+  action    String
+  before    Json?
+  after     Json?
+  reason    String?
+  requestId String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([requestId])
+  @@map("sales_crm_access_audits")
+}
+
+/// A maker-checker request to change someone's CRM access. Reserved for the
+/// Review Queue phase; no API reads or writes it yet.
+model SalesCrmAccessRequest {
+  id                   String                            @id @default(cuid())
+  targetUserId         String
+  requestedById        String
+  requestedMode        SalesCrmAccessMode
+  requestedFunctions   SalesCrmFunction[]
+  requestedScopeLevel  SalesCrmScopeLevel?
+  requestedStartsAt    DateTime?
+  requestedExpiresAt   DateTime?
+  reason               String
+  currentSnapshot      Json
+  proposedSnapshot     Json
+  status               SalesCrmAccessRequestStatus       @default(PENDING)
+  decidedById          String?
+  decidedAt            DateTime?
+  decisionReason       String?
+  /// Phase 0D: true when the request asks to remove explicit access settings.
+  requestedRemoval     Boolean                           @default(false)
+  /// Profile version seen when the request was raised (stale detection).
+  baseProfileVersion   Int?
+  cancelledAt          DateTime?
+  cancelledById        String?
+  /// Entitlement snapshot after approval was applied (audit only).
+  appliedSnapshot      Json?
+  createdAt            DateTime                          @default(now())
+  updatedAt            DateTime                          @updatedAt
+  requestedDepartments SalesCrmAccessRequestDepartment[]
+  requestedTeams       SalesCrmAccessRequestTeam[]
+
+  @@index([targetUserId, status])
+  @@index([status, createdAt])
+  @@map("sales_crm_access_requests")
+}
+
+model SalesCrmAccessRequestDepartment {
+  id           String                @id @default(cuid())
+  requestId    String
+  departmentId String
+  request      SalesCrmAccessRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  department   Department            @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, departmentId])
+  @@map("sales_crm_access_request_departments")
+}
+
+model SalesCrmAccessRequestTeam {
+  id        String                @id @default(cuid())
+  requestId String
+  teamId    String
+  request   SalesCrmAccessRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  team      Team                  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, teamId])
+  @@map("sales_crm_access_request_teams")
+}
+
+// ── Phase 0C: invitation-first onboarding ─────────────────────────────────────
+
+enum UserInvitationStatus {
+  ACTIVE
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+/// A single-use password-setup link. Only the SHA-256 hash of the token is
+/// stored; the raw token exists once, in the outgoing email.
+model UserInvitation {
+  id             String               @id @default(cuid())
+  userId         String
+  tokenHash      String               @unique
+  status         UserInvitationStatus @default(ACTIVE)
+  expiresAt      DateTime
+  createdById    String?
+  createdAt      DateTime             @default(now())
+  sentAt         DateTime?
+  /// SENT | FAILED | SKIPPED (no email provider). Never holds provider errors.
+  deliveryStatus String?
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  revokedReason  String?
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([status, expiresAt])
+  @@map("user_invitations")
+}
+
+// ── Phase 0D: Sales CRM access notification state ────────────────────────────
+
+/// The last Sales CRM entitlement a person was told about. The reconciler
+/// compares the live entitlement against it so every change (transfer,
+/// scheduled start, expiry, rehire) is notified once, idempotently. It is
+/// bookkeeping only; request-time evaluation stays authoritative.
+model SalesCrmAccessState {
+  id                 String    @id @default(cuid())
+  userId             String    @unique
+  hasAccess          Boolean
+  status             String
+  accessSource       String
+  functionsKey       String
+  scopeKey           String
+  /// expiresAt the "expiring soon" notice was sent for (dedupes the warning).
+  expiryWarnedFor    DateTime?
+  /// startsAt the "access scheduled" notice was sent for.
+  scheduleNoticedFor DateTime?
+  updatedAt          DateTime  @updatedAt
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sales_crm_access_states")
 }

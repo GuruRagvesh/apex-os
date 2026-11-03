@@ -76,17 +76,31 @@ export class SalesAccessService {
     return where;
   }
 
+  /**
+   * Record scope comes only from the Sales CRM entitlement snapshot that
+   * SalesCrmAccessGuard evaluated for this request (SalesCrmAuthorizationService).
+   * No snapshot means the call did not pass the guard: fail closed.
+   */
   private async buildScope(user?: any): Promise<any> {
-    if (!user) return {};
-    const roleName = this.access.roleName(user);
-    if (this.access.isAdmin(user)) return {};
-    if ([ROLES.MANAGER, ROLES.TEAM_LEAD].includes(roleName as any)) {
-      const deptIds = await this.access.managedDepartmentIds(user);
-      const scopedOr: any[] = [{ ownerId: user.id }];
-      if (deptIds.length > 0) scopedOr.push({ departmentId: { in: deptIds } });
-      return { OR: scopedOr };
+    const entitlement = user?.salesCrmEntitlement;
+    if (!user?.id || !entitlement?.hasWorkspaceAccess || entitlement.userId !== user.id) return { id: { in: [] } };
+    const own = { ownerId: user.id };
+    const scope = entitlement.scope ?? { level: 'OWN', departmentIds: [], teamIds: [] };
+    if (scope.level === 'COMPANY') return {};
+    if (scope.level === 'DEPARTMENT') {
+      return scope.departmentIds?.length ? { OR: [own, { departmentId: { in: scope.departmentIds } }] } : own;
     }
-    return { ownerId: user.id };
+    if (scope.level === 'TEAM') {
+      if (!scope.teamIds?.length) return own;
+      const [members, teams] = await Promise.all([
+        this.prisma.teamMember.findMany({ where: { teamId: { in: scope.teamIds }, team: { isActive: true } }, select: { userId: true } }),
+        this.prisma.team.findMany({ where: { id: { in: scope.teamIds }, isActive: true }, select: { teamLeadId: true } }),
+      ]);
+      const ids = [...new Set([user.id, ...members.map((m) => m.userId), ...(teams.map((t) => t.teamLeadId).filter(Boolean) as string[])])];
+      return { ownerId: { in: ids } };
+    }
+    // OWN: assigned/shared records join here once those relations exist.
+    return own;
   }
 
   private async isLeadInUserScope(user: any, lead: any): Promise<boolean> {

@@ -14,6 +14,7 @@ import { CommandPalette } from '@apex/apps-web/components/command-palette';
 import { PersonalHighlightsTopbar } from '@apex/intelligence-dashboard';
 import toast from 'react-hot-toast';
 import { pollWhileHealthy } from '@apex/shared-auth';
+import { useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 
 // /hrms and /sales-crm are standalone workspace pages (frontend/app/(workspaces)) —
 // they no longer render inside the dashboard shell, so TopBar never mounts for them.
@@ -85,6 +86,11 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
         duration: 4000,
         style: { fontSize: '13px' },
       });
+      if (notification.entityType === 'SalesCrmAccess') {
+        // Access changed: re-read the backend entitlement so the workspace
+        // menu matches it right away.
+        void useSalesCrmAccess.getState().refresh(useAuthStore.getState().user?.id);
+      }
       if (notification.entityType === 'announcement') {
         // Reuse the one existing app socket instead of polling a second live
         // channel. The lightweight feed opens the full-screen notice, while

@@ -57,4 +57,9 @@ export const authApi = {
   forgotPassword: (email: string) => r(api.post('/auth/forgot-password', { email })),
   resetPassword: (email: string, otp: string, newPassword: string) =>
     r(api.post('/auth/reset-password', { email, otp, newPassword })),
+  // Invitation-first onboarding (Phase 0C): the single-use setup link.
+  validateInvitation: (token: string) =>
+    r<{ valid: boolean; name: string; email: string; expiresAt: string }>(api.post('/auth/invitations/validate', { token })),
+  acceptInvitation: (token: string, password: string, confirmPassword: string) =>
+    r<{ message: string; startsOn: string | null }>(api.post('/auth/invitations/accept', { token, password, confirmPassword })),
 };

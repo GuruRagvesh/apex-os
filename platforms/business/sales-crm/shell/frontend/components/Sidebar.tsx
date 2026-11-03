@@ -6,11 +6,14 @@
 // to also treat /sales-crm as the Dashboard item, since that route renders the
 // same dashboard) were adapted. No "back to Apex Home" link — the strict
 // containment rules for this step forbid linking to root /dashboard.
+// Phase 0E: the list comes from CRM_ROUTES filtered by the backend
+// entitlement's actions (lib/crm-routes.ts), not a fixed array.
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { APP_NAME } from '@apex/sales-crm-shared';
 import styles from '../styles/shell.module.css';
+import { CRM_ROUTES, canOpenRoute, isRouteLive, seesUnmigratedPreview, type CrmEntitlementLike } from '../lib/crm-routes';
 import {
   BarChart3,
   LayoutDashboard,
@@ -23,24 +26,28 @@ import {
   PanelLeftOpen,
 } from 'lucide-react';
 
-const NAV_ITEMS = [
-  { label: 'Dashboard', href: '/sales-crm/dashboard', icon: LayoutDashboard },
-  { label: 'Leads', href: '/sales-crm/leads', icon: Target },
-  { label: 'Requirements & Sourcing', href: '/sales-crm/requirements-sourcing', icon: ClipboardList },
-  { label: 'Deals', href: '/sales-crm/deals', icon: Handshake },
-  { label: 'Database', href: '/sales-crm/database', icon: Database },
-  { label: 'Analytics', href: '/sales-crm/analytics', icon: BarChart3 },
-  { label: 'Settings', href: '/sales-crm/settings', icon: Settings },
-];
+const ICONS: Record<string, typeof LayoutDashboard> = {
+  '/sales-crm/dashboard': LayoutDashboard,
+  '/sales-crm/leads': Target,
+  '/sales-crm/requirements-sourcing': ClipboardList,
+  '/sales-crm/deals': Handshake,
+  '/sales-crm/database': Database,
+  '/sales-crm/analytics': BarChart3,
+  '/sales-crm/settings': Settings,
+};
 
 interface SidebarProps {
+  entitlement?: CrmEntitlementLike | null;
   collapsed: boolean;
   onToggleCollapse: () => void;
   onNavItemClick?: () => void;
 }
 
-export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick }: SidebarProps) {
+export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, entitlement = null }: SidebarProps) {
   const pathname = usePathname();
+  // Only pages the backend entitlement allows. Unmigrated pages are marked.
+  const preview = seesUnmigratedPreview(entitlement);
+  const items = CRM_ROUTES.filter((r) => canOpenRoute(r, entitlement)).map((r) => ({ ...r, icon: ICONS[r.href] ?? LayoutDashboard, pending: !isRouteLive(r) }));
 
   return (
     <aside className={styles.sidebar}>
@@ -61,7 +68,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick }:
       {/* Navigation */}
       <nav className={styles['sidebar-nav']}>
         <ul className={styles['sidebar-nav-list']}>
-          {NAV_ITEMS.map((item) => {
+          {items.map((item) => {
             const Icon = item.icon;
             const isDashboard = item.href === '/sales-crm/dashboard';
             const isActive = isDashboard
@@ -79,7 +86,14 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick }:
                   <span className={styles['sidebar-nav-icon']}>
                     <Icon size={20} />
                   </span>
-                  <span className={styles['sidebar-nav-label']}>{item.label}</span>
+                  <span className={styles['sidebar-nav-label']}>
+                    {item.label}
+                    {item.pending && (
+                      <span style={{ marginLeft: 6, fontSize: 9, textTransform: 'uppercase', letterSpacing: '0.05em', opacity: 0.7 }}>
+                        {preview ? 'Preview' : 'Pending'}
+                      </span>
+                    )}
+                  </span>
                   {isActive && <div className={styles['sidebar-active-indicator']} />}
                 </Link>
               </li>
@@ -91,7 +105,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick }:
       {/* Footer */}
       <div className={styles['sidebar-footer']}>
         <div className={styles['sidebar-footer-divider']} />
-        <p className={styles['sidebar-footer-text']}>{APP_NAME} · Phase 1 · Local data</p>
+        <p className={styles['sidebar-footer-text']}>{APP_NAME} · Leads live · other pages pending migration</p>
       </div>
     </aside>
   );

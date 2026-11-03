@@ -27,6 +27,7 @@ import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { Breadcrumb } from '@apex/shared-ui/components/breadcrumb';
 import { DepartmentTeamsPanel, TEAM_MANAGE_ROLES } from '@apex/workforce-teams/components/DepartmentTeams';
+import { DepartmentSalesCrmDefault } from './DepartmentSalesCrmDefault';
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 
@@ -507,6 +508,8 @@ export default function DepartmentDetailScreen() {
         departments={departmentList}
         canManage={canManageTeams}
       />
+
+      {isAdmin && <DepartmentSalesCrmDefault departmentId={dept.id} />}
 
       {/* Active Tickets */}
       {dept.tickets?.length > 0 && (

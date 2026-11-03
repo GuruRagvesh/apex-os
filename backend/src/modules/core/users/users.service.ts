@@ -7,7 +7,7 @@ import { EmailService } from '../../platform/email/email.service';
 import { BackupVaultService } from '../../platform/backup-vault/backup-vault.service';
 import { AttendanceCategory, PolicyStatus, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { sanitizeChannels } from '../../operations/notifications/notification-channels';
 import { RemediationException, buildRemediation } from '../../../common/remediation';
 import { SetupIssueCode, UserSetupIssuesService } from './user-setup-issues.service';
@@ -495,18 +495,30 @@ export class UsersService {
     data: {
       name: string;
       email: string;
-      password: string;
+      password?: string | null;
       roleId: string;
       departmentId?: string | null;
       joiningDate?: string | Date;
     },
     actorId?: string,
+    options: {
+      /**
+       * Invitation-first (Phase 0C): no administrator-chosen password. The
+       * account gets a random credential nobody knows (only its hash is
+       * stored, never shown, returned, logged or emailed) and cannot sign in
+       * until the person sets their own password through the invitation.
+       */
+      inviteFirst?: boolean;
+      /** Runs inside the creation transaction, e.g. saving Sales CRM access. */
+      inTransaction?: (tx: Prisma.TransactionClient, created: { id: string }) => Promise<void>;
+    } = {},
   ) {
     // Identity is validated in one place, in the same way for Create User,
     // Reactivate and Rehire (B1). Values are never logged.
     const personName = this.personName(data?.name);
     const email = this.normalizedEmail(data?.email);
-    this.assertPassword(data?.password);
+    const inviteFirst = options.inviteFirst === true;
+    if (!inviteFirst) this.assertPassword(data?.password);
     const departmentId = this.departmentInput(data?.departmentId);
 
     // Role authority and attendance applicability are separate decisions.
@@ -517,7 +529,7 @@ export class UsersService {
     const joiningDate = this.joiningDate(data.joiningDate);
     const scheduled = joiningDate.toISOString().slice(0, 10) > this.companyDate();
 
-    const hashedPassword = await bcrypt.hash(data.password, 10);
+    const hashedPassword = await bcrypt.hash(inviteFirst ? randomBytes(48).toString('base64url') : (data.password as string), 10);
     const user = await this.prisma.$transaction(async (tx) => {
       await this.assertEmailAvailable(tx, email);
       await this.assertRoleAndDepartment(tx, data.roleId, departmentId);
@@ -533,6 +545,7 @@ export class UsersService {
           email,
           joiningDate,
           password: hashedPassword,
+          ...(inviteFirst ? { passwordSetupRequired: true, mustChangePassword: false } : {}),
           isActive: !scheduled,
           employmentState: scheduled ? 'SCHEDULED_TO_JOIN' : 'ACTIVE',
           scheduledActivationOn: scheduled ? joiningDate : null,
@@ -571,6 +584,7 @@ export class UsersService {
         });
       }
       if (onboarding.setupPending) await this.recordAttendanceSetupPending(tx, created.id, actorId, onboarding.reasonCodes);
+      if (options.inTransaction) await options.inTransaction(tx, { id: created.id });
       return { ...created, employeeId: allocated[0]?.employeeId ?? created.employeeId ?? null };
     }).catch((error) => this.translateCommitError(error, data.roleId, departmentId));
     this.eventLogger.log({
@@ -793,6 +807,8 @@ export class UsersService {
             employmentState: scheduled ? 'SCHEDULED_TO_JOIN' : 'ACTIVE',
             scheduledActivationOn: scheduled ? joiningDate : null,
             password: hashedPassword,
+            // Rehire sets a credential, so any earlier setup link is dead.
+            passwordSetupRequired: false,
             roleId: data.roleId,
             departmentId,
             joiningDate,
@@ -1143,7 +1159,13 @@ export class UsersService {
     await this.assertNotSystemAccount(id);
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     // A password reset by an administrator signs the person out everywhere.
-    await this.prisma.user.update({ where: { id }, data: { password: hashedPassword, sessionsRevokedAt: new Date() } });
+    // It also completes a pending invitation-first setup: any open setup link
+    // stops working, so only one credential is ever live.
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id }, data: { password: hashedPassword, sessionsRevokedAt: now, passwordSetupRequired: false } });
+      await tx.userInvitation.updateMany({ where: { userId: id, status: 'ACTIVE' }, data: { status: 'REVOKED', revokedAt: now, revokedReason: 'PASSWORD_SET_BY_ADMIN' } });
+    });
     return { message: 'Password reset successfully' };
   }
 

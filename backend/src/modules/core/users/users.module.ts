@@ -10,11 +10,15 @@ import { ScheduledUserActivationService } from './scheduled-user-activation.serv
 import { UserSetupIssuesService } from './user-setup-issues.service';
 import { GatewayModule } from '../../platform/gateway/gateway.module';
 import { TransitionCapabilitiesService } from './transitions/capabilities.service';
+import { UserInvitationsService } from './invitations/user-invitations.service';
+import { UserOnboardingService } from './invitations/user-onboarding.service';
+import { UserInvitationsAdminController, UserInvitationsPublicController } from './invitations/user-invitations.controller';
+import { SalesCrmAccessModule } from '../../business/sales-crm/access/sales-crm-access.module';
 
 @Module({
-  imports: [forwardRef(() => NotificationsModule), EmailModule, BackupVaultModule, GatewayModule],
-  providers: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService],
-  controllers: [UsersController, ChangeRequestsController],
-  exports: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService],
+  imports: [forwardRef(() => NotificationsModule), EmailModule, BackupVaultModule, GatewayModule, forwardRef(() => SalesCrmAccessModule)],
+  providers: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService, UserOnboardingService],
+  controllers: [UsersController, ChangeRequestsController, UserInvitationsPublicController, UserInvitationsAdminController],
+  exports: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService],
 })
 export class UsersModule {}

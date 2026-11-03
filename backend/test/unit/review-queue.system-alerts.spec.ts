@@ -107,6 +107,7 @@ function rig(reviews: Review[], opts: { corrections?: any[]; leaves?: any[] } = 
   const service = new ReviewQueueService(
     prisma, authority as any, {} as any, {} as any, {} as any, punchReviews,
     {} as any, {} as any, {} as any, { log: jest.fn().mockResolvedValue(undefined) } as any,
+    { queueRows: async () => [] } as any,
   );
   return { service, prisma, events, reviews, forbiddenWrites };
 }

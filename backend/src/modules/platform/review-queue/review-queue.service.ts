@@ -11,6 +11,7 @@ import { actorFrom, type TransitionActor } from '../../core/users/transitions/tr
 import { PunchReviewService } from '../attendance/console/punch-review.service';
 import { CorrectionAuthorityService } from '../attendance/regularization/correction-authority.service';
 import { CorrectionDecisionService } from '../attendance/regularization/correction-decision.service';
+import { SalesCrmAccessRequestsService } from '../../business/sales-crm/access/sales-crm-access-requests.service';
 import {
   REVIEW_TYPE_LABEL,
   type ReviewOriginFilter,
@@ -47,6 +48,7 @@ export class ReviewQueueService {
     private readonly holds: LegalHoldsService,
     private readonly fnf: FnfService,
     private readonly events: EventLoggerService,
+    private readonly salesCrmRequests: SalesCrmAccessRequestsService,
   ) {}
 
   private actorId(user: any): string {
@@ -256,6 +258,9 @@ export class ReviewQueueService {
       case 'FNF_ADJUSTMENT_REQUEST':
         result = await this.fnf.decideAdjustment(actor, id, { decision, reason });
         break;
+      case 'SALES_CRM_ACCESS_REQUEST':
+        result = await this.salesCrmRequests.decide(actorId, id, decision, reason);
+        break;
     }
     await (this.prisma as any).reviewQueueAssignment.updateMany({
       where: { requestType: type, requestId: id, endedAt: null }, data: { endedAt: new Date() },
@@ -378,7 +383,7 @@ export class ReviewQueueService {
   }
 
   private async pendingItems(): Promise<ReviewQueueItem[]> {
-    const [corrections, leaves, transfers, punches, proposals, holds, fnf] = await Promise.all([
+    const [corrections, leaves, transfers, punches, proposals, holds, fnf, crmRequests] = await Promise.all([
       this.prisma.attendanceRegularization.findMany({
         where: { status: { in: ['PENDING', 'STALE_REVIEW_REQUIRED', 'MANAGER_APPROVED', 'HR_APPROVED', 'APPROVED', 'REJECTED'] } },
         include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { createdAt: 'desc' }, take: 200,
@@ -409,6 +414,7 @@ export class ReviewQueueService {
       this.prisma.retentionRuleProposal.findMany({ where: { status: { in: ['PENDING', 'APPROVED', 'REJECTED'] } }, orderBy: { proposedAt: 'desc' }, take: 200 }),
       this.prisma.userLegalHold.findMany({ where: { status: { in: ['REQUESTED', 'ACTIVE', 'REJECTED'] } }, orderBy: { requestedAt: 'desc' }, take: 200 }),
       this.prisma.fnfAdjustmentRequest.findMany({ where: { status: { in: ['PENDING', 'APPROVED', 'REJECTED'] } }, orderBy: { requestedAt: 'desc' }, take: 200 }),
+      this.salesCrmRequests.queueRows(),
     ]);
     const official = corrections.length ? await this.prisma.dailyAttendance.findMany({
       where: { OR: corrections.map((row) => ({ userId: row.userId, date: row.date })) },
@@ -419,6 +425,7 @@ export class ReviewQueueService {
     proposals.forEach((row) => identityIds.add(row.proposedById));
     holds.forEach((row) => identityIds.add(row.userId));
     fnf.forEach((row) => identityIds.add(row.subjectUserId));
+    crmRequests.forEach((row) => { identityIds.add(row.targetUserId); identityIds.add(row.requestedById); });
     const identities = identityIds.size ? await this.prisma.user.findMany({ where: { id: { in: [...identityIds] } }, select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } }) : [];
     const identity = new Map(identities.map((row) => [row.id, row]));
     const [departments, roles] = transfers.length ? await Promise.all([
@@ -465,6 +472,27 @@ export class ReviewQueueService {
     for (const row of holds) items.push(this.item('LEGAL_HOLD_REQUEST', row.id, row.userId, identity.get(row.userId) ?? null, row.notes ?? row.reasonCode, row.requestedAt ?? row.placedAt ?? new Date(0), row.status ?? 'REQUESTED', {
       reasonCode: row.reasonCode, reference: row.reference, requestedById: row.requestedById,
     }));
+    for (const row of crmRequests) {
+      const requester = identity.get(row.requestedById) ?? null;
+      const item = this.item('SALES_CRM_ACCESS_REQUEST', row.id, row.targetUserId, identity.get(row.targetUserId) ?? null, row.reason, row.createdAt, row.status, {
+        requestedById: row.requestedById,
+        requestedByName: requester?.name ?? null,
+        removal: row.requestedRemoval,
+        requestedMode: row.requestedMode,
+        requestedFunctions: row.requestedFunctions,
+        requestedScopeLevel: row.requestedScopeLevel,
+        requestedDepartments: row.requestedDepartments.map((d) => d.department?.name ?? d.departmentId),
+        requestedTeams: row.requestedTeams.map((t) => t.team?.name ?? t.teamId),
+        requestedStartsAt: row.requestedStartsAt,
+        requestedExpiresAt: row.requestedExpiresAt,
+        current: row.currentSnapshot,
+        proposed: row.proposedSnapshot,
+        decisionReason: row.decisionReason,
+      });
+      // The employee is the subject; the requester is the Manager/Team Lead who raised it.
+      if (requester) item.requester = { id: requester.id, employeeId: requester.employeeId, name: requester.name, department: requester.department?.name ?? null };
+      items.push(item);
+    }
     for (const row of fnf) items.push(this.item('FNF_ADJUSTMENT_REQUEST', row.id, row.subjectUserId, identity.get(row.subjectUserId) ?? null, row.note ?? row.reasonCode, row.requestedAt, row.status, {
       kind: row.kind, direction: row.direction, amount: row.amount.toString(), currency: row.currency, reference: row.reference, requestedById: row.requestedById,
     }));

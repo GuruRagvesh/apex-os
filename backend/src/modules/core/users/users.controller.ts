@@ -8,13 +8,17 @@ import { RolesGuard } from '../../../shared/guards/roles.guard';
 import { Roles } from '../../../shared/decorators/roles.decorator';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { ROLES } from '../../../shared/constants/roles';
+import { CreateUserInput, UserOnboardingService } from './invitations/user-onboarding.service';
 
 @ApiTags('Users')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('users')
 export class UsersController {
-  constructor(private usersService: UsersService) {}
+  constructor(
+    private usersService: UsersService,
+    private onboarding: UserOnboardingService,
+  ) {}
 
   @Get('me')
   getMe(@CurrentUser() user: any) {
@@ -135,18 +139,12 @@ export class UsersController {
   @Post()
   @UseGuards(RolesGuard) @Roles(ROLES.ADMIN, ROLES.SUPER_ADMIN)
   create(
-    @Body()
-    body: {
-      name: string;
-      email: string;
-      password: string;
-      roleId: string;
-      departmentId?: string | null;
-      joiningDate?: string;
-    },
+    @Body() body: CreateUserInput,
     @CurrentUser() actor: any,
   ) {
-    return this.usersService.create(body, actor?.id);
+    // Invitation-first when no password is sent (Phase 0C); the optional
+    // Sales CRM section is saved in the same transaction as the account.
+    return this.onboarding.create(body, actor?.id);
   }
 
   @Put(':id')
