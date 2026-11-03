@@ -459,6 +459,8 @@ export class ChangeRequestsService {
 
     if (['ADMIN', 'SUPER_ADMIN'].includes(effectiveRoleName)) {
       conditions.push({ status: 'PENDING_ADMIN_APPROVAL' });
+      // TL/manager stages whose approver code did not resolve can only be decided by an admin.
+      conditions.push({ currentApproverId: null, status: { in: ['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL'] } });
     }
 
     if (hasHrAuthority || ['ADMIN', 'SUPER_ADMIN'].includes(effectiveRoleName)) {
@@ -492,7 +494,8 @@ export class ChangeRequestsService {
 
     const roleName = this.accessPolicy.roleName(requester);
     
-    if (req.currentApproverId && req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
+    // No resolved approver (unknown TL/manager code) means admin-only, not open to everyone.
+    if (req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
       throw new ForbiddenException('Not authorized to approve this request');
     }
 
@@ -573,7 +576,8 @@ export class ChangeRequestsService {
     }
 
     const roleName = this.accessPolicy.roleName(requester);
-    if (req.currentApproverId && req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
+    // No resolved approver (unknown TL/manager code) means admin-only, not open to everyone.
+    if (req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
       throw new ForbiddenException('Not authorized to reject this request');
     }
 

@@ -223,6 +223,36 @@ describe('ChangeRequestsService', () => {
 
       await expect(service.approveChangeRequest('req1', otherUser)).rejects.toThrow(ForbiddenException);
     });
+
+    describe('stage with an unresolved approver code (currentApproverId null)', () => {
+      const request = { id: 'req1', targetUserId: 'user1', requestedById: 'user1', status: 'PENDING_TL_APPROVAL', currentApproverId: null, changes: [{ field: 'teamLeadName', newValue: 'TE-9' }] };
+
+      beforeEach(() => {
+        prisma.employeeProfileChangeRequest.findUnique.mockResolvedValue(request);
+        prisma.employeeProfileChangeRequest.update.mockImplementation((args: any) => Promise.resolve({ ...request, ...args.data }));
+        prisma.user.findUnique.mockResolvedValue({ id: 'user1' });
+      });
+
+      it.each(['EMPLOYEE', 'TEAM_LEAD', 'MANAGER'])('%s (including the employee themself) cannot approve', async (role) => {
+        accessPolicy.roleName.mockReturnValue(role);
+        await expect(service.approveChangeRequest('req1', { id: 'user1' })).rejects.toThrow(ForbiddenException);
+        await expect(service.approveChangeRequest('req1', { id: 'someoneElse' })).rejects.toThrow(ForbiddenException);
+        expect(prisma.employeeProfileChangeRequest.update).not.toHaveBeenCalled();
+      });
+
+      it('a non-admin cannot reject it either', async () => {
+        accessPolicy.roleName.mockReturnValue('MANAGER');
+        await expect(service.rejectChangeRequest('req1', { id: 'someoneElse' }, 'no')).rejects.toThrow(ForbiddenException);
+        expect(prisma.employeeProfileChangeRequest.update).not.toHaveBeenCalled();
+      });
+
+      it('an admin can still decide it', async () => {
+        accessPolicy.roleName.mockReturnValue('ADMIN');
+        const res = await service.approveChangeRequest('req1', { id: 'admin1' });
+        expect(res.status).toBe('PENDING_ADMIN_APPROVAL');
+        expect(res.tlApproverId).toBe('admin1');
+      });
+    });
   });
 
   describe('listPendingApprovals', () => {
@@ -242,6 +272,18 @@ describe('ChangeRequestsService', () => {
       expect(callArg.where.status.in).not.toContain('APPROVED');
       expect(callArg.where.status.in).not.toContain('REJECTED');
       expect(callArg.where.status.in).not.toContain('CANCELLED');
+    });
+
+    it('admins, and only admins, see TL/manager stages with no resolved approver', async () => {
+      const orphaned = { currentApproverId: null, status: { in: ['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL'] } };
+      prisma.employeeProfileChangeRequest.findMany.mockResolvedValue([]);
+      prisma.user.findUnique.mockResolvedValue(null);
+
+      await service.listPendingApprovals('admin1', 'ADMIN');
+      expect(prisma.employeeProfileChangeRequest.findMany.mock.calls[0][0].where.OR).toContainEqual(orphaned);
+
+      await service.listPendingApprovals('mgr1', 'MANAGER');
+      expect(prisma.employeeProfileChangeRequest.findMany.mock.calls[1][0].where.OR).not.toContainEqual(orphaned);
     });
   });
 
