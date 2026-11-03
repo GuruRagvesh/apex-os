@@ -176,6 +176,16 @@ model User {
   salesCrmTeamMapsApproved          SalesCrmLegacyTeamMap[]       @relation("SalesCrmLegacyTeamApprover")
   salesCrmMigrationExceptionsSolved SalesCrmMigrationException[]  @relation("SalesCrmMigrationExceptionResolver")
   salesCrmDuplicatesReviewed        SalesCrmDuplicateCandidate[]  @relation("SalesCrmDuplicateReviewer")
+  salesCrmClientsOwned              SalesCrmClient[]              @relation("SalesCrmClientOwner")
+  salesCrmTrainersOwned             SalesCrmTrainer[]             @relation("SalesCrmTrainerOwner")
+  salesCrmVendorsOwned              SalesCrmVendor[]              @relation("SalesCrmVendorOwner")
+  salesCrmServiceLinesOwned         SalesCrmServiceLine[]         @relation("SalesCrmServiceLineOwner")
+  salesCrmLeadMastersOwned          SalesCrmLeadMasterRecord[]    @relation("SalesCrmLeadMasterOwner")
+  salesCrmClientActivitiesCreated   SalesCrmClientActivity[]      @relation("SalesCrmClientActivityCreator")
+  salesCrmClientFollowupsCreated    SalesCrmClientFollowup[]      @relation("SalesCrmClientFollowupCreator")
+  salesCrmClientNotesCreated        SalesCrmClientNote[]          @relation("SalesCrmClientNoteCreator")
+  salesCrmTrainerActivitiesCreated  SalesCrmTrainerActivity[]     @relation("SalesCrmTrainerActivityCreator")
+  salesCrmTrainerFeedbackCreated    SalesCrmTrainerFeedback[]     @relation("SalesCrmTrainerFeedbackCreator")
   // ── Invitation-first onboarding (Phase 0C) ─────────────────────────────────
   /// True from invitation-first creation until the person sets their own
   /// password through a single-use invitation link. Login is refused meanwhile.
@@ -1967,19 +1977,20 @@ model FollowUp {
 }
 
 model Requirement {
-  id        String   @id @default(cuid())
-  leadId    String
-  title     String
-  details   String?
-  priority  String   @default("Medium")
-  status    String   @default("New Requirement")
-  timeline  String?
-  ownerId   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  owner     User?    @relation(fields: [ownerId], references: [id])
-  deals     Deal[]
+  id              String                    @id @default(cuid())
+  leadId          String
+  title           String
+  details         String?
+  priority        String                    @default("Medium")
+  status          String                    @default("New Requirement")
+  timeline        String?
+  ownerId         String?
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+  lead            Lead                      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  owner           User?                     @relation(fields: [ownerId], references: [id])
+  deals           Deal[]
+  trainerFeedback SalesCrmTrainerFeedback[]
 
   @@index([leadId])
   @@index([status])
@@ -4246,6 +4257,18 @@ model SalesCrmMigrationBatch {
   legacyArchives      SalesCrmLegacyArchive[]
   exceptions          SalesCrmMigrationException[]
   duplicateCandidates SalesCrmDuplicateCandidate[]
+  clients             SalesCrmClient[]
+  contacts            SalesCrmContact[]
+  trainers            SalesCrmTrainer[]
+  clientTrainers      SalesCrmClientTrainer[]
+  clientActivities    SalesCrmClientActivity[]
+  clientFollowups     SalesCrmClientFollowup[]
+  clientNotes         SalesCrmClientNote[]
+  trainerActivities   SalesCrmTrainerActivity[]
+  trainerFeedback     SalesCrmTrainerFeedback[]
+  vendors             SalesCrmVendor[]
+  serviceLines        SalesCrmServiceLine[]
+  leadMasterRecords   SalesCrmLeadMasterRecord[]
 
   @@index([operatorId, startedAt])
   @@index([status, startedAt])
@@ -4487,4 +4510,325 @@ model SalesCrmIdempotencyKey {
 
   @@index([scope, createdAt])
   @@map("sales_crm_idempotency_keys")
+}
+
+// ── Sales CRM master data (WP-04 / Schema B) ───────────────────────────────
+
+enum SalesCrmTrainerAvailability {
+  AVAILABLE
+  ASSIGNED_BUSY
+  ON_LEAVE
+}
+
+model SalesCrmClient {
+  id                    String                   @id @default(cuid())
+  companyName           String                   @db.VarChar(250)
+  normalizedCompanyName String                   @unique @db.VarChar(250)
+  industry              String?                  @db.VarChar(150)
+  city                  String?                  @db.VarChar(150)
+  country               String?                  @db.VarChar(100)
+  gst                   String?
+  status                String                   @default("Active") @db.VarChar(30)
+  clientCode            String?                  @unique @db.VarChar(30)
+  classification        String?                  @db.VarChar(50)
+  paymentTerms          String?                  @db.VarChar(100)
+  website               String?                  @db.VarChar(500)
+  operatingLocations    String[]                 @default([])
+  empanelledAt          DateTime?                @db.Date
+  logisticsValue        Decimal?                 @db.Decimal(15, 2)
+  data                  Json                     @default("{}")
+  ownerId               String?
+  legacyOwnerId         String?
+  archivedAt            DateTime?                @db.Timestamptz
+  createdAt             DateTime                 @default(now()) @db.Timestamptz
+  updatedAt             DateTime                 @updatedAt @db.Timestamptz
+  legacyId              String?                  @unique
+  migrationBatchId      String?
+  owner                 User?                    @relation("SalesCrmClientOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  migrationBatch        SalesCrmMigrationBatch?  @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+  contacts              SalesCrmContact[]
+  trainers              SalesCrmClientTrainer[]
+  activities            SalesCrmClientActivity[]
+  followups             SalesCrmClientFollowup[]
+  notes                 SalesCrmClientNote[]
+
+  @@index([archivedAt])
+  @@index([ownerId])
+  @@index([migrationBatchId])
+  @@map("sales_crm_clients")
+}
+
+model SalesCrmContact {
+  id               String                  @id @default(cuid())
+  clientId         String?
+  firstName        String                  @db.VarChar(100)
+  lastName         String                  @db.VarChar(100)
+  email            String?
+  phone            String?                 @db.VarChar(50)
+  normalizedPhone  String?                 @unique @db.VarChar(30)
+  contactType      String                  @default("Normal") @db.VarChar(30)
+  designation      String?                 @db.VarChar(150)
+  department       String?                 @db.VarChar(150)
+  isPrimary        Boolean                 @default(false)
+  isDecisionMaker  Boolean                 @default(false)
+  data             Json                    @default("{}")
+  archivedAt       DateTime?               @db.Timestamptz
+  createdAt        DateTime                @default(now()) @db.Timestamptz
+  updatedAt        DateTime                @updatedAt @db.Timestamptz
+  legacyId         String?                 @unique
+  migrationBatchId String?
+  client           SalesCrmClient?         @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  migrationBatch   SalesCrmMigrationBatch? @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+
+  @@index([clientId])
+  @@index([archivedAt])
+  @@index([migrationBatchId])
+  @@map("sales_crm_contacts")
+}
+
+model SalesCrmTrainer {
+  id                      String                      @id @default(cuid())
+  firstName               String                      @db.VarChar(100)
+  lastName                String                      @db.VarChar(100)
+  email                   String
+  phone                   String?                     @db.VarChar(50)
+  normalizedPhone         String?                     @unique @db.VarChar(30)
+  status                  String                      @default("Active") @db.VarChar(30)
+  trainerCode             String?                     @unique @db.VarChar(30)
+  availability            SalesCrmTrainerAvailability @default(AVAILABLE)
+  location                String?                     @db.VarChar(150)
+  technologies            String[]                    @default([])
+  trainingTopics          String[]                    @default([])
+  certifications          String[]                    @default([])
+  education               String?                     @db.VarChar(500)
+  experienceYears         Int?
+  trainingExperienceYears Int?
+  dailyRate               Decimal?                    @db.Decimal(15, 2)
+  deliveryModes           String[]                    @default([])
+  preferredLocations      String[]                    @default([])
+  availableFrom           DateTime?                   @db.Date
+  previousClients         String[]                    @default([])
+  data                    Json                        @default("{}")
+  ownerId                 String?
+  legacyOwnerId           String?
+  archivedAt              DateTime?                   @db.Timestamptz
+  createdAt               DateTime                    @default(now()) @db.Timestamptz
+  updatedAt               DateTime                    @updatedAt @db.Timestamptz
+  legacyId                String?                     @unique
+  migrationBatchId        String?
+  owner                   User?                       @relation("SalesCrmTrainerOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  migrationBatch          SalesCrmMigrationBatch?     @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+  clients                 SalesCrmClientTrainer[]
+  activities              SalesCrmTrainerActivity[]
+  feedback                SalesCrmTrainerFeedback[]
+
+  @@index([ownerId])
+  @@index([archivedAt])
+  @@index([migrationBatchId])
+  @@map("sales_crm_trainers")
+}
+
+model SalesCrmClientTrainer {
+  id               String                  @id @default(cuid())
+  clientId         String
+  trainerId        String
+  status           String                  @default("ACTIVE") @db.VarChar(30)
+  empanelledAt     DateTime                @default(now()) @db.Timestamptz
+  createdAt        DateTime                @default(now()) @db.Timestamptz
+  legacyId         String?                 @unique
+  migrationBatchId String?
+  client           SalesCrmClient          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  trainer          SalesCrmTrainer         @relation(fields: [trainerId], references: [id], onDelete: Restrict)
+  migrationBatch   SalesCrmMigrationBatch? @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+
+  @@unique([clientId, trainerId])
+  @@index([trainerId, status])
+  @@index([migrationBatchId])
+  @@map("sales_crm_client_trainers")
+}
+
+model SalesCrmClientActivity {
+  id                String                  @id @default(cuid())
+  clientId          String
+  activityType      String                  @db.VarChar(100)
+  comment           String
+  metadata          Json                    @default("{}")
+  createdById       String?
+  legacyCreatedById String?
+  occurredAt        DateTime                @default(now()) @db.Timestamptz
+  createdAt         DateTime                @default(now()) @db.Timestamptz
+  legacyId          String?                 @unique
+  migrationBatchId  String?
+  client            SalesCrmClient          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy         User?                   @relation("SalesCrmClientActivityCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  migrationBatch    SalesCrmMigrationBatch? @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, occurredAt])
+  @@index([migrationBatchId])
+  @@map("sales_crm_client_activities")
+}
+
+model SalesCrmClientFollowup {
+  id                String                  @id @default(cuid())
+  clientId          String
+  type              String                  @db.VarChar(100)
+  nextAction        String                  @db.VarChar(500)
+  comment           String?
+  dueAt             DateTime                @db.Timestamptz
+  status            String                  @default("Pending") @db.VarChar(20)
+  completedAt       DateTime?               @db.Timestamptz
+  createdById       String?
+  legacyCreatedById String?
+  createdAt         DateTime                @default(now()) @db.Timestamptz
+  updatedAt         DateTime                @updatedAt @db.Timestamptz
+  legacyId          String?                 @unique
+  migrationBatchId  String?
+  client            SalesCrmClient          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy         User?                   @relation("SalesCrmClientFollowupCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  migrationBatch    SalesCrmMigrationBatch? @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, dueAt])
+  @@index([status, dueAt])
+  @@index([migrationBatchId])
+  @@map("sales_crm_client_followups")
+}
+
+model SalesCrmClientNote {
+  id                String                  @id @default(cuid())
+  clientId          String
+  body              String
+  category          String?                 @db.VarChar(100)
+  isPinned          Boolean                 @default(false)
+  visibility        String                  @default("OWNER") @db.VarChar(30)
+  createdById       String?
+  legacyCreatedById String?
+  createdAt         DateTime                @default(now()) @db.Timestamptz
+  updatedAt         DateTime                @updatedAt @db.Timestamptz
+  legacyId          String?                 @unique
+  migrationBatchId  String?
+  client            SalesCrmClient          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy         User?                   @relation("SalesCrmClientNoteCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  migrationBatch    SalesCrmMigrationBatch? @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, createdAt])
+  @@index([migrationBatchId])
+  @@map("sales_crm_client_notes")
+}
+
+model SalesCrmTrainerActivity {
+  id                String                  @id @default(cuid())
+  trainerId         String
+  activityType      String                  @db.VarChar(100)
+  comment           String
+  metadata          Json                    @default("{}")
+  createdById       String?
+  legacyCreatedById String?
+  occurredAt        DateTime                @default(now()) @db.Timestamptz
+  createdAt         DateTime                @default(now()) @db.Timestamptz
+  legacyId          String?                 @unique
+  migrationBatchId  String?
+  trainer           SalesCrmTrainer         @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  createdBy         User?                   @relation("SalesCrmTrainerActivityCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  migrationBatch    SalesCrmMigrationBatch? @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+
+  @@index([trainerId, occurredAt])
+  @@index([migrationBatchId])
+  @@map("sales_crm_trainer_activities")
+}
+
+model SalesCrmTrainerFeedback {
+  id                String                  @id @default(cuid())
+  trainerId         String
+  requirementId     String?
+  rating            Int
+  comment           String?
+  createdById       String?
+  legacyCreatedById String?
+  createdAt         DateTime                @default(now()) @db.Timestamptz
+  legacyId          String?                 @unique
+  migrationBatchId  String?
+  trainer           SalesCrmTrainer         @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  requirement       Requirement?            @relation(fields: [requirementId], references: [id], onDelete: SetNull)
+  createdBy         User?                   @relation("SalesCrmTrainerFeedbackCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  migrationBatch    SalesCrmMigrationBatch? @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+
+  @@index([trainerId, createdAt])
+  @@index([requirementId])
+  @@index([migrationBatchId])
+  @@map("sales_crm_trainer_feedbacks")
+}
+
+model SalesCrmVendor {
+  id                    String                  @id @default(cuid())
+  companyName           String                  @db.VarChar(250)
+  normalizedCompanyName String                  @unique @db.VarChar(250)
+  email                 String
+  phone                 String?                 @db.VarChar(50)
+  normalizedPhone       String?                 @unique @db.VarChar(30)
+  gst                   String?
+  status                String                  @default("Active") @db.VarChar(30)
+  data                  Json                    @default("{}")
+  ownerId               String?
+  legacyOwnerId         String?
+  archivedAt            DateTime?               @db.Timestamptz
+  createdAt             DateTime                @default(now()) @db.Timestamptz
+  updatedAt             DateTime                @updatedAt @db.Timestamptz
+  legacyId              String?                 @unique
+  migrationBatchId      String?
+  owner                 User?                   @relation("SalesCrmVendorOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  migrationBatch        SalesCrmMigrationBatch? @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
+  @@index([archivedAt])
+  @@index([migrationBatchId])
+  @@map("sales_crm_vendors")
+}
+
+model SalesCrmServiceLine {
+  id               String                  @id @default(cuid())
+  name             String
+  category         String?                 @db.VarChar(150)
+  serviceType      String?                 @db.VarChar(150)
+  status           String                  @default("Active") @db.VarChar(30)
+  data             Json                    @default("{}")
+  ownerId          String?
+  legacyOwnerId    String?
+  archivedAt       DateTime?               @db.Timestamptz
+  createdAt        DateTime                @default(now()) @db.Timestamptz
+  updatedAt        DateTime                @updatedAt @db.Timestamptz
+  legacyId         String?                 @unique
+  migrationBatchId String?
+  owner            User?                   @relation("SalesCrmServiceLineOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  migrationBatch   SalesCrmMigrationBatch? @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
+  @@index([archivedAt])
+  @@index([migrationBatchId])
+  @@map("sales_crm_service_lines")
+}
+
+model SalesCrmLeadMasterRecord {
+  id                     String                  @id @default(cuid())
+  companyName            String                  @db.VarChar(250)
+  normalizedCompanyName  String                  @db.VarChar(250)
+  serviceInterest        String                  @default("") @db.VarChar(250)
+  pipelineStage          String?                 @db.VarChar(100)
+  convertedRequirementId String?                 @db.VarChar(100)
+  status                 String                  @default("Active") @db.VarChar(30)
+  data                   Json                    @default("{}")
+  ownerId                String?
+  legacyOwnerId          String?
+  archivedAt             DateTime?               @db.Timestamptz
+  createdAt              DateTime                @default(now()) @db.Timestamptz
+  updatedAt              DateTime                @updatedAt @db.Timestamptz
+  legacyId               String?                 @unique
+  migrationBatchId       String?
+  owner                  User?                   @relation("SalesCrmLeadMasterOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  migrationBatch         SalesCrmMigrationBatch? @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+
+  @@unique([normalizedCompanyName, serviceInterest])
+  @@index([ownerId])
+  @@index([archivedAt])
+  @@index([migrationBatchId])
+  @@map("sales_crm_lead_master_records")
 }
