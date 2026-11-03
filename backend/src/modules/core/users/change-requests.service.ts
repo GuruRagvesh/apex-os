@@ -296,16 +296,19 @@ export class ChangeRequestsService {
     const reportingManager = target.reportingManager ? await this.prisma.user.findUnique({ where: { employeeId: target.reportingManager } }) : null;
     const teamLead = target.teamLeadName ? await this.prisma.user.findUnique({ where: { employeeId: target.teamLeadName } }) : null;
 
-    const peopleReportingToMe = await this.prisma.user.findMany({
-      where: {
-        OR: [
-          { reportingManager: target.employeeId ?? undefined },
-          { teamLeadName: target.employeeId ?? undefined },
-        ],
-        isActive: true,
-      },
-      select: { id: true, name: true, designation: true },
-    });
+    // Without an employeeId nobody can link to this user; an undefined filter would match every active user.
+    const peopleReportingToMe = target.employeeId
+      ? await this.prisma.user.findMany({
+        where: {
+          OR: [
+            { reportingManager: target.employeeId },
+            { teamLeadName: target.employeeId },
+          ],
+          isActive: true,
+        },
+        select: { id: true, name: true, designation: true },
+      })
+      : [];
 
     const isTeamLead = roleName === 'TEAM_LEAD';
     const isManager = roleName === 'MANAGER';

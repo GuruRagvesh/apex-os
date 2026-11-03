@@ -95,6 +95,24 @@ describe('ChangeRequestsService', () => {
 
       await expect(service.getHierarchySummary('user2', requester)).rejects.toThrow(ForbiddenException);
     });
+
+    it('a user without an employeeId has no reports (does not list every active user)', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce({ id: 'user1', employeeId: null, role: { name: 'EMPLOYEE' } });
+      prisma.user.findMany.mockResolvedValue([{ id: 'someone' }, { id: 'everyone' }]);
+
+      const res = await service.getHierarchySummary('user1', { id: 'user1', role: { name: 'EMPLOYEE' } });
+      expect(res.peopleReportingToMe).toEqual([]);
+      expect(prisma.user.findMany).not.toHaveBeenCalled();
+    });
+
+    it('reports are matched on the exact employeeId', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce({ id: 'tl1', employeeId: 'TE-7', role: { name: 'TEAM_LEAD' } });
+      prisma.user.findMany.mockResolvedValueOnce([{ id: 'emp1', name: 'A', designation: 'Dev' }]);
+
+      const res = await service.getHierarchySummary('tl1', { id: 'tl1', role: { name: 'TEAM_LEAD' } });
+      expect(res.peopleReportingToMe).toHaveLength(1);
+      expect(prisma.user.findMany.mock.calls[0][0].where.OR).toEqual([{ reportingManager: 'TE-7' }, { teamLeadName: 'TE-7' }]);
+    });
   });
 
   describe('createChangeRequest', () => {
