@@ -54,7 +54,7 @@ describe('Phase 3 workflows (PostgreSQL)', () => {
     const timeline = new EmployeeTimelineService(h.prisma, tva);
     const calendar = new BusinessCalendarService(h.prisma, tva);
     const workingDays = new LeaveWorkingDayService(tva, timeline, calendar);
-    lwp = new UnreportedAbsenceService(h.prisma, tva, access, events, h.evaluator, workingDays);
+    lwp = new UnreportedAbsenceService(h.prisma, tva, access, events, h.evaluator, workingDays, { mode: async () => ({ mode: 'OFFICIAL' }) } as any);
   });
   afterAll(async () => {
     await h?.close();

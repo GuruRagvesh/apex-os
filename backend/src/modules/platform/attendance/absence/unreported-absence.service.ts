@@ -10,6 +10,7 @@ import { DailyAttendanceEvaluatorService } from '../evaluation/daily-attendance-
 import { describeSettlement, businessMonthOf } from '../evaluation/attendance-settlement';
 import { lockAttendanceMonth } from '../evaluation/attendance-month-lock';
 import { LeaveWorkingDayService } from '../../../operations/leave/leave-working-day.service';
+import { AttendanceProcessingService } from '../processing/attendance-processing.service';
 import { findUnreportedRuns, type DayFact } from './unreported-absence';
 
 /** How far back each run looks for the start of an unreported run. */
@@ -53,6 +54,7 @@ export class UnreportedAbsenceService {
     private readonly eventLogger: EventLoggerService,
     private readonly evaluator: DailyAttendanceEvaluatorService,
     private readonly workingDays: LeaveWorkingDayService,
+    private readonly processing: AttendanceProcessingService,
   ) {}
 
   private addDays(date: string, days: number) {
@@ -196,6 +198,14 @@ export class UnreportedAbsenceService {
   /** Daily, after the post-workday evaluation pass. */
   @Cron('0 1 * * *', { name: 'attendance-unreported-absence', timeZone: COMPANY_CRON_TIMEZONE })
   async runDaily() {
+    // Applied decisions write official LWP days, so like the 02:00 finalize
+    // this only runs in OFFICIAL mode: DISABLED and SHADOW must write nothing
+    // official, and CONFIGURATION_ERROR is refused outright.
+    const state = await this.processing.mode();
+    if (state.mode !== 'OFFICIAL') {
+      this.logger.log(`Unreported-absence run skipped: processing mode is ${state.mode}`);
+      return { users: 0, applied: 0, skipped: state.mode };
+    }
     const users = await this.prisma.user.findMany({
       where: { isActive: true, isSystemAccount: false },
       select: { id: true },
