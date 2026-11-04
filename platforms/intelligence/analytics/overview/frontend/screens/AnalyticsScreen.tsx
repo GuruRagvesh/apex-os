@@ -742,6 +742,39 @@ export default function AnalyticsScreen() {
                 />
               </div>
 
+              {(reviewerMetrics as any).reviewBacklog && (
+                <>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    {([
+                      ['Waiting 0–2 days', 'days0to2', 'slate'],
+                      ['Waiting 3–7 days', 'days3to7', 'amber'],
+                      ['Waiting 8–30 days', 'days8to30', 'red'],
+                      ['Waiting over 30 days', 'olderThan30', 'red'],
+                    ] as const).map(([label, key, warn]) => {
+                      const count: number = (reviewerMetrics as any).reviewBacklog[key] ?? 0;
+                      return (
+                        <MetricCard
+                          key={key}
+                          label={label}
+                          value={count}
+                          sub="Tickets in REVIEW, by time since submission"
+                          icon={<Clock size={16} />}
+                          color={count > 0 ? warn : 'slate'}
+                        />
+                      );
+                    })}
+                  </div>
+                  <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
+                    {(reviewerMetrics as any).reviewBacklog.oldestAgeDays === null
+                      ? 'No ticket is waiting for review.'
+                      : `Oldest waiting review: ${(reviewerMetrics as any).reviewBacklog.oldestAgeDays} day(s) since submission.`}
+                    {(reviewerMetrics as any).reviewBacklog.unknownAge > 0 &&
+                      ` ${(reviewerMetrics as any).reviewBacklog.unknownAge} waiting with no submission time recorded.`}
+                    {' '}Turnaround and SLA figures above cover decided reviews only.
+                  </p>
+                </>
+              )}
+
               {(reviewerMetrics as any).completedApprovalsCount === 0 && (
                 <p className="text-xs text-center" style={{ color: 'var(--text-tertiary)' }}>
                   No reviews completed yet. Metrics will populate once review decisions are recorded.

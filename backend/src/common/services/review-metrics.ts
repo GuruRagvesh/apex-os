@@ -121,3 +121,39 @@ export function toMetricsCycle(c: {
     priority: c.ticket?.priority ?? 'MEDIUM',
   };
 }
+
+/**
+ * Tickets still waiting for a review decision, by age since their latest
+ * submission (wall-clock days). Turnaround above covers decided reviews only,
+ * so this is what keeps the undecided backlog visible beside it.
+ */
+export interface ReviewBacklogAges {
+  total: number;
+  days0to2: number;
+  days3to7: number;
+  days8to30: number;
+  olderThan30: number;
+  /** In REVIEW with no submission time recorded: age unknown, never guessed. */
+  unknownAge: number;
+  /** Age in whole days of the longest-waiting ticket; null when none has a known age. */
+  oldestAgeDays: number | null;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function reviewBacklogAges(submittedAts: Array<Date | null>, now: Date): ReviewBacklogAges {
+  const out: ReviewBacklogAges = { total: submittedAts.length, days0to2: 0, days3to7: 0, days8to30: 0, olderThan30: 0, unknownAge: 0, oldestAgeDays: null };
+  for (const submittedAt of submittedAts) {
+    if (!submittedAt) {
+      out.unknownAge += 1;
+      continue;
+    }
+    const age = Math.max(0, Math.floor((now.getTime() - submittedAt.getTime()) / DAY_MS));
+    if (age <= 2) out.days0to2 += 1;
+    else if (age <= 7) out.days3to7 += 1;
+    else if (age <= 30) out.days8to30 += 1;
+    else out.olderThan30 += 1;
+    if (out.oldestAgeDays === null || age > out.oldestAgeDays) out.oldestAgeDays = age;
+  }
+  return out;
+}

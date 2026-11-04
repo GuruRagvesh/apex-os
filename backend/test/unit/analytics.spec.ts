@@ -125,7 +125,13 @@ describe('AnalyticsService', () => {
         { decision: 'WITHDRAWN', reviewerWorkSeconds: 99999, ticket: { priority: 'MEDIUM' },
           reviewStartedAt: new Date('2026-06-01T00:00:00Z'), reviewEndedAt: new Date('2026-06-06T09:45:00Z') },
       ]);
-      prisma.ticket.count.mockResolvedValue(4); // backlog
+      // Backlog: 4 visible tickets in REVIEW (FIXED_NOW is 2026-06-06T12:00Z).
+      prisma.ticket.findMany.mockResolvedValue([
+        { submittedAt: new Date('2026-06-06T08:00:00Z') }, // 0 days
+        { submittedAt: new Date('2026-06-01T12:00:00Z') }, // 5 days
+        { submittedAt: new Date('2026-04-01T12:00:00Z') }, // 66 days
+        { submittedAt: null },
+      ]);
 
       const result = await service.getReviewerMetrics('user-1', { id: 'user-1' });
 
@@ -140,6 +146,12 @@ describe('AnalyticsService', () => {
       expect(result.approvalSlaBreaches).toBe(1);
       expect(result.approvalSlaBreachRate).toBe(33);
       expect(result.pendingApprovalsCount).toBe(4);
+      // P1-5: the undecided backlog by age, scoped to the caller's visible REVIEW tickets.
+      expect(result.reviewBacklog).toEqual({
+        total: 4, days0to2: 1, days3to7: 1, days8to30: 0, olderThan30: 1, unknownAge: 1, oldestAgeDays: 66,
+      });
+      expect(prisma.ticket.findMany.mock.calls[0][0].where).toEqual({ status: 'REVIEW' });
+      expect(ticketAccess.buildTicketWhereForUser).toHaveBeenCalledWith({}, { id: 'user-1' });
       expect(result.approvalsToday).toBe(3);
       expect(result.approvalsThisWeek).toBe(3);
     });

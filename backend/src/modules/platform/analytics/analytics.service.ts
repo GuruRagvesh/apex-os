@@ -6,7 +6,7 @@ import { AccessPolicyService } from '../../../common/services/access-policy.serv
 import { LeaveAccessService } from '../../../common/services/leave-access.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { LEDGER_OWNER_TYPES, LEDGER_STAGES } from '../../operations/tickets/ticket-ledger.service';
-import { computeReviewerMetrics, REVIEW_METRICS_CYCLE_SELECT, toMetricsCycle } from '../../../common/services/review-metrics';
+import { computeReviewerMetrics, REVIEW_METRICS_CYCLE_SELECT, reviewBacklogAges, toMetricsCycle } from '../../../common/services/review-metrics';
 import { calculateWorkdayRuntime } from '../workday/workday.calculation';
 import { periodStart, resolveRange, secondsByDay, AnalyticsRange } from './analytics-period';
 
@@ -344,9 +344,11 @@ export class AnalyticsService {
     // Tickets waiting in review that the caller can see -- it used to count
     // every REVIEW ticket in the company, whoever asked.
     const ticketScope = await this.ticketAccess.buildTicketWhereForUser({}, currentUser);
-    const pendingApprovalsCount = await this.prisma.ticket.count({
+    const waiting = await this.prisma.ticket.findMany({
       where: this.andWhere(ticketScope, { status: 'REVIEW' }),
+      select: { submittedAt: true },
     });
+    const reviewBacklog = reviewBacklogAges(waiting.map((t) => t.submittedAt), this.tva.now());
 
     return {
       completedApprovalsCount: m.decidedReviews,
@@ -359,7 +361,9 @@ export class AnalyticsService {
       withdrawnCount: m.withdrawn,
       approvalPercent: m.approvalPercent,
       rejectionPercent: m.rejectionPercent,
-      pendingApprovalsCount,
+      pendingApprovalsCount: reviewBacklog.total,
+      // The undecided backlog by age, beside turnaround (which covers decided reviews only).
+      reviewBacklog,
       // Turnaround versus the configured review SLA, never reviewer active time.
       approvalSlaBreaches: m.reviewSlaBreaches,
       approvalSlaBreachRate: m.reviewSlaBreachRate,
