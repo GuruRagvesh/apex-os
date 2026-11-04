@@ -14,6 +14,14 @@ import { TVAService } from '../../../common/services/tva.service';
 import { COMPANY_CRON_TIMEZONE } from '../../../common/constants/company-time.constants';
 import { AttendanceAuthorityService } from '../../../common/services/attendance-authority.service';
 
+/**
+ * A MEETING break still open after this long is treated as abandoned, so it no
+ * longer holds its workday open for ever (and its day in review).
+ * shortcut: fixed constant, not a workday-policy setting; move it into the
+ * policy if HR needs a different limit.
+ */
+export const ABANDONED_MEETING_HOURS = 12;
+
 @Injectable()
 export class SchedulerService {
   private readonly logger = new Logger('SchedulerService');
@@ -252,85 +260,94 @@ export class SchedulerService {
 
       let closedCount = 0;
       let policyStopCount = 0;
+      let failedCount = 0;
+      const abandonedBefore = nowGlobal.getTime() - ABANDONED_MEETING_HOURS * 60 * 60 * 1000;
       for (const session of openSessions) {
-        // Never auto-close a workday while its owner is in a running meeting,
-        // even past midnight. The normal rules apply again once it ends.
-        if (session.breakLogs.some((b: any) => !b.endAt && b.breakType === 'MEETING')) continue;
-        const sessionAnchor = session.loginAt || session.createdAt;
-        const sessionCompanyDateStr = formatInTimeZone(sessionAnchor, timezone, 'yyyy-MM-dd');
+        // One session that fails to close must not stop the others being closed.
+        try {
+          // Never auto-close a workday while its owner is in a running meeting,
+          // even past midnight. The normal rules apply again once it ends. A
+          // meeting open longer than ABANDONED_MEETING_HOURS is not running.
+          if (session.breakLogs.some((b: any) => !b.endAt && b.breakType === 'MEETING' && b.startAt.getTime() > abandonedBefore)) continue;
+          const sessionAnchor = session.loginAt || session.createdAt;
+          const sessionCompanyDateStr = formatInTimeZone(sessionAnchor, timezone, 'yyyy-MM-dd');
 
-        if (sessionCompanyDateStr >= currentCompanyDateStr) {
-          // It's from today (or the future), check policy auto-stop
-          const { shouldStop, cutoffUtc } = shouldPolicyAutoStop(session, session.user, policy, nowGlobal, currentCompanyDateStr, sessionCompanyDateStr);
+          if (sessionCompanyDateStr >= currentCompanyDateStr) {
+            // It's from today (or the future), check policy auto-stop
+            const { shouldStop, cutoffUtc } = shouldPolicyAutoStop(session, session.user, policy, nowGlobal, currentCompanyDateStr, sessionCompanyDateStr);
           
-          if (shouldStop && cutoffUtc) {
-            // Session close, break closure, timer pause and LOGGED_OUT commit
-            // together (Phase 2D2); the notification follows only a real close.
-            const closed = await this.workdayService.finalizeWorkSessionWithPresence(session.id, {
-              effectiveEndAt: cutoffUtc,
-              terminalStatus: 'AUTO_CLOSED',
-              closureReason: 'POLICY_AUTO_STOP',
-              autoClosedAt: nowGlobal,
-              eventSource: 'system',
-              attendanceEventType: 'POLICY_AUTO_STOP',
-              ticketPauseReason: 'POLICY_AUTO_STOP',
-            }, 'LOGGED_OUT');
+            if (shouldStop && cutoffUtc) {
+              // Session close, break closure, timer pause and LOGGED_OUT commit
+              // together (Phase 2D2); the notification follows only a real close.
+              const closed = await this.workdayService.finalizeWorkSessionWithPresence(session.id, {
+                effectiveEndAt: cutoffUtc,
+                terminalStatus: 'AUTO_CLOSED',
+                closureReason: 'POLICY_AUTO_STOP',
+                autoClosedAt: nowGlobal,
+                eventSource: 'system',
+                attendanceEventType: 'POLICY_AUTO_STOP',
+                ticketPauseReason: 'POLICY_AUTO_STOP',
+              }, 'LOGGED_OUT');
 
-            if (closed.didClose) {
-              try {
-                await this.notificationEventService.sendNotification(session.userId, 'system', {
-                  title: 'Workday auto-stopped',
-                  message: 'Your workday was automatically stopped based on the company workday policy.',
-                  type: NotificationType.WARNING,
-                  link: '/dashboard',
-                  entityType: 'WORKDAY',
-                  entityId: session.id,
-                });
-              } catch (_e) {}
+              if (closed.didClose) {
+                try {
+                  await this.notificationEventService.sendNotification(session.userId, 'system', {
+                    title: 'Workday auto-stopped',
+                    message: 'Your workday was automatically stopped based on the company workday policy.',
+                    type: NotificationType.WARNING,
+                    link: '/dashboard',
+                    entityType: 'WORKDAY',
+                    entityId: session.id,
+                  });
+                } catch (_e) {}
+              }
+
+              policyStopCount++;
             }
-
-            policyStopCount++;
+            continue; // Skip midnight stale-close for current/future day
           }
-          continue; // Skip midnight stale-close for current/future day
-        }
 
-        // The session belongs to `sessionCompanyDateStr`. We want the configured
-        // autoCloseTime on THAT same day — the intended retrospective cutoff,
-        // i.e. the time the session logically ended, not the current instant.
-        const cutoffIso = `${sessionCompanyDateStr}T${autoCloseTimeConfig}:00.000`;
-        const offsetString = formatInTimeZone(sessionAnchor, timezone, 'xxx');
-        const retrospectiveCutoff = new Date(`${cutoffIso}${offsetString}`);
+          // The session belongs to `sessionCompanyDateStr`. We want the configured
+          // autoCloseTime on THAT same day — the intended retrospective cutoff,
+          // i.e. the time the session logically ended, not the current instant.
+          const cutoffIso = `${sessionCompanyDateStr}T${autoCloseTimeConfig}:00.000`;
+          const offsetString = formatInTimeZone(sessionAnchor, timezone, 'xxx');
+          const retrospectiveCutoff = new Date(`${cutoffIso}${offsetString}`);
 
-        // Session close, break closure, timer pause and LOGGED_OUT commit
-        // together (Phase 2D2); the notification follows only a real close.
-        const closed = await this.workdayService.finalizeWorkSessionWithPresence(session.id, {
-          effectiveEndAt: retrospectiveCutoff,
-          terminalStatus: 'AUTO_CLOSED',
-          closureReason: 'AUTO_CLOSE',
-          autoClosedAt: nowGlobal,
-          eventSource: 'system',
-          attendanceEventType: 'AUTO_CLOSE',
-          ticketPauseReason: 'SYSTEM',
-        }, 'LOGGED_OUT');
+          // Session close, break closure, timer pause and LOGGED_OUT commit
+          // together (Phase 2D2); the notification follows only a real close.
+          const closed = await this.workdayService.finalizeWorkSessionWithPresence(session.id, {
+            effectiveEndAt: retrospectiveCutoff,
+            terminalStatus: 'AUTO_CLOSED',
+            closureReason: 'AUTO_CLOSE',
+            autoClosedAt: nowGlobal,
+            eventSource: 'system',
+            attendanceEventType: 'AUTO_CLOSE',
+            ticketPauseReason: 'SYSTEM',
+          }, 'LOGGED_OUT');
 
-        // Notify user about auto-close
-        if (closed.didClose) {
-          try {
-            await this.notificationEventService.sendNotification(session.userId, 'system', {
-              title: 'Workday auto-closed',
-              message: 'Your workday was automatically closed at the company day boundary.',
-              type: NotificationType.WARNING,
-              link: '/dashboard',
-              entityType: 'WORKDAY',
-              entityId: session.id,
-            });
-          } catch (_e) {}
-        }
+          // Notify user about auto-close
+          if (closed.didClose) {
+            try {
+              await this.notificationEventService.sendNotification(session.userId, 'system', {
+                title: 'Workday auto-closed',
+                message: 'Your workday was automatically closed at the company day boundary.',
+                type: NotificationType.WARNING,
+                link: '/dashboard',
+                entityType: 'WORKDAY',
+                entityId: session.id,
+              });
+            } catch (_e) {}
+          }
         
-        closedCount++;
+          closedCount++;
+        } catch (err) {
+          failedCount++;
+          this.logger.error(`[scheduler] Auto-close failed for session ${session.id}: ${err}`);
+        }
       }
-      if (closedCount > 0 || policyStopCount > 0) {
-        this.logger.log(`[scheduler] Auto-closed ${closedCount} stale sessions and ${policyStopCount} policy-stopped sessions.`);
+      if (closedCount > 0 || policyStopCount > 0 || failedCount > 0) {
+        this.logger.log(`[scheduler] Auto-closed ${closedCount} stale sessions and ${policyStopCount} policy-stopped sessions; ${failedCount} failed.`);
       }
     } catch (err) {
       this.logger.error(`[scheduler] Auto-close stale sessions error: ${err}`);
