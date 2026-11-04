@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { LeaveStatus, LeaveType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TVAService } from '../../../common/services/tva.service';
@@ -27,6 +28,19 @@ import { bucketOf, type PaidBucket } from './leave-rules';
 
 export type FundingOutcome = 'PAID' | 'UNPAID' | 'PARTIAL';
 
+/**
+ * Emitted after a leave becomes (or is re-settled as) final-approved, so
+ * attendance days already evaluated for its dates can be re-evaluated.
+ * Leave owns no attendance rule; it only says which days may have changed.
+ */
+export const LEAVE_ATTENDANCE_AFFECTED = 'leave.attendance_affected';
+export interface LeaveAttendanceAffectedEvent {
+  leaveId: string;
+  userId: string;
+  startDate: Date;
+  endDate: Date;
+}
+
 export interface Settlement {
   fundingOutcome: FundingOutcome;
   paidDays: number;
@@ -42,7 +56,19 @@ export class LeaveSettlementService {
     private readonly tva: TVAService,
     private readonly balance: LeaveBalanceService,
     @Optional() private readonly compOff?: CompOffService,
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
+
+  /** After commit only: a listener must never see a leave that rolled back. */
+  private announce(leave: { id: string; userId: string; startDate: Date; endDate: Date }) {
+    const event: LeaveAttendanceAffectedEvent = {
+      leaveId: leave.id,
+      userId: leave.userId,
+      startDate: leave.startDate,
+      endDate: leave.endDate,
+    };
+    this.events?.emit(LEAVE_ATTENDANCE_AFFECTED, event);
+  }
 
   /**
    * Splits a requested duration against an available balance.
@@ -194,7 +220,7 @@ export class LeaveSettlementService {
   }): Promise<{ leave: any; settlement: Settlement | null }> {
     const approverId = input.approverId ?? input.hrApproverId;
     if (!approverId) throw new ForbiddenException('An approver is required');
-    return this.prisma.$transaction(async (tx) => {
+    const out = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "leave_requests" WHERE id = ${input.leaveId} FOR UPDATE`;
       const leave = await tx.leaveRequest.findUnique({ where: { id: input.leaveId } });
       if (!leave) throw new NotFoundException('Leave request not found');
@@ -236,6 +262,8 @@ export class LeaveSettlementService {
 
       return { leave: updated, settlement };
     });
+    this.announce(out.leave);
+    return out;
   }
 
   /**
@@ -272,10 +300,12 @@ export class LeaveSettlementService {
             setupStatus: 'RESOLVED',
           },
         });
-        return true;
+        return leave;
       });
-      if (done) settled.push(row.id);
-      else stillPending += 1;
+      if (done) {
+        settled.push(row.id);
+        this.announce(done);
+      } else stillPending += 1;
     }
     return { settled, stillPending };
   }
