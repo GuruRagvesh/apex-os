@@ -141,10 +141,15 @@ export class SalesAccessService {
     private access: AccessPolicyService,
   ) {}
 
-  async buildLeadWhereForUser(filters: any = {}, user?: any): Promise<any> {
-    const filterWhere = this.buildFilterWhere(filters);
-    const scopeWhere = await this.buildScope(user);
-    return this.andWhere(filterWhere, scopeWhere);
+  /**
+   * Leads the caller may reach: filters AND record scope AND not archived.
+   * `includeGrants: false` drops live former-owner grants, which give
+   * read-only access (used by every write path).
+   */
+  async buildLeadWhereForUser(filters: any = {}, user?: any, options: { includeGrants?: boolean } = {}): Promise<any> {
+    const filterWhere = this.buildFilterWhere(filters, user);
+    const scopeWhere = await this.buildScope(user, options.includeGrants !== false);
+    return this.andWhere(filterWhere, scopeWhere, { deletedAt: null });
   }
 
   /**
@@ -153,13 +158,20 @@ export class SalesAccessService {
    * permission problem.
    */
   async findAccessibleLead(id: string, user: any, include?: any, intent: 'read' | 'write' = 'write'): Promise<any> {
-    const existing = await this.prisma.lead.findUnique({ where: { id }, select: { id: true } });
-    if (!existing) throw new NotFoundException('Lead not found');
+    const existing = await this.prisma.lead.findUnique({ where: { id }, select: { id: true, deletedAt: true } });
+    // Archived leads are gone for everyone (read and write alike).
+    if (!existing || existing.deletedAt) throw new NotFoundException('Lead not found');
     const where = await this.buildLeadWhereForUser({}, user);
     const allowed = await this.prisma.lead.count({ where: this.andWhere({ id }, where) });
     if (!allowed) {
       if (intent === 'read') throw new NotFoundException('Lead not found');
       throw new ForbiddenException('You do not have permission to change this lead');
+    }
+    if (intent === 'write') {
+      // A former owner reaches the lead only through a grant, which is read-only.
+      const withoutGrants = await this.buildLeadWhereForUser({}, user, { includeGrants: false });
+      const writable = await this.prisma.lead.count({ where: this.andWhere({ id }, withoutGrants) });
+      if (!writable) throw new ForbiddenException('Former-owner access is read-only');
     }
     return this.prisma.lead.findUnique({ where: { id }, include });
   }
@@ -224,15 +236,28 @@ export class SalesAccessService {
     return auditScopeWhere(user.id, resolved, actorField);
   }
 
-  private buildFilterWhere(filters: any): any {
+  private buildFilterWhere(filters: any, user?: any): any {
     const where: any = {};
     if (filters.search) {
+      const term = String(filters.search);
+      const contains = { contains: term, mode: 'insensitive' };
+      // Contact fields are searchable only where the caller may see them (Admin,
+      // an explicit leads.contact.view grant, or their own leads), so search
+      // cannot be used to probe hidden emails or phone numbers.
+      const entitlement = user?.salesCrmEntitlement;
+      const canSearchAllContacts = this.access.isAdmin(user) || Boolean(entitlement?.actions?.includes('leads.contact.view'));
+      const contactFields = [{ email: contains }, { phone: contains }, { alternatePhone: contains }];
       where.OR = [
-        { company: { contains: filters.search, mode: 'insensitive' } },
-        { poc: { contains: filters.search, mode: 'insensitive' } },
-        { email: { contains: filters.search, mode: 'insensitive' } },
-        { phone: { contains: filters.search, mode: 'insensitive' } },
+        { company: contains },
+        { poc: contains },
+        { location: contains },
+        ...(canSearchAllContacts ? contactFields : user?.id ? contactFields.map((field) => ({ AND: [{ ownerId: user.id }, field] })) : []),
       ];
+    }
+    if (filters.scope === 'personal' && user?.id) where.ownerId = user.id;
+    if (filters.overdueOnly && user?.id) {
+      where.ownerId = user.id;
+      where.followups = { some: { status: 'Pending', dueAt: { lte: new Date(Date.now() - 5 * 60_000) } } };
     }
     if (filters.leadStage) where.leadStage = filters.leadStage;
     if (filters.leadSource) where.leadSource = filters.leadSource;
@@ -252,24 +277,29 @@ export class SalesAccessService {
    * SalesCrmAccessGuard evaluated for this request (SalesCrmAuthorizationService).
    * No snapshot means the call did not pass the guard: fail closed.
    */
-  private async buildScope(user?: any): Promise<any> {
+  private async buildScope(user?: any, includeGrants = true): Promise<any> {
     // Leads carry their owner department, so DEPARTMENT scope needs no member lookup.
     const resolved = await this.resolveScope(user, false);
     if (!resolved) return NO_RECORDS;
     if (resolved.level === 'COMPANY') return {};
-    return leadScopeWhere(user.id, resolved, await this.activeLeadGrantIds(user.id));
+    return leadScopeWhere(user.id, resolved, includeGrants ? await this.activeLeadGrantIds(user.id) : []);
   }
 
   /**
-   * Leads shared with this user through a live former-owner grant. The grant
-   * table (SalesCrmLeadAccessGrant) is added by schema WP-05; until it exists
-   * no lead is shared, and leadScopeWhere/activeGrantLeadIds already apply the
-   * rule once rows are returned here.
+   * Leads shared with this user through a live former-owner grant
+   * (SalesCrmLeadAccessGrant, WP-05). The grant gives read access at every
+   * scope level below COMPANY; write paths ignore it.
    */
   protected async activeLeadGrantIds(userId: string): Promise<string[]> {
-    // WP-05 replaces this stub with the grant-table query.
-    void userId;
-    return [];
+    const grants = await this.prisma.salesCrmLeadAccessGrant.findMany({
+      where: { userId, revokedAt: null },
+      select: { leadId: true, userId: true, revokedAt: true },
+    });
+    return activeGrantLeadIds(
+      grants.map((grant) => ({ leadId: grant.leadId, userId: grant.userId as string, revokedAt: grant.revokedAt })),
+      userId,
+      new Date(),
+    );
   }
 
   private entitlementFor(user: any): any | null {

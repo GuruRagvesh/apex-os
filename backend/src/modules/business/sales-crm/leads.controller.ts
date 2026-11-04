@@ -1,23 +1,70 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { LeadsService } from './leads.service';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { RequireSalesCrmAccess, RequireSalesCrmAction } from './access/sales-crm-access.guard';
+import { CheckLeadIdentityDto } from './leads/dto/check-lead-identity.dto';
+import { CreateActivityDto } from './leads/dto/create-activity.dto';
+import { CreateCallLogDto } from './leads/dto/create-call-log.dto';
+import { CreateLeadDto } from './leads/dto/create-lead.dto';
+import { CreateNoteDto } from './leads/dto/create-note.dto';
+import { LeadListQueryDto } from './leads/dto/lead-list-query.dto';
+import { StageChangeDto } from './leads/dto/stage-change.dto';
+import { UpdateActivityDto } from './leads/dto/update-activity.dto';
+import { UpdateColumnsDto } from './leads/dto/update-columns.dto';
+import { UpdateLeadDto } from './leads/dto/update-lead.dto';
+import { LeadActivityService } from './leads/lead-activity.service';
+import { LeadCallLogService } from './leads/lead-call-log.service';
+import { LeadColumnsService } from './leads/lead-columns.service';
+import { LeadNotesService } from './leads/lead-notes.service';
+import { LeadStageService } from './leads/lead-stage.service';
 
 // Every route requires authentication AND Sales CRM workspace access (class
 // level), plus the typed action for that operation. Record scope is applied in
 // SalesAccessService from the same entitlement snapshot the guard evaluated.
+// Static segments (columns, identity-check, bulk) are declared before ":id".
 @ApiTags('Sales CRM — Leads')
 @ApiBearerAuth()
 @RequireSalesCrmAccess()
 @Controller('sales-crm/leads')
 export class LeadsController {
-  constructor(private leadsService: LeadsService) {}
+  constructor(
+    private leadsService: LeadsService,
+    private stageService: LeadStageService,
+    private activityService: LeadActivityService,
+    private callLogService: LeadCallLogService,
+    private notesService: LeadNotesService,
+    private columnsService: LeadColumnsService,
+  ) {}
 
   @Get()
   @RequireSalesCrmAction('leads.view')
-  findAll(@Query() query: any, @CurrentUser() user: any) {
+  findAll(@Query() query: LeadListQueryDto, @CurrentUser() user: any) {
     return this.leadsService.findAll(query, user);
+  }
+
+  @Get('columns')
+  @RequireSalesCrmAction('leads.view')
+  getColumns(@CurrentUser() user: any) {
+    return this.columnsService.get(user);
+  }
+
+  @Put('columns')
+  @RequireSalesCrmAction('leads.view')
+  updateColumns(@Body() dto: UpdateColumnsDto, @CurrentUser() user: any) {
+    return this.columnsService.update(dto, user);
+  }
+
+  @Post('identity-check')
+  @RequireSalesCrmAction('leads.create')
+  checkIdentity(@Body() dto: CheckLeadIdentityDto) {
+    return this.leadsService.checkIdentity(dto);
+  }
+
+  @Patch('bulk')
+  @RequireSalesCrmAction('leads.bulk')
+  bulkUpdate(@Body() body: any, @CurrentUser() user: any) {
+    return this.leadsService.bulkUpdate(body, user);
   }
 
   @Get(':id')
@@ -28,20 +75,32 @@ export class LeadsController {
 
   @Post()
   @RequireSalesCrmAction('leads.create')
-  create(@Body() body: any, @CurrentUser() user: any) {
-    return this.leadsService.create(body, user);
+  create(@Body() dto: CreateLeadDto, @CurrentUser() user: any) {
+    return this.leadsService.create(dto, user);
   }
 
   @Put(':id')
   @RequireSalesCrmAction('leads.update')
-  update(@Param('id') id: string, @Body() body: any, @CurrentUser() user: any) {
-    return this.leadsService.update(id, body, user);
+  update(@Param('id') id: string, @Body() dto: UpdateLeadDto, @CurrentUser() user: any) {
+    return this.leadsService.update(id, dto, user);
   }
 
-  @Patch('bulk')
-  @RequireSalesCrmAction('leads.bulk')
-  bulkUpdate(@Body() body: any, @CurrentUser() user: any) {
-    return this.leadsService.bulkUpdate(body, user);
+  @Patch(':id')
+  @RequireSalesCrmAction('leads.update')
+  patch(@Param('id') id: string, @Body() dto: UpdateLeadDto, @CurrentUser() user: any) {
+    return this.leadsService.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @RequireSalesCrmAction('leads.delete')
+  remove(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.leadsService.remove(id, user);
+  }
+
+  @Post(':id/stage-change')
+  @RequireSalesCrmAction('leads.update')
+  changeStage(@Param('id') id: string, @Body() dto: StageChangeDto, @CurrentUser() user: any) {
+    return this.stageService.changeStage(id, dto, user);
   }
 
   @Patch(':id/owner')
@@ -50,10 +109,40 @@ export class LeadsController {
     return this.leadsService.reassignOwner(id, body, user);
   }
 
+  @Get(':id/activities')
+  @RequireSalesCrmAction('leads.view')
+  activities(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.activityService.list(id, user);
+  }
+
   @Post(':id/activities')
   @RequireSalesCrmAction('leads.activity.create')
-  addActivity(@Param('id') id: string, @Body() body: any, @CurrentUser() user: any) {
-    return this.leadsService.addActivity(id, body, user);
+  addActivity(@Param('id') id: string, @Body() dto: CreateActivityDto, @CurrentUser() user: any) {
+    return this.activityService.add(id, dto, user);
+  }
+
+  @Post(':id/call-logs')
+  @RequireSalesCrmAction('leads.activity.create')
+  addCallLog(@Param('id') id: string, @Body() dto: CreateCallLogDto, @CurrentUser() user: any, @Headers('x-idempotency-key') idempotencyKey?: string) {
+    return this.callLogService.add(id, dto, user, idempotencyKey);
+  }
+
+  @Patch(':id/activities/:activityId')
+  @RequireSalesCrmAction('leads.sensitive.edit')
+  updateActivity(@Param('id') id: string, @Param('activityId') activityId: string, @Body() dto: UpdateActivityDto, @CurrentUser() user: any) {
+    return this.activityService.update(id, activityId, dto, user);
+  }
+
+  @Delete(':id/activities/:activityId')
+  @RequireSalesCrmAction('leads.sensitive.edit')
+  deleteActivity(@Param('id') id: string, @Param('activityId') activityId: string, @CurrentUser() user: any) {
+    return this.activityService.remove(id, activityId, user);
+  }
+
+  @Post(':id/notes')
+  @RequireSalesCrmAction('leads.activity.create')
+  addNote(@Param('id') id: string, @Body() dto: CreateNoteDto, @CurrentUser() user: any) {
+    return this.notesService.add(id, dto, user);
   }
 
   @Post(':id/followups')
@@ -72,11 +161,5 @@ export class LeadsController {
   @RequireSalesCrmAction('deals.work')
   addDeal(@Param('id') id: string, @Body() body: any, @CurrentUser() user: any) {
     return this.leadsService.addDeal(id, body, user);
-  }
-
-  @Delete(':id')
-  @RequireSalesCrmAction('leads.delete')
-  remove(@Param('id') id: string, @CurrentUser() user: any) {
-    return this.leadsService.remove(id, user);
   }
 }

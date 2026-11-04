@@ -9,6 +9,11 @@ import * as request from 'supertest';
 import { JwtAuthGuard } from '../../src/shared/guards/jwt-auth.guard';
 import { LeadsController } from '../../src/modules/business/sales-crm/leads.controller';
 import { LeadsService } from '../../src/modules/business/sales-crm/leads.service';
+import { LeadStageService } from '../../src/modules/business/sales-crm/leads/lead-stage.service';
+import { LeadActivityService } from '../../src/modules/business/sales-crm/leads/lead-activity.service';
+import { LeadCallLogService } from '../../src/modules/business/sales-crm/leads/lead-call-log.service';
+import { LeadNotesService } from '../../src/modules/business/sales-crm/leads/lead-notes.service';
+import { LeadColumnsService } from '../../src/modules/business/sales-crm/leads/lead-columns.service';
 import { SalesCrmAccessGuard, SALES_CRM_REQUIREMENTS } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
 import { SalesCrmAuthorizationService } from '../../src/modules/business/sales-crm/access/sales-crm-authorization.service';
 import { SalesCrmAccessAdminController, SalesCrmAccessUsersController, SalesCrmMyAccessController } from '../../src/modules/business/sales-crm/access/sales-crm-access.controller';
@@ -63,8 +68,14 @@ describe('Sales CRM — direct API authorization', () => {
     findAll: jest.fn(async () => []), findOne: jest.fn(async () => ({})), create: jest.fn(async () => ({})),
     update: jest.fn(async () => ({})), bulkUpdate: jest.fn(async () => ({})), reassignOwner: jest.fn(async () => ({})),
     addActivity: jest.fn(async () => ({})), addFollowup: jest.fn(async () => ({})), addRequirement: jest.fn(async () => ({})),
-    addDeal: jest.fn(async () => ({})), remove: jest.fn(async () => ({})),
+    addDeal: jest.fn(async () => ({})), remove: jest.fn(async () => ({})), checkIdentity: jest.fn(async () => ({ duplicate: false })),
   };
+  const stage = { changeStage: jest.fn(async () => ({})) };
+  const activities = { list: jest.fn(async () => []), add: jest.fn(async () => ({})), update: jest.fn(async () => ({})), remove: jest.fn(async () => undefined) };
+  const callLogs = { add: jest.fn(async () => ({})) };
+  const notes = { add: jest.fn(async () => ({})) };
+  const columns = { get: jest.fn(async () => ({ columns: [] })), update: jest.fn(async () => ({ columns: [] })) };
+  const allServiceCalls = () => [leads, stage, activities, callLogs, notes, columns].flatMap((group) => Object.values(group)) as jest.Mock[];
   const authz = {
     snapshot: jest.fn(async (id: string) => {
       const p = people[id];
@@ -90,6 +101,11 @@ describe('Sales CRM — direct API authorization', () => {
       controllers: [LeadsController, SalesCrmMyAccessController, SalesCrmAccessAdminController, SalesCrmAccessUsersController],
       providers: [
         { provide: LeadsService, useValue: leads },
+        { provide: LeadStageService, useValue: stage },
+        { provide: LeadActivityService, useValue: activities },
+        { provide: LeadCallLogService, useValue: callLogs },
+        { provide: LeadNotesService, useValue: notes },
+        { provide: LeadColumnsService, useValue: columns },
         { provide: SalesCrmAuthorizationService, useValue: authz },
         { provide: SalesCrmAccessRequestsService, useValue: requests },
         { provide: SalesCrmDepartmentAccessService, useValue: departments },
@@ -115,6 +131,17 @@ describe('Sales CRM — direct API authorization', () => {
     ['post', '/sales-crm/leads/l1/requirements', 'requirements.manage'],
     ['post', '/sales-crm/leads/l1/deals', 'deals.work'],
     ['delete', '/sales-crm/leads/l1', 'leads.delete'],
+    // WP-09 additions
+    ['get', '/sales-crm/leads/columns', 'leads.view'],
+    ['put', '/sales-crm/leads/columns', 'leads.view'],
+    ['post', '/sales-crm/leads/identity-check', 'leads.create'],
+    ['patch', '/sales-crm/leads/l1', 'leads.update'],
+    ['post', '/sales-crm/leads/l1/stage-change', 'leads.update'],
+    ['get', '/sales-crm/leads/l1/activities', 'leads.view'],
+    ['post', '/sales-crm/leads/l1/call-logs', 'leads.activity.create'],
+    ['patch', '/sales-crm/leads/l1/activities/a1', 'leads.sensitive.edit'],
+    ['delete', '/sales-crm/leads/l1/activities/a1', 'leads.sensitive.edit'],
+    ['post', '/sales-crm/leads/l1/notes', 'leads.activity.create'],
   ];
 
   it.each(ROUTES)('%s %s without a session is 401', async (method, url) => {
@@ -124,7 +151,7 @@ describe('Sales CRM — direct API authorization', () => {
   it.each(ROUTES)('%s %s from a user without CRM access is 403 and never reaches the service', async (method, url) => {
     const res = await (http() as any)[method](url).set('x-test-user', 'outsider').expect(403);
     expect(res.body.code).toBe('SALES_CRM_ACCESS_DENIED');
-    expect(Object.values(leads).every((fn) => fn.mock.calls.length === 0)).toBe(true);
+    expect(allServiceCalls().every((fn) => fn.mock.calls.length === 0)).toBe(true);
   });
 
   it.each(ROUTES)('%s %s from a workspace-only user (no functions) is 403', async (method, url) => {
@@ -238,6 +265,7 @@ describe('Sales CRM — direct API authorization', () => {
 
 describe('SalesAccessService — record scope from the entitlement', () => {
   const prisma: any = {
+    salesCrmLeadAccessGrant: { findMany: jest.fn(async () => []) },
     teamMember: { findMany: jest.fn(async () => [{ userId: 'member-1' }, { userId: 'member-2' }]) },
     team: { findMany: jest.fn(async () => [{ teamLeadId: 'tl' }]) },
   };

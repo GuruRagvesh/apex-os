@@ -1,0 +1,91 @@
+import { REDACTED } from './lead.constants';
+import { LeadAccessPolicy } from './lead-access.policy';
+import { isFollowupOverdue } from '../followups/followup-logic';
+
+/**
+ * Response shaping (D09-2): Apex field names are kept and new fields are
+ * additive, so the existing client keeps working. Contact fields come back as
+ * null, and sensitive activity text as '******', for actors who may not see
+ * them (server-side redaction; the client is never the authority).
+ */
+
+const SENSITIVE_PATTERNS = [/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i, /(?:\+?\d[\d\s().-]{6,}\d)/];
+
+/** Ported from the standalone CRM: text that contains an email address or a phone number. */
+export function containsSensitiveText(value: string | null | undefined): boolean {
+  if (!value) return false;
+  return SENSITIVE_PATTERNS.some((pattern) => pattern.test(value));
+}
+
+/** Lead columns that never leave the server (migration evidence and the write-only tags shadow column). */
+const INTERNAL_LEAD_FIELDS = ['tagsNext', 'legacyOwnerId', 'legacyCreatedById', 'legacyId', 'migrationBatchId', 'accessGrants', 'phones'] as const;
+
+export interface LeadView {
+  [key: string]: unknown;
+}
+
+export function toLeadView(lead: any, user: any, policy: LeadAccessPolicy, extra: Record<string, unknown> = {}): LeadView {
+  const canViewContact = policy.canViewContact(lead, user);
+  const canEdit = policy.canMutate(lead, user);
+  const isFormerOwner = policy.isFormerOwner(lead, user);
+  const view: LeadView = { ...lead, ...extra };
+  for (const key of INTERNAL_LEAD_FIELDS) delete view[key];
+  // tags: the array column is authoritative (WP-05 expand step); the Json column stays for rollback only.
+  view.tags = canViewContact ? (lead.tagsNext ?? []) : [];
+  if (!canViewContact) {
+    view.email = null;
+    view.phone = null;
+    view.alternatePhone = null;
+  }
+  view.access = { canViewContact, canEdit, isFormerOwner, isReadOnly: !canEdit };
+  return view;
+}
+
+export function toActivityView(activity: any, lead: any, user: any, policy: LeadAccessPolicy): LeadView {
+  const redact = Boolean(activity.containsSensitiveData) && !policy.canViewActivitySensitive(lead, user);
+  const view: LeadView = { ...activity };
+  delete view.legacyCreatedById;
+  delete view.legacyId;
+  delete view.migrationBatchId;
+  if (redact) {
+    view.comment = REDACTED;
+    if (view.message) view.message = REDACTED;
+    view.stageDetails = null;
+  }
+  return view;
+}
+
+export function toFollowupView(followup: any, lead: any, user: any, policy: LeadAccessPolicy, now = new Date()): LeadView {
+  const canSeeSensitive = policy.canViewActivitySensitive(lead, user) || followup.createdById === user?.id;
+  const view: LeadView = { ...followup };
+  delete view.legacyCreatedById;
+  delete view.legacyId;
+  delete view.migrationBatchId;
+  view.isOverdue = followup.dueAt ? isFollowupOverdue({ status: followup.status, dueAt: followup.dueAt }, now) : false;
+  if (!canSeeSensitive) {
+    if (containsSensitiveText(followup.note)) view.note = REDACTED;
+    if (containsSensitiveText(followup.nextAction)) view.nextAction = REDACTED;
+  }
+  return view;
+}
+
+export function toNoteView(note: any, lead: any, user: any, policy: LeadAccessPolicy): LeadView {
+  const view: LeadView = { ...note };
+  delete view.legacyCreatedById;
+  delete view.legacyId;
+  delete view.migrationBatchId;
+  if (containsSensitiveText(note.body) && !policy.canViewActivitySensitive(lead, user)) view.body = REDACTED;
+  return view;
+}
+
+/** Detail view: the lead plus its redacted children. */
+export function toLeadDetailView(lead: any, user: any, policy: LeadAccessPolicy, now = new Date()): LeadView {
+  const view = toLeadView(lead, user, policy);
+  if (Array.isArray(lead.activities)) view.activities = lead.activities.map((a: any) => toActivityView(a, lead, user, policy));
+  if (Array.isArray(lead.followups)) view.followups = lead.followups.map((f: any) => toFollowupView(f, lead, user, policy, now));
+  if (Array.isArray(lead.notes)) view.notes = lead.notes.map((n: any) => toNoteView(n, lead, user, policy));
+  if (policy.canViewContact(lead, user) && Array.isArray(lead.phones)) {
+    view.phones = lead.phones.map((p: any) => ({ type: p.type, normalizedPhone: p.normalizedPhone }));
+  }
+  return view;
+}

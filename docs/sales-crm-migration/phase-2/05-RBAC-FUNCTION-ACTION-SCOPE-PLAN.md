@@ -77,7 +77,7 @@ Implementation: extend `SalesAccessService` with `buildRequirementWhere`, `build
 
 | Field group | Visible to | Otherwise |
 | --- | --- | --- |
-| Lead email, phone, alternate phone | `leads.contact.view` AND (Admin/SA, owner, or former owner via access grant) — source rule | `null` |
+| Lead email, phone, alternate phone | Admin/SA, the owner, or a former owner (live access grant); `leads.contact.view` additionally reveals them on in-scope leads when explicitly granted. The source rule has no permission check, and no function baseline grants `leads.contact.view`, so requiring it would hide contact data from every owner (WP-09, D09-7) | `null` |
 | Activity sensitive data (`containsSensitiveData`) | Admin/SA or owner | redacted |
 | Deal value, revenue, pipeline value | `deals.amount.view` or the deal's lead owner | `null` (masked "******" in UI) |
 | Requirement budgets | `requirements.budget.view` or owner/lead owner | `null` |

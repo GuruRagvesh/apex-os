@@ -225,7 +225,7 @@ export class UserLifecycleService {
       db.attendanceRegularization.count({
         where: { userId: { not: userId }, status: { in: ['PENDING', 'MANAGER_APPROVED'] }, OR: [{ managerApproverId: userId }, { hrApproverId: userId }] },
       }),
-      db.lead.count({ where: { ownerId: userId, leadStage: { notIn: OPEN_LEAD_EXCLUDED_STAGES } } }),
+      db.lead.count({ where: { ownerId: userId, deletedAt: null, leadStage: { notIn: OPEN_LEAD_EXCLUDED_STAGES } } }),
       db.employeeAttendanceProfile.count({
         where: {
           userId: { not: userId },

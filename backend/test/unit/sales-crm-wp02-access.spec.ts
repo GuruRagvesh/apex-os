@@ -212,9 +212,10 @@ describe('WP-02 record-scope helpers', () => {
   it('returns 404 for an out-of-scope read and 403 for an out-of-scope write', async () => {
     const prisma: any = {
       lead: {
-        findUnique: jest.fn(async () => ({ id: 'lead-1' })),
+        findUnique: jest.fn(async () => ({ id: 'lead-1', deletedAt: null })),
         count: jest.fn(async () => 0),
       },
+      salesCrmLeadAccessGrant: { findMany: jest.fn(async () => []) },
       teamMember: { findMany: jest.fn(async () => []) },
       team: { findMany: jest.fn(async () => []) },
     };

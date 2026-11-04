@@ -1,9 +1,12 @@
 export enum SalesCrmNotificationPriority { HIGH = 'HIGH', NORMAL = 'NORMAL', LOW = 'LOW' }
-export type SalesCrmLifecycleEntity = 'lead' | 'requirement' | 'followup' | 'trainer' | 'deal' | 'system';
+export type SalesCrmLifecycleEntity = 'lead' | 'requirement' | 'followup' | 'trainer' | 'client' | 'deal' | 'system';
 export interface SalesCrmLifecycleEventConfig { code: string; entityType: SalesCrmLifecycleEntity; priority: SalesCrmNotificationPriority; notifyAdmins: boolean; notifyStakeholders: boolean; includeActor: boolean; }
 const normal = SalesCrmNotificationPriority.NORMAL;
 const high = SalesCrmNotificationPriority.HIGH;
 const event = (code: string, entityType: SalesCrmLifecycleEntity, priority = normal, notifyAdmins = false, notifyStakeholders = true, includeActor = false): SalesCrmLifecycleEventConfig => ({ code, entityType, priority, notifyAdmins, notifyStakeholders, includeActor });
+/** Recorded in the audit trail only: no admin or stakeholder notification (D09-10). */
+const auditOnly = (code: string, entityType: SalesCrmLifecycleEntity): SalesCrmLifecycleEventConfig => event(code, entityType, normal, false, false, false);
+
 export const SALES_CRM_LIFECYCLE_EVENTS = {
   'lead.created': event('lead.created', 'lead'),
   'lead.stage_changed': event('lead.stage_changed', 'lead'),
@@ -24,5 +27,33 @@ export const SALES_CRM_LIFECYCLE_EVENTS = {
   'requirement.sourcing_lead_changed': event('requirement.sourcing_lead_changed', 'requirement', high, true),
   'system.alert': event('system.alert', 'system', high, true, false, true),
   'import.completed': event('import.completed', 'system', normal, false, true, true),
+  // ── Audit-only codes (complete catalogue added in WP-09) ──────────────────
+  'lead.updated': auditOnly('lead.updated', 'lead'),
+  'lead.archived': auditOnly('lead.archived', 'lead'),
+  'lead.creation_rejected_duplicate': auditOnly('lead.creation_rejected_duplicate', 'lead'),
+  'lead.activity_added': auditOnly('lead.activity_added', 'lead'),
+  'lead.activity_updated': auditOnly('lead.activity_updated', 'lead'),
+  'lead.activity_deleted': auditOnly('lead.activity_deleted', 'lead'),
+  'lead.call_logged': auditOnly('lead.call_logged', 'lead'),
+  'lead.note_added': auditOnly('lead.note_added', 'lead'),
+  'lead.owner_changed': auditOnly('lead.owner_changed', 'lead'),
+  'lead.owner_transfer_requested': auditOnly('lead.owner_transfer_requested', 'lead'),
+  'lead.owner_transfer_partially_approved': auditOnly('lead.owner_transfer_partially_approved', 'lead'),
+  'lead.owner_transfer_rejected': auditOnly('lead.owner_transfer_rejected', 'lead'),
+  'followup.updated': auditOnly('followup.updated', 'followup'),
+  'followup.deleted': auditOnly('followup.deleted', 'followup'),
+  'requirement.updated': auditOnly('requirement.updated', 'requirement'),
+  'requirement.note_added': auditOnly('requirement.note_added', 'requirement'),
+  'requirement.owner_changed': auditOnly('requirement.owner_changed', 'requirement'),
+  'requirement.transferred_to_pipeline': auditOnly('requirement.transferred_to_pipeline', 'requirement'),
+  'deal.created': auditOnly('deal.created', 'deal'),
+  'deal.updated': auditOnly('deal.updated', 'deal'),
+  'client.created': auditOnly('client.created', 'client'),
+  'client.updated': auditOnly('client.updated', 'client'),
+  'client.activity.created': auditOnly('client.activity.created', 'client'),
+  'trainer.created': auditOnly('trainer.created', 'trainer'),
+  'trainer.updated': auditOnly('trainer.updated', 'trainer'),
+  'trainer.activity.created': auditOnly('trainer.activity.created', 'trainer'),
+  'trainer.document.registered': auditOnly('trainer.document.registered', 'trainer'),
 } as const;
 export type SalesCrmLifecycleEventCode = keyof typeof SALES_CRM_LIFECYCLE_EVENTS;
