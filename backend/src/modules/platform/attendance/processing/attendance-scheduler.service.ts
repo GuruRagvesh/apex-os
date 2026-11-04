@@ -100,7 +100,8 @@ export class AttendanceSchedulerService {
   }
 
   /**
-   * Finalization of the previous day, well after it closed.
+   * Finalization of the previous day, well after it closed, plus any day in the
+   * short catch-up window that a missed night left CALCULATED.
    *
    * Separate from evaluation on purpose, and only ever over records the
    * evaluator itself considers eligible: NEEDS_REVIEW and already-locked days
@@ -116,9 +117,10 @@ export class AttendanceSchedulerService {
     if (state.mode !== 'OFFICIAL') return;
 
     const businessDate = this.previousBusinessDate();
-    const out = await this.processing.finalizeEligible(businessDate);
-    this.logger.log(
-      `[attendance] finalize ${businessDate} finalized=${out.finalized} skipped=${out.skipped} failed=${out.failed}`,
-    );
+    for (const out of await this.processing.finalizeWithCatchUp(businessDate)) {
+      this.logger.log(
+        `[attendance] finalize ${out.businessDate} finalized=${out.finalized} skipped=${out.skipped} failed=${out.failed}`,
+      );
+    }
   }
 }
