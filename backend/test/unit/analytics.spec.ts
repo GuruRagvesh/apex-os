@@ -145,6 +145,25 @@ describe('AnalyticsService', () => {
       expect(result.approvalsToday).toBe(3);
       expect(result.approvalsThisWeek).toBe(3);
     });
+
+    // P1-10: "this week" is the reporting week, Mon 00:00 IST onwards. FIXED_NOW
+    // is Sat 6 Jun 2026; the week began Mon 1 Jun 00:00 IST (31 May 18:30 UTC).
+    it('counts approvals this week from Monday 00:00 IST, not over the last 7 days', async () => {
+      const decided = (reviewEndedAt: string) => ({
+        decision: 'APPROVED', reviewerWorkSeconds: 0, ticket: { priority: 'MEDIUM' },
+        reviewStartedAt: new Date(reviewEndedAt), reviewEndedAt: new Date(reviewEndedAt),
+      });
+      prisma.reviewCycleLog.findMany.mockResolvedValue([
+        decided('2026-05-31T18:29:00Z'), // Sun 31 May 23:59 IST: last week (inside a rolling 7 days)
+        decided('2026-05-31T18:30:00Z'), // Mon 1 Jun 00:00 IST: this week
+        decided('2026-06-04T09:00:00Z'), // Thu: this week
+      ]);
+      prisma.ticket.count.mockResolvedValue(0);
+
+      const result = await service.getReviewerMetrics('user-1', { id: 'user-1' });
+
+      expect(result.approvalsThisWeek).toBe(2);
+    });
   });
 
   describe('getManagerMetrics', () => {

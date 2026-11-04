@@ -56,6 +56,24 @@ export function resolveRange(tva: TVAService, from?: string, to?: string, defaul
 }
 
 /** Start of a rolling period, at company midnight. Week = last 7 days, month = last 30, both including today. */
+/**
+ * The official Analytics reporting week (P1-10, approved 2026-11-04): Monday
+ * 00:00 to the following Monday 00:00 in company time (Asia/Kolkata), end
+ * exclusive. For figures labelled "this week" only; payroll periods, weekly
+ * offs and attendance schedules keep their own calendars.
+ */
+export function reportingWeek(tva: TVAService, businessDate: string = tva.companyBusinessDate()) {
+  const weekday = new Date(`${businessDate}T12:00:00.000Z`).getUTCDay(); // 0 = Sunday
+  const monday = addDays(businessDate, -((weekday + 6) % 7));
+  return {
+    from: monday,
+    to: addDays(monday, 6),
+    start: tva.companyInstantAt(monday, '00:00') as Date,
+    end: tva.companyInstantAt(addDays(monday, 7), '00:00') as Date,
+  };
+}
+
+/** Rolling windows ending today: 'week' is the last 7 days, as labelled on screen. */
 export function periodStart(tva: TVAService, period: 'today' | 'week' | 'month'): Date {
   const today = tva.companyBusinessDate();
   const back = period === 'week' ? 6 : period === 'month' ? 29 : 0;

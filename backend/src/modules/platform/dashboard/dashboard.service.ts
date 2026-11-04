@@ -9,7 +9,8 @@ import { calculateWorkdayRuntime } from '../workday/workday.calculation';
 import { LeaveBalanceService } from '../../operations/leave/leave-balance.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { computeReviewerMetrics, REVIEW_METRICS_CYCLE_SELECT, toMetricsCycle } from '../../../common/services/review-metrics';
-import { addDays } from '../analytics/analytics-period';
+import { addDays, reportingWeek } from '../analytics/analytics-period';
+import { completedWithinWhere } from '../../../common/constants/ticket-outcomes';
 
 @Injectable()
 export class DashboardService {
@@ -321,13 +322,14 @@ export class DashboardService {
     const projectScope = await this.buildProjectScope(user);
 
     if (['EMPLOYEE', 'INTERN'].includes(roleName)) {
-      const weekStart = this.tva.now();
-      weekStart.setDate(weekStart.getDate() - 7);
+      // Completed (DONE) in the reporting week, Mon 00:00 to next Mon 00:00 IST,
+      // by the canonical completion time; not "edited in the last 7 days".
+      const week = reportingWeek(this.tva);
       const [open, inProgress, inReview, doneThisWeek, activeProjects] = await Promise.all([
         this.prisma.ticket.count({ where: this.andWhere(ticketScope, { status: TicketStatus.OPEN }) }),
         this.prisma.ticket.count({ where: this.andWhere(ticketScope, { status: TicketStatus.IN_PROGRESS }) }),
         this.prisma.ticket.count({ where: this.andWhere(ticketScope, { status: TicketStatus.REVIEW }) }),
-        this.prisma.ticket.count({ where: this.andWhere(ticketScope, { status: TicketStatus.DONE, updatedAt: { gte: weekStart } }) }),
+        this.prisma.ticket.count({ where: this.andWhere(ticketScope, completedWithinWhere(week.start, week.end)) }),
         this.prisma.project.count({ where: this.andWhere(projectScope, { status: 'ACTIVE' }) }),
       ]);
       const overdue = await this.countOverdueTickets(ticketScope);

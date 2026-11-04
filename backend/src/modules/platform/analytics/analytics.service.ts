@@ -9,7 +9,7 @@ import { TVAService } from '../../../common/services/tva.service';
 import { LEDGER_OWNER_TYPES, LEDGER_STAGES } from '../../operations/tickets/ticket-ledger.service';
 import { computeReviewerMetrics, REVIEW_METRICS_CYCLE_SELECT, toMetricsCycle } from '../../../common/services/review-metrics';
 import { calculateWorkdayRuntime } from '../workday/workday.calculation';
-import { periodStart, resolveRange, secondsByDay, AnalyticsRange } from './analytics-period';
+import { periodStart, resolveRange, secondsByDay, AnalyticsRange, reportingWeek } from './analytics-period';
 
 // Productive employee time = the primary assignee's WORK and REWORK ledger
 // segments that count as work. (The ledger never writes a stage called
@@ -332,7 +332,8 @@ export class AnalyticsService {
     let approvalsToday = 0;
     let approvalsThisWeek = 0;
     const todayStart = periodStart(this.tva, 'today');
-    const weekStart = periodStart(this.tva, 'week');
+    // "This week" is the reporting week (Mon-Sun, IST), not the last 7 days.
+    const weekStart = reportingWeek(this.tva).start;
     for (const c of reviewCycles) {
       // Decisions only: a withdrawal is not a review the reviewer completed.
       if (!['APPROVED', 'REWORK'].includes(c.decision ?? '') || !c.reviewEndedAt) continue;
