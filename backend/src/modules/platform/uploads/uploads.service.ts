@@ -1,5 +1,6 @@
 ﻿import { BadGatewayException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { v2 as cloudinary } from 'cloudinary';
 
@@ -48,6 +49,33 @@ export class UploadsService {
     }
 
     return url;
+  }
+
+  /**
+   * Stores a Sales CRM file in authenticated object storage. CRM documents
+   * deliberately do not use the ticket module's inline/base64 fallback.
+   * This low-level method writes no database row.
+   */
+  async storeCrmFile(
+    folder: string,
+    file: { originalname: string; mimetype: string; size: number; buffer: Buffer },
+  ) {
+    if (!/^apex\/sales-crm\/(requirements|trainers|imports)\/[A-Za-z0-9_-]+$/.test(folder)) {
+      throw new BadGatewayException('Sales CRM upload folder is invalid');
+    }
+    if (!this.configured) {
+      throw new ServiceUnavailableException(
+        'Sales CRM file storage is not configured. Configure authenticated Cloudinary storage and try again.',
+      );
+    }
+    const result = await new Promise<any>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        { folder, resource_type: 'auto', type: 'authenticated', use_filename: false, unique_filename: true },
+        (err, stored) => (err ? reject(err) : resolve(stored)),
+      );
+      stream.end(file.buffer);
+    });
+    return this.toCloudinaryReference(result);
   }
 
   /**

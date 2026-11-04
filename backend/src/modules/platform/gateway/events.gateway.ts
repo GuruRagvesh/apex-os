@@ -111,6 +111,11 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     this.server.to(`user:${userId}`).emit('notification:new', { notification });
   }
 
+  /** Sales CRM uses the same authenticated per-user room, never a global broadcast. */
+  emitSalesCrmNotificationToUser(userId: string, notification: any) {
+    this.server?.to(`user:${userId}`).emit('sales-crm:notification', { notification });
+  }
+
   /** Notify the leave owner about an approval/rejection decision */
   emitLeaveStatusChanged(leaveId: string, status: string, userId: string) {
     this.server.to(`user:${userId}`).emit('leave:status_changed', { leaveId, status });

@@ -1,0 +1,146 @@
+import { BadRequestException, ConflictException, PayloadTooLargeException, ServiceUnavailableException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { NotificationType } from '@prisma/client';
+import { SalesCrmAuditService } from '../../src/modules/business/sales-crm/common/sales-crm-audit.service';
+import { SalesCrmEventsService } from '../../src/modules/business/sales-crm/common/sales-crm-events.service';
+import { SalesCrmFileService } from '../../src/modules/business/sales-crm/common/sales-crm-file.service';
+import { SalesCrmIdempotencyService } from '../../src/modules/business/sales-crm/common/sales-crm-idempotency.service';
+import { SALES_CRM_LIFECYCLE_EVENTS } from '../../src/modules/business/sales-crm/common/sales-crm-lifecycle-events';
+import { SalesCrmNotificationService } from '../../src/modules/business/sales-crm/common/sales-crm-notification.service';
+import { SalesCrmRealtimeService } from '../../src/modules/business/sales-crm/common/sales-crm-realtime.service';
+import { SalesCrmRecipientResolverService } from '../../src/modules/business/sales-crm/common/sales-crm-recipient-resolver.service';
+import { UploadsService } from '../../src/modules/platform/uploads/uploads.service';
+
+const notificationInput = (over: Record<string, unknown> = {}) => ({
+  sourceEventId: 'event-1', actorId: 'actor-1', targetUserId: 'user-1',
+  eventType: 'lead.created', entityType: 'lead', entityId: 'lead-1',
+  leadId: 'lead-1', title: 'Lead created', message: 'A lead was created.', ...over,
+});
+
+describe('WP-07 Sales CRM common services', () => {
+  describe('audit', () => {
+    it('requires an Apex actor and redacts secrets recursively', async () => {
+      const create = jest.fn().mockResolvedValue({ id: 'audit-1' });
+      const service = new SalesCrmAuditService({ activityLog: { create } } as any);
+      await expect(service.record({ actorId: '', action: 'x', entityType: 'sales_crm.lead' })).rejects.toBeInstanceOf(BadRequestException);
+      await service.record({ actorId: 'u1', action: 'crm.lead.updated', entityType: 'sales_crm.lead', before: { password: 'plain' }, metadata: { nested: { apiKey: 'secret', safe: 1 } } });
+      const details = create.mock.calls[0][0].data.details;
+      expect(details.before.password).toBe('[REDACTED]');
+      expect(details.metadata.nested.apiKey).toBe('[REDACTED]');
+      expect(details.metadata.nested.safe).toBe(1);
+    });
+  });
+
+  describe('idempotency', () => {
+    it('canonicalizes objects and accepts an exact replay', async () => {
+      const rows = new Map<string, any>();
+      const db = { salesCrmIdempotencyKey: {
+        findUnique: jest.fn(({ where }: any) => rows.get(where.key) ?? null),
+        create: jest.fn(({ data }: any) => { rows.set(data.key, data); return data; }),
+      } };
+      const service = new SalesCrmIdempotencyService(db as any);
+      expect(service.fingerprint({ b: 2, a: 1 })).toBe(service.fingerprint({ a: 1, b: 2 }));
+      await expect(service.claim('stage', 'k1', { a: 1 })).resolves.toMatchObject({ replay: false });
+      await expect(service.claim('stage', 'k1', { a: 1 })).resolves.toMatchObject({ replay: true });
+      await expect(service.claim('stage', 'k1', { a: 2 })).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('handles a concurrent unique-key race as a replay', async () => {
+      const fingerprint = new SalesCrmIdempotencyService({} as any).fingerprint({ a: 1 });
+      let reads = 0;
+      const db = { salesCrmIdempotencyKey: {
+        findUnique: jest.fn(() => (++reads === 1 ? null : { key: 'k', scope: 's', responseHash: fingerprint })),
+        create: jest.fn(() => { throw { code: 'P2002' }; }),
+      } };
+      await expect(new SalesCrmIdempotencyService(db as any).claim('s', 'k', { a: 1 })).resolves.toMatchObject({ replay: true });
+    });
+  });
+
+  describe('notifications and realtime', () => {
+    it('writes history only to the CRM table and never delivers', async () => {
+      const tx = { salesCrmNotification: { create: jest.fn().mockResolvedValue({ id: 'history-1' }) }, notification: { create: jest.fn() } };
+      const realtime = { deliver: jest.fn() };
+      const service = new SalesCrmNotificationService(realtime as any);
+      await service.persistHistorical(tx as any, { ...notificationInput({ sourceEventId: null }), legacyId: 'legacy-1', migrationBatchId: 'batch-1' } as any);
+      expect(tx.salesCrmNotification.create).toHaveBeenCalledTimes(1);
+      expect(tx.notification.create).not.toHaveBeenCalled();
+      expect(realtime.deliver).not.toHaveBeenCalled();
+    });
+
+    it('writes both durable rows in the transaction and emits only after explicit post-commit delivery', async () => {
+      const tx = {
+        salesCrmNotification: { upsert: jest.fn().mockResolvedValue({ id: 'crm-1' }) },
+        notification: { upsert: jest.fn().mockResolvedValue({ id: 'n1', title: 'Lead created', message: 'A lead was created.', type: NotificationType.INFO, link: '/sales-crm/leads/lead-1', entityId: 'lead-1', entityType: 'sales_crm', dedupeKey: 'event-1' }) },
+      };
+      const realtime = { deliver: jest.fn() };
+      const service = new SalesCrmNotificationService(realtime as any);
+      const envelope = await service.persistNew(tx as any, notificationInput({ actionUrl: '/sales-crm/leads/lead-1' }) as any);
+      expect(tx.salesCrmNotification.upsert).toHaveBeenCalledTimes(1);
+      expect(tx.notification.upsert).toHaveBeenCalledTimes(1);
+      expect(realtime.deliver).not.toHaveBeenCalled();
+      service.deliverAfterCommit(envelope);
+      expect(realtime.deliver).toHaveBeenCalledWith(envelope);
+    });
+
+    it('emits to the target user room through the dedicated CRM gateway helper', () => {
+      const gateway = { emitSalesCrmNotificationToUser: jest.fn() };
+      const service = new SalesCrmRealtimeService(gateway as any);
+      service.deliver({ userId: 'u1', eventKey: 'lead.created', notification: { id: 'n', title: 't', message: 'm', type: NotificationType.INFO, link: null, entityId: 'l', entityType: 'sales_crm', dedupeKey: 'e' } });
+      expect(gateway.emitSalesCrmNotificationToUser).toHaveBeenCalledWith('u1', expect.objectContaining({ id: 'n' }));
+    });
+  });
+
+  describe('recipient resolver and lifecycle service', () => {
+    it('keeps only active CRM-entitled stakeholders, excludes the actor, and has no broad fallback', async () => {
+      const tx = {
+        lead: { findUnique: jest.fn().mockResolvedValue({ ownerId: 'owner' }) },
+        user: { findMany: jest.fn().mockResolvedValue([{ id: 'admin' }]) },
+      };
+      const authorization = { snapshot: jest.fn(async (id: string) => ({ hasWorkspaceAccess: id !== 'blocked' })) };
+      const resolver = new SalesCrmRecipientResolverService(authorization as any);
+      await expect(resolver.resolve(tx as any, { eventType: 'lead.created', actorId: 'actor', leadId: 'lead-1', explicitTargetUserIds: ['blocked'] })).resolves.toEqual(['owner']);
+      await expect(resolver.resolve({ lead: { findUnique: jest.fn().mockResolvedValue(null) }, user: { findMany: jest.fn() } } as any, { eventType: 'lead.created', actorId: 'actor', leadId: 'missing' })).resolves.toEqual([]);
+    });
+
+    it('ports the complete approved lifecycle catalogue and returns post-commit envelopes', async () => {
+      expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).toHaveLength(19);
+      const audit = { record: jest.fn() };
+      const recipients = { resolve: jest.fn().mockResolvedValue(['u1']) };
+      const notifications = { persistNewBatch: jest.fn().mockResolvedValue([{ userId: 'u1' }]), deliverAfterCommit: jest.fn() };
+      const service = new SalesCrmEventsService(audit as any, recipients as any, notifications as any);
+      const result = await service.record({} as any, { eventType: 'lead.created', aggregateId: 'l1', actorId: 'a1', leadId: 'l1', title: 'Created', message: 'Created' });
+      expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'a1', action: 'crm.lead.created' }), expect.anything());
+      expect(result).toEqual([{ userId: 'u1' }]);
+      expect(notifications.deliverAfterCommit).not.toHaveBeenCalled();
+      service.deliverAfterCommit(result as any);
+      expect(notifications.deliverAfterCommit).toHaveBeenCalledWith(result);
+    });
+  });
+
+  describe('files', () => {
+    const pdf = { originalname: '../proposal.pdf', mimetype: 'application/pdf', size: 3, buffer: Buffer.from('pdf') };
+
+    it('validates, stores authenticated metadata, hashes content and sanitizes names', async () => {
+      const prisma = { salesCrmFile: { create: jest.fn(({ data }: any) => ({ id: 'f1', ...data })) } };
+      const uploads = { storeCrmFile: jest.fn().mockResolvedValue('cloudinary:authenticated:raw:key:pdf'), discardStoredFile: jest.fn() };
+      const result: any = await new SalesCrmFileService(prisma as any, uploads as any).store('requirements', 'r1', pdf, 'u1');
+      expect(uploads.storeCrmFile).toHaveBeenCalledWith('apex/sales-crm/requirements/r1', expect.objectContaining({ originalname: '._proposal.pdf' }));
+      expect(result.checksumSha256).toHaveLength(64);
+      expect(result.sizeBytes).toBe(BigInt(3));
+    });
+
+    it('rejects disallowed and oversized files and cleans storage when the row fails', async () => {
+      const uploads = { storeCrmFile: jest.fn().mockResolvedValue('cloudinary:authenticated:raw:key:pdf'), discardStoredFile: jest.fn().mockResolvedValue(undefined) };
+      const service = new SalesCrmFileService({ salesCrmFile: { create: jest.fn().mockRejectedValue(new Error('db')) } } as any, uploads as any);
+      await expect(service.store('imports', 'b1', { ...pdf, mimetype: 'application/x-msdownload' }, 'u1')).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.store('imports', 'b1', { ...pdf, size: 6 * 1024 * 1024 }, 'u1')).rejects.toBeInstanceOf(PayloadTooLargeException);
+      await expect(service.store('requirements', 'r1', pdf, 'u1')).rejects.toThrow('db');
+      expect(uploads.discardStoredFile).toHaveBeenCalled();
+    });
+
+    it('fails closed when authenticated CRM storage is unavailable', async () => {
+      const uploads = new UploadsService({} as any, new ConfigService({}));
+      await expect(uploads.storeCrmFile('apex/sales-crm/requirements/r1', pdf)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+});
