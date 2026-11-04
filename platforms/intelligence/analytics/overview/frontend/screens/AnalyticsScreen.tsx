@@ -975,7 +975,7 @@ export default function AnalyticsScreen() {
                 <MetricCard
                   label="Rework Rate"
                   value={fmtPct((reworkAnalytics as any).reworkRate)}
-                  sub="% of tickets that required at least one rework"
+                  sub="% of reviewed tickets sent back at least once"
                   icon={<RotateCcw size={16} />}
                   color={(reworkAnalytics as any).reworkRate > 25 ? 'red' : (reworkAnalytics as any).reworkRate > 10 ? 'amber' : 'green'}
                 />

@@ -6,7 +6,7 @@ import { AccessPolicyService } from '../../../common/services/access-policy.serv
 import { LeaveAccessService } from '../../../common/services/leave-access.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { LEDGER_OWNER_TYPES, LEDGER_STAGES } from '../../operations/tickets/ticket-ledger.service';
-import { computeReviewerMetrics, REVIEW_METRICS_CYCLE_SELECT, toMetricsCycle } from '../../../common/services/review-metrics';
+import { computeReviewerMetrics, DECIDED_REVIEW_DECISIONS, REVIEW_METRICS_CYCLE_SELECT, toMetricsCycle } from '../../../common/services/review-metrics';
 import { calculateWorkdayRuntime } from '../workday/workday.calculation';
 import { periodStart, resolveRange, secondsByDay, AnalyticsRange } from './analytics-period';
 
@@ -505,18 +505,25 @@ export class AnalyticsService {
     });
 
     const reworkCount = tickets.reduce((acc, t) => acc + t.reworkCount, 0);
-    const totalTickets = await this.prisma.ticket.count({ where: ticketScope });
-    const reworkRate = totalTickets > 0 ? Math.round((tickets.length / totalTickets) * 100) : 0;
 
-    // Rework decisions on visible tickets, by the person who did the work and
-    // by task type. Real rows, not placeholders.
-    const cycles = await this.prisma.reviewCycleLog.findMany({
-      where: { decision: 'REWORK', ticket: ticketScope },
+    // Decided review cycles on visible tickets. Rework rate = tickets with at
+    // least one REWORK decision ÷ tickets with at least one decision: a ticket
+    // never reviewed cannot have been sent back, so it is not in the base.
+    const decided = await this.prisma.reviewCycleLog.findMany({
+      where: { decision: { in: [...DECIDED_REVIEW_DECISIONS] }, ticket: ticketScope },
       select: {
+        ticketId: true,
+        decision: true,
         assignee: { select: { id: true, name: true } },
         ticket: { select: { taskType: { select: { id: true, name: true } } } },
       },
     });
+    const cycles = decided.filter((c) => c.decision === 'REWORK');
+    const decidedTickets = new Set(decided.map((c) => c.ticketId)).size;
+    const reworkedTickets = new Set(cycles.map((c) => c.ticketId)).size;
+    const reworkRate = decidedTickets > 0 ? Math.round((reworkedTickets / decidedTickets) * 100) : 0;
+
+    // Rework decisions by the person who did the work and by task type.
     const byEmployee = new Map<string, { userId: string; name: string; count: number }>();
     const byType = new Map<string, { typeId: string; name: string; count: number }>();
     for (const c of cycles) {

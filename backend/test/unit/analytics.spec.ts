@@ -194,18 +194,39 @@ describe('AnalyticsService', () => {
   });
 
   describe('getReworkAnalytics', () => {
-    it('calculates rework rate correctly', async () => {
+    // P1-4: rework rate = tickets with >= 1 REWORK decision ÷ tickets with >= 1
+    // decision. It used to divide by every visible ticket, open ones included.
+    it('divides reworked tickets by reviewed tickets, not by every visible ticket', async () => {
       prisma.ticket.findMany.mockResolvedValue([
         { id: 't1', reworkCount: 2 },
         { id: 't2', reworkCount: 1 }
       ]);
-      prisma.ticket.count.mockResolvedValue(10); // total tickets
+      prisma.ticket.count.mockResolvedValue(10); // visible tickets: must not be the base any more
+      prisma.reviewCycleLog.findMany.mockResolvedValue([
+        { ticketId: 't1', decision: 'REWORK', assignee: { id: 'u1', name: 'A' }, ticket: { taskType: null } },
+        { ticketId: 't1', decision: 'APPROVED', assignee: { id: 'u1', name: 'A' }, ticket: { taskType: null } },
+        { ticketId: 't2', decision: 'REWORK', assignee: { id: 'u2', name: 'B' }, ticket: { taskType: null } },
+        { ticketId: 't3', decision: 'APPROVED', assignee: null, ticket: { taskType: null } },
+        { ticketId: 't4', decision: 'APPROVED', assignee: null, ticket: { taskType: null } },
+      ]);
 
       const result = await service.getReworkAnalytics({ id: 'user-1' });
 
       expect(result.reworkCount).toBe(3);
-      expect(result.reworkRate).toBe(20); // 2 out of 10
-      expect(result.mostReworkedEmployees).toEqual([]);
+      expect(result.reworkRate).toBe(50); // t1, t2 of 4 reviewed tickets
+      expect(result.reworkDecisions).toBe(2);
+      expect(result.mostReworkedEmployees.map((e: any) => e.userId)).toEqual(['u1', 'u2']);
+      expect(prisma.ticket.count).not.toHaveBeenCalled();
+    });
+
+    it('counts only decided cycles (APPROVED or REWORK), never WITHDRAWN', async () => {
+      prisma.ticket.findMany.mockResolvedValue([]);
+      prisma.reviewCycleLog.findMany.mockResolvedValue([]);
+
+      const result = await service.getReworkAnalytics({ id: 'user-1' });
+
+      expect(prisma.reviewCycleLog.findMany.mock.calls[0][0].where.decision).toEqual({ in: ['APPROVED', 'REWORK'] });
+      expect(result.reworkRate).toBe(0);
     });
   });
 
