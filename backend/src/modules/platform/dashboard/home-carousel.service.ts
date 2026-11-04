@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { COMPLETED_TICKET_STATUSES } from '../../../common/constants/ticket-outcomes';
+import { completedWithinWhere, newestCompleted } from '../../../common/constants/ticket-outcomes';
 import { DailyAttendanceEvaluationState, DailyAttendanceStatus, NotificationType, TicketStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -213,24 +213,17 @@ export class HomeCarouselService {
 
   private async getRecognition(user: any, now: Date) {
     const scope = await this.ticketAccess.buildTicketWhereForUser({}, user);
-    const tickets = await this.prisma.ticket.findMany({
-      where: {
-        AND: [
-          scope,
-          { status: { in: COMPLETED_TICKET_STATUSES } },
-          { resolvedAt: { gte: new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000) } },
-        ],
-      },
-      select: { id: true, ticketId: true, title: true, resolvedAt: true, assignedTo: { select: { name: true } } },
-      orderBy: { resolvedAt: 'desc' },
-      take: 5,
+    // Bounded to 14 days, then newest by the canonical completion time.
+    const candidates = await this.prisma.ticket.findMany({
+      where: { AND: [scope, completedWithinWhere(new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000))] },
+      select: { id: true, ticketId: true, title: true, status: true, closedAt: true, resolvedAt: true, actualCompletedAt: true, assignedTo: { select: { name: true } } },
     });
-    return tickets.map((ticket) => ({
+    return newestCompleted(candidates, 5).map((ticket) => ({
       id: ticket.id,
       person: ticket.assignedTo?.name ?? 'Team member',
       title: ticket.title,
       ticketId: ticket.ticketId,
-      date: ticket.resolvedAt,
+      date: ticket.completedAt,
       url: `/tickets/${ticket.id}`,
     }));
   }

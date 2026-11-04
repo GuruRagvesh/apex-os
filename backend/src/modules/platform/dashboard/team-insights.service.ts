@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
-import { COMPLETED_TICKET_STATUSES } from '../../../common/constants/ticket-outcomes';
+import { completedWithinWhere, ticketCompletedAt } from '../../../common/constants/ticket-outcomes';
 import { TicketStatus } from '@prisma/client';
 import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -108,14 +108,18 @@ function ticketStatusAt(ticket: any, instant: Date): TicketStatus | null {
   return TicketStatus.OPEN;
 }
 
-/** Completed (DONE, never CLOSED/cancelled) within the period. */
+/** Completed (DONE, never CLOSED/cancelled) within the period, by the canonical completion time. */
 function ticketCompletedIn(ticket: any, range: Range): boolean {
-  if (ticket.status !== TicketStatus.DONE) return false;
-  const completedAt = ticketCompletionAt(ticket);
+  const completedAt = ticketCompletedAt(ticket);
   return !!completedAt && completedAt >= range.start && completedAt < range.end;
 }
 
-function ticketCompletionAt(ticket: any): Date | null {
+/**
+ * When a ticket finished either way (DONE or CLOSED), for "is it still open /
+ * can it be overdue" questions. Not the completion KPI: that is
+ * ticketCompletedAt (DONE only) in common/constants/ticket-outcomes.ts.
+ */
+function ticketResolvedAt(ticket: any): Date | null {
   const milestone = ticket.closedAt ?? ticket.resolvedAt ?? ticket.actualCompletedAt ?? null;
   if (milestone) return milestone;
   const transition = [...(ticket.history ?? [])]
@@ -125,7 +129,7 @@ function ticketCompletionAt(ticket: any): Date | null {
 }
 
 export function ticketOverduePhase(ticket: any, asOf: Date): 'EXECUTION' | 'REVIEW' | null {
-  const completedAt = ticketCompletionAt(ticket);
+  const completedAt = ticketResolvedAt(ticket);
   if (completedAt && completedAt <= asOf) return null;
   // Blocked since before asOf: still blocked then, so its SLA was paused, the
   // same rule as TicketTimingService. Earlier, ended blocks are not recorded.
@@ -1004,7 +1008,7 @@ export class TeamInsightsService {
     return projects.map((project) => {
       const inPeriod = (ticket: any) => activeTicketIds.has(ticket.id)
         || ACTIVE_TICKET_STATUSES.some((status) => ticketHadStatus(ticket, status, range))
-        || (() => { const completedAt = ticketCompletionAt(ticket); return completedAt && completedAt >= range.start && completedAt < range.end; })();
+        || (() => { const completedAt = ticketResolvedAt(ticket); return completedAt && completedAt >= range.start && completedAt < range.end; })();
       const mine = project.tickets.filter((ticket) => assignment(ticket) && inPeriod(ticket));
       const completedInPeriod = (ticket: any) => ticketCompletedIn(ticket, range);
       const done = mine.filter(completedInPeriod).length;
@@ -1052,7 +1056,7 @@ export class TeamInsightsService {
       const active = statuses.filter(({ status }) => status != null && ACTIVE_TICKET_STATUSES.includes(status)).length;
       const inProgress = statuses.filter(({ status }) => status === TicketStatus.IN_PROGRESS).length;
       const done = project.tickets.filter((ticket) => {
-        const completedAt = ticketCompletionAt(ticket);
+        const completedAt = ticketResolvedAt(ticket);
         return completedAt && completedAt >= range.start && completedAt < range.end;
       }).length;
       const inferredDepartments = [...new Map(project.tickets
@@ -1102,13 +1106,7 @@ export class TeamInsightsService {
       }),
       this.prisma.ticket.findMany({
         where: {
-          AND: [assignment, { status: { in: COMPLETED_TICKET_STATUSES } }, {
-            OR: [
-              { actualCompletedAt: { gte: range.start, lt: range.end } },
-              { closedAt: { gte: range.start, lt: range.end } },
-              { resolvedAt: { gte: range.start, lt: range.end } },
-            ],
-          }],
+          AND: [assignment, completedWithinWhere(range.start, range.end)],
         },
         select: { assignedToId: true, assignees: { select: { userId: true } } },
       }),

@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { COMPLETED_TICKET_STATUSES } from '../../../common/constants/ticket-outcomes';
+import { completedWithinWhere, newestCompleted } from '../../../common/constants/ticket-outcomes';
 import { LeaveStatus, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
@@ -273,9 +273,8 @@ export class HomeExperienceService {
         select: { id: true, startDate: true, user: { select: { name: true } } }, take: 6, orderBy: { startDate: 'asc' },
       }),
       this.prisma.ticket.findMany({
-        where: this.andWhere(scope, { status: { in: COMPLETED_TICKET_STATUSES }, resolvedAt: { gte: new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000) } }),
-        select: { id: true, ticketId: true, title: true, resolvedAt: true, assignedTo: { select: { name: true } } },
-        orderBy: { resolvedAt: 'desc' }, take: 3,
+        where: this.andWhere(scope, completedWithinWhere(new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000))),
+        select: { id: true, ticketId: true, title: true, status: true, closedAt: true, resolvedAt: true, actualCompletedAt: true, assignedTo: { select: { name: true } } },
       }),
       this.prisma.employeeProfileChangeRequest.findMany({
         where: { currentApproverId: user.id, status: { startsWith: 'PENDING' } },
@@ -352,9 +351,10 @@ export class HomeExperienceService {
         ticketReviewLabel: isContributor ? 'In review' : 'Ticket reviews',
         leaveReviewLabel: isContributor && !user.isHR ? 'My leave requests' : 'Leave reviews',
       },
-      recognition: recognitionTickets.map((ticket) => ({
+      // Newest three by the canonical completion time (ticket-outcomes.ts).
+      recognition: newestCompleted(recognitionTickets, 3).map((ticket) => ({
         id: ticket.id, person: ticket.assignedTo?.name ?? 'Team member', title: ticket.title,
-        ticketId: ticket.ticketId, date: ticket.resolvedAt, url: `/tickets/${ticket.id}`,
+        ticketId: ticket.ticketId, date: ticket.completedAt, url: `/tickets/${ticket.id}`,
       })),
       personalSummary,
       team,

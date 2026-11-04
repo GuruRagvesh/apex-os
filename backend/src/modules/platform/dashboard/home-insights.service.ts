@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { COMPLETED_TICKET_STATUSES } from '../../../common/constants/ticket-outcomes';
+import { completedWithinWhere, ticketCompletedAt } from '../../../common/constants/ticket-outcomes';
 import { LeaveStatus, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { LeaveAccessService } from '../../../common/services/leave-access.service';
@@ -7,8 +7,6 @@ import { TVAService } from '../../../common/services/tva.service';
 import { addDays } from '../analytics/analytics-period';
 import { LeaveService } from '../../operations/leave/leave.service';
 
-// Completed only: CLOSED is cancelled (common/constants/ticket-outcomes.ts).
-const DONE_STATUSES = COMPLETED_TICKET_STATUSES;
 const LEAD_ROLES = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
 /** Two months plus a week covers a calendar month and the week before it. */
 const MAX_RANGE_DAYS = 70;
@@ -128,8 +126,9 @@ export class HomeInsightsService {
 
     const [done, submitted, created, logs] = await Promise.all([
       this.prisma.ticket.findMany({
-        where: this.andWhere(mine, { status: { in: DONE_STATUSES }, closedAt: inRange }),
-        select: { id: true, ticketId: true, title: true, closedAt: true, estimatedMinutes: true },
+        // Completed (DONE) in the range by the canonical completion time (ticket-outcomes.ts).
+        where: this.andWhere(mine, completedWithinWhere(rangeStart, rangeEnd)),
+        select: { id: true, ticketId: true, title: true, status: true, closedAt: true, resolvedAt: true, actualCompletedAt: true, estimatedMinutes: true },
       }),
       this.prisma.ticket.findMany({
         where: this.andWhere(mine, { submittedAt: inRange }),
@@ -160,7 +159,7 @@ export class HomeInsightsService {
     const bucket = (at: Date | null | undefined) => (at ? days.get(this.tva.companyBusinessDate(at)) : undefined);
 
     for (const t of done) {
-      const row = bucket(t.closedAt);
+      const row = bucket(ticketCompletedAt(t));
       if (!row) continue;
       row.ticketsDone += 1;
       row.estimatedMinutesDone += t.estimatedMinutes ?? 0;

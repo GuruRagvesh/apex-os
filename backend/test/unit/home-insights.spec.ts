@@ -69,7 +69,7 @@ describe('HomeInsightsService', () => {
   it('buckets done tickets by company date, not UTC date', async () => {
     prisma.ticket.findMany
       // closed 2026-10-06 20:00 UTC = 2026-10-07 01:30 IST
-      .mockResolvedValueOnce([{ id: 't1', ticketId: 'TKT-1', title: 'A', closedAt: new Date('2026-10-06T20:00:00Z'), estimatedMinutes: 60 }])
+      .mockResolvedValueOnce([{ id: 't1', ticketId: 'TKT-1', title: 'A', status: 'DONE', closedAt: new Date('2026-10-06T20:00:00Z'), estimatedMinutes: 60 }])
       .mockResolvedValueOnce([]);
     const days = await make().getDailyProductivity(employee, '2026-10-06', '2026-10-07');
     expect(days.map((d) => d.ticketsDone)).toEqual([0, 1]);

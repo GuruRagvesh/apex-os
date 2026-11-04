@@ -1,5 +1,5 @@
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { COMPLETED_TICKET_STATUSES } from '../../../common/constants/ticket-outcomes';
+import { COMPLETED_TICKET_STATUSES, completedWithinWhere, ticketCompletedAt } from '../../../common/constants/ticket-outcomes';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TicketAccessService } from '../../../common/services/ticket-access.service';
 import { TicketTimingService } from '../../../common/services/ticket-timing.service';
@@ -109,8 +109,9 @@ export class AnalyticsService {
     return project;
   }
 
-  private completedAt(t: { actualCompletedAt?: Date | null; resolvedAt?: Date | null; closedAt?: Date | null }): Date | null {
-    return t.actualCompletedAt ?? t.resolvedAt ?? t.closedAt ?? null;
+  /** The canonical completion time (common/constants/ticket-outcomes.ts). */
+  private completedAt(t: { status: string; actualCompletedAt?: Date | null; resolvedAt?: Date | null; closedAt?: Date | null }): Date | null {
+    return ticketCompletedAt(t);
   }
 
   // ── PHASE 1: EMPLOYEE METRICS (all time) ─────────────────────────────────────
@@ -212,15 +213,11 @@ export class AnalyticsService {
       }),
       this.prisma.ticket.findMany({
         where: {
-          assignedToId: { in: userIds }, status: { in: COMPLETED as any },
+          assignedToId: { in: userIds },
           ...(project ? { projectId: project.id } : {}),
-          OR: [
-            { actualCompletedAt: { gte: range.start, lt: range.end } },
-            { resolvedAt: { gte: range.start, lt: range.end } },
-            { closedAt: { gte: range.start, lt: range.end } },
-          ],
+          ...completedWithinWhere(range.start, range.end),
         },
-        select: { assignedToId: true, actualCompletedAt: true, resolvedAt: true, closedAt: true },
+        select: { assignedToId: true, status: true, actualCompletedAt: true, resolvedAt: true, closedAt: true },
       }),
       this.prisma.reviewCycleLog.findMany({
         where: {
@@ -442,7 +439,7 @@ export class AnalyticsService {
       where: this.andWhere(ticketScope, { status: { in: COMPLETED as any } }),
       select: {
         id: true, priority: true, executionDueAt: true, actualStartAt: true, estimatedMinutes: true, dueDate: true,
-        submittedAt: true, actualCompletedAt: true, resolvedAt: true, closedAt: true,
+        status: true, submittedAt: true, actualCompletedAt: true, resolvedAt: true, closedAt: true,
         reviewCycles: { select: { createdAt: true }, orderBy: { cycleNo: 'asc' }, take: 1 },
       },
     });
@@ -566,15 +563,8 @@ export class AnalyticsService {
       this.prisma.leaveRequest.count({ where: this.andWhere(leaveScope, { status: 'PENDING' }) }),
       this.prisma.ticket.count({ where: this.andWhere(ticketScope, { createdAt: { gte: since } }) }),
       this.prisma.ticket.count({
-        where: this.andWhere(ticketScope, {
-          status: { in: COMPLETED },
-          // Same completion moment as completedAt(): first stamp present wins.
-          OR: [
-            { actualCompletedAt: { gte: since } },
-            { actualCompletedAt: null, resolvedAt: { gte: since } },
-            { actualCompletedAt: null, resolvedAt: null, closedAt: { gte: since } },
-          ],
-        }),
+        // Same completion moment as completedAt() (ticket-outcomes.ts).
+        where: this.andWhere(ticketScope, completedWithinWhere(since)),
       }),
     ]);
 
