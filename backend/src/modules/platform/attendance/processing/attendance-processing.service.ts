@@ -60,6 +60,12 @@ export interface ProcessingModeState {
 
 /** Longest span one call may process. */
 const MAX_RANGE_DAYS = 31;
+/**
+ * How many days back the nightly finalize also picks up days it missed.
+ * Bounded on purpose: older CALCULATED history is finalized by an explicit HR
+ * decision, never swept up automatically in one night.
+ */
+export const FINALIZE_CATCH_UP_DAYS = 7;
 /** Employees evaluated concurrently. Small on purpose — see processDate. */
 const CONCURRENCY = 5;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -366,6 +372,47 @@ export class AttendanceProcessingService {
     }).catch(() => {});
 
     return { businessDate, finalized, skipped, failed };
+  }
+
+  /**
+   * The nightly finalize: `throughDate` (yesterday) plus any older day in the
+   * catch-up window that a missed or failed night left CALCULATED.
+   *
+   * Each date goes through finalizeEligible, so the same guard and the same
+   * finalize() rules apply: NEEDS_REVIEW, locked and already-final days are
+   * never touched. Dates older than the window are left for HR.
+   */
+  async finalizeWithCatchUp(
+    throughDate: string,
+    options: { actorId?: string } = {},
+  ): Promise<Array<{ businessDate: string; finalized: number; skipped: number; failed: number }>> {
+    this.assertDate(throughDate);
+    const from = this.shiftDate(throughDate, -(FINALIZE_CATCH_UP_DAYS - 1));
+    const missed = await this.prisma.dailyAttendance.findMany({
+      where: {
+        date: {
+          gte: this.tva.companyDateOnly(new Date(`${from}T00:00:00.000Z`)),
+          lt: this.tva.companyDateOnly(new Date(`${throughDate}T00:00:00.000Z`)),
+        },
+        evaluationState: 'CALCULATED',
+        locked: false,
+      },
+      select: { date: true },
+      distinct: ['date'],
+    });
+    // throughDate always runs, as before, so every night leaves its audit row.
+    const dates = [...new Set(missed.map((row) => row.date.toISOString().slice(0, 10)))].sort();
+    dates.push(throughDate);
+
+    const out: Array<{ businessDate: string; finalized: number; skipped: number; failed: number }> = [];
+    for (const date of dates) out.push(await this.finalizeEligible(date, options));
+    return out;
+  }
+
+  private shiftDate(date: string, days: number) {
+    const d = new Date(`${date}T12:00:00.000Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
   }
 
   /**
