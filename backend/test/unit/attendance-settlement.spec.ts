@@ -70,9 +70,9 @@ describe('what settles an attendance day', () => {
   });
 
   it('9. REVIEWING is not settled — correcting a month under review is the point of reviewing it', () => {
-    // preview() moves a month OPEN -> REVIEWING simply by someone looking at
-    // it. Treating that as settled would block corrections at exactly the
-    // moment HR is trying to make them.
+    // HR's startReview() moves a month OPEN -> REVIEWING when the close begins.
+    // Treating that as settled would block corrections at exactly the moment
+    // HR is trying to make them.
     expect(describeSettlement(facts({ monthClose: { status: 'REVIEWING' } }))).toEqual([]);
   });
 

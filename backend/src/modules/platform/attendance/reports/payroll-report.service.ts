@@ -32,9 +32,10 @@ import { buildRemediation } from '../../../../common/remediation/remediation.ser
 /**
  * Monthly attendance close and the payroll workbook Finance receives.
  *
- * The lifecycle is OPEN -> REVIEWING -> FINALIZED -> SENT, and nothing skips a
- * step. A preview may be generated at any time; only HR finalising turns it
- * into a payroll input, and only an explicit send delivers it.
+ * The lifecycle is OPEN -> REVIEWING -> FINALIZED -> SENT. A preview may be
+ * generated at any time and changes nothing; HR starts the review explicitly,
+ * only HR finalising (from OPEN or REVIEWING) turns it into a payroll input,
+ * and only an explicit send delivers it. FINALIZED and SENT never move back.
  *
  * NOTHING IS SENT BECAUSE A MONTH ENDED. There is no scheduler here on purpose:
  * an automatic dispatch would email unreviewed attendance to Finance as though
@@ -311,7 +312,10 @@ export class PayrollReportService {
     return this.render(month, close, (close as any)?.finalizedBy?.name ?? 'HR');
   }
 
-  /** A preview. Generating one changes no official state beyond REVIEWING. */
+  /**
+   * A preview. Read-only: looking at a month changes no state, so dashboards
+   * and repeated reads cannot start a close. HR starts it with startReview().
+   */
   async preview(actor: any, month: string): Promise<PreviewResult> {
     this.assertHr(actor);
     this.assertMonth(month);
@@ -321,17 +325,6 @@ export class PayrollReportService {
       include: { finalizedBy: { select: { name: true } } },
     });
     const rendered = await this.render(month, close, actor?.name ?? 'HR');
-
-    // Looking at a month moves it out of OPEN, which is how the UI can show
-    // that somebody has begun the close. It never moves it forward from
-    // FINALIZED or SENT.
-    if (!close || close.status === 'OPEN') {
-      await this.prisma.attendanceMonthClose.upsert({
-        where: { month },
-        create: { month, status: 'REVIEWING' },
-        update: { status: 'REVIEWING' },
-      });
-    }
 
     this.eventLogger
       .log({
@@ -346,7 +339,7 @@ export class PayrollReportService {
     const frozen = close?.status === 'FINALIZED' || close?.status === 'SENT';
     return {
       month,
-      status: close?.status ?? 'REVIEWING',
+      status: close?.status ?? 'OPEN',
       totals: rendered.totals,
       summaries: rendered.summaries,
       reportDataFingerprint: rendered.dataFingerprint,
@@ -358,6 +351,42 @@ export class PayrollReportService {
         : await this.unresolvedFor(month)),
       unresolvedAckRequired: await this.ackRequired(),
     };
+  }
+
+  /**
+   * HR marks that the close of a month has begun: OPEN -> REVIEWING. An explicit
+   * POST, so no read can do it. Never moves a FINALIZED or SENT month, and runs
+   * under the same month lock as finalize() so the two cannot interleave.
+   */
+  async startReview(actor: any, month: string) {
+    this.assertHr(actor);
+    this.assertMonth(month);
+
+    const started = await this.prisma.$transaction(async (tx) => {
+      await lockAttendanceMonth(tx, month);
+      const existing = await tx.attendanceMonthClose.findUnique({ where: { month } });
+      if (existing && existing.status !== 'OPEN') return false;
+      await tx.attendanceMonthClose.upsert({
+        where: { month },
+        create: { month, status: 'REVIEWING' },
+        update: { status: 'REVIEWING' },
+      });
+      return true;
+    });
+
+    if (started) {
+      this.eventLogger
+        .log({
+          actorId: actor?.id ?? actor?.sub,
+          entityType: 'AttendanceMonthClose',
+          entityId: month,
+          action: 'PAYROLL_REVIEW_STARTED',
+          fromState: 'OPEN',
+          toState: 'REVIEWING',
+        })
+        .catch(() => {});
+    }
+    return this.status(actor, month);
   }
 
   private async ackRequired(): Promise<boolean> {

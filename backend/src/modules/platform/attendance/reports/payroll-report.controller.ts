@@ -44,6 +44,12 @@ export class PayrollReportController {
     return this.reports.status(user, month);
   }
 
+  @Post('start-review')
+  @ApiOperation({ summary: 'HR starts the close of a month (OPEN to REVIEWING)' })
+  async startReview(@CurrentUser() user: any, @Body() body: { month: string }) {
+    return this.reports.startReview(user, body?.month);
+  }
+
   @Post('finalize')
   @ApiOperation({ summary: 'HR accepts the month as the payroll input' })
   async finalize(@CurrentUser() user: any, @Body() body: { month: string; acknowledgeUnresolved?: { fingerprint?: string } }) {

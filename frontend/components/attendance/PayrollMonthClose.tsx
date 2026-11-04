@@ -13,6 +13,7 @@ import {
   previousMonth,
   sendToFinance,
   setFinanceRecipients,
+  startMonthReview,
   type UnresolvedSetup,
 } from './payroll-api';
 
@@ -70,6 +71,16 @@ export function PayrollMonthClose() {
       setConfirming(null);
       setError(err?.message ?? err?.response?.data?.message ?? 'The action could not be completed.');
     },
+  });
+
+  // Viewing the preview no longer starts the close; HR does it here.
+  const startReview = useMutation({
+    mutationFn: () => startMonthReview(month),
+    onSuccess: () => {
+      setError(null);
+      refresh();
+    },
+    onError: (err: any) => setError(err?.response?.data?.message ?? 'The review could not be started.'),
   });
 
   const saveRecipient = useMutation({
@@ -177,6 +188,16 @@ export function PayrollMonthClose() {
           >
             <Download size={14} /> Download XLSX
           </button>
+
+          {status === 'OPEN' && (
+            <button
+              onClick={() => startReview.mutate()}
+              disabled={startReview.isPending}
+              className="apex-text rounded-lg border border-[var(--border-secondary)] px-3 py-1.5 text-sm disabled:opacity-50"
+            >
+              {startReview.isPending ? 'Starting…' : 'Start review'}
+            </button>
+          )}
 
           {!finalized && (
             <button
