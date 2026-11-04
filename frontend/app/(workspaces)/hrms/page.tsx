@@ -9,6 +9,7 @@ import { changeRequestsApi } from '@apex/core-users-change-requests/api';
 import { leaveApi } from '@apex/workforce-leave/api';
 import { usersApi } from '@apex/core-users/api';
 import { transitionsApi } from '@/components/transitions/transitions-api';
+import { getDataHealth } from '@/components/data-health/data-health-api';
 
 import { cn, formatRelativeTime } from '@apex/shared-utilities';
 import { motion } from 'motion/react';
@@ -16,7 +17,7 @@ import {
   type LucideIcon,
   LayoutGrid, Users, Clock, CalendarOff, FileText, ClipboardCheck,
   UserPlus, UserMinus, Target, BarChart3, ShieldAlert, ArrowRight, ArrowLeft,
-  Loader2, ExternalLink, Inbox,
+  Loader2, ExternalLink, Inbox, Activity,
 } from 'lucide-react';
 
 // Standalone HRMS workspace — deliberately NOT under (dashboard), so it does not
@@ -33,7 +34,8 @@ import {
 
 type SectionKey =
   | 'overview' | 'employees' | 'leave-management' | 'attendance-management'
-  | 'hr-approvals' | 'documents' | 'onboarding' | 'offboarding' | 'performance' | 'reports';
+  | 'hr-approvals' | 'documents' | 'onboarding' | 'offboarding' | 'performance' | 'reports'
+  | 'data-health';
 
 interface PanelItem {
   key: SectionKey;
@@ -52,6 +54,7 @@ const PANEL_ITEMS: PanelItem[] = [
   { key: 'offboarding',           label: 'Offboarding',          icon: UserMinus },
   { key: 'performance',           label: 'Performance',          icon: Target },
   { key: 'reports',               label: 'HR Reports',           icon: BarChart3 },
+  { key: 'data-health',           label: 'Data Health',          icon: Activity },
 ];
 
 interface OverviewCard {
@@ -82,6 +85,11 @@ interface OverviewCard {
 //     through the employee-transition APIs. HRMS surfaces the open queue.
 //   • Documents/Performance/HR Reports — no complete backend exists. Planned.
 const OVERVIEW_CARDS: OverviewCard[] = [
+  {
+    title: 'Data Health', icon: Activity, badge: 'Live', sectionKey: 'data-health',
+    desc: 'Counts of attendance, staff-record, session and review gaps to work through.',
+    note: 'Live — counts only, from GET /analytics/data-health.',
+  },
   {
     title: 'Employees', icon: Users, badge: 'Live', sectionKey: 'employees',
     desc: 'Company-wide employee directory for HR review.',
@@ -282,6 +290,7 @@ function HRMSPageInner() {
             {section === 'overview' && <OverviewSection onOpen={(key) => router.push(`/hrms?section=${key}`)} />}
             {section === 'employees' && <EmployeesPanel isAdmin={isAdmin} onBack={() => router.push('/hrms')} />}
             {section === 'leave-management' && <LeaveManagementPanel onBack={() => router.push('/hrms')} />}
+            {section === 'data-health' && <DataHealthPanel onBack={() => router.push('/hrms')} />}
             {section === 'hr-approvals' && <HRApprovalsPanel onBack={() => router.push('/hrms')} />}
             {section === 'attendance-management' && (
               <PlannedPanel
@@ -698,6 +707,93 @@ function OffboardingPanel({ isAdmin, onBack }: { isAdmin: boolean; onBack: () =>
       <p className="mt-3 text-[10px] font-mono" style={{ color: '#475569' }}>
         Showing {items.length} of {total} open cases. Start or update an exit from the employee's Exit tab.
       </p>
+    </PanelShell>
+  );
+}
+
+// ── Data Health (Live) ──────────────────────────────────────────────────────────
+
+function DataHealthPanel({ onBack }: { onBack: () => void }) {
+  const { data, isLoading, isError } = useQuery({ queryKey: ['hrms-data-health'], queryFn: getDataHealth });
+
+  const groups = data
+    ? [
+        {
+          title: 'Attendance needing review',
+          hint: 'A day leaves review only through an approved correction.',
+          stats: [
+            { label: 'Today', value: data.attendance.needsReview.today },
+            { label: '1–7 days old', value: data.attendance.needsReview.days1to7 },
+            { label: '8–30 days old', value: data.attendance.needsReview.days8to30 },
+            { label: 'Older than 30 days', value: data.attendance.needsReview.olderThan30 },
+          ],
+        },
+        {
+          title: 'Attendance not finalized',
+          hint: 'Calculated days before yesterday that the nightly finalize did not lock.',
+          stats: [{ label: 'Days', value: data.attendance.unfinalizedBeforeYesterday }],
+        },
+        {
+          title: 'Staff records',
+          hint: `Of ${data.people.active} active staff. These drive attendance eligibility and approval routing.`,
+          stats: [
+            { label: 'No joining date', value: data.people.missingJoiningDate },
+            { label: 'No employee ID', value: data.people.missingEmployeeId },
+            { label: 'No TL / manager set', value: data.people.noSupervisorLink },
+            { label: 'TL / manager code unmatched', value: data.people.unresolvedSupervisorLink },
+          ],
+        },
+        {
+          title: 'Work sessions',
+          hint: 'Open sessions keep their day in review.',
+          stats: [
+            { label: 'Open from earlier days', value: data.sessions.openFromEarlierDays },
+            { label: 'Closed but labelled open', value: data.sessions.loggedOutButLabelledOpen },
+          ],
+        },
+        {
+          title: 'Ticket reviews waiting',
+          hint: 'Tickets submitted for review and not yet decided.',
+          stats: [
+            { label: 'Waiting', value: data.reviews.waiting },
+            { label: 'Over 7 days', value: data.reviews.waitingOver7Days },
+            { label: 'Over 30 days', value: data.reviews.waitingOver30Days },
+          ],
+        },
+      ]
+    : [];
+
+  return (
+    <PanelShell
+      title="Data Health" icon={Activity} badge="Live"
+      desc="Gaps in the data that analytics and payroll depend on. Counts only — open the relevant Apex OS page to fix each one."
+      onBack={onBack}
+    >
+      {isLoading ? (
+        <LoadingRow />
+      ) : isError || !data ? (
+        <EmptyRow label="Data health could not be loaded." />
+      ) : (
+        <div className="space-y-5">
+          {groups.map((group) => (
+            <section key={group.title}>
+              <h3 className="text-sm font-semibold" style={{ color: '#e2e8f0' }}>{group.title}</h3>
+              <p className="text-xs mb-2" style={{ color: '#64748b' }}>{group.hint}</p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {group.stats.map((stat) => (
+                  <div key={stat.label} className="rounded-xl p-3 text-center" style={{ backgroundColor: 'rgba(148,163,184,0.06)', border: '1px solid #1E293B' }}>
+                    <p className="text-lg font-bold font-mono" style={{ color: stat.value > 0 ? '#fbbf24' : '#e2e8f0' }}>{stat.value}</p>
+                    <p className="text-[10px] uppercase tracking-wide" style={{ color: '#64748b' }}>{stat.label}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+          <p className="text-[10px] font-mono" style={{ color: '#475569' }}>
+            Business date {data.businessDate} · generated {new Date(data.generatedAt).toLocaleString()}
+          </p>
+        </div>
+      )}
     </PanelShell>
   );
 }

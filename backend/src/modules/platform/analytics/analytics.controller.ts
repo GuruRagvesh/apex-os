@@ -3,13 +3,23 @@ import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { AnalyticsService } from './analytics.service';
+import { DataHealthService } from './data-health.service';
 
 @ApiTags('Analytics')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('analytics')
 export class AnalyticsController {
-  constructor(private readonly analyticsService: AnalyticsService) {}
+  constructor(
+    private readonly analyticsService: AnalyticsService,
+    private readonly dataHealth: DataHealthService,
+  ) {}
+
+  /** Counts of data problems that make analytics untrustworthy. HR and Admin only. */
+  @Get('data-health')
+  async getDataHealth(@CurrentUser() user: any) {
+    return this.dataHealth.summary(user);
+  }
 
   @Get('employee{/:id}')
   async getEmployeeMetrics(@CurrentUser() user: any, @Param('id') id?: string) {
