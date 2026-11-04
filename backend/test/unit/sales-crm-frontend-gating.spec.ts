@@ -54,15 +54,15 @@ describe('Sales CRM navigation from the backend entitlement', () => {
       process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = 'true';
       expect(firstOpenRoute(withFunctions(['SALES']))?.href).toBe('/sales-crm/leads');
       delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
-      // Nothing is live yet: stay on the dashboard notice rather than open sample data.
-      expect(firstOpenRoute(withFunctions(['SALES']))?.href).toBe('/sales-crm/dashboard');
+      // WP-08 makes Database the first live page when Leads is disabled.
+      expect(firstOpenRoute(withFunctions(['SALES']))?.href).toBe('/sales-crm/database');
     } finally {
       if (before === undefined) delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
       else process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;
     }
     expect(routeForPath('/sales-crm')?.href).toBe('/sales-crm/dashboard');
     expect(routeForPath('/sales-crm/leads/abc')?.href).toBe('/sales-crm/leads');
-    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Leads']);
+    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Leads', 'Database']);
   });
   it('Leads is live only where its backend flag is on, so sample leads are never shown as real', () => {
     const leads = CRM_ROUTES.find((r) => r.label === 'Leads')!;
@@ -72,7 +72,8 @@ describe('Sales CRM navigation from the backend entitlement', () => {
       expect(isRouteLive(leads)).toBe(false);
       process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = 'true';
       expect(isRouteLive(leads)).toBe(true);
-      expect(CRM_ROUTES.filter((r) => r.label !== 'Leads').some(isRouteLive)).toBe(false);
+      expect(CRM_ROUTES.filter((r) => r.label !== 'Leads' && r.label !== 'Database').some(isRouteLive)).toBe(false);
+      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Database')!)).toBe(true);
     } finally {
       if (before === undefined) delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
       else process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;

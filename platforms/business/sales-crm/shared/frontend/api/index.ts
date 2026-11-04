@@ -19,6 +19,8 @@
 // is public; any deeper path into this folder is private and rejected.
 
 export { salesCrmLeadsApi } from './sales-crm-leads-api';
+export { salesCrmMasterDataApi } from './sales-crm-master-data-api';
+export type { SalesCrmMasterCollectionPath, SalesCrmMasterPage } from './sales-crm-master-data-api';
 export {
   salesCrmAccessApi,
   useSalesCrmAccess,

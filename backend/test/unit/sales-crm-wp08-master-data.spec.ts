@@ -1,0 +1,99 @@
+import 'reflect-metadata';
+import { BadRequestException } from '@nestjs/common';
+import { SALES_CRM_REQUIREMENTS } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
+import { SALES_CRM_MASTER_COLLECTIONS, isSalesCrmMasterCollection } from '../../src/modules/business/sales-crm/master-data/sales-crm-master-data.constants';
+import { SalesCrmCompanyResolutionController, SalesCrmMasterDataController } from '../../src/modules/business/sales-crm/master-data/sales-crm-master-data.controller';
+import { SalesCrmMasterDataService } from '../../src/modules/business/sales-crm/master-data/sales-crm-master-data.service';
+
+function actionFor(target: any, method: string): string[] {
+  const entries = Reflect.getMetadata(SALES_CRM_REQUIREMENTS, target.prototype[method]) ?? [];
+  return entries.flatMap((entry: any) => entry.actions ?? []);
+}
+
+describe('WP-08 Sales CRM master data', () => {
+  const actor = { id: 'user-1' };
+  let clientRows: any[];
+  let prisma: any;
+  let access: any;
+  let audit: any;
+  let service: SalesCrmMasterDataService;
+
+  beforeEach(() => {
+    clientRows = [];
+    const clientDelegate = {
+      findMany: jest.fn(async () => clientRows),
+      count: jest.fn(async () => clientRows.length),
+      findUnique: jest.fn(async ({ where }: any) => clientRows.find((row) => row.id === where.id || row.normalizedCompanyName === where.normalizedCompanyName) ?? null),
+      create: jest.fn(async ({ data }: any) => ({ id: 'client-1', ...data, archivedAt: null, createdAt: new Date(), updatedAt: new Date() })),
+      update: jest.fn(async ({ where, data }: any) => ({ ...(clientRows.find((row) => row.id === where.id) ?? { id: where.id }), ...data, createdAt: new Date(), updatedAt: new Date() })),
+    };
+    prisma = {
+      salesCrmClient: clientDelegate,
+      salesCrmContact: { ...clientDelegate }, salesCrmTrainer: { ...clientDelegate }, salesCrmVendor: { ...clientDelegate }, salesCrmServiceLine: { ...clientDelegate }, salesCrmLeadMasterRecord: { ...clientDelegate },
+      user: { findUnique: jest.fn(async () => ({ id: actor.id, isActive: true })) },
+      lead: { findMany: jest.fn(async () => []) },
+      $transaction: jest.fn(async (callback: any) => callback(prisma)),
+    };
+    access = { buildMasterMutationCheck: jest.fn(async () => undefined) };
+    audit = { record: jest.fn(async () => undefined) };
+    service = new SalesCrmMasterDataService(prisma, access, audit);
+  });
+
+  it('has the six approved collections and rejects other values', () => {
+    expect(SALES_CRM_MASTER_COLLECTIONS).toHaveLength(6);
+    for (const collection of SALES_CRM_MASTER_COLLECTIONS) expect(isSalesCrmMasterCollection(collection)).toBe(true);
+    expect(isSalesCrmMasterCollection('users')).toBe(false);
+  });
+
+  it('uses the approved action on each controller operation', () => {
+    expect(actionFor(SalesCrmMasterDataController, 'list')).toEqual(['database.view']);
+    expect(actionFor(SalesCrmMasterDataController, 'create')).toEqual(['database.manage']);
+    expect(actionFor(SalesCrmMasterDataController, 'update')).toEqual(['database.manage']);
+    expect(actionFor(SalesCrmMasterDataController, 'archive')).toEqual(['database.archive']);
+    expect(actionFor(SalesCrmCompanyResolutionController, 'search')).toEqual(['leads.create']);
+    expect(actionFor(SalesCrmCompanyResolutionController, 'cache')).toEqual(['leads.create']);
+  });
+
+  it('lists live rows with source-compatible field names', async () => {
+    clientRows.push({ id: 'client-1', companyName: 'Acme', data: {}, ownerId: actor.id, archivedAt: null, createdAt: new Date(), updatedAt: new Date() });
+    const result = await service.list('clients', { page: 1, pageSize: 25, includeArchived: false });
+    expect(result.items[0]).toMatchObject({ id: 'client-1', company_name: 'Acme', owner_id: actor.id, archived: 'No' });
+    expect(result.pagination.total).toBe(1);
+  });
+
+  it('rejects mass-assignment fields before writing', async () => {
+    await expect(service.create('clients', { company_name: 'Acme', legacyOwnerId: 'injected' }, actor)).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.salesCrmClient.create).not.toHaveBeenCalled();
+  });
+
+  it('defaults a new owned record to the Apex actor and audits in the transaction', async () => {
+    const result = await service.create('clients', { company_name: 'Acme' }, actor);
+    expect(prisma.salesCrmClient.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ ownerId: actor.id, normalizedCompanyName: 'acme' }) }));
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ actorId: actor.id, action: 'crm.master_data.created', entityId: 'client-1' }), prisma);
+    expect(result).toMatchObject({ company_name: 'Acme', owner_id: actor.id });
+  });
+
+  it('checks the existing record scope before a mutation', async () => {
+    clientRows.push({ id: 'client-1', companyName: 'Acme', data: {}, ownerId: 'owner-2', archivedAt: null, createdAt: new Date(), updatedAt: new Date() });
+    await service.update('clients', 'client-1', { company_name: 'Acme Two', owner_id: 'owner-2' }, actor);
+    expect(access.buildMasterMutationCheck).toHaveBeenCalledWith(actor, { ownerId: 'owner-2' });
+  });
+
+  it('archives and restores through the same scoped, audited transaction', async () => {
+    clientRows.push({ id: 'client-1', companyName: 'Acme', data: {}, ownerId: actor.id, archivedAt: null, createdAt: new Date(), updatedAt: new Date() });
+    const archived = await service.archive('clients', 'client-1', true, actor);
+    expect(prisma.salesCrmClient.update).toHaveBeenCalledWith({ where: { id: 'client-1' }, data: { archivedAt: expect.any(Date) } });
+    expect(archived.archived).toBe('Yes');
+    await service.archive('clients', 'client-1', false, actor);
+    expect(prisma.salesCrmClient.update).toHaveBeenLastCalledWith({ where: { id: 'client-1' }, data: { archivedAt: null } });
+    expect(audit.record).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'crm.master_data.restored' }), prisma);
+  });
+
+  it('merges client and lead-history company results without calling an external service', async () => {
+    clientRows.push({ id: 'client-1', companyName: 'Acme', website: 'acme.test', city: 'Pune', country: 'India', archivedAt: null });
+    prisma.lead.findMany.mockResolvedValue([{ company: 'Beta', companyId: null }]);
+    const result = await service.searchCompanies('ac', 10);
+    expect(result.items.map((item: any) => item.company_name)).toEqual(['Acme', 'Beta']);
+    expect(result.items[1].requires_resolution).toBe(true);
+  });
+});
