@@ -222,6 +222,23 @@ export const HANDLERS: Handler[] = [
     key: `UserLegalHold.${field}`, model: 'UserLegalHold', field, fk: false, holds: 'id', action: 'REASSIGN', scope: others, history: true, sheet: 'Policies Acted On', note: 'Hold kept; the actor moves to the Deleted account principal.',
   })),
 
+  // Sales CRM schema A/B (WP-03/WP-04): required source actors on shared records.
+  // The foreign keys are ON DELETE RESTRICT and each column has an identity CHECK
+  // (Apex user or legacy user), so the actor moves to the Deleted account principal.
+  { key: 'SalesCrmMigrationBatch.operatorId', model: 'SalesCrmMigrationBatch', field: 'operatorId', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Sales CRM Migration', note: 'Migration batches the person ran; the required operator moves to the Deleted account principal.' },
+  ...([
+    ['SalesCrmFile', 'uploadedById', 'Sales CRM Files', 'Shared CRM file; the uploader moves to the Deleted account principal.'],
+    ['SalesCrmConfiguration', 'updatedById', 'Sales CRM Settings', 'Shared CRM configuration; the last updater moves to the Deleted account principal.'],
+    ['SalesCrmCompanyProfile', 'updatedById', 'Sales CRM Settings', 'Shared company profile; the last updater moves to the Deleted account principal.'],
+    ['SalesCrmClientActivity', 'createdById', 'Sales CRM Clients', 'Shared client history; the creator moves to the Deleted account principal.'],
+    ['SalesCrmClientFollowup', 'createdById', 'Sales CRM Clients', 'Shared client follow-up; the creator moves to the Deleted account principal.'],
+    ['SalesCrmClientNote', 'createdById', 'Sales CRM Clients', 'Shared client note (text kept); the author moves to the Deleted account principal.'],
+    ['SalesCrmTrainerActivity', 'createdById', 'Sales CRM Trainers', 'Shared trainer history; the creator moves to the Deleted account principal.'],
+    ['SalesCrmTrainerFeedback', 'createdById', 'Sales CRM Trainers', 'Shared trainer feedback (text kept); the author moves to the Deleted account principal.'],
+  ] as const).map(([model, field, sheet, note]): Handler => ({
+    key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet, note,
+  })),
+
   // ── 5. Shared records: clear optional references ──────────────────────────
   { key: 'Ticket.assignedToId', model: 'Ticket', field: 'assignedToId', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Tickets Assigned', note: 'Open tickets were closed or re-homed at archive.' },
   { key: 'Ticket.approverId', model: 'Ticket', field: 'approverId', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Tickets Approved', note: 'Pending approvals block archival.' },
@@ -296,6 +313,23 @@ export const HANDLERS: Handler[] = [
   // and ON DELETE SET NULL here, with no identity CHECK (system events have no user).
   { key: 'SalesCrmLegacyAuditLog.userId', model: 'SalesCrmLegacyAuditLog', field: 'userId', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Sales CRM Migration', note: 'Imported audit row stays; the resolved Apex user is cleared (the source id stays in legacyUserId).' },
 
+  // Sales CRM schema A/B (WP-03/WP-04): optional links, ON DELETE SET NULL, no identity CHECK.
+  ...([
+    ['SalesCrmLegacyUserMap', 'apexUserId', 'Sales CRM Migration', 'The source user stays unmatched; the Apex target is cleared.'],
+    ['SalesCrmLegacyUserMap', 'approvedById', 'Sales CRM Migration', 'Mapping kept; who approved it is cleared.'],
+    ['SalesCrmLegacyDepartmentMap', 'approvedById', 'Sales CRM Migration', 'Mapping kept; who approved it is cleared.'],
+    ['SalesCrmLegacyTeamMap', 'approvedById', 'Sales CRM Migration', 'Mapping kept; who approved it is cleared.'],
+    ['SalesCrmMigrationException', 'resolvedById', 'Sales CRM Migration', 'Exception kept; who resolved it is cleared.'],
+    ['SalesCrmDuplicateCandidate', 'reviewedById', 'Sales CRM Migration', 'Candidate kept; who reviewed it is cleared.'],
+    ['SalesCrmClient', 'ownerId', 'Sales CRM Clients', 'Client stays, unowned (the owner is optional in the source).'],
+    ['SalesCrmTrainer', 'ownerId', 'Sales CRM Trainers', 'Trainer stays, unowned (the owner is optional in the source).'],
+    ['SalesCrmVendor', 'ownerId', 'Sales CRM Master Data', 'Vendor stays, unowned (the owner is optional in the source).'],
+    ['SalesCrmServiceLine', 'ownerId', 'Sales CRM Master Data', 'Service line stays, unowned (the owner is optional in the source).'],
+    ['SalesCrmLeadMasterRecord', 'ownerId', 'Sales CRM Master Data', 'Lead master record stays, unowned (the owner is optional in the source).'],
+  ] as const).map(([model, field, sheet, note]): Handler => ({
+    key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'NULL', history: true, sheet, note,
+  })),
+
   // ── 6. Lifecycle foundation (Phase 1): clear optional references ──────────
   ...(['subjectUserId', 'resolvedApproverId', 'createdById'] as const).map((field): Handler => ({
     key: `RoutingSnapshot.${field}`, model: 'RoutingSnapshot', field, fk: false, holds: 'id', action: 'NULL', history: true, sheet: 'Routing History',
@@ -353,6 +387,7 @@ export const HANDLERS: Handler[] = [
 export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
   HANDLERS.map((h) => h.key).filter((k) =>
     /^(LifecycleRemediationAttempt|FnfAdjustmentRequest|RetentionRuleProposal|RetentionRuleVersion|TransitionRequestKey|DepartmentTransferImpact|FnfAdjustment|ExitCase|ExitClearanceItem|FnfSettlement|EmploymentPeriod|UserSetupIssue|HierarchyAssignment|DepartmentTransfer|RoutingSnapshot|PolicyHealthIssue|PunchEvidenceReview|ReviewQueueAssignment|OrganizationReportingLine|AssetAllocation|AssetMobileSubscription|AssetRequest|AssetAuditEvent|AssetImportBatch)\./.test(k)
+    || /^SalesCrm(MigrationBatch|File|Configuration|CompanyProfile|LegacyUserMap|LegacyDepartmentMap|LegacyTeamMap|MigrationException|DuplicateCandidate|Client|ClientActivity|ClientFollowup|ClientNote|Trainer|TrainerActivity|TrainerFeedback|Vendor|ServiceLine|LeadMasterRecord)\./.test(k)
     || /^SalesCrmLegacyAuditLog\./.test(k)
     || [
       'LeaveRequest.fundingChangedById',
@@ -373,6 +408,25 @@ export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
  * excluded" from "never considered".
  */
 export const NOT_USER_REFERENCES: Record<string, string> = {
+  // Sales CRM schema A/B (WP-03/WP-04): source-system identifiers. They hold a
+  // Pre-Sales CRM user UUID, never an Apex account id or employee code, and are
+  // resolved only through SalesCrmLegacyUserMap.
+  ...Object.fromEntries([
+    'SalesCrmFile.legacyUploadedById',
+    'SalesCrmConfiguration.legacyUpdatedById',
+    'SalesCrmCompanyProfile.legacyUpdatedById',
+    'SalesCrmLegacyUserMap.legacyUserId',
+    'SalesCrmClient.legacyOwnerId',
+    'SalesCrmTrainer.legacyOwnerId',
+    'SalesCrmClientActivity.legacyCreatedById',
+    'SalesCrmClientFollowup.legacyCreatedById',
+    'SalesCrmClientNote.legacyCreatedById',
+    'SalesCrmTrainerActivity.legacyCreatedById',
+    'SalesCrmTrainerFeedback.legacyCreatedById',
+    'SalesCrmVendor.legacyOwnerId',
+    'SalesCrmServiceLine.legacyOwnerId',
+    'SalesCrmLeadMasterRecord.legacyOwnerId',
+  ].map((k) => [k, 'A Pre-Sales CRM source user UUID, not an Apex account; resolved only through SalesCrmLegacyUserMap.'])),
   'SalesCrmLegacyAuditLog.legacyUserId': 'A Pre-Sales CRM source user UUID, not an Apex account; resolved only through SalesCrmLegacyUserMap.',
   'SalesCrmLegacyAuditLog.userAgent': 'A browser string.',
   'ExitClearanceItem.ownerCapability': 'A capability label (TEAM_LEAD, DEPT_MANAGER, HR, ADMIN), not a person.',
