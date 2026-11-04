@@ -38,7 +38,6 @@ process.env.NODE_ENV = 'test';
 // client would otherwise fill unset variables from backend/.env): provider
 // settings blanked, an explicit DATABASE_URL checked, outbound network blocked.
 // See test/test-environment-guard.ts.
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 require('./test-environment-guard').installTestEnvironmentGuard();
 
 // DATABASE_URL is never set here. When the caller does not export one (unit
