@@ -67,7 +67,14 @@ Grants: `revokedAt` exists but no source endpoint revokes; not reproduced.
 
 | Flow | States | Action | Tx / idempotency | Failure | Source | Tests |
 | --- | --- | --- | --- | --- | --- | --- |
-| Import (lead CSV, master CSV/XLSX) | UPLOADED → VALIDATED (dry run) → APPLYING → COMPLETED / PARTIAL / FAILED | leads.import / database.import | file stored first; rows applied one by one (source behaviour) with per-row results; re-apply of a COMPLETED batch → 409 | row errors `{row: index+2, message}` kept | `lead-import.service.ts`, `database.service.ts:307-414` | parity of row messages; limits 1,000 / 5,000 rows, 5 MB |
+| Import (lead CSV, master CSV/XLSX) | UPLOADED → VALIDATED (dry run) → APPLYING → COMPLETED / PARTIAL / FAILED (database CHECK values, upper case; the WP-06 schema already allows all six, `source` and `dryRun`) | leads.import / database.import | file stored first; rows applied one by one (source behaviour) with per-row results; re-apply of a COMPLETED batch → 409 | row errors `{row: index+2, message}` kept | `lead-import.service.ts`, `database.service.ts:307-414` | parity of row messages; limits 1,000 / 5,000 rows, 5 MB |
 | Export | REQUESTED → GENERATED (logged) | leads.export / database.export / analytics.view | `SalesCrmExportLog` + audit | — | `database.service.ts:416-440`, `analytics.service.ts:1132-1160` | file name `{collection}-{YYYY-MM-DD}.csv` |
 | Documents | UPLOADED (default); PENDING/VERIFIED/REJECTED exist but no transition in source | — | — | — | — | not reproduced (no new transitions) |
 | Notifications | unread → read; read-all | target user only | — | — | `notifications.service.ts` | historical rows never delivered |
+
+
+## 7. Validation owed by later packages (raised in WP-06)
+
+WP-06 adds database range checks (budgets, cost per unit, duration, number of batches, match percent 0–100, rank ≥ 1, experience, score, document version ≥ 1, deal stage / payment / status / amount). **WP-12 (requirements, sourcing, documents) and WP-14 (deals) must add matching DTO and service validation** so users get controlled validation messages instead of raw database errors. The current Apex `addRequirement` and `addDeal` accept any string and are covered only by these CHECKs until then.
+
+**WP-14 deal value switch:** immediately before switching reads, run the one-time resync `UPDATE sales_deals SET value_next = round(value::numeric, 2) WHERE value_next IS DISTINCT FROM round(value::numeric, 2);`, then dual-write both columns, read `value_next`, and test that transition. WP-23 performs the contract step.

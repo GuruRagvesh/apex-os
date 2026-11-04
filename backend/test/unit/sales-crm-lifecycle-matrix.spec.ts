@@ -52,8 +52,8 @@ function identityChecks(): Map<string, { table: string; column: string }> {
 }
 
 const EXPECTED: Record<string, string> = { Restrict: 'REASSIGN', SetNull: 'NULL', Cascade: 'DEL' };
-// Sales CRM models plus the Apex lead models that Schema C extends.
-const isCrm = (l: Link) => /^SalesCrm/.test(l.model) || ['Lead', 'LeadActivity', 'FollowUp'].includes(l.model);
+// Sales CRM models plus the Apex lead and pipeline models that Schemas C and D extend.
+const isCrm = (l: Link) => /^SalesCrm/.test(l.model) || ['Lead', 'LeadActivity', 'FollowUp', 'Requirement', 'Deal'].includes(l.model);
 
 describe('Sales CRM user links in the lifecycle matrix', () => {
   const links = userLinks();
@@ -61,7 +61,7 @@ describe('Sales CRM user links in the lifecycle matrix', () => {
   const checks = identityChecks();
 
   it('finds the schema A/B user links (guards the parser)', () => {
-    for (const k of ['Lead.ownerId', 'Lead.createdById', 'SalesCrmLeadColumnPreference.userId', 'SalesCrmMigrationBatch.operatorId', 'SalesCrmClient.ownerId', 'SalesCrmLegacyAuditLog.userId', 'SalesCrmTrainerFeedback.createdById']) {
+    for (const k of ['Requirement.ownerId', 'Requirement.sourcingLeadId', 'Deal.wonById', 'SalesCrmNotification.targetUserId', 'SalesCrmImportBatch.importedById', 'Lead.ownerId', 'Lead.createdById', 'SalesCrmLeadColumnPreference.userId', 'SalesCrmMigrationBatch.operatorId', 'SalesCrmClient.ownerId', 'SalesCrmLegacyAuditLog.userId', 'SalesCrmTrainerFeedback.createdById']) {
       expect(crm.map((l) => l.key)).toContain(k);
     }
     expect([...checks.values()].some((c) => c.table === 'sales_crm_files' && c.column === 'uploadedById')).toBe(true);
@@ -94,10 +94,10 @@ describe('Sales CRM user links in the lifecycle matrix', () => {
   });
 
   it('excludes every Sales CRM source-system user identifier and never handles one', () => {
-    const legacy = [...SCHEMA.matchAll(/^model (SalesCrm\w+|Lead|LeadActivity|FollowUp) \{([\s\S]*?)^\}/gm)].flatMap(([, model, body]) =>
+    const legacy = [...SCHEMA.matchAll(/^model (SalesCrm\w+|Lead|LeadActivity|FollowUp|Requirement|Deal) \{([\s\S]*?)^\}/gm)].flatMap(([, model, body]) =>
       [...body.matchAll(/^\s+(legacy\w*(?:User|Owner|Creator|Approver|By)\w*)\s+String/gm)].map(([, field]) => `${model}.${field}`),
     );
-    expect(legacy.length).toBeGreaterThanOrEqual(29);
+    expect(legacy.length).toBeGreaterThanOrEqual(42);
     expect(legacy.filter((k) => !NOT_USER_REFERENCES[k])).toEqual([]);
     expect(HANDLERS.filter((h) => legacy.includes(`${h.model}.${h.field}`)).map((h) => h.key)).toEqual([]);
   });

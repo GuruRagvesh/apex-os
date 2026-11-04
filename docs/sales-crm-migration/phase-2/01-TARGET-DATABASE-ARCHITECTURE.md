@@ -194,7 +194,7 @@ Design only. No `schema.prisma` code is generated here, and nothing was changed.
 | Migration batch | `migrationBatchId String?` → `SalesCrmMigrationBatch.id` (`onDelete: SetNull`), indexed |
 | Unique constraints | code; creationRequestId; transferIdempotencyKey; legacyId |
 | Indexes | ([leadId, status]); ([clientId, status]); ([pocId]); ([ownerId, status]); ([origin, status]); ([createdById, createdAt]); ([sourcingState]); ([sourcingLeadId]); migrationBatchId |
-| Check constraints | status IN 14 values; priority IN (High,Medium,Low); batchSize > 0; commercialValue ≥ 0; trainingEndDate ≥ trainingStartDate (raw SQL in the migration) |
+| Check constraints | status IN 14 values; priority IN (High,Medium,Low); batchSize > 0; numberOfBatches > 0; commercialValue, requirementBudget, trainerBudget, costPerUnit, trainingDuration ≥ 0; trainingEndDate ≥ trainingStartDate (raw SQL in the migration). No identity CHECK: every user link is optional and SET NULL |
 | Foreign keys and deletion | leadId → Lead (SetNull, optional); clientId → SalesCrmClient (SetNull, optional); pocId → SalesCrmContact (SetNull, optional); ownerId → User (Apex) (SetNull, optional); createdById → User (Apex) (SetNull, optional); transferredById → User (Apex) (SetNull, optional); sourcingConfirmedById → User (Apex) (SetNull, optional); sourcingLeadId → User (Apex) (SetNull, optional) |
 | Owner fields | ownerId |
 | Creator / actor fields | createdById, transferredById, sourcingConfirmedById, sourcingLeadId |
@@ -225,7 +225,7 @@ Design only. No `schema.prisma` code is generated here, and nothing was changed.
 | commercialValue | Decimal(15,2) | yes |  | **add** |
 | requirementBudget | Decimal(15,2) | yes |  | **add** |
 | trainerBudget | Decimal(15,2) | yes |  | **add** |
-| sourcingState | String VarChar(50) | no |  | **add** |
+| sourcingState | String VarChar(50) | no | "DRAFT_AWAITING_CONFIRMATION" | **add**; the default (the source's own default for existing rows) keeps the current Apex create path valid. Values: DRAFT_AWAITING_CONFIRMATION, SOURCING_MANAGED, FULFILLED (service allow-list, no CHECK, as in the source) |
 | sourcingConfirmedAt | DateTime @db.Timestamptz | yes |  | **add** |
 | sourcingConfirmedById | String | yes |  | **add** |
 | sourcingLeadId | String | yes |  | **add** |
@@ -263,7 +263,7 @@ Design only. No `schema.prisma` code is generated here, and nothing was changed.
 | Migration batch | `migrationBatchId String?` → `SalesCrmMigrationBatch.id` (`onDelete: SetNull`), indexed |
 | Unique constraints | none; legacyId |
 | Indexes | ([leadId, stage]); ([requirementId]); ([stage, wonAt]); ([wonById, wonAt]); ([status, expectedCloseAt]); migrationBatchId |
-| Check constraints | stage IN 8 values; paymentStatus IN (Pending,Partial,Paid); status IN (Active,Closed); value ≥ 0 (raw SQL in the migration) |
+| Check constraints | stage IN 8 values (on the existing Apex `stage` column); paymentStatus IS NULL OR IN (Pending,Partial,Paid); status IN (Active,Closed); value ≥ 0 and value_next ≥ 0 (raw SQL in the migration) |
 | Foreign keys and deletion | leadId → Lead (Cascade); requirementId → Requirement (SetNull, optional); wonById → User (Apex) (SetNull, optional) |
 | Owner fields | wonById |
 | Creator / actor fields | none |
@@ -277,8 +277,8 @@ Design only. No `schema.prisma` code is generated here, and nothing was changed.
 | id | String | no | cuid() | exists |
 | leadId | String | no |  | exists |
 | requirementId | String | yes |  | exists |
-| leadStage | String VarChar(50) | no |  | **add** |
-| value | Decimal(15,2) | no | 0 | exists as `value Float` → **final field `value Decimal(15,2)`**; exact sequence in `02` §1b (temporary column `value_next`) |
+| stage | String | no | "Proposal Sent" | exists; **this is the source `deals.stage`** (same 8-value vocabulary). Corrected 2026-11-04 (WP-06 decision D1): there is no `Deal.leadStage` and none is added; the 8-value CHECK goes on `stage` |
+| value | Decimal(15,2) | no | 0 | exists as `value Float` → **final field `value Decimal(15,2)`**; exact sequence in `02` §1b. WP-06 adds only `value_next Decimal(15,2) NOT NULL DEFAULT 0` (`@map("value_next")`), backfilled with `round(value::numeric, 2)`; the Float `value` is unchanged until WP-23 |
 | paymentStatus | String VarChar(30) | yes |  | exists; Apex already optional — keep optional (looser than source) |
 | status | String VarChar(20) | no | "Active" | **add** |
 | expectedCloseAt | DateTime @db.Timestamptz | yes |  | exists |
@@ -289,7 +289,6 @@ Design only. No `schema.prisma` code is generated here, and nothing was changed.
 | lostAt | DateTime @db.Timestamptz | yes |  | **add** |
 | createdAt | DateTime @db.Timestamptz | no | now() | exists |
 | updatedAt | DateTime @db.Timestamptz | no | @updatedAt | exists |
-| stage | (Apex existing) | | | Apex-only field; keep |
 | legacyWonById | String | yes | | source user UUID when the Apex user is unresolved (never guessed) |
 | legacyId | String | yes | | unique |
 | migrationBatchId | String | yes | | FK → SalesCrmMigrationBatch (SetNull) |
@@ -369,7 +368,7 @@ Design only. No `schema.prisma` code is generated here, and nothing was changed.
 | Migration batch | `migrationBatchId String?` → `SalesCrmMigrationBatch.id` (`onDelete: SetNull`), indexed |
 | Unique constraints | ([requirementId, trainerId]); legacyId |
 | Indexes | ([trainerId, status]); ([requirementId, status]); migrationBatchId |
-| Check constraints | proposedRate ≥ 0; approvedRate ≥ 0 (raw SQL in the migration) |
+| Check constraints | proposedRate ≥ 0; approvedRate ≥ 0 (raw SQL in the migration); no identity CHECK (reviewer optional, SET NULL) |
 | Foreign keys and deletion | requirementId → Requirement (Cascade); trainerId → SalesCrmTrainer (Restrict); reviewedById → User (Apex) (SetNull, optional) |
 | Owner fields | none |
 | Creator / actor fields | reviewedById |
@@ -479,6 +478,7 @@ Design only. No `schema.prisma` code is generated here, and nothing was changed.
 | Indexes | ([requirementId, rank]); migrationBatchId |
 | Check constraints | none (raw SQL in the migration) |
 | Foreign keys and deletion | requirementId → Requirement (Cascade); trainerId → SalesCrmTrainer (Cascade) |
+| Check constraints (added) | matchPercent BETWEEN 0 AND 100; rank ≥ 1; matchScore ≥ 0; experienceYears IS NULL OR ≥ 0. No rating check (the source may read rating from free-form trainer data) |
 | Owner fields | none |
 | Creator / actor fields | none |
 | Historical identity fields | none |
@@ -1322,7 +1322,7 @@ Design only. No `schema.prisma` code is generated here, and nothing was changed.
 | Migration batch | `migrationBatchId String?` → `SalesCrmMigrationBatch.id` (`onDelete: SetNull`), indexed |
 | Unique constraints | fileId; legacyId |
 | Indexes | ([collection, createdAt]); ([importedById]); migrationBatchId |
-| Check constraints | counts ≥ 0; status IN (Completed,Partial,Failed) (raw SQL in the migration) |
+| Check constraints | rowsTotal, rowsSucceeded, rowsFailed ≥ 0; status IN (UPLOADED, VALIDATED, APPLYING, COMPLETED, PARTIAL, FAILED); rowsTotal = rowsSucceeded + rowsFailed once the status is COMPLETED, PARTIAL or FAILED; source IS NULL OR IN (LEAD_CSV, MASTER_CSV, MASTER_XLSX, MIGRATION); identity CHECK on importedById (raw SQL in the migration). Source history (Completed / Partial / Failed) is mapped to upper case by the migration engine |
 | Foreign keys and deletion | fileId → SalesCrmFile (SetNull, optional); importedById → User (Apex) (Restrict, nullable for history) |
 | Owner fields | none |
 | Creator / actor fields | importedById |
@@ -1336,6 +1336,8 @@ Design only. No `schema.prisma` code is generated here, and nothing was changed.
 | id | String | no | cuid() |  |
 | collection | String VarChar(50) | no |  |  |
 | fileId | String | yes |  |  unique |
+| source | String VarChar(20) | yes |  | LEAD_CSV, MASTER_CSV, MASTER_XLSX or MIGRATION; null for copied source history (added by WP-06, decision D2) |
+| dryRun | Boolean | no | false | added by WP-06 (decision D2) |
 | fileName | String VarChar(255) | no |  |  |
 | rowsTotal | Int | no |  |  |
 | rowsSucceeded | Int | no |  |  |
@@ -1359,7 +1361,7 @@ Design only. No `schema.prisma` code is generated here, and nothing was changed.
 | Migration batch | `migrationBatchId String?` → `SalesCrmMigrationBatch.id` (`onDelete: SetNull`), indexed |
 | Unique constraints | none; legacyId |
 | Indexes | ([collection, createdAt]); migrationBatchId |
-| Check constraints | rowCount ≥ 0 (raw SQL in the migration) |
+| Check constraints | rowCount ≥ 0; identity CHECK on createdById (raw SQL in the migration) |
 | Foreign keys and deletion | createdById → User (Apex) (Restrict, nullable for history) |
 | Owner fields | none |
 | Creator / actor fields | createdById |
@@ -1373,6 +1375,8 @@ Design only. No `schema.prisma` code is generated here, and nothing was changed.
 | id | String | no | cuid() |  |
 | collection | String VarChar(50) | no |  |  |
 | format | String VarChar(20) | no | "csv" |  |
+| fileName | String VarChar(255) | yes |  | added by WP-06 (decision D2) |
+| filters | Json | yes |  | added by WP-06 (decision D2) |
 | rowCount | Int | no |  |  |
 | createdById | String | yes |  | **nullable for history**: unresolved legacy user kept in `legacyCreatedById`; CHECK ("createdById" IS NOT NULL OR "legacyCreatedById" IS NOT NULL); the service still requires it for new rows |
 | createdAt | DateTime @db.Timestamptz | no | now() |  |

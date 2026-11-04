@@ -156,6 +156,9 @@ export const HANDLERS: Handler[] = [
   { key: 'SalesCrmLeadAccessGrant.userId', model: 'SalesCrmLeadAccessGrant', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: true, sheet: 'Sales CRM Leads', note: 'Former-owner access the person held on leads; it ends with the account.' },
   { key: 'SalesCrmLeadColumnPreference.userId', model: 'SalesCrmLeadColumnPreference', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: false, sheet: 'Sales CRM Leads', note: 'Personal lead-list column layout.' },
 
+  // Sales CRM schema D (WP-06): the person's own CRM inbox (historical notifications).
+  { key: 'SalesCrmNotification.targetUserId', model: 'SalesCrmNotification', field: 'targetUserId', fk: true, holds: 'id', action: 'DEL', history: true, sheet: 'Sales CRM Notifications', note: 'Own CRM notification history; never delivered.' },
+
   // Private Create Ticket presets. They describe nothing that happened, so they are not history.
   { key: 'QuickTicketTemplate.ownerUserId', model: 'QuickTicketTemplate', field: 'ownerUserId', fk: false, holds: 'id', action: 'DEL', history: false, sheet: 'Ticket Templates', note: 'The person\'s own private templates: archived in the workbook, then deleted.' },
   { key: 'QuickTicketTemplatePreference.ownerUserId', model: 'QuickTicketTemplatePreference', field: 'ownerUserId', fk: false, holds: 'id', action: 'DEL', history: false, sheet: 'Ticket Templates', note: 'The person\'s own Quick Tag display preference.' },
@@ -261,6 +264,20 @@ export const HANDLERS: Handler[] = [
     key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet, note,
   })),
 
+  // Sales CRM schema D (WP-06): required source actors on shared pipeline
+  // records. RESTRICT foreign keys with an identity CHECK, so the actor moves to
+  // the Deleted account principal.
+  ...([
+    ['SalesCrmRequirementActivity', 'createdById', 'Sales CRM Requirements', 'Shared requirement timeline; the creator moves to the Deleted account principal.'],
+    ['SalesCrmRequirementNote', 'createdById', 'Sales CRM Requirements', 'Shared requirement note (text kept); the author moves to the Deleted account principal.'],
+    ['SalesCrmRequirementOwnershipHistory', 'newOwnerId', 'Sales CRM Requirements', 'Ownership history stays; the new owner moves to the Deleted account principal.'],
+    ['SalesCrmRequirementOwnershipHistory', 'changedById', 'Sales CRM Requirements', 'Ownership history stays; who changed it moves to the Deleted account principal.'],
+    ['SalesCrmImportBatch', 'importedById', 'Sales CRM Imports and Exports', 'Import history stays; the importer moves to the Deleted account principal.'],
+    ['SalesCrmExportLog', 'createdById', 'Sales CRM Imports and Exports', 'Export history stays; the exporter moves to the Deleted account principal.'],
+  ] as const).map(([model, field, sheet, note]): Handler => ({
+    key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet, note,
+  })),
+
   // ── 5. Shared records: clear optional references ──────────────────────────
   { key: 'Ticket.assignedToId', model: 'Ticket', field: 'assignedToId', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Tickets Assigned', note: 'Open tickets were closed or re-homed at archive.' },
   { key: 'Ticket.approverId', model: 'Ticket', field: 'approverId', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Tickets Approved', note: 'Pending approvals block archival.' },
@@ -352,6 +369,20 @@ export const HANDLERS: Handler[] = [
     key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'NULL', history: true, sheet, note,
   })),
 
+  // Sales CRM schema D (WP-06): optional links, ON DELETE SET NULL, no identity CHECK.
+  ...([
+    ['Requirement', 'createdById', 'CRM', 'Shared requirement stays; the creator is cleared (optional in the source).'],
+    ['Requirement', 'transferredById', 'CRM', 'Shared requirement stays; who transferred it is cleared.'],
+    ['Requirement', 'sourcingConfirmedById', 'CRM', 'Shared requirement stays; who confirmed sourcing is cleared.'],
+    ['Requirement', 'sourcingLeadId', 'CRM', 'Shared requirement stays; the sourcing lead is cleared.'],
+    ['Deal', 'wonById', 'CRM', 'Deal stays; the won-by user is cleared (department and team attribution kept).'],
+    ['SalesCrmRequirementTrainer', 'reviewedById', 'Sales CRM Requirements', 'Trainer mapping stays; the reviewer is cleared.'],
+    ['SalesCrmRequirementOwnershipHistory', 'previousOwnerId', 'Sales CRM Requirements', 'Ownership history stays; the previous owner is cleared (optional in the source).'],
+    ['SalesCrmNotification', 'actorId', 'Sales CRM Notifications', 'Notifications to other people stay; the actor is cleared.'],
+  ] as const).map(([model, field, sheet, note]): Handler => ({
+    key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'NULL', history: true, sheet, note,
+  })),
+
   // ── 6. Lifecycle foundation (Phase 1): clear optional references ──────────
   ...(['subjectUserId', 'resolvedApproverId', 'createdById'] as const).map((field): Handler => ({
     key: `RoutingSnapshot.${field}`, model: 'RoutingSnapshot', field, fk: false, holds: 'id', action: 'NULL', history: true, sheet: 'Routing History',
@@ -409,10 +440,16 @@ export const HANDLERS: Handler[] = [
 export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
   HANDLERS.map((h) => h.key).filter((k) =>
     /^(LifecycleRemediationAttempt|FnfAdjustmentRequest|RetentionRuleProposal|RetentionRuleVersion|TransitionRequestKey|DepartmentTransferImpact|FnfAdjustment|ExitCase|ExitClearanceItem|FnfSettlement|EmploymentPeriod|UserSetupIssue|HierarchyAssignment|DepartmentTransfer|RoutingSnapshot|PolicyHealthIssue|PunchEvidenceReview|ReviewQueueAssignment|OrganizationReportingLine|AssetAllocation|AssetMobileSubscription|AssetRequest|AssetAuditEvent|AssetImportBatch)\./.test(k)
+    || /^SalesCrm(RequirementTrainer|RequirementActivity|RequirementNote|RequirementOwnershipHistory|ImportBatch|ExportLog|Notification)\./.test(k)
     || /^SalesCrm(LeadNote|LeadAccessGrant|LeadColumnPreference|OwnershipTransferRequest|OwnershipTransferApproval|LeadOwnershipHistory)\./.test(k)
     || /^SalesCrm(MigrationBatch|File|Configuration|CompanyProfile|LegacyUserMap|LegacyDepartmentMap|LegacyTeamMap|MigrationException|DuplicateCandidate|Client|ClientActivity|ClientFollowup|ClientNote|Trainer|TrainerActivity|TrainerFeedback|Vendor|ServiceLine|LeadMasterRecord)\./.test(k)
     || /^SalesCrmLegacyAuditLog\./.test(k)
     || [
+      'Requirement.createdById',
+      'Requirement.transferredById',
+      'Requirement.sourcingConfirmedById',
+      'Requirement.sourcingLeadId',
+      'Deal.wonById',
       'Lead.createdById',
       'LeaveRequest.fundingChangedById',
       'RetentionRule.createdById',
@@ -432,6 +469,25 @@ export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
  * excluded" from "never considered".
  */
 export const NOT_USER_REFERENCES: Record<string, string> = {
+  // Sales CRM schema D (WP-06): source-system user UUIDs and a lead link.
+  ...Object.fromEntries([
+    'Requirement.legacyOwnerId',
+    'Requirement.legacyCreatedById',
+    'Requirement.legacyTransferredById',
+    'Requirement.legacySourcingConfirmedById',
+    'Requirement.legacySourcingLeadId',
+    'Deal.legacyWonById',
+    'SalesCrmRequirementTrainer.legacyReviewedById',
+    'SalesCrmRequirementActivity.legacyCreatedById',
+    'SalesCrmRequirementNote.legacyCreatedById',
+    'SalesCrmRequirementOwnershipHistory.legacyPreviousOwnerId',
+    'SalesCrmRequirementOwnershipHistory.legacyNewOwnerId',
+    'SalesCrmRequirementOwnershipHistory.legacyChangedById',
+    'SalesCrmImportBatch.legacyImportedById',
+    'SalesCrmExportLog.legacyCreatedById',
+    'SalesCrmNotification.legacyActorId',
+  ].map((k) => [k, 'A Pre-Sales CRM source user UUID, not an Apex account; resolved only through SalesCrmLegacyUserMap.'])),
+  'SalesCrmNotification.leadId': 'Points at a lead (plain reference, no foreign key).',
   // Sales CRM schema C (WP-05): source-system user UUIDs, lead links and labels.
   ...Object.fromEntries([
     'Lead.legacyOwnerId',
