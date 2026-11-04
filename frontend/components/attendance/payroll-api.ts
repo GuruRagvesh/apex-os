@@ -103,6 +103,11 @@ export async function getMonthClose(month: string): Promise<MonthClose | null> {
   return r(api.get(`/attendance/payroll/status/${month}`));
 }
 
+/** OPEN -> REVIEWING. Opening the preview no longer does this on its own. */
+export async function startMonthReview(month: string): Promise<MonthClose> {
+  return r(api.post('/attendance/payroll/start-review', { month }));
+}
+
 export async function finalizeMonth(month: string, acknowledgeUnresolvedFingerprint?: string): Promise<MonthClose> {
   return r(
     api.post('/attendance/payroll/finalize', {

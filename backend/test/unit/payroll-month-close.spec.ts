@@ -131,6 +131,7 @@ describe('only HR may touch payroll attendance', () => {
     ['finalize', (s: any) => s.finalize(EMPLOYEE, '2026-08')],
     ['send', (s: any) => s.send(EMPLOYEE, '2026-08')],
     ['status', (s: any) => s.status(EMPLOYEE, '2026-08')],
+    ['startReview', (s: any) => s.startReview(EMPLOYEE, '2026-08')],
   ])('refuses an employee calling %s', async (_label, call) => {
     const { service } = build();
 
@@ -147,11 +148,48 @@ describe('only HR may touch payroll attendance', () => {
 });
 
 describe('the lifecycle never skips a step', () => {
-  it('moves an untouched month to REVIEWING when previewed', async () => {
-    const { service, closes } = build();
+  // P0-5: a preview is a read. Only an explicit startReview() leaves OPEN.
+  it('leaves an untouched month OPEN when previewed, and reports it as OPEN', async () => {
+    const { service, closes, prisma } = build();
+    const out = await service.preview(HR, '2026-08');
+
+    expect(out.status).toBe('OPEN');
+    expect(closes.has('2026-08')).toBe(false);
+    expect(prisma.attendanceMonthClose.upsert).not.toHaveBeenCalled();
+    expect(prisma.attendanceMonthClose.update).not.toHaveBeenCalled();
+  });
+
+  it('leaves an OPEN month OPEN when previewed repeatedly', async () => {
+    const { service, closes } = build({ close: { month: '2026-08', status: 'OPEN' } });
+    await service.preview(HR, '2026-08');
     await service.preview(HR, '2026-08');
 
-    expect(closes.get('2026-08').status).toBe('REVIEWING');
+    expect(closes.get('2026-08').status).toBe('OPEN');
+  });
+
+  it('startReview moves an untouched or OPEN month to REVIEWING and records it', async () => {
+    const untouched = build();
+    expect((await untouched.service.startReview(HR, '2026-08')).status).toBe('REVIEWING');
+    expect(untouched.closes.get('2026-08').status).toBe('REVIEWING');
+    expect(untouched.audit).toContainEqual(expect.objectContaining({ action: 'PAYROLL_REVIEW_STARTED', entityId: '2026-08' }));
+
+    const open = build({ close: { month: '2026-08', status: 'OPEN' } });
+    await open.service.startReview(HR, '2026-08');
+    expect(open.closes.get('2026-08').status).toBe('REVIEWING');
+  });
+
+  it.each(['REVIEWING', 'FINALIZED', 'SENT'])('startReview never moves a %s month', async (status) => {
+    const { service, closes, prisma, audit } = build({ close: { month: '2026-08', status } });
+    await service.startReview(HR, '2026-08');
+
+    expect(closes.get('2026-08').status).toBe(status);
+    expect(prisma.attendanceMonthClose.upsert).not.toHaveBeenCalled();
+    expect(audit.some((e) => e.action === 'PAYROLL_REVIEW_STARTED')).toBe(false);
+  });
+
+  it('startReview refuses a malformed month', async () => {
+    const { service } = build();
+    await expect(service.startReview(HR, '2026-8')).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('refuses to send a month that was never finalized', async () => {
@@ -654,6 +692,17 @@ describe('the close path holds the month it is closing', () => {
 
     // The lock must come before the close row is read, or the read is of a
     // state that can change before the write.
+    const lockOrder = prisma.$executeRaw.mock.invocationCallOrder[0];
+    const readOrder = prisma.attendanceMonthClose.findUnique.mock.invocationCallOrder[0];
+    expect(lockOrder).toBeLessThan(readOrder);
+  });
+
+  it('startReview takes the same month lock before it reads', async () => {
+    const { service, prisma, advisoryLocks } = build();
+
+    await service.startReview(HR, '2026-08');
+
+    expect(lockKeysFrom(advisoryLocks)[0]).toEqual([MONTH_LOCK_NAMESPACE_FOR_TEST, 202608]);
     const lockOrder = prisma.$executeRaw.mock.invocationCallOrder[0];
     const readOrder = prisma.attendanceMonthClose.findUnique.mock.invocationCallOrder[0];
     expect(lockOrder).toBeLessThan(readOrder);
