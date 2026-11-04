@@ -1,6 +1,6 @@
 import { TVAService } from '../../src/common/services/tva.service';
 import { Test, TestingModule } from '@nestjs/testing';
-import { SchedulerService } from '../../src/modules/platform/scheduler/scheduler.service';
+import { SchedulerService, ABANDONED_MEETING_HOURS } from '../../src/modules/platform/scheduler/scheduler.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { EventsGateway } from '../../src/modules/platform/gateway/events.gateway';
 import { TicketLedgerService } from '../../src/modules/operations/tickets/ticket-ledger.service';
@@ -209,6 +209,49 @@ describe('SchedulerService - FP-19A Workday Auto-Close', () => {
 
     await service.autoCloseMidnightSessions();
     expect(workdayServiceMock.finalizeWorkSessionWithPresence).toHaveBeenCalled();
+  });
+
+  // P0-4: reliability of the sweep.
+  const staleSession = (id: string, breakLogs: any[] = []) => {
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    return { id, userId: `user-${id}`, loginAt: twoDaysAgo, createdAt: twoDaysAgo, breakLogs, user: { role: { name: 'EMPLOYEE' } } };
+  };
+
+  it('13. one session that fails to close does not stop the rest of the sweep', async () => {
+    settingsService.getWorkdayPolicy.mockResolvedValue({ autoClose: true, autoCloseTime: '23:59' });
+    prisma.workSession.findMany.mockResolvedValue([staleSession('a'), staleSession('b'), staleSession('c')]);
+    workdayServiceMock.finalizeWorkSessionWithPresence
+      .mockResolvedValueOnce({ didClose: true })
+      .mockRejectedValueOnce(new Error('row lock timeout'))
+      .mockResolvedValueOnce({ didClose: true });
+
+    await service.autoCloseMidnightSessions();
+
+    expect(workdayServiceMock.finalizeWorkSessionWithPresence.mock.calls.map((c: any[]) => c[0])).toEqual(['a', 'b', 'c']);
+  });
+
+  it('14. a meeting that is genuinely running still holds the workday open', async () => {
+    settingsService.getWorkdayPolicy.mockResolvedValue({ autoClose: true, autoCloseTime: '23:59' });
+    const startedRecently = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    prisma.workSession.findMany.mockResolvedValue([
+      staleSession('m', [{ breakType: 'MEETING', startAt: startedRecently, endAt: null }]),
+    ]);
+
+    await service.autoCloseMidnightSessions();
+
+    expect(workdayServiceMock.finalizeWorkSessionWithPresence).not.toHaveBeenCalled();
+  });
+
+  it(`15. a meeting left open longer than ${ABANDONED_MEETING_HOURS}h no longer blocks the close`, async () => {
+    settingsService.getWorkdayPolicy.mockResolvedValue({ autoClose: true, autoCloseTime: '23:59' });
+    const abandoned = new Date(Date.now() - (ABANDONED_MEETING_HOURS + 1) * 60 * 60 * 1000);
+    prisma.workSession.findMany.mockResolvedValue([
+      staleSession('m', [{ breakType: 'MEETING', startAt: abandoned, endAt: null }]),
+    ]);
+
+    await service.autoCloseMidnightSessions();
+
+    expect(workdayServiceMock.finalizeWorkSessionWithPresence).toHaveBeenCalledWith('m', expect.objectContaining({ closureReason: 'AUTO_CLOSE' }), 'LOGGED_OUT');
   });
 });
 
