@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
+import { COMPLETED_TICKET_STATUSES } from '../../../common/constants/ticket-outcomes';
 import { TicketStatus } from '@prisma/client';
 import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -1083,7 +1084,7 @@ export class TeamInsightsService {
       }),
       this.prisma.ticket.findMany({
         where: {
-          AND: [assignment, { status: { in: [TicketStatus.DONE, TicketStatus.CLOSED] } }, {
+          AND: [assignment, { status: { in: COMPLETED_TICKET_STATUSES } }, {
             OR: [
               { actualCompletedAt: { gte: range.start, lt: range.end } },
               { closedAt: { gte: range.start, lt: range.end } },

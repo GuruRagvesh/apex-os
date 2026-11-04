@@ -25,8 +25,11 @@ function ProjectCard({ project }: { project: any }) {
   const tickets = project.tickets || [];
 
   const totalTickets = tickets.length;
-  const doneTickets = tickets.filter((t: any) => t.status === 'DONE' || t.status === 'CLOSED').length;
-  const progress = totalTickets > 0 ? Math.round((doneTickets / totalTickets) * 100) : 0;
+  // Same as the server (docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md): DONE is
+  // completed; CLOSED is cancelled and out of scope.
+  const doneTickets = tickets.filter((t: any) => t.status === 'DONE').length;
+  const inScopeTickets = tickets.filter((t: any) => t.status !== 'CLOSED').length;
+  const progress = inScopeTickets > 0 ? Math.round((doneTickets / inScopeTickets) * 100) : 0;
 
   const activeCount = tickets.filter((t: any) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
   const reviewCount = tickets.filter((t: any) => t.status === 'REVIEW').length;

@@ -88,6 +88,8 @@ describe('AnalyticsService', () => {
       const result = await service.getEmployeeMetrics('user-1', { id: 'user-1' });
 
       expect(result.ticketsCompleted).toBe(5);
+      // P1-1: completed means DONE; CLOSED is cancelled and never counted.
+      expect(prisma.ticket.count.mock.calls[0][0].where.status).toEqual({ in: ['DONE'] });
       expect(result.ticketsUnderReview).toBe(2);
       expect(result.ticketsReworked).toBe(1);
       expect(result.productiveHours).toBe(3);

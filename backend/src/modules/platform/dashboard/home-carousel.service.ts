@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { COMPLETED_TICKET_STATUSES } from '../../../common/constants/ticket-outcomes';
 import { DailyAttendanceEvaluationState, DailyAttendanceStatus, NotificationType, TicketStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -216,7 +217,7 @@ export class HomeCarouselService {
       where: {
         AND: [
           scope,
-          { status: { in: [TicketStatus.DONE, TicketStatus.CLOSED] } },
+          { status: { in: COMPLETED_TICKET_STATUSES } },
           { resolvedAt: { gte: new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000) } },
         ],
       },

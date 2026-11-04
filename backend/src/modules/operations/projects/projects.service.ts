@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Optional } from '@nestjs/common';
+import { COMPLETED_TICKET_STATUSES, CANCELLED_TICKET_STATUSES } from '../../../common/constants/ticket-outcomes';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { ProjectStatus, Priority } from '@prisma/client';
+import { ProjectStatus, Priority, TicketStatus } from '@prisma/client';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
 import { ROLES } from '../../../shared/constants/roles';
@@ -11,6 +12,19 @@ const VALID_MEMBER_ROLES = ['OWNER', 'LEAD', 'DEVELOPER', 'REVIEWER', 'OBSERVER'
 
 function isUUID(str: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str ?? '');
+}
+
+/**
+ * Project progress = completed ÷ in-scope tickets, as an integer 0–100. CLOSED
+ * is cancelled: out of scope, neither done nor remaining
+ * (docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md).
+ */
+export function projectTicketStats(tickets: Array<{ status: TicketStatus | string }>) {
+  const total = tickets.length;
+  const done = tickets.filter((t) => COMPLETED_TICKET_STATUSES.includes(t.status as TicketStatus)).length;
+  const cancelled = tickets.filter((t) => CANCELLED_TICKET_STATUSES.includes(t.status as TicketStatus)).length;
+  const inScope = total - cancelled;
+  return { total, done, cancelled, open: inScope - done, progress: inScope > 0 ? Math.round((done / inScope) * 100) : 0 };
 }
 
 @Injectable()
@@ -94,14 +108,8 @@ export class ProjectsService {
     });
     if (!project) throw new ForbiddenException('You do not have permission to view this project');
 
-    // Compute progress: percentage of linked tickets in terminal state (DONE or CLOSED).
-    // Returned as an integer 0–100 for direct use in progress bars.
-    const tickets = project.tickets ?? [];
-    const total = tickets.length;
-    const done  = tickets.filter((t) => t.status === 'DONE' || t.status === 'CLOSED').length;
-    const progress = total > 0 ? Math.round((done / total) * 100) : 0;
-
-    return { ...project, progress, ticketStats: { total, done, open: total - done } };
+    const { progress, ...ticketStats } = projectTicketStats(project.tickets ?? []);
+    return { ...project, progress, ticketStats };
   }
 
   async create(body: any, user: any) {

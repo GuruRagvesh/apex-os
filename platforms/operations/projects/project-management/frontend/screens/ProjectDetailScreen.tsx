@@ -208,17 +208,9 @@ export default function ProjectDetailPage() {
   }
   if (!project) return <div className="text-center py-12 text-slate-500">This project could not be located</div>;
 
-  // Use backend-computed progress (ticketStats.done / ticketStats.total).
-  // Falls back to client-side calculation only if the backend field is absent (e.g. old API).
-  const progress: number = project.progress ??
-    (project.ticketStats?.total > 0
-      ? Math.round((project.ticketStats.done / project.ticketStats.total) * 100)
-      : (project.tickets?.length
-          ? Math.round(
-              (project.tickets.filter((t: any) => t.status === 'DONE' || t.status === 'CLOSED').length /
-                project.tickets.length) * 100,
-            )
-          : 0));
+  // Backend-computed progress only (docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md):
+  // a second formula here is how the card and the detail page drifted apart.
+  const progress: number = project.progress ?? 0;
 
   const tickets = project.tickets || [];
   const totalTickets = tickets.length;
@@ -426,7 +418,7 @@ export default function ProjectDetailPage() {
               <p className="text-xs text-slate-400 mt-2">
                 {totalTickets === 0
                   ? "No linked tickets yet."
-                  : `${project.ticketStats?.done ?? project.tickets?.filter((t: any) => t.status === 'DONE' || t.status === 'CLOSED').length ?? 0} of ${project.ticketStats?.total ?? project.tickets?.length ?? 0} tickets resolved`
+                  : `${project.ticketStats?.done ?? 0} of ${(project.ticketStats?.total ?? 0) - (project.ticketStats?.cancelled ?? 0)} tickets completed${project.ticketStats?.cancelled ? ` · ${project.ticketStats.cancelled} cancelled` : ''}`
                 }
               </p>
             </div>

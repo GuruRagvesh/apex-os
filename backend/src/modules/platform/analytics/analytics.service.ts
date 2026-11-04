@@ -1,4 +1,5 @@
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { COMPLETED_TICKET_STATUSES } from '../../../common/constants/ticket-outcomes';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TicketAccessService } from '../../../common/services/ticket-access.service';
 import { TicketTimingService } from '../../../common/services/ticket-timing.service';
@@ -26,7 +27,8 @@ const REVIEWER_ACTIVE_LOGS = {
   countsAsWork: true,
 };
 
-const COMPLETED = ['DONE', 'CLOSED'];
+// Completed = DONE only; CLOSED is cancelled (common/constants/ticket-outcomes.ts).
+const COMPLETED = COMPLETED_TICKET_STATUSES;
 
 export interface ProductivityQuery {
   from?: string;
@@ -116,7 +118,7 @@ export class AnalyticsService {
     await this.assertCanViewUser(targetUserId, currentUser);
 
     const [ticketsCompleted, ticketsUnderReview, ticketsReworked] = await Promise.all([
-      this.prisma.ticket.count({ where: { assignedToId: targetUserId, status: { in: ['DONE', 'CLOSED'] } } }),
+      this.prisma.ticket.count({ where: { assignedToId: targetUserId, status: { in: COMPLETED } } }),
       this.prisma.ticket.count({ where: { assignedToId: targetUserId, status: 'REVIEW' } }),
       this.prisma.ticket.count({ where: { assignedToId: targetUserId, reworkCount: { gt: 0 } } }),
     ]);
@@ -380,7 +382,7 @@ export class AnalyticsService {
       : await this.accessPolicy.managedDepartmentIds(currentUser);
 
     const ticketsCompleted = await this.prisma.ticket.count({
-      where: { departmentId: { in: deptIds }, status: { in: ['DONE', 'CLOSED'] } },
+      where: { departmentId: { in: deptIds }, status: { in: COMPLETED } },
     });
 
     const overdueTickets = await this.prisma.ticket.findMany({

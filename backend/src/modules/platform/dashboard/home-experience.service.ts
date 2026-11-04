@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { COMPLETED_TICKET_STATUSES } from '../../../common/constants/ticket-outcomes';
 import { LeaveStatus, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
@@ -272,7 +273,7 @@ export class HomeExperienceService {
         select: { id: true, startDate: true, user: { select: { name: true } } }, take: 6, orderBy: { startDate: 'asc' },
       }),
       this.prisma.ticket.findMany({
-        where: this.andWhere(scope, { status: { in: [TicketStatus.DONE, TicketStatus.CLOSED] }, resolvedAt: { gte: new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000) } }),
+        where: this.andWhere(scope, { status: { in: COMPLETED_TICKET_STATUSES }, resolvedAt: { gte: new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000) } }),
         select: { id: true, ticketId: true, title: true, resolvedAt: true, assignedTo: { select: { name: true } } },
         orderBy: { resolvedAt: 'desc' }, take: 3,
       }),

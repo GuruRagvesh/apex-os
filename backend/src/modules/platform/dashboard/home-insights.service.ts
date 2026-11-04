@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { COMPLETED_TICKET_STATUSES } from '../../../common/constants/ticket-outcomes';
 import { LeaveStatus, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { LeaveAccessService } from '../../../common/services/leave-access.service';
@@ -6,7 +7,8 @@ import { TVAService } from '../../../common/services/tva.service';
 import { addDays } from '../analytics/analytics-period';
 import { LeaveService } from '../../operations/leave/leave.service';
 
-const DONE_STATUSES = [TicketStatus.DONE, TicketStatus.CLOSED];
+// Completed only: CLOSED is cancelled (common/constants/ticket-outcomes.ts).
+const DONE_STATUSES = COMPLETED_TICKET_STATUSES;
 const LEAD_ROLES = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
 /** Two months plus a week covers a calendar month and the week before it. */
 const MAX_RANGE_DAYS = 70;
