@@ -1470,7 +1470,7 @@ Source `AuditLog` (513 rows on 2026-09-11). Apex `ActivityLog.userId` is require
 | --- | --- | --- | --- |
 | id | String cuid | no | PK |
 | legacyId | String | no | unique (source UUID) |
-| userId | String | yes | FK → User (SetNull); null when unresolved |
+| userId | String | yes | FK → User (SetNull); null when unresolved, for system events without a user, and after the linked user is deleted. No identity CHECK: the source audit user is optional (repair migration 20261104093000) |
 | legacyUserId | String | yes | source UUID |
 | action, collection, entityId, status | String | action/collection no | as source (VarChar 100/100/100/20) |
 | beforeJson, afterJson, metadata | Json | yes | as source |

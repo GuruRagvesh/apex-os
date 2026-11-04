@@ -292,6 +292,10 @@ export const HANDLERS: Handler[] = [
   { key: 'AppSetting.updatedBy', model: 'AppSetting', field: 'updatedBy', fk: false, holds: 'id', action: 'NULL', history: true, sheet: 'Policies Acted On', note: 'Audit pointer.' },
   { key: 'RetentionRule.approvedById', model: 'RetentionRule', field: 'approvedById', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Policies Acted On', note: 'Rule kept.' },
 
+  // Sales CRM schema A (WP-03): the imported audit user is optional in the source
+  // and ON DELETE SET NULL here, with no identity CHECK (system events have no user).
+  { key: 'SalesCrmLegacyAuditLog.userId', model: 'SalesCrmLegacyAuditLog', field: 'userId', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Sales CRM Migration', note: 'Imported audit row stays; the resolved Apex user is cleared (the source id stays in legacyUserId).' },
+
   // ── 6. Lifecycle foundation (Phase 1): clear optional references ──────────
   ...(['subjectUserId', 'resolvedApproverId', 'createdById'] as const).map((field): Handler => ({
     key: `RoutingSnapshot.${field}`, model: 'RoutingSnapshot', field, fk: false, holds: 'id', action: 'NULL', history: true, sheet: 'Routing History',
@@ -349,6 +353,7 @@ export const HANDLERS: Handler[] = [
 export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
   HANDLERS.map((h) => h.key).filter((k) =>
     /^(LifecycleRemediationAttempt|FnfAdjustmentRequest|RetentionRuleProposal|RetentionRuleVersion|TransitionRequestKey|DepartmentTransferImpact|FnfAdjustment|ExitCase|ExitClearanceItem|FnfSettlement|EmploymentPeriod|UserSetupIssue|HierarchyAssignment|DepartmentTransfer|RoutingSnapshot|PolicyHealthIssue|PunchEvidenceReview|ReviewQueueAssignment|OrganizationReportingLine|AssetAllocation|AssetMobileSubscription|AssetRequest|AssetAuditEvent|AssetImportBatch)\./.test(k)
+    || /^SalesCrmLegacyAuditLog\./.test(k)
     || [
       'LeaveRequest.fundingChangedById',
       'RetentionRule.createdById',
@@ -368,6 +373,8 @@ export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
  * excluded" from "never considered".
  */
 export const NOT_USER_REFERENCES: Record<string, string> = {
+  'SalesCrmLegacyAuditLog.legacyUserId': 'A Pre-Sales CRM source user UUID, not an Apex account; resolved only through SalesCrmLegacyUserMap.',
+  'SalesCrmLegacyAuditLog.userAgent': 'A browser string.',
   'ExitClearanceItem.ownerCapability': 'A capability label (TEAM_LEAD, DEPT_MANAGER, HR, ADMIN), not a person.',
   'AttendancePolicy.supersededById': 'Points at the superseding policy version.',
   'ShiftPolicy.supersededById': 'Points at the superseding policy version.',
