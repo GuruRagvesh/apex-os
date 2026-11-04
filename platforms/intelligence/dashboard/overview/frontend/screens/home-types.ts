@@ -61,6 +61,8 @@ export type TeamInsightPayload = {
     employmentExcludedDays: number; unresolvedScheduleDays: number;
     presentDays: number; halfDays: number; lateDays: number; lessWorkingHoursDays: number; absentDays: number; leaveDays: number;
     unresolvedDays: number; missingDays: number; attendanceRate: number | null; coverageRate: number | null;
+    /** P1-6: finalized / provisional / needs review / not evaluated, and one overall state. */
+    trust?: { finalized: number; provisional: number; needsReview: number; notEvaluated: number | null; state: 'FINAL' | 'PROVISIONAL' | 'UNRESOLVED' | 'UNAVAILABLE' };
     leaveUsage: null | {
       allocatedDays: number; takenDays: number; pendingDays: number; financialYear: string;
       leaves: Array<{ id: string; type: string; startDate: string; endDate: string; isHalfDay: boolean }>;
@@ -68,6 +70,7 @@ export type TeamInsightPayload = {
     attendanceCalendar: Array<{
       date: string;
       status: string;
+      evaluationState?: string | null;
       outcome: string | null;
       modifiers: string[];
       isPresent: boolean;

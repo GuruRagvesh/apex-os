@@ -493,6 +493,8 @@ describe('HC-1 summary counts stored facts, never recalculates', () => {
     expect(s.notEvaluated).toBe(2);
     // The decisive assertion: unknown days do not silently become absences.
     expect(s.absent).toBe(0);
+    // P1-6: the same unknown days make the day UNRESOLVED, never a zero.
+    expect(s.trust).toMatchObject({ notEvaluated: 2, state: 'UNRESOLVED' });
   });
 
   it('23. review is separated from every attendance status', async () => {

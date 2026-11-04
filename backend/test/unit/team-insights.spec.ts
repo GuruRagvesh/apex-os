@@ -168,6 +168,8 @@ describe('TeamInsightsService analytics rules', () => {
       missingDays: 1,
       attendanceRate: null,
       coverageRate: 50,
+      // P1-6: 2 finalized, 1 under review, 1 never evaluated, so not final.
+      trust: { finalized: 2, provisional: 0, needsReview: 1, notEvaluated: 1, state: 'UNRESOLVED' },
     });
   });
 
@@ -195,6 +197,14 @@ describe('TeamInsightsService analytics rules', () => {
       ['2026-10-13', 'LATE'],
       ['2026-10-14', 'HOLIDAY'],
       ['2026-10-15', 'FUTURE'],
+    ]);
+    // P1-6: each day carries its stored state, so a finalized day is not shown as provisional.
+    expect(days.map((day: any) => [day.date, day.evaluationState])).toEqual([
+      ['2026-10-11', null],
+      ['2026-10-12', 'NEEDS_REVIEW'],
+      ['2026-10-13', 'FINALIZED'],
+      ['2026-10-14', null],
+      ['2026-10-15', null],
     ]);
   });
 

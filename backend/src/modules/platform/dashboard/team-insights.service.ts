@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
+import { summarizeAttendanceTrust } from '../attendance/evaluation/attendance-trust';
 import { TicketStatus } from '@prisma/client';
 import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -631,7 +632,9 @@ export class TeamInsightsService {
     const attendanceRate = expectedEmployeeDays && missingDays === 0 && unresolvedDays === 0
       ? Math.round(((resolvedPresent + resolvedHalfDays * 0.5) / expectedEmployeeDays) * 1000) / 10
       : null;
-    return { scheduledWorkingDays: scheduledDates.length, expectedEmployeeDays, employmentExcludedDays, presentDays, halfDays, lateDays, lessWorkingHoursDays, absentDays, leaveDays, unresolvedDays, missingDays, attendanceRate, coverageRate };
+    // Trust labels only; attendanceRate keeps its formula until BD-01 is decided.
+    const trust = summarizeAttendanceTrust(applicable, missingDays);
+    return { scheduledWorkingDays: scheduledDates.length, expectedEmployeeDays, employmentExcludedDays, presentDays, halfDays, lateDays, lessWorkingHoursDays, absentDays, leaveDays, unresolvedDays, missingDays, attendanceRate, coverageRate, trust };
   }
 
   private async personalAttendanceCalendar(
@@ -796,6 +799,8 @@ export class TeamInsightsService {
       return {
         date: day.businessDate,
         status: canonicalStatus,
+        // Kept so a viewer can tell finalized days from provisional ones (P1-6).
+        evaluationState: canonical?.evaluationState ?? row?.evaluationState ?? null,
         outcome: canonical?.outcome ?? outcome,
         modifiers: canonicalModifiers,
         isPresent: canonical ? ['PRESENT', 'HALF_DAY'].includes(canonical.outcome ?? '') : isPresent,

@@ -16,7 +16,6 @@ import {
 import {
   currentMonth,
   formatBalance,
-  formatCompletion,
   formatHours,
   formatProvisional,
   isFutureMonth,
@@ -261,7 +260,7 @@ export function AttendanceConsole({ embedded = false }: { embedded?: boolean } =
               <p className="text-xs text-amber-800 dark:text-amber-300">
                 No weekly-off policy could be resolved for this month, so weekends
                 are being counted as working days. The working-day total and every
-                percentage below it are unreliable until that is configured.
+                figure below it are unreliable until that is configured.
               </p>
             </div>
           )}
@@ -270,7 +269,7 @@ export function AttendanceConsole({ embedded = false }: { embedded?: boolean } =
             <div className="rounded-lg bg-blue-50 p-3 dark:bg-blue-900/20">
               <p className="text-xs text-blue-800 dark:text-blue-300">
                 {register.monthComplete
-                  ? 'Provisional: some days are unresolved or have a correction still open. Attendance % stays blank for anyone with unresolved days until they are settled.'
+                  ? 'Provisional: some days are unresolved or have a correction still open, so these figures can still change.'
                   : 'Provisional: this month is not complete yet, so every figure can still change.'}
               </p>
             </div>
@@ -339,7 +338,10 @@ export function AttendanceConsole({ embedded = false }: { embedded?: boolean } =
                       <td className="apex-text-muted px-3 py-4 text-right">{formatHours(e.approvedCompOff)}</td>
                       <td className="apex-text-muted px-3 py-4 text-right">{e.unresolvedDays}</td>
                       <td className="apex-text px-3 py-4 text-right">
-                        {formatCompletion(e.attendanceCompletionPercentage)}
+                        {/* BD-01 deferred: no official attendance percentage is approved yet. */}
+                        <span className="apex-text-subtle text-[11px]" title="No official attendance percentage formula is approved yet (BD-01). Counts and their evaluation state are shown instead.">
+                          Definition pending approval
+                        </span>
                       </td>
                       <td className="apex-text-muted px-3 py-4 text-right">{formatProvisional(e.provisional)}</td>
                     </tr>

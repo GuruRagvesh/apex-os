@@ -45,6 +45,7 @@ type AttendanceFilter = typeof ATTENDANCE_LEGEND[number]['label'] | AttendanceKp
 type PersonAttendanceDay = {
   date: string;
   status: string;
+  evaluationState?: string | null;
   outcome: string | null;
   modifiers: string[];
   isPresent: boolean;
@@ -127,7 +128,9 @@ function personDayToCalendarDay(day: PersonAttendanceDay): MyAttendanceDayV2 {
     outcome,
     modifiers,
     exceptions: [],
-    evaluationState: day.status === 'NEEDS_REVIEW' ? 'NEEDS_REVIEW' : outcome ? 'CALCULATED' : null,
+    // The server's own state (P1-6), so a FINALIZED day is not shown as provisional.
+    evaluationState: (day.evaluationState as MyAttendanceDayV2['evaluationState'] | undefined)
+      ?? (day.status === 'NEEDS_REVIEW' ? 'NEEDS_REVIEW' : outcome ? 'CALCULATED' : null),
     isApplicable: true,
     isToday: day.date === localToday(),
     isFuture,

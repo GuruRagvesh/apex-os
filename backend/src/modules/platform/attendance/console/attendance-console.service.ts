@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { summarizeAttendanceTrust } from '../evaluation/attendance-trust';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
@@ -333,6 +334,8 @@ export class AttendanceConsoleService {
       needsReview,
       finalized,
       notEvaluated,
+      // Finalized / provisional / needs review / not evaluated, and one overall state.
+      trust: summarizeAttendanceTrust(records, notEvaluated),
       exceptions,
     };
   }
