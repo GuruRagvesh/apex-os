@@ -108,6 +108,13 @@ function ticketStatusAt(ticket: any, instant: Date): TicketStatus | null {
   return TicketStatus.OPEN;
 }
 
+/** Completed (DONE, never CLOSED/cancelled) within the period. */
+function ticketCompletedIn(ticket: any, range: Range): boolean {
+  if (ticket.status !== TicketStatus.DONE) return false;
+  const completedAt = ticketCompletionAt(ticket);
+  return !!completedAt && completedAt >= range.start && completedAt < range.end;
+}
+
 function ticketCompletionAt(ticket: any): Date | null {
   const milestone = ticket.closedAt ?? ticket.resolvedAt ?? ticket.actualCompletedAt ?? null;
   if (milestone) return milestone;
@@ -120,6 +127,9 @@ function ticketCompletionAt(ticket: any): Date | null {
 export function ticketOverduePhase(ticket: any, asOf: Date): 'EXECUTION' | 'REVIEW' | null {
   const completedAt = ticketCompletionAt(ticket);
   if (completedAt && completedAt <= asOf) return null;
+  // Blocked since before asOf: still blocked then, so its SLA was paused, the
+  // same rule as TicketTimingService. Earlier, ended blocks are not recorded.
+  if (ticket.isBlocked && (ticket.blockedAt ?? ticket.updatedAt) <= asOf) return null;
   const status = ticketStatusAt(ticket, asOf);
   if (status === TicketStatus.REVIEW) {
     const due = ticket.reviewDueAt ?? ticket.dueDate;
@@ -885,6 +895,18 @@ export class TeamInsightsService {
     };
   }
 
+  /**
+   * Overdue phase of a ticket as of `asOf`. The current period asks the
+   * canonical TicketTimingService (blocked tickets paused, same due basis as
+   * every other screen); a past period can only be reconstructed from history.
+   */
+  private overduePhase(ticket: any, asOf: Date, now: Date, sla: Parameters<TicketTimingService['getTimingState']>[1]) {
+    if (asOf.getTime() < now.getTime()) return ticketOverduePhase(ticket, asOf);
+    const timing = this.timing.getTimingState(ticket, sla, now);
+    if (!timing.isOverdue) return null;
+    return timing.timerType === 'review' ? 'REVIEW' : 'EXECUTION';
+  }
+
   private async ticketMetrics(userIds: string[], range: Range) {
     if (!userIds.length) return { active: 0, inProgress: 0, underReview: 0, completed: 0, overdue: 0, sentForReview: 0, executionOverdue: 0, reviewOverdue: 0, reworkTickets: 0, reworkAttempts: 0 };
     const assignment = { OR: [{ assignedToId: { in: userIds } }, { assignees: { some: { userId: { in: userIds } } } }] };
@@ -907,9 +929,11 @@ export class TeamInsightsService {
     ]);
     const executionOverdueIds = new Set<string>();
     const reviewOverdueIds = new Set<string>();
-    const asOf = new Date(Math.min(range.end.getTime(), this.tva.now().getTime()));
+    const now = this.tva.now();
+    const asOf = new Date(Math.min(range.end.getTime(), now.getTime()));
+    const sla = await this.timing.getSlaConfig();
     for (const ticket of tickets) {
-      const overduePhase = ticketOverduePhase(ticket, asOf);
+      const overduePhase = this.overduePhase(ticket, asOf, now, sla);
       if (overduePhase === 'EXECUTION') executionOverdueIds.add(ticket.id);
       if (overduePhase === 'REVIEW') reviewOverdueIds.add(ticket.id);
     }
@@ -918,10 +942,7 @@ export class TeamInsightsService {
       active: activeInPeriod.length,
       inProgress: tickets.filter((ticket) => ticketHadStatus(ticket, TicketStatus.IN_PROGRESS, range)).length,
       underReview: tickets.filter((ticket) => ticketHadStatus(ticket, TicketStatus.REVIEW, range)).length,
-      completed: tickets.filter((ticket) => {
-        const completedAt = ticketCompletionAt(ticket);
-        return completedAt && completedAt >= range.start && completedAt < range.end;
-      }).length,
+      completed: tickets.filter((ticket) => ticketCompletedIn(ticket, range)).length,
       overdue: new Set([...executionOverdueIds, ...reviewOverdueIds]).size,
       sentForReview: new Set(reviewStarts.map((row) => row.ticketId)).size,
       executionOverdue: executionOverdueIds.size,
@@ -968,6 +989,7 @@ export class TeamInsightsService {
           id: true, status: true, assignedToId: true, dueDate: true, executionDueAt: true, reviewDueAt: true,
           createdAt: true, updatedAt: true, actualStartAt: true, actualCompletedAt: true, submittedAt: true,
           reviewStartedAt: true, closedAt: true, resolvedAt: true, cancelledAt: true,
+          priority: true, isBlocked: true, blockedAt: true, estimatedMinutes: true,
           department: { select: { id: true, name: true } },
           assignees: { select: { userId: true } },
           history: { where: { field: 'status' }, orderBy: { changedAt: 'asc' } },
@@ -978,23 +1000,19 @@ export class TeamInsightsService {
     });
     const now = this.tva.now();
     const asOf = new Date(Math.min(range.end.getTime(), now.getTime()));
+    const sla = await this.timing.getSlaConfig();
     return projects.map((project) => {
       const inPeriod = (ticket: any) => activeTicketIds.has(ticket.id)
         || ACTIVE_TICKET_STATUSES.some((status) => ticketHadStatus(ticket, status, range))
         || (() => { const completedAt = ticketCompletionAt(ticket); return completedAt && completedAt >= range.start && completedAt < range.end; })();
       const mine = project.tickets.filter((ticket) => assignment(ticket) && inPeriod(ticket));
-      const completedInPeriod = (ticket: any) => {
-        const completedAt = ticketCompletionAt(ticket);
-        return completedAt && completedAt >= range.start && completedAt < range.end;
-      };
+      const completedInPeriod = (ticket: any) => ticketCompletedIn(ticket, range);
       const done = mine.filter(completedInPeriod).length;
       const active = mine.filter((ticket) => {
         const status = ticketStatusAt(ticket, asOf);
         return status != null && ACTIVE_TICKET_STATUSES.includes(status);
       }).length;
-      const overdue = mine.filter((ticket) => {
-        return ticketOverduePhase(ticket, asOf) != null;
-      }).length;
+      const overdue = mine.filter((ticket) => this.overduePhase(ticket, asOf, now, sla) != null).length;
       const allDone = project.tickets.filter((ticket) => inPeriod(ticket) && completedInPeriod(ticket)).length;
       const inferredDepartments = [...new Map(project.tickets
         .flatMap((ticket) => ticket.department ? [[ticket.department.id, ticket.department] as const] : [])).values()];

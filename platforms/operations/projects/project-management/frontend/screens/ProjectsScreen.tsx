@@ -7,6 +7,7 @@ import { departmentsApi } from '@apex/core-organization-departments/api';
 import { teamsApi } from '@apex/workforce-teams/api';
 import { useAuthStore } from '@apex/core-identity';
 import { PROJECT_STATUS_COLORS } from '../lib/project-status';
+import { PROJECT_HEALTH_DISPLAY, type ProjectHealth } from '../lib/project-health';
 import { PRIORITY_COLORS } from '@apex/shared-configuration';
 import { cn, formatDate, getInitials } from '@apex/shared-utilities';
 import { Plus, Ticket, Calendar, Search, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -24,36 +25,15 @@ function ProjectCard({ project }: { project: any }) {
   const members = project.members?.slice(0, 4) || [];
   const tickets = project.tickets || [];
 
-  const totalTickets = tickets.length;
-  // Same as the server (docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md): DONE is
-  // completed; CLOSED is cancelled and out of scope.
-  const doneTickets = tickets.filter((t: any) => t.status === 'DONE').length;
-  const inScopeTickets = tickets.filter((t: any) => t.status !== 'CLOSED').length;
-  const progress = inScopeTickets > 0 ? Math.round((doneTickets / inScopeTickets) * 100) : 0;
+  // Progress, health and overdue come from the server (projects.service):
+  // computing them here is how the card and the detail page drifted apart.
+  const progress: number = project.progress ?? 0;
+  const health: ProjectHealth | undefined = project.health;
+  const healthDisplay = health ? PROJECT_HEALTH_DISPLAY[health.label] : null;
+  const overdueCount = health?.overdue ?? 0;
 
   const activeCount = tickets.filter((t: any) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
   const reviewCount = tickets.filter((t: any) => t.status === 'REVIEW').length;
-  const overdueCount = tickets.filter((t: any) => {
-    if (t.status === 'DONE' || t.status === 'CLOSED') return false;
-    const deadline = t.executionDueAt || t.dueDate;
-    return deadline && new Date(deadline) < new Date();
-  }).length;
-
-  let healthLabel = "Healthy";
-  let healthColor = "bg-green-50 text-green-700 border-green-200 dark:bg-green-950/20 dark:text-green-400 dark:border-green-800";
-  if (overdueCount > 0) {
-    healthLabel = "At Risk";
-    healthColor = "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/20 dark:text-red-400 dark:border-red-800";
-  } else if (reviewCount > 0) {
-    healthLabel = "Needs Review";
-    healthColor = "bg-yellow-50 text-yellow-700 border-yellow-200 dark:bg-yellow-950/20 dark:text-yellow-400 dark:border-yellow-800";
-  } else if (totalTickets === 0) {
-    healthLabel = "No Work";
-    healthColor = "bg-slate-50 text-slate-650 border-slate-200 dark:bg-slate-800/40 dark:text-slate-400 dark:border-slate-800";
-  } else if (progress === 100) {
-    healthLabel = "Completed";
-    healthColor = "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/20 dark:text-blue-400 dark:border-blue-800";
-  }
 
   return (
     <Link
@@ -68,7 +48,7 @@ function ProjectCard({ project }: { project: any }) {
         <div className="flex flex-col items-end gap-1">
           <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', statusColor)}>{project.status}</span>
           <div className="flex gap-1 items-center">
-            <span className={cn('text-[10px] px-1.5 py-0.5 rounded font-medium border', healthColor)}>{healthLabel}</span>
+            {healthDisplay && <span className={cn('text-[10px] px-1.5 py-0.5 rounded font-medium border', healthDisplay.className)}>{healthDisplay.text}</span>}
             <span className={cn('text-[10px] px-1.5 py-0.5 rounded font-medium', PRIORITY_COLORS[project.priority])}>{project.priority}</span>
           </div>
         </div>

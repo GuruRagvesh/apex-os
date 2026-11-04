@@ -6,6 +6,7 @@ import { AccessPolicyService } from '../../../common/services/access-policy.serv
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
 import { ROLES } from '../../../shared/constants/roles';
 import { NotificationEventService } from '../notifications/notification-event.service';
+import { TicketTimingService } from '../../../common/services/ticket-timing.service';
 
 const VALID_STAGE_STATUSES = ['PLANNED', 'ACTIVE', 'COMPLETED', 'SKIPPED'] as const;
 const VALID_MEMBER_ROLES = ['OWNER', 'LEAD', 'DEVELOPER', 'REVIEWER', 'OBSERVER', 'MEMBER'] as const;
@@ -27,6 +28,37 @@ export function projectTicketStats(tickets: Array<{ status: TicketStatus | strin
   return { total, done, cancelled, open: inScope - done, progress: inScope > 0 ? Math.round((done / inScope) * 100) : 0 };
 }
 
+export type ProjectHealthLabel = 'AT_RISK' | 'NEEDS_REVIEW' | 'NO_WORK' | 'COMPLETED' | 'HEALTHY';
+
+/**
+ * Project health, decided on the server so the list and the detail page agree.
+ * Order: any overdue ticket -> At risk; else any in review -> Needs review;
+ * else no in-scope tickets -> No work; else all done -> Completed; else Healthy.
+ * `isOverdue` is the canonical TicketTimingService answer (blocked = paused).
+ */
+export function projectHealth(
+  tickets: Array<{ status: TicketStatus | string }>,
+  isOverdue: (ticket: any) => boolean,
+): { label: ProjectHealthLabel; overdue: number; inReview: number } {
+  const stats = projectTicketStats(tickets);
+  const overdue = tickets.filter((t) => isOverdue(t)).length;
+  const inReview = tickets.filter((t) => t.status === TicketStatus.REVIEW).length;
+  const label: ProjectHealthLabel =
+    overdue > 0 ? 'AT_RISK'
+      : inReview > 0 ? 'NEEDS_REVIEW'
+        : stats.total - stats.cancelled === 0 ? 'NO_WORK'
+          : stats.progress === 100 ? 'COMPLETED'
+            : 'HEALTHY';
+  return { label, overdue, inReview };
+}
+
+/** The ticket fields TicketTimingService reads to decide overdue. */
+const TICKET_TIMING_SELECT = {
+  id: true, status: true, priority: true, isBlocked: true, blockedAt: true, cancelledAt: true,
+  dueDate: true, executionDueAt: true, reviewDueAt: true, estimatedMinutes: true,
+  submittedAt: true, reviewStartedAt: true, actualStartAt: true, createdAt: true, updatedAt: true,
+} as const;
+
 @Injectable()
 export class ProjectsService {
   constructor(
@@ -34,6 +66,9 @@ export class ProjectsService {
     private accessPolicy: AccessPolicyService,
     private eventLogger: EventLoggerService,
     @Optional() private notificationEventService?: NotificationEventService,
+    // Always provided by Nest (CommonModule); absent only in hand-built tests,
+    // where health is omitted rather than guessed.
+    @Optional() private ticketTiming?: TicketTimingService,
   ) {}
 
   async findAll(query: { search?: string; status?: ProjectStatus; departmentId?: string; userId?: string; page?: number; limit?: number }, user?: any) {
@@ -74,9 +109,7 @@ export class ProjectsService {
           department: true,
           teamAssignments: { include: { team: { select: { id: true, name: true, isActive: true } } } },
           members: { include: { user: { select: { id: true, name: true, avatar: true } } } },
-          tickets: {
-            select: { id: true, status: true, dueDate: true, executionDueAt: true, reviewDueAt: true, submittedAt: true }
-          },
+          tickets: { select: TICKET_TIMING_SELECT },
           _count: { select: { tickets: true, members: true } },
         },
         orderBy: { createdAt: 'desc' },
@@ -84,7 +117,14 @@ export class ProjectsService {
         take: limit,
       }),
     ]);
-    return { projects, total, page, limit, totalPages: Math.ceil(total / limit) };
+    const health = await this.healthFor();
+    return {
+      projects: projects.map((project) => {
+        const { progress, ...ticketStats } = projectTicketStats(project.tickets);
+        return { ...project, progress, ticketStats, health: health?.(project.tickets) };
+      }),
+      total, page, limit, totalPages: Math.ceil(total / limit),
+    };
   }
 
   async findOne(id: string, user?: any) {
@@ -109,7 +149,17 @@ export class ProjectsService {
     if (!project) throw new ForbiddenException('You do not have permission to view this project');
 
     const { progress, ...ticketStats } = projectTicketStats(project.tickets ?? []);
-    return { ...project, progress, ticketStats };
+    const health = await this.healthFor();
+    return { ...project, progress, ticketStats, health: health?.(project.tickets ?? []) };
+  }
+
+  /** A health function bound to one SLA config read, or null without the timing service. */
+  private async healthFor() {
+    if (!this.ticketTiming) return null;
+    const timing = this.ticketTiming;
+    const sla = await timing.getSlaConfig();
+    return (tickets: Array<{ status: TicketStatus | string }>) =>
+      projectHealth(tickets, (ticket) => timing.getTimingState(ticket, sla).isOverdue);
   }
 
   async create(body: any, user: any) {

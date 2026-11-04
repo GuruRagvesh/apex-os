@@ -9,6 +9,7 @@ import { departmentsApi } from '@apex/core-organization-departments/api';
 import { teamsApi } from '@apex/workforce-teams/api';
 import { useAuthStore } from '@apex/core-identity';
 import { PROJECT_STATUS_COLORS, PROJECT_STATUS_LABELS } from '../lib/project-status';
+import { PROJECT_HEALTH_DISPLAY, type ProjectHealth } from '../lib/project-health';
 import { formatRelativeTime } from '@apex/shared-utilities';
 import { PRIORITY_COLORS, PRIORITY_LABELS } from '@apex/shared-configuration';
 import { cn, formatDate, getInitials } from '@apex/shared-utilities';
@@ -214,30 +215,12 @@ export default function ProjectDetailPage() {
 
   const tickets = project.tickets || [];
   const totalTickets = tickets.length;
-  const doneTickets = tickets.filter((t: any) => t.status === 'DONE' || t.status === 'CLOSED').length;
   const activeCount = tickets.filter((t: any) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
   const reviewCount = tickets.filter((t: any) => t.status === 'REVIEW').length;
-  const overdueCount = tickets.filter((t: any) => {
-    if (t.status === 'DONE' || t.status === 'CLOSED') return false;
-    const deadline = t.executionDueAt || t.dueDate;
-    return deadline && new Date(deadline) < new Date();
-  }).length;
-
-  let healthLabel = "Healthy";
-  let healthColor = "bg-green-50 text-green-700 border-green-200 dark:bg-green-950/20 dark:text-green-400 dark:border-green-800";
-  if (overdueCount > 0) {
-    healthLabel = "At Risk";
-    healthColor = "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/20 dark:text-red-400 dark:border-red-800";
-  } else if (reviewCount > 0) {
-    healthLabel = "Needs Review";
-    healthColor = "bg-yellow-50 text-yellow-700 border-yellow-250 dark:bg-yellow-950/20 dark:text-yellow-400 dark:border-yellow-800";
-  } else if (totalTickets === 0) {
-    healthLabel = "No Work";
-    healthColor = "bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800";
-  } else if (progress === 100) {
-    healthLabel = "Completed";
-    healthColor = "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/20 dark:text-blue-400 dark:border-blue-800";
-  }
+  // Health and overdue are decided by the server (TicketTimingService), like progress.
+  const health: ProjectHealth | undefined = project.health;
+  const healthDisplay = health ? PROJECT_HEALTH_DISPLAY[health.label] : null;
+  const overdueCount = health?.overdue ?? 0;
 
 
   return (
@@ -387,7 +370,7 @@ export default function ProjectDetailPage() {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold text-slate-705 text-sm">Project Health</h3>
-                <span className={cn('text-xs px-2 py-0.5 rounded-full font-semibold border', healthColor)}>{healthLabel}</span>
+                {healthDisplay && <span className={cn('text-xs px-2 py-0.5 rounded-full font-semibold border', healthDisplay.className)}>{healthDisplay.text}</span>}
               </div>
               <div className="grid grid-cols-3 gap-2 text-center pt-1">
                 <div className="bg-slate-50 dark:bg-slate-800/40 rounded-lg p-2">

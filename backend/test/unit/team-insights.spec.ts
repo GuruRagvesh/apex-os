@@ -1,4 +1,5 @@
 import { TeamInsightsService, netSessionMinutes, unionMinutes } from '../../src/modules/platform/dashboard/team-insights.service';
+import { TicketTimingService } from '../../src/common/services/ticket-timing.service';
 
 const NOW = new Date('2026-10-14T18:00:00.000Z');
 
@@ -405,7 +406,11 @@ describe('TeamInsightsService analytics rules', () => {
         { id: 't2', status: 'DONE', assignedToId: 'u1', dueDate: null, executionDueAt: null, reviewDueAt: null, createdAt: new Date('2026-10-14T08:00:00Z'), actualStartAt: new Date('2026-10-14T09:00:00Z'), submittedAt: new Date('2026-10-14T11:00:00Z'), closedAt: new Date('2026-10-14T12:00:00Z'), resolvedAt: null, assignees: [] },
       ],
     }]);
-    const service = new TeamInsightsService(prisma, access, timing, tva);
+    // The range includes "now", so overdue is the real TicketTimingService's answer
+    // (P1-3); only its settings read is stubbed. t1 is past its dueDate.
+    const realTiming = new TicketTimingService({} as any, tva);
+    jest.spyOn(realTiming, 'getSlaConfig').mockResolvedValue({ execution: {}, review: {} } as any);
+    const service = new TeamInsightsService(prisma, access, realTiming, tva);
 
     const projects = await (service as any).projects(['u1'], range, false);
 
