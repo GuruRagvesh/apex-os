@@ -52,7 +52,8 @@ function identityChecks(): Map<string, { table: string; column: string }> {
 }
 
 const EXPECTED: Record<string, string> = { Restrict: 'REASSIGN', SetNull: 'NULL', Cascade: 'DEL' };
-const isCrm = (l: Link) => /^SalesCrm/.test(l.model);
+// Sales CRM models plus the Apex lead models that Schema C extends.
+const isCrm = (l: Link) => /^SalesCrm/.test(l.model) || ['Lead', 'LeadActivity', 'FollowUp'].includes(l.model);
 
 describe('Sales CRM user links in the lifecycle matrix', () => {
   const links = userLinks();
@@ -60,7 +61,7 @@ describe('Sales CRM user links in the lifecycle matrix', () => {
   const checks = identityChecks();
 
   it('finds the schema A/B user links (guards the parser)', () => {
-    for (const k of ['SalesCrmMigrationBatch.operatorId', 'SalesCrmClient.ownerId', 'SalesCrmLegacyAuditLog.userId', 'SalesCrmTrainerFeedback.createdById']) {
+    for (const k of ['Lead.ownerId', 'Lead.createdById', 'SalesCrmLeadColumnPreference.userId', 'SalesCrmMigrationBatch.operatorId', 'SalesCrmClient.ownerId', 'SalesCrmLegacyAuditLog.userId', 'SalesCrmTrainerFeedback.createdById']) {
       expect(crm.map((l) => l.key)).toContain(k);
     }
     expect([...checks.values()].some((c) => c.table === 'sales_crm_files' && c.column === 'uploadedById')).toBe(true);
@@ -82,21 +83,21 @@ describe('Sales CRM user links in the lifecycle matrix', () => {
     expect(conflicts).toEqual([]);
   });
 
-  it('reassigns, never clears, a column an identity CHECK requires', () => {
+  it('never clears a column an identity CHECK requires (it is reassigned, or the row is the person\'s own and deleted)', () => {
     const byColumn = new Map(links.map((l) => [`${l.table}.${l.field}`, l]));
     const cleared = [...checks.values()]
       .map((c) => byColumn.get(`${c.table}.${c.column}`))
       .filter((l): l is Link => !!l)
-      .filter((l) => HANDLERS.some((h) => h.model === l.model && h.field === l.field && h.action !== 'REASSIGN'))
+      .filter((l) => HANDLERS.some((h) => h.model === l.model && h.field === l.field && h.action !== 'REASSIGN' && h.action !== 'DEL'))
       .map((l) => l.key);
     expect(cleared).toEqual([]);
   });
 
   it('excludes every Sales CRM source-system user identifier and never handles one', () => {
-    const legacy = [...SCHEMA.matchAll(/^model (SalesCrm\w+) \{([\s\S]*?)^\}/gm)].flatMap(([, model, body]) =>
-      [...body.matchAll(/^\s+(legacy\w*(?:User|Owner|Creator|By)\w*)\s+String/gm)].map(([, field]) => `${model}.${field}`),
+    const legacy = [...SCHEMA.matchAll(/^model (SalesCrm\w+|Lead|LeadActivity|FollowUp) \{([\s\S]*?)^\}/gm)].flatMap(([, model, body]) =>
+      [...body.matchAll(/^\s+(legacy\w*(?:User|Owner|Creator|Approver|By)\w*)\s+String/gm)].map(([, field]) => `${model}.${field}`),
     );
-    expect(legacy.length).toBeGreaterThanOrEqual(15);
+    expect(legacy.length).toBeGreaterThanOrEqual(29);
     expect(legacy.filter((k) => !NOT_USER_REFERENCES[k])).toEqual([]);
     expect(HANDLERS.filter((h) => legacy.includes(`${h.model}.${h.field}`)).map((h) => h.key)).toEqual([]);
   });

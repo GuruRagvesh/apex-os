@@ -152,6 +152,10 @@ export const HANDLERS: Handler[] = [
   },
   { key: 'UserLegalHold.userId', model: 'UserLegalHold', field: 'userId', fk: false, holds: 'id', action: 'DEL', history: false, sheet: 'Legal Holds', note: 'Only released, rejected or withdrawn holds can exist here; an active or requested hold blocks deletion.' },
 
+  // Sales CRM schema C (WP-05): the person's own lead access and list layout.
+  { key: 'SalesCrmLeadAccessGrant.userId', model: 'SalesCrmLeadAccessGrant', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: true, sheet: 'Sales CRM Leads', note: 'Former-owner access the person held on leads; it ends with the account.' },
+  { key: 'SalesCrmLeadColumnPreference.userId', model: 'SalesCrmLeadColumnPreference', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: false, sheet: 'Sales CRM Leads', note: 'Personal lead-list column layout.' },
+
   // Private Create Ticket presets. They describe nothing that happened, so they are not history.
   { key: 'QuickTicketTemplate.ownerUserId', model: 'QuickTicketTemplate', field: 'ownerUserId', fk: false, holds: 'id', action: 'DEL', history: false, sheet: 'Ticket Templates', note: 'The person\'s own private templates: archived in the workbook, then deleted.' },
   { key: 'QuickTicketTemplatePreference.ownerUserId', model: 'QuickTicketTemplatePreference', field: 'ownerUserId', fk: false, holds: 'id', action: 'DEL', history: false, sheet: 'Ticket Templates', note: 'The person\'s own Quick Tag display preference.' },
@@ -235,6 +239,24 @@ export const HANDLERS: Handler[] = [
     ['SalesCrmClientNote', 'createdById', 'Sales CRM Clients', 'Shared client note (text kept); the author moves to the Deleted account principal.'],
     ['SalesCrmTrainerActivity', 'createdById', 'Sales CRM Trainers', 'Shared trainer history; the creator moves to the Deleted account principal.'],
     ['SalesCrmTrainerFeedback', 'createdById', 'Sales CRM Trainers', 'Shared trainer feedback (text kept); the author moves to the Deleted account principal.'],
+  ] as const).map(([model, field, sheet, note]): Handler => ({
+    key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet, note,
+  })),
+
+  // Sales CRM schema C (WP-05): required actors on shared lead records. The
+  // foreign keys are ON DELETE RESTRICT (and most carry an identity CHECK), so
+  // the actor moves to the Deleted account principal.
+  ...([
+    ['Lead', 'createdById', 'CRM', 'Shared lead; the creator moves to the Deleted account principal.'],
+    ['SalesCrmLeadNote', 'createdById', 'Sales CRM Leads', 'Shared lead note (text kept); the author moves to the Deleted account principal.'],
+    ['SalesCrmLeadAccessGrant', 'grantedById', 'Sales CRM Leads', 'Access granted to others stays; the grantor moves to the Deleted account principal.'],
+    ['SalesCrmOwnershipTransferRequest', 'requestedById', 'Sales CRM Ownership', 'Transfer history stays; the requester moves to the Deleted account principal.'],
+    ['SalesCrmOwnershipTransferRequest', 'fromOwnerId', 'Sales CRM Ownership', 'Transfer history stays; the previous owner moves to the Deleted account principal.'],
+    ['SalesCrmOwnershipTransferRequest', 'toOwnerId', 'Sales CRM Ownership', 'Transfer history stays; the proposed owner moves to the Deleted account principal.'],
+    ['SalesCrmOwnershipTransferApproval', 'approverId', 'Sales CRM Ownership', 'Approval decision stays; the approver moves to the Deleted account principal.'],
+    ['SalesCrmLeadOwnershipHistory', 'previousOwnerId', 'Sales CRM Ownership', 'Ownership history stays; the previous owner moves to the Deleted account principal.'],
+    ['SalesCrmLeadOwnershipHistory', 'newOwnerId', 'Sales CRM Ownership', 'Ownership history stays; the new owner moves to the Deleted account principal.'],
+    ['SalesCrmLeadOwnershipHistory', 'changedById', 'Sales CRM Ownership', 'Ownership history stays; who changed it moves to the Deleted account principal.'],
   ] as const).map(([model, field, sheet, note]): Handler => ({
     key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet, note,
   })),
@@ -387,9 +409,11 @@ export const HANDLERS: Handler[] = [
 export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
   HANDLERS.map((h) => h.key).filter((k) =>
     /^(LifecycleRemediationAttempt|FnfAdjustmentRequest|RetentionRuleProposal|RetentionRuleVersion|TransitionRequestKey|DepartmentTransferImpact|FnfAdjustment|ExitCase|ExitClearanceItem|FnfSettlement|EmploymentPeriod|UserSetupIssue|HierarchyAssignment|DepartmentTransfer|RoutingSnapshot|PolicyHealthIssue|PunchEvidenceReview|ReviewQueueAssignment|OrganizationReportingLine|AssetAllocation|AssetMobileSubscription|AssetRequest|AssetAuditEvent|AssetImportBatch)\./.test(k)
+    || /^SalesCrm(LeadNote|LeadAccessGrant|LeadColumnPreference|OwnershipTransferRequest|OwnershipTransferApproval|LeadOwnershipHistory)\./.test(k)
     || /^SalesCrm(MigrationBatch|File|Configuration|CompanyProfile|LegacyUserMap|LegacyDepartmentMap|LegacyTeamMap|MigrationException|DuplicateCandidate|Client|ClientActivity|ClientFollowup|ClientNote|Trainer|TrainerActivity|TrainerFeedback|Vendor|ServiceLine|LeadMasterRecord)\./.test(k)
     || /^SalesCrmLegacyAuditLog\./.test(k)
     || [
+      'Lead.createdById',
       'LeaveRequest.fundingChangedById',
       'RetentionRule.createdById',
       'AttendanceMonthClose.unresolvedAcknowledgedById',
@@ -408,6 +432,33 @@ export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
  * excluded" from "never considered".
  */
 export const NOT_USER_REFERENCES: Record<string, string> = {
+  // Sales CRM schema C (WP-05): source-system user UUIDs, lead links and labels.
+  ...Object.fromEntries([
+    'Lead.legacyOwnerId',
+    'Lead.legacyCreatedById',
+    'LeadActivity.legacyCreatedById',
+    'FollowUp.legacyCreatedById',
+    'SalesCrmLeadNote.legacyCreatedById',
+    'SalesCrmLeadAccessGrant.legacyUserId',
+    'SalesCrmLeadAccessGrant.legacyGrantedById',
+    'SalesCrmOwnershipTransferRequest.legacyRequestedById',
+    'SalesCrmOwnershipTransferRequest.legacyFromOwnerId',
+    'SalesCrmOwnershipTransferRequest.legacyToOwnerId',
+    'SalesCrmOwnershipTransferApproval.legacyApproverId',
+    'SalesCrmLeadOwnershipHistory.legacyPreviousOwnerId',
+    'SalesCrmLeadOwnershipHistory.legacyNewOwnerId',
+    'SalesCrmLeadOwnershipHistory.legacyChangedById',
+  ].map((k) => [k, 'A Pre-Sales CRM source user UUID, not an Apex account; resolved only through SalesCrmLegacyUserMap.'])),
+  ...Object.fromEntries([
+    'SalesCrmLeadPhone.leadId',
+    'SalesCrmLeadNote.leadId',
+    'SalesCrmLeadAccessGrant.leadId',
+    'SalesCrmOwnershipTransferRequest.leadId',
+    'SalesCrmLeadOwnershipHistory.leadId',
+  ].map((k) => [k, 'Points at a lead.'])),
+  'Lead.groupOwner': 'A sales group label from the source (for example "Group A"), not a person reference.',
+  'LeadActivity.actorDepartmentId': 'Points at the department the actor acted for.',
+  'LeadActivity.actorTeamId': 'Points at the team the actor acted for.',
   // Sales CRM schema A/B (WP-03/WP-04): source-system identifiers. They hold a
   // Pre-Sales CRM user UUID, never an Apex account id or employee code, and are
   // resolved only through SalesCrmLegacyUserMap.
