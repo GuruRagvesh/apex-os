@@ -96,4 +96,36 @@ describe('WP-08 Sales CRM master data', () => {
     expect(result.items.map((item: any) => item.company_name)).toEqual(['Acme', 'Beta']);
     expect(result.items[1].requires_resolution).toBe(true);
   });
+
+  describe('trainer availability uses the schema enum (AVAILABLE, ASSIGNED_BUSY, ON_LEAVE)', () => {
+    const trainer = { first_name: 'Tara', last_name: 'Trainer', email: 'tara@trainers.test' };
+
+    it.each(['UNAVAILABLE', 'PARTIALLY_AVAILABLE', 'busy', 'sometimes'])('rejects %s with a controlled 400 and writes nothing', async (value) => {
+      await expect(service.create('trainers', { ...trainer, availability: value }, actor)).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.salesCrmTrainer.create).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid value on update too', async () => {
+      clientRows.push({ id: 'trainer-1', firstName: 'Tara', lastName: 'Trainer', email: 'tara@trainers.test', data: {}, ownerId: actor.id, archivedAt: null, createdAt: new Date(), updatedAt: new Date() });
+      await expect(service.update('trainers', 'trainer-1', { ...trainer, availability: 'UNAVAILABLE' }, actor)).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.salesCrmTrainer.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['AVAILABLE', 'AVAILABLE'],
+      ['ASSIGNED_BUSY', 'ASSIGNED_BUSY'],
+      ['ON_LEAVE', 'ON_LEAVE'],
+      ['on leave', 'ON_LEAVE'],
+      ['assigned busy', 'ASSIGNED_BUSY'],
+    ])('accepts %s and stores %s', async (value, stored) => {
+      await service.create('trainers', { ...trainer, availability: value }, actor);
+      expect(prisma.salesCrmTrainer.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ availability: stored }) }));
+    });
+
+    it('defaults to AVAILABLE when none is given', async () => {
+      await service.create('trainers', trainer, actor);
+      expect(prisma.salesCrmTrainer.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ availability: 'AVAILABLE' }) }));
+    });
+  });
 });

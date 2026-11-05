@@ -187,6 +187,12 @@ export class SalesCrmMasterDataService {
   private number(value: unknown) { if (value === '' || value == null) return null; const n = Number(value); if (!Number.isFinite(n) || n < 0) throw new BadRequestException('Numeric value is invalid'); return new Prisma.Decimal(n); }
   private integer(value: unknown) { if (value === '' || value == null) return null; const n = Number(value); if (!Number.isInteger(n) || n < 0) throw new BadRequestException('Integer value is invalid'); return n; }
   private stringList(value: unknown) { if (Array.isArray(value)) return value.map(String).filter(Boolean); if (typeof value === 'string') return value.split(',').map((v) => v.trim()).filter(Boolean); return []; }
-  private availability(value: unknown): any { const v = this.optional(value)?.toUpperCase().replace(/\s+/g, '_'); return ['AVAILABLE', 'UNAVAILABLE', 'PARTIALLY_AVAILABLE'].includes(v ?? '') ? v : 'AVAILABLE'; }
+  /** The values of the SalesCrmTrainerAvailability enum; anything else is a 400, never a raw database error. */
+  private availability(value: unknown): any {
+    const v = this.optional(value)?.toUpperCase().replace(/[ -]+/g, '_');
+    if (!v) return 'AVAILABLE';
+    if (!['AVAILABLE', 'ASSIGNED_BUSY', 'ON_LEAVE'].includes(v)) throw new BadRequestException('availability must be one of AVAILABLE, ASSIGNED_BUSY, ON_LEAVE');
+    return v;
+  }
   private rethrow(error: unknown): never { if (error instanceof BadRequestException || error instanceof NotFoundException || error instanceof ConflictException) throw error; if ((error as any)?.code === 'P2002') throw new ConflictException('A master-data record with these unique details already exists'); if ((error as any)?.code === 'P2025') throw new NotFoundException('Master-data record not found'); throw error; }
 }
