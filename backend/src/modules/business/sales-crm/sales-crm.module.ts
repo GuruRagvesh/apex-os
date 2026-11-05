@@ -23,7 +23,10 @@ import { ClientAccessPolicy } from './clients/client-access.policy';
 import { ClientChildrenService } from './clients/client-children.service';
 import { ClientsController } from './clients/clients.controller';
 import { ClientsService } from './clients/clients.service';
-import { CLIENT_REQUIREMENTS_READER } from './common/sales-crm-requirement-read.port';
+import { TrainerAccessPolicy } from './trainers/trainer-access.policy';
+import { TrainersController } from './trainers/trainers.controller';
+import { TrainersService } from './trainers/trainers.service';
+import { CLIENT_REQUIREMENTS_READER, TRAINER_REQUIREMENTS_READER } from './common/sales-crm-requirement-read.port';
 import { SalesCrmRequirementReadDefaultProvider } from './common/sales-crm-requirement-read.default-provider';
 
 const LEAD_PROVIDERS = [
@@ -42,6 +45,12 @@ const LEAD_PROVIDERS = [
   OwnershipTransferService,
 ];
 
+const TRAINER_PROVIDERS = [
+  TrainersService,
+  TrainerAccessPolicy,
+  { provide: TRAINER_REQUIREMENTS_READER, useExisting: SalesCrmRequirementReadDefaultProvider },
+];
+
 const CLIENT_PROVIDERS = [
   ClientsService,
   ClientChildrenService,
@@ -53,8 +62,8 @@ const CLIENT_PROVIDERS = [
 
 @Module({
   imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule],
-  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController],
-  providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS],
+  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController],
+  providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS],
   // Later work packages (clients, requirements) build on these.
   exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService],
 })
