@@ -83,12 +83,13 @@ describe('WP-09 DTO validation', () => {
 
   describe('StageChangeDto', () => {
     const base = { stage: 'Cold', comment: 'Spoke to them', followupDueAt: future };
-    it('accepts a zoned follow-up date and a UUID request id', async () => {
-      await ok(StageChangeDto, { ...base, stageChangeRequestId: '123e4567-e89b-42d3-a456-426614174000', followupType: 'First Call', stageDetails: { a: 'b' } });
+    it('accepts a zoned follow-up date, the stage the caller saw and a UUID request id', async () => {
+      await ok(StageChangeDto, { ...base, expectedStage: 'Created', stageChangeRequestId: '123e4567-e89b-42d3-a456-426614174000', followupType: 'First Call', stageDetails: { a: 'b' } });
     });
     it('rejects a date without a zone, a bad stage, an empty comment and a non-UUID request id', async () => {
       await bad(StageChangeDto, { ...base, followupDueAt: '2030-01-01T10:00:00' }, 'followupDueAt must be an ISO date-time containing Z or an explicit UTC offset');
       await bad(StageChangeDto, { ...base, stage: 'Prospect' });
+      await bad(StageChangeDto, { ...base, expectedStage: 'Prospect' });
       await bad(StageChangeDto, { ...base, comment: '' });
       await bad(StageChangeDto, { ...base, stageChangeRequestId: 'abc' }, 'stageChangeRequestId must be a valid UUID');
     });

@@ -49,7 +49,7 @@ function build(grants: Array<{ leadId: string; userId: string }> = []) {
   const noop: any = {};
   const followups = new FollowupsService(prisma, access, leadPolicy(), noop, noop, noop);
   const resolver: any = { resolve: jest.fn(async () => []) };
-  const ownership = new OwnershipTransferService(prisma, access, leadPolicy(), resolver, noop, noop, noop);
+  const ownership = new OwnershipTransferService(prisma, access, leadPolicy(), resolver, noop, noop, noop, noop);
   return { prisma, followups, ownership };
 }
 

@@ -7,6 +7,7 @@ import { AccessPolicyService } from '../../src/common/services/access-policy.ser
 import { SalesCrmAccessGuard, SALES_CRM_REQUIREMENTS } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
 import { SalesCrmAuthorizationService } from '../../src/modules/business/sales-crm/access/sales-crm-authorization.service';
 import { EntitlementProfileInput, EntitlementUserInput, evaluateSalesCrmEntitlement } from '../../src/modules/business/sales-crm/access/sales-crm-entitlement';
+import { SalesCrmIdempotencyService } from '../../src/modules/business/sales-crm/common/sales-crm-idempotency.service';
 import { LeadOwnerEligibilityService } from '../../src/modules/business/sales-crm/leads/lead-owner-eligibility.service';
 import { LeadOwnersController } from '../../src/modules/business/sales-crm/leads/lead-owners.controller';
 import { LeadsService } from '../../src/modules/business/sales-crm/leads.service';
@@ -169,7 +170,7 @@ describe('WP-10a the owner-change routes validate the target themselves', () => 
     const events: any = { record: jest.fn(async () => []), deliverAfterCommit: jest.fn() };
     const recorder = new LeadOwnershipRecorder();
     jest.spyOn(recorder, 'record').mockResolvedValue(undefined);
-    const service = new LeadsService(prisma, access, new AccessPolicyService(prisma), { log: jest.fn(async () => undefined) } as any, leadPolicy(), events, recorder, eligibility);
+    const service = new LeadsService(prisma, access, new AccessPolicyService(prisma), { log: jest.fn(async () => undefined) } as any, leadPolicy(), events, recorder, eligibility, new SalesCrmIdempotencyService(prisma as any));
     return { service, prisma, tx, events };
   }
   const caller = admin();

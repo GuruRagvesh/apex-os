@@ -6,6 +6,8 @@ import { AccessPolicyService } from '../../../common/services/access-policy.serv
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
 import { SalesCrmEventsService } from './common/sales-crm-events.service';
 import { SalesCrmDeliveryEnvelope } from './common/sales-crm-common.types';
+import { SalesCrmIdempotencyService } from './common/sales-crm-idempotency.service';
+import { SALES_CRM_ERROR } from './common/sales-crm-errors';
 import { CheckLeadIdentityDto } from './leads/dto/check-lead-identity.dto';
 import { CreateLeadDto } from './leads/dto/create-lead.dto';
 import { LeadListQueryDto } from './leads/dto/lead-list-query.dto';
@@ -38,6 +40,7 @@ export class LeadsService {
     private events: SalesCrmEventsService,
     private recorder: LeadOwnershipRecorder,
     private ownerEligibility: LeadOwnerEligibilityService,
+    private idempotency: SalesCrmIdempotencyService,
   ) {}
 
   // ── Reads ──────────────────────────────────────────────────────────────────
@@ -81,7 +84,19 @@ export class LeadsService {
 
   // ── Create / update / archive ──────────────────────────────────────────────
 
-  async create(dto: CreateLeadDto, user: any) {
+  /**
+   * `idempotencyKey` (the X-Idempotency-Key header) makes a retried create return the first result
+   * instead of a second lead. The key is claimed inside the create transaction, so a transaction that
+   * fails or rolls back leaves it unclaimed and the client may retry with the same key.
+   */
+  async create(dto: CreateLeadDto, user: any, idempotencyKey?: string) {
+    const rawKey = this.parseCreateKey(idempotencyKey);
+    const key = rawKey ? `lead-create:${user.id}:${rawKey}` : undefined;
+    const payload = { actorId: user.id, dto };
+    if (key) {
+      const replayed = await this.replayCreate(key, rawKey as string, payload, user);
+      if (replayed) return replayed;
+    }
     validateLeadIdentity(dto);
     if (dto.companyId) await this.assertActiveClient(dto.companyId);
 
@@ -94,6 +109,9 @@ export class LeadsService {
 
     const rows = phoneRows(dto.phone, dto.alternatePhone);
     if (await this.phoneExists(rows.map((r) => r.normalizedPhone), [dto.phone, dto.alternatePhone])) {
+      // A retry that lost a race with its own first request finds that lead's phone: that is a replay, not a duplicate.
+      const replayed = key ? await this.replayCreate(key, rawKey as string, payload, user) : null;
+      if (replayed) return replayed;
       await this.recordRejectedDuplicate(user);
       throw new ConflictException(DUPLICATE_MESSAGE);
     }
@@ -104,7 +122,8 @@ export class LeadsService {
     let warnings: DuplicateWarning[] = [];
     let envelopes: SalesCrmDeliveryEnvelope[] = [];
     try {
-      ({ created, warnings, envelopes } = await this.prisma.$transaction(async (tx) => {
+      const outcome = await this.prisma.$transaction(async (tx) => {
+        if (key && (await this.idempotency.claim('lead-create', key, payload, tx)).replay) return null;
         const lead = await tx.lead.create({
           data: {
             ...this.scalarData(dto),
@@ -124,19 +143,34 @@ export class LeadsService {
             createdById: user.id,
             departmentId: owner.departmentId,
             lastActivityDate: now,
-            activities: { create: { activityType: 'Created', comment: dto.initialNotes?.trim() || 'Lead created', stage: leadStage, newStage: leadStage, createdById: user.id, occurredAt: now } },
+            activities: { create: { activityType: 'Created', comment: dto.initialNotes?.trim() || 'Lead created', stage: leadStage, newStage: leadStage, createdById: user.id, occurredAt: now, ...(rawKey ? { stageDetails: { idempotencyKey: rawKey } } : {}) } },
           },
         });
         if (rows.length) await tx.salesCrmLeadPhone.createMany({ data: rows.map((row) => ({ ...row, leadId: lead.id })) });
         if (dto.initialNotes?.trim()) await tx.salesCrmLeadNote.create({ data: { leadId: lead.id, body: dto.initialNotes.trim(), createdById: user.id } });
         const duplicateWarnings = await this.recordDuplicateCandidates(tx, lead);
+        if (rawKey && duplicateWarnings.length) {
+          await tx.leadActivity.updateMany({ where: { leadId: lead.id, activityType: 'Created' }, data: { stageDetails: { idempotencyKey: rawKey, duplicateWarnings } as any } });
+        }
         const evt = await this.events.record(tx, {
           eventType: 'lead.created', aggregateId: lead.id, actorId: user.id, leadId: lead.id,
           title: 'New Lead Created', message: `${user.name ?? 'A user'} created a lead for ${lead.company}`, actionUrl: `/sales-crm/leads/${lead.id}`,
         });
         return { created: lead, warnings: duplicateWarnings, envelopes: evt };
-      }));
-    } catch (error) {
+      });
+      if (!outcome) {
+        // Another request holding the same key committed first (its claim was visible to this transaction).
+        const replayed = await this.replayCreate(key as string, rawKey as string, payload, user);
+        if (replayed) return replayed;
+        throw new ConflictException('Idempotent lead creation result is unavailable');
+      }
+      ({ created, warnings, envelopes } = outcome);
+    } catch (error: any) {
+      if (key && !(error instanceof ConflictException && (error.getResponse() as any)?.code === SALES_CRM_ERROR.IDEMPOTENCY_CONFLICT)) {
+        // Two identical requests raced: the loser's claim failed on the winner's key. Re-read the winner's result.
+        const replayed = await this.replayCreate(key, rawKey as string, payload, user).catch(() => null);
+        if (replayed) return replayed;
+      }
       if (this.isPhoneConflict(error)) {
         await this.recordRejectedDuplicate(user);
         throw new ConflictException(DUPLICATE_MESSAGE);
@@ -153,6 +187,35 @@ export class LeadsService {
     // The creator may have assigned the lead outside their own scope (admin only), so reload by id.
     const detail = await this.prisma.lead.findUniqueOrThrow({ where: { id: created.id }, include: leadDetailInclude(user) });
     const view = toLeadDetailView(detail, user, this.policy);
+    return warnings.length ? { ...view, duplicateWarnings: warnings } : view;
+  }
+
+  private parseCreateKey(value?: string): string | undefined {
+    if (value === undefined || value === null) return undefined;
+    const trimmed = String(value).trim();
+    if (!trimmed) return undefined;
+    if (trimmed.length < 8 || trimmed.length > 200 || !/^[A-Za-z0-9._:-]+$/.test(trimmed)) {
+      throw new BadRequestException('X-Idempotency-Key must be 8-200 characters of letters, digits, dot, dash, underscore or colon');
+    }
+    return trimmed;
+  }
+
+  /** The first request's result for this key, `null` when the key was never claimed, 409 when it was claimed for other work. */
+  private async replayCreate(key: string, rawKey: string, payload: unknown, user: any) {
+    const claimed = await this.prisma.salesCrmIdempotencyKey.findUnique({ where: { key } });
+    if (!claimed) return null;
+    if (claimed.scope !== 'lead-create' || claimed.responseHash !== this.idempotency.fingerprint(payload)) {
+      throw new ConflictException({ code: SALES_CRM_ERROR.IDEMPOTENCY_CONFLICT, message: 'This idempotency key was already used for a different lead.' });
+    }
+    const activity = await this.prisma.leadActivity.findFirst({
+      where: { activityType: 'Created', createdById: user.id, stageDetails: { path: ['idempotencyKey'], equals: rawKey } },
+      select: { leadId: true, stageDetails: true },
+    });
+    if (!activity) return null;
+    const detail = await this.prisma.lead.findUnique({ where: { id: activity.leadId }, include: leadDetailInclude(user) });
+    if (!detail) return null;
+    const view = toLeadDetailView(detail, user, this.policy);
+    const warnings = ((activity.stageDetails as any)?.duplicateWarnings ?? []) as DuplicateWarning[];
     return warnings.length ? { ...view, duplicateWarnings: warnings } : view;
   }
 

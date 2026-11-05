@@ -8,6 +8,8 @@ export class StageChangeDto {
   @IsIn(LEAD_STAGES) stage!: string;
   @IsString() @MinLength(1) @MaxLength(5000) comment!: string;
   @IsOptional() @IsObject() stageDetails?: Record<string, string>;
+  /** The stage the person saw when they decided. When it is no longer the lead's stage the change is 409 instead of an overwrite. */
+  @IsOptional() @IsIn(LEAD_STAGES) expectedStage?: string;
   @IsOptional() @IsDateString() @Matches(ZONED_DATE_TIME_PATTERN, { message: `followupDueAt ${ZONED_DATE_TIME_MESSAGE}` }) followupDueAt?: string;
   @IsOptional() @IsString() @MaxLength(100) followupType?: string;
   @IsOptional() @IsString() @MaxLength(500) followupAction?: string;

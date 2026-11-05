@@ -40,7 +40,9 @@ async function bootstrap() {
     origin: corsOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    // X-Idempotency-Key: Sales CRM call logs and lead creation send it so a retried request is one record.
+    // Without it the browser's preflight refuses the request. An explicit list, never a wildcard.
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Idempotency-Key'],
     // The web app is on another origin; without this the browser hides
     // Retry-After from it and a database-outage 503 is retried too soon.
     exposedHeaders: [REQUEST_ID_HEADER, 'Retry-After'],

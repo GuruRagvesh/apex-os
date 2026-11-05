@@ -52,7 +52,12 @@ export class LeadStageService {
 
     const requestId = dto.stageChangeRequestId;
     const key = requestId ? `stage-change:${requestId}` : undefined;
-    const payload = { leadId: id, stage: dto.stage, actorId: user.id };
+    // Fingerprint every piece of requested work, not only the target stage. Otherwise the
+    // same key could be replayed with a different comment, follow-up or stage details and
+    // incorrectly return the first result instead of reporting an idempotency conflict.
+    const requestedChange = { ...dto };
+    delete requestedChange.stageChangeRequestId;
+    const payload = { leadId: id, actorId: user.id, requestedChange };
     if (key) {
       const claimed = await this.prisma.salesCrmIdempotencyKey.findUnique({ where: { key } });
       if (claimed) {
@@ -63,6 +68,13 @@ export class LeadStageService {
       }
     }
 
+    // The person decided while looking at `expectedStage`; if the lead has moved since, they must look again.
+    if (dto.expectedStage && dto.expectedStage !== lead.leadStage) {
+      throw new ConflictException({
+        code: SALES_CRM_ERROR.STAGE_CONFLICT,
+        message: `The lead is now in ${lead.leadStage} (you were looking at ${dto.expectedStage}). Reload the lead and try again.`,
+      });
+    }
     if (lead.leadStage === dto.stage) throw new BadRequestException('Lead is already in the selected stage');
 
     const isAutoFollowupStage = hasAutoFollowup(dto.stage);

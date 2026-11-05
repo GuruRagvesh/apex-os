@@ -134,6 +134,15 @@ describe('WP-09 stage change', () => {
   });
 
   describe('compare-and-set (D09-11)', () => {
+    it('returns 409 before a transaction when the caller was looking at an older stage', async () => {
+      const ctx = build({ lead: leadRow({ leadStage: 'Level 2' }) });
+      const error: any = await ctx.service.changeStage('l1', { stage: 'Closed', expectedStage: 'Created', comment: 'stale tab' }, owner).catch((value) => value);
+      expect(error).toBeInstanceOf(ConflictException);
+      expect(error.getResponse()).toMatchObject({ code: 'SALES_CRM_STAGE_CONFLICT' });
+      expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+      expect(ctx.lifecycle.processLifecycle).not.toHaveBeenCalled();
+      expect(ctx.events.record).not.toHaveBeenCalled();
+    });
     it('returns 409 SALES_CRM_STAGE_CONFLICT when the stage changed underneath, and writes nothing else', async () => {
       const ctx = build({ updateCount: 0 });
       let error: any;
@@ -148,19 +157,22 @@ describe('WP-09 stage change', () => {
 
   describe('idempotency', () => {
     const requestId = '123e4567-e89b-42d3-a456-426614174000';
-    const fingerprint = () => new SalesCrmIdempotencyService({} as any).fingerprint({ leadId: 'l1', stage: 'Cold', actorId: 'u1' });
+    const request = { ...base, expectedStage: 'Created' };
+    const fingerprint = (change: Record<string, unknown> = request) =>
+      new SalesCrmIdempotencyService({} as any).fingerprint({ leadId: 'l1', actorId: 'u1', requestedChange: change });
 
-    it('returns the current lead for a retry of the same request without touching it', async () => {
+    it('returns the current lead for a retry before checking the now-stale expected stage', async () => {
       const ctx = build({ claimed: { scope: 'stage-change', responseHash: fingerprint() }, lead: leadRow({ leadStage: 'Cold' }) });
-      const result: any = await ctx.service.changeStage('l1', { ...base, stageChangeRequestId: requestId }, owner);
+      const result: any = await ctx.service.changeStage('l1', { ...request, stageChangeRequestId: requestId }, owner);
       expect(result.id).toBe('l1');
       expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
       expect(ctx.lifecycle.processLifecycle).not.toHaveBeenCalled();
     });
-    it('returns 409 when the request id was used for a different stage or by another actor', async () => {
-      const ctx = build({ claimed: { scope: 'stage-change', responseHash: 'something-else' } });
-      await expect(ctx.service.changeStage('l1', { ...base, stageChangeRequestId: requestId }, owner)).rejects.toMatchObject({ response: { code: 'SALES_CRM_IDEMPOTENCY_CONFLICT' } });
-      await expect(build({ claimed: { scope: 'call-log', responseHash: fingerprint() } }).service.changeStage('l1', { ...base, stageChangeRequestId: requestId }, owner)).rejects.toBeInstanceOf(ConflictException);
+    it('returns 409 when the request id is reused for different stage-change content or another scope', async () => {
+      const changedComment = { ...request, comment: 'different work' };
+      const ctx = build({ claimed: { scope: 'stage-change', responseHash: fingerprint() } });
+      await expect(ctx.service.changeStage('l1', { ...changedComment, stageChangeRequestId: requestId }, owner)).rejects.toMatchObject({ response: { code: 'SALES_CRM_IDEMPOTENCY_CONFLICT' } });
+      await expect(build({ claimed: { scope: 'call-log', responseHash: fingerprint() } }).service.changeStage('l1', { ...request, stageChangeRequestId: requestId }, owner)).rejects.toBeInstanceOf(ConflictException);
     });
     it('treats a lost claim race inside the transaction as a replay and writes nothing', async () => {
       const ctx = build({ claimReplay: true });

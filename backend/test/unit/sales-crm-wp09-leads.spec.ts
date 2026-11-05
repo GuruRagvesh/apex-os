@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { AccessPolicyService } from '../../src/common/services/access-policy.service';
 import { LeadsService } from '../../src/modules/business/sales-crm/leads.service';
+import { SalesCrmIdempotencyService } from '../../src/modules/business/sales-crm/common/sales-crm-idempotency.service';
 import { LeadOwnershipRecorder } from '../../src/modules/business/sales-crm/leads/lead-ownership.recorder';
 import { admin, crmUser, leadPolicy, leadRow } from '../helpers/sales-crm-wp09-fixtures';
 
@@ -47,7 +48,7 @@ function build(options: { lead?: any; phoneRow?: any; legacyPhoneLead?: any; oth
   const events: any = { record: jest.fn(async () => [{ userId: 'n1' }]), deliverAfterCommit: jest.fn(() => calls.push('deliver')) };
   const recorder = new LeadOwnershipRecorder();
   const recorderSpy = jest.spyOn(recorder, 'record').mockResolvedValue(undefined);
-  const service = new LeadsService(prisma, access, new AccessPolicyService(prisma), eventLogger, leadPolicy(), events, recorder, { assertEligible: jest.fn(async () => undefined) } as any);
+  const service = new LeadsService(prisma, access, new AccessPolicyService(prisma), eventLogger, leadPolicy(), events, recorder, { assertEligible: jest.fn(async () => undefined) } as any, new SalesCrmIdempotencyService(prisma as any));
   return { service, prisma, tx, access, events, eventLogger, recorderSpy, calls, lead };
 }
 

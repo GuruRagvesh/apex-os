@@ -8,6 +8,7 @@ import { SalesCrmDeliveryEnvelope } from '../common/sales-crm-common.types';
 import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
 import { lockLead, lockOwnershipRequest } from '../common/sales-crm-row-locks';
 import { LeadAccessPolicy } from '../leads/lead-access.policy';
+import { LeadOwnerEligibilityService } from '../leads/lead-owner-eligibility.service';
 import { recordActivityMonotonically } from '../leads/lead-activity-clock';
 import { LeadOwnershipRecorder } from '../leads/lead-ownership.recorder';
 import { CreateOwnershipRequestDto } from './dto/create-ownership-request.dto';
@@ -58,7 +59,7 @@ export function toOwnershipRequestView(request: any) {
  *    forever). Reject and final approval take the same lock, so they cannot race.
  *  - Final approval re-checks, under the lock, that the lead is not archived,
  *    still belongs to the requested-from owner and that the proposed owner is
- *    still active; otherwise 409 and nothing changes (D11-2). There is no
+ *    still active and eligible to own leads (LeadOwnerEligibilityService); otherwise 409 and nothing changes (D11-2). There is no
  *    cancellation (D11-2) and no new direct-change route (D11-3).
  *
  * Admin and Super Admin may decide a request they are not assigned to; that
@@ -76,6 +77,7 @@ export class OwnershipTransferService {
     private readonly recorder: LeadOwnershipRecorder,
     private readonly events: SalesCrmEventsService,
     private readonly eventLogger: EventLoggerService,
+    private readonly ownerEligibility: LeadOwnerEligibilityService,
   ) {}
 
   async create(leadId: string, dto: CreateOwnershipRequestDto, user: any) {
@@ -87,6 +89,8 @@ export class OwnershipTransferService {
 
     const target = await this.prisma.user.findUnique({ where: { id: dto.newOwnerId }, select: { id: true, isActive: true, departmentId: true } });
     if (!target || !target.isActive) throw new BadRequestException('New owner is not active');
+    // The proposed owner must be someone who may own leads right now (the same rule as every other owner change).
+    await this.ownerEligibility.assertEligible(target.id, 'New owner');
     if (!lead.owner?.departmentId || !target.departmentId) {
       throw new BadRequestException('Both owners must belong to a department before transfer');
     }
@@ -106,6 +110,7 @@ export class OwnershipTransferService {
       }
       const stillActive = await tx.user.findUnique({ where: { id: target.id }, select: { isActive: true } });
       if (!stillActive?.isActive) throw new BadRequestException('New owner is not active');
+      await this.ownerEligibility.assertEligible(target.id, 'New owner');
 
       const pending = await tx.salesCrmOwnershipTransferRequest.findFirst({ where: { leadId, status: 'PENDING' }, select: { id: true } });
       if (pending) {
@@ -269,6 +274,8 @@ export class OwnershipTransferService {
     if (lockedLead.ownerId !== request.fromOwnerId) throw stale('The lead owner changed since this request was made');
     const toOwner = await tx.user.findUnique({ where: { id: request.toOwnerId }, select: { id: true, isActive: true, departmentId: true } });
     if (!toOwner || !toOwner.isActive) throw stale('The proposed owner is no longer active');
+    // Access may have been revoked since the request was made. Throwing here rolls back the approval mark too.
+    if (!(await this.ownerEligibility.isEligible(toOwner.id))) throw stale('The proposed owner no longer has Sales CRM access to own leads');
 
     const lead = await tx.lead.findUniqueOrThrow({ where: { id: request.leadId }, select: { company: true, leadStage: true } });
     const moved = await tx.lead.updateMany({

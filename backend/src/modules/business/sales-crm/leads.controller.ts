@@ -76,8 +76,8 @@ export class LeadsController {
 
   @Post()
   @RequireSalesCrmAction('leads.create')
-  create(@Body() dto: CreateLeadDto, @CurrentUser() user: any) {
-    return this.leadsService.create(dto, user);
+  create(@Body() dto: CreateLeadDto, @CurrentUser() user: any, @Headers('x-idempotency-key') idempotencyKey?: string) {
+    return this.leadsService.create(dto, user, idempotencyKey);
   }
 
   @Put(':id')

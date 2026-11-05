@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { FollowupsService } from '../../src/modules/business/sales-crm/followups/followups.service';
 import { OwnershipTransferService } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.service';
 import { leadPolicy, leadRow } from './sales-crm-wp09-fixtures';
@@ -75,7 +76,7 @@ export function requestRow(over: Record<string, any> = {}) {
 }
 
 export function buildOwnership(opts: {
-  lead?: any; locks?: LockRows; seen?: any; inside?: any; approvers?: any[]; resolveError?: Error; target?: any; pending?: any; toOwner?: any; moveCount?: number; remaining?: number;
+  lead?: any; locks?: LockRows; seen?: any; inside?: any; approvers?: any[]; resolveError?: Error; target?: any; pending?: any; toOwner?: any; moveCount?: number; remaining?: number; eligible?: boolean | (() => boolean);
 } = {}) {
   const order: string[] = [];
   const lead = opts.lead ?? leadRow({ owner: { id: 'u1', departmentId: 'd1' } });
@@ -118,6 +119,13 @@ export function buildOwnership(opts: {
     deliverAfterCommit: jest.fn(),
   };
   const eventLogger: any = { log: jest.fn(async () => undefined) };
-  const service = new OwnershipTransferService(prisma, access, leadPolicy(), resolver, recorder, events, eventLogger);
-  return { service, prisma, tx, access, resolver, recorder, events, eventLogger, order, lead, seen };
+  const eligibility: any = {
+    isEligible: jest.fn(async () => (typeof opts.eligible === 'function' ? opts.eligible() : opts.eligible ?? true)),
+    assertEligible: jest.fn(async () => {
+      const ok = typeof opts.eligible === 'function' ? opts.eligible() : opts.eligible ?? true;
+      if (!ok) throw new BadRequestException({ code: 'SALES_CRM_OWNER_NOT_ELIGIBLE', message: 'New owner must be an active user with Sales CRM access to view and update leads' });
+    }),
+  };
+  const service = new OwnershipTransferService(prisma, access, leadPolicy(), resolver, recorder, events, eventLogger, eligibility);
+  return { service, prisma, tx, access, resolver, recorder, events, eventLogger, eligibility, order, lead, seen };
 }
