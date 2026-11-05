@@ -22,9 +22,8 @@ Application-wide constants and environment resolution.
 
 ## Feature flags
 
-Apex OS has no flag framework today — `NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED`
-is a bare environment variable read in one place, defaulting off unless the
-value is exactly `"true"`.
+Apex OS has no flag framework today. The one bare environment-variable flag it had
+(the Sales CRM Leads backend switch) was removed in WP-10, so no flag is currently in use.
 
 If a framework is introduced, its *mechanism* belongs here; the *flags
 themselves* belong to the features they gate. New risky behaviour ships dark:

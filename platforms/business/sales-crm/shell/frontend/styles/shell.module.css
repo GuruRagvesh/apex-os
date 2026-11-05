@@ -482,3 +482,73 @@
    Modules selector can't reach into primitives.module.css's separately
    hashed .ui-btn class, so this one responsive rule lives in the JSX
    instead of here. */
+
+/* ============================================================
+   PHONE TOPBAR (WP-10): nothing may push the page wider than the screen.
+   The title and the actions share one row; the title gives way first, the
+   page icon and the Import shortcut drop out on the narrowest screens, and
+   every control keeps a 44px touch target.
+   ============================================================ */
+@media (max-width: 768px) {
+  .topbar {
+    gap: var(--space-2);
+    max-width: 100%;
+  }
+
+  .topbar-left {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .topbar-page-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-right {
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .topbar-actions {
+    gap: var(--space-1);
+  }
+
+  .topbar-hamburger,
+  .topbar-theme-toggle {
+    width: 44px;
+    height: 44px;
+  }
+
+  .topbar-user-info {
+    padding-left: 0;
+    border-left: none;
+    gap: 0;
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .topbar-actions button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .sidebar-nav-item,
+  .sidebar-toggle {
+    min-height: 44px;
+  }
+
+  .sidebar-toggle {
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar-page-icon,
+  .topbar-import {
+    display: none;
+  }
+}

@@ -3,45 +3,46 @@ import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import { Users, UserCheck, Clock, Award } from "lucide-react";
 
-export default function LeadStats({ stats }: { stats: LeadsStatsData }) {
+export type LeadKpiCardKey = "total" | "active" | "pendingFollowups" | "qualified";
+
+interface LeadStatsProps {
+  stats: LeadsStatsData;
+  /** Which card is the current filter ("total" = none). */
+  active?: LeadKpiCardKey;
+  /** Clicking a card filters the list to it (source behaviour). */
+  onSelect?: (key: LeadKpiCardKey) => void;
+}
+
+const CARDS: Array<{ key: LeadKpiCardKey; label: string; tone: string; value: (s: LeadsStatsData) => number; Icon: typeof Users }> = [
+  { key: "total", label: "Total Leads", tone: "lead-stat-primary", value: (s) => s.totalLeads, Icon: Users },
+  { key: "active", label: "Active Leads", tone: "lead-stat-success", value: (s) => s.activeLeads, Icon: UserCheck },
+  { key: "pendingFollowups", label: "Pending Follow-ups", tone: "lead-stat-warning", value: (s) => s.pendingFollowups, Icon: Clock },
+  { key: "qualified", label: "Qualified Leads", tone: "lead-stat-info", value: (s) => s.qualifiedLeads, Icon: Award },
+];
+
+export default function LeadStats({ stats, active = "total", onSelect }: LeadStatsProps) {
   return (
     <div className={styles["lead-stats-strip"]}>
-      <div className={`${ui["ui-card"]} ${styles["lead-stat-card"]} ${styles["lead-stat-primary"]}`}>
-        <div className={ui["ui-card-body"]}>
-          <div className={styles["lead-stat-header"]}>
-            <h3 className={ui["ui-card-subtitle"]}>Total Leads</h3>
-            <Users className={styles["lead-stat-icon"]} size={20} />
+      {CARDS.map(({ key, label, tone, value, Icon }) => {
+        const selected = active === key;
+        const body = (
+          <div className={ui["ui-card-body"]}>
+            <div className={styles["lead-stat-header"]}>
+              <h3 className={ui["ui-card-subtitle"]}>{label}</h3>
+              <Icon className={styles["lead-stat-icon"]} size={20} aria-hidden="true" />
+            </div>
+            <p className={styles["lead-stat-value"]}>{value(stats)}</p>
           </div>
-          <p className={styles["lead-stat-value"]}>{stats.totalLeads}</p>
-        </div>
-      </div>
-      <div className={`${ui["ui-card"]} ${styles["lead-stat-card"]} ${styles["lead-stat-success"]}`}>
-        <div className={ui["ui-card-body"]}>
-          <div className={styles["lead-stat-header"]}>
-            <h3 className={ui["ui-card-subtitle"]}>Active Leads</h3>
-            <UserCheck className={styles["lead-stat-icon"]} size={20} />
-          </div>
-          <p className={styles["lead-stat-value"]}>{stats.activeLeads}</p>
-        </div>
-      </div>
-      <div className={`${ui["ui-card"]} ${styles["lead-stat-card"]} ${styles["lead-stat-warning"]}`}>
-        <div className={ui["ui-card-body"]}>
-          <div className={styles["lead-stat-header"]}>
-            <h3 className={ui["ui-card-subtitle"]}>Pending Follow-ups</h3>
-            <Clock className={styles["lead-stat-icon"]} size={20} />
-          </div>
-          <p className={styles["lead-stat-value"]}>{stats.pendingFollowups}</p>
-        </div>
-      </div>
-      <div className={`${ui["ui-card"]} ${styles["lead-stat-card"]} ${styles["lead-stat-info"]}`}>
-        <div className={ui["ui-card-body"]}>
-          <div className={styles["lead-stat-header"]}>
-            <h3 className={ui["ui-card-subtitle"]}>Qualified Leads</h3>
-            <Award className={styles["lead-stat-icon"]} size={20} />
-          </div>
-          <p className={styles["lead-stat-value"]}>{stats.qualifiedLeads}</p>
-        </div>
-      </div>
+        );
+        const className = `${ui["ui-card"]} ${styles["lead-stat-card"]} ${styles[tone]} ${selected && key !== "total" ? styles["lead-stat-selected"] : ""}`;
+        return onSelect ? (
+          <button key={key} type="button" className={`${className} ${styles["lead-stat-button"]}`} aria-pressed={selected} onClick={() => onSelect(key)}>
+            {body}
+          </button>
+        ) : (
+          <div key={key} className={className}>{body}</div>
+        );
+      })}
     </div>
   );
 }

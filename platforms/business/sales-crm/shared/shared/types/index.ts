@@ -47,8 +47,10 @@ export type LeadStage =
   | "Level 1(A)"
   | "Level 2"
   | "Level 3"
+  | "Level 3(A)"
   | "Level 4"
   | "Level 4(A)"
+  | "Level 4(B)"
   | "Level 5"
   | "Level 6"
   | "Closed"
@@ -70,8 +72,31 @@ export interface Activity {
   stageDetails?: Record<string, string>;
 }
 
+/** What the server says the signed-in person may do with this lead (WP-09). The browser never computes this itself. */
+export interface LeadAccess {
+  canViewContact: boolean;
+  canEdit: boolean;
+  isFormerOwner: boolean;
+  isReadOnly: boolean;
+}
+
+export interface LeadNote {
+  id: string;
+  body: string;
+  createdAt: string;
+  createdBy?: string;
+}
+
+export interface DuplicateWarning {
+  type: "EMAIL" | "COMPANY_CONTACT";
+  count: number;
+}
+
 export interface FollowUp {
   id: string;
+  /** Authoritative due instant (ISO). The date/time strings below are kept for older screens. */
+  dueAt?: string;
+  isOverdue?: boolean;
   followupDate: string;
   followupTime: string;
   followupType: string;
@@ -141,6 +166,16 @@ export interface Lead {
   branch?: string;
   incomeRange?: string;
   companyId?: string;
+
+  /** Owner display name from the server (the owner relation), when sent. */
+  leadOwnerName?: string;
+  entryType?: "STANDARD" | "LINKEDIN";
+  nextFollowUpAt?: string;
+  /** Server-computed rights for the signed-in person; absent only on mock data. */
+  access?: LeadAccess;
+  notes?: LeadNote[];
+  /** Present only on the response to a create that matched existing leads. */
+  duplicateWarnings?: DuplicateWarning[];
 
   activities: Activity[];
   followups: FollowUp[];

@@ -7,8 +7,8 @@
 
 export { default as SalesCrmLeads } from './screens/SalesCrmLeads';
 
-export { getLeadsStats, filterAndSearchLeads } from './api/lead-calculations';
-export type { LeadsStatsData, LeadFilterState, LeadSortState } from './api/lead-calculations';
+export { getLeadsStats, filterAndSearchLeads, filterLeadsByDropdowns, matchesLeadKpiFilter, ownerOptionsFromLeads, DEFAULT_LEAD_SORT } from './api/lead-calculations';
+export type { LeadsStatsData, LeadFilterState, LeadSortState, LeadKpiFilter } from './api/lead-calculations';
 
 export {
   mapBackendLead,
@@ -17,4 +17,8 @@ export {
   mapBackendRequirement,
   mapBackendDeal,
   buildCreatePayload,
+  buildUpdatePayload,
 } from './api/lead-adapter';
+
+export { istInstant, cleanStageDetails, buildStageChangeBody, buildActivityBody, buildCallLogBody } from './api/lead-actions';
+export type { StageChangeBody, CallLogInput } from './api/lead-actions';

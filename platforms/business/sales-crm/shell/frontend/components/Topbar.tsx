@@ -12,11 +12,13 @@
 //     checked pathname === "/dashboard"
 //   - logout redirects to /login, which is Apex's real login page (the one
 //     explicitly-allowed root link per the containment rules)
-//   - a "Phase 1 · Local data" badge next to the page title
+//   - a "Phase 1 · Local data" badge next to the page title, shown only on pages that still
+//     use the standalone CRM's local data (never on a page that reads the Apex backend)
 
 import { useState, useRef, useEffect } from 'react';
 import { useAuth, ROLE_LABELS, Role, logAction, canImport } from '@apex/sales-crm-shared';
 import { useTheme } from '../lib/theme';
+import { routeForPath } from '../lib/crm-routes';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { filterLeadsFromDashboard } from '@apex/sales-crm-shared/lib/dashboard-calculations';
 import shell from '../styles/shell.module.css';
@@ -75,6 +77,7 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
 
   const isDashboardPath = pathname === '/sales-crm' || pathname === '/sales-crm/dashboard';
   const showAddLead = pathname.startsWith('/sales-crm/leads');
+  const showsLocalData = !routeForPath(pathname)?.migrated;
   const showImport = isDashboardPath || showAddLead || pathname.startsWith('/sales-crm/database');
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -206,7 +209,7 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
           )}
           {pageLabel}
         </h1>
-        <span className={`${ui['ui-badge']} ${ui['ui-badge-primary']}`}>Phase 1 · Local data</span>
+        {showsLocalData && <span className={`${ui['ui-badge']} ${ui['ui-badge-primary']}`}>Phase 1 · Local data</span>}
       </div>
 
       {/* Search */}
@@ -230,7 +233,12 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
           <div className={shell['topbar-actions']}>
             <input type="file" ref={fileInputRef} className="hidden" accept=".csv, .xlsx, .xls" onChange={handleFileChange} />
             {showImport && (
-              <button className={`${ui['ui-btn']} ${ui['ui-btn-secondary']} ${ui['ui-btn-sm']}`} onClick={handleImportClick}>
+              <button
+                className={`${ui['ui-btn']} ${ui['ui-btn-secondary']} ${ui['ui-btn-sm']} ${shell['topbar-import']}`}
+                aria-label="Import leads"
+                title="Import leads"
+                onClick={handleImportClick}
+              >
                 <Import size={16} />
                 <span className="hidden lg:inline">Import</span>
               </button>
@@ -238,6 +246,8 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
             {showAddLead && (
               <button
                 className={`${ui['ui-btn']} ${ui['ui-btn-primary']} ${ui['ui-btn-sm']}`}
+                aria-label="Add lead"
+                title="Add lead"
                 onClick={() => router.push('/sales-crm/leads?action=add')}
               >
                 <Plus size={16} />

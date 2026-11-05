@@ -1,5 +1,5 @@
-import { Role, MOCK_USERS } from "@apex/sales-crm-shared";
 import { LeadFilterState, LeadSortState } from "../api/lead-calculations";
+import { STAGE_FORMS } from "../../shared/types/stage-forms";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -9,18 +9,28 @@ interface LeadFiltersProps {
   sortState: LeadSortState;
   setSortState: (sort: LeadSortState) => void;
   onClear: () => void;
-  assignableUsers?: { id: string; name: string; role: Role }[];
+  /** Owners present in the leads the person can already see (not a user directory). */
+  assignableUsers?: { id: string; name: string }[];
+  /** Shows only leads with an overdue follow-up (asks the server, like the source). */
+  overdueOnly?: boolean;
+  onToggleOverdue?: (next: boolean) => void;
+  /** Sources seen in the loaded leads, added to the standard list. */
+  extraSources?: string[];
 }
 
-export default function LeadFilters({ filters, setFilters, sortState, setSortState, onClear, assignableUsers }: LeadFiltersProps) {
-  const hasActiveFilters = filters.owner || filters.stage || filters.source || filters.alert || filters.dateFrom;
-  const ownerOptions = assignableUsers ?? MOCK_USERS;
+const STAGE_CHOICES = Object.keys(STAGE_FORMS).filter((key) => key !== "Custom");
+
+export default function LeadFilters({ filters, setFilters, sortState, setSortState, onClear, assignableUsers, overdueOnly = false, onToggleOverdue, extraSources = [] }: LeadFiltersProps) {
+  const hasActiveFilters = filters.owner || filters.stage || filters.source || filters.alert || filters.dateFrom || filters.kpi || overdueOnly;
+  const ownerOptions = assignableUsers ?? [];
+  const baseSources = ["LinkedIn", "Referral", "Website", "Conference", "Email Campaign", "Direct", "Organic Search", "Trade Show"];
+  const sourceChoices = Array.from(new Set([...baseSources, ...extraSources.filter(Boolean)]));
 
   return (
     <div className={styles["lead-filters-card"]}>
       <select
         className={ui["ui-select"]}
-        value={filters.owner}
+        aria-label="Owner" value={filters.owner || ""}
         onChange={(e) => setFilters({ ...filters, owner: e.target.value })}
       >
         <option value="">All Owners</option>
@@ -31,36 +41,20 @@ export default function LeadFilters({ filters, setFilters, sortState, setSortSta
 
       <select
         className={ui["ui-select"]}
-        value={filters.stage}
+        aria-label="Stage" value={filters.stage || ""}
         onChange={(e) => setFilters({ ...filters, stage: e.target.value })}
       >
         <option value="">All Stages</option>
-        <option value="Created">Created</option>
-        <option value="Cold">Cold</option>
-        <option value="Level 0">Level 0</option>
-        <option value="Level 1">Level 1</option>
-        <option value="Level 2">Level 2</option>
-        <option value="Level 3">Level 3</option>
-        <option value="Level 4">Level 4</option>
-        <option value="Level 5">Level 5</option>
-        <option value="Level 6">Level 6</option>
-        <option value="Closed">Closed</option>
+        {STAGE_CHOICES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
       </select>
 
       <select
         className={ui["ui-select"]}
-        value={filters.source}
+        aria-label="Source" value={filters.source || ""}
         onChange={(e) => setFilters({ ...filters, source: e.target.value })}
       >
         <option value="">All Sources</option>
-        <option value="LinkedIn">LinkedIn</option>
-        <option value="Referral">Referral</option>
-        <option value="Website">Website</option>
-        <option value="Conference">Conference</option>
-        <option value="Email Campaign">Email Campaign</option>
-        <option value="Direct">Direct</option>
-        <option value="Organic Search">Organic Search</option>
-        <option value="Trade Show">Trade Show</option>
+        {sourceChoices.map((source) => <option key={source} value={source}>{source}</option>)}
       </select>
 
       <input
@@ -73,6 +67,7 @@ export default function LeadFilters({ filters, setFilters, sortState, setSortSta
 
       <select
         className={ui["ui-select"]}
+        aria-label="Sort by"
         value={sortState.field}
         onChange={(e) => setSortState({ ...sortState, field: e.target.value as LeadSortState['field'] })}
       >
@@ -83,12 +78,20 @@ export default function LeadFilters({ filters, setFilters, sortState, setSortSta
 
       <select
         className={ui["ui-select"]}
+        aria-label="Sort direction"
         value={sortState.direction}
         onChange={(e) => setSortState({ ...sortState, direction: e.target.value as LeadSortState['direction'] })}
       >
         <option value="desc">Descending</option>
         <option value="asc">Ascending</option>
       </select>
+
+      {onToggleOverdue && (
+        <label className={styles["lead-checkbox-row"]}>
+          <input type="checkbox" checked={overdueOnly} onChange={(e) => onToggleOverdue(e.target.checked)} />
+          <span>Overdue follow-ups only</span>
+        </label>
+      )}
 
       {hasActiveFilters && (
         <button

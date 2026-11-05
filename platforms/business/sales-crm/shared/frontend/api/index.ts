@@ -18,7 +18,8 @@
 // architecture-boundaries.json — '@apex/sales-crm-shared/api' resolves here and
 // is public; any deeper path into this folder is private and rejected.
 
-export { salesCrmLeadsApi } from './sales-crm-leads-api';
+export { salesCrmLeadsApi, normalizeLeadPage, LEAD_PAGE_SIZE } from './sales-crm-leads-api';
+export type { SalesCrmLeadPage, SalesCrmLeadListOptions } from './sales-crm-leads-api';
 export { salesCrmMasterDataApi } from './sales-crm-master-data-api';
 export type { SalesCrmMasterCollectionPath, SalesCrmMasterPage } from './sales-crm-master-data-api';
 export {

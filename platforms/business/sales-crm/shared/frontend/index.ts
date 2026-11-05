@@ -17,9 +17,13 @@ export {
   SALES_CRM_DATA_MODE,
   isMockMode,
   resolveDataSource,
-  isSalesLeadsBackendEnabled,
 } from './api/api-connector';
 export type { SalesCrmDataMode } from './api/api-connector';
+
+// Shared state panels and the one request-error classifier used by the Leads screens.
+export { LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from './components/StatePanels';
+export { classifyCrmError, crmErrorMessage } from './lib/crm-errors';
+export type { CrmError, CrmErrorKind } from './lib/crm-errors';
 
 // The Leads HTTP API is deliberately NOT exported here. It lives behind the
 // '@apex/sales-crm-shared/api' subpath so that consumers needing only types,

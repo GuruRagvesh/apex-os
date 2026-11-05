@@ -16,8 +16,10 @@ const ACTIVITY_TYPES_BY_STAGE: Record<LeadStage, string[]> = {
   "Level 1(A)": ["Follow-up", "Meeting", "Status Changed", "Lead Updated"],
   "Level 2": ["Demo", "Follow-up", "Email", "WhatsApp", "Proposal", "Lead Updated"],
   "Level 3": ["Meeting", "Demo", "Follow-up", "Email", "WhatsApp", "Status Changed"],
+  "Level 3(A)": ["Meeting", "Demo", "Follow-up", "Email", "WhatsApp", "Status Changed"],
   "Level 4": ["Meeting", "Proposal", "Quotation", "Deal Update", "Lead Updated"],
   "Level 4(A)": ["Proposal", "Quotation", "Deal Update", "Follow-up", "Lead Updated"],
+  "Level 4(B)": ["Meeting", "Proposal", "Quotation", "Deal Update", "Lead Updated"],
   "Level 5": ["Deal Update", "Status Changed", "Lead Updated", "Custom"],
   "Level 6": ["Follow-up", "Meeting", "Proposal", "Quotation", "Deal Update", "Custom"],
   "Closed": ["Status Changed", "Lead Updated", "Custom"],
@@ -27,13 +29,15 @@ const ACTIVITY_TYPES_BY_STAGE: Record<LeadStage, string[]> = {
 
 export interface ActivityModalProps {
   onClose: () => void;
-  onSave: (act: Activity) => void;
+  /** May be async; the caller keeps the dialog open and passes the reason back through submitError on failure. */
+  onSave: (act: Activity) => void | Promise<void>;
+  submitError?: string;
   initialStage?: LeadStage;
   noteOnlyMode?: boolean;
   stageChangeMode?: boolean;
 }
 
-export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyMode, stageChangeMode }: ActivityModalProps) {
+export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyMode, stageChangeMode, submitError }: ActivityModalProps) {
   const currentStage = initialStage || "Created";
   const [systemDateTime] = useState(() => new Date().toISOString());
   const [normalActivityType, setNormalActivityType] = useState(() => ACTIVITY_TYPES_BY_STAGE[currentStage][0]);
@@ -290,7 +294,8 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
               )}
             </div>
           </div>
-          <div className={ui["ui-modal-footer"]}>
+          {submitError && <div role="alert" className={styles["lead-field-error-text"]}>{submitError}</div>}
+        <div className={ui["ui-modal-footer"]}>
             <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={onClose}>Cancel</button>
             <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={handleNormalActivitySave} disabled={!canSaveNormalActivity}>
               Save Activity
@@ -325,6 +330,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
             )}
 
             {activeConfig.fields.map(field => {
+              if (field.gated) return null; // requirement capture arrives with WP-12
               if (field.visibleWhen) {
                 if (stageDetails[field.visibleWhen.field] !== field.visibleWhen.equals) return null;
               }
@@ -378,6 +384,12 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
               );
             })}
 
+            {activeConfig.fields.some(field => field.gated) && (
+              <div role="note" className={`${styles["lead-activity-full-span"]} ${styles["lead-gated-note"]}`}>
+                Capturing a requirement while changing stage is not available yet. The stage will change without one; add the requirement from the Requirement tab.
+              </div>
+            )}
+
             <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`} style={{ marginTop: '16px', marginBottom: 0 }}>
               <label className={ui["ui-label"]} htmlFor="stage-comment">Stage Comment *</label>
               <textarea
@@ -395,6 +407,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
             </div>
           </div>
         </div>
+        {submitError && <div role="alert" className={styles["lead-field-error-text"]}>{submitError}</div>}
         <div className={ui["ui-modal-footer"]}>
           <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={onClose}>Cancel</button>
           <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={handleStageSave}>

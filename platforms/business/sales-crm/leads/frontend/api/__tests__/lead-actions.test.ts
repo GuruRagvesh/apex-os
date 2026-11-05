@@ -1,0 +1,41 @@
+import { buildActivityBody, buildCallLogBody, buildStageChangeBody, cleanStageDetails, istInstant } from "../lead-actions";
+
+describe("lead action bodies", () => {
+  it("joins a date and time typed in India time into a zoned instant, defaulting the time to 09:00", () => {
+    expect(istInstant("2026-11-05", "10:30")).toBe("2026-11-05T10:30:00+05:30");
+    expect(istInstant("2026-11-05")).toBe("2026-11-05T09:00:00+05:30");
+    expect(new Date(istInstant("2026-11-05", "10:30")).toISOString()).toBe("2026-11-05T05:00:00.000Z");
+  });
+
+  it("removes requirement-capture fields and blanks from stage details", () => {
+    expect(cleanStageDetails({ requirementTitle: "x", requirementDetails: "y", requirementPriority: "High", fulfillmentOwner: "z", meetingMode: "Online", empty: "  " })).toEqual({ meetingMode: "Online" });
+    expect(cleanStageDetails({ requirementTitle: "x" })).toBeUndefined();
+    expect(cleanStageDetails(undefined)).toBeUndefined();
+  });
+
+  it("builds a stage-change body with the request id, the cleaned details and the follow-up instant", () => {
+    const body = buildStageChangeBody({ id: "t", dateTime: "2026-11-05T00:00:00Z", activityType: "Hold", comment: "Parked", stage: "Hold", createdBy: "me", stageDetails: { holdReason: "Budget", requirementTitle: "no" }, followupDate: "2026-12-01", followupTime: "11:15", followupNote: "After budget" }, "req-1", "Created");
+    expect(body).toEqual({ stage: "Hold", expectedStage: "Created", comment: "Parked", stageDetails: { holdReason: "Budget" }, followupDueAt: "2026-12-01T11:15:00+05:30", followupNote: "After budget", stageChangeRequestId: "req-1" });
+  });
+
+  it("a stage change without a schedule sends no follow-up", () => {
+    const body = buildStageChangeBody({ id: "t", dateTime: "x", activityType: "Cold", comment: "c", stage: "Cold", createdBy: "me" }, "req-2");
+    expect(body.followupDueAt).toBeUndefined();
+    expect(body.stageDetails).toBeUndefined();
+  });
+
+  it("builds an ordinary activity body, scheduling a follow-up only when both date and time are given", () => {
+    const withFollowup = buildActivityBody({ id: "t", dateTime: "2026-11-05T05:00:00Z", activityType: "Call", comment: "Spoke", stage: "Cold", createdBy: "me", followupDate: "2026-11-06", followupTime: "10:00", followupNote: "Ring" });
+    expect(withFollowup).toEqual({ activityType: "Call", comment: "Spoke", occurredAt: "2026-11-05T05:00:00Z", followupDueAt: "2026-11-06T10:00:00+05:30", followupType: "Call", followupNote: "Ring" });
+    const without = buildActivityBody({ id: "t", dateTime: "x", activityType: "Email", comment: "Sent", stage: "Cold", createdBy: "me", followupDate: "2026-11-06" });
+    expect(without.followupDueAt).toBeUndefined();
+    expect(without.followupType).toBeUndefined();
+  });
+
+  it("builds a call-log body with an optional follow-up", () => {
+    expect(buildCallLogBody({ phoneUsed: "+91900", callOutcome: "Connected", durationMinutes: 5, notes: "ok", followupDate: "2026-11-06", followupTime: "10:00", nextAction: "Send deck" })).toEqual({
+      phoneUsed: "+91900", callOutcome: "Connected", durationMinutes: 5, notes: "ok", followupDueAt: "2026-11-06T10:00:00+05:30", nextAction: "Send deck",
+    });
+    expect(buildCallLogBody({ phoneUsed: "+91900", callOutcome: "Busy", durationMinutes: 0, notes: "n" }).followupDueAt).toBeUndefined();
+  });
+});

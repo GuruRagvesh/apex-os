@@ -29,7 +29,17 @@ export interface StageFieldConfig {
     field: string;
     equals: string;
   };
+  /**
+   * The field belongs to a later work package. It is shown as a disabled note,
+   * never sent to the server, and never blocks saving. Requirement capture
+   * during a stage change is WP-12; until then the server answers 501 to a
+   * stage change that carries a requirement title.
+   */
+  gated?: "requirements";
 }
+
+/** Keys of every gated field, across all stages (removed from stageDetails before anything is sent). */
+export const GATED_STAGE_FIELD_KEYS = ["requirementTitle", "requirementDetails", "requirementPriority", "fulfillmentOwner"] as const;
 
 export interface ScheduledActionConfig {
   dateField: string;
@@ -141,6 +151,15 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     ],
     scheduledAction: { dateField: "meetingDate", timeField: "meetingTime", followupType: "Meeting", noteField: "meetingAgenda" }
   },
+  "Level 3(A)": {
+    stage: "Level 3(A)",
+    title: "Level 3(A) - Requirement received before meeting",
+    fields: [
+      { key: "requirementTitle", label: "Requirement Title", type: "text", required: false, fullWidth: true, gated: "requirements" },
+      { key: "requirementDetails", label: "Requirement Details/Description", type: "textarea", required: false, fullWidth: true, gated: "requirements" },
+      { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: false, gated: "requirements" }
+    ]
+  },
   "Level 4": {
     stage: "Level 4",
     title: "Level 4 - Meeting completed",
@@ -155,10 +174,19 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     stage: "Level 4(A)",
     title: "Level 4(A) - Requirement received, fulfillment in progress",
     fields: [
-      { key: "requirementTitle", label: "Requirement Title", type: "text", required: true, fullWidth: true },
-      { key: "requirementDetails", label: "Requirement Details", type: "textarea", required: true, fullWidth: true },
-      { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: true },
-      { key: "fulfillmentOwner", label: "Fulfillment Owner", type: "owner", required: true }
+      { key: "requirementTitle", label: "Requirement Title", type: "text", required: false, fullWidth: true, gated: "requirements" },
+      { key: "requirementDetails", label: "Requirement Details", type: "textarea", required: false, fullWidth: true, gated: "requirements" },
+      { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: false, gated: "requirements" },
+      { key: "fulfillmentOwner", label: "Fulfillment Owner", type: "owner", required: false, gated: "requirements" }
+    ]
+  },
+  "Level 4(B)": {
+    stage: "Level 4(B)",
+    title: "Level 4(B) - Training Confirmed",
+    fields: [
+      { key: "confirmedDate", label: "Confirmed Date", type: "date", datePolicy: "today-or-past", required: true },
+      { key: "confirmationNote", label: "Confirmation Note", type: "textarea", required: true, fullWidth: true },
+      { key: "confirmedBy", label: "Confirmed By", type: "text", required: true }
     ]
   },
   "Level 5": {

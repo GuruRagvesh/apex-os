@@ -85,27 +85,20 @@ Authorization is enforced by the **parent layout**
 
 This component does not re-implement that gate and must not weaken it.
 
+### Who may own a lead (permission-driven, not role-driven)
+
+A person is an eligible lead owner only if they are active, not a system account, and their Sales CRM
+entitlement is ACTIVE with **both `leads.view` and `leads.update`**. The same service
+(`LeadOwnerEligibilityService`) feeds the owner picker and re-validates the target on direct owner change,
+bulk reassignment, create-for-another-owner and ownership-transfer requests and final approval.
+
+Consequence: a Manager whose only CRM function is LEADERSHIP (which grants approvals and oversight but not
+`leads.update`) is **not** an eligible lead owner, and no role alone makes anyone eligible. When such a
+Manager genuinely needs to own leads, an Admin grants an appropriate CRM function (for example one that
+includes `leads.update`) in the Sales CRM access settings. Picker, direct change and transfer then accept them.
 ## Feature flag
 
-```
-NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED
-```
-
-Read by `isSalesLeadsBackendEnabled()`, published from the Sales CRM `shared`
-component as `@apex/sales-crm-shared` (Phase 2A moved the file from
-`frontend/lib/sales-crm/api-connector.ts` without changing the flag logic).
-
-| Value | Behaviour |
-| --- | --- |
-| exactly `"true"` | Backend mode — calls `/api/sales-crm/leads` via `salesCrmLeadsApi` |
-| absent, empty, or any other value | **OFF** — mock/local data, **zero** Sales CRM Leads backend requests |
-
-Currently commented out in both `.env.example` files, so it is **off in every
-environment**. The migration changed neither the flag, its default, nor any
-call site — the check is a pure function of an environment variable and is
-unaffected by file location.
-
----
+None. The `NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED` flag and the mock-data fallback were removed in WP-10: the Leads screens always call `/api/sales-crm/*`. Authority comes from the server (`lead.access`) and the session entitlement.
 
 ## Public exports
 
@@ -129,7 +122,7 @@ The 13 view components are **internal** and intentionally not re-exported.
 Sales CRM shared imports now use:
 
 ```ts
-import { Role, useAuth, logAction, isSalesLeadsBackendEnabled } from '@apex/sales-crm-shared';
+import { useAuth, classifyCrmError } from '@apex/sales-crm-shared';
 ```
 
 Shared Sales CRM code comes from the component's public entry point; its styles
@@ -193,7 +186,7 @@ public style subpath rather than a barrel export.
 
 | Kept in `frontend/` | Why |
 | --- | --- |
-| `LocalStorageCompanyRepository` (1 import, from `CompanyAutocomplete` only) | It could not follow the control into Leads: it has a second importer (`frontend/lib/sales-crm/storage.ts`) and it reads `MOCK_CLIENTS` from `database-data.ts`, owned by the unmigrated Sales CRM **database** component. Moving it into Leads would drag a database-owned dependency along; moving it into `shared` would make shared depend on a feature's mock data. Both invert ownership. |
+| ~~`LocalStorageCompanyRepository`~~ | Removed in WP-10: `CompanyAutocomplete` now searches the Apex company master (WP-08) through `lib/company/company-lookup.ts`. It no longer reads browser storage or sample companies. |
 | Application-wide `usersApi` (1 import, from the Leads screen only) | The screen calls `usersApi.getAll()` once, to populate the assignable lead-owner list. `usersApi` is an application-wide group used by 20 files across attendance, tickets, projects and admin — not a Sales CRM concern. Re-implementing `GET /users` inside Sales CRM to satisfy a boundary would duplicate an existing application API, which is worse than recording the dependency. |
 | Application-wide auth store (`frontend/store/auth.store.ts`) | Owned by the identity platform. Only the `shared` auth adapter may touch it; every Sales CRM file consumes `useAuth()` instead. |
 | Settings-owned types (`frontend/lib/sales-crm/types/settings.ts`) | Belongs to the unmigrated `settings` component, not to shared code. Not a Leads dependency. |
@@ -271,9 +264,9 @@ Manual verification:
 
 - `/sales-crm/leads` loads and renders the lead list.
 - ADMIN and SUPER_ADMIN can access; MANAGER, TEAM_LEAD, EMPLOYEE, INTERN cannot.
-- Flag **OFF** → mock data, and **zero** `/api/sales-crm/leads` requests in the
-  network tab.
-- Flag **ON** → tested against the **staging** backend and staging database only.
+- Leads always reads the Apex backend (WP-10 removed the flag and the mock-data fallback);
+  the network tab shows `/api/sales-crm/leads` requests. Test against a **local or staging**
+  backend and database only.
 
 **No test may connect to the production database.**
 

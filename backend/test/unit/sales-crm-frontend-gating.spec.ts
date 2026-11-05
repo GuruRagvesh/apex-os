@@ -49,34 +49,21 @@ describe('Sales CRM navigation from the backend entitlement', () => {
     expect(seesUnmigratedPreview(withFunctions(['SALES']))).toBe(false);
   });
   it('lands non-admins on the first live page', () => {
-    const before = process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
-    try {
-      process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = 'true';
-      expect(firstOpenRoute(withFunctions(['SALES']))?.href).toBe('/sales-crm/leads');
-      delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
-      // WP-08 makes Database the first live page when Leads is disabled.
-      expect(firstOpenRoute(withFunctions(['SALES']))?.href).toBe('/sales-crm/database');
-    } finally {
-      if (before === undefined) delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
-      else process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;
-    }
+    // Leads is live in every environment (the flag was removed in WP-10), so it is the first live page for Sales.
+    expect(firstOpenRoute(withFunctions(['SALES']))?.href).toBe('/sales-crm/leads');
     expect(routeForPath('/sales-crm')?.href).toBe('/sales-crm/dashboard');
     expect(routeForPath('/sales-crm/leads/abc')?.href).toBe('/sales-crm/leads');
     expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Leads', 'Database']);
   });
-  it('Leads is live only where its backend flag is on, so sample leads are never shown as real', () => {
-    const leads = CRM_ROUTES.find((r) => r.label === 'Leads')!;
+  it('Leads and Database are live without any flag; the other pages are still unmigrated', () => {
     const before = process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
     try {
       delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
-      expect(isRouteLive(leads)).toBe(false);
-      process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = 'true';
-      expect(isRouteLive(leads)).toBe(true);
-      expect(CRM_ROUTES.filter((r) => r.label !== 'Leads' && r.label !== 'Database').some(isRouteLive)).toBe(false);
+      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Leads')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Database')!)).toBe(true);
+      expect(CRM_ROUTES.filter((r) => r.label !== 'Leads' && r.label !== 'Database').some(isRouteLive)).toBe(false);
     } finally {
-      if (before === undefined) delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
-      else process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;
+      if (before !== undefined) process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;
     }
   });
 });

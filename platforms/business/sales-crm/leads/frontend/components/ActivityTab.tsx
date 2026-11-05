@@ -3,14 +3,25 @@
 import { useState } from "react";
 import { Settings, CheckCircle, ArrowRight } from "lucide-react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import { Activity, LeadStage, Role, useAuth, canManageActivityTabs } from "@apex/sales-crm-shared";
+import { Activity, LeadNote, LeadStage, Role, useAuth, canManageActivityTabs, crmErrorMessage } from "@apex/sales-crm-shared";
 import ActivityModal from "./ActivityModal";
 import ActivityTabManager, { CustomTab } from "./ActivityTabManager";
 import { STAGE_FORMS } from "../../shared/types/stage-forms";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
-export default function ActivityTab({ activities, currentStage, onAddActivity }: { activities: Activity[], currentStage: LeadStage, onAddActivity: (act: Activity) => void }) {
+interface ActivityTabProps {
+  activities: Activity[];
+  currentStage: LeadStage;
+  /** Saves a new activity; rejects with the server's reason so this tab can show it. Absent when the person may not add activities. */
+  onAddActivity?: (act: Activity) => void | Promise<void>;
+  notes?: LeadNote[];
+  /** Admin-only correction of an existing activity (leads.sensitive.edit); the server enforces it too. */
+  onEditActivity?: (activityId: string, comment: string) => Promise<void>;
+  onDeleteActivity?: (activityId: string) => Promise<void>;
+}
+
+export default function ActivityTab({ activities, currentStage, onAddActivity, notes, onEditActivity, onDeleteActivity }: ActivityTabProps) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -19,7 +30,12 @@ export default function ActivityTab({ activities, currentStage, onAddActivity }:
   const userRole = (user?.role as Role | undefined) ?? Role.EMPLOYEE;
   const canManageTabs = canManageActivityTabs(userRole);
 
-  const [isModalOpen, setModalOpen] = useState(queryAction === "add-activity");
+  const [isModalOpen, setModalOpen] = useState(queryAction === "add-activity" && Boolean(onAddActivity));
+  const [submitError, setSubmitError] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [rowError, setRowError] = useState("");
   const [prevQueryAction, setPrevQueryAction] = useState(queryAction);
   const [isManagerOpen, setManagerOpen] = useState(false);
 
@@ -27,7 +43,7 @@ export default function ActivityTab({ activities, currentStage, onAddActivity }:
   const [tabOrder, setTabOrder] = useState<string[]>(() => {
     if (typeof window !== "undefined") {
       try {
-        const stored = localStorage.getItem("salescrm_activity_tab_order");
+        const stored = localStorage.getItem(`salescrm_activity_tab_order:${user?.id ?? "anonymous"}`);
         if (stored) return JSON.parse(stored);
       } catch {}
     }
@@ -37,7 +53,7 @@ export default function ActivityTab({ activities, currentStage, onAddActivity }:
   const [customTabs, setCustomTabs] = useState<CustomTab[]>(() => {
     if (typeof window !== "undefined") {
       try {
-        const stored = localStorage.getItem("salescrm_activity_tabs");
+        const stored = localStorage.getItem(`salescrm_activity_tabs:${user?.id ?? "anonymous"}`);
         if (stored) return JSON.parse(stored);
       } catch (e) {
         console.error(e);
@@ -48,7 +64,7 @@ export default function ActivityTab({ activities, currentStage, onAddActivity }:
 
   const [defaultTabId, setDefaultTabId] = useState<string>(() => {
     if (typeof window !== "undefined") {
-      return localStorage.getItem("salescrm_default_activity_tab") || "all";
+      return localStorage.getItem(`salescrm_default_activity_tab:${user?.id ?? "anonymous"}`) || "all";
     }
     return "all";
   });
@@ -57,19 +73,19 @@ export default function ActivityTab({ activities, currentStage, onAddActivity }:
 
   const handleSetTabs = (newTabs: CustomTab[]) => {
     setCustomTabs(newTabs);
-    localStorage.setItem("salescrm_activity_tabs", JSON.stringify(newTabs));
+    localStorage.setItem(`salescrm_activity_tabs:${user?.id ?? "anonymous"}`, JSON.stringify(newTabs));
   };
 
 
   const handleSetTabOrder = (newOrder: string[]) => {
     setTabOrder(newOrder);
-    localStorage.setItem("salescrm_activity_tab_order", JSON.stringify(newOrder));
+    localStorage.setItem(`salescrm_activity_tab_order:${user?.id ?? "anonymous"}`, JSON.stringify(newOrder));
   };
 
   const handleSetDefault = (id: string) => {
     setDefaultTabId(id);
     setActiveTabId(id);
-    localStorage.setItem("salescrm_default_activity_tab", id);
+    localStorage.setItem(`salescrm_default_activity_tab:${user?.id ?? "anonymous"}`, id);
   };
 
   if (queryAction !== prevQueryAction) {
@@ -89,9 +105,37 @@ export default function ActivityTab({ activities, currentStage, onAddActivity }:
     }
   };
 
-  const handleSaveModal = (act: Activity) => {
-    onAddActivity(act);
-    handleCloseModal();
+  const handleSaveModal = async (act: Activity) => {
+    if (!onAddActivity) return;
+    setSubmitError("");
+    try {
+      await onAddActivity(act);
+      handleCloseModal();
+    } catch (error) {
+      setSubmitError(crmErrorMessage(error));
+    }
+  };
+
+  const saveEdit = async (activityId: string) => {
+    if (!onEditActivity || !editText.trim()) return;
+    setRowError("");
+    try {
+      await onEditActivity(activityId, editText.trim());
+      setEditingId(null);
+    } catch (error) {
+      setRowError(crmErrorMessage(error));
+    }
+  };
+
+  const confirmDelete = async (activityId: string) => {
+    if (!onDeleteActivity) return;
+    setRowError("");
+    try {
+      await onDeleteActivity(activityId);
+      setConfirmDeleteId(null);
+    } catch (error) {
+      setRowError(crmErrorMessage(error));
+    }
   };
 
   // Filter activities based on active tab
@@ -144,9 +188,11 @@ export default function ActivityTab({ activities, currentStage, onAddActivity }:
               <Settings size={16} /> Manage Tabs
             </button>
           )}
-          <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setModalOpen(true)}>
-            + Add Activity
-          </button>
+          {onAddActivity && (
+            <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setModalOpen(true)}>
+              + Add Activity
+            </button>
+          )}
         </div>
       </div>
 
@@ -181,13 +227,30 @@ export default function ActivityTab({ activities, currentStage, onAddActivity }:
         </div>
       )}
 
-      {isModalOpen && (
+      {isModalOpen && onAddActivity && (
         <ActivityModal
-          onClose={handleCloseModal}
+          onClose={() => { setSubmitError(""); handleCloseModal(); }}
           onSave={handleSaveModal}
+          submitError={submitError}
           initialStage={currentStage}
         />
       )}
+
+      {notes && notes.length > 0 && (
+        <section aria-label="Notes" className={styles["lead-notes-list"]}>
+          <h4 className={styles["lead-timeline-title"]}>Notes</h4>
+          {notes.map((note) => (
+            <div key={note.id} className={styles["lead-timeline-card"]}>
+              <div className={styles["lead-timeline-message"]}>{note.body}</div>
+              <div className={styles["lead-timeline-meta"]}>
+                <div className={styles["lead-timeline-meta-item"]}>{new Date(note.createdAt).toLocaleString()}{note.createdBy ? ` · ${note.createdBy}` : ""}</div>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {rowError && <div role="alert" className={styles["lead-field-error-text"]}>{rowError}</div>}
 
       {isManagerOpen && (
         <ActivityTabManager
@@ -229,9 +292,33 @@ export default function ActivityTab({ activities, currentStage, onAddActivity }:
                           </span>
                         </div>
 
-                        {(act.comment || act.message) && (
+                        {editingId === act.id ? (
                           <div className={styles["lead-timeline-message"]}>
-                            {act.comment || act.message}
+                            <textarea aria-label="Activity comment" className={ui["ui-textarea"]} rows={3} value={editText} onChange={(e) => setEditText(e.target.value)} />
+                            <div className={styles["lead-activity-row-actions"]}>
+                              <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]} ${ui["ui-btn-sm"]}`} onClick={() => saveEdit(act.id)} disabled={!editText.trim()}>Save</button>
+                              <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${ui["ui-btn-sm"]}`} onClick={() => setEditingId(null)}>Cancel</button>
+                            </div>
+                          </div>
+                        ) : (
+                          (act.comment || act.message) && (
+                            <div className={styles["lead-timeline-message"]}>
+                              {act.comment || act.message}
+                            </div>
+                          )
+                        )}
+                        {(onEditActivity || onDeleteActivity) && editingId !== act.id && (
+                          <div className={styles["lead-activity-row-actions"]}>
+                            {onEditActivity && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]}`} onClick={() => { setEditingId(act.id); setEditText(act.comment || ""); setConfirmDeleteId(null); }}>Edit</button>}
+                            {onDeleteActivity && (confirmDeleteId === act.id ? (
+                              <>
+                                <span className={styles["lead-field-error-text"]}>Delete this activity?</span>
+                                <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]} ${ui["ui-btn-sm"]}`} onClick={() => confirmDelete(act.id)}>Delete</button>
+                                <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${ui["ui-btn-sm"]}`} onClick={() => setConfirmDeleteId(null)}>Keep</button>
+                              </>
+                            ) : (
+                              <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]}`} onClick={() => setConfirmDeleteId(act.id)}>Delete</button>
+                            ))}
                           </div>
                         )}
 

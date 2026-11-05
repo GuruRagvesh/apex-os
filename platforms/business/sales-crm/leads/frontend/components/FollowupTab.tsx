@@ -2,15 +2,16 @@
 
 import { useState } from "react";
 import { CheckCircle, AlertCircle, CalendarClock } from "lucide-react";
-import { Lead, Role, useAuth, logAction, isSalesLeadsBackendEnabled } from "@apex/sales-crm-shared";
-import { salesCrmLeadsApi } from "@apex/sales-crm-shared/api";
+import { Lead, classifyCrmError } from "@apex/sales-crm-shared";
+import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { getLocalTomorrowISO, isStrictFutureDate } from "../../shared/types/date-utils";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
 export default function FollowupTab({ lead, onUpdate }: { lead: Lead, onUpdate: (l: Lead) => void }) {
-  const { user } = useAuth();
-  const backendEnabled = isSalesLeadsBackendEnabled();
+  // Adding is for the owner or an admin who holds followups.manage; list, complete, reschedule and delete arrive with WP-11b.
+  const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
+  const canAdd = Boolean(lead.access?.canEdit) && actions.includes("followups.manage");
   const [showForm, setShowForm] = useState(false);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
@@ -31,53 +32,18 @@ export default function FollowupTab({ lead, onUpdate }: { lead: Lead, onUpdate: 
       return;
     }
 
-    if (backendEnabled) {
-      try {
-        await salesCrmLeadsApi.addFollowup(lead.id, {
-          type,
-          note: nextAction || comment || undefined,
-          followupDate: date,
-          followupTime: time,
-        });
-      } catch (err: any) {
-        setErrors({ date: err?.message || "Failed to add follow-up." });
-        return;
-      }
+    try {
+      await salesCrmLeadsApi.addFollowup(lead.id, {
+        type,
+        note: nextAction || comment || undefined,
+        followupDate: date,
+        followupTime: time,
+      });
+    } catch (err) {
+      setErrors({ date: classifyCrmError(err).message });
+      return;
     }
-
-    const newFollowup = {
-      id: `f-${lead.followups?.length || 0}-${nextAction.replace(/[^a-zA-Z0-9]/g, '').substring(0, 10)}`,
-      followupDate: date,
-      followupTime: time,
-      followupType: type,
-      status: "Pending" as const,
-      nextAction,
-      comment
-    };
-
-    onUpdate({
-      ...lead,
-      followups: [newFollowup, ...(lead.followups || [])]
-    });
-    logAction({
-      userId: user?.id || "system",
-      userName: user ? user.name : "System",
-      userRole: (user?.role || "SYSTEM") as Role | "SYSTEM",
-      action: "followup_added",
-      collection: "Follow-ups",
-      entityId: lead.id,
-      details: `Added follow-up ${type} for ${lead.company}: ${nextAction || comment}`,
-      metadata: {
-        lead_status: lead.leadStage,
-        pipeline_stage: lead.leadStage,
-        status: "Pending",
-        followupType: type,
-        company: lead.company,
-        department: lead.department,
-        poc: lead.poc,
-        leadOwner: lead.leadOwner
-      }
-    });
+    onUpdate(lead); // reload: the server holds the follow-up, its due time and the lead's next follow-up
 
     setShowForm(false);
     setDate("");
@@ -140,9 +106,11 @@ export default function FollowupTab({ lead, onUpdate }: { lead: Lead, onUpdate: 
     <div>
       <div className={styles["lead-tab-header"]}>
         <h3 className={styles["lead-tab-title"]}>Follow-up tracker</h3>
-        <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setShowForm(true)}>
+        {canAdd && (
+          <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setShowForm(true)}>
           + Add Follow-up
         </button>
+        )}
       </div>
 
       {showForm && (

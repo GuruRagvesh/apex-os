@@ -9,10 +9,8 @@
 // sample data, so people without Admin authority see a "pending migration"
 // notice instead of sample records presented as real.
 //
-// Leads only counts as live where its backend is switched on for that
-// environment (NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED=true). With the
-// flag off the Leads screen still reads the standalone sample data, so it is
-// treated as pending like the other pages.
+// Leads and Database are live on Apex data in every environment (WP-08, WP-10); the
+// build-time Leads flag is gone.
 
 export interface CrmEntitlementLike {
   hasWorkspaceAccess: boolean;
@@ -49,15 +47,9 @@ export const CRM_PLANNED_ROUTES: CrmRoute[] = [
   { href: '/sales-crm/trainers', label: 'Trainers', anyOf: ['trainers.view'], migrated: false },
 ];
 
-/** Written out in full so Next.js inlines it at build time. */
-export function leadsBackendEnabled(): boolean {
-  return process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED === 'true';
-}
-
 /** Whether a page shows live Apex data in this environment. */
 export function isRouteLive(route: CrmRoute): boolean {
-  if (!route.migrated) return false;
-  return route.href === '/sales-crm/leads' ? leadsBackendEnabled() : true;
+  return route.migrated;
 }
 
 export function canOpenRoute(route: CrmRoute, e: CrmEntitlementLike | null | undefined): boolean {

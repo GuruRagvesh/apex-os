@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 import { useAuthStore } from '@apex/core-identity';
 import { SALES_CRM_FORBIDDEN_EVENT } from '@apex/shared-auth';
 import { Clock, Lock, ShieldAlert } from 'lucide-react';
-import { SalesCrmShell, canOpenRoute, firstOpenRoute, isRouteLive, leadsBackendEnabled, routeForPath, seesUnmigratedPreview } from '@apex/sales-crm-shell';
+import { SalesCrmShell, canOpenRoute, firstOpenRoute, isRouteLive, routeForPath, seesUnmigratedPreview } from '@apex/sales-crm-shell';
 import { SALES_CRM_WORKSPACE_CODES, describeNoAccess, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 
 // Shared shell + access gate for the whole /sales-crm route tree (Phase 0E).
@@ -144,7 +144,7 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
     content = (
       <InlineNotice
         title={`${route.label} is pending migration`}
-        body={leadsBackendEnabled() ? "This part of Sales CRM has not moved to Apex OS yet, so it has no live data. Leads is available now." : "This part of Sales CRM is not connected to live Apex OS data in this environment yet."}
+        body="This part of Sales CRM has not moved to Apex OS yet, so it has no live data. Leads and Database are available now."
         link={landing && landing.href !== route.href ? { href: landing.href, label: `Go to ${landing.label}` } : undefined}
       />
     );
