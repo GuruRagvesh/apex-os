@@ -20,6 +20,7 @@ import { LeadOwnersController } from './leads/lead-owners.controller';
 import { LeadOwnershipRecorder } from './leads/lead-ownership.recorder';
 import { LeadStageService } from './leads/lead-stage.service';
 import { ClientAccessPolicy } from './clients/client-access.policy';
+import { ClientChildrenService } from './clients/client-children.service';
 import { ClientsController } from './clients/clients.controller';
 import { ClientsService } from './clients/clients.service';
 import { CLIENT_REQUIREMENTS_READER } from './common/sales-crm-requirement-read.port';
@@ -43,6 +44,7 @@ const LEAD_PROVIDERS = [
 
 const CLIENT_PROVIDERS = [
   ClientsService,
+  ClientChildrenService,
   ClientAccessPolicy,
   // Interim requirement visibility until WP-12 provides its own policy under the same token.
   SalesCrmRequirementReadDefaultProvider,

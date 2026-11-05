@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../../src/shared/guards/jwt-auth.guard';
 import { SalesCrmAccessGuard } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
 import { ClientsController } from '../../src/modules/business/sales-crm/clients/clients.controller';
 import { ClientsService } from '../../src/modules/business/sales-crm/clients/clients.service';
+import { ClientChildrenService } from '../../src/modules/business/sales-crm/clients/client-children.service';
 
 class AllowGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
@@ -25,9 +26,15 @@ describe('WP-13 clients API: validation and wiring (the access guard has its own
     contacts: jest.fn(async () => []),
     listRequirements: jest.fn(async () => ({ items: [] })),
   };
+  const children = {
+    addActivity: jest.fn(async () => ({ id: 'a1' })),
+    addNote: jest.fn(async () => ({ id: 'n1' })),
+    addFollowup: jest.fn(async () => ({ id: 'f1' })),
+    completeFollowup: jest.fn(async () => ({ id: 'f1' })),
+  };
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ controllers: [ClientsController], providers: [{ provide: ClientsService, useValue: clients }] })
+    const moduleRef = await Test.createTestingModule({ controllers: [ClientsController], providers: [{ provide: ClientsService, useValue: clients }, { provide: ClientChildrenService, useValue: children }] })
       .overrideGuard(JwtAuthGuard).useClass(AllowGuard)
       .overrideGuard(SalesCrmAccessGuard).useClass(AllowGuard)
       .compile();
@@ -153,6 +160,52 @@ describe('WP-13 clients API: validation and wiring (the access guard has its own
       await http().get('/sales-crm/clients/c1/requirements?pageSize=101').expect(400);
       await http().get('/sales-crm/clients/c1/requirements?page=0').expect(400);
       expect(clients.listRequirements).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('children routes', () => {
+    const future = '2099-01-01T10:00:00+05:30';
+
+    it('adds an activity, forwarding the idempotency header', async () => {
+      await http().post('/sales-crm/clients/c1/activities').set('x-idempotency-key', 'key-12345678').send({ activityType: 'CALL', comment: ' hello ' }).expect(201);
+      expect(children.addActivity).toHaveBeenCalledWith('c1', expect.objectContaining({ activityType: 'CALL', comment: 'hello' }), expect.objectContaining({ id: 'u1' }), 'key-12345678');
+    });
+
+    it.each([
+      [{ activityType: 'FAX', comment: 'x' }],
+      [{ activityType: 'CALL', comment: '   ' }],
+      [{ activityType: 'CALL' }],
+      [{ activityType: 'CALL', comment: 'x', createdById: 'u9' }],
+    ])('rejects the activity %j with 400', async (body) => {
+      await http().post('/sales-crm/clients/c1/activities').send(body).expect(400);
+      expect(children.addActivity).not.toHaveBeenCalled();
+    });
+
+    it('adds a note and rejects an empty body, an unknown visibility and extra fields', async () => {
+      await http().post('/sales-crm/clients/c1/notes').send({ body: ' Note ', visibility: 'OWNER' }).expect(201);
+      expect(children.addNote).toHaveBeenCalledWith('c1', expect.objectContaining({ body: 'Note', visibility: 'OWNER' }), expect.anything());
+      for (const bad of [{ body: '' }, { body: 'x', visibility: 'PUBLIC' }, { body: 'x', isPinned: true }]) {
+        await http().post('/sales-crm/clients/c1/notes').send(bad).expect(400);
+      }
+      expect(children.addNote).toHaveBeenCalledTimes(1);
+    });
+
+    it('adds a follow-up with a zoned due time and rejects a missing offset or extra fields', async () => {
+      await http().post('/sales-crm/clients/c1/followups').set('x-idempotency-key', 'key-87654321').send({ type: 'Call', nextAction: 'Ring', dueAt: future }).expect(201);
+      expect(children.addFollowup).toHaveBeenCalledWith('c1', expect.objectContaining({ type: 'Call', nextAction: 'Ring', dueAt: future }), expect.anything(), 'key-87654321');
+      for (const bad of [{ type: 'Call', nextAction: 'Ring', dueAt: '2099-01-01T10:00:00' }, { type: 'Call', nextAction: 'Ring' }, { type: 'Call', nextAction: 'Ring', dueAt: future, status: 'Completed' }]) {
+        await http().post('/sales-crm/clients/c1/followups').send(bad).expect(400);
+      }
+      expect(children.addFollowup).toHaveBeenCalledTimes(1);
+    });
+
+    it('completes a follow-up only with a completion note, and has no edit, delete or cancel route', async () => {
+      await http().post('/sales-crm/clients/c1/followups/f1/complete').send({ completionNote: ' done ' }).expect(201);
+      expect(children.completeFollowup).toHaveBeenCalledWith('c1', 'f1', expect.objectContaining({ completionNote: 'done' }), expect.anything());
+      await http().post('/sales-crm/clients/c1/followups/f1/complete').send({}).expect(400);
+      await http().patch('/sales-crm/clients/c1/followups/f1').send({ nextAction: 'x' }).expect(404);
+      await http().delete('/sales-crm/clients/c1/followups/f1').expect(404);
+      await http().post('/sales-crm/clients/c1/followups/f1/cancel').expect(404);
     });
   });
 
