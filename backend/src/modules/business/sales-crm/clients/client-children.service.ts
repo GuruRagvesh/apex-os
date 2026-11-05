@@ -1,10 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
-import { SalesCrmDeliveryEnvelope } from '../common/sales-crm-common.types';
 import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
 import { SalesCrmEventsService } from '../common/sales-crm-events.service';
 import { SalesCrmIdempotencyService } from '../common/sales-crm-idempotency.service';
+import { IdempotentRun, runIdempotently } from '../common/sales-crm-idempotent-run';
 import { parseIdempotencyKey } from '../common/sales-crm-idempotency-key';
 import { isFollowupOverdue } from '../followups/followup-logic';
 import { DEFAULT_CLIENT_NOTE_VISIBILITY } from './clients.constants';
@@ -14,16 +13,6 @@ import { CreateClientFollowupDto } from './dto/create-client-followup.dto';
 import { CreateClientNoteDto } from './dto/create-client-note.dto';
 
 const CREATED_BY = { select: { id: true, name: true } } as const;
-
-interface IdempotentRun<T> {
-  scope: string;
-  actorId: string;
-  rawKey?: string;
-  payload: unknown;
-  /** Finds the result the first request produced, once its key has been claimed. */
-  replay: (claimedAt: Date) => Promise<T | null>;
-  run: (tx: Prisma.TransactionClient) => Promise<{ result: T; envelopes: SalesCrmDeliveryEnvelope[] }>;
-}
 
 /**
  * Client activities, notes and follow-ups (WP-13 slice 3), ported from the standalone CRM's ClientsService with the
@@ -180,56 +169,8 @@ export class ClientChildrenService {
     if (!found) throw new NotFoundException('Client not found');
   }
 
-  /**
-   * One request per key. The key is claimed inside the write transaction, so a failed or rolled-back write never
-   * consumes it; an identical replay returns the first result; the same key with different content is 409
-   * SALES_CRM_IDEMPOTENCY_CONFLICT; two simultaneous identical requests produce one row.
-   */
-  private async idempotently<T>(options: IdempotentRun<T>): Promise<T> {
-    const { scope, actorId, rawKey, payload } = options;
-    const key = rawKey ? `${scope}:${actorId}:${rawKey}` : undefined;
-
-    if (key) {
-      const claimed = await this.prisma.salesCrmIdempotencyKey.findUnique({ where: { key } });
-      if (claimed) return this.replayOrConflict(options, claimed);
-    }
-
-    try {
-      const outcome = await this.prisma.$transaction(async (tx) => {
-        if (key && (await this.idempotency.claim(scope, key, payload, tx)).replay) return null;
-        return options.run(tx);
-      });
-      if (!outcome) {
-        const claimed = key ? await this.prisma.salesCrmIdempotencyKey.findUnique({ where: { key } }) : null;
-        if (claimed) return this.replayOrConflict(options, claimed);
-        throw new ConflictException('Idempotent result is unavailable');
-      }
-      this.events.deliverAfterCommit(outcome.envelopes);
-      return outcome.result;
-    } catch (error) {
-      // Two identical requests raced: the loser's claim failed on the winner's key. Re-read the winner's result.
-      if (key && !this.isIdempotencyConflict(error)) {
-        const claimed = await this.prisma.salesCrmIdempotencyKey.findUnique({ where: { key } }).catch(() => null);
-        if (claimed) {
-          const replayed = await this.replayOrConflict(options, claimed).catch(() => null);
-          if (replayed) return replayed;
-        }
-      }
-      throw error;
-    }
-  }
-
-  private async replayOrConflict<T>(options: IdempotentRun<T>, claimed: { scope: string; responseHash: string; createdAt: Date }): Promise<T> {
-    if (claimed.scope !== options.scope || claimed.responseHash !== this.idempotency.fingerprint(options.payload)) {
-      throw new ConflictException({ code: SALES_CRM_ERROR.IDEMPOTENCY_CONFLICT, message: 'This idempotency key was already used for a different request.' });
-    }
-    const replayed = await options.replay(claimed.createdAt);
-    if (!replayed) throw new ConflictException({ code: SALES_CRM_ERROR.IDEMPOTENCY_CONFLICT, message: 'The result of the first request is unavailable.' });
-    return replayed;
-  }
-
-  private isIdempotencyConflict(error: unknown): boolean {
-    return error instanceof ConflictException && (error.getResponse() as any)?.code === SALES_CRM_ERROR.IDEMPOTENCY_CONFLICT;
+  private idempotently<T>(options: IdempotentRun<T>): Promise<T> {
+    return runIdempotently({ prisma: this.prisma, idempotency: this.idempotency, events: this.events }, options);
   }
 
   private activityView(activity: any) {

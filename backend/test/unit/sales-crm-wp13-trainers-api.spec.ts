@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../../src/shared/guards/jwt-auth.guard';
 import { SalesCrmAccessGuard } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
 import { TrainersController } from '../../src/modules/business/sales-crm/trainers/trainers.controller';
 import { TrainersService } from '../../src/modules/business/sales-crm/trainers/trainers.service';
+import { TrainerChildrenService } from '../../src/modules/business/sales-crm/trainers/trainer-children.service';
 
 class AllowGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
@@ -24,9 +25,14 @@ describe('WP-13 trainers API: validation and wiring (the access guard has its ow
     update: jest.fn(async () => ({ id: 't1' })),
     listRequirements: jest.fn(async () => ({ items: [] })),
   };
+  const children = {
+    addActivity: jest.fn(async () => ({ id: 'a1' })),
+    addFeedback: jest.fn(async () => ({ id: 'f1' })),
+    registerDocumentLink: jest.fn(async () => ({ id: 'd1' })),
+  };
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ controllers: [TrainersController], providers: [{ provide: TrainersService, useValue: trainers }] })
+    const moduleRef = await Test.createTestingModule({ controllers: [TrainersController], providers: [{ provide: TrainersService, useValue: trainers }, { provide: TrainerChildrenService, useValue: children }] })
       .overrideGuard(JwtAuthGuard).useClass(AllowGuard)
       .overrideGuard(SalesCrmAccessGuard).useClass(AllowGuard)
       .compile();
@@ -121,6 +127,47 @@ describe('WP-13 trainers API: validation and wiring (the access guard has its ow
     await http().get('/sales-crm/trainers/t1/requirements?pageSize=101').expect(400);
     await http().get('/sales-crm/trainers/t1/requirements?page=0').expect(400);
     expect(trainers.listRequirements).toHaveBeenCalledTimes(1);
+  });
+
+  describe('children routes', () => {
+    it('adds an activity, forwarding the idempotency header', async () => {
+      await http().post('/sales-crm/trainers/t1/activities').set('x-idempotency-key', 'key-12345678').send({ activityType: ' Screening call ', comment: ' hello ' }).expect(201);
+      expect(children.addActivity).toHaveBeenCalledWith('t1', expect.objectContaining({ activityType: 'Screening call', comment: 'hello' }), expect.objectContaining({ id: 'u1' }), 'key-12345678');
+    });
+
+    it.each([
+      [{ comment: 'x' }],
+      [{ activityType: 'Call', comment: '   ' }],
+      [{ activityType: 'Call', comment: 'x', createdById: 'u9' }],
+    ])('rejects the activity %j with 400', async (body) => {
+      await http().post('/sales-crm/trainers/t1/activities').send(body).expect(400);
+      expect(children.addActivity).not.toHaveBeenCalled();
+    });
+
+    it('adds feedback with a whole-number rating from 1 to 5', async () => {
+      await http().post('/sales-crm/trainers/t1/feedback').send({ rating: 5, comment: ' Great ', requirementId: 'req_1' }).expect(201);
+      expect(children.addFeedback).toHaveBeenCalledWith('t1', expect.objectContaining({ rating: 5, comment: 'Great', requirementId: 'req_1' }), expect.anything());
+      for (const bad of [{ rating: 0 }, { rating: 6 }, { rating: 2.5 }, {}, { rating: 3, requirementId: 'bad id' }, { rating: 3, trainerId: 't9' }]) {
+        await http().post('/sales-crm/trainers/t1/feedback').send(bad).expect(400);
+      }
+      expect(children.addFeedback).toHaveBeenCalledTimes(1);
+    });
+
+    it('registers a document link and refuses a non-http link, an unknown category and a file id', async () => {
+      await http().post('/sales-crm/trainers/t1/document-links').send({ category: 'RESUME', fileName: 'cv.pdf', url: 'https://files.test/cv' }).expect(201);
+      expect(children.registerDocumentLink).toHaveBeenCalledWith('t1', expect.objectContaining({ category: 'RESUME', url: 'https://files.test/cv' }), expect.anything());
+      for (const bad of [{ category: 'RESUME', fileName: 'cv.pdf', url: 'ftp://files.test/cv' }, { category: 'PASSPORT', fileName: 'cv.pdf', url: 'https://files.test/cv' }, { category: 'RESUME', fileName: 'cv.pdf', fileId: 'f1' }, { category: 'RESUME', url: 'https://files.test/cv' }]) {
+        await http().post('/sales-crm/trainers/t1/document-links').send(bad).expect(400);
+      }
+      expect(children.registerDocumentLink).toHaveBeenCalledTimes(1);
+    });
+
+    it('has no upload-by-file-id, edit, delete or feedback-edit route', async () => {
+      await http().post('/sales-crm/trainers/t1/documents').send({ fileId: 'f1', category: 'RESUME' }).expect(404);
+      await http().delete('/sales-crm/trainers/t1/document-links/d1').expect(404);
+      await http().patch('/sales-crm/trainers/t1/feedback/f1').send({ rating: 1 }).expect(404);
+      await http().delete('/sales-crm/trainers/t1/activities/a1').expect(404);
+    });
   });
 
   it('has no delete, archive or owner route', async () => {

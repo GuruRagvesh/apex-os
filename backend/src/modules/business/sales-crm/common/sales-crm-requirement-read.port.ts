@@ -51,4 +51,6 @@ export interface ClientRequirementsReader {
 export interface TrainerRequirementsReader {
   /** Requirements a trainer is mapped to that `actor` may view. */
   listForTrainer(trainerId: string, actor: any, query: RequirementPageQuery): Promise<RequirementPage<TrainerRequirementRow>>;
+  /** Whether `actor` may view this requirement (used before a trainer feedback is tied to it). Unknown ids are `false`. */
+  canView(requirementId: string, actor: any): Promise<boolean>;
 }

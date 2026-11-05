@@ -19,6 +19,7 @@ import { ClientsController } from '../../src/modules/business/sales-crm/clients/
 import { ClientsService } from '../../src/modules/business/sales-crm/clients/clients.service';
 import { ClientChildrenService } from '../../src/modules/business/sales-crm/clients/client-children.service';
 import { TrainersController } from '../../src/modules/business/sales-crm/trainers/trainers.controller';
+import { TrainerChildrenService } from '../../src/modules/business/sales-crm/trainers/trainer-children.service';
 import { TrainersService } from '../../src/modules/business/sales-crm/trainers/trainers.service';
 import { LeadOwnerEligibilityService } from '../../src/modules/business/sales-crm/leads/lead-owner-eligibility.service';
 import { FollowupsController } from '../../src/modules/business/sales-crm/followups/followups.controller';
@@ -91,8 +92,9 @@ describe('Sales CRM — direct API authorization', () => {
   const clients = { list: jest.fn(async () => ({})), options: jest.fn(async () => []), create: jest.fn(async () => ({})), detail: jest.fn(async () => ({})), update: jest.fn(async () => ({})), contacts: jest.fn(async () => []), listRequirements: jest.fn(async () => ({})) };
   const clientChildren = { addActivity: jest.fn(async () => ({})), addNote: jest.fn(async () => ({})), addFollowup: jest.fn(async () => ({})), completeFollowup: jest.fn(async () => ({})) };
   const trainers = { list: jest.fn(async () => ({})), options: jest.fn(async () => ({})), create: jest.fn(async () => ({})), detail: jest.fn(async () => ({})), update: jest.fn(async () => ({})), listRequirements: jest.fn(async () => ({})) };
+  const trainerChildren = { addActivity: jest.fn(async () => ({})), addFeedback: jest.fn(async () => ({})), registerDocumentLink: jest.fn(async () => ({})) };
   const eligibleOwners = { listEligible: jest.fn(async () => []), assertEligible: jest.fn(async () => undefined), isEligible: jest.fn(async () => true) };
-  const allServiceCalls = () => [leads, stage, activities, callLogs, notes, columns, followups, ownership, eligibleOwners, clients, clientChildren, trainers].flatMap((group) => Object.values(group)) as jest.Mock[];
+  const allServiceCalls = () => [leads, stage, activities, callLogs, notes, columns, followups, ownership, eligibleOwners, clients, clientChildren, trainers, trainerChildren].flatMap((group) => Object.values(group)) as jest.Mock[];
   const authz = {
     snapshot: jest.fn(async (id: string) => {
       const p = people[id];
@@ -128,6 +130,7 @@ describe('Sales CRM — direct API authorization', () => {
         { provide: ClientsService, useValue: clients },
         { provide: ClientChildrenService, useValue: clientChildren },
         { provide: TrainersService, useValue: trainers },
+        { provide: TrainerChildrenService, useValue: trainerChildren },
         { provide: OwnershipTransferService, useValue: ownership },
         { provide: SalesCrmAuthorizationService, useValue: authz },
         { provide: SalesCrmAccessRequestsService, useValue: requests },
@@ -195,6 +198,9 @@ describe('Sales CRM — direct API authorization', () => {
     ['get', '/sales-crm/trainers/t1', 'trainers.view'],
     ['patch', '/sales-crm/trainers/t1', 'trainers.manage'],
     ['get', '/sales-crm/trainers/t1/requirements', 'trainers.view'],
+    ['post', '/sales-crm/trainers/t1/activities', 'leads.activity.create'],
+    ['post', '/sales-crm/trainers/t1/feedback', 'requirements.manage'],
+    ['post', '/sales-crm/trainers/t1/document-links', 'trainers.manage'],
   ];
 
   it.each(ROUTES)('%s %s without a session is 401', async (method, url) => {

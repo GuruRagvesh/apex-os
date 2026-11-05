@@ -24,6 +24,7 @@ import { ClientChildrenService } from './clients/client-children.service';
 import { ClientsController } from './clients/clients.controller';
 import { ClientsService } from './clients/clients.service';
 import { TrainerAccessPolicy } from './trainers/trainer-access.policy';
+import { TrainerChildrenService } from './trainers/trainer-children.service';
 import { TrainersController } from './trainers/trainers.controller';
 import { TrainersService } from './trainers/trainers.service';
 import { CLIENT_REQUIREMENTS_READER, TRAINER_REQUIREMENTS_READER } from './common/sales-crm-requirement-read.port';
@@ -47,6 +48,7 @@ const LEAD_PROVIDERS = [
 
 const TRAINER_PROVIDERS = [
   TrainersService,
+  TrainerChildrenService,
   TrainerAccessPolicy,
   { provide: TRAINER_REQUIREMENTS_READER, useExisting: SalesCrmRequirementReadDefaultProvider },
 ];

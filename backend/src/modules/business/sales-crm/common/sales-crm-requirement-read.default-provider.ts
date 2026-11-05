@@ -83,6 +83,11 @@ export class SalesCrmRequirementReadDefaultProvider implements ClientRequirement
     return { totalRequirements, repeatClients: grouped.length };
   }
 
+  async canView(requirementId: string, actor: any): Promise<boolean> {
+    const found = await this.prisma.requirement.findFirst({ where: { id: requirementId, ...this.visibility(actor) }, select: { id: true } });
+    return Boolean(found);
+  }
+
   async listForTrainer(trainerId: string, actor: any, query: RequirementPageQuery): Promise<RequirementPage<TrainerRequirementRow>> {
     const where = { trainerId, requirement: { ...this.visibility(actor), ...this.searchWhere(query.search) } };
     const [rows, total] = await Promise.all([
