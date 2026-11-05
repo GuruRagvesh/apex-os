@@ -14,6 +14,7 @@ import LeadFilters from "../components/LeadFilters";
 import LeadList from "../components/LeadList";
 import LeadDetail from "../components/LeadDetail";
 import ColumnManager from "../components/ColumnManager";
+import OwnershipPipeline from "../components/OwnershipPipeline";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -371,6 +372,8 @@ function LeadsPageContent() {
         {leads.length === 0 && !leadsQuery.isFetching && !loadError && (
           <p className={styles["lead-table-empty"]}>{canCreate ? "No leads yet. Use Add Lead to create the first one." : "No leads yet."}</p>
         )}
+        {/* WP-11b: the approval pipeline sits below the list, as in the standalone CRM. Keyed by person so nothing carries over on an account switch. */}
+        <OwnershipPipeline key={userId} onOpenLead={handleSelectLead} />
         {showColumnManager && <ColumnManager columns={columns} setColumns={handleSetColumns} onClose={() => setShowColumnManager(false)} />}
       </>
     );

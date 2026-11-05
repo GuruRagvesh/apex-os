@@ -20,6 +20,10 @@
 
 export { salesCrmLeadsApi, normalizeLeadPage, LEAD_PAGE_SIZE } from './sales-crm-leads-api';
 export type { SalesCrmLeadPage, SalesCrmLeadListOptions } from './sales-crm-leads-api';
+export { salesCrmFollowupsApi } from './sales-crm-followups-api';
+export type { SalesCrmFollowupCreateInput, SalesCrmFollowupUpdateInput } from './sales-crm-followups-api';
+export { salesCrmOwnershipApi } from './sales-crm-ownership-api';
+export type { SalesCrmOwnershipListOptions } from './sales-crm-ownership-api';
 export { salesCrmMasterDataApi } from './sales-crm-master-data-api';
 export type { SalesCrmMasterCollectionPath, SalesCrmMasterPage } from './sales-crm-master-data-api';
 export {

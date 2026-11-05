@@ -106,6 +106,43 @@ export interface FollowUp {
   nextFollowupDate?: string;
   nextFollowupTime?: string;
   message?: string;
+  /** When it was completed (server), if it was. */
+  completedAt?: string;
+  /** Who scheduled it (display name). */
+  createdByName?: string;
+}
+
+export type OwnershipRequestStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+export interface OwnershipApproval {
+  id: string;
+  approverId: string;
+  approver?: { id: string; name: string } | null;
+  departmentId: string;
+  department?: { id: string; name: string } | null;
+  decision: OwnershipRequestStatus;
+  comment?: string | null;
+  decidedAt?: string | null;
+}
+
+/** An ownership-transfer request as the server returns it (WP-11a). Legacy migration columns are already removed. */
+export interface OwnershipTransferRequest {
+  id: string;
+  leadId: string;
+  lead?: { id: string; company: string; leadStage?: string } | null;
+  leadArchived?: boolean;
+  requestedById: string | null;
+  requestedBy?: { id: string; name: string } | null;
+  fromOwnerId: string | null;
+  fromOwner?: { id: string; name: string } | null;
+  toOwnerId: string | null;
+  toOwner?: { id: string; name: string } | null;
+  reason: string;
+  status: OwnershipRequestStatus;
+  crossDepartment: boolean;
+  createdAt: string;
+  completedAt?: string | null;
+  approvals: OwnershipApproval[];
 }
 
 export interface Requirement {

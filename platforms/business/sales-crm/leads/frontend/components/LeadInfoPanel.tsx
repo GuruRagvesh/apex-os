@@ -1,16 +1,19 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lead, LeadStage, Activity, Role, useAuth, classifyCrmError } from "@apex/sales-crm-shared";
-import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { salesCrmLeadsApi, salesCrmOwnershipApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import ActivityModal from "./ActivityModal";
 import CallActionModal, { CallData } from "./CallActionModal";
+import OwnershipRequestDialog from "./OwnershipRequestDialog";
 import { Phone, Mail, MoreHorizontal, Activity as ActivityIcon, Edit3, PhoneCall } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { getLocalTomorrowISO, isStrictFutureDate } from "../../shared/types/date-utils";
 import { STAGE_FORMS } from "../../shared/types/stage-forms";
 import { buildActivityBody, buildCallLogBody, buildStageChangeBody } from "../api/lead-actions";
 import { buildUpdatePayload } from "../api/lead-adapter";
+import { pendingRequestForLead } from "../api/ownership-logic";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -36,10 +39,15 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers }: LeadI
   const access = lead.access;
   const canEdit = Boolean(access?.canEdit) && actions.includes("leads.update");
   const canLogActivity = Boolean(access?.canEdit) && actions.includes("leads.activity.create");
-  const canChangeOwner = actions.includes("leads.reassign") && !access?.isFormerOwner && ownerDirectory.length > 0;
+  // Direct owner change (the existing PATCH /leads/:id/owner route, unchanged) is offered with the manager-level
+  // functions that carry it: leads.reassign together with leads.bulk. Everyone else who owns the lead and holds
+  // leads.reassign asks through the approval workflow instead (WP-11b). The server enforces both paths itself.
+  const canChangeOwner = actions.includes("leads.reassign") && actions.includes("leads.bulk") && !access?.isFormerOwner && ownerDirectory.length > 0;
+  const canRequestTransfer = actions.includes("leads.reassign") && Boolean(access?.canEdit) && !access?.isFormerOwner && !canChangeOwner && Boolean(user?.id) && lead.leadOwner === user?.id;
   const canViewContacts = Boolean(access?.canViewContact);
   const canLogCall = canLogActivity && canViewContacts && Boolean(lead.phone);
-  void user;
+  const qc = useQueryClient();
+  const userId = user?.id ?? "";
 
   const initialAction = searchParams.get("action") === "add-activity";
   const [isActivityModalOpen, setActivityModalOpen] = useState(initialAction);
@@ -53,6 +61,25 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers }: LeadI
   // replace it; the backend returns 409 and makes the person reload the winning change.
   const expectedStage = useRef<LeadStage | null>(null);
   const saving = useRef(false);
+
+  // Ownership transfer request (WP-11b): the owner asks, a manager approves.
+  const [showTransferDialog, setShowTransferDialog] = useState(false);
+  const [transferNotice, setTransferNotice] = useState("");
+  const [seenUserId, setSeenUserId] = useState(userId);
+  if (seenUserId !== userId) {
+    setSeenUserId(userId);
+    setShowTransferDialog(false);
+    setTransferNotice("");
+  }
+  const requestsKey = ["sales-crm", "ownership-requests", userId, "lead", lead.id] as const;
+  const requestsQuery = useQuery({
+    queryKey: requestsKey,
+    enabled: Boolean(userId) && canRequestTransfer,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => salesCrmOwnershipApi.list({ leadId: lead.id, signal }),
+  });
+  const pendingTransfer = canRequestTransfer ? pendingRequestForLead(requestsQuery.data, lead.id) : undefined;
 
   // Quick Actions Menu
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -221,6 +248,25 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers }: LeadI
           This lead belongs to someone else. You can read it, but only its owner or an admin can change it.
         </div>
       )}
+      {showTransferDialog && (
+        <OwnershipRequestDialog
+          leadId={lead.id}
+          company={lead.company}
+          currentOwnerId={lead.leadOwner}
+          owners={ownerDirectory}
+          onClose={() => setShowTransferDialog(false)}
+          onCreated={() => {
+            setShowTransferDialog(false);
+            setTransferNotice("Transfer request sent for approval.");
+            void qc.invalidateQueries({ queryKey: ["sales-crm", "ownership-requests", userId] });
+            onUpdate(lead);
+          }}
+          onConflict={() => {
+            void qc.invalidateQueries({ queryKey: ["sales-crm", "ownership-requests", userId] });
+            onUpdate(lead);
+          }}
+        />
+      )}
       {actionError && !isActivityModalOpen && (
         <div role="alert" className={styles["lead-field-error-text"]}>{actionError}</div>
       )}
@@ -364,6 +410,21 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers }: LeadI
                   <span className={styles["lead-field-value"]}>{ownerName(editLead.leadOwner)}</span>
                 )}
               </div>
+              {canRequestTransfer && !isEditingPrimary && (
+                <div className={styles["lead-field-row"]}>
+                  <span className={styles["lead-field-label"]}>Transfer</span>
+                  {pendingTransfer ? (
+                    <span role="status" className={styles["lead-field-value"]}>
+                      Transfer to {pendingTransfer.toOwner?.name ?? "another person"} is waiting for approval.
+                    </span>
+                  ) : (
+                    <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${ui["ui-btn-sm"]}`} onClick={() => { setTransferNotice(""); setShowTransferDialog(true); }}>
+                      Request transfer
+                    </button>
+                  )}
+                </div>
+              )}
+              {transferNotice && <div role="status" className={styles["lead-field-value"]}>{transferNotice}</div>}
             </div>
         </div>
 

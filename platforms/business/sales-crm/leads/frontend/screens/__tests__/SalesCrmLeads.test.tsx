@@ -1,9 +1,10 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SalesCrmLeads from "../SalesCrmLeads";
-import { ADMIN_ACTIONS, OWNER_ACTIONS, api, serverError } from "../../__tests__/test-utils";
+import { ADMIN_ACTIONS, OWNER_ACTIONS, api, makeRequest, ownershipApi, serverError } from "../../__tests__/test-utils";
 
 const mockApi = api();
+const mockOwnership = ownershipApi();
 let mockActions: string[] = OWNER_ACTIONS;
 let mockUserId = "u1";
 let mockParams = new URLSearchParams();
@@ -11,6 +12,8 @@ const mockRouter = { push: jest.fn(), replace: jest.fn() };
 
 jest.mock("@apex/sales-crm-shared/api", () => ({
   salesCrmLeadsApi: new Proxy({}, { get: (_t, key: string) => (mockApi as any)[key] }),
+  salesCrmOwnershipApi: new Proxy({}, { get: (_t, key: string) => (mockOwnership as any)[key] }),
+  salesCrmFollowupsApi: { list: jest.fn(async () => []) },
   salesCrmMasterDataApi: { searchCompanies: jest.fn(), cacheCompany: jest.fn() },
   useSalesCrmAccess: (selector: (state: any) => unknown) => selector({ entitlement: { actions: mockActions } }),
 }));
@@ -45,6 +48,7 @@ beforeEach(() => {
   mockParams = new URLSearchParams();
   mockApi.getAll.mockResolvedValue([row(1), row(2), row(3)]);
   mockApi.getColumns.mockResolvedValue({ columns: [] });
+  mockOwnership.list.mockResolvedValue([]);
 });
 
 describe("Leads screen: loading and states", () => {
@@ -171,5 +175,34 @@ describe("Leads screen: a lead opened by its address", () => {
     mockApi.getOne.mockResolvedValueOnce(row(9, { company: "Nine Corp", activities: [], followups: [], notes: [], requirements: [], deals: [] }));
     mount();
     expect(await screen.findByText("Nine Corp")).toBeInTheDocument();
+  });
+});
+
+describe("Leads screen: the ownership approval pipeline (WP-11b)", () => {
+  it("is mounted below the list and asks the server for the requests this person may see", async () => {
+    mockOwnership.list.mockResolvedValue([makeRequest()]);
+    mount();
+    await screen.findByText("Company 1");
+    expect(await screen.findByText("1 pending")).toBeInTheDocument();
+    const list = screen.getAllByRole("table")[0];
+    const pipeline = screen.getByRole("region", { name: "Ownership approval pipeline" });
+    expect(list.compareDocumentPosition(pipeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // after the list, not before it
+    expect(mockOwnership.list).toHaveBeenCalled();
+  });
+
+  it("opens the lead a request is about", async () => {
+    mockOwnership.list.mockResolvedValue([makeRequest()]);
+    mount();
+    await screen.findByText("Company 1");
+    fireEvent.click(await screen.findByRole("button", { name: /Ownership Approval Pipeline/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Acme Corp" }));
+    expect(mockRouter.push).toHaveBeenCalledWith("/sales-crm/leads?leadId=l1");
+  });
+
+  it("is not shown, and asks for nothing, to someone who cannot view leads", () => {
+    mockActions = ["crm.workspace.open"];
+    mount();
+    expect(screen.queryByRole("region", { name: "Ownership approval pipeline" })).not.toBeInTheDocument();
+    expect(mockOwnership.list).not.toHaveBeenCalled();
   });
 });

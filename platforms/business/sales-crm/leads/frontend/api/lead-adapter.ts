@@ -36,6 +36,8 @@ export function mapBackendFollowUp(f: any): FollowUp {
     status: (f.status === "Pending" && f.isOverdue ? "Overdue" : f.status ?? "Pending") as FollowUp["status"],
     nextAction: f.nextAction ?? f.note ?? "",
     comment: f.note ?? "",
+    completedAt: f.completedAt ?? undefined,
+    createdByName: f.createdBy?.name ?? undefined,
   };
 }
 

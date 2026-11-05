@@ -66,12 +66,6 @@ describe('WP-10 Leads frontend: what must be gone', () => {
 describe('WP-10 Leads frontend: what must not exist yet (later work packages)', () => {
   const all = walk(join(root, 'platforms/business/sales-crm')).map((f) => f.replace(/\\/g, '/'));
 
-  it('has no ownership pipeline, owner-request dialog or follow-up dialogs (WP-11b)', () => {
-    for (const name of ['OwnershipPipeline', 'OwnershipRequestDialog', 'OwnershipDecisionDialog', 'FollowupEditDialog', 'FollowupCompleteDialog', 'sales-crm-ownership-api', 'sales-crm-followups-api']) {
-      expect([name, all.some((f) => f.includes(name))]).toEqual([name, false]);
-    }
-  });
-
   it('has no message composer, template picker or location tracker (WP-19 and TQ-21)', () => {
     for (const name of ['MessageComposer', 'TemplatePicker', 'user-location-store', 'AppLocationTracker']) {
       expect([name, all.some((f) => f.includes(name))]).toEqual([name, false]);

@@ -1,105 +1,282 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle, AlertCircle, CalendarClock } from "lucide-react";
-import { Lead, classifyCrmError } from "@apex/sales-crm-shared";
-import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle, AlertCircle, CalendarClock, Pencil, Trash2 } from "lucide-react";
+import { Lead, FollowUp, classifyCrmError, useAuth, ErrorPanel, ForbiddenPanel, LoadingSkeleton, NotFoundPanel } from "@apex/sales-crm-shared";
+import { salesCrmFollowupsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { mapBackendFollowUp } from "../api/lead-adapter";
 import { getLocalTomorrowISO, isStrictFutureDate } from "../../shared/types/date-utils";
+import CrmDialog from "./CrmDialog";
+import FollowupCompleteDialog from "./FollowupCompleteDialog";
+import FollowupEditDialog from "./FollowupEditDialog";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
-export default function FollowupTab({ lead, onUpdate }: { lead: Lead, onUpdate: (l: Lead) => void }) {
-  // Adding is for the owner or an admin who holds followups.manage; list, complete, reschedule and delete arrive with WP-11b.
-  const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
-  const canAdd = Boolean(lead.access?.canEdit) && actions.includes("followups.manage");
-  const [showForm, setShowForm] = useState(false);
+const formatGroupDate = (dateString: string) => {
+  if (!dateString) return "No Date";
+  const d = new Date(dateString);
+  if (isNaN(d.getTime())) return dateString;
+
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  const formatted = d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  if (d.toDateString() === today.toDateString()) return "Today, " + formatted;
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday, " + formatted;
+  if (d.toDateString() === tomorrow.toDateString()) return "Tomorrow, " + formatted;
+  return formatted;
+};
+
+function AddFollowupDialog({ lead, onClose, onSaved }: { lead: Lead; onClose: () => void; onSaved: () => void }) {
+  // One request id per opened form: a retry of the same save is one follow-up on the server.
+  const [creationRequestId] = useState(() => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `fu-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`));
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [type, setType] = useState("Email");
   const [nextAction, setNextAction] = useState("");
   const [comment, setComment] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
 
-  const handleSave = async () => {
-    let hasErr = false;
-    const newErr: Record<string, string> = {};
-    if (!date) { newErr.date = "Date is required"; hasErr = true; }
-    else if (!isStrictFutureDate(date)) { newErr.date = "Date must be in the future"; hasErr = true; }
-    if (!time) { newErr.time = "Time is required"; hasErr = true; }
+  const save = async () => {
+    if (saving) return;
+    const found: Record<string, string> = {};
+    if (!date) found.date = "Date is required";
+    else if (!isStrictFutureDate(date)) found.date = "Date must be in the future";
+    if (!time) found.time = "Time is required";
+    setErrors(found);
+    if (Object.keys(found).length) return;
 
-    if (hasErr) {
-      setErrors(newErr);
-      return;
-    }
-
+    setSaving(true);
     try {
-      await salesCrmLeadsApi.addFollowup(lead.id, {
+      await salesCrmFollowupsApi.create(lead.id, {
         type,
-        note: nextAction || comment || undefined,
+        nextAction: nextAction.trim() || undefined,
+        note: comment.trim() || undefined,
         followupDate: date,
         followupTime: time,
+        creationRequestId,
       });
+      onSaved();
     } catch (err) {
-      setErrors({ date: classifyCrmError(err).message });
-      return;
+      const failure = classifyCrmError(err);
+      if (failure.kind !== "cancelled") setErrors({ form: failure.message });
+      setSaving(false);
     }
-    onUpdate(lead); // reload: the server holds the follow-up, its due time and the lead's next follow-up
-
-    setShowForm(false);
-    setDate("");
-    setTime("");
-    setType("Email");
-    setNextAction("");
-    setComment("");
-    setErrors({});
   };
 
-  const sortedFollowups = [...(lead.followups || [])].sort((a, b) => {
-    const timeA = new Date(`${a.followupDate}T${a.followupTime || '00:00'}`).getTime();
-    const timeB = new Date(`${b.followupDate}T${b.followupTime || '00:00'}`).getTime();
-    return isNaN(timeA) || isNaN(timeB) ? 0 : timeB - timeA;
+  return (
+    <CrmDialog
+      id="followup-add"
+      title="Add Follow-up"
+      onClose={onClose}
+      busy={saving}
+      requiredAction="followups.manage"
+      footer={
+        <>
+          <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save Follow-up"}</button>
+        </>
+      }
+    >
+      {errors.form && <div role="alert" className={`${ui["ui-alert"]} ${ui["ui-alert-danger"]} ${styles["lead-dialog-alert"]}`}>{errors.form}</div>}
+      <div className={ui["ui-form-grid"]} style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))" }}>
+        <div className={ui["ui-form-group"]} style={{ marginBottom: 0 }}>
+          <label className={ui["ui-label"]} htmlFor="followup-date">Follow-up date *</label>
+          <input id="followup-date" data-autofocus type="date" className={`${ui["ui-input"]} ${errors.date ? styles["lead-field-error-input"] : ""}`} min={getLocalTomorrowISO()} value={date} aria-invalid={Boolean(errors.date)} aria-describedby={errors.date ? "followup-date-error" : undefined} onChange={(e) => { setDate(e.target.value); setErrors((p) => ({ ...p, date: "" })); }} disabled={saving} />
+          {errors.date && <div id="followup-date-error" role="alert" className={styles["lead-field-error-text"]}>{errors.date}</div>}
+        </div>
+        <div className={ui["ui-form-group"]} style={{ marginBottom: 0 }}>
+          <label className={ui["ui-label"]} htmlFor="followup-time">Follow-up time *</label>
+          <input id="followup-time" type="time" className={`${ui["ui-input"]} ${errors.time ? styles["lead-field-error-input"] : ""}`} value={time} aria-invalid={Boolean(errors.time)} aria-describedby={errors.time ? "followup-time-error" : undefined} onChange={(e) => { setTime(e.target.value); setErrors((p) => ({ ...p, time: "" })); }} disabled={saving} />
+          {errors.time && <div id="followup-time-error" role="alert" className={styles["lead-field-error-text"]}>{errors.time}</div>}
+        </div>
+        <div className={ui["ui-form-group"]} style={{ marginBottom: 0 }}>
+          <label className={ui["ui-label"]} htmlFor="followup-type">Follow-up type</label>
+          <select id="followup-type" className={ui["ui-select"]} value={type} onChange={(e) => setType(e.target.value)} disabled={saving}>
+            <option value="Email">Email</option>
+            <option value="Call">Call</option>
+            <option value="Meeting">Meeting</option>
+          </select>
+        </div>
+      </div>
+      <div className={ui["ui-form-group"]}>
+        <label className={ui["ui-label"]} htmlFor="followup-next-action">Next action</label>
+        <input id="followup-next-action" type="text" maxLength={500} className={ui["ui-input"]} placeholder="Next Action" value={nextAction} onChange={(e) => setNextAction(e.target.value)} disabled={saving} />
+      </div>
+      <div className={ui["ui-form-group"]}>
+        <label className={ui["ui-label"]} htmlFor="followup-comment">Comment</label>
+        <input id="followup-comment" type="text" maxLength={5000} className={ui["ui-input"]} placeholder="Comment" value={comment} onChange={(e) => setComment(e.target.value)} disabled={saving} />
+      </div>
+    </CrmDialog>
+  );
+}
+
+export default function FollowupTab({ lead, onUpdate }: { lead: Lead; onUpdate: (l: Lead) => void }) {
+  const { user } = useAuth();
+  const userId = user?.id ?? "";
+  const qc = useQueryClient();
+
+  // What the person may do comes from the session's entitlement and the lead's server-derived access; the server decides again.
+  const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
+  const canWrite = Boolean(lead.access?.canEdit);
+  const canAdd = canWrite && actions.includes("followups.manage");
+  const canComplete = canAdd;
+  const canCorrect = canWrite && actions.includes("leads.sensitive.edit"); // edit, reschedule, delete: administrators on the server
+
+  const [adding, setAdding] = useState(false);
+  const [completing, setCompleting] = useState<FollowUp | null>(null);
+  const [editing, setEditing] = useState<FollowUp | null>(null);
+  const [deleting, setDeleting] = useState<FollowUp | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  // A different account starts with no open dialog and no draft.
+  const [seenUserId, setSeenUserId] = useState(userId);
+  if (seenUserId !== userId) {
+    setSeenUserId(userId);
+    setAdding(false); setCompleting(null); setEditing(null); setDeleting(null); setDeleteError(""); setNotice("");
+  }
+
+  const followupsKey = ["sales-crm", "followups", userId, lead.id] as const;
+  const query = useQuery({
+    queryKey: followupsKey,
+    enabled: Boolean(userId),
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => (await salesCrmFollowupsApi.list(lead.id, signal)).map(mapBackendFollowUp),
   });
 
-  const formatGroupDate = (dateString: string) => {
-    if (!dateString) return "No Date";
-    const d = new Date(dateString);
-    if (isNaN(d.getTime())) return dateString;
-
-    const today = new Date();
-    const yesterday = new Date(today);
-    yesterday.setDate(yesterday.getDate() - 1);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-
-    const formatted = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-    if (d.toDateString() === today.toDateString()) return "Today, " + formatted;
-    if (d.toDateString() === yesterday.toDateString()) return "Yesterday, " + formatted;
-    if (d.toDateString() === tomorrow.toDateString()) return "Tomorrow, " + formatted;
-
-    return formatted;
+  // The server holds the follow-ups and the lead's next follow-up: reload both after every change.
+  const changed = (message: string) => {
+    setNotice(message);
+    void qc.invalidateQueries({ queryKey: followupsKey });
+    onUpdate(lead);
   };
 
-  const groupedFollowups = sortedFollowups.reduce((acc, f) => {
-    const groupKey = formatGroupDate(f.followupDate);
-    const group = acc.find(g => g.date === groupKey);
-    if (group) {
-      group.items.push(f);
-    } else {
-      acc.push({ date: groupKey, items: [f] });
-    }
+  const followups = query.data ?? [];
+  const failure = query.error ? classifyCrmError(query.error) : null;
+
+  const sorted = [...followups].sort((a, b) => {
+    const timeA = a.dueAt ? new Date(a.dueAt).getTime() : new Date(`${a.followupDate}T${a.followupTime || "00:00"}`).getTime();
+    const timeB = b.dueAt ? new Date(b.dueAt).getTime() : new Date(`${b.followupDate}T${b.followupTime || "00:00"}`).getTime();
+    return isNaN(timeA) || isNaN(timeB) ? 0 : timeB - timeA;
+  });
+  const grouped = sorted.reduce((acc, f) => {
+    const key = formatGroupDate(f.followupDate);
+    const group = acc.find((g) => g.date === key);
+    if (group) group.items.push(f);
+    else acc.push({ date: key, items: [f] });
     return acc;
-  }, [] as { date: string, items: typeof sortedFollowups }[]);
+  }, [] as { date: string; items: FollowUp[] }[]);
 
-  const getStatusIcon = (status: string) => {
-    if (status === "Completed") return <CheckCircle size={14} />;
-    if (status === "Overdue") return <AlertCircle size={14} />;
-    return <CalendarClock size={14} />;
+  const statusIcon = (status: string) => (status === "Completed" ? <CheckCircle size={14} aria-hidden="true" /> : status === "Overdue" ? <AlertCircle size={14} aria-hidden="true" /> : <CalendarClock size={14} aria-hidden="true" />);
+  const statusClass = (status: string) => (status === "Completed" ? "success" : status === "Overdue" ? "danger" : "active");
+  const summaryOf = (f: FollowUp) => `${f.followupType} on ${f.followupDate}${f.followupTime ? ` at ${f.followupTime}` : ""}${f.nextAction ? `: ${f.nextAction}` : ""}`;
+
+  const confirmDelete = async () => {
+    if (!deleting || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError("");
+    try {
+      await salesCrmFollowupsApi.remove(lead.id, deleting.id);
+      setDeleting(null);
+      changed("Follow-up deleted.");
+    } catch (err) {
+      const e = classifyCrmError(err);
+      if (e.kind !== "cancelled") setDeleteError(e.message);
+      if (e.kind === "conflict" || e.kind === "not-found") void qc.invalidateQueries({ queryKey: followupsKey });
+    } finally {
+      setDeleteBusy(false);
+    }
   };
 
-  const getStatusClass = (status: string) => {
-    if (status === "Completed") return "success";
-    if (status === "Overdue") return "danger";
-    return "active";
+  const renderList = () => {
+    if (query.isLoading) return <LoadingSkeleton rows={3} label="Loading follow-ups" />;
+    if (failure && failure.kind !== "cancelled") {
+      if (failure.kind === "forbidden") return <ForbiddenPanel title="You can't see this lead's follow-ups" message={failure.message} />;
+      if (failure.kind === "not-found") return <NotFoundPanel title="Follow-ups not found" />;
+      return <ErrorPanel title="Follow-ups could not be loaded" message={failure.message} onRetry={() => void query.refetch()} />;
+    }
+    if (sorted.length === 0) return <div className={ui["ui-empty-state"]}>No follow-ups scheduled.</div>;
+    return (
+      <div className={styles["lead-timeline"]}>
+        {grouped.map((group) => (
+          <div key={group.date} className={styles["lead-timeline-group"]}>
+            <div className={styles["lead-timeline-date"]}>{group.date}</div>
+            <div className={styles["lead-timeline-items"]}>
+              {group.items.map((f) => {
+                const cls = statusClass(f.status);
+                return (
+                  <div key={f.id} className={styles["lead-timeline-item"]}>
+                    <div className={`${styles["lead-timeline-marker"]} ${styles[cls]}`}>{statusIcon(f.status)}</div>
+                    <div className={styles["lead-timeline-content"]}>
+                      <div className={`${styles["lead-timeline-card"]} ${cls === "danger" ? styles["danger"] : ""}`}>
+                        <div className={styles["lead-timeline-card-header"]}>
+                          <h4 className={styles["lead-timeline-title"]}>{f.followupType}</h4>
+                          <span className={styles["lead-timeline-time"]}>{f.followupTime || ""}</span>
+                        </div>
+
+                        {(f.nextAction || f.comment) && (
+                          <div className={styles["lead-timeline-message"]}>
+                            {f.nextAction && <strong>Action: </strong>}
+                            {f.nextAction}
+                            {f.nextAction && f.comment && f.comment !== f.nextAction && <br />}
+                            {f.comment && f.comment !== f.nextAction && <><strong>Notes: </strong>{f.comment}</>}
+                          </div>
+                        )}
+
+                        <div className={styles["lead-timeline-meta"]}>
+                          <div className={styles["lead-timeline-meta-item"]}>
+                            <span className="ui-text-muted">Status:</span>
+                            <span className={cls === "danger" ? "ui-text-danger" : cls === "success" ? "ui-text-success" : ""}>{f.status}</span>
+                          </div>
+                          {f.completedAt && (
+                            <div className={styles["lead-timeline-meta-item"]}>
+                              <span className="ui-text-muted">Completed:</span> {new Date(f.completedAt).toLocaleString()}
+                            </div>
+                          )}
+                          {f.createdByName && (
+                            <div className={styles["lead-timeline-meta-item"]}>
+                              <span className="ui-text-muted">Scheduled by:</span> {f.createdByName}
+                            </div>
+                          )}
+                        </div>
+
+                        {((canComplete && f.status !== "Completed") || canCorrect) && (
+                          <div className={styles["lead-followup-actions"]}>
+                            {canComplete && f.status !== "Completed" && (
+                              <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]} ${ui["ui-btn-sm"]}`} onClick={() => setCompleting(f)}>
+                                <CheckCircle size={14} aria-hidden="true" /> Complete
+                              </button>
+                            )}
+                            {canCorrect && (
+                              <>
+                                <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${ui["ui-btn-sm"]}`} onClick={() => setEditing(f)}>
+                                  <Pencil size={14} aria-hidden="true" /> Edit
+                                </button>
+                                <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${ui["ui-btn-sm"]} ${styles["lead-text-error"]}`} onClick={() => { setDeleteError(""); setDeleting(f); }}>
+                                  <Trash2 size={14} aria-hidden="true" /> Delete
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
   };
 
   return (
@@ -107,115 +284,74 @@ export default function FollowupTab({ lead, onUpdate }: { lead: Lead, onUpdate: 
       <div className={styles["lead-tab-header"]}>
         <h3 className={styles["lead-tab-title"]}>Follow-up tracker</h3>
         {canAdd && (
-          <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setShowForm(true)}>
-          + Add Follow-up
-        </button>
+          <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setAdding(true)}>
+            + Add Follow-up
+          </button>
         )}
       </div>
 
-      {showForm && (
-        <div className={ui["ui-modal-overlay"]}>
-          <div className={ui["ui-modal"]}>
-            <div className={ui["ui-modal-header"]}>
-              <h3 className={ui["ui-modal-title"]}>Add Follow-up</h3>
-              <button className={ui["ui-modal-close"]} onClick={() => setShowForm(false)}>X</button>
-            </div>
-            <div className={ui["ui-modal-body"]}>
-              <div className={ui["ui-form-grid"]} style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}>
-                <div className={ui["ui-form-group"]} style={{marginBottom: 0}}>
-                  <label className={ui["ui-label"]} htmlFor="followup-date">Follow-up date *</label>
-                  <input id="followup-date" type="date" className={`${ui["ui-input"]} ${errors.date ? styles["lead-field-error-input"] : ''}`} min={getLocalTomorrowISO()} value={date} onChange={e => {setDate(e.target.value); setErrors(prev => ({...prev, date: ""}))}} />
-                  {errors.date && <div className={styles["lead-field-error-text"]}>{errors.date}</div>}
-                </div>
-                <div className={ui["ui-form-group"]} style={{marginBottom: 0}}>
-                  <label className={ui["ui-label"]} htmlFor="followup-time">Follow-up time *</label>
-                  <input id="followup-time" type="time" className={`${ui["ui-input"]} ${errors.time ? styles["lead-field-error-input"] : ''}`} value={time} onChange={e => {setTime(e.target.value); setErrors(prev => ({...prev, time: ""}))}} />
-                  {errors.time && <div className={styles["lead-field-error-text"]}>{errors.time}</div>}
-                </div>
-                <div className={ui["ui-form-group"]} style={{marginBottom: 0}}>
-                  <label className={ui["ui-label"]} htmlFor="followup-type">Follow-up type</label>
-                  <select id="followup-type" className={ui["ui-select"]} value={type} onChange={e => setType(e.target.value)}>
-                    <option value="Email">Email</option>
-                    <option value="Call">Call</option>
-                    <option value="Meeting">Meeting</option>
-                  </select>
-                </div>
-              </div>
+      {notice && <div role="status" className={styles["lead-followup-notice"]}>{notice}</div>}
 
-              <div className={`${ui["ui-form-group"]} ui-col-span-2`}>
-                <input type="text" className={ui["ui-input"]} placeholder="Next Action" value={nextAction} onChange={e => setNextAction(e.target.value)} />
-              </div>
-              <div className={`${ui["ui-form-group"]} ui-col-span-2`}>
-                <input type="text" className={ui["ui-input"]} placeholder="Comment" value={comment} onChange={e => setComment(e.target.value)} />
-              </div>
-            </div>
-            <div className={ui["ui-modal-footer"]}>
-              <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setShowForm(false)}>Cancel</button>
-              <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={handleSave}>Save Follow-up</button>
-            </div>
-          </div>
-        </div>
+      {renderList()}
+
+      {adding && <AddFollowupDialog lead={lead} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); changed("Follow-up added."); }} />}
+
+      {completing && (
+        <FollowupCompleteDialog
+          summary={summaryOf(completing)}
+          onClose={() => setCompleting(null)}
+          onComplete={async (note) => {
+            try {
+              await salesCrmFollowupsApi.complete(lead.id, completing.id, note);
+            } catch (err) {
+              const e = classifyCrmError(err);
+              if (e.kind === "conflict" || e.kind === "not-found" || /already completed|no longer pending/i.test(e.message)) void qc.invalidateQueries({ queryKey: followupsKey });
+              throw err;
+            }
+            setCompleting(null);
+            changed("Follow-up completed.");
+          }}
+        />
       )}
 
-      {sortedFollowups.length === 0 ? (
-        <div className={ui["ui-empty-state"]}>
-          No follow-up activity yet.
-        </div>
-      ) : (
-        <div className={styles["lead-timeline"]}>
-          {groupedFollowups.map(group => (
-            <div key={group.date} className={styles["lead-timeline-group"]}>
-              <div className={styles["lead-timeline-date"]}>{group.date}</div>
-              <div className={styles["lead-timeline-items"]}>
-                {group.items.map(f => {
-                  const statusClass = getStatusClass(f.status);
+      {editing && (
+        <FollowupEditDialog
+          followup={editing}
+          onClose={() => setEditing(null)}
+          onSave={async (changes) => {
+            try {
+              await salesCrmFollowupsApi.update(lead.id, editing.id, changes);
+            } catch (err) {
+              const e = classifyCrmError(err);
+              if (e.kind === "conflict" || e.kind === "not-found") void qc.invalidateQueries({ queryKey: followupsKey });
+              throw err;
+            }
+            setEditing(null);
+            changed("Follow-up updated.");
+          }}
+        />
+      )}
 
-                  return (
-                    <div key={f.id} className={styles["lead-timeline-item"]}>
-                      <div className={`${styles["lead-timeline-marker"]} ${styles[statusClass]}`}>
-                        {getStatusIcon(f.status)}
-                      </div>
-                      <div className={styles["lead-timeline-content"]}>
-                        <div className={`${styles["lead-timeline-card"]} ${statusClass === "danger" ? styles["danger"] : ""}`}>
-                          <div className={styles["lead-timeline-card-header"]}>
-                            <h4 className={styles["lead-timeline-title"]}>
-                              {f.followupType}
-                            </h4>
-                            <span className={styles["lead-timeline-time"]}>
-                              {f.followupTime || ""}
-                            </span>
-                          </div>
-
-                          {(f.nextAction || f.comment) && (
-                            <div className={styles["lead-timeline-message"]}>
-                              {f.nextAction && <strong>Action: </strong>}
-                              {f.nextAction}
-                              {f.nextAction && f.comment && <br />}
-                              {f.comment && <strong>Notes: </strong>}
-                              {f.comment}
-                            </div>
-                          )}
-
-                          <div className={styles["lead-timeline-meta"]}>
-                            <div className={styles["lead-timeline-meta-item"]}>
-                              <span className="ui-text-muted">Status:</span>
-                              <span className={statusClass === "danger" ? "ui-text-danger" : statusClass === "success" ? "ui-text-success" : ""}>
-                                {f.status}
-                              </span>
-                            </div>
-                            <div className={styles["lead-timeline-meta-item"]}>
-                              <span className="ui-text-muted">Context:</span> {lead.company}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
+      {deleting && (
+        <CrmDialog
+          id="followup-delete"
+          title="Delete this follow-up?"
+          subtitle={summaryOf(deleting)}
+          onClose={() => setDeleting(null)}
+          busy={deleteBusy}
+          requiredAction="leads.sensitive.edit"
+          footer={
+            <>
+              <button type="button" data-autofocus className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setDeleting(null)} disabled={deleteBusy}>Cancel</button>
+              <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]} ${styles["lead-bg-error"]}`} onClick={() => void confirmDelete()} disabled={deleteBusy}>
+                {deleteBusy ? "Deleting…" : "Delete follow-up"}
+              </button>
+            </>
+          }
+        >
+          {deleteError && <div role="alert" className={`${ui["ui-alert"]} ${ui["ui-alert-danger"]} ${styles["lead-dialog-alert"]}`}>{deleteError}</div>}
+          <p>It will be removed from the lead and the removal is recorded in the audit trail. This cannot be undone from here.</p>
+        </CrmDialog>
       )}
     </div>
   );
