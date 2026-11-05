@@ -51,9 +51,13 @@ export const SALES_CRM_LIFECYCLE_EVENTS = {
   'client.created': auditOnly('client.created', 'client'),
   'client.updated': auditOnly('client.updated', 'client'),
   'client.activity.created': auditOnly('client.activity.created', 'client'),
+  'client.note.created': auditOnly('client.note.created', 'client'),
+  'client.followup.created': auditOnly('client.followup.created', 'client'),
+  'client.followup.completed': auditOnly('client.followup.completed', 'client'),
   'trainer.created': auditOnly('trainer.created', 'trainer'),
   'trainer.updated': auditOnly('trainer.updated', 'trainer'),
   'trainer.activity.created': auditOnly('trainer.activity.created', 'trainer'),
+  'trainer.feedback.created': auditOnly('trainer.feedback.created', 'trainer'),
   'trainer.document.registered': auditOnly('trainer.document.registered', 'trainer'),
 } as const;
 export type SalesCrmLifecycleEventCode = keyof typeof SALES_CRM_LIFECYCLE_EVENTS;

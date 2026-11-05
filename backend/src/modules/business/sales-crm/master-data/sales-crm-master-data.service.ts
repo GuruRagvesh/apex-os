@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { SalesAccessService } from '../../../../common/services/sales-access.service';
 import { SalesCrmAuditService } from '../common/sales-crm-audit.service';
+import { normalizeCompanyName } from '../common/sales-crm-normalization';
 import { SALES_CRM_MASTER_ALLOWED_FIELDS, SalesCrmMasterCollection } from './sales-crm-master-data.constants';
 import { SalesCrmMasterListQueryDto } from './dto/sales-crm-master-data.dto';
 
@@ -181,7 +182,8 @@ export class SalesCrmMasterDataService {
   private hasOwner(collection: SalesCrmMasterCollection) { return collection !== 'contacts'; }
   private required(data: Row, key: string) { const value = this.optional(data[key]); if (!value) throw new BadRequestException(`${key} is required`); return value; }
   private optional(value: unknown): string | null { return typeof value === 'string' && value.trim() ? value.trim() : null; }
-  private normalize(value: string) { return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  /** The shared company-name key (owned by WP-13): the same value the unique `normalizedCompanyName` index is built from. */
+  private normalize(value: string) { return normalizeCompanyName(value); }
   private phone(value: unknown) { const v = this.optional(value); return v ? v.replace(/\D/g, '') || null : null; }
   private email(value: unknown, required: boolean) { const v = this.optional(value); if (!v && required) throw new BadRequestException('email is required'); if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw new BadRequestException('email is invalid'); return v?.toLowerCase() ?? null; }
   private number(value: unknown) { if (value === '' || value == null) return null; const n = Number(value); if (!Number.isFinite(n) || n < 0) throw new BadRequestException('Numeric value is invalid'); return new Prisma.Decimal(n); }
