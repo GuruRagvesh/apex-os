@@ -16,6 +16,12 @@ export interface FollowupLifecycleParams {
   type?: string;
   nextAction?: string;
   note?: string;
+  /** Client-supplied idempotency token, stored on the follow-up (unique). */
+  creationRequestId?: string;
+  /** Legacy-body callers that sent a date without a time keep followupTime empty. */
+  omitLegacyTime?: boolean;
+  /** The caller already validated dueAt (legacy date-only bodies may be due today at 00:00 IST). */
+  dueAtValidated?: boolean;
   source: 'MANUAL' | 'STAGE_CHANGE' | 'ACTIVITY' | 'CALL_LOG' | 'COMPLETION' | 'UPDATE';
   sourceStage?: string;
   activityType: string;
@@ -69,7 +75,7 @@ export class FollowupLifecycleService {
     // 2. Creation: the due instant is authoritative; the legacy strings are derived.
     let createdFollowupId: string | undefined;
     if (params.dueAt) {
-      if (params.dueAt.getTime() < now.getTime()) throw new BadRequestException('Follow-up date and time must be in the future');
+      if (!params.dueAtValidated && params.dueAt.getTime() < now.getTime()) throw new BadRequestException('Follow-up date and time must be in the future');
       if (!params.type) throw new BadRequestException('Follow-up type is required when dueAt is provided');
       const followup = await tx.followUp.create({
         data: {
@@ -79,7 +85,8 @@ export class FollowupLifecycleService {
           note: params.note?.trim() || undefined,
           dueAt: params.dueAt,
           followupDate: istDate(params.dueAt),
-          followupTime: istTime(params.dueAt),
+          followupTime: params.omitLegacyTime ? undefined : istTime(params.dueAt),
+          creationRequestId: params.creationRequestId,
           status: 'Pending',
           createdById: params.actor.id,
         },

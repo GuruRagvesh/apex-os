@@ -24,7 +24,7 @@ describe('WP-09 API contract', () => {
   const leads = {
     findAll: jest.fn(async () => []), findOne: jest.fn(async () => ({ id: 'l1' })), create: jest.fn(async () => ({ id: 'n1' })), update: jest.fn(async () => ({})),
     remove: jest.fn(async () => ({ success: true })), checkIdentity: jest.fn(async () => ({ duplicate: false })), bulkUpdate: jest.fn(async () => ({})),
-    reassignOwner: jest.fn(async () => ({})), addFollowup: jest.fn(async () => ({})), addRequirement: jest.fn(async () => ({})), addDeal: jest.fn(async () => ({})),
+    reassignOwner: jest.fn(async () => ({})), addRequirement: jest.fn(async () => ({})), addDeal: jest.fn(async () => ({})),
   };
   const stage = { changeStage: jest.fn(async () => ({ id: 'l1' })) };
   const activities = { list: jest.fn(async () => []), add: jest.fn(async () => ({})), update: jest.fn(async () => ({})), remove: jest.fn(async () => undefined) };
@@ -92,8 +92,7 @@ describe('WP-09 API contract', () => {
       await http().put('/sales-crm/leads/columns').send({ columns: [{ id: 'company' }] }).expect(200);
       await http().post('/sales-crm/leads/identity-check').send({ phone: '+919000000001' }).expect(201);
     });
-    it('keeps the existing routes\' free-form bodies (follow-up, requirement, deal, owner, bulk) untouched', async () => {
-      await http().post('/sales-crm/leads/l1/followups').send({ followupDate: '2026-11-05', type: 'Call', anything: 1 }).expect(201);
+    it('keeps the existing routes\' free-form bodies (requirement, deal, owner, bulk) untouched', async () => {
       await http().post('/sales-crm/leads/l1/requirements').send({ title: 't', whatever: true }).expect(201);
       await http().post('/sales-crm/leads/l1/deals').send({ stage: 'Won', value: 5 }).expect(201);
       await http().patch('/sales-crm/leads/l1/owner').send({ ownerId: 'u2' }).expect(200);
@@ -126,7 +125,7 @@ describe('WP-09 API contract', () => {
       findOne: ['leads.view'], create: ['leads.create'], update: ['leads.update'], patch: ['leads.update'], remove: ['leads.delete'],
       changeStage: ['leads.update'], reassignOwner: ['leads.reassign'], activities: ['leads.view'], addActivity: ['leads.activity.create'],
       addCallLog: ['leads.activity.create'], updateActivity: ['leads.sensitive.edit'], deleteActivity: ['leads.sensitive.edit'], addNote: ['leads.activity.create'],
-      addFollowup: ['followups.manage'], addRequirement: ['requirements.manage'], addDeal: ['deals.work'],
+      addRequirement: ['requirements.manage'], addDeal: ['deals.work'],
     };
     const methods = Object.getOwnPropertyNames(proto).filter((m) => m !== 'constructor');
     expect(methods.sort()).toEqual(Object.keys(expected).sort());

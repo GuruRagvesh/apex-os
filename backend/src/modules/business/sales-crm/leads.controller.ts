@@ -23,6 +23,7 @@ import { LeadStageService } from './leads/lead-stage.service';
 // level), plus the typed action for that operation. Record scope is applied in
 // SalesAccessService from the same entitlement snapshot the guard evaluated.
 // Static segments (columns, identity-check, bulk) are declared before ":id".
+// Follow-up routes (including POST :id/followups) live in FollowupsController.
 @ApiTags('Sales CRM — Leads')
 @ApiBearerAuth()
 @RequireSalesCrmAccess()
@@ -143,12 +144,6 @@ export class LeadsController {
   @RequireSalesCrmAction('leads.activity.create')
   addNote(@Param('id') id: string, @Body() dto: CreateNoteDto, @CurrentUser() user: any) {
     return this.notesService.add(id, dto, user);
-  }
-
-  @Post(':id/followups')
-  @RequireSalesCrmAction('followups.manage')
-  addFollowup(@Param('id') id: string, @Body() body: any, @CurrentUser() user: any) {
-    return this.leadsService.addFollowup(id, body, user);
   }
 
   @Post(':id/requirements')

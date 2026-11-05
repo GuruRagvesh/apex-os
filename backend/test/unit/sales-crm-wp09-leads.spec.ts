@@ -313,24 +313,5 @@ describe('WP-09 leads service', () => {
     });
   });
 
-  describe('existing follow-up route (dual write)', () => {
-    it('keeps the legacy body and also stores dueAt and refreshes the next follow-up', async () => {
-      const ctx = build();
-      ctx.tx.followUp = { create: jest.fn(async ({ data }: any) => ({ id: 'f1', ...data })) };
-      ctx.tx.followUp.findFirst = jest.fn(async () => ({ dueAt: new Date('2026-11-05T05:00:00Z') }));
-      await ctx.service.addFollowup('l1', { followupDate: '2026-11-05', followupTime: '10:30', type: 'Call', note: 'ring' }, owner);
-      const data = ctx.tx.followUp.create.mock.calls[0][0].data;
-      expect(data).toMatchObject({ followupDate: '2026-11-05', followupTime: '10:30', type: 'Call', note: 'ring', status: 'Pending', createdById: 'u1' });
-      expect(data.dueAt.toISOString()).toBe('2026-11-05T05:00:00.000Z');
-      expect(ctx.tx.lead.update).toHaveBeenCalledWith({ where: { id: 'l1' }, data: { nextFollowUpAt: new Date('2026-11-05T05:00:00Z') } });
-    });
-    it('stores no dueAt for an unreadable legacy date and still requires followupDate', async () => {
-      const ctx = build();
-      ctx.tx.followUp = { create: jest.fn(async ({ data }: any) => ({ id: 'f1', ...data })), findFirst: jest.fn() };
-      await ctx.service.addFollowup('l1', { followupDate: 'tomorrow' }, owner);
-      expect(ctx.tx.followUp.create.mock.calls[0][0].data.dueAt).toBeUndefined();
-      expect(ctx.tx.followUp.findFirst).not.toHaveBeenCalled();
-      await expect(build().service.addFollowup('l1', {}, owner)).rejects.toThrow('followupDate is required');
-    });
-  });
+  // The follow-up create route moved to FollowupsService in WP-11 (sales-crm-wp11-followups.spec.ts).
 });

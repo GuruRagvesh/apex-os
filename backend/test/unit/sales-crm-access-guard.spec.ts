@@ -14,6 +14,10 @@ import { LeadActivityService } from '../../src/modules/business/sales-crm/leads/
 import { LeadCallLogService } from '../../src/modules/business/sales-crm/leads/lead-call-log.service';
 import { LeadNotesService } from '../../src/modules/business/sales-crm/leads/lead-notes.service';
 import { LeadColumnsService } from '../../src/modules/business/sales-crm/leads/lead-columns.service';
+import { FollowupsController } from '../../src/modules/business/sales-crm/followups/followups.controller';
+import { FollowupsService } from '../../src/modules/business/sales-crm/followups/followups.service';
+import { OwnershipTransferController } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.controller';
+import { OwnershipTransferService } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.service';
 import { SalesCrmAccessGuard, SALES_CRM_REQUIREMENTS } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
 import { SalesCrmAuthorizationService } from '../../src/modules/business/sales-crm/access/sales-crm-authorization.service';
 import { SalesCrmAccessAdminController, SalesCrmAccessUsersController, SalesCrmMyAccessController } from '../../src/modules/business/sales-crm/access/sales-crm-access.controller';
@@ -67,7 +71,7 @@ describe('Sales CRM — direct API authorization', () => {
   const leads = {
     findAll: jest.fn(async () => []), findOne: jest.fn(async () => ({})), create: jest.fn(async () => ({})),
     update: jest.fn(async () => ({})), bulkUpdate: jest.fn(async () => ({})), reassignOwner: jest.fn(async () => ({})),
-    addActivity: jest.fn(async () => ({})), addFollowup: jest.fn(async () => ({})), addRequirement: jest.fn(async () => ({})),
+    addActivity: jest.fn(async () => ({})), addRequirement: jest.fn(async () => ({})),
     addDeal: jest.fn(async () => ({})), remove: jest.fn(async () => ({})), checkIdentity: jest.fn(async () => ({ duplicate: false })),
   };
   const stage = { changeStage: jest.fn(async () => ({})) };
@@ -75,7 +79,9 @@ describe('Sales CRM — direct API authorization', () => {
   const callLogs = { add: jest.fn(async () => ({})) };
   const notes = { add: jest.fn(async () => ({})) };
   const columns = { get: jest.fn(async () => ({ columns: [] })), update: jest.fn(async () => ({ columns: [] })) };
-  const allServiceCalls = () => [leads, stage, activities, callLogs, notes, columns].flatMap((group) => Object.values(group)) as jest.Mock[];
+  const followups = { list: jest.fn(async () => []), create: jest.fn(async () => ({})), update: jest.fn(async () => ({})), remove: jest.fn(async () => ({ success: true })), complete: jest.fn(async () => ({})), updateById: jest.fn(async () => ({})) };
+  const ownership = { create: jest.fn(async () => ({})), list: jest.fn(async () => []), approve: jest.fn(async () => ({})), reject: jest.fn(async () => ({})) };
+  const allServiceCalls = () => [leads, stage, activities, callLogs, notes, columns, followups, ownership].flatMap((group) => Object.values(group)) as jest.Mock[];
   const authz = {
     snapshot: jest.fn(async (id: string) => {
       const p = people[id];
@@ -98,7 +104,7 @@ describe('Sales CRM — direct API authorization', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      controllers: [LeadsController, SalesCrmMyAccessController, SalesCrmAccessAdminController, SalesCrmAccessUsersController],
+      controllers: [LeadsController, FollowupsController, OwnershipTransferController, SalesCrmMyAccessController, SalesCrmAccessAdminController, SalesCrmAccessUsersController],
       providers: [
         { provide: LeadsService, useValue: leads },
         { provide: LeadStageService, useValue: stage },
@@ -106,6 +112,8 @@ describe('Sales CRM — direct API authorization', () => {
         { provide: LeadCallLogService, useValue: callLogs },
         { provide: LeadNotesService, useValue: notes },
         { provide: LeadColumnsService, useValue: columns },
+        { provide: FollowupsService, useValue: followups },
+        { provide: OwnershipTransferService, useValue: ownership },
         { provide: SalesCrmAuthorizationService, useValue: authz },
         { provide: SalesCrmAccessRequestsService, useValue: requests },
         { provide: SalesCrmDepartmentAccessService, useValue: departments },
@@ -142,6 +150,16 @@ describe('Sales CRM — direct API authorization', () => {
     ['patch', '/sales-crm/leads/l1/activities/a1', 'leads.sensitive.edit'],
     ['delete', '/sales-crm/leads/l1/activities/a1', 'leads.sensitive.edit'],
     ['post', '/sales-crm/leads/l1/notes', 'leads.activity.create'],
+    // WP-11 additions
+    ['get', '/sales-crm/leads/l1/followups', 'leads.view'],
+    ['patch', '/sales-crm/leads/l1/followups/f1', 'leads.sensitive.edit'],
+    ['delete', '/sales-crm/leads/l1/followups/f1', 'leads.sensitive.edit'],
+    ['post', '/sales-crm/leads/l1/followups/f1/complete', 'followups.manage'],
+    ['patch', '/sales-crm/followups/f1', 'leads.sensitive.edit'],
+    ['post', '/sales-crm/leads/l1/ownership-requests', 'leads.reassign'],
+    ['get', '/sales-crm/ownership-requests', 'leads.view'],
+    ['post', '/sales-crm/ownership-requests/r1/approve', 'leads.owner.approve'],
+    ['post', '/sales-crm/ownership-requests/r1/reject', 'leads.owner.approve'],
   ];
 
   it.each(ROUTES)('%s %s without a session is 401', async (method, url) => {

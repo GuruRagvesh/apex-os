@@ -6,8 +6,6 @@ import { AccessPolicyService } from '../../../common/services/access-policy.serv
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
 import { SalesCrmEventsService } from './common/sales-crm-events.service';
 import { SalesCrmDeliveryEnvelope } from './common/sales-crm-common.types';
-import { recalculateNextFollowUpAt } from './followups/followup-recalculate';
-import { parseIstDateTime } from './followups/followup-time';
 import { CheckLeadIdentityDto } from './leads/dto/check-lead-identity.dto';
 import { CreateLeadDto } from './leads/dto/create-lead.dto';
 import { LeadListQueryDto } from './leads/dto/lead-list-query.dto';
@@ -331,35 +329,7 @@ export class LeadsService {
     return { updated: inScopeIds.length, skipped: ids.length - inScopeIds.length };
   }
 
-  // ── Existing routes kept as they were (WP-11 / WP-12 / WP-14 own their upgrades) ──
-
-  /** Existing route, same body. Also writes dueAt (dual-write) and refreshes the lead's next follow-up. */
-  async addFollowup(id: string, body: any, user: any) {
-    await this.access.findAccessibleLead(id, user);
-    if (!body?.followupDate) throw new BadRequestException('followupDate is required');
-
-    const dueAt = parseIstDateTime(body.followupDate, body.followupTime);
-    const followup = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.followUp.create({
-        data: {
-          leadId: id,
-          type: body.type || 'General',
-          note: body.note || undefined,
-          followupDate: body.followupDate,
-          followupTime: body.followupTime || undefined,
-          dueAt: dueAt ?? undefined,
-          status: body.status || 'Pending',
-          createdById: user.id,
-        },
-        include: { createdBy: { select: { id: true, name: true } } },
-      });
-      if (dueAt) await recalculateNextFollowUpAt(tx, id);
-      return created;
-    });
-
-    this.eventLogger.log({ actorId: user.id, entityType: 'Lead', entityId: id, action: OperationalAction.LEAD_FOLLOWUP_ADDED }).catch(() => {});
-    return followup;
-  }
+  // ── Existing routes kept as they were (WP-12 / WP-14 own their upgrades; follow-ups moved to FollowupsService in WP-11) ──
 
   async addRequirement(id: string, body: any, user: any) {
     await this.access.findAccessibleLead(id, user);
