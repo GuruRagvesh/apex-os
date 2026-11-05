@@ -47,7 +47,7 @@ function build(options: { lead?: any; phoneRow?: any; legacyPhoneLead?: any; oth
   const events: any = { record: jest.fn(async () => [{ userId: 'n1' }]), deliverAfterCommit: jest.fn(() => calls.push('deliver')) };
   const recorder = new LeadOwnershipRecorder();
   const recorderSpy = jest.spyOn(recorder, 'record').mockResolvedValue(undefined);
-  const service = new LeadsService(prisma, access, new AccessPolicyService(prisma), eventLogger, leadPolicy(), events, recorder);
+  const service = new LeadsService(prisma, access, new AccessPolicyService(prisma), eventLogger, leadPolicy(), events, recorder, { assertEligible: jest.fn(async () => undefined) } as any);
   return { service, prisma, tx, access, events, eventLogger, recorderSpy, calls, lead };
 }
 

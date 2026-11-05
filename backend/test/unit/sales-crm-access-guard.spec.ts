@@ -14,6 +14,8 @@ import { LeadActivityService } from '../../src/modules/business/sales-crm/leads/
 import { LeadCallLogService } from '../../src/modules/business/sales-crm/leads/lead-call-log.service';
 import { LeadNotesService } from '../../src/modules/business/sales-crm/leads/lead-notes.service';
 import { LeadColumnsService } from '../../src/modules/business/sales-crm/leads/lead-columns.service';
+import { LeadOwnersController } from '../../src/modules/business/sales-crm/leads/lead-owners.controller';
+import { LeadOwnerEligibilityService } from '../../src/modules/business/sales-crm/leads/lead-owner-eligibility.service';
 import { FollowupsController } from '../../src/modules/business/sales-crm/followups/followups.controller';
 import { FollowupsService } from '../../src/modules/business/sales-crm/followups/followups.service';
 import { OwnershipTransferController } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.controller';
@@ -81,7 +83,8 @@ describe('Sales CRM — direct API authorization', () => {
   const columns = { get: jest.fn(async () => ({ columns: [] })), update: jest.fn(async () => ({ columns: [] })) };
   const followups = { list: jest.fn(async () => []), create: jest.fn(async () => ({})), update: jest.fn(async () => ({})), remove: jest.fn(async () => ({ success: true })), complete: jest.fn(async () => ({})), updateById: jest.fn(async () => ({})) };
   const ownership = { create: jest.fn(async () => ({})), list: jest.fn(async () => []), approve: jest.fn(async () => ({})), reject: jest.fn(async () => ({})) };
-  const allServiceCalls = () => [leads, stage, activities, callLogs, notes, columns, followups, ownership].flatMap((group) => Object.values(group)) as jest.Mock[];
+  const eligibleOwners = { listEligible: jest.fn(async () => []), assertEligible: jest.fn(async () => undefined), isEligible: jest.fn(async () => true) };
+  const allServiceCalls = () => [leads, stage, activities, callLogs, notes, columns, followups, ownership, eligibleOwners].flatMap((group) => Object.values(group)) as jest.Mock[];
   const authz = {
     snapshot: jest.fn(async (id: string) => {
       const p = people[id];
@@ -104,7 +107,7 @@ describe('Sales CRM — direct API authorization', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      controllers: [LeadsController, FollowupsController, OwnershipTransferController, SalesCrmMyAccessController, SalesCrmAccessAdminController, SalesCrmAccessUsersController],
+      controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, SalesCrmMyAccessController, SalesCrmAccessAdminController, SalesCrmAccessUsersController],
       providers: [
         { provide: LeadsService, useValue: leads },
         { provide: LeadStageService, useValue: stage },
@@ -113,6 +116,7 @@ describe('Sales CRM — direct API authorization', () => {
         { provide: LeadNotesService, useValue: notes },
         { provide: LeadColumnsService, useValue: columns },
         { provide: FollowupsService, useValue: followups },
+        { provide: LeadOwnerEligibilityService, useValue: eligibleOwners },
         { provide: OwnershipTransferService, useValue: ownership },
         { provide: SalesCrmAuthorizationService, useValue: authz },
         { provide: SalesCrmAccessRequestsService, useValue: requests },
@@ -150,6 +154,8 @@ describe('Sales CRM — direct API authorization', () => {
     ['patch', '/sales-crm/leads/l1/activities/a1', 'leads.sensitive.edit'],
     ['delete', '/sales-crm/leads/l1/activities/a1', 'leads.sensitive.edit'],
     ['post', '/sales-crm/leads/l1/notes', 'leads.activity.create'],
+    // WP-10a addition
+    ['get', '/sales-crm/lead-owners', 'leads.reassign'],
     // WP-11 additions
     ['get', '/sales-crm/leads/l1/followups', 'leads.view'],
     ['patch', '/sales-crm/leads/l1/followups/f1', 'leads.sensitive.edit'],

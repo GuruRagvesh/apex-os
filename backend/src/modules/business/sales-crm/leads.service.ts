@@ -12,6 +12,7 @@ import { LeadListQueryDto } from './leads/dto/lead-list-query.dto';
 import { UpdateLeadDto } from './leads/dto/update-lead.dto';
 import { LeadAccessPolicy } from './leads/lead-access.policy';
 import { leadAccessInclude, leadDetailInclude, leadListInclude, LEAD_OWNER_INCLUDE } from './leads/lead-includes';
+import { LeadOwnerEligibilityService } from './leads/lead-owner-eligibility.service';
 import { LeadOwnershipRecorder } from './leads/lead-ownership.recorder';
 import { leadEntryType, normalizeIdentityText, phoneRows, validateLeadIdentity } from './leads/lead-identity';
 import { toLeadDetailView, toLeadView } from './leads/lead-response.mapper';
@@ -36,6 +37,7 @@ export class LeadsService {
     private policy: LeadAccessPolicy,
     private events: SalesCrmEventsService,
     private recorder: LeadOwnershipRecorder,
+    private ownerEligibility: LeadOwnerEligibilityService,
   ) {}
 
   // ── Reads ──────────────────────────────────────────────────────────────────
@@ -88,7 +90,7 @@ export class LeadsService {
       if (!this.accessPolicy.isAdmin(user)) throw new BadRequestException('Only admins can assign a lead to another owner at creation');
       ownerId = dto.ownerId;
     }
-    const owner = await this.resolveActiveUser(ownerId, 'Owner');
+    const owner = await this.resolveActiveUser(ownerId, 'Owner', ownerId !== user.id);
 
     const rows = phoneRows(dto.phone, dto.alternatePhone);
     if (await this.phoneExists(rows.map((r) => r.normalizedPhone), [dto.phone, dto.alternatePhone])) {
@@ -251,7 +253,7 @@ export class LeadsService {
     await this.access.assertCanChangeLeadOwner(user, lead);
 
     if (!body?.ownerId) throw new BadRequestException('ownerId is required');
-    const newOwner = await this.resolveActiveUser(body.ownerId, 'New owner');
+    const newOwner = await this.resolveActiveUser(body.ownerId, 'New owner', true);
     const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'Owner reassigned';
 
     let envelopes: SalesCrmDeliveryEnvelope[] = [];
@@ -291,7 +293,7 @@ export class LeadsService {
     if (inScope.length === 0) throw new BadRequestException('None of the selected leads are in your scope');
 
     let newOwner: { id: string; departmentId: string | null } | null = null;
-    if (body.ownerId) newOwner = await this.resolveActiveUser(body.ownerId, 'ownerId');
+    if (body.ownerId) newOwner = await this.resolveActiveUser(body.ownerId, 'ownerId', true);
     if (!newOwner && !body.leadStage) throw new BadRequestException('Nothing to update — provide ownerId and/or leadStage');
 
     const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'Bulk reassignment';
@@ -393,9 +395,15 @@ export class LeadsService {
     return data;
   }
 
-  private async resolveActiveUser(userId: string, label: string): Promise<{ id: string; departmentId: string | null }> {
+  /**
+   * The user must exist and be active. When `requireLeadAccess` is set (any route that hands a lead to
+   * somebody else) the target must also be eligible to own leads right now (D10-4), checked here on every
+   * call so the owner picker is never the security boundary.
+   */
+  private async resolveActiveUser(userId: string, label: string, requireLeadAccess = false): Promise<{ id: string; departmentId: string | null }> {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, isActive: true, departmentId: true } });
     if (!user || !user.isActive) throw new BadRequestException(`${label} must be a real, active user`);
+    if (requireLeadAccess) await this.ownerEligibility.assertEligible(user.id, label);
     return user;
   }
 

@@ -57,7 +57,7 @@ describe('WP-09 concurrency', () => {
       const events: any = { record: jest.fn(async () => []), deliverAfterCommit: jest.fn() };
       const recorder = new LeadOwnershipRecorder();
       const record = jest.spyOn(recorder, 'record').mockResolvedValue(undefined);
-      const service = new LeadsService(prisma, access, new AccessPolicyService(prisma), { log: jest.fn(async () => undefined) } as any, leadPolicy(), events, recorder);
+      const service = new LeadsService(prisma, access, new AccessPolicyService(prisma), { log: jest.fn(async () => undefined) } as any, leadPolicy(), events, recorder, { assertEligible: jest.fn(async () => undefined) } as any);
 
       const results = await Promise.allSettled([
         service.reassignOwner('l1', { ownerId: 'u2' }, admin()),
@@ -85,7 +85,7 @@ describe('WP-09 concurrency', () => {
           update: jest.fn(async ({ where, data }: any) => { Object.assign(candidates.find((c) => c.id === where.id)!, data); }),
         },
       });
-      const service = new LeadsService({} as any, {} as any, new AccessPolicyService({} as any), {} as any, leadPolicy(), {} as any, new LeadOwnershipRecorder());
+      const service = new LeadsService({} as any, {} as any, new AccessPolicyService({} as any), {} as any, leadPolicy(), {} as any, new LeadOwnershipRecorder(), { assertEligible: jest.fn(async () => undefined) } as any);
       const record = (leadId: string) => {
         const run = chain.then(() => (service as any).upsertCandidate(makeTx(), 'lead:email:a@b.test', [leadId, 'existing']));
         chain = run.catch(() => undefined);

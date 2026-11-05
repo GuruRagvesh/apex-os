@@ -15,6 +15,8 @@ import { LeadActivityService } from './leads/lead-activity.service';
 import { LeadCallLogService } from './leads/lead-call-log.service';
 import { LeadColumnsService } from './leads/lead-columns.service';
 import { LeadNotesService } from './leads/lead-notes.service';
+import { LeadOwnerEligibilityService } from './leads/lead-owner-eligibility.service';
+import { LeadOwnersController } from './leads/lead-owners.controller';
 import { LeadOwnershipRecorder } from './leads/lead-ownership.recorder';
 import { LeadStageService } from './leads/lead-stage.service';
 
@@ -22,6 +24,7 @@ const LEAD_PROVIDERS = [
   LeadsService,
   LeadAccessPolicy,
   LeadOwnershipRecorder,
+  LeadOwnerEligibilityService,
   FollowupLifecycleService,
   LeadStageService,
   LeadActivityService,
@@ -35,9 +38,9 @@ const LEAD_PROVIDERS = [
 
 @Module({
   imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule],
-  controllers: [LeadsController, FollowupsController, OwnershipTransferController],
+  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController],
   providers: LEAD_PROVIDERS,
   // Later work packages (clients, requirements) build on these.
-  exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, FollowupLifecycleService, FollowupsService],
+  exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService],
 })
 export class SalesCrmModule {}
