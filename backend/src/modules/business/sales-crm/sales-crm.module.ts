@@ -19,6 +19,11 @@ import { LeadOwnerEligibilityService } from './leads/lead-owner-eligibility.serv
 import { LeadOwnersController } from './leads/lead-owners.controller';
 import { LeadOwnershipRecorder } from './leads/lead-ownership.recorder';
 import { LeadStageService } from './leads/lead-stage.service';
+import { ClientAccessPolicy } from './clients/client-access.policy';
+import { ClientsController } from './clients/clients.controller';
+import { ClientsService } from './clients/clients.service';
+import { CLIENT_REQUIREMENTS_READER } from './common/sales-crm-requirement-read.port';
+import { SalesCrmRequirementReadDefaultProvider } from './common/sales-crm-requirement-read.default-provider';
 
 const LEAD_PROVIDERS = [
   LeadsService,
@@ -36,10 +41,18 @@ const LEAD_PROVIDERS = [
   OwnershipTransferService,
 ];
 
+const CLIENT_PROVIDERS = [
+  ClientsService,
+  ClientAccessPolicy,
+  // Interim requirement visibility until WP-12 provides its own policy under the same token.
+  SalesCrmRequirementReadDefaultProvider,
+  { provide: CLIENT_REQUIREMENTS_READER, useExisting: SalesCrmRequirementReadDefaultProvider },
+];
+
 @Module({
   imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule],
-  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController],
-  providers: LEAD_PROVIDERS,
+  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController],
+  providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS],
   // Later work packages (clients, requirements) build on these.
   exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService],
 })
