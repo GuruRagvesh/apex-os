@@ -186,8 +186,8 @@ export class UsersController {
 
   @Put(':id/reset-password')
   @UseGuards(RolesGuard) @Roles(ROLES.ADMIN, ROLES.SUPER_ADMIN)
-  resetPassword(@Param('id') id: string, @Body() body: { newPassword: string }) {
-    return this.usersService.resetPassword(id, body.newPassword);
+  resetPassword(@Param('id') id: string, @Body() body: { newPassword: string }, @CurrentUser() actor: any) {
+    return this.usersService.resetPassword(id, body?.newPassword, actor?.id);
   }
 
   // Archive User and permanent deletion moved to UserLifecycleController

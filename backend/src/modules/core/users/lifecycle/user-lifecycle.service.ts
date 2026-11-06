@@ -1,3 +1,4 @@
+import { assertSuperAdminBoundary } from '../../../../common/services/super-admin-boundary';
 /**
  * Archived-user lifecycle: Archive User, permanent deletion and their cleanup.
  *
@@ -195,10 +196,11 @@ export class UserLifecycleService {
     });
   }
 
-  private assertTarget(user: any, actor: Actor) {
+  private async assertTarget(user: any, actor: Actor) {
     if (!user) throw new NotFoundException('User not found');
     if (user.isSystemAccount) throw new ForbiddenException({ code: REASON.SYSTEM_ACCOUNT, message: 'This is a system account and cannot be changed.' });
     if (user.id === actor.id) throw new ForbiddenException({ code: REASON.SELF_TARGET, message: 'You cannot archive or delete your own account.' });
+    await assertSuperAdminBoundary(this.prisma, actor, { targetUserId: user.id });
   }
 
   /** Live responsibilities that block archival (never re-assigned automatically). */
@@ -392,7 +394,7 @@ export class UserLifecycleService {
    */
   async archiveFolder(userId: string, actor: Actor): Promise<{ url: string }> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    this.assertTarget(user, actor);
+    await this.assertTarget(user, actor);
     const snapshot = await this.prisma.userArchiveSnapshot.findFirst({ where: { userId, folderId: { not: null } }, orderBy: { version: 'desc' }, select: { folderId: true } });
     let folderId = snapshot?.folderId ?? null;
     if (!folderId) {
@@ -419,7 +421,7 @@ export class UserLifecycleService {
   /** Read-only. Writes nothing, not even an event. */
   async archivePreflight(userId: string, actor: Actor): Promise<ArchivePreflight> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    this.assertTarget(user, actor);
+    await this.assertTarget(user, actor);
     const archived = await this.archivedAt(this.prisma, userId);
     const op = await this.inflight(this.prisma, userId);
     const blockers = await this.responsibilityBlockers(this.prisma, userId, user!.employeeId ?? null, this.ports.now());
@@ -453,7 +455,7 @@ export class UserLifecycleService {
    */
   async verifiedArchivePreflight(userId: string, actor: Actor): Promise<VerifiedArchivePreflight> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    this.assertTarget(user, actor);
+    await this.assertTarget(user, actor);
     const archived = await this.archivedAt(this.prisma, userId);
     if (!archived || user!.isActive) {
       throw new ConflictException({ code: REASON.NOT_ARCHIVED, message: 'Only an archived user can have a verified archive prepared.' });
@@ -489,7 +491,7 @@ export class UserLifecycleService {
   async prepareVerifiedArchive(userId: string, actor: Actor, input: { idempotencyKey?: string }) {
     const idempotencyKey = this.validIdempotencyKey(input?.idempotencyKey);
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    this.assertTarget(user, actor);
+    await this.assertTarget(user, actor);
     if (!(await this.archivedAt(this.prisma, userId)) || user!.isActive) {
       throw new ConflictException({ code: REASON.NOT_ARCHIVED, message: 'Only an archived user can have a verified archive prepared.' });
     }
@@ -717,7 +719,7 @@ export class UserLifecycleService {
   async archive(userId: string, actor: Actor, input: { idempotencyKey?: string }) {
     const idempotencyKey = this.validIdempotencyKey(input?.idempotencyKey);
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    this.assertTarget(user, actor);
+    await this.assertTarget(user, actor);
     if (await this.archivedAt(this.prisma, userId)) {
       const replay = await this.prisma.userLifecycleOperation.findUnique({ where: { idempotencyKey } });
       if (replay) return this.operationView(replay);
@@ -966,7 +968,7 @@ export class UserLifecycleService {
    */
   async verifyArchiveStorage(userId: string, actor: Actor, input: { operationId?: string } = {}): Promise<{ ready: boolean; remediation: RemediationResult }> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    this.assertTarget(user, actor);
+    await this.assertTarget(user, actor);
     const op = typeof input?.operationId === 'string'
       ? await this.prisma.userLifecycleOperation.findUnique({ where: { id: input.operationId } })
       : null;
@@ -1238,7 +1240,7 @@ export class UserLifecycleService {
     const reasons: DeletePreflight['reasons'] = [];
     const refuse = (code: ReasonCode, message: string) => reasons.push({ code, message });
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    this.assertTarget(user, actor);
+    await this.assertTarget(user, actor);
     const archived = await this.archivedAt(this.prisma, userId);
     const snapshot = await this.prisma.userArchiveSnapshot.findFirst({ where: { userId, status: { in: USABLE_SNAPSHOT_STATUSES } }, include: { files: true } });
     const out: DeletePreflight = {

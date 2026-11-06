@@ -9,6 +9,7 @@ import { AttendanceCategory, PolicyStatus, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import { sanitizeChannels } from '../../operations/notifications/notification-channels';
+import { assertSuperAdminBoundary } from '../../../common/services/super-admin-boundary';
 import { RemediationException, buildRemediation } from '../../../common/remediation';
 import { SetupIssueCode, UserSetupIssuesService } from './user-setup-issues.service';
 import {
@@ -516,6 +517,7 @@ export class UsersService {
     // never be inferred from the user's role.
     const joiningDate = this.joiningDate(data.joiningDate);
     const scheduled = joiningDate.toISOString().slice(0, 10) > this.companyDate();
+    await assertSuperAdminBoundary(this.prisma, actorId, { grantRoleId: data?.roleId });
 
     const hashedPassword = await bcrypt.hash(data.password, 10);
     const user = await this.prisma.$transaction(async (tx) => {
@@ -612,6 +614,7 @@ export class UsersService {
       throw new BadRequestException({ message: `${user.name} is archived. Use Rehire to bring them back.`, code: 'USER_IS_ARCHIVED' });
     }
     const roleId = typeof data?.roleId === 'string' && data.roleId ? data.roleId : user.roleId;
+    await assertSuperAdminBoundary(this.prisma, actorId, { grantRoleId: roleId, targetUserId: userId });
     const departmentId = data && 'departmentId' in data ? this.departmentInput(data.departmentId) : user.departmentId;
     // Deactivated before their joining date: they go back to waiting for it,
     // not straight in.
@@ -705,6 +708,7 @@ export class UsersService {
     if (user.isSystemAccount) throw new ForbiddenException('This is a system account and cannot be rehired.');
     if (userId === actorId) throw new ForbiddenException('Cannot rehire your own account');
     if (user.isActive) throw new BadRequestException(`${user.name} is already active.`);
+    await assertSuperAdminBoundary(this.prisma, actorId, { grantRoleId: data?.roleId, targetUserId: userId });
     // Rehire is for archived people only (B7). A deactivated person keeps
     // their employment period and comes back through Reactivate.
     if (!(await this.archivedAt(userId))) {
@@ -1069,6 +1073,10 @@ export class UsersService {
       }
     }
 
+    if (['roleId', 'departmentId', 'isActive', 'isHR'].some((field) => clean[field] !== undefined)) {
+      await assertSuperAdminBoundary(this.prisma, actorId, { grantRoleId: clean.roleId, targetUserId: id });
+    }
+
     const user = await this.prisma.user.update({
       where: { id },
       data: clean,
@@ -1139,8 +1147,10 @@ export class UsersService {
     return { success: true };
   }
 
-  async resetPassword(id: string, newPassword: string) {
+  async resetPassword(id: string, newPassword: string, actorId?: string) {
     await this.assertNotSystemAccount(id);
+    this.assertPassword(newPassword);
+    await assertSuperAdminBoundary(this.prisma, actorId, { targetUserId: id });
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     // A password reset by an administrator signs the person out everywhere.
     await this.prisma.user.update({ where: { id }, data: { password: hashedPassword, sessionsRevokedAt: new Date() } });
@@ -1149,6 +1159,7 @@ export class UsersService {
 
   async remove(id: string, actorId?: string, otherFields: Record<string, unknown> = {}) {
     await this.assertNotSystemAccount(id);
+    await assertSuperAdminBoundary(this.prisma, actorId, { targetUserId: id });
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${id} FOR UPDATE`;
@@ -1444,6 +1455,7 @@ export class UsersService {
     }
 
     await this.assertNotSystemAccount(targetUserId);
+    await assertSuperAdminBoundary(this.prisma, actor, { targetUserId });
     const target = await this.prisma.user.findUnique({ where: { id: targetUserId } });
     if (!target) throw new NotFoundException('User not found');
 

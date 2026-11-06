@@ -64,7 +64,8 @@ function fixture(roleName: string = 'INTERN') {
     $queryRaw: jest.fn().mockResolvedValue([{ employeeId: 'TE-101' }]),
   };
   const prisma = {
-    user: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
+    // The acting admin-1 is a Super Admin, so granting any role (SUPER_ADMIN included) is allowed.
+    user: { findUnique: jest.fn(async ({ where }: any) => (where?.id === 'admin-1' ? { role: { name: 'SUPER_ADMIN' } } : null)), findFirst: jest.fn().mockResolvedValue(null) },
     role: { findUnique: jest.fn().mockResolvedValue({ id: `role-${roleSlug}`, name: roleName }) },
     $transaction: jest.fn(async (callback: any) => callback(tx)),
   };
@@ -386,7 +387,7 @@ describe('UsersService attendance onboarding', () => {
         password: 'password1',
         roleId: 'role-super_admin',
         joiningDate: '2026-09-01',
-      }),
+      }, 'admin-1'),
     ).rejects.toThrow('profile insert failed');
 
     expect(tx.user.create).toHaveBeenCalledTimes(1);
