@@ -33,9 +33,16 @@ describe('AppThrottlerGuard — Rate Limiting Scoping', () => {
     expect(keyA).not.toBe(keyB); // Different users on same IP do not share bucket
   });
 
+  it('counts password-reset requests per email, like login', async () => {
+    const forgot = { path: '/api/auth/forgot-password', ip: '1.2.3.4', body: { email: 'UserA@apex.local' }, headers: {} };
+    const reset = { path: '/api/auth/reset-password', ip: '1.2.3.4', body: { email: 'usera@apex.local' }, headers: {} };
+    expect(await (AppThrottlerGuard.prototype as any).getTracker(forgot)).toBe('forgot-password-usera@apex.local-1.2.3.4');
+    expect(await (AppThrottlerGuard.prototype as any).getTracker(reset)).toBe('reset-password-usera@apex.local-1.2.3.4');
+  });
+
   it('generates key based on IP only for other routes', async () => {
     const req = {
-      path: '/auth/forgot-password',
+      path: '/api/tickets',
       ip: '1.2.3.4',
       body: { email: 'usera@apex.local' },
       headers: {},

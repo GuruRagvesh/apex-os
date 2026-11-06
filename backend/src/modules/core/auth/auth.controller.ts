@@ -46,11 +46,14 @@ export class AuthController {
     return this.authService.getProfile(user.id);
   }
 
+  // Same limit as login, counted per email: codes are emailed and guessable.
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'production' ? 5 : 100, ttl: process.env.NODE_ENV === 'production' ? 900000 : 60000 } })
   @Post('forgot-password')
   async forgotPassword(@Body() body: { email: string }) {
     return this.authService.sendOtp(body.email);
   }
 
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'production' ? 5 : 100, ttl: process.env.NODE_ENV === 'production' ? 900000 : 60000 } })
   @Post('reset-password')
   async resetPassword(@Body() body: { email: string; otp: string; newPassword: string }) {
     return this.authService.resetPasswordWithOtp(body.email, body.otp, body.newPassword);

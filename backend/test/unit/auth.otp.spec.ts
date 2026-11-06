@@ -172,6 +172,23 @@ describe('AuthService — OTP', () => {
     ).rejects.toThrow('Invalid or expired code');
   });
 
+  it('kills the code after 5 wrong guesses, so the right code no longer works', async () => {
+    const email = 'guess@apex.local';
+    mockPrisma.user.findUnique.mockResolvedValue({ id: '1', email, isActive: true });
+    mockEmailService.sendOtpEmail.mockResolvedValue(undefined);
+    await service.sendOtp(email);
+    const realCode = (service as any).otpStore.get(email).otp;
+    const wrong = realCode === '000000' ? '111111' : '000000';
+
+    for (let i = 0; i < 4; i++) {
+      await expect(service.resetPasswordWithOtp(email, wrong, 'NewPass@123')).rejects.toThrow('Invalid or expired code');
+    }
+    expect((service as any).otpStore.has(email)).toBe(true); // 4 wrong tries: still alive
+    await expect(service.resetPasswordWithOtp(email, wrong, 'NewPass@123')).rejects.toThrow('Invalid or expired code');
+    expect((service as any).otpStore.has(email)).toBe(false); // 5th wrong try: gone
+    await expect(service.resetPasswordWithOtp(email, realCode, 'NewPass@123')).rejects.toThrow('Invalid or expired code');
+  });
+
   it('returns "Invalid or expired code" for expired OTP', async () => {
     const email = 'expired@apex.local';
     mockPrisma.user.findUnique.mockResolvedValue({ id: 'uid2', email, isActive: true });

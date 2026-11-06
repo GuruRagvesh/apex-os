@@ -7,10 +7,13 @@ export class AppThrottlerGuard extends ThrottlerGuard {
 
   protected async getTracker(req: Record<string, any>): Promise<string> {
     const path = req.path || req.url || '';
-    if (path.endsWith('/auth/login')) {
+    // Sign-in and password-reset limits count per email, so one person's
+    // attempts never lock out colleagues behind the same address.
+    const authRoute = ['/auth/login', '/auth/forgot-password', '/auth/reset-password'].find((route) => path.endsWith(route));
+    if (authRoute) {
       const ip = req.ip || req.headers['x-forwarded-for'] || 'unknown-ip';
       const email = req.body?.email ? String(req.body.email).trim().toLowerCase() : '';
-      return `login-${email}-${ip}`;
+      return `${authRoute.slice(6)}-${email}-${ip}`;
     }
     return req.ip;
   }

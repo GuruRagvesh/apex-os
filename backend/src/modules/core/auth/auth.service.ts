@@ -2,7 +2,7 @@ import { Injectable, UnauthorizedException, ConflictException, BadRequestExcepti
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
-import { randomUUID } from 'crypto';
+import { randomInt, randomUUID } from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { LoginDto, RegisterDto } from './dto/login.dto';
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
@@ -14,11 +14,13 @@ const OTP_GENERIC_RESPONSE = { message: 'If an account exists for that email, a 
 
 /** Unified error for all reset-path failures — prevents enumeration at step 2. */
 const RESET_ERROR = 'Invalid or expired code';
+// A code dies after this many wrong guesses, so it cannot be brute-forced.
+const MAX_OTP_ATTEMPTS = 5;
 
 @Injectable()
 export class AuthService {
   /** In-memory OTP store: email → { otp, expires } */
-  private otpStore = new Map<string, { otp: string; expires: number; userId: string; emailAtIssue: string; issuedAt: number; codeId: string }>();
+  private otpStore = new Map<string, { otp: string; expires: number; userId: string; emailAtIssue: string; issuedAt: number; codeId: string; failedAttempts: number }>();
 
   constructor(
     private prisma: PrismaService,
@@ -170,7 +172,7 @@ export class AuthService {
     // archived and system accounts are treated the same way.
     if (!user || !user.isActive || (user as any).isSystemAccount) return OTP_GENERIC_RESPONSE;
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = randomInt(100000, 1000000).toString();
 
     // Attempt email delivery BEFORE storing the OTP.
     // If the provider is unconfigured or fails, the exception propagates to
@@ -188,6 +190,7 @@ export class AuthService {
       emailAtIssue: normalizedEmail,
       issuedAt: Date.now(),
       codeId: randomUUID(),
+      failedAttempts: 0,
     });
 
     return OTP_GENERIC_RESPONSE;
@@ -208,7 +211,11 @@ export class AuthService {
       this.otpStore.delete(normalizedEmail);
       throw new BadRequestException(RESET_ERROR);
     }
-    if (entry.otp !== otp) throw new BadRequestException(RESET_ERROR);
+    if (entry.otp !== otp) {
+      entry.failedAttempts += 1;
+      if (entry.failedAttempts >= MAX_OTP_ATTEMPTS) this.otpStore.delete(normalizedEmail);
+      throw new BadRequestException(RESET_ERROR);
+    }
 
     const user = await this.findUserByEmailCI(normalizedEmail);
     const revokedAt = (user as any)?.sessionsRevokedAt as Date | null | undefined;
