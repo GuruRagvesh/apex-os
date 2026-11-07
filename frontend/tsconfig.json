@@ -29,6 +29,9 @@
       "@apex/sales-crm-leads": [
         "../platforms/business/sales-crm/leads/index.ts"
       ],
+      "@apex/sales-crm-clients": [
+        "../platforms/business/sales-crm/clients/index.ts"
+      ],
       "@apex/sales-crm-shared": [
         "../platforms/business/sales-crm/shared/index.ts"
       ],
@@ -224,6 +227,8 @@
     ".next/types/**/*.ts",
     "../platforms/business/sales-crm/leads/**/*.ts",
     "../platforms/business/sales-crm/leads/**/*.tsx",
+    "../platforms/business/sales-crm/clients/**/*.ts",
+    "../platforms/business/sales-crm/clients/**/*.tsx",
     "../platforms/business/sales-crm/shell/**/*.ts",
     "../platforms/business/sales-crm/shell/**/*.tsx",
     "../platforms/business/sales-crm/settings/**/*.ts",
