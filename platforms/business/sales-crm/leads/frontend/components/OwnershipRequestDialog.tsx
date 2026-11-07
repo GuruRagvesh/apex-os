@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { classifyCrmError, type OwnershipTransferRequest } from "@apex/sales-crm-shared";
 import { salesCrmOwnershipApi } from "@apex/sales-crm-shared/api";
-import CrmDialog from "./CrmDialog";
+import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 

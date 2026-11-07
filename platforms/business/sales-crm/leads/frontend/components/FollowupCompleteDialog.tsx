@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { classifyCrmError } from "@apex/sales-crm-shared";
-import CrmDialog from "./CrmDialog";
+import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 

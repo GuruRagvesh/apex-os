@@ -7,7 +7,7 @@ import { Lead, FollowUp, classifyCrmError, useAuth, ErrorPanel, ForbiddenPanel, 
 import { salesCrmFollowupsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { mapBackendFollowUp } from "../api/lead-adapter";
 import { getLocalTomorrowISO, isStrictFutureDate } from "../../shared/types/date-utils";
-import CrmDialog from "./CrmDialog";
+import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
 import FollowupCompleteDialog from "./FollowupCompleteDialog";
 import FollowupEditDialog from "./FollowupEditDialog";
 import styles from "../styles/leads.module.css";

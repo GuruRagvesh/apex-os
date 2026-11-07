@@ -3,8 +3,8 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
-import styles from "../styles/leads.module.css";
-import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
+import styles from "../styles/crm-dialog.module.css";
+import ui from "../styles/primitives.module.css";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -23,9 +23,9 @@ interface CrmDialogProps {
 }
 
 /**
- * The accessible shell every WP-11b dialog uses: role="dialog" + aria-modal, focus moves in on open, Tab
- * stays inside, Escape closes (unless a save is running), and focus returns to the control that opened it.
- * Below 640 px the dialog fills the screen (see `.lead-modal-lg` in leads.module.css).
+ * The accessible shell every Sales CRM dialog uses (Leads follow-ups and ownership, Clients, Trainers): role="dialog"
+ * + aria-modal, focus moves in on open, Tab stays inside, Escape closes (unless a save is running), and focus returns
+ * to the control that opened it. Below 640 px the dialog fills the screen (see `.crm-dialog` in crm-dialog.module.css).
  */
 export default function CrmDialog({ id, title, subtitle, onClose, busy = false, requiredAction, children, footer }: CrmDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -74,14 +74,14 @@ export default function CrmDialog({ id, title, subtitle, onClose, busy = false, 
         aria-busy={busy || undefined}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className={`${ui["ui-modal"]} ${styles["lead-modal-lg"]} ${styles["lead-dialog"]}`}
+        className={`${ui["ui-modal"]} ${styles["crm-dialog"]}`}
       >
         <div className={ui["ui-modal-header"]}>
           <div>
             <h3 id={titleId} className={ui["ui-modal-title"]}>{title}</h3>
-            {subtitle && <p className={styles["lead-modal-subtitle"]}>{subtitle}</p>}
+            {subtitle && <p className={styles["crm-dialog-subtitle"]}>{subtitle}</p>}
           </div>
-          <button type="button" className={`${ui["ui-modal-close"]} ${styles["lead-dialog-close"]}`} aria-label="Close dialog" onClick={() => { if (!busy) onClose(); }} disabled={busy}>
+          <button type="button" className={`${ui["ui-modal-close"]} ${styles["crm-dialog-close"]}`} aria-label="Close dialog" onClick={() => { if (!busy) onClose(); }} disabled={busy}>
             <X size={16} aria-hidden="true" />
           </button>
         </div>

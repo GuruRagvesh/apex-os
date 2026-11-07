@@ -307,7 +307,7 @@ describe("OwnershipPipeline: account switch, revocation, focus", () => {
     await open();
     fireEvent.click(await screen.findByRole("button", { name: /Reject transfer of/ }));
     const dialog = screen.getByRole("dialog", { name: "Reject ownership transfer" });
-    expect(dialog.className).toMatch(/lead-modal-lg/); // below 640px this class fills the screen (leads.module.css)
+    expect(dialog.className).toMatch(/crm-dialog/); // below 640px this class fills the screen (crm-dialog.module.css)
     expect(within(dialog).getByRole("button", { name: "Close dialog" })).toBeInTheDocument();
   });
 });

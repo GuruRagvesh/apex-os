@@ -1,0 +1,68 @@
+/* Shared Sales CRM stat strip (WP-13): a responsive row of figure cards. One column on phones, then as many
+   210px columns as fit. Colour is only an accent: every card also carries its label and figure as text. */
+
+.crm-stat-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--space-4);
+  width: 100%;
+  min-width: 0;
+}
+
+.crm-stat-card {
+  position: relative;
+  overflow: hidden;
+  border-top: 4px solid transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.crm-stat-primary { border-top-color: var(--color-primary); background: linear-gradient(to bottom, var(--color-primary-soft), transparent 30%); }
+.crm-stat-primary .crm-stat-icon { color: var(--color-primary); }
+.crm-stat-success { border-top-color: var(--color-success); background: linear-gradient(to bottom, var(--color-success-soft), transparent 30%); }
+.crm-stat-success .crm-stat-icon { color: var(--color-success); }
+.crm-stat-warning { border-top-color: var(--color-warning); background: linear-gradient(to bottom, var(--color-warning-soft), transparent 30%); }
+.crm-stat-warning .crm-stat-icon { color: var(--color-warning); }
+.crm-stat-info { border-top-color: var(--color-info); background: linear-gradient(to bottom, var(--color-info-soft), transparent 30%); }
+.crm-stat-info .crm-stat-icon { color: var(--color-info); }
+
+.crm-stat-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.crm-stat-label {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.crm-stat-value {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-3xl);
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.crm-stat-button {
+  width: 100%;
+  cursor: pointer;
+}
+
+.crm-stat-button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.crm-stat-selected {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+@media (max-width: 479px) {
+  .crm-stat-strip { grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+  .crm-stat-value { font-size: var(--text-2xl); }
+}

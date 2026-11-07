@@ -24,6 +24,8 @@ export { salesCrmFollowupsApi } from './sales-crm-followups-api';
 export type { SalesCrmFollowupCreateInput, SalesCrmFollowupUpdateInput } from './sales-crm-followups-api';
 export { salesCrmOwnershipApi } from './sales-crm-ownership-api';
 export type { SalesCrmOwnershipListOptions } from './sales-crm-ownership-api';
+export { salesCrmClientsApi } from './sales-crm-clients-api';
+export { salesCrmTrainersApi } from './sales-crm-trainers-api';
 export { salesCrmMasterDataApi } from './sales-crm-master-data-api';
 export type { SalesCrmMasterCollectionPath, SalesCrmMasterPage } from './sales-crm-master-data-api';
 export {

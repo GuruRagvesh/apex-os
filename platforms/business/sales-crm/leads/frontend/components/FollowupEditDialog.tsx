@@ -5,7 +5,7 @@ import { classifyCrmError, type FollowUp } from "@apex/sales-crm-shared";
 import type { SalesCrmFollowupUpdateInput } from "@apex/sales-crm-shared/api";
 import { istInstant } from "../api/lead-actions";
 import { getLocalTodayISO } from "../../shared/types/date-utils";
-import CrmDialog from "./CrmDialog";
+import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
