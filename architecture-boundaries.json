@@ -18,6 +18,7 @@
     "description": "Short public aliases for migrated components, mirroring frontend/tsconfig.json paths. Declared here so the validator RESOLVES them instead of treating them as bare packages — otherwise an import reaching into a component's internals through its alias would be invisible to the rules below. Each alias must address a component root, or a declared public subpath listed in publicSubpaths.",
     "@apex/sales-crm-leads": "platforms/business/sales-crm/leads",
     "@apex/sales-crm-clients": "platforms/business/sales-crm/clients",
+    "@apex/sales-crm-trainers": "platforms/business/sales-crm/trainers",
     "@apex/sales-crm-shared": "platforms/business/sales-crm/shared",
     "@apex/sales-crm-shared/styles": "platforms/business/sales-crm/shared/frontend/styles",
     "@apex/sales-crm-shared/components": "platforms/business/sales-crm/shared/frontend/components",
