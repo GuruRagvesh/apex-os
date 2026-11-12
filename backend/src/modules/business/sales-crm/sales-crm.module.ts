@@ -23,12 +23,16 @@ import { ClientAccessPolicy } from './clients/client-access.policy';
 import { ClientChildrenService } from './clients/client-children.service';
 import { ClientsController } from './clients/clients.controller';
 import { ClientsService } from './clients/clients.service';
+import { RequirementAccessPolicy } from './requirements/requirement-access.policy';
+import { RequirementCreationService } from './requirements/requirement-creation.service';
+import { RequirementsController } from './requirements/requirements.controller';
+import { RequirementsReadersProvider } from './requirements/requirements-readers.provider';
+import { RequirementsService } from './requirements/requirements.service';
 import { TrainerAccessPolicy } from './trainers/trainer-access.policy';
 import { TrainerChildrenService } from './trainers/trainer-children.service';
 import { TrainersController } from './trainers/trainers.controller';
 import { TrainersService } from './trainers/trainers.service';
 import { CLIENT_REQUIREMENTS_READER, TRAINER_REQUIREMENTS_READER } from './common/sales-crm-requirement-read.port';
-import { SalesCrmRequirementReadDefaultProvider } from './common/sales-crm-requirement-read.default-provider';
 
 const LEAD_PROVIDERS = [
   LeadsService,
@@ -50,22 +54,23 @@ const TRAINER_PROVIDERS = [
   TrainersService,
   TrainerChildrenService,
   TrainerAccessPolicy,
-  { provide: TRAINER_REQUIREMENTS_READER, useExisting: SalesCrmRequirementReadDefaultProvider },
+  { provide: TRAINER_REQUIREMENTS_READER, useExisting: RequirementsReadersProvider },
 ];
 
 const CLIENT_PROVIDERS = [
   ClientsService,
   ClientChildrenService,
   ClientAccessPolicy,
-  // Interim requirement visibility until WP-12 provides its own policy under the same token.
-  SalesCrmRequirementReadDefaultProvider,
-  { provide: CLIENT_REQUIREMENTS_READER, useExisting: SalesCrmRequirementReadDefaultProvider },
+  // Requirement visibility now comes from WP-12's policy through the same token.
+  { provide: CLIENT_REQUIREMENTS_READER, useExisting: RequirementsReadersProvider },
 ];
+
+const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, RequirementAccessPolicy, RequirementsReadersProvider];
 
 @Module({
   imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule],
-  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController],
-  providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS],
+  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController, RequirementsController],
+  providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS, ...REQUIREMENT_PROVIDERS],
   // Later work packages (clients, requirements) build on these.
   exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService],
 })
