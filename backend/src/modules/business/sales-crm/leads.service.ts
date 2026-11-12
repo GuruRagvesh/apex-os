@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { SalesAccessService } from '../../../common/services/sales-access.service';
@@ -16,6 +16,9 @@ import { LeadAccessPolicy } from './leads/lead-access.policy';
 import { leadAccessInclude, leadDetailInclude, leadListInclude, LEAD_OWNER_INCLUDE } from './leads/lead-includes';
 import { LeadOwnerEligibilityService } from './leads/lead-owner-eligibility.service';
 import { LeadOwnershipRecorder } from './leads/lead-ownership.recorder';
+import { CreateLeadRequirementDto } from './requirements/dto/requirement.dto';
+import { RequirementCreationService } from './requirements/requirement-creation.service';
+import { RequirementPostCommitService } from './sourcing/requirement-post-commit.service';
 import { leadEntryType, normalizeIdentityText, phoneRows, validateLeadIdentity } from './leads/lead-identity';
 import { toLeadDetailView, toLeadView } from './leads/lead-response.mapper';
 
@@ -41,6 +44,9 @@ export class LeadsService {
     private recorder: LeadOwnershipRecorder,
     private ownerEligibility: LeadOwnerEligibilityService,
     private idempotency: SalesCrmIdempotencyService,
+    // Optional so the positional constructor used by older unit tests still builds; the module always provides both.
+    private creation?: RequirementCreationService,
+    private requirementPostCommit?: RequirementPostCommitService,
   ) {}
 
   // ── Reads ──────────────────────────────────────────────────────────────────
@@ -396,25 +402,19 @@ export class LeadsService {
 
   // ── Existing routes kept as they were (WP-12 / WP-14 own their upgrades; follow-ups moved to FollowupsService in WP-11) ──
 
-  async addRequirement(id: string, body: any, user: any) {
-    await this.access.findAccessibleLead(id, user);
-    if (!body?.title?.trim()) throw new BadRequestException('title is required');
-
-    const requirement = await this.prisma.requirement.create({
-      data: {
-        leadId: id,
-        title: body.title.trim(),
-        details: body.details || undefined,
-        priority: body.priority || 'Medium',
-        status: body.status || 'New Requirement',
-        timeline: body.timeline || undefined,
-        ownerId: body.ownerId || user.id,
-      },
-      include: { owner: { select: { id: true, name: true } } },
-    });
-
-    this.eventLogger.log({ actorId: user.id, entityType: 'Lead', entityId: id, action: OperationalAction.LEAD_REQUIREMENT_ADDED }).catch(() => {});
-    return requirement;
+  /**
+   * `POST /leads/:id/requirements`. The lead is resolved first (archived and out-of-scope leads never reach creation), then
+   * the canonical creation service does the work: code, owner, origin, sourcing state, activity, audit and events are its.
+   * The legacy minimal body (title, details, priority, status, timeline, ownerId) is still accepted; `ownerId` is ignored
+   * (the creator owns the requirement). A `creationRequestId`, when sent, makes a retry exactly one requirement.
+   */
+  async addRequirement(id: string, dto: CreateLeadRequirementDto, user: any) {
+    if (!this.creation) throw new InternalServerErrorException('Requirement creation is not available');
+    const lead = await this.access.findAccessibleLead(id, user);
+    const { id: requirementId } = await this.creation.createForLead({ id: lead.id, company: lead.company, ownerId: lead.ownerId, clientId: lead.clientId }, dto, user);
+    // Matching follows the commit, as for a stage capture; it never throws and is safe to repeat.
+    await this.requirementPostCommit?.afterCreate(requirementId, user);
+    return this.prisma.requirement.findUnique({ where: { id: requirementId }, include: { owner: { select: { id: true, name: true } } } });
   }
 
   async addDeal(id: string, body: any, user: any) {

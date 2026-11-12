@@ -1,10 +1,15 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotImplementedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotImplementedException, Optional } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { SalesAccessService } from '../../../../common/services/sales-access.service';
 import { SalesCrmEventsService } from '../common/sales-crm-events.service';
 import { SalesCrmIdempotencyService } from '../common/sales-crm-idempotency.service';
 import { SalesCrmDeliveryEnvelope } from '../common/sales-crm-common.types';
 import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
+import { hasAction } from '../common/sales-crm-record-access';
+import { REQUIREMENT_PRIORITIES } from '../requirements/requirement.constants';
+import { RequirementCreationService } from '../requirements/requirement-creation.service';
+import { RequirementPostCommitService } from '../sourcing/requirement-post-commit.service';
 import { FollowupLifecycleService } from '../followups/followup-lifecycle.service';
 import { hasAutoFollowup, resolveFollowupAction, resolveFollowupType } from '../followups/stage-followup-mapping';
 import { StageChangeDto } from './dto/stage-change.dto';
@@ -20,10 +25,13 @@ import { containsSensitiveText } from './lead-response.mapper';
  *
  * Order matters:
  *  1. authorise (404 hidden/archived, 403 forbidden);
- *  2. the requirement-capture gate (D09-5) runs before anything is written;
+ *  2. requirement capture (WP-12): the requirement fields are validated and the caller's right to create a
+ *     requirement is checked before anything is written; without the creation service wired the old 501 gate
+ *     (D09-5) still applies, so capture can never be silently dropped;
  *  3. an idempotent replay returns the current lead without touching it;
  *  4. one transaction: claim the key, compare-and-set the stage (D09-11),
- *     run the follow-up lifecycle, record the event.
+ *     run the follow-up lifecycle, create the requirement (same transaction: stage and requirement stand or fall
+ *     together), record the events. Matching runs after commit.
  */
 @Injectable()
 export class LeadStageService {
@@ -34,6 +42,8 @@ export class LeadStageService {
     private readonly lifecycle: FollowupLifecycleService,
     private readonly events: SalesCrmEventsService,
     private readonly idempotency: SalesCrmIdempotencyService,
+    @Optional() private readonly creation?: RequirementCreationService,
+    @Optional() private readonly postCommit?: RequirementPostCommitService,
   ) {}
 
   async changeStage(id: string, dto: StageChangeDto, user: any) {
@@ -42,12 +52,18 @@ export class LeadStageService {
       throw new ForbiddenException('Only the lead owner or an admin can change this lead');
     }
 
-    // D09-5: requirement capture needs WP-12. Refuse before any lead or follow-up write.
-    if ((REQUIREMENT_CAPTURE_STAGES as readonly string[]).includes(dto.stage) && dto.stageDetails?.requirementTitle?.trim()) {
-      throw new NotImplementedException({
-        code: SALES_CRM_ERROR.REQUIREMENT_CAPTURE_PENDING,
-        message: 'Capturing a requirement during a stage change is not available yet. Change the stage without a requirement title.',
-      });
+    // Requirement capture (Level 3(A) / 4(A) with a requirement title). Validated and authorised before any write.
+    const capture = this.requirementCapture(dto);
+    if (capture) {
+      if (!this.creation) {
+        throw new NotImplementedException({
+          code: SALES_CRM_ERROR.REQUIREMENT_CAPTURE_PENDING,
+          message: 'Capturing a requirement during a stage change is not available yet. Change the stage without a requirement title.',
+        });
+      }
+      if (!hasAction(user, 'requirements.manage')) {
+        throw new ForbiddenException({ code: 'SALES_CRM_ACTION_REQUIRED', message: 'Your Sales CRM access does not include creating requirements.', actions: ['requirements.manage'] });
+      }
     }
 
     const requestId = dto.stageChangeRequestId;
@@ -135,12 +151,43 @@ export class LeadStageService {
         message: `Lead ${lead.company} moved from ${lead.leadStage} to ${dto.stage}`,
         actionUrl: `/sales-crm/leads/${id}`,
       });
-      return { replay: false, envelopes: [...result.envelopes, ...stageEnvelopes] };
+      // The requirement is created inside the same transaction: if it fails (an inactive sourcing lead, a duplicate request
+      // key) the stage change, follow-up and events roll back with it, and a replay finds both or neither.
+      let requirementId: string | undefined;
+      const requirementEnvelopes: SalesCrmDeliveryEnvelope[] = [];
+      if (capture && this.creation) {
+        const created = await this.creation.createInTransaction(tx, {
+          dto: { ...capture, creationRequestId: requestId ? `stage-${createHash('sha256').update(requestId).digest('hex').slice(0, 40)}` : undefined },
+          actor: user,
+          origin: 'LEAD',
+          lead: { id, company: lead.company, ownerId: lead.ownerId },
+        });
+        requirementId = created.id;
+        requirementEnvelopes.push(...created.envelopes);
+      }
+      return { replay: false, envelopes: [...result.envelopes, ...stageEnvelopes, ...requirementEnvelopes], requirementId };
     });
 
     // Delivery only after the transaction committed (WP-07 contract).
     this.events.deliverAfterCommit(outcome.envelopes);
+    // Trainer matching follows the commit (idempotent, never throws): a matching failure leaves the requirement in place.
+    if ((outcome as any).requirementId && this.postCommit) await this.postCommit.afterCreate((outcome as any).requirementId, user);
     return this.detail(id, user);
+  }
+
+  /** The requirement the person typed into a Level 3(A) / 4(A) stage form, validated; null when no requirement was asked for. */
+  private requirementCapture(dto: StageChangeDto) {
+    if (!(REQUIREMENT_CAPTURE_STAGES as readonly string[]).includes(dto.stage)) return null;
+    const details = dto.stageDetails ?? {};
+    const title = typeof details.requirementTitle === 'string' ? details.requirementTitle.trim() : '';
+    if (!title) return null;
+    if (title.length > 250) throw new BadRequestException('The requirement title is limited to 250 characters');
+    const priority = typeof details.requirementPriority === 'string' && details.requirementPriority.trim() ? details.requirementPriority.trim() : undefined;
+    if (priority && !(REQUIREMENT_PRIORITIES as readonly string[]).includes(priority)) throw new BadRequestException('The requirement priority must be High, Medium or Low');
+    const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, 10000) : undefined);
+    const sourcingLead = text(details.fulfillmentOwner);
+    if (sourcingLead && !/^[A-Za-z0-9_-]{1,64}$/.test(sourcingLead)) throw new BadRequestException('The fulfilment owner is not a valid user');
+    return { title, details: text(details.requirementDetails), priority, sourcingLeadId: sourcingLead };
   }
 
   private async detail(id: string, user: any) {

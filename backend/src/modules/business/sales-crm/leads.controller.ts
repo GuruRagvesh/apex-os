@@ -18,6 +18,7 @@ import { LeadCallLogService } from './leads/lead-call-log.service';
 import { LeadColumnsService } from './leads/lead-columns.service';
 import { LeadNotesService } from './leads/lead-notes.service';
 import { LeadStageService } from './leads/lead-stage.service';
+import { CreateLeadRequirementDto } from './requirements/dto/requirement.dto';
 
 // Every route requires authentication AND Sales CRM workspace access (class
 // level), plus the typed action for that operation. Record scope is applied in
@@ -148,8 +149,8 @@ export class LeadsController {
 
   @Post(':id/requirements')
   @RequireSalesCrmAction('requirements.manage')
-  addRequirement(@Param('id') id: string, @Body() body: any, @CurrentUser() user: any) {
-    return this.leadsService.addRequirement(id, body, user);
+  addRequirement(@Param('id') id: string, @Body() dto: CreateLeadRequirementDto, @CurrentUser() user: any) {
+    return this.leadsService.addRequirement(id, dto, user);
   }
 
   @Post(':id/deals')

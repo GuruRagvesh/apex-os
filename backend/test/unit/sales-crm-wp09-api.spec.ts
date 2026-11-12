@@ -92,8 +92,9 @@ describe('WP-09 API contract', () => {
       await http().put('/sales-crm/leads/columns').send({ columns: [{ id: 'company' }] }).expect(200);
       await http().post('/sales-crm/leads/identity-check').send({ phone: '+919000000001' }).expect(201);
     });
-    it('keeps the existing routes\' free-form bodies (requirement, deal, owner, bulk) untouched', async () => {
-      await http().post('/sales-crm/leads/l1/requirements').send({ title: 't', whatever: true }).expect(201);
+    it('keeps the existing routes\' free-form bodies (deal, owner, bulk) untouched; the requirement body is the approved DTO (WP-12)', async () => {
+      await http().post('/sales-crm/leads/l1/requirements').send({ title: 't' }).expect(201);
+      await http().post('/sales-crm/leads/l1/requirements').send({ title: 't', whatever: true }).expect(400);
       await http().post('/sales-crm/leads/l1/deals').send({ stage: 'Won', value: 5 }).expect(201);
       await http().patch('/sales-crm/leads/l1/owner').send({ ownerId: 'u2' }).expect(200);
       await http().patch('/sales-crm/leads/bulk').send({ leadIds: ['a'], ownerId: 'u2' }).expect(200);
