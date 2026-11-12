@@ -4906,37 +4906,49 @@ assertContract('the Sales CRM API rides the shared client and owns no transport'
   return problems;
 });
 
-assertContract('the Sales CRM Leads API contract is unchanged', () => {
+assertContract('the Sales CRM Leads API contract is the approved WP-09/WP-10/WP-11 surface', () => {
   const src = readRepo(CRM_API);
   if (src === null) return [`${CRM_API} is missing`];
-  // method -> [http verb, endpoint fragment] exactly as it was in frontend/lib/api.ts
+  // The 21 methods of salesCrmLeadsApi: method -> [http verb, start of the call], or null for a method that only
+  // composes other methods (getAll pages through getPage). Updated deliberately when a work package adds or removes
+  // a call; an unlisted method or a missing one fails below, so the surface cannot drift by accident.
   const CONTRACT = {
-    getAll: ['get', "'/sales-crm/leads', { params }"],
+    getPage: ['get', "'/sales-crm/leads', {"],
+    getAll: null,
     getOne: ['get', '`/sales-crm/leads/${id}`'],
+    checkIdentity: ['post', "'/sales-crm/leads/identity-check'"],
     create: ['post', "'/sales-crm/leads', data"],
-    update: ['put', '`/sales-crm/leads/${id}`, data'],
-    reassignOwner: ['patch', '`/sales-crm/leads/${id}/owner`, { ownerId }'],
+    update: ['patch', '`/sales-crm/leads/${id}`, data'],
+    remove: ['delete', '`/sales-crm/leads/${id}`'],
+    reassignOwner: ['patch', '`/sales-crm/leads/${id}/owner`'],
     bulkUpdate: ['patch', "'/sales-crm/leads/bulk', data"],
+    getEligibleOwners: ['get', "'/sales-crm/lead-owners'"],
+    changeStage: ['post', '`/sales-crm/leads/${id}/stage-change`, data'],
     addActivity: ['post', '`/sales-crm/leads/${id}/activities`, data'],
+    updateActivity: ['patch', '`/sales-crm/leads/${id}/activities/${activityId}`, data'],
+    deleteActivity: ['delete', '`/sales-crm/leads/${id}/activities/${activityId}`'],
+    logCall: ['post', '`/sales-crm/leads/${id}/call-logs`, data'],
+    addNote: ['post', '`/sales-crm/leads/${id}/notes`'],
+    getColumns: ['get', "'/sales-crm/leads/columns'"],
+    saveColumns: ['put', "'/sales-crm/leads/columns', { columns }"],
     addFollowup: ['post', '`/sales-crm/leads/${id}/followups`, data'],
     addRequirement: ['post', '`/sales-crm/leads/${id}/requirements`, data'],
     addDeal: ['post', '`/sales-crm/leads/${id}/deals`, data'],
-    remove: ['delete', '`/sales-crm/leads/${id}`'],
   };
   const problems = [];
-  for (const [method, [verb, call]] of Object.entries(CONTRACT)) {
-    if (!new RegExp(`\\b${method}\\s*:`).test(src)) {
+  // Only the members of the exported object count (not interface fields declared above it).
+  const start = src.indexOf('export const salesCrmLeadsApi = {');
+  if (start < 0) return ['salesCrmLeadsApi is not declared'];
+  const body = src.slice(start);
+  const declared = new Set([...body.matchAll(/^ {2}(?:async\s+)?(\w+)\s*[:(]/gm)].map((m) => m[1]));
+  for (const [method, entry] of Object.entries(CONTRACT)) {
+    if (!declared.has(method)) {
       problems.push(`method missing: ${method}`);
       continue;
     }
-    if (!src.includes(`api.${verb}(${call})`)) {
-      problems.push(`${method}: expected api.${verb}(${call})`);
-    }
+    if (entry && !body.includes(`api.${entry[0]}(${entry[1]}`)) problems.push(`${method}: expected api.${entry[0]}(${entry[1]}`);
   }
-  const declared = (src.match(/^\s{2}(\w+)\s*:/gm) ?? []).length;
-  if (declared !== Object.keys(CONTRACT).length) {
-    problems.push(`expected ${Object.keys(CONTRACT).length} methods, found ${declared}`);
-  }
+  for (const name of declared) if (!(name in CONTRACT)) problems.push(`unlisted method: ${name} (add it to the contract deliberately)`);
   return problems;
 });
 
@@ -4974,9 +4986,12 @@ assertContract('no Leads consumer reaches the API through the root barrel', () =
   for (const f of consumers) {
     const src = codeOf(readRepo(f) ?? '');
     if (!src.includes('salesCrmLeadsApi')) continue;
-    if (!src.includes("from \"@apex/sales-crm-shared/api\"") && !src.includes("from '@apex/sales-crm-shared/api'")) {
-      problems.push(`${f} uses salesCrmLeadsApi but not via @apex/sales-crm-shared/api`);
-    }
+    // Product code imports the API from the subpath. A component test never imports it: it replaces it with
+    // jest.mock('@apex/sales-crm-shared/api', ...), so the mock must target that same subpath (a mock of the root barrel
+    // would leave the real API in place).
+    const viaSubpath = /["']@apex\/sales-crm-shared\/api["']/.test(src);
+    if (!viaSubpath) problems.push(`${f} uses salesCrmLeadsApi but not via @apex/sales-crm-shared/api`);
+    if (/from\s+["']@apex\/sales-crm-shared["'][^;]*salesCrmLeadsApi/.test(src)) problems.push(`${f} imports salesCrmLeadsApi from the root barrel`);
   }
   return problems;
 });
