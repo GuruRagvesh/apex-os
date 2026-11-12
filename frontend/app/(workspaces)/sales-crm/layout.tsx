@@ -144,7 +144,7 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
     content = (
       <InlineNotice
         title={`${route.label} is pending migration`}
-        body="This part of Sales CRM has not moved to Apex OS yet, so it has no live data. Leads and Database are available now."
+        body="This part of Sales CRM has not moved to Apex OS yet, so it has no live data. Leads, Clients, Trainers and Database are available now."
         link={landing && landing.href !== route.href ? { href: landing.href, label: `Go to ${landing.label}` } : undefined}
       />
     );

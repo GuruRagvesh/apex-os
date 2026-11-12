@@ -4,13 +4,13 @@
 // or department. This decides what the navigation shows; the backend still
 // authorizes every API call on its own.
 //
-// `migrated` marks pages whose data comes from the Apex backend. Only Leads
-// has migrated. The other pages still render the standalone CRM's local
+// `migrated` marks pages whose data comes from the Apex backend.
+// Leads, Clients, Trainers and Database have migrated. The other pages still render the standalone CRM's local
 // sample data, so people without Admin authority see a "pending migration"
 // notice instead of sample records presented as real.
 //
-// Leads and Database are live on Apex data in every environment (WP-08, WP-10); the
-// build-time Leads flag is gone.
+// Leads and Database are live on Apex data in every environment (WP-08, WP-10), and Clients and
+// Trainers since WP-13; the build-time Leads flag is gone.
 
 export interface CrmEntitlementLike {
   hasWorkspaceAccess: boolean;
@@ -31,20 +31,20 @@ export const CRM_ROUTES: CrmRoute[] = [
   { href: '/sales-crm/leads', label: 'Leads', anyOf: ['leads.view'], migrated: true },
   { href: '/sales-crm/requirements-sourcing', label: 'Requirements & Sourcing', anyOf: ['requirements.manage', 'sourcing.work', 'delivery.work'], migrated: false },
   { href: '/sales-crm/deals', label: 'Deals', anyOf: ['deals.work'], migrated: false },
+  { href: '/sales-crm/clients', label: 'Clients', anyOf: ['clients.view'], migrated: true },
+  { href: '/sales-crm/trainers', label: 'Trainers', anyOf: ['trainers.view'], migrated: true },
   { href: '/sales-crm/database', label: 'Database', anyOf: ['database.view'], migrated: true },
   { href: '/sales-crm/analytics', label: 'Analytics', anyOf: ['analytics.view'], migrated: false },
   { href: '/sales-crm/settings', label: 'Settings', anyOf: ['crm.settings.manage', 'crm.audit.view'], migrated: false },
 ];
 
 /**
- * WP-02: gates for pages whose screens are built in later work packages
- * (WP-13). Kept out of CRM_ROUTES so the sidebar never links to a page that
- * does not exist yet; they move into CRM_ROUTES when the page lands.
+ * WP-02: gates for pages that are not menu entries. `/sales-crm/pipeline` was the standalone CRM's pipeline
+ * landing; it has no page of its own and redirects to Clients (or the first page the person can open). Kept out
+ * of CRM_ROUTES so the sidebar never links to it.
  */
 export const CRM_PLANNED_ROUTES: CrmRoute[] = [
   { href: '/sales-crm/pipeline', label: 'Pipeline', anyOf: ['clients.view'], migrated: false },
-  { href: '/sales-crm/clients', label: 'Clients', anyOf: ['clients.view'], migrated: false },
-  { href: '/sales-crm/trainers', label: 'Trainers', anyOf: ['trainers.view'], migrated: false },
 ];
 
 /** Whether a page shows live Apex data in this environment. */

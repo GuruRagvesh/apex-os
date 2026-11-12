@@ -34,6 +34,8 @@
 }
 
 .crm-stat-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: var(--text-sm);
   font-weight: 600;
@@ -41,6 +43,7 @@
 }
 
 .crm-stat-value {
+  overflow-wrap: anywhere;
   margin: var(--space-2) 0 0;
   font-size: var(--text-3xl);
   font-weight: 700;
@@ -63,6 +66,7 @@
 }
 
 @media (max-width: 479px) {
-  .crm-stat-strip { grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+  .crm-stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  .crm-stat-header { flex-wrap: wrap; gap: var(--space-1); }
   .crm-stat-value { font-size: var(--text-2xl); }
 }

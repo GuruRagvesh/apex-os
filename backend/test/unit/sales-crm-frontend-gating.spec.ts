@@ -29,8 +29,8 @@ describe('Sales CRM navigation from the backend entitlement', () => {
   it('workspace without functions opens only the dashboard', () => {
     expect(open(withFunctions([]))).toEqual(['Dashboard']);
   });
-  it('Pre-Sales sees Leads, Requirements and Database, but not Deals, Analytics or Settings', () => {
-    expect(open(withFunctions(['PRE_SALES']))).toEqual(['Dashboard', 'Leads', 'Requirements & Sourcing', 'Database']);
+  it('Pre-Sales sees Leads, Requirements, Clients and Database, but not Deals, Analytics or Settings', () => {
+    expect(open(withFunctions(['PRE_SALES']))).toEqual(['Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Database']);
   });
   it('Sourcing alone does not see Leads', () => {
     const labels = open(withFunctions(['SOURCING']));
@@ -51,17 +51,26 @@ describe('Sales CRM navigation from the backend entitlement', () => {
   it('lands non-admins on the first live page', () => {
     // Leads is live in every environment (the flag was removed in WP-10), so it is the first live page for Sales.
     expect(firstOpenRoute(withFunctions(['SALES']))?.href).toBe('/sales-crm/leads');
+    // Someone without Leads (only client and trainer actions) lands on the first live page they hold: Clients.
+    expect(firstOpenRoute({ hasWorkspaceAccess: true, actions: ['clients.view', 'trainers.view'] })?.href).toBe('/sales-crm/clients');
+    expect(firstOpenRoute({ hasWorkspaceAccess: true, actions: ['trainers.view'] })?.href).toBe('/sales-crm/trainers');
+    expect(routeForPath('/sales-crm/clients/c1')?.href).toBe('/sales-crm/clients');
+    expect(routeForPath('/sales-crm/trainers/t1')?.href).toBe('/sales-crm/trainers');
+    // The pipeline landing is not a menu route: it redirects.
+    expect(routeForPath('/sales-crm/pipeline')).toBeNull();
     expect(routeForPath('/sales-crm')?.href).toBe('/sales-crm/dashboard');
     expect(routeForPath('/sales-crm/leads/abc')?.href).toBe('/sales-crm/leads');
-    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Leads', 'Database']);
+    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Leads', 'Clients', 'Trainers', 'Database']);
   });
-  it('Leads and Database are live without any flag; the other pages are still unmigrated', () => {
+  it('Leads, Clients, Trainers and Database are live without any flag; the other pages are still unmigrated', () => {
     const before = process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
     try {
       delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Leads')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Database')!)).toBe(true);
-      expect(CRM_ROUTES.filter((r) => r.label !== 'Leads' && r.label !== 'Database').some(isRouteLive)).toBe(false);
+      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Clients')!)).toBe(true);
+      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Trainers')!)).toBe(true);
+      expect(CRM_ROUTES.filter((r) => !['Leads', 'Clients', 'Trainers', 'Database'].includes(r.label)).some(isRouteLive)).toBe(false);
     } finally {
       if (before !== undefined) process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;
     }

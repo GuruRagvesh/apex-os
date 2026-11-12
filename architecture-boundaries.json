@@ -101,6 +101,7 @@
       "@apex/sales-crm-shared/components/CrmDialog": "platforms/business/sales-crm/shared/frontend/components/CrmDialog",
       "@apex/sales-crm-shared/components/StatStrip": "platforms/business/sales-crm/shared/frontend/components/StatStrip",
       "@apex/sales-crm-shell/components/PlannedPane": "platforms/business/sales-crm/shell/frontend/components/PlannedPane",
+      "@apex/sales-crm-shell/components/PipelineRedirect": "platforms/business/sales-crm/shell/frontend/components/PipelineRedirect",
       "@apex/sales-crm-shared/lib/crm-format": "platforms/business/sales-crm/shared/frontend/lib/crm-format",
       "@apex/sales-crm-shared/lib/database-data": "platforms/business/sales-crm/shared/frontend/lib/database-data",
       "@apex/sales-crm-shared/lib/analytics-store": "platforms/business/sales-crm/shared/frontend/lib/analytics-store",

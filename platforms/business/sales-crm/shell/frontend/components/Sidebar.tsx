@@ -20,6 +20,8 @@ import {
   Target,
   ClipboardList,
   Handshake,
+  Building2,
+  GraduationCap,
   Database,
   Settings,
   PanelLeftClose,
@@ -31,6 +33,8 @@ const ICONS: Record<string, typeof LayoutDashboard> = {
   '/sales-crm/leads': Target,
   '/sales-crm/requirements-sourcing': ClipboardList,
   '/sales-crm/deals': Handshake,
+  '/sales-crm/clients': Building2,
+  '/sales-crm/trainers': GraduationCap,
   '/sales-crm/database': Database,
   '/sales-crm/analytics': BarChart3,
   '/sales-crm/settings': Settings,
@@ -105,7 +109,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, e
       {/* Footer */}
       <div className={styles['sidebar-footer']}>
         <div className={styles['sidebar-footer-divider']} />
-        <p className={styles['sidebar-footer-text']}>{APP_NAME} · Leads live · other pages pending migration</p>
+        <p className={styles['sidebar-footer-text']}>{APP_NAME} · Leads, Clients, Trainers and Database live · other pages pending migration</p>
       </div>
     </aside>
   );
