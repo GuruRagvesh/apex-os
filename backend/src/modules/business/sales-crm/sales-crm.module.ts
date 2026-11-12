@@ -28,6 +28,10 @@ import { RequirementCreationService } from './requirements/requirement-creation.
 import { RequirementsController } from './requirements/requirements.controller';
 import { RequirementsReadersProvider } from './requirements/requirements-readers.provider';
 import { RequirementsService } from './requirements/requirements.service';
+import { RequirementPostCommitService } from './sourcing/requirement-post-commit.service';
+import { SourcingController } from './sourcing/sourcing.controller';
+import { SourcingService } from './sourcing/sourcing.service';
+import { TrainerMatchingService } from './sourcing/trainer-matching.service';
 import { TrainerAccessPolicy } from './trainers/trainer-access.policy';
 import { TrainerChildrenService } from './trainers/trainer-children.service';
 import { TrainersController } from './trainers/trainers.controller';
@@ -65,11 +69,11 @@ const CLIENT_PROVIDERS = [
   { provide: CLIENT_REQUIREMENTS_READER, useExisting: RequirementsReadersProvider },
 ];
 
-const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, RequirementAccessPolicy, RequirementsReadersProvider];
+const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, RequirementAccessPolicy, RequirementsReadersProvider, SourcingService, TrainerMatchingService, RequirementPostCommitService];
 
 @Module({
   imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule],
-  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController, RequirementsController],
+  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController, SourcingController, RequirementsController],
   providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS, ...REQUIREMENT_PROVIDERS],
   // Later work packages (clients, requirements) build on these.
   exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService],

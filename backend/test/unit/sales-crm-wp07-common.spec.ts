@@ -106,7 +106,7 @@ describe('WP-07 Sales CRM common services', () => {
       // The 19 source codes notify; the codes added in WP-09 (complete catalogue) are audit-only.
       const notifying = Object.values(SALES_CRM_LIFECYCLE_EVENTS).filter((config) => config.notifyAdmins || config.notifyStakeholders);
       expect(notifying).toHaveLength(19);
-      expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).toHaveLength(50); // 46 + four audit-only client and trainer events (WP-13)
+      expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).toHaveLength(52); // 46 + four audit-only client and trainer events (WP-13) + two audit-only sourcing events (WP-12)
       const audit = { record: jest.fn() };
       const recipients = { resolve: jest.fn().mockResolvedValue(['u1']) };
       const notifications = { persistNewBatch: jest.fn().mockResolvedValue([{ userId: 'u1' }]), deliverAfterCommit: jest.fn() };

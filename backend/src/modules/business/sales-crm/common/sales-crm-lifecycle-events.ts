@@ -46,6 +46,8 @@ export const SALES_CRM_LIFECYCLE_EVENTS = {
   'requirement.note_added': auditOnly('requirement.note_added', 'requirement'),
   'requirement.owner_changed': auditOnly('requirement.owner_changed', 'requirement'),
   'requirement.transferred_to_pipeline': auditOnly('requirement.transferred_to_pipeline', 'requirement'),
+  'requirement.trainer_reviewed': auditOnly('requirement.trainer_reviewed', 'requirement'),
+  'requirement.matches_recalculated': auditOnly('requirement.matches_recalculated', 'requirement'),
   'deal.created': auditOnly('deal.created', 'deal'),
   'deal.updated': auditOnly('deal.updated', 'deal'),
   'client.created': auditOnly('client.created', 'client'),
