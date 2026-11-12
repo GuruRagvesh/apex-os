@@ -72,8 +72,11 @@ describe('WP-10 Leads frontend: what must not exist yet (later work packages)', 
     }
   });
 
-  it('has no requirement screens (WP-12); client and trainer pages arrived in WP-13', () => {
-    expect(all.some((f) => /sales-crm\/requirements\//.test(f))).toBe(false);
+  it('requirement screens arrived in WP-12 but no route mounts them yet: the Requirements and Sourcing page is still the planned pane', () => {
+    expect(all.some((f) => f.includes('sales-crm/requirements/frontend/screens/'))).toBe(true);
+    const page = read(join(root, 'frontend/app/(workspaces)/sales-crm/requirements-sourcing/page.tsx'));
+    expect(page).toContain('PlannedPane');
+    expect(page).not.toMatch(/sales-crm-requirements|SourcingQueue/);
   });
 
   it('never sends requirement fields with a stage change: the gated keys are stripped and the form shows a note', () => {

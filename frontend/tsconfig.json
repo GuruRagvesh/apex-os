@@ -35,6 +35,9 @@
       "@apex/sales-crm-trainers": [
         "../platforms/business/sales-crm/trainers/index.ts"
       ],
+      "@apex/sales-crm-requirements": [
+        "../platforms/business/sales-crm/requirements/index.ts"
+      ],
       "@apex/sales-crm-shared": [
         "../platforms/business/sales-crm/shared/index.ts"
       ],

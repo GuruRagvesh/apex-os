@@ -26,6 +26,7 @@ export { salesCrmOwnershipApi } from './sales-crm-ownership-api';
 export type { SalesCrmOwnershipListOptions } from './sales-crm-ownership-api';
 export { salesCrmClientsApi } from './sales-crm-clients-api';
 export { salesCrmTrainersApi } from './sales-crm-trainers-api';
+export { salesCrmRequirementsApi } from './sales-crm-requirements-api';
 export { salesCrmMasterDataApi } from './sales-crm-master-data-api';
 export type { SalesCrmMasterCollectionPath, SalesCrmMasterPage } from './sales-crm-master-data-api';
 export {
