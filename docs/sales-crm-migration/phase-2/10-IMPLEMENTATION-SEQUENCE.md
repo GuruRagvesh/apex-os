@@ -36,3 +36,5 @@ Parallel tracks after WP-07: {WP-08 → WP-13}, {WP-09 → WP-11 → WP-14}, {WP
 ## Rollback controls
 
 Prisma has no automatic down-migration. Each schema WP is additive and ships a hand-written, tested `reverse.sql` (`01` §0 reversal policy) plus a pre-WP `pg_dump -Fc` for clean restore; WP-23 (contract) is reversible only by clean restore, so it runs only after a successful rehearsal. Feature WPs keep the `migrated` flag false until their gate passes, so the page can fall back to its current state. A failed migration batch is rolled back by `migrationBatchId`. The source CRM is never modified, so it remains the fallback until cutover plus 30 days.
+
+> WP-13 status: implemented in 11 local commits (see WP-13-PRE-COMMIT-REPORT.md). Trainer actions are `trainers.view` / `trainers.manage`, not `sourcing.work`.

@@ -18,7 +18,7 @@ const FILES = [
   join(components, 'FollowupEditDialog.tsx'),
   join(components, 'FollowupCompleteDialog.tsx'),
   join(components, 'FollowupTab.tsx'),
-  join(components, 'CrmDialog.tsx'),
+  join(sales, 'shared/frontend/components/CrmDialog.tsx'),
   join(sales, 'leads/frontend/api/ownership-logic.ts'),
   join(sales, 'shared/frontend/api/sales-crm-ownership-api.ts'),
   join(sales, 'shared/frontend/api/sales-crm-followups-api.ts'),
