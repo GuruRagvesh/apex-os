@@ -79,6 +79,68 @@ describe('WP-08 Sales CRM master data', () => {
     expect(access.buildMasterMutationCheck).toHaveBeenCalledWith(actor, { ownerId: 'owner-2' });
   });
 
+  it('archiving a trainer with a daily rate puts the rate in the audit trail as text, not as a Decimal object (Prisma rejects those in JSON)', async () => {
+    const { Prisma } = require('@prisma/client');
+    clientRows.push({ id: 'trainer-9', firstName: 'Tara', lastName: 'Trainer', email: 't@trainers.test', dailyRate: new Prisma.Decimal('15000.50'), data: {}, ownerId: actor.id, archivedAt: null, createdAt: new Date(), updatedAt: new Date() });
+    await service.archive('trainers', 'trainer-9', true, actor);
+    const entry = audit.record.mock.calls[0][0];
+    expect(entry.before.daily_rate).toBe('15000.5');
+    expect(entry.after.daily_rate).toBe('15000.5');
+    expect(() => JSON.parse(JSON.stringify(entry))).not.toThrow();
+  });
+
+  describe('trainer rate in audit snapshots and API rows', () => {
+    const { Prisma } = require('@prisma/client');
+    const trainer = (over: Record<string, any> = {}) => ({ id: 'trainer-9', firstName: 'Tara', lastName: 'Trainer', email: 't@trainers.test', dailyRate: new Prisma.Decimal('12345678901234.56'), data: {}, ownerId: actor.id, archivedAt: null, createdAt: new Date(), updatedAt: new Date(), ...over });
+
+    it('keeps full decimal precision as text (no floating point) in both snapshots', async () => {
+      clientRows.push(trainer());
+      await service.archive('trainers', 'trainer-9', true, actor);
+      const entry = audit.record.mock.calls[0][0];
+      expect(entry.before.daily_rate).toBe('12345678901234.56');
+      expect(entry.after.daily_rate).toBe('12345678901234.56');
+      expect(typeof entry.before.daily_rate).toBe('string');
+    });
+
+    it('restore also writes exactly one audit record with a text rate', async () => {
+      clientRows.push(trainer({ archivedAt: new Date() }));
+      await service.archive('trainers', 'trainer-9', false, actor);
+      expect(audit.record).toHaveBeenCalledTimes(1);
+      const entry = audit.record.mock.calls[0][0];
+      expect(entry.action).toBe('crm.master_data.restored');
+      expect(entry.after.daily_rate).toBe('12345678901234.56');
+    });
+
+    it('archive writes exactly one audit record', async () => {
+      clientRows.push(trainer());
+      await service.archive('trainers', 'trainer-9', true, actor);
+      expect(audit.record).toHaveBeenCalledTimes(1);
+      expect(audit.record.mock.calls[0][0].action).toBe('crm.master_data.archived');
+    });
+
+    it('a trainer without a rate still archives (null stays null)', async () => {
+      clientRows.push(trainer({ dailyRate: null }));
+      await service.archive('trainers', 'trainer-9', true, actor);
+      const entry = audit.record.mock.calls[0][0];
+      expect(entry.before.daily_rate).toBeNull();
+      expect(entry.after.daily_rate).toBeNull();
+    });
+
+    it('the API row is the same JSON the Decimal produced before: a decimal string, so the Database page (number column) reads it unchanged', async () => {
+      clientRows.push(trainer());
+      const row: any = await service.archive('trainers', 'trainer-9', true, actor);
+      expect(JSON.parse(JSON.stringify(row)).daily_rate).toBe(JSON.parse(JSON.stringify({ v: new Prisma.Decimal('12345678901234.56') })).v);
+      expect(Number(row.daily_rate)).toBeCloseTo(12345678901234.56, 2);
+    });
+
+    it('archiving a client is unchanged (no rate involved)', async () => {
+      clientRows.push({ id: 'client-1', companyName: 'Acme', data: {}, ownerId: actor.id, archivedAt: null, createdAt: new Date(), updatedAt: new Date() });
+      await service.archive('clients', 'client-1', true, actor);
+      expect(audit.record).toHaveBeenCalledTimes(1);
+      expect(audit.record.mock.calls[0][0].after).not.toHaveProperty('daily_rate');
+    });
+  });
+
   it('archives and restores through the same scoped, audited transaction', async () => {
     clientRows.push({ id: 'client-1', companyName: 'Acme', data: {}, ownerId: actor.id, archivedAt: null, createdAt: new Date(), updatedAt: new Date() });
     const archived = await service.archive('clients', 'client-1', true, actor);
