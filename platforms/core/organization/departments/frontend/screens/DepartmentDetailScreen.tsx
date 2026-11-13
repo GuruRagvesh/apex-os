@@ -9,10 +9,6 @@ import { departmentsApi } from '../api';
 import { useAuthStore } from '@apex/core-identity';
 import {
   ArrowLeft,
-  Users,
-  Ticket,
-  FolderKanban,
-  Clock,
   Edit2,
   Check,
   X,
@@ -120,17 +116,6 @@ export default function DepartmentDetailScreen() {
   // Backend now guarantees at most one entry — a department has exactly one Department Head.
   const managerList: any[] = Array.isArray(deptManagers) ? deptManagers : [];
   const departmentHead = managerList[0] ?? null;
-
-  const teamLeadRoleName = dept?.teamLead?.role?.name;
-  const legacyHeadLabel =
-    teamLeadRoleName === 'MANAGER' ? 'Department Manager' :
-    teamLeadRoleName === 'TEAM_LEAD' ? 'Department Lead' :
-    'Department Manager / Lead';
-  // Real ManagerDeptAccess assignment is the source of truth once one exists. Until then,
-  // fall back to the old membership/role heuristic, clearly flagged as provisional so the two
-  // cards never show contradictory heads.
-  const topCardLabel = departmentHead ? 'Department Head' : `Legacy ${legacyHeadLabel}`;
-  const topCardPerson = departmentHead ?? dept?.teamLead ?? null;
 
   // Users not already in this dept — search filtering handled by modal below
   const nonMembers = allUsers.filter(
@@ -340,26 +325,7 @@ export default function DepartmentDetailScreen() {
               </div>
             )}
           </div>
-          {dept.description && (
-            <p className="text-sm mt-1 ml-11" style={{ color: 'var(--text-secondary)' }}>{dept.description}</p>
-          )}
         </div>
-      </div>
-
-      {/* Department Head (falls back to legacy heuristic only until a real head is assigned) */}
-      <div className="apex-card p-4 flex items-center gap-4">
-        <div className="text-sm font-medium w-28 flex-shrink-0" style={{ color: 'var(--text-secondary)' }}>{topCardLabel}</div>
-        {topCardPerson ? (
-          <div className="flex items-center gap-3">
-            <Avatar name={topCardPerson.name} avatar={topCardPerson.avatar} size="md" />
-            <div>
-              <p className="font-medium text-sm" style={{ color: 'var(--text-primary)' }}>{topCardPerson.name}</p>
-              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{topCardPerson.role?.name}</p>
-            </div>
-          </div>
-        ) : (
-          <p className="text-sm text-slate-400 italic">No department manager or lead assigned</p>
-        )}
       </div>
 
       {/* Department Head — singular, real source of truth via ManagerDeptAccess */}
@@ -411,24 +377,6 @@ export default function DepartmentDetailScreen() {
             </div>
           )}
         </div>
-      </div>
-
-      {/* Stats Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {[
-          { label: 'Total Members', value: dept.stats?.totalMembers ?? dept._count?.users ?? 0, icon: Users, color: 'text-blue-600 bg-blue-50' },
-          { label: 'Active Tickets', value: dept.stats?.activeTickets ?? 0, icon: Ticket, color: 'text-orange-600 bg-orange-50' },
-          { label: 'Pending Leave', value: dept.stats?.pendingLeave ?? 0, icon: Clock, color: 'text-purple-600 bg-purple-50' },
-          { label: 'Projects', value: dept.stats?.projects ?? dept._count?.projects ?? 0, icon: FolderKanban, color: 'text-green-600 bg-green-50' },
-        ].map((s) => (
-          <div key={s.label} className="apex-card p-4 text-center">
-            <div className={`w-10 h-10 rounded-xl ${s.color} flex items-center justify-center mx-auto mb-2`}>
-              <s.icon size={18} />
-            </div>
-            <p className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>{s.value}</p>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>{s.label}</p>
-          </div>
-        ))}
       </div>
 
       {/* Members List */}

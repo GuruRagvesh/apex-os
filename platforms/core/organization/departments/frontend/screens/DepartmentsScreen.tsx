@@ -6,7 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { usersApi } from '@apex/core-users/api';
 import { departmentsApi } from '../api';
 import { useAuthStore } from '@apex/core-identity';
-import { Plus, Users, Ticket, FolderKanban, MoreVertical, Trash2, ChevronRight, UserCircle2, ShieldAlert } from 'lucide-react';
+import { Plus, Users, Ticket, FolderKanban, MoreVertical, Trash2, UserCircle2, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 import { NewTeamDialog, TEAM_MANAGE_ROLES } from '@apex/workforce-teams/components/DepartmentTeams';
 import toast from 'react-hot-toast';
@@ -156,15 +156,11 @@ export default function DepartmentsScreen() {
                     </div>
                     <div>
                       <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>{d.name}</h3>
-                      {d.description && (
-                        <p className="text-xs mt-0.5 line-clamp-1" style={{ color: 'var(--text-secondary)' }}>{d.description}</p>
-                      )}
                     </div>
                   </div>
 
                   {/* Actions menu */}
                   <div className="flex items-center gap-1" ref={menuOpen === d.id ? menuRef : undefined}>
-                    <ChevronRight size={16} style={{ color: 'var(--text-tertiary)' }} />
                     {isAdmin && (
                       <button
                         onClick={(e) => { e.stopPropagation(); setMenuOpen(menuOpen === d.id ? null : d.id); }}
