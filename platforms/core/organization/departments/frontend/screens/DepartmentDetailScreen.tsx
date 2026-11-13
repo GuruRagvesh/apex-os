@@ -407,29 +407,29 @@ export default function DepartmentDetailScreen() {
               tabIndex={0}
               onClick={() => openProfile(person.id, dept.id, dept.name)}
               onKeyDown={(e) => { if (e.key === 'Enter') openProfile(person.id, dept.id, dept.name); }}
-              className="rounded-lg border p-3 flex flex-col items-center text-center gap-1.5 min-w-0 cursor-pointer transition-colors"
+              className="rounded-lg border px-2 pt-2.5 pb-1.5 flex flex-col items-center text-center gap-1 min-w-0 cursor-pointer transition-colors"
               style={{ backgroundColor: 'var(--bg-tertiary)', borderColor: 'var(--border-primary)' }}
               title={`Open ${person.name}'s profile`}
             >
               <Avatar name={person.name} photoUrl={person.photoUrl} />
               <span className="text-sm font-medium truncate w-full" style={{ color: 'var(--text-primary)' }}>{person.name}</span>
-              <span className="text-xs px-2 py-0.5 rounded-md border" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }}>
+              <span className="text-xs leading-4 px-1.5 rounded-md border" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }}>
                 {roleLabel(person.role?.name)}
               </span>
               {(isAdmin || (canManageTeams && team)) && (
-                <div className="flex items-center justify-center gap-1 mt-1 pt-2 border-t w-full" style={{ borderColor: 'var(--border-primary)' }} onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-center gap-0.5 mt-0.5 pt-1 border-t w-full" style={{ borderColor: 'var(--border-primary)' }} onClick={(e) => e.stopPropagation()}>
                   {canManageTeams && team && (
-                    <button onClick={() => confirmRemoveFromTeam(team, person)} disabled={removeFromTeamMutation.isPending} className="p-1.5 rounded transition-colors" style={{ color: 'var(--text-secondary)' }} title={`Remove from ${team.name}`}>
+                    <button onClick={() => confirmRemoveFromTeam(team, person)} disabled={removeFromTeamMutation.isPending} className="p-1 rounded transition-colors" style={{ color: 'var(--text-secondary)' }} title={`Remove from ${team.name}`}>
                       <UserX size={16} />
                     </button>
                   )}
                   {isAdmin && person.role?.name !== 'TEAM_LEAD' && person.role?.name !== 'MANAGER' && (
-                    <button onClick={() => setTeamLeadMutation.mutate(person.id)} disabled={setTeamLeadMutation.isPending} className="p-1.5 rounded transition-colors" style={{ color: 'var(--text-secondary)' }} title="Set as Team Lead">
+                    <button onClick={() => setTeamLeadMutation.mutate(person.id)} disabled={setTeamLeadMutation.isPending} className="p-1 rounded transition-colors" style={{ color: 'var(--text-secondary)' }} title="Set as Team Lead">
                       <Crown size={16} />
                     </button>
                   )}
                   {isAdmin && (
-                    <button onClick={() => { if (confirm(`Remove ${person.name} from this department?`)) removeMemberMutation.mutate(person.id); }} disabled={removeMemberMutation.isPending} className="p-1.5 rounded transition-colors" style={{ color: 'var(--danger-text)' }} title="Remove from department">
+                    <button onClick={() => { if (confirm(`Remove ${person.name} from this department?`)) removeMemberMutation.mutate(person.id); }} disabled={removeMemberMutation.isPending} className="p-1 rounded transition-colors" style={{ color: 'var(--danger-text)' }} title="Remove from department">
                       <UserMinus size={16} />
                     </button>
                   )}
