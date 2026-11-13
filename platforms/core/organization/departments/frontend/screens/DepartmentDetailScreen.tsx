@@ -29,14 +29,30 @@ import { teamsApi } from '@apex/workforce-teams/api';
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 
-function Avatar({ name, avatar, size = 'sm' }: { name: string; avatar?: string; size?: 'sm' | 'md' }) {
+/** Two initials, as Users and Roles shows them ("Pratik Sambherao" -> "PS"). */
+function initialsOf(name?: string | null): string {
+  const initials = String(name ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase();
+  return initials || 'U';
+}
+
+/**
+ * The person's uploaded photo (photoUrl), as on Users and Roles; their
+ * initials when there is none or it fails to load. `avatar` on a user is a
+ * colour code, not a picture, so it is never used as an image.
+ */
+function Avatar({ name, photoUrl, size = 'sm' }: { name: string; photoUrl?: string | null; size?: 'sm' | 'md' }) {
+  const [failed, setFailed] = useState(false);
   const dim = size === 'md' ? 'w-10 h-10 text-sm' : 'w-8 h-8 text-xs';
-  if (avatar) {
-    return <img src={avatar} alt={name} className={`${dim} rounded-full object-cover flex-shrink-0`} />;
+  if (photoUrl && !failed) {
+    return <img src={photoUrl} alt={`${name} profile photo`} onError={() => setFailed(true)} className={`${dim} rounded-full object-cover flex-shrink-0`} />;
   }
   return (
-    <div className={`${dim} rounded-full bg-indigo-100 text-indigo-700 font-semibold flex items-center justify-center flex-shrink-0`}>
-      {name?.charAt(0)?.toUpperCase()}
+    <div
+      className={`${dim} apex-user-initials rounded-full font-semibold flex items-center justify-center flex-shrink-0 border`}
+      style={{ backgroundColor: 'var(--accent-subtle)', borderColor: 'var(--accent-border)' }}
+      aria-label={`${name} initials`}
+    >
+      {initialsOf(name)}
     </div>
   );
 }
@@ -395,7 +411,7 @@ export default function DepartmentDetailScreen() {
               style={{ backgroundColor: 'var(--bg-tertiary)', borderColor: 'var(--border-primary)' }}
               title={`Open ${person.name}'s profile`}
             >
-              <Avatar name={person.name} avatar={person.avatar} />
+              <Avatar name={person.name} photoUrl={person.photoUrl} />
               <span className="text-sm font-medium truncate w-full" style={{ color: 'var(--text-primary)' }}>{person.name}</span>
               <span className="text-xs px-2 py-0.5 rounded-md border" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }}>
                 {roleLabel(person.role?.name)}
@@ -470,7 +486,7 @@ export default function DepartmentDetailScreen() {
                 {head ? (
                   <>
                     <button onClick={() => openProfile(head.id, dept.id, dept.name)} className="flex items-center gap-3 flex-1 min-w-0 text-left" title={`Open ${head.name}'s profile`}>
-                      <Avatar name={head.name} avatar={head.avatar} />
+                      <Avatar name={head.name} photoUrl={head.photoUrl} />
                       <span className="min-w-0">
                         <span className="block text-sm font-medium truncate" style={{ color: 'var(--success-text)' }}>{head.name}</span>
                         <span className="block text-xs" style={{ color: 'var(--success-text)' }}>Department head</span>
@@ -504,7 +520,7 @@ export default function DepartmentDetailScreen() {
                   <div className="flex items-center gap-3 rounded-lg border px-4 py-3 mx-auto w-full max-w-sm" style={{ backgroundColor: 'var(--accent-subtle)', borderColor: 'var(--accent-border)' }}>
                     {lead ? (
                       <button onClick={() => openProfile(lead.id, dept.id, dept.name)} className="flex items-center gap-3 flex-1 min-w-0 text-left" title={`Open ${lead.name}'s profile`}>
-                        <Avatar name={lead.name} avatar={lead.avatar} />
+                        <Avatar name={lead.name} photoUrl={lead.photoUrl} />
                         <span className="min-w-0">
                           <span className="flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--accent-text)' }}>
                             <span className="truncate">{lead.name}</span>
@@ -578,7 +594,7 @@ export default function DepartmentDetailScreen() {
                     onMouseEnter={(e) => { if (selectedUserId !== u.id) e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
                     onMouseLeave={(e) => { if (selectedUserId !== u.id) e.currentTarget.style.backgroundColor = 'transparent'; }}
                   >
-                    <Avatar name={u.name} avatar={u.avatar} />
+                    <Avatar name={u.name} photoUrl={u.photoUrl} />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{u.name}</p>
                       <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>{u.email}</p>
@@ -648,7 +664,7 @@ export default function DepartmentDetailScreen() {
                     onMouseEnter={(e) => { if (selectedManagerId !== u.id) e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
                     onMouseLeave={(e) => { if (selectedManagerId !== u.id) e.currentTarget.style.backgroundColor = 'transparent'; }}
                   >
-                    <Avatar name={u.name} avatar={u.avatar} />
+                    <Avatar name={u.name} photoUrl={u.photoUrl} />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{u.name}</p>
                       <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>{u.email}</p>

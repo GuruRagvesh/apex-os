@@ -15,6 +15,7 @@ const MEMBER_SELECT = {
   name: true,
   email: true,
   avatar: true,
+  photoUrl: true,
   isActive: true,
   departmentId: true,
   role: { select: { id: true, name: true, level: true } },
@@ -25,6 +26,7 @@ const MANAGER_SELECT = {
   name: true,
   email: true,
   avatar: true,
+  photoUrl: true,
   isActive: true,
   role: { select: { id: true, name: true } },
 };
