@@ -68,15 +68,21 @@ describe('Sonali 3 / 7: New Team inside Departments, teams shown per department'
     }
   });
 
-  it('each department page shows one Members list with the team strip inside it, and no Active Tickets box', () => {
-    const box = deptDetail.indexOf('{/* Members (teams live inside this one list) */}');
+  it('each department page shows its people as one structure (head, team lead, members) with the team lines inside it', () => {
+    const box = deptDetail.indexOf('{/* Members (teams live inside this one list): the department as a structure */}');
     const teams = deptDetail.indexOf('<DepartmentTeamsPanel');
-    const members = deptDetail.indexOf('{/* Members List */}');
+    const members = deptDetail.indexOf('// Members List:');
     expect(box).toBeGreaterThan(-1);
     expect(teams).toBeGreaterThan(box);
     expect(members).toBeGreaterThan(teams);
     expect(deptDetail).not.toContain('role="tablist"');
     expect(deptDetail).not.toContain('Active Tickets');
+    // Clicking a person opens the Users and Roles profile page.
+    expect(deptDetail).toContain('/users/${personId}/profile?from=department');
+    // Every action stays: name, head, people, teams.
+    for (const title of ['Edit department name', 'Change department head', 'Remove Department Head', 'Set as Team Lead', 'Remove from department', 'Add Member', 'New Team']) {
+      expect(deptDetail).toContain(title);
+    }
     expect(deptDetail).not.toContain('router.push(`/teams/');
   });
 

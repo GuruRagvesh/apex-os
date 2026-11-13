@@ -401,21 +401,14 @@ function AddToTeam({ team, onDone, flush = false }: { team: any; onDone: () => v
 // ── One team's actions as icons (Members header, single-team departments) ──
 
 export function TeamActionButtons({ team, departmentName }: { team: any; departmentName: string }) {
-  const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   return (
     <>
       <div className="flex items-center gap-1">
-        <button onClick={() => setAdding((v) => !v)} className="p-1.5 rounded text-slate-500 hover:text-blue-500" title={`Add a person to ${team.name}`} aria-expanded={adding}><UserPlus size={16} /></button>
         <button onClick={() => setEditing(true)} className="p-1.5 rounded text-slate-500 hover:text-blue-500" title={`Edit ${team.name}`}><Pencil size={16} /></button>
         <button onClick={() => setDeleting(true)} className="p-1.5 rounded text-slate-500 hover:text-red-500" title={`Delete ${team.name}`}><Trash2 size={16} /></button>
       </div>
-      {adding && (
-        <div className="basis-full">
-          <AddToTeam team={team} onDone={() => setAdding(false)} flush />
-        </div>
-      )}
       {editing && <EditTeamDialog team={team} departmentName={departmentName} onClose={() => setEditing(false)} />}
       {deleting && <DeleteTeamDialog team={team} onClose={() => setDeleting(false)} />}
     </>

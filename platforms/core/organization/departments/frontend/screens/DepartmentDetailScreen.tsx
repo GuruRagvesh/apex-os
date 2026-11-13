@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { rolesApi } from '@apex/core-organization-roles/api';
@@ -60,13 +60,18 @@ export default function DepartmentDetailScreen() {
 
   // Add member modal
   const [showAddMember, setShowAddMember] = useState(false);
-  // One Members list. Teams show as a strip above it (edit, delete, add a
-  // person); in the list a team lead gets a crown, and with two or more teams
-  // each person shows which team(s) they are in.
+  // The department is drawn as a structure: head, then each team's lead
+  // (crown), then that team's people; anyone in no team comes last.
   const [showNewTeam, setShowNewTeam] = useState(false);
   const teams = useDepartmentTeamMembership(id);
-  const teamsOf = (userId: string) => teams.filter((t) => t.memberIds.includes(userId));
-  const leadsTeam = (userId: string) => teams.some((t) => t.teamLeadId === userId || t.teamLead?.id === userId);
+  // Even column counts only, so the line between rows runs through a gap, never through a box.
+  const [tileColumns, setTileColumns] = useState(4);
+  useEffect(() => {
+    const pick = () => setTileColumns(window.innerWidth < 768 ? 2 : 4);
+    pick();
+    window.addEventListener('resize', pick);
+    return () => window.removeEventListener('resize', pick);
+  }, []);
   const removeFromTeamMutation = useMutation({
     mutationFn: ({ teamId, userId }: { teamId: string; userId: string }) => teamsApi.removeMember(teamId, userId),
     onSuccess: (_data, vars) => {
@@ -123,6 +128,11 @@ export default function DepartmentDetailScreen() {
   // Backend now guarantees at most one entry — a department has exactly one Department Head.
   const managerList: any[] = Array.isArray(deptManagers) ? deptManagers : [];
   const departmentHead = managerList[0] ?? null;
+
+  // "INTERN" -> "Intern", "SUPER_ADMIN" -> "Super admin" (no uppercase badges).
+  const roleLabel = (role?: string) => (role ? role.charAt(0) + role.slice(1).toLowerCase().replace(/_/g, ' ') : '');
+  const openProfile = (personId: string, deptId: string, deptName: string) =>
+    router.push(`/users/${personId}/profile?from=department&deptId=${deptId}&deptName=${encodeURIComponent(deptName)}`);
 
   // Users not already in this dept — search filtering handled by modal below
   const nonMembers = allUsers.filter(
@@ -275,24 +285,20 @@ export default function DepartmentDetailScreen() {
         { label: 'Departments', href: '/departments' },
         { label: dept.name },
       ]} />
-      {/* Back + Header */}
-      <div className="flex items-start gap-3">
+      {/* Back + Header: name (editable), counts and every department action */}
+      <div className="flex items-start gap-3 flex-wrap">
         <button
           onClick={() => router.push('/departments')}
           className="p-2 rounded-lg transition-colors mt-0.5"
+          aria-label="Back to departments"
           onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
           onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
         >
           <ArrowLeft size={18} style={{ color: 'var(--text-secondary)' }} />
         </button>
-        <div className="flex-1">
+        <div className="flex-1 min-w-0 basis-64">
           <div className="flex items-center gap-3 flex-wrap">
-            {/* Color badge */}
-            <div
-              className="w-8 h-8 rounded-lg flex-shrink-0"
-              style={{ backgroundColor: color }}
-            />
-            {/* Name + inline edit */}
+            <span className="w-4 h-4 rounded-full flex-shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />
             {editingName ? (
               <div className="flex items-center gap-2">
                 <input
@@ -303,28 +309,24 @@ export default function DepartmentDetailScreen() {
                     if (e.key === 'Enter') patchMutation.mutate({ name: nameVal });
                     if (e.key === 'Escape') setEditingName(false);
                   }}
-                  className="text-xl font-bold text-slate-800 border-b-2 border-indigo-500 outline-none bg-transparent"
+                  className="apex-input"
+                  aria-label="Department name"
                 />
-                <button
-                  onClick={() => nameVal.trim() && patchMutation.mutate({ name: nameVal.trim() })}
-                  className="p-1 text-green-600 hover:bg-green-50 rounded"
-                >
+                <button onClick={() => nameVal.trim() && patchMutation.mutate({ name: nameVal.trim() })} className="p-1 rounded" style={{ color: 'var(--success-text)' }} title="Save name">
                   <Check size={16} />
                 </button>
-                <button
-                  onClick={() => setEditingName(false)}
-                  className="p-1 text-slate-400 hover:bg-slate-100 rounded"
-                >
+                <button onClick={() => setEditingName(false)} className="p-1 rounded text-slate-500" title="Cancel">
                   <X size={16} />
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{dept.name}</h1>
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="apex-page-title truncate">{dept.name}</h1>
                 {isAdmin && (
                   <button
                     onClick={() => { setNameVal(dept.name); setEditingName(true); }}
-                    className="p-1.5 hover:bg-slate-100 rounded-lg transition-colors text-slate-400 hover:text-slate-600"
+                    className="p-1.5 rounded-lg transition-colors text-slate-500 hover:text-slate-600"
+                    title="Edit department name"
                   >
                     <Edit2 size={14} />
                   </button>
@@ -333,91 +335,30 @@ export default function DepartmentDetailScreen() {
             )}
           </div>
         </div>
-      </div>
-
-      {/* Department Head — singular, real source of truth via ManagerDeptAccess */}
-      <div className="apex-card overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
-          <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-            Department Head
-          </h2>
+        {/* Department actions: add people, new team, and the one team's add, edit and delete */}
+        <div className="flex items-center gap-2 flex-wrap justify-end">
           {isAdmin && (
-            <button
-              onClick={() => setShowAddManager(true)}
-              className="flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium"
-            >
-              <UserPlus size={15} />
-              {departmentHead ? 'Change Head' : 'Assign Head'}
+            <button onClick={() => setShowAddMember(true)} className="apex-btn apex-btn-secondary text-xs">
+              <UserPlus size={14} />
+              Add Member
             </button>
           )}
-        </div>
-        <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-          {!departmentHead && (
-            <p className="text-sm text-center py-8" style={{ color: 'var(--text-tertiary)' }}>No department head assigned</p>
+          {canManageTeams && (
+            <button onClick={() => setShowNewTeam(true)} className="apex-btn apex-btn-secondary text-xs">
+              <Plus size={14} />
+              New Team
+            </button>
           )}
-          {departmentHead && (
-            <div
-              className="flex items-center gap-3 px-5 py-3 transition-colors"
-              onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
-            >
-              <div className="cursor-pointer flex items-center gap-3 flex-1 min-w-0" onClick={() => router.push(`/users/${departmentHead.id}?from=department&deptId=${dept.id}&deptName=${encodeURIComponent(dept.name)}`)}>
-                <Avatar name={departmentHead.name} avatar={departmentHead.avatar} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{departmentHead.name}</p>
-                  <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>{departmentHead.email}</p>
-                </div>
-              </div>
-              <span className="text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0" style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent-text)', border: '1px solid var(--accent-border)' }}>
-                {departmentHead.role?.name}
-              </span>
-              {isAdmin && (
-                <button
-                  onClick={() => { if (confirm(`Remove ${departmentHead.name} as Department Head?`)) removeManagerMutation.mutate(departmentHead.id); }}
-                  disabled={removeManagerMutation.isPending}
-                  className="p-1 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded transition-colors flex-shrink-0"
-                  title="Remove Department Head"
-                >
-                  <UserMinus size={13} />
-                </button>
-              )}
-            </div>
+          {canManageTeams && teams.length === 1 && (
+            <TeamActionButtons team={teams[0]} departmentName={dept.name} />
           )}
         </div>
       </div>
 
-      {/* Members (teams live inside this one list) */}
-      <div className="apex-card overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b flex-wrap" style={{ borderColor: 'var(--border-subtle)' }}>
-          <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-            Members
-            <span className="ml-2 text-xs font-normal" style={{ color: 'var(--text-tertiary)' }}>
-              ({dept.users?.length ?? 0})
-            </span>
-          </h2>
-          {/* People are added on the team line; Add Member shows only while the department has no team. */}
-          <div className="flex items-center gap-2 flex-wrap justify-end">
-            {isAdmin && teams.length === 0 && (
-              <button onClick={() => setShowAddMember(true)} className="apex-btn apex-btn-secondary text-xs">
-                <UserPlus size={14} />
-                Add Member
-              </button>
-            )}
-            {canManageTeams && (
-              <button onClick={() => setShowNewTeam(true)} className="apex-btn apex-btn-secondary text-xs">
-                <Plus size={14} />
-                New Team
-              </button>
-            )}
-            {/* One team: its add, edit and delete sit here instead of a team line. */}
-            {canManageTeams && teams.length === 1 && (
-              <TeamActionButtons team={teams[0]} departmentName={dept.name} />
-            )}
-          </div>
-        </div>
-
-        {/* Team strip: each team's name, lead and size, with edit, delete and add a person (QC: Sonali 3 / 7). */}
-        <div>
+      {/* Members (teams live inside this one list): the department as a structure */}
+      <div className="apex-card p-5 sm:p-6">
+        {/* Two or more teams: one line per team with its add, edit and delete (QC: Sonali 3 / 7). */}
+        <div className="mb-4 empty:mb-0">
           <DepartmentTeamsPanel
             department={{ id: dept.id, name: dept.name }}
             departments={departmentList}
@@ -428,92 +369,181 @@ export default function DepartmentDetailScreen() {
           />
         </div>
 
-        {/* Members List */}
-        <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-          {dept.users?.length === 0 && (
-            <p className="text-sm text-center py-8" style={{ color: 'var(--text-tertiary)' }}>No members yet</p>
-          )}
-          {[...(dept.users ?? [])]
-            .sort((a: any, b: any) => Number(leadsTeam(b.id)) - Number(leadsTeam(a.id)))
-            .map((m: any) => (
+        {(() => {
+          const head = departmentHead ?? dept.departmentHead ?? null;
+          const people: any[] = dept.users ?? [];
+          const headId = head?.id;
+          // Members List: every person under their team's lead; anyone in no team at the end.
+          const branches = teams.map((team) => {
+            const leadId = team.teamLeadId ?? team.teamLead?.id ?? null;
+            const lead = people.find((p) => p.id === leadId) ?? team.teamLead ?? null;
+            const members = people.filter((p) => team.memberIds.includes(p.id) && p.id !== leadId && p.id !== headId);
+            return { team, lead, members };
+          });
+          const inATeam = new Set<string>(teams.flatMap((team) => [...team.memberIds, team.teamLeadId ?? team.teamLead?.id].filter(Boolean)));
+          const unteamed = people.filter((p) => !inATeam.has(p.id) && p.id !== headId);
+
+          const Connector = () => <div className="w-px h-5 mx-auto" style={{ backgroundColor: 'var(--border-primary)' }} aria-hidden="true" />;
+
+          const PersonTile = ({ person, team }: { person: any; team?: any }) => (
             <div
-              key={m.id}
-              className="flex items-center gap-3 px-5 py-3 transition-colors"
-              onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+              role="button"
+              tabIndex={0}
+              onClick={() => openProfile(person.id, dept.id, dept.name)}
+              onKeyDown={(e) => { if (e.key === 'Enter') openProfile(person.id, dept.id, dept.name); }}
+              className="rounded-lg border p-3 flex flex-col items-center text-center gap-1.5 min-w-0 cursor-pointer transition-colors"
+              style={{ backgroundColor: 'var(--bg-tertiary)', borderColor: 'var(--border-primary)' }}
+              title={`Open ${person.name}'s profile`}
             >
-              <div className="cursor-pointer flex items-center gap-3 flex-1 min-w-0" onClick={() => router.push(`/users/${m.id}?from=department&deptId=${dept.id}&deptName=${encodeURIComponent(dept.name)}`)}>
-                <Avatar name={m.name} avatar={m.avatar} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
-                    <span className="truncate">{m.name}</span>
-                    {leadsTeam(m.id) && <Crown size={12} className="flex-shrink-0" style={{ color: 'var(--warning-text)' }} aria-label="Team lead" />}
-                  </p>
-                  <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>{m.email}</p>
-                  {teams.length > 1 && teamsOf(m.id).length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-1" onClick={(e) => e.stopPropagation()}>
-                      {teamsOf(m.id).map((t) => (
-                        <span key={t.id} className="apex-badge-accent inline-flex items-center gap-1 text-xs px-1.5 py-0.5">
-                          {t.name}
-                          {canManageTeams && (
-                            <button onClick={() => confirmRemoveFromTeam(t, m)} title={`Remove from ${t.name}`} aria-label={`Remove ${m.name} from ${t.name}`}>
-                              <X size={11} />
-                            </button>
-                          )}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {/* Phone width: role and tickets move under the name so the name keeps its room. */}
-                  <p className="sm:hidden text-xs truncate" style={{ color: 'var(--text-tertiary)' }}>
-                    {m.role?.name} · {m._count?.assignedTickets ?? 0} tickets
-                  </p>
-                </div>
-              </div>
-              <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0" style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent-text)', border: '1px solid var(--accent-border)' }}>
-                {m.role?.name}
+              <Avatar name={person.name} avatar={person.avatar} />
+              <span className="text-sm font-medium truncate w-full" style={{ color: 'var(--text-primary)' }}>{person.name}</span>
+              <span className="text-xs px-2 py-0.5 rounded-md border" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }}>
+                {roleLabel(person.role?.name)}
               </span>
-              <span className="hidden sm:inline text-xs flex-shrink-0" style={{ color: 'var(--text-tertiary)' }}>
-                {m._count?.assignedTickets ?? 0} tickets
-              </span>
-              {(isAdmin || canManageTeams) && (
-                <div className="flex items-center gap-1 flex-shrink-0">
-                  {canManageTeams && teams.length === 1 && teamsOf(m.id).length === 1 && (
-                    <button
-                      onClick={() => confirmRemoveFromTeam(teams[0], m)}
-                      disabled={removeFromTeamMutation.isPending}
-                      className="p-1 text-slate-500 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
-                      title={`Remove from ${teams[0].name}`}
-                    >
-                      <UserX size={14} />
+              {(isAdmin || (canManageTeams && team)) && (
+                <div className="flex items-center justify-center gap-1 mt-1 pt-2 border-t w-full" style={{ borderColor: 'var(--border-primary)' }} onClick={(e) => e.stopPropagation()}>
+                  {canManageTeams && team && (
+                    <button onClick={() => confirmRemoveFromTeam(team, person)} disabled={removeFromTeamMutation.isPending} className="p-1.5 rounded transition-colors" style={{ color: 'var(--text-secondary)' }} title={`Remove from ${team.name}`}>
+                      <UserX size={16} />
                     </button>
                   )}
-                  {isAdmin && m.role?.name !== 'TEAM_LEAD' && m.role?.name !== 'MANAGER' && (
-                    <button
-                      onClick={() => setTeamLeadMutation.mutate(m.id)}
-                      disabled={setTeamLeadMutation.isPending}
-                      className="p-1 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded transition-colors"
-                      title="Set as Team Lead"
-                    >
-                      <Crown size={13} />
+                  {isAdmin && person.role?.name !== 'TEAM_LEAD' && person.role?.name !== 'MANAGER' && (
+                    <button onClick={() => setTeamLeadMutation.mutate(person.id)} disabled={setTeamLeadMutation.isPending} className="p-1.5 rounded transition-colors" style={{ color: 'var(--text-secondary)' }} title="Set as Team Lead">
+                      <Crown size={16} />
                     </button>
                   )}
                   {isAdmin && (
-                    <button
-                      onClick={() => { if (confirm(`Remove ${m.name} from this department?`)) removeMemberMutation.mutate(m.id); }}
-                      disabled={removeMemberMutation.isPending}
-                      className="p-1 text-slate-500 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
-                      title="Remove from department"
-                    >
-                      <UserMinus size={14} />
+                    <button onClick={() => { if (confirm(`Remove ${person.name} from this department?`)) removeMemberMutation.mutate(person.id); }} disabled={removeMemberMutation.isPending} className="p-1.5 rounded transition-colors" style={{ color: 'var(--danger-text)' }} title="Remove from department">
+                      <UserMinus size={16} />
                     </button>
                   )}
                 </div>
               )}
-              <ExternalLink size={13} className="text-slate-300 cursor-pointer" onClick={() => router.push(`/users/${m.id}?from=department&deptId=${dept.id}&deptName=${encodeURIComponent(dept.name)}`)} />
             </div>
-          ))}
-        </div>
+          );
+
+          // Member boxes in rows; a line runs from the box above, along each
+          // row, and down into every box, so each person is joined to the tree.
+          const line = 'var(--border-primary)';
+          const GAP = 12;
+          const TileGrid = ({ list, team }: { list: any[]; team?: any }) => {
+            const columns = Math.max(1, Math.min(tileColumns, list.length));
+            const rows: any[][] = [];
+            for (let i = 0; i < list.length; i += columns) rows.push(list.slice(i, i + columns));
+            const colWidth = `((100% - ${(columns - 1) * GAP}px) / ${columns})`;
+            const centre = (i: number) => `calc(${colWidth} * ${i + 0.5} + ${i * GAP}px)`;
+            return (
+              <div>
+                {rows.map((row, r) => {
+                  const lastCentreLeftOfMiddle = row.length * 2 - 1 < columns;
+                  return (
+                    <div key={r}>
+                      {r > 0 && <Connector />}
+                      <div className="relative">
+                        {columns > 1 && (
+                          <div
+                            className="absolute top-0 h-px"
+                            style={{ backgroundColor: line, left: centre(0), right: lastCentreLeftOfMiddle ? '50%' : `calc(100% - ${centre(row.length - 1)})` }}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <div className="grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: `0 ${GAP}px` }}>
+                          {row.map((p) => (
+                            <div key={p.id} className="min-w-0">
+                              <div className="w-px h-4 mx-auto" style={{ backgroundColor: line }} aria-hidden="true" />
+                              <PersonTile person={p} team={team} />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          };
+
+          return (
+            <div>
+              {/* Department head, in green so the top of the structure stands out */}
+              <div className="flex items-center gap-3 rounded-lg border px-4 py-3 mx-auto w-full max-w-sm" style={{ backgroundColor: 'var(--success-bg)', borderColor: 'var(--success-fill)' }}>
+                {head ? (
+                  <>
+                    <button onClick={() => openProfile(head.id, dept.id, dept.name)} className="flex items-center gap-3 flex-1 min-w-0 text-left" title={`Open ${head.name}'s profile`}>
+                      <Avatar name={head.name} avatar={head.avatar} />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium truncate" style={{ color: 'var(--success-text)' }}>{head.name}</span>
+                        <span className="block text-xs" style={{ color: 'var(--success-text)' }}>Department head</span>
+                      </span>
+                    </button>
+                    {isAdmin && (
+                      <div className="flex items-center gap-0.5">
+                        <button onClick={() => setShowAddManager(true)} className="p-1 text-slate-500 hover:text-blue-500 rounded" title="Change department head"><UserPlus size={14} /></button>
+                        <button onClick={() => { if (confirm(`Remove ${head.name} as Department Head?`)) removeManagerMutation.mutate(head.id); }} disabled={removeManagerMutation.isPending} className="p-1 text-slate-500 hover:text-red-500 rounded" title="Remove Department Head"><UserMinus size={14} /></button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <span className="flex-1 text-sm" style={{ color: 'var(--text-tertiary)' }}>No department head yet</span>
+                    {isAdmin && (
+                      <button onClick={() => setShowAddManager(true)} className="apex-btn apex-btn-secondary text-xs"><UserPlus size={14} /> Assign Head</button>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {people.length === 0 && teams.length === 0 && (
+                <p className="text-sm text-center pt-6" style={{ color: 'var(--text-tertiary)' }}>No members yet</p>
+              )}
+
+              {/* One branch per team: its lead, then its people */}
+              {branches.map(({ team, lead, members }) => (
+                <div key={team.id}>
+                  <Connector />
+                  <div className="flex items-center gap-3 rounded-lg border px-4 py-3 mx-auto w-full max-w-sm" style={{ backgroundColor: 'var(--accent-subtle)', borderColor: 'var(--accent-border)' }}>
+                    {lead ? (
+                      <button onClick={() => openProfile(lead.id, dept.id, dept.name)} className="flex items-center gap-3 flex-1 min-w-0 text-left" title={`Open ${lead.name}'s profile`}>
+                        <Avatar name={lead.name} avatar={lead.avatar} />
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--accent-text)' }}>
+                            <span className="truncate">{lead.name}</span>
+                            <Crown size={13} className="flex-shrink-0" aria-label="Team lead" />
+                          </span>
+                          <span className="block text-xs truncate" style={{ color: 'var(--accent-text)' }}>Leads {team.name}</span>
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="flex-1 text-sm" style={{ color: 'var(--accent-text)' }}>{team.name} has no team lead yet</span>
+                    )}
+                    {lead && canManageTeams && people.some((p) => p.id === lead.id) && (
+                      <button onClick={() => confirmRemoveFromTeam(team, lead)} disabled={removeFromTeamMutation.isPending} className="p-1 rounded" style={{ color: 'var(--accent-text)' }} title={`Remove from ${team.name}`}>
+                        <UserX size={14} />
+                      </button>
+                    )}
+                  </div>
+                  {members.length > 0 && (
+                    <>
+                      <Connector />
+                      <TileGrid list={members} team={team} />
+                    </>
+                  )}
+                </div>
+              ))}
+
+              {/* People in no team (or every member, when the department has no team) */}
+              {unteamed.length > 0 && (
+                <div>
+                  <Connector />
+                  {teams.length > 0 && (
+                    <p className="text-xs text-center pb-2" style={{ color: 'var(--text-secondary)' }}>Not in a team</p>
+                  )}
+                  <TileGrid list={unteamed} />
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Add Member Modal */}
