@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { MAX_REQUIREMENT_FILE_BYTES, normalizeFileName, REQUIREMENT_FILE_MIME_TYPES, verifyRequirementFile } from '../../src/modules/business/sales-crm/requirements/requirement-file.rules';
+import { isStorageContentRejection, MAX_REQUIREMENT_FILE_BYTES, normalizeFileName, REQUIREMENT_FILE_MIME_TYPES, verifyRequirementFile } from '../../src/modules/business/sales-crm/requirements/requirement-file.rules';
 import { ALLOWED_MIME_TYPES, fileOf, VALID_BODIES } from '../helpers/sales-crm-file-fixtures';
 
 const status = (fn: () => unknown) => { try { fn(); return 200; } catch (e: any) { return e.getStatus?.() ?? 500; } };
@@ -121,5 +121,29 @@ describe('WP-12 requirement file names', () => {
     const result = normalizeFileName(long, pdf).fileName;
     expect(result.length).toBeLessThanOrEqual(255);
     expect(result.endsWith('.pdf')).toBe(true);
+  });
+});
+
+describe('WP-12 which object-store upload errors are the caller\'s file at fault', () => {
+  const err = (http_code: number | undefined, message: unknown) => Object.assign(new Error(String(message)), { http_code, message });
+  it('only a 400 with a known content-rejection message counts', () => {
+    for (const message of ['Invalid PDF file', 'Invalid image file', 'Invalid video file', 'Empty file', 'File size too large. Got 11000000. Maximum is 10485760.', 'Unsupported image format', 'Invalid image data']) {
+      expect({ message, hit: isStorageContentRejection(err(400, message)) }).toEqual({ message, hit: true });
+    }
+  });
+  it('authentication, rate limit, server, network and unknown 400s stay storage failures', () => {
+    expect(isStorageContentRejection(err(401, 'Invalid Signature abc'))).toBe(false);
+    expect(isStorageContentRejection(err(401, 'Invalid PDF file'))).toBe(false); // wrong status
+    expect(isStorageContentRejection(err(403, 'Invalid PDF file'))).toBe(false);
+    expect(isStorageContentRejection(err(420, 'Rate limit exceeded'))).toBe(false);
+    expect(isStorageContentRejection(err(429, 'Too many requests'))).toBe(false);
+    expect(isStorageContentRejection(err(500, 'Invalid PDF file'))).toBe(false);
+    expect(isStorageContentRejection(err(400, 'Invalid cloud_name testcloud'))).toBe(false);
+    expect(isStorageContentRejection(err(400, 'Something we have not seen'))).toBe(false);
+    expect(isStorageContentRejection(err(undefined, 'Invalid PDF file'))).toBe(false);
+    expect(isStorageContentRejection(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }))).toBe(false);
+    expect(isStorageContentRejection(null)).toBe(false);
+    expect(isStorageContentRejection('Invalid PDF file')).toBe(false);
+    expect(isStorageContentRejection({ http_code: 400, message: 5 })).toBe(false);
   });
 });

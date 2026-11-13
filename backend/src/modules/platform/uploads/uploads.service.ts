@@ -4,6 +4,9 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { v2 as cloudinary } from 'cloudinary';
 
+/** How long a signed download request for a Sales CRM file stays valid. */
+export const CRM_DOWNLOAD_VALID_SECONDS = 60;
+
 @Injectable()
 export class UploadsService {
   private configured = false;
@@ -79,25 +82,34 @@ export class UploadsService {
   }
 
   /**
-   * Reads a Sales CRM file back through authenticated delivery. The address is signed here, used once on the server and never
-   * returned or logged; the caller has already decided that this person may read the file. Only references of the CRM
-   * requirement folder are readable, at most 10 MB, within a short timeout.
+   * Reads a Sales CRM file back through Cloudinary's authenticated download API. The request is signed here and valid for
+   * a minute at most (CRM_DOWNLOAD_VALID_SECONDS), used once on the server, and neither the address nor any provider detail is
+   * returned or logged; the caller has already decided that this person may read the file. This path does not depend on the
+   * account's public delivery settings, so the files stay private. Only references of the CRM requirement folder are
+   * readable, at most 10 MB, within a short timeout. A missing object is a 404; every other provider failure (rejected or
+   * expired authorization, rate limit, server error, network, timeout) is a generic 503.
    */
   async readCrmFile(reference: string): Promise<Buffer> {
-    this.parseCrmReference(reference);
+    const { resourceType, publicId } = this.parseCrmReference(reference);
     if (!this.configured) throw new ServiceUnavailableException('Sales CRM file storage is not configured.');
-    const remoteUrl = this.signedCloudinaryUrl(reference);
+    const format = reference.split(':')[4] ? decodeURIComponent(reference.split(':')[4]) : undefined;
+    const remoteUrl = cloudinary.utils.private_download_url(publicId, format as string, {
+      resource_type: resourceType,
+      type: 'authenticated',
+      attachment: false,
+      expires_at: Math.floor(Date.now() / 1000) + CRM_DOWNLOAD_VALID_SECONDS,
+    });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     try {
       const response = await (globalThis as any).fetch(remoteUrl, { signal: controller.signal });
       if (response?.status === 404) throw new NotFoundException('The stored file is no longer available.');
-      if (!response?.ok) throw new BadGatewayException('File storage could not be reached');
+      if (!response?.ok) throw new ServiceUnavailableException('File storage could not be reached');
       const bytes = Buffer.from(await response.arrayBuffer());
-      if (bytes.length > 10 * 1024 * 1024) throw new BadGatewayException('The stored file is larger than expected');
+      if (bytes.length > 10 * 1024 * 1024) throw new ServiceUnavailableException('The stored file is larger than expected');
       return bytes;
     } catch (error) {
-      if (error instanceof NotFoundException || error instanceof BadGatewayException) throw error;
+      if (error instanceof NotFoundException || error instanceof ServiceUnavailableException) throw error;
       throw new ServiceUnavailableException('File storage could not be reached');
     } finally {
       clearTimeout(timer);

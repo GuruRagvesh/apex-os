@@ -8,7 +8,7 @@ import { SalesCrmEventsService } from '../common/sales-crm-events.service';
 import { SalesCrmIdempotencyService } from '../common/sales-crm-idempotency.service';
 import { runIdempotently } from '../common/sales-crm-idempotent-run';
 import { RequirementAccessPolicy } from '../requirements/requirement-access.policy';
-import { verifyRequirementFile, type RequirementFileInput } from '../requirements/requirement-file.rules';
+import { isStorageContentRejection, verifyRequirementFile, type RequirementFileInput } from '../requirements/requirement-file.rules';
 import { RequirementsService } from '../requirements/requirements.service';
 import { UploadRequirementDocumentDto } from './dto/sourcing.dto';
 
@@ -266,6 +266,10 @@ export class RequirementFilesService {
   }
 
   private storageError(error: unknown, action: string, requirementId?: string): Error {
+    // The store itself refused the file's content: the caller's file is at fault, so say so without provider detail.
+    if (action === 'store' && isStorageContentRejection(error)) {
+      return new BadRequestException({ code: SALES_CRM_ERROR.FILE_CONTENT_NOT_ALLOWED, message: 'The file could not be accepted. Check that it is a valid, uncorrupted PDF, Word, Excel, PNG or JPEG file.' });
+    }
     if (error instanceof NotFoundException) return new NotFoundException({ code: SALES_CRM_ERROR.STORED_FILE_MISSING, message: 'The stored file is no longer available.' });
     if (error instanceof ServiceUnavailableException) return new ServiceUnavailableException({ code: SALES_CRM_ERROR.STORAGE_UNAVAILABLE, message: 'File storage is not available right now. Try again later.' });
     this.logger.error(`File storage ${action} failed${requirementId ? ` for requirement ${requirementId}` : ''} (${(error as Error)?.name ?? 'error'})`);

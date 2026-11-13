@@ -129,6 +129,17 @@ export function verifyRequirementFile(file: RequirementFileInput | undefined, de
   return { fileName, mimeType, sizeBytes: received, sha256: createHash('sha256').update(file.buffer).digest('hex') };
 }
 
+/**
+ * Whether an error from the object store's upload call is a confirmed rejection of the file's own content (400 with one of the
+ * messages the store uses for a file it cannot accept). Anything else (authentication, rate limit, server or network failure,
+ * a 400 with an unknown message) is not the caller's doing and stays a storage failure.
+ */
+export function isStorageContentRejection(error: unknown): boolean {
+  const e = error as { http_code?: unknown; message?: unknown } | null;
+  if (!e || e.http_code !== 400 || typeof e.message !== 'string') return false;
+  return [/^invalid (pdf|image|video|raw)? ?file/i, /^empty file/i, /file size too large/i, /^unsupported (image|file|video|pdf) ?(format|type)?/i, /^invalid (image|pdf) (data|format)/i].some((pattern) => pattern.test(e.message as string));
+}
+
 /** Document categories whose content carries client commercial terms or trainer rates. */
 export const CLIENT_COMMERCIAL_CATEGORIES: readonly string[] = ['CLIENT_PO', 'CLIENT_INVOICE'];
 export const TRAINER_COMMERCIAL_CATEGORIES: readonly string[] = ['TRAINER_PO', 'TRAINER_INVOICE'];

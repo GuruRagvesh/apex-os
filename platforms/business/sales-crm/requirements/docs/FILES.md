@@ -44,7 +44,7 @@ second extension such as `po.pdf.docx` or `po.exe.pdf`); SHA-256 of the bytes.
 
 **Upload.** Resolve the requirement from the caller's scope (404) → check `sourcing.work` and the sourcing-lead relationship or
 scope (403) → verify the bytes → replay check → store the object → one transaction under the requirement row lock: next version in
-the category, file row, document row, activity, audit/event → return metadata. If the object store fails, nothing is written (503). If
+the category, file row, document row, activity, audit/event → return metadata. If the object store fails, nothing is written. A confirmed rejection of the file's own content by the store (for example an invalid PDF) is a 400 file error; authentication, rate-limit, network and server failures, and any 400 with an unrecognised message, are a generic 503. If
 the transaction fails for any reason (including the audit write), the object is removed. If that removal also fails, the original error
 still surfaces, no row exists, and the leftover object is logged with the requirement id for manual clean-up.
 
@@ -57,9 +57,8 @@ concurrent uploads and link registrations get distinct, consecutive versions.
 
 **Download.** Resolve the requirement from the caller's scope → the document must belong to it → the caller must be allowed to read that
 category now (client purchase orders and invoices follow the budget rule; trainer purchase orders and invoices follow the trainer-rate
-rule, with one approved exception below; other categories follow the requirement) → read through authenticated delivery, signing the address on the server and never
-returning it → verify the checksum → stream with `Content-Disposition: attachment`, `Cache-Control: private, no-store`,
-`X-Content-Type-Options: nosniff` and a restrictive `Content-Security-Policy`. Storage down is 503, a missing object is 404, a
+rule, with one approved exception below; other categories follow the requirement) → read through Cloudinary's authenticated download API (a signed request valid for one minute, made on the server; it does not depend on the account's public delivery settings, so files stay private) and never returning or logging the address → verify the checksum → stream with `Content-Disposition: attachment`, `Cache-Control: private, no-store`,
+`X-Content-Type-Options: nosniff` and a restrictive `Content-Security-Policy`. A missing object is 404; every other provider failure (rejected or expired authorization, rate limit, server error, network, timeout) is a generic 503 with no provider detail; a
 failed integrity check is 502. Entitlement is read from the current session on every request, so a revoked person is refused at once.
 
 **Uploader exception (Trainer PO only).** The person who uploaded a Trainer PO may read that file back, but only while they are, right now, an active user, hold `sourcing.work` in their current entitlement, and have the requirement in their current scope. These are checked live on every list, detail and download request, so a revoked entitlement, an inactive account or a lost scope ends the access at once, and "I uploaded it" never overrides requirement visibility (an out-of-scope uploader gets 404). It does not apply to another person's upload, to trainer invoices, or to client purchase orders and invoices. Everyone else still needs the trainer-rate rule; administrators and category-authorised people are unchanged. A file or document id alone never authorizes anything.
