@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { viewDepartmentOf } from './view-scope';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from './view-scope';
 
 const LEADER_ROLES = ['TEAM_LEAD', 'MANAGER'] as const;
 const COMPANY_TARGET_ROLES = ['MANAGER', 'TEAM_LEAD', 'EMPLOYEE', 'INTERN'];
@@ -55,11 +55,15 @@ export class OperationalHierarchyScopeService {
     if (companyWide) {
       // An admin's top-bar department replaces "the whole company" and locks
       // any page-level department filter to itself.
-      const departmentId = viewDepartmentOf(viewer) ?? options.departmentId ?? undefined;
+      // The top-bar department also counts the managers who head it.
+      const viewDept = viewDepartmentOf(viewer);
+      const departmentId = viewDept ?? options.departmentId ?? undefined;
+      const userIds = await this.findEligibleUsers(COMPANY_TARGET_ROLES, viewer.id, departmentId, undefined, Boolean(viewDept));
+      if (options.includeSelf) userIds.unshift(viewer.id);
       return {
         role,
         departmentId: departmentId ?? null,
-        userIds: await this.findEligibleUsers(COMPANY_TARGET_ROLES, viewer.id, departmentId),
+        userIds: [...new Set(userIds)],
         sources: ['COMPANY'],
       };
     }
@@ -210,7 +214,7 @@ export class OperationalHierarchyScopeService {
       });
     }
 
-    if (options.includeSelf && role === 'TEAM_LEAD') userIds.unshift(viewer.id);
+    if (options.includeSelf) userIds.unshift(viewer.id);
     return {
       role,
       departmentId: options.departmentId ?? null,
@@ -224,14 +228,17 @@ export class OperationalHierarchyScopeService {
     viewerId: string,
     selectedDepartment?: string,
     scope?: { subjectIds: string[]; departmentIds: string[]; memberDepartmentIds?: string[] },
+    withDepartmentHeads = false,
   ): Promise<string[]> {
     const where: any = {
       isActive: true,
       isSystemAccount: false,
       id: { not: viewerId },
       role: { name: { in: targetRoles } },
-      ...(selectedDepartment ? { departmentId: selectedDepartment } : {}),
+      ...(selectedDepartment && !withDepartmentHeads ? { departmentId: selectedDepartment } : {}),
     };
+    // `withDepartmentHeads`: the department's members plus the managers who head it.
+    if (selectedDepartment && withDepartmentHeads) where.AND = [viewDepartmentPeopleWhere(selectedDepartment)];
     if (scope) {
       const clauses: any[] = [];
       if (scope.subjectIds.length) clauses.push({ id: { in: [...new Set(scope.subjectIds)] } });
@@ -243,7 +250,7 @@ export class OperationalHierarchyScopeService {
         });
       }
       if (!clauses.length) return [];
-      where.AND = [{ OR: clauses }];
+      where.AND = [...(where.AND ?? []), { OR: clauses }];
     }
     const users = await this.prisma.user.findMany({ where, select: { id: true } });
     return users.map((user) => user.id);

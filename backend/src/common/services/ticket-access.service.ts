@@ -3,7 +3,7 @@ import { Priority, TicketCategory, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ROLES } from '../../shared/constants/roles';
 import { AccessPolicyService } from './access-policy.service';
-import { viewDepartmentOf } from './view-scope';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from './view-scope';
 import { HierarchyApprovalService } from './hierarchy-approval.service';
 import { fromZonedTime } from 'date-fns-tz';
 import { COMPANY_CRON_TIMEZONE } from '../constants/company-time.constants';
@@ -503,11 +503,11 @@ export class TicketAccessService {
   }
 
   async visibleUserIdsForWorkload(user: any): Promise<string[] | null> {
-    // Admin with a top-bar department: only that department's people (not the admin).
+    // Admin with a top-bar department: that department's people, its heads and the admin.
     const viewDept = viewDepartmentOf(user);
     if (viewDept) {
       const users = await this.prisma.user.findMany({
-        where: { isActive: true, departmentId: viewDept, id: { not: user.id } },
+        where: { isActive: true, ...viewDepartmentPeopleWhere(viewDept, user.id) },
         select: { id: true },
       });
       return users.map((u) => u.id);
@@ -570,10 +570,26 @@ export class TicketAccessService {
     const viewDept = viewDepartmentOf(user);
     if (this.access.isAdmin(user) && !viewDept) return {};
 
-    if (viewDept || roleName === ROLES.MANAGER || roleName === ROLES.TEAM_LEAD) {
-      const deptIds = viewDept ? [viewDept] : await this.access.managedDepartmentIds(user);
-      // Top-bar department: only the department's tickets, not the admin's own elsewhere.
-      const scopedOr: any[] = viewDept ? [] : [
+    if (viewDept) {
+      // Top-bar department: tickets filed under it, or assigned to or created by
+      // its people (members and the managers who head it), plus the admin's own.
+      const people = viewDepartmentPeopleWhere(viewDept);
+      return {
+        OR: [
+          { assignedToId: user.id },
+          { createdById: user.id },
+          { assignees: { some: { userId: user.id } } },
+          { departmentId: viewDept },
+          { assignedTo: people },
+          { createdBy: people },
+          { assignees: { some: { user: people } } },
+        ],
+      };
+    }
+
+    if (roleName === ROLES.MANAGER || roleName === ROLES.TEAM_LEAD) {
+      const deptIds = await this.access.managedDepartmentIds(user);
+      const scopedOr: any[] = [
         { assignedToId: user.id },
         { createdById: user.id },
         { assignees: { some: { userId: user.id } } },

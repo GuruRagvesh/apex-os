@@ -201,9 +201,11 @@ export default function ActivityLogScreen() {
     return [...rows].sort((a: any, b: any) => String(a.name ?? '').localeCompare(String(b.name ?? '')));
   }, [departmentsData]);
   const visiblePeople = useMemo(() => {
-    if (!departmentId) return people;
+    // The top-bar department is applied by the server, which also keeps the
+    // managers who head it and the signed-in admin in the list.
+    if (!departmentId || topBarDepartment) return people;
     return people.filter((person: any) => (person.departmentId ?? person.department?.id) === departmentId);
-  }, [people, departmentId]);
+  }, [people, departmentId, topBarDepartment]);
 
   const params = useMemo(() => {
     const result: Record<string, unknown> = { paginated: true, page, limit: 30 };

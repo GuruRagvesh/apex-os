@@ -175,33 +175,13 @@ export function HomeCalendarPanel() {
     if (userId) setSelectedPersonId((current) => current || userId);
   }, [userId]);
 
-  // With a top-bar department selected (admins), the person filter lists only
-  // that department's people and starts with the first of them by name,
-  // instead of the signed-in admin. Clearing it returns to the admin's own view.
+  // With a top-bar department selected (admins), the person filter lists that
+  // department's people plus the signed-in person, and starts on the signed-in
+  // person. Every switch of the department returns to them.
   const topBarDepartment = useActiveViewDepartment();
-  const departmentPeople = useQuery({
-    // Keyed by department so a switch never starts from the old department's people.
-    queryKey: ['workday-team', 'attendance-name-filter', today, topBarDepartment?.id ?? null],
-    queryFn: () => workdayApi.getTeam(today) as Promise<TeamMember[]>,
-    enabled: canViewTeamAttendance && Boolean(topBarDepartment),
-    staleTime: 60_000,
-    retry: shouldRetryTransientQuery,
-    retryDelay: transientQueryRetryDelay,
-  });
-  const firstDepartmentPersonId = useMemo(() => {
-    if (!topBarDepartment) return null;
-    return [...(departmentPeople.data ?? [])]
-      .filter((member) => member.id !== userId)
-      .sort((a, b) => a.name.localeCompare(b.name))[0]?.id ?? null;
-  }, [departmentPeople.data, topBarDepartment, userId]);
   useEffect(() => {
-    if (!userId) return;
-    if (!topBarDepartment) {
-      setSelectedPersonId(userId);
-    } else if (firstDepartmentPersonId) {
-      setSelectedPersonId(firstDepartmentPersonId);
-    }
-  }, [topBarDepartment?.id, firstDepartmentPersonId, userId]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (userId) setSelectedPersonId(userId);
+  }, [topBarDepartment?.id, userId]);
 
   const compOffCredits = useQuery({
     queryKey: ['comp-off-mine'],
@@ -314,7 +294,6 @@ export function HomeCalendarPanel() {
           </button>
           {canViewTeamAttendance && <AttendancePersonFilter
             currentUser={{ id: userId, name: userName, role: normalizedRole.replaceAll('_', ' ') }}
-            hideCurrentUser={Boolean(topBarDepartment)}
             selectedId={selectedPersonId || userId}
             today={today}
             onSelect={(id) => { setSelectedPersonId(id); setPopup(null); }}

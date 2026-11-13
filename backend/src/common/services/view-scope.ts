@@ -29,6 +29,18 @@ export function viewDepartmentOf(user: any): string | null {
   return typeof user?.viewDepartmentId === 'string' && user.viewDepartmentId ? user.viewDepartmentId : null;
 }
 
+/**
+ * The people who make up a department while the top-bar filter is on, as a
+ * Prisma `User` where clause: its members, the managers who head it (a
+ * manager heading several departments counts in each), and — when given —
+ * the signed-in viewer, whose own name and records always stay in view.
+ */
+export function viewDepartmentPeopleWhere(departmentId: string, viewerId?: string | null): any {
+  const people: any[] = [{ departmentId }, { managedDepts: { some: { departmentId } } }];
+  if (viewerId) people.push({ id: viewerId });
+  return { OR: people };
+}
+
 /** The active department from a stored preferences object, or null. */
 export function activeViewDepartment(prefs: any): string | null {
   const scope = prefs?.[VIEW_SCOPE_PREF];

@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, ConflictException, 
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
 import { ROLES } from '../../../shared/constants/roles';
-import { viewDepartmentOf } from '../../../common/services/view-scope';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 
 /**
  * The only User columns a department response may carry. An `include` of a
@@ -100,9 +100,9 @@ export class DepartmentsService {
         status: { notIn: ['PENDING_APPROVAL', 'DONE', 'CLOSED'] },
         OR: [
           { departmentId: d.id },
-          { assignedTo: { departmentId: d.id } },
-          { createdBy: { departmentId: d.id } },
-          { assignees: { some: { user: { departmentId: d.id } } } },
+          { assignedTo: viewDepartmentPeopleWhere(d.id) },
+          { createdBy: viewDepartmentPeopleWhere(d.id) },
+          { assignees: { some: { user: viewDepartmentPeopleWhere(d.id) } } },
         ],
       },
     })));

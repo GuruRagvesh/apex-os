@@ -10,7 +10,7 @@ import { BusinessCalendarService } from '../calendar/business-calendar.service';
 import { LeaveBalanceService } from '../../../operations/leave/leave-balance.service';
 import { ROLES } from '../../../../shared/constants/roles';
 import { deviceLabel, deviceView } from '../punch/device-evidence';
-import { viewDepartmentOf } from '../../../../common/services/view-scope';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../../common/services/view-scope';
 
 /**
  * HR / manager attendance console (HC-1).
@@ -124,8 +124,8 @@ export class AttendanceConsoleService {
   async resolveScope(actor: any): Promise<ConsoleScope> {
     const viewDept = viewDepartmentOf(actor);
     if (viewDept) {
-      // Top-bar department: only that department's people (not the admin).
-      const people = await this.prisma.user.findMany({ where: { departmentId: viewDept, id: { not: actor.id } }, select: { id: true } });
+      // Top-bar department: its people, the managers who head it, and the admin.
+      const people = await this.prisma.user.findMany({ where: viewDepartmentPeopleWhere(viewDept, actor.id), select: { id: true } });
       return { userIds: people.map((p) => p.id), isHr: true, eligible: true };
     }
     if (this.accessPolicy.isHrOrAdmin(actor)) {

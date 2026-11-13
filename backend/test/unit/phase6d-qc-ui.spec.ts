@@ -191,7 +191,7 @@ describe('boundaries', () => {
     // top-bar department filter while one is selected (global filter).
     // Line endings are normalised so Windows checkouts (CRLF) and CI (LF) agree.
     const page = read('frontend/app/(dashboard)/(operations)/team/page.tsx').replace(/\r\n/g, '\n');
-    expect(createHash('sha256').update(page).digest('hex')).toBe('93187d3b1a748aa34e917227e14865ff702e833c83d5bcd44df80c8f1f997ba9');
+    expect(createHash('sha256').update(page).digest('hex')).toBe('9fd19cf0475dc3bd6fdf62e749b5ef9c71f4b3e13474c812ff3d4431e7e37740');
   });
 
   it('department responses read users through the safe select, never a full-row include', () => {

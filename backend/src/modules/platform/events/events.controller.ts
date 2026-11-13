@@ -6,7 +6,7 @@ import { EventLoggerService } from '../../../common/services/event-logger.servic
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TVAService } from '../../../common/services/tva.service';
-import { viewDepartmentOf } from '../../../common/services/view-scope';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 
 const ACTION_DESCRIPTIONS: Record<string, string> = {
   TICKET_CREATED: 'created a ticket',
@@ -222,7 +222,7 @@ export class EventsController {
 
     const viewDept = viewDepartmentOf(user);
     if (isAdmin && viewDept) {
-      const people = await this.prisma.user.findMany({ where: { departmentId: viewDept }, select: { id: true } });
+      const people = await this.prisma.user.findMany({ where: viewDepartmentPeopleWhere(viewDept, user.id), select: { id: true } });
       const allowed = [...new Set([user.id, ...people.map((p) => p.id)])];
       // A person filter stays inside the top-bar department.
       where.actorId = query.userId ? (allowed.includes(query.userId) ? query.userId : { in: [] }) : { in: allowed };
@@ -346,7 +346,10 @@ export class EventsController {
 
       const [departmentUsers, departmentTickets, departmentLeaves, departmentProjects] = await Promise.all([
         this.prisma.user.findMany({
-          where: { departmentId: query.departmentId },
+          // The top-bar department also covers the managers who head it and the admin.
+          where: viewDept && query.departmentId === viewDept
+            ? viewDepartmentPeopleWhere(viewDept, user.id)
+            : { departmentId: query.departmentId },
           select: { id: true },
         }),
         this.prisma.ticket.findMany({

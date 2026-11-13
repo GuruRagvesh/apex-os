@@ -42,13 +42,17 @@ describe('list scopes', () => {
     const tickets = new TicketAccessService({} as any, policy, {} as any);
     expect(await tickets.buildTicketWhereForUser({}, superAdmin())).toEqual({});
     const where = await tickets.buildTicketWhereForUser({}, superAdmin('ai'));
-    // Filed under the department, or assigned to or created by its people;
-    // never the admin's own tickets elsewhere.
+    // The admin's own tickets, plus tickets filed under the department or
+    // assigned to or created by its people (members and the managers who head it).
+    const people = { OR: [{ departmentId: 'ai' }, { managedDepts: { some: { departmentId: 'ai' } } }] };
     expect(where.OR).toEqual([
-      { departmentId: { in: ['ai'] } },
-      { assignedTo: { departmentId: { in: ['ai'] } } },
-      { createdBy: { departmentId: { in: ['ai'] } } },
-      { assignees: { some: { user: { departmentId: { in: ['ai'] } } } } },
+      { assignedToId: 'sa' },
+      { createdById: 'sa' },
+      { assignees: { some: { userId: 'sa' } } },
+      { departmentId: 'ai' },
+      { assignedTo: people },
+      { createdBy: people },
+      { assignees: { some: { user: people } } },
     ]);
   });
 
@@ -56,7 +60,7 @@ describe('list scopes', () => {
     const prisma = { department: { findFirst: jest.fn(async () => ({ id: 'ai' })) } };
     const tickets = new TicketAccessService(prisma as any, policy, {} as any);
     const where = await tickets.buildTicketWhereForUser({ departmentId: 'ai' }, superAdmin('ai'));
-    expect(JSON.stringify(where)).not.toContain('"departmentId":"ai"');
+    expect(where).toEqual(await tickets.buildTicketWhereForUser({}, superAdmin('ai')));
   });
 
   it('tickets: an admin can still open any ticket directly while narrowed', async () => {
@@ -72,8 +76,9 @@ describe('list scopes', () => {
     const leave = new LeaveAccessService({} as any, policy);
     expect(await leave.buildLeaveWhereForUser({}, superAdmin())).toEqual({});
     const where = await leave.buildLeaveWhereForUser({}, superAdmin('ai'));
-    expect(JSON.stringify(where)).toContain('"departmentId":"ai"');
-    expect(JSON.stringify(where)).toContain('"userId":"sa"');
+    expect(where).toEqual({ user: { OR: [{ departmentId: 'ai' }, { managedDepts: { some: { departmentId: 'ai' } } }, { id: 'sa' }] } });
+    // "My requests" asks for the admin's own only.
+    expect(await leave.buildLeaveWhereForUser({ userId: 'sa' }, superAdmin('ai'))).toEqual({ AND: [{ userId: 'sa' }, { userId: 'sa' }] });
   });
 });
 

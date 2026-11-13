@@ -9,7 +9,7 @@ import { AttendanceCategory, PolicyStatus, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import { sanitizeChannels } from '../../operations/notifications/notification-channels';
-import { VIEW_SCOPE_PREF, isAdminRole, viewDepartmentOf } from '../../../common/services/view-scope';
+import { VIEW_SCOPE_PREF, isAdminRole, viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 import { RemediationException, buildRemediation } from '../../../common/remediation';
 import { SetupIssueCode, UserSetupIssuesService } from './user-setup-issues.service';
 import {
@@ -378,11 +378,12 @@ export class UsersService {
     }
     if (query.departmentId) where.departmentId = query.departmentId;
     if (query.roleId) where.roleId = query.roleId;
-    // Top-bar department: only that department's people, never the admin.
+    // Top-bar department: its members, the managers who head it, and the admin.
     const viewDept = viewDepartmentOf(requester);
     if (viewDept) {
-      where.departmentId = viewDept;
-      where.id = { not: requester.id };
+      // The top-bar department replaces any page department filter.
+      delete where.departmentId;
+      where.AND = [...(where.AND ?? []), viewDepartmentPeopleWhere(viewDept, requester.id)];
     }
 
     if (requester && !this.accessPolicy.isHrOrAdmin(requester)) {
@@ -1185,7 +1186,8 @@ export class UsersService {
       if (uniqueDeptIds.length === 0) return [];
       // Manually filter by dept since findAll doesn't support multi-dept
       const users = await this.prisma.user.findMany({
-        where: { departmentId: { in: uniqueDeptIds }, isActive: true, id: { not: userId } },
+        // The manager is listed too.
+        where: { OR: [{ departmentId: { in: uniqueDeptIds } }, { id: userId }], isActive: true },
         include: { role: true, department: true },
         orderBy: { name: 'asc' },
       });
@@ -1205,12 +1207,9 @@ export class UsersService {
   async getDirectory(requester?: any) {
     // Fetch all active users with role + dept
     const where: any = { isActive: true };
-    // Top-bar department: only that department's people, never the admin.
+    // Top-bar department: its members, the managers who head it, and the admin.
     const viewDept = viewDepartmentOf(requester);
-    if (viewDept) {
-      where.departmentId = viewDept;
-      where.id = { not: requester.id };
-    }
+    if (viewDept) where.AND = [viewDepartmentPeopleWhere(viewDept, requester.id)];
     if (requester && !this.accessPolicy.isHrOrAdmin(requester)) {
       const deptIds = await this.accessPolicy.managedDepartmentIds(requester);
       if (deptIds.length > 0) where.departmentId = { in: deptIds };
