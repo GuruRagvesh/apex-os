@@ -13,33 +13,21 @@ import {
   Check,
   X,
   UserPlus,
+  Plus,
   ExternalLink,
   AlertCircle,
   UserMinus,
+  UserX,
   Crown,
   ShieldAlert,
 } from 'lucide-react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { Breadcrumb } from '@apex/shared-ui/components/breadcrumb';
-import { DepartmentTeamsPanel, TEAM_MANAGE_ROLES } from '@apex/workforce-teams/components/DepartmentTeams';
+import { DepartmentTeamsPanel, TeamActionButtons, TEAM_MANAGE_ROLES, useDepartmentTeamMembership } from '@apex/workforce-teams/components/DepartmentTeams';
+import { teamsApi } from '@apex/workforce-teams/api';
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
-
-const STATUS_COLORS: Record<string, string> = {
-  OPEN: 'bg-slate-100 text-slate-600',
-  IN_PROGRESS: 'bg-blue-100 text-blue-700',
-  REVIEW: 'bg-purple-100 text-purple-700',
-  DONE: 'bg-green-100 text-green-700',
-  CLOSED: 'bg-slate-100 text-slate-500',
-};
-
-const PRIORITY_COLORS: Record<string, string> = {
-  LOW: 'text-slate-500',
-  MEDIUM: 'text-blue-600',
-  HIGH: 'text-orange-600',
-  URGENT: 'text-red-600',
-};
 
 function Avatar({ name, avatar, size = 'sm' }: { name: string; avatar?: string; size?: 'sm' | 'md' }) {
   const dim = size === 'md' ? 'w-10 h-10 text-sm' : 'w-8 h-8 text-xs';
@@ -72,6 +60,25 @@ export default function DepartmentDetailScreen() {
 
   // Add member modal
   const [showAddMember, setShowAddMember] = useState(false);
+  // One Members list. Teams show as a strip above it (edit, delete, add a
+  // person); in the list a team lead gets a crown, and with two or more teams
+  // each person shows which team(s) they are in.
+  const [showNewTeam, setShowNewTeam] = useState(false);
+  const teams = useDepartmentTeamMembership(id);
+  const teamsOf = (userId: string) => teams.filter((t) => t.memberIds.includes(userId));
+  const leadsTeam = (userId: string) => teams.some((t) => t.teamLeadId === userId || t.teamLead?.id === userId);
+  const removeFromTeamMutation = useMutation({
+    mutationFn: ({ teamId, userId }: { teamId: string; userId: string }) => teamsApi.removeMember(teamId, userId),
+    onSuccess: (_data, vars) => {
+      toast.success('Removed from team');
+      qc.invalidateQueries({ queryKey: ['team', vars.teamId] });
+      qc.invalidateQueries({ queryKey: ['teams'] });
+    },
+    onError: (err: any) => toast.error(err?.message || 'Failed to remove from team'),
+  });
+  const confirmRemoveFromTeam = (team: any, person: any) => {
+    if (confirm(`Remove ${person.name} from ${team.name}?`)) removeFromTeamMutation.mutate({ teamId: team.id, userId: person.id });
+  };
   const [memberSearch, setMemberSearch] = useState('');
   const [selectedUserId, setSelectedUserId] = useState('');
 
@@ -379,30 +386,56 @@ export default function DepartmentDetailScreen() {
         </div>
       </div>
 
-      {/* Members List */}
+      {/* Members (teams live inside this one list) */}
       <div className="apex-card overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b flex-wrap" style={{ borderColor: 'var(--border-subtle)' }}>
           <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>
             Members
             <span className="ml-2 text-xs font-normal" style={{ color: 'var(--text-tertiary)' }}>
               ({dept.users?.length ?? 0})
             </span>
           </h2>
-          {isAdmin && (
-            <button
-              onClick={() => setShowAddMember(true)}
-              className="flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 font-medium"
-            >
-              <UserPlus size={15} />
-              Add Member
-            </button>
-          )}
+          {/* People are added on the team line; Add Member shows only while the department has no team. */}
+          <div className="flex items-center gap-2 flex-wrap justify-end">
+            {isAdmin && teams.length === 0 && (
+              <button onClick={() => setShowAddMember(true)} className="apex-btn apex-btn-secondary text-xs">
+                <UserPlus size={14} />
+                Add Member
+              </button>
+            )}
+            {canManageTeams && (
+              <button onClick={() => setShowNewTeam(true)} className="apex-btn apex-btn-secondary text-xs">
+                <Plus size={14} />
+                New Team
+              </button>
+            )}
+            {/* One team: its add, edit and delete sit here instead of a team line. */}
+            {canManageTeams && teams.length === 1 && (
+              <TeamActionButtons team={teams[0]} departmentName={dept.name} />
+            )}
+          </div>
         </div>
+
+        {/* Team strip: each team's name, lead and size, with edit, delete and add a person (QC: Sonali 3 / 7). */}
+        <div>
+          <DepartmentTeamsPanel
+            department={{ id: dept.id, name: dept.name }}
+            departments={departmentList}
+            canManage={canManageTeams}
+            embedded
+            newOpen={showNewTeam}
+            onNewClose={() => setShowNewTeam(false)}
+          />
+        </div>
+
+        {/* Members List */}
         <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
           {dept.users?.length === 0 && (
             <p className="text-sm text-center py-8" style={{ color: 'var(--text-tertiary)' }}>No members yet</p>
           )}
-          {dept.users?.map((m: any) => (
+          {[...(dept.users ?? [])]
+            .sort((a: any, b: any) => Number(leadsTeam(b.id)) - Number(leadsTeam(a.id)))
+            .map((m: any) => (
             <div
               key={m.id}
               className="flex items-center gap-3 px-5 py-3 transition-colors"
@@ -412,19 +445,50 @@ export default function DepartmentDetailScreen() {
               <div className="cursor-pointer flex items-center gap-3 flex-1 min-w-0" onClick={() => router.push(`/users/${m.id}?from=department&deptId=${dept.id}&deptName=${encodeURIComponent(dept.name)}`)}>
                 <Avatar name={m.name} avatar={m.avatar} />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{m.name}</p>
+                  <p className="text-sm font-medium truncate flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+                    <span className="truncate">{m.name}</span>
+                    {leadsTeam(m.id) && <Crown size={12} className="flex-shrink-0" style={{ color: 'var(--warning-text)' }} aria-label="Team lead" />}
+                  </p>
                   <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>{m.email}</p>
+                  {teams.length > 1 && teamsOf(m.id).length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-1" onClick={(e) => e.stopPropagation()}>
+                      {teamsOf(m.id).map((t) => (
+                        <span key={t.id} className="apex-badge-accent inline-flex items-center gap-1 text-xs px-1.5 py-0.5">
+                          {t.name}
+                          {canManageTeams && (
+                            <button onClick={() => confirmRemoveFromTeam(t, m)} title={`Remove from ${t.name}`} aria-label={`Remove ${m.name} from ${t.name}`}>
+                              <X size={11} />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {/* Phone width: role and tickets move under the name so the name keeps its room. */}
+                  <p className="sm:hidden text-xs truncate" style={{ color: 'var(--text-tertiary)' }}>
+                    {m.role?.name} · {m._count?.assignedTickets ?? 0} tickets
+                  </p>
                 </div>
               </div>
-              <span className="text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0" style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent-text)', border: '1px solid var(--accent-border)' }}>
+              <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0" style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent-text)', border: '1px solid var(--accent-border)' }}>
                 {m.role?.name}
               </span>
-              <span className="text-xs flex-shrink-0" style={{ color: 'var(--text-tertiary)' }}>
+              <span className="hidden sm:inline text-xs flex-shrink-0" style={{ color: 'var(--text-tertiary)' }}>
                 {m._count?.assignedTickets ?? 0} tickets
               </span>
-              {isAdmin && (
+              {(isAdmin || canManageTeams) && (
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  {m.role?.name !== 'TEAM_LEAD' && m.role?.name !== 'MANAGER' && (
+                  {canManageTeams && teams.length === 1 && teamsOf(m.id).length === 1 && (
+                    <button
+                      onClick={() => confirmRemoveFromTeam(teams[0], m)}
+                      disabled={removeFromTeamMutation.isPending}
+                      className="p-1 text-slate-500 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
+                      title={`Remove from ${teams[0].name}`}
+                    >
+                      <UserX size={14} />
+                    </button>
+                  )}
+                  {isAdmin && m.role?.name !== 'TEAM_LEAD' && m.role?.name !== 'MANAGER' && (
                     <button
                       onClick={() => setTeamLeadMutation.mutate(m.id)}
                       disabled={setTeamLeadMutation.isPending}
@@ -434,14 +498,16 @@ export default function DepartmentDetailScreen() {
                       <Crown size={13} />
                     </button>
                   )}
-                  <button
-                    onClick={() => { if (confirm(`Remove ${m.name} from this department?`)) removeMemberMutation.mutate(m.id); }}
-                    disabled={removeMemberMutation.isPending}
-                    className="p-1 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
-                    title="Remove from department"
-                  >
-                    <UserMinus size={13} />
-                  </button>
+                  {isAdmin && (
+                    <button
+                      onClick={() => { if (confirm(`Remove ${m.name} from this department?`)) removeMemberMutation.mutate(m.id); }}
+                      disabled={removeMemberMutation.isPending}
+                      className="p-1 text-slate-500 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
+                      title="Remove from department"
+                    >
+                      <UserMinus size={14} />
+                    </button>
+                  )}
                 </div>
               )}
               <ExternalLink size={13} className="text-slate-300 cursor-pointer" onClick={() => router.push(`/users/${m.id}?from=department&deptId=${dept.id}&deptName=${encodeURIComponent(dept.name)}`)} />
@@ -449,57 +515,6 @@ export default function DepartmentDetailScreen() {
           ))}
         </div>
       </div>
-
-      {/* Teams: its own container right after Members, managed here (QC: Sonali 3 / 7). */}
-      <DepartmentTeamsPanel
-        department={{ id: dept.id, name: dept.name }}
-        departments={departmentList}
-        canManage={canManageTeams}
-      />
-
-      {/* Active Tickets */}
-      {dept.tickets?.length > 0 && (
-        <div className="apex-card overflow-hidden">
-          <div className="px-5 py-4 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
-            <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-              Active Tickets
-              <span className="ml-2 text-xs font-normal" style={{ color: 'var(--text-tertiary)' }}>
-                (last {dept.tickets.length})
-              </span>
-            </h2>
-          </div>
-          <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-            {dept.tickets.map((t: any) => (
-              <div
-                key={t.id}
-                className="flex items-center gap-3 px-5 py-3 cursor-pointer transition-colors"
-                onClick={() => router.push(`/tickets/${t.id}`)}
-                onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
-              >
-                <span className="text-xs font-mono w-20 flex-shrink-0" style={{ color: 'var(--text-tertiary)' }}>
-                  {t.ticketId}
-                </span>
-                <p className="flex-1 text-sm truncate" style={{ color: 'var(--text-primary)' }}>{t.title}</p>
-                <span
-                  className={`text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0 ${STATUS_COLORS[t.status] ?? 'bg-slate-100 text-slate-600'}`}
-                >
-                  {t.status}
-                </span>
-                <span
-                  className={`text-xs font-semibold flex-shrink-0 ${PRIORITY_COLORS[t.priority] ?? 'text-slate-500'}`}
-                >
-                  {t.priority}
-                </span>
-                {t.assignedTo && (
-                  <span className="text-xs text-slate-400 flex-shrink-0">{t.assignedTo.name}</span>
-                )}
-                <ExternalLink size={13} className="text-slate-300" />
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Add Member Modal */}
       {showAddMember && (

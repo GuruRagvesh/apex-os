@@ -107,10 +107,21 @@ export class DepartmentsService {
       },
     })));
 
+    // Department cards show active and inactive members and active projects.
+    const ids = departments.map((d) => d.id);
+    const [inactiveRows, activeProjectRows] = await Promise.all([
+      this.prisma.user.groupBy({ by: ['departmentId'], where: { departmentId: { in: ids }, isActive: false }, _count: { _all: true } }),
+      this.prisma.project.groupBy({ by: ['departmentId'], where: { departmentId: { in: ids }, status: 'ACTIVE' }, _count: { _all: true } }),
+    ]);
+    const countOf = (rows: any[], id: string) => rows.find((r) => r.departmentId === id)?._count?._all ?? 0;
+
     return departments.map((d, index) => ({
       ...d,
       teamLead: d.users[0] ?? null,
       activeTickets: activeTicketCounts[index],
+      activeMembers: d._count.users,
+      inactiveMembers: countOf(inactiveRows, d.id),
+      activeProjects: countOf(activeProjectRows, d.id),
       managerCount: d._count.managerAccess,
       hasDepartmentHead: d._count.managerAccess > 0,
     }));

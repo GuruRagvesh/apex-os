@@ -146,6 +146,20 @@ export class TeamsService {
       throw new ConflictException(`A team named "${dto.name}" already exists in this department`);
     }
 
+    // A separate team needs at least one person who differs from every team
+    // already in the department; the same people again would only duplicate it.
+    const departmentTeams = await this.prisma.team.findMany({
+      where: { departmentId: dto.departmentId },
+      select: { name: true, members: { select: { userId: true } } },
+    });
+    const sameTeam = departmentTeams.find((team) =>
+      team.members.length === memberIds.length && team.members.every((m) => memberIds.includes(m.userId)));
+    if (sameTeam) {
+      throw new ConflictException(
+        `"${sameTeam.name}" already has exactly these members. Change at least one person to create a separate team.`,
+      );
+    }
+
     return this.prisma.team.create({
       data: {
         name: dto.name,

@@ -9,7 +9,7 @@
 // (teams.controller: ADMIN, SUPER_ADMIN, MANAGER in scope).
 
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { Plus, Users, Pencil, Trash2, Crown, ChevronDown, ChevronRight, UserMinus, UserPlus } from 'lucide-react';
 import { teamsApi } from '../api';
@@ -28,6 +28,34 @@ function useDepartmentUsers(departmentId: string, enabled: boolean) {
     .filter((user) => user.isActive !== false && !user.isArchived);
 }
 
+/**
+ * Every team in a department with its members' user ids. Shares the
+ * ['teams', id] list and the ['team', id] detail caches the rest of this file
+ * invalidates, so it stays current after any team change.
+ */
+export function useDepartmentTeamMembership(departmentId: string): any[] {
+  const { data } = useQuery({
+    queryKey: ['teams', departmentId],
+    queryFn: () => teamsApi.getAll(departmentId) as Promise<any[]>,
+    enabled: !!departmentId,
+  });
+  const teams: any[] = Array.isArray(data) ? data : [];
+  const details = useQueries({
+    queries: teams.map((t) => ({ queryKey: ['team', t.id], queryFn: () => teamsApi.getOne(t.id) as Promise<any> })),
+  });
+  return teams.map((t, i) => ({
+    ...t,
+    memberIds: ((details[i]?.data as any)?.members ?? []).map((m: any) => m.userId) as string[],
+    membersLoaded: Boolean(details[i]?.data),
+  }));
+}
+
+/** The team that already has exactly these members, if any (the server refuses such a team too). */
+export function duplicateTeamOf(teams: any[], memberIds: string[]): any | null {
+  const wanted = new Set(memberIds);
+  return teams.find((t) => t.membersLoaded && t.memberIds.length === wanted.size && t.memberIds.every((id: string) => wanted.has(id))) ?? null;
+}
+
 // ── New Team (the Manage Teams pop-up, unchanged) ───────────────────────────
 
 export function NewTeamDialog({
@@ -42,6 +70,8 @@ export function NewTeamDialog({
   const qc = useQueryClient();
   const [form, setForm] = useState({ name: '', departmentId: defaultDepartmentId, teamLeadId: '', memberIds: [] as string[] });
   const deptUsers = useDepartmentUsers(form.departmentId, true);
+  const teamsInDepartment = useDepartmentTeamMembership(form.departmentId);
+  const duplicate = form.departmentId ? duplicateTeamOf(teamsInDepartment, form.memberIds) : null;
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -113,6 +143,11 @@ export function NewTeamDialog({
               ))}
             </div>
             <p className="text-xs mt-1" style={{ color: 'var(--text-tertiary)' }}>{form.memberIds.length} selected</p>
+            {duplicate && (
+              <p className="text-xs mt-1" role="alert" style={{ color: 'var(--danger-text)' }}>
+                {duplicate.name} already has exactly these members. Change at least one person to create a separate team.
+              </p>
+            )}
           </div>
           <div>
             <label className="apex-label">Team Lead (optional)</label>
@@ -132,8 +167,8 @@ export function NewTeamDialog({
         </div>
         <div className="flex gap-3 mt-5">
           <button
-            onClick={() => form.name.trim() && form.departmentId && createMutation.mutate()}
-            disabled={createMutation.isPending || !form.name.trim() || !form.departmentId}
+            onClick={() => form.name.trim() && form.departmentId && !duplicate && createMutation.mutate()}
+            disabled={createMutation.isPending || !form.name.trim() || !form.departmentId || Boolean(duplicate)}
             className="apex-btn apex-btn-primary flex-1 justify-center py-2.5 disabled:opacity-50"
           >
             {createMutation.isPending ? 'Creating...' : 'Create'}
@@ -327,20 +362,92 @@ function TeamMembers({ team, canManage }: { team: any; canManage: boolean }) {
   );
 }
 
+// ── Add a department person to one team (department page strip) ────────────
+
+function AddToTeam({ team, onDone, flush = false }: { team: any; onDone: () => void; flush?: boolean }) {
+  const qc = useQueryClient();
+  const [selectedUserId, setSelectedUserId] = useState('');
+  const deptUsers = useDepartmentUsers(team.departmentId, true);
+  const { data: detail } = useQuery({
+    queryKey: ['team', team.id],
+    queryFn: () => teamsApi.getOne(team.id) as Promise<any>,
+  });
+  const memberIds = new Set(((detail?.members ?? []) as any[]).map((m: any) => m.userId));
+  const nonMembers = deptUsers.filter((u: any) => !memberIds.has(u.id));
+  const addMutation = useMutation({
+    mutationFn: () => teamsApi.addMember(team.id, { userId: selectedUserId }),
+    onSuccess: () => {
+      toast.success('Member added');
+      qc.invalidateQueries({ queryKey: ['team', team.id] });
+      qc.invalidateQueries({ queryKey: ['teams'] });
+      onDone();
+    },
+    onError: (err: any) => toast.error(err?.message || 'Failed to add member'),
+  });
+  return (
+    <div className={`flex items-center gap-2 flex-wrap ${flush ? 'w-full' : 'px-5 pb-3'}`}>
+      <select value={selectedUserId} onChange={(e) => setSelectedUserId(e.target.value)} className="apex-select flex-1 min-w-[12rem]" aria-label={`Person to add to ${team.name}`}>
+        <option value="">{nonMembers.length ? 'Select a department member' : 'Everyone is already in this team'}</option>
+        {nonMembers.map((u: any) => <option key={u.id} value={u.id}>{u.name} ({u.role?.name})</option>)}
+      </select>
+      <button onClick={() => selectedUserId && addMutation.mutate()} disabled={!selectedUserId || addMutation.isPending} className="apex-btn apex-btn-primary text-xs disabled:opacity-50">
+        {addMutation.isPending ? 'Adding...' : 'Add'}
+      </button>
+      <button onClick={onDone} className="apex-btn apex-btn-secondary text-xs">Cancel</button>
+    </div>
+  );
+}
+
+// ── One team's actions as icons (Members header, single-team departments) ──
+
+export function TeamActionButtons({ team, departmentName }: { team: any; departmentName: string }) {
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  return (
+    <>
+      <div className="flex items-center gap-1">
+        <button onClick={() => setAdding((v) => !v)} className="p-1.5 rounded text-slate-500 hover:text-blue-500" title={`Add a person to ${team.name}`} aria-expanded={adding}><UserPlus size={16} /></button>
+        <button onClick={() => setEditing(true)} className="p-1.5 rounded text-slate-500 hover:text-blue-500" title={`Edit ${team.name}`}><Pencil size={16} /></button>
+        <button onClick={() => setDeleting(true)} className="p-1.5 rounded text-slate-500 hover:text-red-500" title={`Delete ${team.name}`}><Trash2 size={16} /></button>
+      </div>
+      {adding && (
+        <div className="basis-full">
+          <AddToTeam team={team} onDone={() => setAdding(false)} flush />
+        </div>
+      )}
+      {editing && <EditTeamDialog team={team} departmentName={departmentName} onClose={() => setEditing(false)} />}
+      {deleting && <DeleteTeamDialog team={team} onClose={() => setDeleting(false)} />}
+    </>
+  );
+}
+
 // ── The Teams container on a department page ────────────────────────────────
 
 export function DepartmentTeamsPanel({
   department,
   departments,
   canManage,
+  embedded = false,
+  newOpen,
+  onNewClose,
 }: {
   /** The department being viewed ({ id, name }). */
   department: { id: string; name: string };
   /** For the New Team dialog's department select (pre-selected to this one). */
   departments: any[];
   canManage: boolean;
+  /**
+   * Shown as a tab inside the department's Members box: no card or header of
+   * its own, and the box's header button opens New Team (newOpen/onNewClose).
+   */
+  embedded?: boolean;
+  newOpen?: boolean;
+  onNewClose?: () => void;
 }) {
-  const [showNew, setShowNew] = useState(false);
+  const [ownShowNew, setShowNew] = useState(false);
+  const showNew = embedded ? Boolean(newOpen) : ownShowNew;
+  const closeNew = () => { if (embedded) onNewClose?.(); else setShowNew(false); };
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<any | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
@@ -353,18 +460,20 @@ export function DepartmentTeamsPanel({
   const teams: any[] = Array.isArray(data) ? data : [];
 
   return (
-    <div className="apex-card overflow-hidden">
-      <div className="px-5 py-4 border-b flex items-center justify-between gap-3 flex-wrap" style={{ borderColor: 'var(--border-subtle)' }}>
-        <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-          Teams
-          <span className="ml-2 text-xs font-normal" style={{ color: 'var(--text-tertiary)' }}>({teams.length})</span>
-        </h2>
-        {canManage && (
-          <button onClick={() => setShowNew(true)} className="apex-btn apex-btn-primary text-xs">
-            <Plus size={14} /> New Team
-          </button>
-        )}
-      </div>
+    <div className={embedded ? (teams.length > 1 ? 'border-b' : undefined) : 'apex-card overflow-hidden'} style={embedded ? { borderColor: 'var(--border-subtle)' } : undefined}>
+      {!embedded && (
+        <div className="px-5 py-4 border-b flex items-center justify-between gap-3 flex-wrap" style={{ borderColor: 'var(--border-subtle)' }}>
+          <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+            Teams
+            <span className="ml-2 text-xs font-normal" style={{ color: 'var(--text-tertiary)' }}>({teams.length})</span>
+          </h2>
+          {canManage && (
+            <button onClick={() => setShowNew(true)} className="apex-btn apex-btn-primary text-xs">
+              <Plus size={14} /> New Team
+            </button>
+          )}
+        </div>
+      )}
 
       {isLoading ? (
         <p className="px-5 py-4 text-sm" style={{ color: 'var(--text-tertiary)' }}>Loading teams…</p>
@@ -373,7 +482,7 @@ export function DepartmentTeamsPanel({
           Could not load teams.
           <button onClick={() => refetch()} className="apex-btn apex-btn-secondary text-xs">Retry</button>
         </div>
-      ) : teams.length === 0 ? (
+      ) : embedded && teams.length < 2 ? null : teams.length === 0 ? (embedded ? null : (
         <div className="px-5 py-6 text-center">
           <Users size={20} className="mx-auto mb-2" style={{ color: 'var(--text-tertiary)' }} />
           {/* Without team management rights the teams API lists only the
@@ -382,14 +491,36 @@ export function DepartmentTeamsPanel({
             {canManage ? 'No teams in this department yet.' : 'You are not in any team in this department.'}
           </p>
         </div>
-      ) : (
+      )) : (
         <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
           {teams.map((t: any) => (
             <div key={t.id}>
+              {embedded ? (
+                <div className="flex items-center gap-3 px-5 py-2.5 flex-wrap">
+                  <span className="flex items-center gap-2 flex-1 min-w-0 basis-full sm:basis-auto">
+                    <Users size={14} style={{ color: 'var(--text-tertiary)' }} />
+                    <span className="font-medium text-sm truncate" style={{ color: 'var(--text-primary)' }}>{t.name}</span>
+                  </span>
+                  <span className="text-xs flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
+                    <Crown size={12} style={{ color: 'var(--warning-text)' }} />
+                    {t.teamLead?.name ?? 'No lead'}
+                  </span>
+                  <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
+                    {t.memberCount ?? 0} member{(t.memberCount ?? 0) === 1 ? '' : 's'}
+                  </span>
+                  {canManage && (
+                    <div className="flex items-center gap-1">
+                      <button onClick={() => setExpanded(expanded === t.id ? null : t.id)} className="p-1 rounded text-slate-500 hover:text-blue-500" title={`Add a person to ${t.name}`} aria-expanded={expanded === t.id}><UserPlus size={14} /></button>
+                      <button onClick={() => setEditTarget(t)} className="p-1 rounded text-slate-500 hover:text-blue-500" title="Edit team"><Pencil size={14} /></button>
+                      <button onClick={() => setDeleteTarget(t)} className="p-1 rounded text-slate-500 hover:text-red-500" title="Delete team"><Trash2 size={14} /></button>
+                    </div>
+                  )}
+                </div>
+              ) : (
               <div className="flex items-center gap-3 px-5 py-3 flex-wrap">
                 <button
                   onClick={() => setExpanded(expanded === t.id ? null : t.id)}
-                  className="flex items-center gap-2 flex-1 min-w-0 text-left"
+                  className="flex items-center gap-2 flex-1 min-w-0 basis-full sm:basis-auto text-left"
                   aria-expanded={expanded === t.id}
                   title="Show members"
                 >
@@ -410,13 +541,16 @@ export function DepartmentTeamsPanel({
                   </div>
                 )}
               </div>
-              {expanded === t.id && <TeamMembers team={t} canManage={canManage} />}
+              )}
+              {expanded === t.id && (embedded
+                ? <AddToTeam team={t} onDone={() => setExpanded(null)} />
+                : <TeamMembers team={t} canManage={canManage} />)}
             </div>
           ))}
         </div>
       )}
 
-      {showNew && <NewTeamDialog departments={departments} defaultDepartmentId={department.id} onClose={() => setShowNew(false)} />}
+      {showNew && <NewTeamDialog departments={departments} defaultDepartmentId={department.id} onClose={closeNew} />}
       {editTarget && <EditTeamDialog team={editTarget} departmentName={department.name} onClose={() => setEditTarget(null)} />}
       {deleteTarget && <DeleteTeamDialog team={deleteTarget} onClose={() => setDeleteTarget(null)} />}
     </div>

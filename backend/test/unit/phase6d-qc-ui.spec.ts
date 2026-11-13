@@ -68,13 +68,15 @@ describe('Sonali 3 / 7: New Team inside Departments, teams shown per department'
     }
   });
 
-  it('each department page has a Teams container right after Members, before Active Tickets', () => {
-    const members = deptDetail.indexOf('{/* Members List */}');
+  it('each department page shows one Members list with the team strip inside it, and no Active Tickets box', () => {
+    const box = deptDetail.indexOf('{/* Members (teams live inside this one list) */}');
     const teams = deptDetail.indexOf('<DepartmentTeamsPanel');
-    const tickets = deptDetail.indexOf('{/* Active Tickets */}');
-    expect(members).toBeGreaterThan(-1);
-    expect(teams).toBeGreaterThan(members);
-    expect(tickets).toBeGreaterThan(teams);
+    const members = deptDetail.indexOf('{/* Members List */}');
+    expect(box).toBeGreaterThan(-1);
+    expect(teams).toBeGreaterThan(box);
+    expect(members).toBeGreaterThan(teams);
+    expect(deptDetail).not.toContain('role="tablist"');
+    expect(deptDetail).not.toContain('Active Tickets');
     expect(deptDetail).not.toContain('router.push(`/teams/');
   });
 

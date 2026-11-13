@@ -6,7 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { usersApi } from '@apex/core-users/api';
 import { departmentsApi } from '../api';
 import { useAuthStore } from '@apex/core-identity';
-import { Plus, Users, Ticket, FolderKanban, MoreVertical, Trash2, UserCircle2, ShieldAlert } from 'lucide-react';
+import { Plus, UserCheck, UserX, FolderKanban, MoreVertical, Trash2, UserCircle2, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 import { NewTeamDialog, TEAM_MANAGE_ROLES } from '@apex/workforce-teams/components/DepartmentTeams';
 import toast from 'react-hot-toast';
@@ -205,9 +205,9 @@ export default function DepartmentsScreen() {
                 {/* Stats */}
                 <div className="grid grid-cols-3 gap-2 text-center">
                   {[
-                    { icon: Users, val: d._count?.users || 0, label: 'Members' },
-                    { icon: Ticket, val: d.activeTickets ?? d._count?.tickets ?? 0, label: 'Active' },
-                    { icon: FolderKanban, val: d._count?.projects || 0, label: 'Projects' },
+                    { icon: UserCheck, val: d.activeMembers ?? d._count?.users ?? 0, label: 'Active members' },
+                    { icon: UserX, val: d.inactiveMembers ?? 0, label: 'Inactive members' },
+                    { icon: FolderKanban, val: d.activeProjects ?? 0, label: 'Active projects' },
                   ].map(({ icon: Icon, val, label }) => (
                     <div key={label} className="rounded-lg p-2" style={{ backgroundColor: 'var(--bg-tertiary)' }}>
                       <div className="flex items-center justify-center mb-1">
