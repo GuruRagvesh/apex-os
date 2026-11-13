@@ -172,5 +172,7 @@
 .req-match-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
 .req-match-row + .req-match-row { margin-top: var(--space-2); }
 .req-score { font-weight: 700; color: var(--color-primary); }
+.req-progress { display: flex; align-items: center; gap: var(--space-3); }
+.req-progress progress { flex: 1; height: 12px; }
 .req-form-grid { display: grid; grid-template-columns: 1fr; gap: var(--space-3); }
 @media (min-width: 640px) { .req-form-grid { grid-template-columns: 1fr 1fr; } }

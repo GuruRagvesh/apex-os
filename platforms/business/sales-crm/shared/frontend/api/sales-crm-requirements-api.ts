@@ -10,6 +10,7 @@ import type { CrmPage } from '../../shared/types/clients-trainers';
 import type {
   CreateRequirementInput,
   RequirementActivity,
+  UploadRequirementDocumentInput,
   RequirementDetail,
   RequirementDocument,
   RequirementListOptions,
@@ -56,5 +57,27 @@ export const salesCrmRequirementsApi = {
   /** POST /requirements/:id/transfer (sourcing.work): moves a ready requirement into fulfilment, once. 409 SALES_CRM_TRANSFER_NOT_READY lists `missing`. No screen calls this until activation. */
   transfer: (id: string, transferIdempotencyKey: string) => r<RequirementDetail>(api.post(`${base}/${id}/transfer`, { transferIdempotencyKey })),
   addDocumentLink: (id: string, data: { category: string; fileName: string; url: string }) => r<RequirementDocument>(api.post(`${base}/${id}/document-links`, data)),
+  /** GET /requirements/:id/documents: links and stored files with safe metadata (never a storage address). */
+  listDocuments: (id: string, signal?: AbortSignal) => r<RequirementDocument[]>(api.get(`${base}/${id}/documents`, { signal })),
+  /**
+   * POST /requirements/:id/documents (sourcing.work): a multipart upload. The declared size travels with the file and must match the
+   * bytes received; the server checks type, size and content before it touches storage. `onProgress` receives 0 to 100.
+   */
+  uploadDocument: (id: string, input: UploadRequirementDocumentInput, options: { onProgress?: (percent: number) => void; signal?: AbortSignal } = {}) => {
+    const body = new FormData();
+    body.append('category', input.category);
+    body.append('declaredSize', String(input.file.size));
+    if (input.uploadRequestId) body.append('uploadRequestId', input.uploadRequestId);
+    body.append('file', input.file, input.file.name);
+    return r<RequirementDocument>(api.post(`${base}/${id}/documents`, body, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      signal: options.signal,
+      onUploadProgress: (event: { loaded: number; total?: number }) => { if (options.onProgress && event.total) options.onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100))); },
+    }));
+  },
+  /** GET /requirements/:id/documents/:documentId/content: the stored bytes, after the server rechecks scope and category. */
+  downloadDocument: (id: string, documentId: string, signal?: AbortSignal) => r<Blob>(api.get(`${base}/${id}/documents/${documentId}/content`, { responseType: 'blob', signal })),
+  /** DELETE /requirements/:id/documents/:documentId/file (sourcing.work): removes a stored file; links use deleteDocument. */
+  deleteStoredFile: (id: string, documentId: string) => r<{ id: string; removed: boolean }>(api.delete(`${base}/${id}/documents/${documentId}/file`)),
   deleteDocument: (id: string, documentId: string) => r<{ id: string; removed: boolean }>(api.delete(`${base}/${id}/documents/${documentId}`)),
 };

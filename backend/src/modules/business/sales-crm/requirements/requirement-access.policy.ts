@@ -1,3 +1,4 @@
+import { CLIENT_COMMERCIAL_CATEGORIES, TRAINER_COMMERCIAL_CATEGORIES } from './requirement-file.rules';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { SalesAccessService } from '../../../../common/services/sales-access.service';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
@@ -100,6 +101,35 @@ export class RequirementAccessPolicy {
   /** Trainer budget and a trainer's rate on this requirement: the trainer rule (WP-13), plus the sourcing lead and the requirement's owner. */
   canSeeTrainerRates(user: any, requirement: RequirementRelations, trainerOwnerId?: string | null): boolean {
     return canSeeTrainerRate(user, trainerOwnerId, this.isAdmin(user)) || isRecordOwner(user, requirement.sourcingLeadId) || isRecordOwner(user, requirement.ownerId);
+  }
+
+  /**
+   * Whether the caller may use "I uploaded it" as a reason to read a Trainer PO: right now they must still be an active user,
+   * hold `sourcing.work` in their current entitlement, and have the requirement in their current scope. The caller is the
+   * live session user, so a revoked entitlement, an inactive account or a lost scope all make this false at once. Computed once
+   * per request and passed to `canViewDocumentCategory`.
+   */
+  async isActiveSourcerInScope(user: any, requirementId: string): Promise<boolean> {
+    if (!user?.id || user.isActive === false || !hasAction(user, 'sourcing.work')) return false;
+    const active = await this.prisma.user.count({ where: { id: user.id, isActive: true } });
+    return active === 1 && (await this.inScope(user, requirementId));
+  }
+
+  /**
+   * Who may read the content of a document of this category. Client purchase orders and invoices carry client commercial
+   * terms (the budget rule); trainer purchase orders and invoices carry trainer rates (the trainer-rate rule); every other
+   * category follows the requirement itself. Nothing here widens the budget or rate rules, with one exception the business
+   * approved: the person who uploaded a Trainer PO may read that file back while `own.eligible` holds (see
+   * `isActiveSourcerInScope`). Uploader identity alone never authorizes: without the live checks it grants nothing, and it
+   * never applies to another person's upload, to trainer invoices, or to any other category.
+   */
+  canViewDocumentCategory(user: any, requirement: RequirementRelations, category: string, own?: { uploadedById: string | null | undefined; eligible: boolean }): boolean {
+    if (CLIENT_COMMERCIAL_CATEGORIES.includes(category)) return this.canSeeBudget(user, requirement);
+    if (TRAINER_COMMERCIAL_CATEGORIES.includes(category)) {
+      if (this.canSeeTrainerRates(user, requirement)) return true;
+      return category === 'TRAINER_PO' && Boolean(own?.eligible) && isRecordOwner(user, own?.uploadedById);
+    }
+    return true;
   }
 
   /** Note visibility: shared notes for every viewer, private notes for their author and administrators. */

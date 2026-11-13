@@ -60,9 +60,10 @@ export class RequirementsService {
       activities: { orderBy: { occurredAt: 'desc' as const }, include: { createdBy: PERSON } },
       notes: { orderBy: [{ isPinned: 'desc' as const }, { createdAt: 'desc' as const }], include: { createdBy: PERSON } },
       trainerMappings: { orderBy: { createdAt: 'asc' as const }, include: { trainer: { select: { id: true, firstName: true, lastName: true, technologies: true, availability: true, ownerId: true } } } },
-      documents: { orderBy: [{ category: 'asc' as const }, { version: 'desc' as const }], include: { file: { select: { fileName: true, mimeType: true, sizeBytes: true, url: true, storageKind: true } } } },
+      documents: { orderBy: [{ category: 'asc' as const }, { version: 'desc' as const }], include: { file: { select: { fileName: true, mimeType: true, sizeBytes: true, url: true, storageKind: true, uploadedById: true } } } },
     });
     const flags = await accessFlags(this.policy, actor, requirement);
+    const ownUploadEligible = await this.policy.isActiveSourcerInScope(actor, id);
     return {
       ...toRequirementBase(requirement, actor, this.policy, flags),
       activities: requirement.activities.map((activity: any) => ({ id: activity.id, activityType: activity.activityType, comment: activity.comment, occurredAt: activity.occurredAt, createdBy: activity.createdBy ?? null })),
@@ -78,7 +79,13 @@ export class RequirementsService {
           trainer: { id: mapping.trainer.id, firstName: mapping.trainer.firstName, lastName: mapping.trainer.lastName, technologies: mapping.trainer.technologies, availability: mapping.trainer.availability },
         };
       }),
-      documents: requirement.documents.map((document: any) => ({ id: document.id, category: document.category, status: document.status, version: document.version, createdAt: document.createdAt, fileName: document.file.fileName, url: document.file.url ?? null })),
+      documents: requirement.documents.map((document: any) => {
+        const stored = document.file.storageKind === 'CLOUDINARY_AUTHENTICATED';
+        return {
+          id: document.id, category: document.category, status: document.status, version: document.version, createdAt: document.createdAt, fileName: document.file.fileName, mimeType: document.file.mimeType, sizeBytes: Number(document.file.sizeBytes),
+          storageKind: stored ? 'STORED_FILE' : 'EXTERNAL_LINK', url: stored ? null : document.file.url ?? null, canDownload: stored && this.policy.canViewDocumentCategory(actor, requirement, document.category, { uploadedById: document.file.uploadedById, eligible: ownUploadEligible }),
+        };
+      }),
     };
   }
 

@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, Matches, ArrayMinSize, ArrayUnique, IsArray, IsIn, IsNumber, IsOptional, IsString, IsUrl, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsInt, Matches, ArrayMinSize, ArrayUnique, IsArray, IsIn, IsNumber, IsOptional, IsString, IsUrl, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { IsCrmId } from '../../leads/dto/crm-id.decorator';
 import { RequirementListQueryDto } from '../../requirements/dto/requirement.dto';
 import { REQUIREMENT_DOCUMENT_TYPES } from '../../requirements/requirement.constants';
@@ -9,6 +9,17 @@ const blankToUndefined = ({ value }: { value: unknown }) => (typeof value === 's
 /** `POST /requirements/:id/transfer`: the key makes a retry one transfer (8-100 safe characters). */
 export class TransferRequirementDto {
   @Matches(/^[A-Za-z0-9._:-]{8,100}$/, { message: 'transferIdempotencyKey must be 8-100 characters of letters, digits, dot, dash, underscore or colon' }) transferIdempotencyKey!: string;
+}
+
+/**
+ * The text fields that travel with an uploaded file. `declaredSize` is the size the browser reported and must equal the bytes
+ * received. `uploadRequestId` makes a retry one upload. There is deliberately no field for a folder, a storage key or a name
+ * on the storage side: those are derived on the server.
+ */
+export class UploadRequirementDocumentDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value)) @IsIn(REQUIREMENT_DOCUMENT_TYPES) category!: string;
+  @Type(() => Number) @IsInt() @Min(0) declaredSize!: number;
+  @IsOptional() @Matches(/^[A-Za-z0-9._:-]{8,100}$/, { message: 'uploadRequestId must be 8-100 characters of letters, digits, dot, dash, underscore or colon' }) uploadRequestId?: string;
 }
 
 /** A link to a purchase order or other requirement document stored elsewhere (no upload in this slice). */

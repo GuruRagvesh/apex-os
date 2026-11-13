@@ -57,9 +57,45 @@ describe("requirements API: the committed /api/sales-crm/requirements routes and
     expect(mockDelete).toHaveBeenLastCalledWith("/sales-crm/requirements/r1/documents/d1");
   });
 
-  it("has no call that deletes a requirement or moves a file", () => {
+  it("lists documents and downloads content as a blob through the requirement route", async () => {
+    const controller = new AbortController();
+    await salesCrmRequirementsApi.listDocuments("r1", controller.signal);
+    expect(mockGet).toHaveBeenLastCalledWith("/sales-crm/requirements/r1/documents", { signal: controller.signal });
+    await salesCrmRequirementsApi.downloadDocument("r1", "d1", controller.signal);
+    expect(mockGet).toHaveBeenLastCalledWith("/sales-crm/requirements/r1/documents/d1/content", { responseType: "blob", signal: controller.signal });
+  });
+
+  it("uploads multipart with the category, the declared size, the request key and the file; no folder, key or storage field is ever sent", async () => {
+    const file = new File([new Uint8Array(1234)], "po.pdf", { type: "application/pdf" });
+    const progress = jest.fn();
+    await salesCrmRequirementsApi.uploadDocument("r1", { category: "CLIENT_PO", file, uploadRequestId: "req-12345678" }, { onProgress: progress });
+    const [path, body, config] = mockPost.mock.calls[mockPost.mock.calls.length - 1];
+    expect(path).toBe("/sales-crm/requirements/r1/documents");
+    expect(body).toBeInstanceOf(FormData);
+    expect([...body.keys()].sort()).toEqual(["category", "declaredSize", "file", "uploadRequestId"]);
+    expect(body.get("category")).toBe("CLIENT_PO");
+    expect(body.get("declaredSize")).toBe("1234");
+    expect(body.get("uploadRequestId")).toBe("req-12345678");
+    expect((body.get("file") as File).name).toBe("po.pdf");
+    expect(config.headers).toEqual({ "Content-Type": "multipart/form-data" });
+    config.onUploadProgress({ loaded: 50, total: 200 });
+    config.onUploadProgress({ loaded: 5, total: undefined });
+    expect(progress).toHaveBeenCalledTimes(1);
+    expect(progress).toHaveBeenCalledWith(25);
+  });
+
+  it("omits the request key when none is given and removes a stored file through its own route", async () => {
+    const file = new File(["x"], "a.png", { type: "image/png" });
+    await salesCrmRequirementsApi.uploadDocument("r1", { category: "OTHER", file });
+    const body = mockPost.mock.calls[mockPost.mock.calls.length - 1][1] as FormData;
+    expect(body.has("uploadRequestId")).toBe(false);
+    await salesCrmRequirementsApi.deleteStoredFile("r1", "d1");
+    expect(mockDelete).toHaveBeenLastCalledWith("/sales-crm/requirements/r1/documents/d1/file");
+  });
+
+  it("has no call that deletes a requirement", () => {
     expect(Object.keys(salesCrmRequirementsApi).sort()).toEqual([
-      "addActivity", "addDocumentLink", "addNote", "bulkSelect", "createDirect", "deleteDocument", "get", "listFulfilled", "matches", "queue", "recalculate", "review", "selectTrainer", "setFulfilledStatus", "transfer", "update",
+      "addActivity", "addDocumentLink", "addNote", "bulkSelect", "createDirect", "deleteDocument", "deleteStoredFile", "downloadDocument", "get", "listDocuments", "listFulfilled", "matches", "queue", "recalculate", "review", "selectTrainer", "setFulfilledStatus", "transfer", "update", "uploadDocument",
     ]);
   });
 });

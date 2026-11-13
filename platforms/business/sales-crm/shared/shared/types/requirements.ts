@@ -110,7 +110,21 @@ export interface RequirementDocument {
   version: number;
   createdAt: string;
   fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  /** A link to a document stored elsewhere, or a file stored by Apex. A stored file's address is never sent. */
+  storageKind: 'EXTERNAL_LINK' | 'STORED_FILE';
+  /** The link target for a link; always `null` for a stored file (it is read through the content route). */
   url: string | null;
+  /** The server's answer to "may this person read this file now" (stored files in a category they may see). */
+  canDownload: boolean;
+}
+
+export interface UploadRequirementDocumentInput {
+  category: RequirementDocumentCategory;
+  file: File;
+  /** One value per chosen file and category: a retried upload is one document. */
+  uploadRequestId?: string;
 }
 
 export interface RequirementDetail extends RequirementRecord {

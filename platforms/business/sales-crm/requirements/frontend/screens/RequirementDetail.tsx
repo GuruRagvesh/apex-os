@@ -7,13 +7,16 @@ import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, NotFoundPanel, classifyCrm
 import { salesCrmRequirementsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate, formatDateTime, formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
 import RequirementForm from "../components/RequirementForm";
+import PoUploadModal from "../components/PoUploadModal";
 import { RequirementActivityDialog, RequirementDocumentLinkDialog, RequirementNoteDialog, ReviewTrainerDialog, SelectTrainersDialog } from "../components/RequirementDialogs";
 import TrainerMatches from "../components/TrainerMatches";
+import { saveBlobAsFile } from "../lib/download-file";
+import { formatFileSize } from "../lib/file-rules";
 import { approvedMappingId, documentCategoryLabel, mappingStatusLabel, mappingTone, personLabel, priorityTone } from "../lib/requirement-view";
 import styles from "../styles/requirements.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
-type Dialog = "edit" | "note" | "activity" | "document" | "select" | { review: RequirementTrainerMapping; mode: "approve" | "reject" } | null;
+type Dialog = "edit" | "note" | "activity" | "document" | "upload" | "select" | { review: RequirementTrainerMapping; mode: "approve" | "reject" } | null;
 
 /**
  * One requirement: its facts, the trainers under review, the stored matches, notes, activities and document links.
@@ -33,6 +36,8 @@ function RequirementDetailContent({ userId, requirementId }: { userId: string; r
   const [requested, setDialog] = useState<Dialog>(null);
   const [notice, setNotice] = useState("");
   const [editNotice, setEditNotice] = useState("");
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState("");
   const queryKey = ["sales-crm", "requirements", "detail", userId, requirementId];
 
   const query = useQuery({
@@ -52,6 +57,20 @@ function RequirementDetailContent({ userId, requirementId }: { userId: string; r
   // Losing the function a dialog needs (mid-session revocation) closes it: it is derived, so a dialog is never shown without the right.
   const allowed = requested === null ? true : requested === "edit" ? canEdit : requested === "note" || requested === "activity" ? canContribute : canSource;
   const dialog: Dialog = allowed ? requested : null;
+
+  const download = async (document: { id: string; fileName: string }) => {
+    if (downloading) return;
+    setDownloading(document.id);
+    setDownloadError("");
+    try {
+      saveBlobAsFile(await salesCrmRequirementsApi.downloadDocument(requirementId, document.id), document.fileName);
+    } catch (failure) {
+      const classified = classifyCrmError(failure);
+      if (classified.kind !== "cancelled") setDownloadError(classified.kind === "not-found" ? "This file is no longer available." : classified.message);
+    } finally {
+      setDownloading(null);
+    }
+  };
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["sales-crm", "requirements"] });
   const afterChange = (message: string) => { setDialog(null); setEditNotice(""); setNotice(message); void refresh(); };
@@ -140,15 +159,25 @@ function RequirementDetailContent({ userId, requirementId }: { userId: string; r
       <section className={styles["req-panel"]} aria-label="Documents">
         <header className={styles["req-panel-head"]}>
           <h2>Documents</h2>
-          {canSource && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setDialog("document")}>Add link</button>}
+          {canSource && (
+            <div className={styles["req-toolbar-actions"]}>
+              <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setDialog("upload")}>Upload file</button>
+              <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setDialog("document")}>Add link</button>
+            </div>
+          )}
         </header>
         <div className={styles["req-panel-body"]}>
-          {requirement.documents.length === 0 && <div className={styles["req-empty"]}>No document links yet.</div>}
+          {downloadError && <div role="alert" className={`${ui["ui-notice"]} ${ui["ui-notice-error"]}`}>{downloadError}</div>}
+          {requirement.documents.length === 0 && <div className={styles["req-empty"]}>No documents yet.</div>}
           <ul className={styles["req-list"]}>
             {requirement.documents.map((document) => (
               <li key={document.id} className={styles["req-match-row"]}>
-                <span>{documentCategoryLabel(document.category)} · version {document.version} · {document.fileName}</span>
-                {document.url && <a className={styles["req-doc-link"]} href={document.url} target="_blank" rel="noopener noreferrer">Open link</a>}
+                <span>{documentCategoryLabel(document.category)} · version {document.version} · {document.fileName}{document.storageKind === "STORED_FILE" && document.sizeBytes > 0 ? ` · ${formatFileSize(document.sizeBytes)}` : ""}</span>
+                {document.storageKind === "EXTERNAL_LINK" && document.url && <a className={styles["req-doc-link"]} href={document.url} target="_blank" rel="noopener noreferrer">Open link</a>}
+                {document.storageKind === "STORED_FILE" && document.canDownload && (
+                  <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void download(document)} disabled={downloading !== null} aria-label={`Download ${document.fileName}`}>{downloading === document.id ? "Downloading…" : "Download"}</button>
+                )}
+                {document.storageKind === "STORED_FILE" && !document.canDownload && <span className={styles["req-hidden"]}>Restricted</span>}
               </li>
             ))}
           </ul>
@@ -183,6 +212,7 @@ function RequirementDetailContent({ userId, requirementId }: { userId: string; r
       )}
       {dialog === "note" && <RequirementNoteDialog requirementId={requirement.id} onClose={() => setDialog(null)} onSaved={() => afterChange("Note added.")} />}
       {dialog === "activity" && <RequirementActivityDialog requirementId={requirement.id} onClose={() => setDialog(null)} onSaved={() => afterChange("Activity logged.")} />}
+      {dialog === "upload" && <PoUploadModal requirementId={requirement.id} onClose={() => setDialog(null)} onSaved={() => afterChange("File uploaded.")} />}
       {dialog === "document" && <RequirementDocumentLinkDialog requirementId={requirement.id} onClose={() => setDialog(null)} onSaved={() => afterChange("Document link added.")} />}
       {dialog === "select" && <SelectTrainersDialog requirementId={requirement.id} alreadyMapped={mappedIds} onClose={() => setDialog(null)} onSaved={(result) => afterChange(`${result.count} trainer${result.count === 1 ? "" : "s"} added.`)} />}
       {dialog !== null && typeof dialog === "object" && (

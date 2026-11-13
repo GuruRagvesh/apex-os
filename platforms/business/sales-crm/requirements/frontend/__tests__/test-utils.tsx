@@ -47,7 +47,7 @@ export function makeDetail(over: Partial<RequirementDetail> = {}): RequirementDe
       { id: "m1", trainerId: "t1", status: "REVIEWING", rejectionReason: null, reviewedAt: null, proposedRate: "15000.00", approvedRate: null, trainer: { id: "t1", firstName: "Ravi", lastName: "Kumar", technologies: ["AWS"], availability: "AVAILABLE" } },
       { id: "m2", trainerId: "t2", status: "APPROVED", rejectionReason: null, reviewedAt: T0, proposedRate: "17000.00", approvedRate: "16000.00", trainer: { id: "t2", firstName: "Nina", lastName: "Rao", technologies: ["Terraform"], availability: "AVAILABLE" } },
     ],
-    documents: [{ id: "d1", category: "CLIENT_PO", status: "UPLOADED", version: 1, createdAt: T0, fileName: "po-001", url: "https://files.test/po-001" }],
+    documents: [{ id: "d1", category: "CLIENT_PO", status: "UPLOADED", version: 1, createdAt: T0, fileName: "po-001", mimeType: "text/uri-list", sizeBytes: 0, storageKind: "EXTERNAL_LINK", url: "https://files.test/po-001", canDownload: false }],
     ...over,
   };
 }

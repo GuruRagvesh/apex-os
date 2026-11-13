@@ -31,10 +31,27 @@ describe("Requirements frontend source rules", () => {
     }
   });
 
-  it("offers no file upload or download, no storage SDK and no Cloudinary contact (documents are links only)", () => {
+  it("has no storage SDK or Cloudinary contact: files go through the typed API only", () => {
     for (const file of files) {
       const source = readFileSync(file, "utf8");
-      expect({ file, hit: /type="file"|FormData|cloudinary|createObjectURL|\bdownload\b|upload/i.test(source) }).toEqual({ file, hit: false });
+      expect({ file, hit: /cloudinary|cdn\.|api\.cloudinary|signed[-_ ]?url/i.test(source) }).toEqual({ file, hit: false });
+    }
+  });
+
+  it("keeps the file machinery in its own places: the picker only in PoUploadModal, object URLs only in download-file, no multipart assembly in screens", () => {
+    for (const file of files) {
+      const source = readFileSync(file, "utf8");
+      const name = file.split(/[\\/]/).pop();
+      expect({ file, picker: /type="file"/.test(source) }).toEqual({ file, picker: name === "PoUploadModal.tsx" });
+      expect({ file, objectUrl: /createObjectURL/.test(source) }).toEqual({ file, objectUrl: name === "download-file.ts" });
+      expect({ file, formData: /FormData/.test(source) }).toEqual({ file, formData: false });
+    }
+  });
+
+  it("never builds a storage address, folder or key: those are the server's", () => {
+    for (const file of files) {
+      const source = readFileSync(file, "utf8");
+      expect({ file, hit: /storageKey|apex\/sales-crm\/(requirements|trainers|imports)|publicId|public_id|folder:/.test(source) }).toEqual({ file, hit: false });
     }
   });
 

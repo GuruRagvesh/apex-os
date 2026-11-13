@@ -1,4 +1,4 @@
-﻿import { BadGatewayException, Injectable } from '@nestjs/common';
+﻿import { BadGatewayException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -76,6 +76,54 @@ export class UploadsService {
       stream.end(file.buffer);
     });
     return this.toCloudinaryReference(result);
+  }
+
+  /**
+   * Reads a Sales CRM file back through authenticated delivery. The address is signed here, used once on the server and never
+   * returned or logged; the caller has already decided that this person may read the file. Only references of the CRM
+   * requirement folder are readable, at most 10 MB, within a short timeout.
+   */
+  async readCrmFile(reference: string): Promise<Buffer> {
+    this.parseCrmReference(reference);
+    if (!this.configured) throw new ServiceUnavailableException('Sales CRM file storage is not configured.');
+    const remoteUrl = this.signedCloudinaryUrl(reference);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await (globalThis as any).fetch(remoteUrl, { signal: controller.signal });
+      if (response?.status === 404) throw new NotFoundException('The stored file is no longer available.');
+      if (!response?.ok) throw new BadGatewayException('File storage could not be reached');
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.length > 10 * 1024 * 1024) throw new BadGatewayException('The stored file is larger than expected');
+      return bytes;
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof BadGatewayException) throw error;
+      throw new ServiceUnavailableException('File storage could not be reached');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Removes a Sales CRM object. Unlike discardStoredFile() this refuses to pretend: it throws when storage is not configured
+   * or the removal fails, and it only ever deletes inside the requirement folder. An object that is already gone counts as removed.
+   */
+  async discardCrmFile(reference: string): Promise<'deleted' | 'not found'> {
+    const { resourceType, publicId } = this.parseCrmReference(reference);
+    if (!this.configured) throw new ServiceUnavailableException('Sales CRM file storage is not configured.');
+    const result = await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, type: 'authenticated' });
+    if (result?.result === 'ok') return 'deleted';
+    if (result?.result === 'not found') return 'not found';
+    throw new BadGatewayException('File storage did not confirm the removal');
+  }
+
+  private parseCrmReference(reference: string): { resourceType: string; publicId: string } {
+    const [scheme, kind, resourceType, encodedId] = (reference ?? '').split(':');
+    const publicId = encodedId ? decodeURIComponent(encodedId) : '';
+    if (scheme !== 'cloudinary' || kind !== 'authenticated' || !/^(image|raw|video)$/.test(resourceType ?? '') || !/^apex\/sales-crm\/requirements\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(publicId)) {
+      throw new BadGatewayException('Stored file reference is invalid');
+    }
+    return { resourceType, publicId };
   }
 
   /**

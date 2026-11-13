@@ -55,10 +55,12 @@ describe('WP-12 source rules (requirements module)', () => {
     }
   });
 
-  it('has no upload, download, Cloudinary or storage call (slice 5 is not part of this work)', () => {
+  it('touches no storage: the requirements module only holds the pure file rules; storage is called from the sourcing file service', () => {
     for (const file of files) {
       const source = readFileSync(file, 'utf8');
-      expect({ file, hit: /UploadsService|storeCrmFile|cloudinary|SalesCrmFileService|multipart/i.test(source) }).toEqual({ file, hit: false });
+      expect({ file, hit: /UploadsService|storeCrmFile|readCrmFile|discardCrmFile|cloudinary|SalesCrmFileService/i.test(source.replace(/CLOUDINARY_AUTHENTICATED/g, '')) }).toEqual({ file, hit: false });
+      // The file rules are pure (bytes in, verdict out): no framework storage, no network.
+      if (file.endsWith('requirement-file.rules.ts')) expect({ file, hit: /fetch\(|axios|from 'cloudinary'|PrismaService/.test(source) }).toEqual({ file, hit: false });
     }
   });
 
