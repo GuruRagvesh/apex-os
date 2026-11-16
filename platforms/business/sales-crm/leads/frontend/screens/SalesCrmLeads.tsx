@@ -148,6 +148,11 @@ function LeadsPageContent() {
     void qc.invalidateQueries({ queryKey: ["sales-crm", "lead", userId] });
     void qc.invalidateQueries({ queryKey: ["sales-crm", "lead-owners", userId] });
   }, [qc, userId]);
+  // The import dialog (in the shell's top bar) tells this screen when an apply has added leads.
+  useEffect(() => {
+    window.addEventListener("salescrm:leads-imported", invalidateLeads);
+    return () => window.removeEventListener("salescrm:leads-imported", invalidateLeads);
+  }, [invalidateLeads]);
 
   const goTo = (mutate: (params: URLSearchParams) => void, method: "push" | "replace" = "push") => {
     const params = new URLSearchParams(searchParams.toString());

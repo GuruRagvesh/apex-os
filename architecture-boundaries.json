@@ -98,6 +98,7 @@
       "@apex/sales-crm-shared/styles/stat-strip.module.css": "platforms/business/sales-crm/shared/frontend/styles/stat-strip.module.css",
       "@apex/sales-crm-shared/components/Toast": "platforms/business/sales-crm/shared/frontend/components/Toast",
       "@apex/sales-crm-shared/components/ExportModal": "platforms/business/sales-crm/shared/frontend/components/ExportModal",
+      "@apex/sales-crm-shared/components/ImportWorkflowDialog": "platforms/business/sales-crm/shared/frontend/components/ImportWorkflowDialog",
       "@apex/sales-crm-shared/components/Chart": "platforms/business/sales-crm/shared/frontend/components/Chart",
       "@apex/sales-crm-shared/components/ConfirmModal": "platforms/business/sales-crm/shared/frontend/components/ConfirmModal",
       "@apex/sales-crm-shared/components/CrmDialog": "platforms/business/sales-crm/shared/frontend/components/CrmDialog",

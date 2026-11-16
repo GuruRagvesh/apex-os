@@ -16,7 +16,9 @@
 //     use the standalone CRM's local data (never on a page that reads the Apex backend)
 
 import { useState, useRef, useEffect } from 'react';
-import { useAuth, ROLE_LABELS, Role, logAction, canImport } from '@apex/sales-crm-shared';
+import { useAuth, ROLE_LABELS, Role, logAction } from '@apex/sales-crm-shared';
+import { salesCrmImportExportApi, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
+import ImportWorkflowDialog from '@apex/sales-crm-shared/components/ImportWorkflowDialog';
 import { useTheme } from '../lib/theme';
 import { routeForPath } from '../lib/crm-routes';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
@@ -73,6 +75,7 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const entitlement = useSalesCrmAccess((state) => state.entitlement);
 
   const isDashboardPath = pathname === '/sales-crm' || pathname === '/sales-crm/dashboard';
   const showAddLead = pathname.startsWith('/sales-crm/leads');
@@ -82,7 +85,11 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [uiMessage, setUiMessage] = useState<string | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  // The dialog belongs to the person who opened it: a different account on the same screen never sees it.
+  const importOwnerId = user?.id ?? '';
+  const [leadImportFor, setLeadImportFor] = useState<string | null>(null);
+  const leadImportOpen = leadImportFor !== null && leadImportFor === importOwnerId;
+  const setLeadImportOpen = (open: boolean) => setLeadImportFor(open ? importOwnerId : null);
   const profileRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -143,9 +150,8 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
 
   const handleImportClick = () => {
     if (!user) return;
-    const userRole = user.role as Role;
-
-    if (!canImport(userRole)) {
+    const action = pathname.startsWith('/sales-crm/database') ? 'database.import' : 'leads.import';
+    if (!entitlement?.actions?.includes(action)) {
       setUiMessage('You do not have permission to import data.');
       return;
     }
@@ -153,16 +159,10 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
     if (pathname.startsWith('/sales-crm/database')) {
       window.dispatchEvent(new Event('salescrm:open-database-import'));
     } else {
-      fileInputRef.current?.click();
+      setLeadImportOpen(true);
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      setUiMessage(`File selected: ${e.target.files[0].name}. Upload functionality coming soon.`);
-    }
-    e.target.value = '';
-  };
 
   const markNotificationsRead = () => {
     setNotifications(notifications.map((n) => ({ ...n, read: true })));
@@ -230,7 +230,6 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
         {/* Actions */}
         {(showAddLead || showImport) && (
           <div className={shell['topbar-actions']}>
-            <input type="file" ref={fileInputRef} className="hidden" accept=".csv, .xlsx, .xls" onChange={handleFileChange} />
             {showImport && (
               <button
                 className={`${ui['ui-btn']} ${ui['ui-btn-secondary']} ${ui['ui-btn-sm']} ${shell['topbar-import']}`}
@@ -435,6 +434,21 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
             </div>
           </div>
         </div>
+      )}
+      {leadImportOpen && (
+        <ImportWorkflowDialog
+          key={importOwnerId ?? 'anonymous'}
+          id="lead-import"
+          title="Import leads"
+          subtitle="The server checks every row first. Nothing is saved until you confirm."
+          requiredAction="leads.import"
+          accept=".csv,text/csv"
+          fileHint="CSV file (maximum 5 MB, 1,000 rows)"
+          run={(file, dryRun) => salesCrmImportExportApi.leadImport(file, dryRun)}
+          loadHistory={() => salesCrmImportExportApi.history('leads')}
+          onApplied={() => window.dispatchEvent(new Event('salescrm:leads-imported'))}
+          onClose={() => setLeadImportOpen(false)}
+        />
       )}
     </header>
   );

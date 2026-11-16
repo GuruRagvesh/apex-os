@@ -2,10 +2,12 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { salesCrmMasterDataApi, type SalesCrmMasterCollectionPath, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { useAuth } from "@apex/sales-crm-shared";
+import { salesCrmImportExportApi, salesCrmMasterDataApi, type SalesCrmMasterCollectionPath, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { CollectionType, DatabaseRecord } from "../lib/database-schema";
 import DatabaseSection from "./DatabaseSection";
 import DatabaseModal from "./DatabaseModal";
+import ImportDataModal from "./ImportDataModal";
 import styles from "../styles/database.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -43,6 +45,8 @@ function DatabasePageContent() {
   const actions = useMemo(() => new Set(entitlement?.actions ?? []), [entitlement?.actions]);
   const canManage = actions.has("database.manage");
   const canArchive = actions.has("database.archive");
+  const canImport = actions.has("database.import");
+  const canExport = actions.has("database.export");
   const [records, setRecords] = useState<Record<string, DatabaseRecord[]>>(EMPTY);
   const [selectedDataset, setSelectedDataset] = useState<CollectionType>(() => sectionFromQuery(searchParams.get("section")));
   const [loading, setLoading] = useState(true);
@@ -51,6 +55,12 @@ function DatabasePageContent() {
   const [mutationBusy, setMutationBusy] = useState(false);
   const [modalCollection, setModalCollection] = useState<CollectionType | null>(null);
   const [modalRecord, setModalRecord] = useState<DatabaseRecord | null>(null);
+  // The import dialog belongs to the person who opened it: another account on the same screen never inherits it.
+  const { user } = useAuth();
+  const userId = user?.id ?? "";
+  const [importFor, setImportFor] = useState<string | null>(null);
+  const importOpen = importFor !== null && importFor === userId && canImport;
+  const setImportOpen = useCallback((open: boolean) => setImportFor(open ? userId : null), [userId]);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -74,10 +84,10 @@ function DatabasePageContent() {
   }, [canManage, pathname, router, searchParams]);
 
   useEffect(() => {
-    const unavailable = () => setNotice("Master-data import will be enabled in WP-15. No local or mock import was performed.");
-    window.addEventListener("salescrm:open-database-import", unavailable);
-    return () => window.removeEventListener("salescrm:open-database-import", unavailable);
-  }, []);
+    const open = () => canImport ? setImportOpen(true) : setNotice("You do not have permission to import master data.");
+    window.addEventListener("salescrm:open-database-import", open);
+    return () => window.removeEventListener("salescrm:open-database-import", open);
+  }, [canImport, setImportOpen]);
 
   const refreshCollection = async (collection: CollectionType) => {
     const next = await salesCrmMasterDataApi.listAll<DatabaseRecord>(PATHS[collection]);
@@ -113,11 +123,12 @@ function DatabasePageContent() {
   };
 
   const selectedRecords = records[selectedDataset] ?? [];
+  const exportSelected = async () => { if (!canExport) return setNotice("You do not have permission to export master data."); setMutationBusy(true); try { const result = await salesCrmImportExportApi.exportMaster(PATHS[selectedDataset]); const url = URL.createObjectURL(result.blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = result.fileName; anchor.click(); URL.revokeObjectURL(url); } catch (failure) { setError(messageFrom(failure)); } finally { setMutationBusy(false); } };
   return (
     <div className={styles["db-page-container"]} aria-busy={loading || mutationBusy}>
       <div className={styles["db-page-header"]}>
         <div><span className={`${ui["ui-badge"]} ${ui["ui-badge-primary"]}`}>Data Hub</span><h1 className={styles["db-page-title"]}>Master Database</h1></div>
-        <div className={styles["db-header-actions"]}><button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setNotice("Master-data import will be enabled in WP-15.")} disabled={mutationBusy}>Import Data</button></div>
+        <div className={styles["db-header-actions"]}>{canExport && <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void exportSelected()} disabled={mutationBusy}>Export CSV</button>}{canImport && <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setImportOpen(true)} disabled={mutationBusy}>Import Data</button>}</div>
       </div>
       <div className={styles["db-switcher-container"]}><div className={styles["db-switcher"]}>{DATASETS.map((item) => (
         <button key={item.name} className={`${styles["db-switch-button"]} ${selectedDataset === item.name ? styles["db-switch-button-active"] : ""}`} onClick={() => setSelectedDataset(item.name)}>
@@ -127,6 +138,7 @@ function DatabasePageContent() {
         <div className={`${ui["ui-notice"]} ${ui["ui-notice-error"]}`}><span>{error}</span> <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void load()}>Retry</button></div>
       ) : <DatabaseSection title={selectedDataset} records={selectedRecords} canAdd={canManage && !mutationBusy} canEditRecord={() => canManage && !mutationBusy} canArchive={canArchive && !mutationBusy} onAdd={handleAdd} onUpdate={handleUpdate} onArchive={(collection, id) => void handleArchive(collection, id)} />}
       {modalCollection && <DatabaseModal collection={modalCollection} record={modalRecord} onClose={() => { if (!mutationBusy) { setModalCollection(null); setModalRecord(null); } }} onSave={(record) => void handleSave(record)} />}
+      {importOpen && <ImportDataModal initialCollection={selectedDataset} onClose={() => setImportOpen(false)} onApplied={(collection) => void refreshCollection(collection)} />}
       {notice && <div className={ui["ui-modal-overlay"]}><div className={`${ui["ui-modal"]} ${styles["db-modal-sm"]} ${styles["db-modal-center"]}`}><h3 className={ui["ui-modal-header"]}>Notice</h3><div className={ui["ui-modal-body"]}><p>{notice}</p></div><div className={ui["ui-modal-footer"]}><button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setNotice(null)}>Close</button></div></div></div>}
     </div>
   );

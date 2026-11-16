@@ -31,6 +31,8 @@ export { salesCrmDealsApi } from './sales-crm-deals-api';
 export { salesCrmDashboardApi } from './sales-crm-dashboard-api';
 export { salesCrmMasterDataApi } from './sales-crm-master-data-api';
 export type { SalesCrmMasterCollectionPath, SalesCrmMasterPage } from './sales-crm-master-data-api';
+export { salesCrmImportExportApi } from './sales-crm-import-export-api';
+export type { SalesCrmImportBatch, SalesCrmImportRowResult } from './sales-crm-import-export-api';
 export {
   salesCrmAccessApi,
   useSalesCrmAccess,

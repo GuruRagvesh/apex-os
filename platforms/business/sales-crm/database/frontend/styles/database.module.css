@@ -32,8 +32,14 @@
 
 .db-header-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
+}
+
+/* The Export and Import buttons are touch targets below 1024px (WP-15). */
+@media (max-width: 1023px) {
+  .db-header-actions button { min-height: 44px; }
 }
 
 /* Sections */
