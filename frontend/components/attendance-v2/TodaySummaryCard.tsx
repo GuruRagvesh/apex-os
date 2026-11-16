@@ -48,11 +48,11 @@ export function TodaySummaryCard({
             <strong>{dayNumber}</strong>
             <small>{monthYear}</small>
           </div>
-          <div className={s.status} style={{ color: status.color, background: status.tint === 'transparent' ? 'var(--bg-tertiary)' : status.tint }}>
+          <div className={s.status} style={{ color: status.color, background: status.tint === 'transparent' ? 'var(--page-bg)' : status.tint }}>
             <span aria-hidden="true" className={today.isInProgress ? s.spin : undefined}>{status.glyph || '○'}</span>
             <span>
               <strong>{status.label}</strong>
-              <small>{today.isInProgress ? 'In progress' : today.finalStatusAvailable ? 'Final' : 'May still change'}</small>
+              <small>{todayStatusNote(today)}</small>
             </span>
           </div>
         </div>
@@ -106,13 +106,20 @@ export function TodaySummaryCard({
 }
 
 /**
- * Today is never announced as Absent while it can still change (AT-04): a
- * calculated, unsettled absence on the current day reads "No punch yet".
+ * Today shows Working or Not evaluated, never Absent while it can change. The
+ * server already withholds an unsettled Absent for today (my-attendance-v2
+ * contract), so a day without a result here is simply not evaluated yet.
  */
 function todayStatus(today: MyAttendanceTodayV2): StatusPresentation {
   if (today.isInProgress) return presentOutcome('IN_PROGRESS');
-  if (today.outcome === 'ABSENT' && today.evaluationState !== 'FINALIZED') {
-    return { label: 'No punch yet', shortLabel: 'No punch', color: '#64748B', tint: '#F1F5F9', glyph: '○' };
+  if (today.outcome === null) {
+    return { label: 'Not evaluated', shortLabel: 'Not evaluated', color: '#64748B', tint: '#F1F5F9', glyph: '○' };
   }
   return presentOutcome(today.outcome);
+}
+
+function todayStatusNote(today: MyAttendanceTodayV2): string {
+  if (today.isInProgress) return 'In progress';
+  if (today.outcome === null) return 'No punch yet';
+  return today.finalStatusAvailable && today.evaluationState === 'FINALIZED' ? 'Final' : 'May still change';
 }
