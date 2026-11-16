@@ -77,7 +77,7 @@ export function actionLabels(item: Pick<PresentableItem, 'origin'>) {
 }
 
 /** Column headings. A system alert never has a Name/Requester column. */
-export const USER_COLUMNS = ['Employee ID', 'Name', 'Type', 'Reason / Request details', 'Status'] as const;
+export const USER_COLUMNS = ['Employee ID', 'Name', 'Date', 'Type', 'Reason / Request details', 'Status'] as const;
 export const SYSTEM_COLUMNS = ['Source', 'Affected Employee', 'Alert', 'Business Date', 'Punch Type', 'Status'] as const;
 
 export function punchTypeLabel(value: unknown): string {
@@ -113,6 +113,56 @@ export function filterQueueItems<T extends PresentableItem>(items: T[], filters:
     if (filters.status && item.status !== filters.status) return false;
     return true;
   });
+}
+
+/**
+ * The day a request is about, as yyyy-MM-dd, distinct from the day it was
+ * raised: the corrected day of an attendance correction, the first leave day,
+ * a transfer's effective date. Null for requests not tied to a day.
+ */
+export function requestForDate(item: Pick<PresentableItem, 'details'>): string | null {
+  for (const key of ['businessDate', 'startDate', 'effectiveOn']) {
+    const value = item.details[key];
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+  }
+  return null;
+}
+
+/** The last day of a multi-day request (leave), when it differs from the first. */
+export function requestForEndDate(item: Pick<PresentableItem, 'details'>): string | null {
+  const start = requestForDate(item);
+  const end = item.details.endDate;
+  return typeof end === 'string' && /^\d{4}-\d{2}-\d{2}/.test(end) && end.slice(0, 10) !== start ? end.slice(0, 10) : null;
+}
+
+export type DateSort = 'none' | 'asc' | 'desc';
+
+/** Sorts by the day the request is for; requests without a day stay last, in server order. */
+export function sortByRequestForDate<T extends Pick<PresentableItem, 'details'>>(items: T[], sort: DateSort): T[] {
+  if (sort === 'none') return items;
+  const dir = sort === 'asc' ? 1 : -1;
+  return items
+    .map((item, index) => ({ item, index, day: requestForDate(item) }))
+    .sort((a, b) => {
+      if (a.day && b.day && a.day !== b.day) return a.day < b.day ? -dir : dir;
+      if (!a.day !== !b.day) return a.day ? -1 : 1;
+      return a.index - b.index;
+    })
+    .map((entry) => entry.item);
+}
+
+export function nextDateSort(sort: DateSort): DateSort {
+  return sort === 'asc' ? 'desc' : 'asc';
+}
+
+/**
+ * Which queue opens first. HR and Admin (anyone who can see the company queue)
+ * start on All pending; a ?scope= in the address still wins.
+ */
+export function defaultQueueScope(requested: 'team' | 'company' | null, canViewCompany: boolean): 'team' | 'company' {
+  if (requested === 'company') return canViewCompany ? 'company' : 'team';
+  if (requested === 'team') return 'team';
+  return canViewCompany ? 'company' : 'team';
 }
 
 /** How many filters differ from the default queue, for the badge on the filter button. */

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock3, ListFilter, LogIn, LogOut, MoreVertical, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, ChevronLeft, ChevronRight, Clock3, ListFilter, LogIn, LogOut, MoreVertical, Search, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { refreshAttendanceViews } from './attendance-refresh';
 import {
@@ -24,6 +24,11 @@ import {
   DEFAULT_FILTERS,
   filterQueueItems,
   isSystemItem,
+  nextDateSort,
+  requestForDate,
+  requestForEndDate,
+  sortByRequestForDate,
+  type DateSort,
   punchTypeLabel,
   queueOrigin,
   statusLabel,
@@ -501,6 +506,14 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
   );
 }
 
+/** The day the request is for (not the day it was raised), plus the last day of a multi-day leave. */
+function RequestForDate({ item }: { item: UnifiedReviewItem }) {
+  const start = requestForDate(item);
+  if (!start) return <span className="text-slate-400">{dash}</span>;
+  const end = requestForEndDate(item);
+  return <span className="whitespace-nowrap">{formatDate(`${start}T12:00:00`)}{end && <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">to {formatDate(`${end}T12:00:00`)}</span>}</span>;
+}
+
 export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<UnifiedReviewItem | null>(null);
@@ -512,6 +525,7 @@ export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
   const [nameFilter, setNameFilter] = useState('');
   const [chosenType, setTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<UnifiedReviewItem['status'] | ''>('PENDING');
+  const [dateSort, setDateSort] = useState<DateSort>('none');
   // System alerts are company-wide; the team tab never offers them, so a
   // System Requests choice made on the company tab reads as "all" there.
   const typeFilter = scope !== 'company' && chosenType === SYSTEM_REQUESTS_FILTER ? '' : chosenType;
@@ -558,13 +572,16 @@ export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
     : dateFilter === today
       ? 'Today'
       : formatDate(`${dateFilter}T12:00:00`);
-  const visibleItems = filterQueueItems(allItems, { date: dateFilter, name: nameFilter, type: typeFilter, status: statusFilter });
+  const visibleItems = sortByRequestForDate(
+    filterQueueItems(allItems, { date: dateFilter, name: nameFilter, type: typeFilter, status: statusFilter }),
+    dateSort,
+  );
   const resetAdditionalFilters = () => {
     setNameFilter(DEFAULT_FILTERS.name);
     setTypeFilter(DEFAULT_FILTERS.type);
     setStatusFilter(DEFAULT_FILTERS.status);
   };
-  const columnCount = systemView ? SYSTEM_COLUMNS.length + 1 : 6;
+  const columnCount = systemView ? SYSTEM_COLUMNS.length + 1 : 7;
   const emptyMessage = queue.isLoading
     ? 'Loading system alerts…'
     : queue.isError
@@ -677,23 +694,29 @@ export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
       </div>
       ) : (
       <div className="overflow-x-auto rounded-xl border-2 border-blue-300 bg-white shadow-sm dark:border-blue-800 dark:bg-slate-900">
-        <table className="w-full min-w-[1080px] table-fixed border-collapse text-left">
+        <table className="w-full min-w-[1240px] table-fixed border-collapse text-left">
           <thead className="bg-[#1f4f82] text-xs uppercase tracking-wide text-white">
-            <tr className="border-b-2 border-blue-300 dark:border-blue-800"><th className="w-[120px] border-r border-white/20 px-4 py-3">Employee ID</th><th className="w-[220px] border-r border-white/20 px-4 py-3">Name</th><th className="w-[175px] border-r border-white/20 px-4 py-3">Type</th><th className="w-[48%] border-r border-white/20 px-4 py-3">Reason / Request details</th><th className="w-[110px] border-r border-white/20 px-4 py-3">Status</th><th className="w-14 px-4 py-3"><span className="sr-only">Actions</span></th></tr>
+            <tr className="border-b-2 border-blue-300 dark:border-blue-800"><th className="w-[120px] border-r border-white/20 px-4 py-3">Employee ID</th><th className="w-[220px] border-r border-white/20 px-4 py-3">Name</th><th className="w-[130px] border-r border-white/20 p-0" aria-sort={dateSort === 'asc' ? 'ascending' : dateSort === 'desc' ? 'descending' : 'none'}><button type="button" onClick={() => setDateSort(nextDateSort)} className="flex w-full items-center gap-1.5 px-4 py-3 text-left uppercase hover:bg-white/10" title="The day the request is for. Click to sort.">Date{dateSort === 'asc' ? <ArrowUp size={14} aria-hidden="true" /> : dateSort === 'desc' ? <ArrowDown size={14} aria-hidden="true" /> : <ArrowUpDown size={14} aria-hidden="true" className="opacity-60" />}</button></th><th className="w-[160px] border-r border-white/20 px-4 py-3">Type</th><th className="border-r border-white/20 px-4 py-3">Reason / Request details</th><th className="w-[110px] border-r border-white/20 px-4 py-3">Status</th><th className="w-[230px] px-4 py-3">Actions</th></tr>
           </thead>
           <tbody className="divide-y-2 divide-slate-300 dark:divide-slate-700">
             {visibleItems.map((item) => (
               <tr key={`${item.requestType}:${item.id}`} onClick={() => setSelected(item)} className="cursor-pointer align-middle odd:bg-white even:bg-slate-50 transition hover:bg-blue-50 dark:odd:bg-slate-900 dark:even:bg-slate-900/70 dark:hover:bg-blue-950/20">
                 <td className="px-4 py-4 text-sm font-semibold text-slate-700 dark:text-slate-300">{item.employee ? employeeId(item) : dash}</td>
                 <td className="px-4 py-4"><EmployeeIdentity item={item} /></td>
+                <td className="px-4 py-4 text-sm font-semibold text-slate-800 dark:text-slate-200"><RequestForDate item={item} /></td>
                 <td className="px-4 py-4"><span className="inline-flex rounded-md bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-800 dark:bg-blue-950 dark:text-blue-200">{item.requestTypeLabel}</span></td>
                 <td className="px-4 py-4"><p className="mb-3 line-clamp-2 text-sm text-slate-600 dark:text-slate-300">{item.reason}</p><RequestDetails item={item} compact /></td>
                 <td className="px-4 py-4"><StatusPill item={item} /></td>
                 <td className="relative px-4 py-4" onClick={(event) => event.stopPropagation()}>
-                  {item.status === 'PENDING' ? <button type="button" aria-label={`Actions for ${item.employee?.name ?? item.applicationId}`} onClick={() => setMenu((value) => value === item.id ? null : item.id)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"><MoreVertical size={20} /></button> : <span className="text-slate-400">{dash}</span>}
-                  {item.status === 'PENDING' && menu === item.id && <div className="absolute right-10 top-3 z-20 w-40 rounded-lg border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                    <button type="button" onClick={() => { if (needsGrantedStatus(item)) { setMenu(null); setSelected(item); } else quickDecision.mutate({ item, action: 'APPROVE' }); }} className="w-full rounded px-3 py-2 text-left text-sm font-medium text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950">Approve</button>
-                    <button type="button" onClick={() => quickDecision.mutate({ item, action: 'REJECT' })} className="w-full rounded px-3 py-2 text-left text-sm font-medium text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950">Reject</button>
+                  {item.status === 'PENDING' ? (
+                    <div className="flex items-center gap-1.5">
+                      {/* The old menu's Approve and Reject, now on the row. A status correction still opens the review to choose the status. */}
+                      <button type="button" disabled={quickDecision.isPending} aria-label={`Approve request from ${item.employee?.name ?? item.applicationId}`} onClick={() => { if (needsGrantedStatus(item)) setSelected(item); else quickDecision.mutate({ item, action: 'APPROVE' }); }} className="min-h-9 rounded-lg bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">Approve</button>
+                      <button type="button" disabled={quickDecision.isPending} aria-label={`Reject request from ${item.employee?.name ?? item.applicationId}`} onClick={() => quickDecision.mutate({ item, action: 'REJECT' })} className="min-h-9 rounded-lg border border-red-500 px-3 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-950">Reject</button>
+                      <button type="button" aria-label={`More actions for ${item.employee?.name ?? item.applicationId}`} onClick={() => setMenu((value) => value === item.id ? null : item.id)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"><MoreVertical size={18} /></button>
+                    </div>
+                  ) : <span className="text-slate-400">{dash}</span>}
+                  {item.status === 'PENDING' && menu === item.id && <div className="absolute right-4 top-14 z-20 w-40 rounded-lg border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                     <button type="button" onClick={() => { setTransfer(item); setMenu(null); }} className="w-full rounded px-3 py-2 text-left text-sm font-medium text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950">Transfer To</button>
                   </div>}
                 </td>
