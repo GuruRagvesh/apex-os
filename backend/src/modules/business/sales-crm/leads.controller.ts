@@ -18,6 +18,7 @@ import { LeadCallLogService } from './leads/lead-call-log.service';
 import { LeadColumnsService } from './leads/lead-columns.service';
 import { LeadNotesService } from './leads/lead-notes.service';
 import { LeadStageService } from './leads/lead-stage.service';
+import { CreateDealDto } from './deals/dto/deal.dto';
 import { CreateLeadRequirementDto } from './requirements/dto/requirement.dto';
 
 // Every route requires authentication AND Sales CRM workspace access (class
@@ -155,7 +156,7 @@ export class LeadsController {
 
   @Post(':id/deals')
   @RequireSalesCrmAction('deals.work')
-  addDeal(@Param('id') id: string, @Body() body: any, @CurrentUser() user: any) {
-    return this.leadsService.addDeal(id, body, user);
+  addDeal(@Param('id') id: string, @Body() dto: CreateDealDto, @CurrentUser() user: any) {
+    return this.leadsService.addDeal(id, dto, user);
   }
 }

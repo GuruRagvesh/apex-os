@@ -1,0 +1,35 @@
+import { LeadAccessPolicy } from '../leads/lead-access.policy';
+
+/**
+ * What a deal looks like to the client (WP-14). The money is `value_next` (numeric(15,2), read as a number); the Float column,
+ * the migration evidence and the attribution department and team never leave the server. Money is `null` for a person who
+ * may not see it: the `deals.amount.view` action, or being the owner of the deal's lead.
+ */
+
+const HIDDEN_FIELDS = ['value', 'valueNext', 'legacyId', 'legacyWonById', 'migrationBatchId', 'wonByDepartmentId', 'wonByTeamId', 'lead', 'wonBy'] as const;
+
+export interface DealView {
+  [key: string]: unknown;
+}
+
+/** Deal amounts: the `deals.amount.view` action, or the owner of the deal's lead (a person always sees their own deals' money). */
+export function canViewDealMoney(lead: { ownerId?: string | null }, user: any): boolean {
+  const actions: string[] = user?.salesCrmEntitlement?.actions ?? [];
+  return actions.includes('deals.amount.view') || (Boolean(user?.id) && lead?.ownerId === user.id);
+}
+
+export function toDealView(deal: any, lead: { ownerId?: string | null; id?: string; company?: string; leadStage?: string | null; owner?: { id: string; name: string } | null }, user: any, policy: LeadAccessPolicy): DealView {
+  const view: DealView = { ...deal };
+  for (const key of HIDDEN_FIELDS) delete view[key];
+  view.value = canViewDealMoney(lead, user) ? Number(deal.valueNext ?? deal.value ?? 0) : null;
+  view.access = { canEdit: policy.canMutate(lead, user), canViewMoney: canViewDealMoney(lead, user) };
+  return view;
+}
+
+/** A deal with the lead it belongs to (the Deals page rows). */
+export function toDealRowView(deal: any, user: any, policy: LeadAccessPolicy): DealView {
+  const lead = deal.lead ?? {};
+  const view = toDealView(deal, lead, user, policy);
+  view.lead = { id: lead.id ?? deal.leadId, company: lead.company ?? null, stage: lead.leadStage ?? null, ownerId: lead.ownerId ?? null, ownerName: lead.owner?.name ?? null };
+  return view;
+}

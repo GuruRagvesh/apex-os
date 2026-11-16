@@ -37,6 +37,8 @@ import { SourcingController } from './sourcing/sourcing.controller';
 import { SourcingService } from './sourcing/sourcing.service';
 import { TrainerMatchingService } from './sourcing/trainer-matching.service';
 import { TrainerAccessPolicy } from './trainers/trainer-access.policy';
+import { DealsController } from './deals/deals.controller';
+import { DealsService } from './deals/deals.service';
 import { TrainerChildrenService } from './trainers/trainer-children.service';
 import { TrainersController } from './trainers/trainers.controller';
 import { TrainersService } from './trainers/trainers.service';
@@ -73,12 +75,14 @@ const CLIENT_PROVIDERS = [
   { provide: CLIENT_REQUIREMENTS_READER, useExisting: RequirementsReadersProvider },
 ];
 
+const DEAL_PROVIDERS = [DealsService];
+
 const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, SourcingOwnerEligibilityService, RequirementAccessPolicy, RequirementsReadersProvider, SourcingService, TrainerMatchingService, RequirementPostCommitService, RequirementFilesService];
 
 @Module({
   imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule, UploadsModule],
-  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController, SourcingController, RequirementFilesController, RequirementsController],
-  providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS, ...REQUIREMENT_PROVIDERS],
+  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController, SourcingController, RequirementFilesController, DealsController, RequirementsController],
+  providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS, ...REQUIREMENT_PROVIDERS, ...DEAL_PROVIDERS],
   // Later work packages (clients, requirements) build on these.
   exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService],
 })

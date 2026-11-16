@@ -17,6 +17,8 @@ import { leadAccessInclude, leadDetailInclude, leadListInclude, LEAD_OWNER_INCLU
 import { LeadOwnerEligibilityService } from './leads/lead-owner-eligibility.service';
 import { LeadOwnershipRecorder } from './leads/lead-ownership.recorder';
 import { CreateLeadRequirementDto } from './requirements/dto/requirement.dto';
+import { DealsService } from './deals/deals.service';
+import { CreateDealDto } from './deals/dto/deal.dto';
 import { RequirementCreationService } from './requirements/requirement-creation.service';
 import { RequirementPostCommitService } from './sourcing/requirement-post-commit.service';
 import { leadEntryType, normalizeIdentityText, phoneRows, validateLeadIdentity } from './leads/lead-identity';
@@ -47,6 +49,7 @@ export class LeadsService {
     // Optional so the positional constructor used by older unit tests still builds; the module always provides both.
     private creation?: RequirementCreationService,
     private requirementPostCommit?: RequirementPostCommitService,
+    private deals?: DealsService,
   ) {}
 
   // ── Reads ──────────────────────────────────────────────────────────────────
@@ -417,22 +420,10 @@ export class LeadsService {
     return this.prisma.requirement.findUnique({ where: { id: requirementId }, include: { owner: { select: { id: true, name: true } } } });
   }
 
-  async addDeal(id: string, body: any, user: any) {
-    await this.access.findAccessibleLead(id, user);
-
-    const deal = await this.prisma.deal.create({
-      data: {
-        leadId: id,
-        requirementId: body.requirementId || undefined,
-        stage: body.stage || 'Proposal Sent',
-        value: body.value ?? 0,
-        paymentStatus: body.paymentStatus || undefined,
-        expectedCloseAt: body.expectedCloseAt ? new Date(body.expectedCloseAt) : undefined,
-      },
-    });
-
-    this.eventLogger.log({ actorId: user.id, entityType: 'Lead', entityId: id, action: OperationalAction.LEAD_DEAL_ADDED }).catch(() => {});
-    return deal;
+  /** Deals live in DealsService (WP-14); the route stays on the lead because the deal belongs to it. */
+  async addDeal(id: string, dto: CreateDealDto, user: any) {
+    if (!this.deals) throw new InternalServerErrorException('Deal creation is not available');
+    return this.deals.create(id, dto, user);
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
