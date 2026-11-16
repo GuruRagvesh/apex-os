@@ -21,6 +21,8 @@ interface BaseProps {
 
 interface CreateProps extends BaseProps {
   mode: "create";
+  /** Starting from a client page: the client is fixed (shown, not chosen) and only its contact is picked. */
+  fixedClient?: { id: string; name: string };
 }
 
 interface EditProps extends BaseProps {
@@ -45,15 +47,19 @@ export default function RequirementForm(props: CreateProps | EditProps) {
   const requestKey = useRef(newRequestKey());
   const [initial] = useState<RequirementFormState>(() => (editing ? formFromRequirement(editing) : EMPTY_REQUIREMENT_FORM));
   const [form, setForm] = useState<RequirementFormState>(initial);
-  const [clientId, setClientId] = useState("");
+  const fixedClient = props.mode === "create" ? props.fixedClient : undefined;
+  const [clientId, setClientId] = useState(fixedClient?.id ?? "");
   const [pocId, setPocId] = useState("");
   const [errors, setErrors] = useState<RequirementFormErrors>({});
   const [serverError, setServerError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const clients = useQuery({ queryKey: ["sales-crm", "requirement-form", "clients"], enabled: !editing, retry: false, refetchOnWindowFocus: false, queryFn: ({ signal }) => salesCrmClientsApi.options({ limit: 100 }, signal) });
+  const clients = useQuery({ queryKey: ["sales-crm", "requirement-form", "clients"], enabled: !editing && !fixedClient, retry: false, refetchOnWindowFocus: false, queryFn: ({ signal }) => salesCrmClientsApi.options({ limit: 100 }, signal) });
   const contacts = useQuery({ queryKey: ["sales-crm", "requirement-form", "contacts", clientId], enabled: !editing && Boolean(clientId), retry: false, refetchOnWindowFocus: false, queryFn: ({ signal }) => salesCrmClientsApi.contacts(clientId, signal) });
 
+  // The client's primary contact (or its only one) is the default; the person can change it.
+  const defaultPoc = contacts.data?.find((contact) => contact.isPrimary)?.id ?? (contacts.data?.length === 1 ? contacts.data[0].id : "");
+  const effectivePoc = pocId || defaultPoc;
   const canBudget = editing ? editing.access?.canMutateBudget === true : true;
   const set = (key: keyof RequirementFormState, value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -66,7 +72,7 @@ export default function RequirementForm(props: CreateProps | EditProps) {
     if (saving) return;
     const found = validateRequirementForm(form);
     if (!editing && !clientId) found.client = "Choose the client";
-    if (!editing && !pocId) found.poc = "Choose the client's contact";
+    if (!editing && !effectivePoc) found.poc = "Choose the client's contact";
     setErrors(found);
     if (Object.keys(found).length) return;
     if (editing && !changes) return;
@@ -80,7 +86,7 @@ export default function RequirementForm(props: CreateProps | EditProps) {
         props.onSaved(await salesCrmRequirementsApi.update(props.requirement.id, body as never));
       } else {
         const fields = createFieldsFromForm(form);
-        props.onSaved(await salesCrmRequirementsApi.createDirect({ ...fields, clientId, pocId, creationRequestId: requestKey.current }));
+        props.onSaved(await salesCrmRequirementsApi.createDirect({ ...fields, clientId, pocId: effectivePoc, creationRequestId: requestKey.current }));
       }
     } catch (error) {
       const failure = classifyCrmError(error);
@@ -114,7 +120,9 @@ export default function RequirementForm(props: CreateProps | EditProps) {
         {!editing && (
           <div className={styles["req-form-grid"]}>
             <RequirementField id={`${id}-f-client`} label="Client" required error={errors.client}>
-              {(field) => (
+              {(field) => fixedClient ? (
+                <input {...field} type="text" readOnly aria-readonly="true" value={fixedClient.name} />
+              ) : (
                 <select {...field} data-autofocus className={ui["ui-select"]} value={clientId} disabled={saving || clients.isPending} onChange={(e) => { setClientId(e.target.value); setPocId(""); setErrors((c) => ({ ...c, client: undefined })); }}>
                   <option value="">{clients.isPending ? "Loading clients…" : "Choose a client"}</option>
                   {(clients.data ?? []).map((client) => <option key={client.id} value={client.id}>{client.companyName}</option>)}
@@ -123,7 +131,7 @@ export default function RequirementForm(props: CreateProps | EditProps) {
             </RequirementField>
             <RequirementField id={`${id}-f-poc`} label="Client contact" required error={errors.poc}>
               {(field) => (
-                <select {...field} className={ui["ui-select"]} value={pocId} disabled={saving || !clientId || contacts.isPending} onChange={(e) => { setPocId(e.target.value); setErrors((c) => ({ ...c, poc: undefined })); }}>
+                <select {...field} className={ui["ui-select"]} value={effectivePoc} disabled={saving || !clientId || contacts.isPending} onChange={(e) => { setPocId(e.target.value); setErrors((c) => ({ ...c, poc: undefined })); }}>
                   <option value="">{clientId ? "Choose a contact" : "Choose a client first"}</option>
                   {(contacts.data ?? []).map((contact) => <option key={contact.id} value={contact.id}>{`${contact.firstName} ${contact.lastName}`.trim()}</option>)}
                 </select>
@@ -134,7 +142,7 @@ export default function RequirementForm(props: CreateProps | EditProps) {
         {clients.isError && <div role="alert" className={`${ui["ui-notice"]} ${ui["ui-notice-error"]}`}>{classifyCrmError(clients.error).message}</div>}
 
         <RequirementField id={`${id}-f-title`} label="Title" required error={errors.title}>
-          {(field) => <input {...field} data-autofocus={editing ? true : undefined} type="text" maxLength={250} value={form.title} onChange={(e) => set("title", e.target.value)} disabled={saving} />}
+          {(field) => <input {...field} data-autofocus={editing || fixedClient ? true : undefined} type="text" maxLength={250} value={form.title} onChange={(e) => set("title", e.target.value)} disabled={saving} />}
         </RequirementField>
         <RequirementField id={`${id}-f-details`} label="Details">
           {(field) => <textarea {...field} className={ui["ui-textarea"]} rows={3} maxLength={10000} value={form.details} onChange={(e) => set("details", e.target.value)} disabled={saving} />}

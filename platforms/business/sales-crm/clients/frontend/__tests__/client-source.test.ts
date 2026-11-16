@@ -32,10 +32,10 @@ describe("Clients frontend source rules", () => {
     }
   });
 
-  it("offers no delete, archive or owner change, and does not start requirements", () => {
+  it("offers no delete, archive or owner change, and starts a requirement only through the Requirements component's public dialog", () => {
     for (const file of files) {
       const source = readFileSync(file, "utf8");
-      expect({ file, hit: /\.delete\(|archive|reassign|New Requirement|createRequirement/i.test(source) }).toEqual({ file, hit: false });
+      expect({ file, hit: /\.delete\(|archive|reassign|createRequirement|createDirect/i.test(source) }).toEqual({ file, hit: false });
     }
   });
 

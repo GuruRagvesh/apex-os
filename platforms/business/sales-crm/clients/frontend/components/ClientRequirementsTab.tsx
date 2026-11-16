@@ -18,7 +18,7 @@ interface ClientRequirementsTabProps {
 
 /**
  * The requirements of this client that the person may see (the server decides which). Budgets and rates are not part
- * of the list. Starting a requirement for the client belongs to the Requirements page and is not offered here yet.
+ * of the list. Start a new one with "New requirement" on this page.
  */
 export default function ClientRequirementsTab({ clientId, userId }: ClientRequirementsTabProps) {
   const [search, setSearch] = useState("");

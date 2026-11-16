@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, BriefcaseBusiness, Cpu, ExternalLink, Home, Link as LinkIcon, Mail, MapPin, Pencil, Phone, Plus, UserRound } from "lucide-react";
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, NotFoundPanel, classifyCrmError, useAuth, type ClientDetail as ClientDetailData, type ClientFollowup } from "@apex/sales-crm-shared";
 import { salesCrmClientsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { NewRequirementDialog } from "@apex/sales-crm-requirements";
 import ClientActivityDialog from "../components/ClientActivityDialog";
 import ClientEditDialog from "../components/ClientEditDialog";
 import ClientFollowupCompleteDialog from "../components/ClientFollowupCompleteDialog";
@@ -25,7 +26,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: "followups", label: "Follow-ups" },
   { id: "notes", label: "Notes" },
 ];
-type Dialog = null | "edit" | "activity" | "note" | "followup" | "contacts" | "trainers" | "locations";
+type Dialog = null | "edit" | "activity" | "note" | "followup" | "contacts" | "trainers" | "locations" | "requirement";
 
 export default function ClientDetail() {
   const { user } = useAuth();
@@ -43,12 +44,15 @@ function ClientDetailContent({ userId, id }: { userId: string; id: string }) {
   const canActivity = actions.includes("leads.activity.create");
   const canFollowup = actions.includes("followups.manage");
   const canManage = actions.includes("clients.manage");
+  // Starting a requirement needs the requirements action; the server also checks that the client is in the person's scope.
+  const canStartRequirement = actions.includes("requirements.manage");
 
   const [tab, setTab] = useState<Tab>("requirements");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [completing, setCompleting] = useState<ClientFollowup | null>(null);
   const [editNotice, setEditNotice] = useState("");
   const [notice, setNotice] = useState("");
+  const [createdRequirement, setCreatedRequirement] = useState<{ id: string; title: string } | null>(null);
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ requirements: null, activity: null, followups: null, notes: null });
 
   const queryKey = ["sales-crm", "client", userId, id] as const;
@@ -79,7 +83,16 @@ function ClientDetailContent({ userId, id }: { userId: string; id: string }) {
 
   const client: ClientDetailData = query.data;
   const reload = () => qc.invalidateQueries({ queryKey: ["sales-crm", "client", userId, id] });
-  const afterChange = (message: string) => { setDialog(null); setCompleting(null); setNotice(message); void reload(); };
+  const afterChange = (message: string) => { setDialog(null); setCompleting(null); setCreatedRequirement(null); setNotice(message); void reload(); };
+  const requirementCreated = (created: { id: string; title: string }) => {
+    setDialog(null);
+    setTab("requirements");
+    setNotice("");
+    setCreatedRequirement({ id: created.id, title: created.title });
+    void reload();
+    void qc.invalidateQueries({ queryKey: ["sales-crm", "client-requirements"] });
+    void qc.invalidateQueries({ queryKey: ["sales-crm", "requirements"] });
+  };
   const canEdit = canManage && client.access?.canEdit === true;
   const primary = client.contacts.find((contact) => contact.isPrimary) ?? client.contacts[0];
   const locations = uniqueLocations(client.operatingLocations);
@@ -98,12 +111,18 @@ function ClientDetailContent({ userId, id }: { userId: string; id: string }) {
     <div className={styles["clients-page"]}>
       <div className={styles["clients-header"]}>{back}</div>
       {notice && <div role="status" className={`${ui["ui-notice"]} ${ui["ui-notice-success"]} ${styles["clients-notice"]}`}>{notice}</div>}
+      {createdRequirement && <div role="status" className={`${ui["ui-notice"]} ${ui["ui-notice-success"]} ${styles["clients-notice"]}`}>{createdRequirement.title} was created. <Link className={styles["clients-link"]} href={`/sales-crm/requirements-sourcing/${createdRequirement.id}`}>Open the requirement</Link></div>}
 
       <div className={styles["clients-detail-grid"]}>
         <aside className={`${styles["clients-panel"]} ${styles["clients-aside"]}`} aria-label="Client profile">
           <div className={styles["clients-identity"]}>
             <div className={styles["clients-item-head"]}>
               <span className={`${styles["clients-chip"]} ${styles["clients-chip-success"]}`}>{client.status}</span>
+              {canStartRequirement && (
+                <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]} ${ui["ui-btn-sm"]}`} onClick={() => setDialog("requirement")}>
+                  <Plus size={14} aria-hidden="true" /> New requirement
+                </button>
+              )}
               {canEdit && (
                 <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${ui["ui-btn-sm"]}`} onClick={() => { setEditNotice(""); setDialog("edit"); }}>
                   <Pencil size={14} aria-hidden="true" /> Edit
@@ -266,6 +285,7 @@ function ClientDetailContent({ userId, id }: { userId: string; id: string }) {
           onStale={(message) => { setEditNotice(`${message} The form below shows the latest saved version.`); void reload(); }}
         />
       )}
+      {dialog === "requirement" && canStartRequirement && <NewRequirementDialog client={{ id: client.id, companyName: client.companyName }} onClose={() => setDialog(null)} onCreated={requirementCreated} />}
       {dialog === "activity" && <ClientActivityDialog clientId={client.id} onClose={() => setDialog(null)} onSaved={() => { setTab("activity"); afterChange("Activity logged."); }} />}
       {dialog === "note" && <ClientNoteDialog clientId={client.id} onClose={() => setDialog(null)} onSaved={() => { setTab("notes"); afterChange("Note added."); }} />}
       {dialog === "followup" && <ClientFollowupDialog clientId={client.id} onClose={() => setDialog(null)} onSaved={() => { setTab("followups"); afterChange("Follow-up scheduled."); }} />}
