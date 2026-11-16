@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@apex/core-identity';
 import { workdayApi } from '@/lib/api';
+import { useActiveViewDepartment } from '../../layout/DefaultDepartment';
 import {
   AlarmClock, CalendarDays, ChevronDown, Clock3, Coffee, ExternalLink,
   Layers3, Search, TicketCheck, TimerReset, Users, X,
@@ -208,10 +209,15 @@ export function ProductivityTimelinePanel() {
     staleTime: 60_000,
   });
   const people = peopleQuery.data ?? [];
+  // Start on the signed-in person's own timeline, and return to it whenever the
+  // top-bar department changes.
+  const topBarDepartment = useActiveViewDepartment();
+  useEffect(() => { setPersonId(''); }, [topBarDepartment?.id]);
   useEffect(() => {
-    if (!personId && people.length) setPersonId(people[0].id);
-    if (personId && people.length && !people.some((person) => person.id === personId)) setPersonId(people[0].id);
-  }, [people, personId]);
+    if (!people.length) return;
+    const fallback = people.some((person) => person.id === user?.id) ? user!.id : people[0].id;
+    if (!personId || !people.some((person) => person.id === personId)) setPersonId(fallback);
+  }, [people, personId, user?.id]);
   useEffect(() => { setPageIndex(0); setSelectedDay(null); }, [month, personId]);
 
   const timelineQuery = useQuery({

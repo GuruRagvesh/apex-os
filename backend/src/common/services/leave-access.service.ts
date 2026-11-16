@@ -3,7 +3,7 @@ import { LeaveStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ROLES } from '../../shared/constants/roles';
 import { AccessPolicyService } from './access-policy.service';
-import { viewDepartmentOf } from './view-scope';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from './view-scope';
 
 @Injectable()
 export class LeaveAccessService {
@@ -22,13 +22,14 @@ export class LeaveAccessService {
       if (query.dateFrom) filters.startDate.gte = new Date(query.dateFrom);
       if (query.dateTo) filters.startDate.lte = new Date(query.dateTo);
     }
-    // Admin with a top-bar department: the department's people only, never the
-    // admin's own requests (those stay on "My requests", which asks for them).
+    // Admin with a top-bar department: the department's people (members and the
+    // managers who head it) plus the admin's own requests. "My requests" asks
+    // for the admin's own only.
     const viewDept = viewDepartmentOf(user);
     if (viewDept) {
       const scope = query.userId && query.userId === user.id
         ? { userId: user.id }
-        : { user: { departmentId: viewDept }, NOT: { userId: user.id } };
+        : { user: viewDepartmentPeopleWhere(viewDept, user.id) };
       return this.andWhere(filters, scope);
     }
     let scope = user ? await this.buildScope(user) : {};
@@ -137,7 +138,7 @@ export class LeaveAccessService {
   private async buildScope(user: any): Promise<any> {
     const roleName = this.access.roleName(user);
     const viewDept = viewDepartmentOf(user);
-    if (viewDept) return { OR: [{ userId: user.id }, { user: { departmentId: viewDept } }] };
+    if (viewDept) return { user: viewDepartmentPeopleWhere(viewDept, user.id) };
     if (this.access.isHrOrAdmin(user)) return {};
     if ([ROLES.EMPLOYEE, ROLES.INTERN].includes(roleName as any)) return { userId: user.id };
     if ([ROLES.MANAGER, ROLES.TEAM_LEAD].includes(roleName as any)) {

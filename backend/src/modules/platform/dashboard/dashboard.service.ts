@@ -5,7 +5,7 @@ import { TicketAccessService } from '../../../common/services/ticket-access.serv
 import { TicketTimingService } from '../../../common/services/ticket-timing.service';
 import { LeaveAccessService } from '../../../common/services/leave-access.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
-import { viewDepartmentOf } from '../../../common/services/view-scope';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 import { calculateWorkdayRuntime } from '../workday/workday.calculation';
 import { LeaveBalanceService } from '../../operations/leave/leave-balance.service';
 import { TVAService } from '../../../common/services/tva.service';
@@ -203,7 +203,7 @@ export class DashboardService {
 
     let whereClause: any = {};
     const viewDept = viewDepartmentOf(user);
-    if (viewDept) whereClause = { OR: [{ userId: user.id }, { user: { departmentId: viewDept } }] };
+    if (viewDept) whereClause = { user: viewDepartmentPeopleWhere(viewDept, user.id) };
     if (!isAdmin && user) {
       if (['MANAGER', 'TEAM_LEAD'].includes(roleName)) {
         const deptIds = await this.accessPolicy.managedDepartmentIds(user);
@@ -376,7 +376,7 @@ export class DashboardService {
     const [activeToday, totalTickets, openTickets, overdue, pendingLeave, activeProjects] = await Promise.all([
       this.prisma.user.count({ where: {
         currentStatus: { in: ['WORKING', 'ON_BREAK', 'LOGGED_IN'] },
-        ...(viewDept ? { departmentId: viewDept, id: { not: user.id } } : {}),
+        ...(viewDept ? viewDepartmentPeopleWhere(viewDept, user.id) : {}),
       } }),
       this.prisma.ticket.count({ where: this.andWhere(ticketScope, { status: { notIn: [TicketStatus.PENDING_APPROVAL, TicketStatus.DONE, TicketStatus.CLOSED] } }) }),
       this.prisma.ticket.count({ where: this.andWhere(ticketScope, { status: TicketStatus.OPEN }) }),

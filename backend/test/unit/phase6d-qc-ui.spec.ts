@@ -68,13 +68,21 @@ describe('Sonali 3 / 7: New Team inside Departments, teams shown per department'
     }
   });
 
-  it('each department page has a Teams container right after Members, before Active Tickets', () => {
-    const members = deptDetail.indexOf('{/* Members List */}');
+  it('each department page shows its people as one structure (head, team lead, members) with the team lines inside it', () => {
+    const box = deptDetail.indexOf('{/* Members (teams live inside this one list): the department as a structure */}');
     const teams = deptDetail.indexOf('<DepartmentTeamsPanel');
-    const tickets = deptDetail.indexOf('{/* Active Tickets */}');
-    expect(members).toBeGreaterThan(-1);
-    expect(teams).toBeGreaterThan(members);
-    expect(tickets).toBeGreaterThan(teams);
+    const members = deptDetail.indexOf('// Members List:');
+    expect(box).toBeGreaterThan(-1);
+    expect(teams).toBeGreaterThan(box);
+    expect(members).toBeGreaterThan(teams);
+    expect(deptDetail).not.toContain('role="tablist"');
+    expect(deptDetail).not.toContain('Active Tickets');
+    // Clicking a person opens the Users and Roles profile page.
+    expect(deptDetail).toContain('/users/${personId}/profile?from=department');
+    // Every action stays: name, head, people, teams.
+    for (const title of ['Edit department name', 'Change department head', 'Remove Department Head', 'Set as Team Lead', 'Remove from department', 'Add Member', 'New Team']) {
+      expect(deptDetail).toContain(title);
+    }
     expect(deptDetail).not.toContain('router.push(`/teams/');
   });
 
@@ -191,7 +199,7 @@ describe('boundaries', () => {
     // top-bar department filter while one is selected (global filter).
     // Line endings are normalised so Windows checkouts (CRLF) and CI (LF) agree.
     const page = read('frontend/app/(dashboard)/(operations)/team/page.tsx').replace(/\r\n/g, '\n');
-    expect(createHash('sha256').update(page).digest('hex')).toBe('93187d3b1a748aa34e917227e14865ff702e833c83d5bcd44df80c8f1f997ba9');
+    expect(createHash('sha256').update(page).digest('hex')).toBe('9fd19cf0475dc3bd6fdf62e749b5ef9c71f4b3e13474c812ff3d4431e7e37740');
   });
 
   it('department responses read users through the safe select, never a full-row include', () => {

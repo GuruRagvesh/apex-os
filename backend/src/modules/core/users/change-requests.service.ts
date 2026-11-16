@@ -1,3 +1,4 @@
+import { viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 import { Injectable, Inject, forwardRef, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
@@ -470,7 +471,7 @@ export class ChangeRequestsService {
       where: {
         OR: conditions,
         status: { in: ['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL', 'PENDING_ADMIN_APPROVAL', 'PENDING_HR_REVIEW'] },
-        ...(viewDepartmentId ? { targetUser: { departmentId: viewDepartmentId } } : {}),
+        ...(viewDepartmentId ? { targetUser: viewDepartmentPeopleWhere(viewDepartmentId, requesterId) } : {}),
       },
       orderBy: { createdAt: 'asc' },
       include: {

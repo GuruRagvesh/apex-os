@@ -7,7 +7,7 @@ import { TicketTimingService } from '../../../common/services/ticket-timing.serv
 import { LeaveAccessService } from '../../../common/services/leave-access.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { LeaveService } from '../../operations/leave/leave.service';
-import { viewDepartmentOf } from '../../../common/services/view-scope';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 
 const TERMINAL_TICKET_STATUSES: TicketStatus[] = [
   TicketStatus.PENDING_APPROVAL,
@@ -382,7 +382,7 @@ export class HomeExperienceService {
     let actorIds: string[] | null = [user.id];
     const viewDept = viewDepartmentOf(user);
     if (scope === 'company' && viewDept) {
-      const people = await this.prisma.user.findMany({ where: { departmentId: viewDept }, select: { id: true } });
+      const people = await this.prisma.user.findMany({ where: viewDepartmentPeopleWhere(viewDept, user.id), select: { id: true } });
       actorIds = [...new Set([user.id, ...people.map((person) => person.id)])];
     } else if (scope === 'company') {
       actorIds = null;

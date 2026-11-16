@@ -94,10 +94,17 @@ export class ReviewQueueService {
     }
     // `actor` is re-read from the database; the admin's top-bar department lives on req.user.
     const viewDept = viewDepartmentOf(user);
+    // The department's people: its members, the managers who head it, and the reviewer.
+    const deptHeads = viewDept
+      ? new Set((await this.prisma.managerDeptAccess.findMany({ where: { departmentId: viewDept }, select: { managerId: true } })).map((row) => row.managerId))
+      : null;
     const visible = (await this.visibleItems(actor, scope))
       // System alerts and requests tied to no one belong to no department: the
       // filter never hides them.
-      .filter((item) => !viewDept || item.origin === 'SYSTEM' || !item.employee || item.employee.department?.id === viewDept);
+      .filter((item) => !viewDept || item.origin === 'SYSTEM' || !item.employee
+        || item.employee.department?.id === viewDept
+        || item.employee.id === actorId
+        || Boolean(item.employee.id && deptHeads?.has(item.employee.id)));
     const wanted = visible.filter((item) => (item.origin === 'SYSTEM') === (origin === 'system'));
     const items = origin === 'system' ? groupSystemAlerts(wanted) : wanted;
     return { scope, origin, total: items.length, items };

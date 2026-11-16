@@ -217,8 +217,10 @@ function SuperAdminCompanyView({ me }: { me: any }) {
   }, [allUsers, topBarDepartment]);
 
   const inDepartment = useMemo(
-    () => (effectiveDept ? allUsers.filter((u) => u.department?.name === effectiveDept) : allUsers),
-    [allUsers, effectiveDept],
+    // The top-bar department is applied by the server, which also keeps the
+    // managers who head it and the signed-in admin in the list.
+    () => (effectiveDept && !topBarDepartment ? allUsers.filter((u) => u.department?.name === effectiveDept) : allUsers),
+    [allUsers, effectiveDept, topBarDepartment],
   );
 
   const filtered = useMemo(() => {
@@ -422,7 +424,8 @@ function MyTeamView({ me }: { me: any }) {
   const myDeptName = me?.department?.name ?? '';
 
   const myTeam = useMemo(
-    () => directory.filter((u) => u.department?.name === myDeptName && u.id !== me?.id),
+    // The signed-in person is listed with their own department.
+    () => directory.filter((u) => u.department?.name === myDeptName),
     [directory, me?.id, myDeptName],
   );
 

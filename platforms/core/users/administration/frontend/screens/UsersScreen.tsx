@@ -261,7 +261,9 @@ export default function UsersPage() {
   const filteredUsers = userList.filter((u: any) => {
     const archived = isArchivedUser(u);
     const matchSearch = !search || u.name?.toLowerCase().includes(search.toLowerCase()) || u.email?.toLowerCase().includes(search.toLowerCase());
-    const matchDept = !deptFilter || u.departmentId === deptFilter;
+    // The top-bar department is applied by the server, which also keeps the
+    // managers who head it and the signed-in admin in the list.
+    const matchDept = Boolean(topBarDepartment) || !deptFilter || u.departmentId === deptFilter;
     const matchRole = !roleFilter || (u.role?.name ?? u.role) === roleFilter;
     let matchStatus: boolean;
     if (statusFilter === 'archived') { matchStatus = archived; }

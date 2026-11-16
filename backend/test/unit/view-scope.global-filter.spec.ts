@@ -5,8 +5,8 @@ import { DepartmentsService } from '../../src/modules/core/departments/departmen
 import { UsersService } from '../../src/modules/core/users/users.service';
 
 // Top-bar department filter (Admin / Super Admin) as a global filter:
-// page-level department filters lock to it, people lists show only that
-// department's people (never the admin), and Inventory / Departments narrow too.
+// page-level department filters lock to it, and people lists show the
+// department's people: its members, the managers who head it, and the admin.
 
 const superAdmin = (viewDepartmentId: string | null = null) => ({ id: 'sa', role: { name: 'SUPER_ADMIN' }, departmentId: 'ops', viewDepartmentId });
 
@@ -17,8 +17,18 @@ describe('page department filters lock to the top-bar department', () => {
     const result = await scope.visibleUserIds(superAdmin('ai') as any, { departmentId: 'sales' });
     expect(result.departmentId).toBe('ai');
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ departmentId: 'ai', id: { not: 'sa' } }),
+      where: expect.objectContaining({
+        id: { not: 'sa' },
+        AND: [{ OR: [{ departmentId: 'ai' }, { managedDepts: { some: { departmentId: 'ai' } } }] }],
+      }),
     }));
+  });
+
+  it('people scope: the viewer is added when asked for', async () => {
+    const findMany = jest.fn(async () => [{ id: 'x' }]);
+    const scope = new OperationalHierarchyScopeService({ user: { findMany } } as any);
+    const result = await scope.visibleUserIds(superAdmin('ai') as any, { includeSelf: true });
+    expect(result.userIds).toEqual(['sa', 'x']);
   });
 
   it('people scope: without a top-bar department the page filter still applies', async () => {
@@ -28,22 +38,25 @@ describe('page department filters lock to the top-bar department', () => {
   });
 });
 
-describe('people lists leave out the admin', () => {
-  it('users list: only the department, not the signed-in admin', async () => {
+describe('people lists: the department, its heads and the admin', () => {
+  it('users list: replaces the page department filter with the top-bar department', async () => {
     const findMany = jest.fn(async () => []);
     const prisma = { user: { findMany, count: jest.fn(async () => 0) } };
     const users = new UsersService(prisma as any, new AccessPolicyService({} as any), {} as any, {} as any, {} as any);
     await users.findAll({ departmentId: 'sales' }, superAdmin('ai'));
     const where = (findMany.mock.calls[0] as any)[0].where;
-    expect(where.departmentId).toBe('ai');
-    expect(where.id).toEqual({ not: 'sa' });
+    expect(where.departmentId).toBeUndefined();
+    expect(where.AND).toEqual([{ OR: [{ departmentId: 'ai' }, { managedDepts: { some: { departmentId: 'ai' } } }, { id: 'sa' }] }]);
   });
 
-  it('workload people: the department only, and everyone again when cleared', async () => {
+  it('workload people: the department, its heads and the admin; everyone again when cleared', async () => {
     const findMany = jest.fn(async () => [{ id: 'x' }, { id: 'y' }]);
     const tickets = new TicketAccessService({ user: { findMany } } as any, new AccessPolicyService({} as any), {} as any);
     await expect(tickets.visibleUserIdsForWorkload(superAdmin('ai'))).resolves.toEqual(['x', 'y']);
-    expect((findMany.mock.calls[0] as any)[0].where).toEqual({ isActive: true, departmentId: 'ai', id: { not: 'sa' } });
+    expect((findMany.mock.calls[0] as any)[0].where).toEqual({
+      isActive: true,
+      OR: [{ departmentId: 'ai' }, { managedDepts: { some: { departmentId: 'ai' } } }, { id: 'sa' }],
+    });
     await expect(tickets.visibleUserIdsForWorkload(superAdmin())).resolves.toBeNull();
   });
 });
@@ -51,7 +64,13 @@ describe('people lists leave out the admin', () => {
 describe('Departments follow the top-bar department', () => {
   function build() {
     const findMany = jest.fn(async () => []);
-    return { findMany, service: new DepartmentsService({ department: { findMany } } as any, new AccessPolicyService({} as any)) };
+    // The list also counts inactive people and active projects per department.
+    const prisma = {
+      department: { findMany },
+      user: { groupBy: jest.fn(async () => []) },
+      project: { groupBy: jest.fn(async () => []) },
+    };
+    return { findMany, service: new DepartmentsService(prisma as any, new AccessPolicyService({} as any)) };
   }
 
   it('lists only the selected department', async () => {

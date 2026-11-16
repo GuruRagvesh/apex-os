@@ -37,6 +37,7 @@ describe('TeamsService', () => {
     jest.clearAllMocks();
     prisma.managerDeptAccess.findMany.mockResolvedValue([]);
     prisma.projectTeamAssignment.count.mockResolvedValue(0);
+    prisma.team.findMany.mockResolvedValue([]);
     service = new TeamsService(prisma, new AccessPolicyService(prisma));
   });
 
@@ -60,6 +61,28 @@ describe('TeamsService', () => {
       await expect(service.create({ name: 'X', departmentId: 'missing' } as any, admin)).rejects.toThrow(
         NotFoundException,
       );
+    });
+
+    it('rejects a new team with exactly the same members as an existing team', async () => {
+      prisma.department.findUnique.mockResolvedValue({ id: 'd1' });
+      prisma.team.findFirst.mockResolvedValue(null);
+      prisma.user.findUnique.mockImplementation(({ where }: any) => Promise.resolve({ id: where.id, isActive: true, departmentId: 'd1' }));
+      prisma.team.findMany.mockResolvedValue([{ name: 'UX Team', members: [{ userId: 'u1' }, { userId: 'u2' }] }]);
+
+      await expect(service.create({ name: 'Second', departmentId: 'd1', memberIds: ['u2', 'u1'] } as any, admin)).rejects.toThrow(
+        'already has exactly these members',
+      );
+      expect(prisma.team.create).not.toHaveBeenCalled();
+    });
+
+    it('allows a new team when at least one person differs', async () => {
+      prisma.department.findUnique.mockResolvedValue({ id: 'd1' });
+      prisma.team.findFirst.mockResolvedValue(null);
+      prisma.user.findUnique.mockImplementation(({ where }: any) => Promise.resolve({ id: where.id, isActive: true, departmentId: 'd1' }));
+      prisma.team.findMany.mockResolvedValue([{ name: 'UX Team', members: [{ userId: 'u1' }, { userId: 'u2' }] }]);
+      prisma.team.create.mockResolvedValue({ id: 't2' });
+
+      await expect(service.create({ name: 'Second', departmentId: 'd1', memberIds: ['u1', 'u3'] } as any, admin)).resolves.toEqual({ id: 't2' });
     });
 
     it('rejects duplicate team name within the same department', async () => {

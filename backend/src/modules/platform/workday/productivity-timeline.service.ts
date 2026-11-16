@@ -113,7 +113,8 @@ export class ProductivityTimelineService {
 
     const scope = await this.hierarchyScope.visibleUserIds(
       { ...requester, viewDepartmentId } as any,
-      { includeSelf: role === 'TEAM_LEAD' },
+      // The viewer's own timeline is always in the list.
+      { includeSelf: true },
     );
     return { requester, role, ids: scope.userIds };
   }
