@@ -694,9 +694,9 @@ export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
       </div>
       ) : (
       <div className="overflow-x-auto rounded-xl border-2 border-blue-300 bg-white shadow-sm dark:border-blue-800 dark:bg-slate-900">
-        <table className="w-full min-w-[1240px] table-fixed border-collapse text-left">
+        <table className="w-full min-w-[1120px] table-fixed border-collapse text-left">
           <thead className="bg-[#1f4f82] text-xs uppercase tracking-wide text-white">
-            <tr className="border-b-2 border-blue-300 dark:border-blue-800"><th className="w-[120px] border-r border-white/20 px-4 py-3">Employee ID</th><th className="w-[220px] border-r border-white/20 px-4 py-3">Name</th><th className="w-[130px] border-r border-white/20 p-0" aria-sort={dateSort === 'asc' ? 'ascending' : dateSort === 'desc' ? 'descending' : 'none'}><button type="button" onClick={() => setDateSort(nextDateSort)} className="flex w-full items-center gap-1.5 px-4 py-3 text-left uppercase hover:bg-white/10" title="The day the request is for. Click to sort.">Date{dateSort === 'asc' ? <ArrowUp size={14} aria-hidden="true" /> : dateSort === 'desc' ? <ArrowDown size={14} aria-hidden="true" /> : <ArrowUpDown size={14} aria-hidden="true" className="opacity-60" />}</button></th><th className="w-[160px] border-r border-white/20 px-4 py-3">Type</th><th className="border-r border-white/20 px-4 py-3">Reason / Request details</th><th className="w-[110px] border-r border-white/20 px-4 py-3">Status</th><th className="w-[230px] px-4 py-3">Actions</th></tr>
+            <tr className="border-b-2 border-blue-300 dark:border-blue-800"><th className="w-[104px] border-r border-white/20 px-4 py-3">Employee ID</th><th className="w-[176px] border-r border-white/20 px-4 py-3">Name</th><th className="w-[116px] border-r border-white/20 p-0" aria-sort={dateSort === 'asc' ? 'ascending' : dateSort === 'desc' ? 'descending' : 'none'}><button type="button" onClick={() => setDateSort(nextDateSort)} className="flex w-full items-center gap-1.5 px-4 py-3 text-left uppercase hover:bg-white/10" title="The day the request is for. Click to sort.">Date{dateSort === 'asc' ? <ArrowUp size={14} aria-hidden="true" /> : dateSort === 'desc' ? <ArrowDown size={14} aria-hidden="true" /> : <ArrowUpDown size={14} aria-hidden="true" className="opacity-60" />}</button></th><th className="w-[118px] border-r border-white/20 px-4 py-3">Type</th><th className="border-r border-white/20 px-4 py-3">Reason / Request details</th><th className="w-[100px] border-r border-white/20 px-4 py-3">Status</th><th className="w-[124px] px-3 py-3">Actions</th></tr>
           </thead>
           <tbody className="divide-y-2 divide-slate-300 dark:divide-slate-700">
             {visibleItems.map((item) => (
@@ -707,18 +707,15 @@ export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
                 <td className="px-4 py-4"><span className="inline-flex rounded-md bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-800 dark:bg-blue-950 dark:text-blue-200">{item.requestTypeLabel}</span></td>
                 <td className="px-4 py-4"><p className="mb-3 line-clamp-2 text-sm text-slate-600 dark:text-slate-300">{item.reason}</p><RequestDetails item={item} compact /></td>
                 <td className="px-4 py-4"><StatusPill item={item} /></td>
-                <td className="relative px-4 py-4" onClick={(event) => event.stopPropagation()}>
+                <td className="px-3 py-4" onClick={(event) => event.stopPropagation()}>
                   {item.status === 'PENDING' ? (
-                    <div className="flex items-center gap-1.5">
-                      {/* The old menu's Approve and Reject, now on the row. A status correction still opens the review to choose the status. */}
+                    <div className="flex flex-col gap-1.5">
+                      {/* The old menu's actions, now on the row. A status correction still opens the review to choose the status. */}
                       <button type="button" disabled={quickDecision.isPending} aria-label={`Approve request from ${item.employee?.name ?? item.applicationId}`} onClick={() => { if (needsGrantedStatus(item)) setSelected(item); else quickDecision.mutate({ item, action: 'APPROVE' }); }} className="min-h-9 rounded-lg bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">Approve</button>
-                      <button type="button" disabled={quickDecision.isPending} aria-label={`Reject request from ${item.employee?.name ?? item.applicationId}`} onClick={() => quickDecision.mutate({ item, action: 'REJECT' })} className="min-h-9 rounded-lg border border-red-500 px-3 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-950">Reject</button>
-                      <button type="button" aria-label={`More actions for ${item.employee?.name ?? item.applicationId}`} onClick={() => setMenu((value) => value === item.id ? null : item.id)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"><MoreVertical size={18} /></button>
+                      <button type="button" disabled={quickDecision.isPending} aria-label={`Reject request from ${item.employee?.name ?? item.applicationId}`} onClick={() => quickDecision.mutate({ item, action: 'REJECT' })} className="min-h-9 rounded-lg border border-red-500 bg-white px-3 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:bg-transparent dark:text-red-300 dark:hover:bg-red-950">Reject</button>
+                      <button type="button" aria-label={`Transfer request from ${item.employee?.name ?? item.applicationId} to another reviewer`} onClick={() => setTransfer(item)} className="text-xs font-semibold text-blue-700 underline-offset-2 hover:underline dark:text-blue-300">Transfer to…</button>
                     </div>
                   ) : <span className="text-slate-400">{dash}</span>}
-                  {item.status === 'PENDING' && menu === item.id && <div className="absolute right-4 top-14 z-20 w-40 rounded-lg border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                    <button type="button" onClick={() => { setTransfer(item); setMenu(null); }} className="w-full rounded px-3 py-2 text-left text-sm font-medium text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950">Transfer To</button>
-                  </div>}
                 </td>
               </tr>
             ))}
