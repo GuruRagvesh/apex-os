@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { CorrectionScreenshotPicker } from './CorrectionScreenshots';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   createRegularization,
   type AttendanceCorrectionConcern,
 } from './regularization-api';
+import { concernNeedsTime } from './correction-suggestion';
 
 /**
  * Raise a correction for one date (AR-1).
@@ -39,17 +40,20 @@ export function RequestCorrectionForm({
   businessDate,
   allowScreenshots = false,
   historicalRecord = false,
+  suggested,
   onDone,
   onCancel,
 }: {
   businessDate: string;
   allowScreenshots?: boolean;
   historicalRecord?: boolean;
+  /** The type that matches the day's problem (correction-suggestion.ts); the form opens on it. */
+  suggested?: AttendanceCorrectionConcern;
   onDone: () => void;
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [concern, setConcern] = useState<AttendanceCorrectionConcern>(historicalRecord ? 'INCORRECT_ATTENDANCE_STATUS' : 'MISSING_PUNCH_IN');
+  const [concern, setConcern] = useState<AttendanceCorrectionConcern>(historicalRecord ? 'INCORRECT_ATTENDANCE_STATUS' : suggested ?? 'MISSING_PUNCH_IN');
   const [punchIn, setPunchIn] = useState('');
   const [punchOut, setPunchOut] = useState('');
   const [reason, setReason] = useState('');
@@ -57,8 +61,11 @@ export function RequestCorrectionForm({
   const [error, setError] = useState<string | null>(null);
   const choices = historicalRecord ? TYPES.filter(type => type.value === 'INCORRECT_ATTENDANCE_STATUS') : TYPES;
   const selected = choices.find((t) => t.value === concern);
-  const showPunchIn = concern === 'MISSING_PUNCH_IN' || concern === 'WRONG_PUNCH_IN';
-  const showPunchOut = concern === 'MISSING_PUNCH_OUT' || concern === 'WRONG_PUNCH_OUT';
+  const needsTime = concernNeedsTime(concern);
+  const showPunchIn = needsTime === 'in';
+  const showPunchOut = needsTime === 'out';
+  const timeMissing = (showPunchIn && !punchIn) || (showPunchOut && !punchOut);
+  const ids = useId();
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -78,7 +85,8 @@ export function RequestCorrectionForm({
     },
   });
 
-  const canSubmit = reason.trim().length >= 5 && !mutation.isPending;
+  // A missing or wrong punch needs the time it should have been; reviewers cannot approve a blank.
+  const canSubmit = reason.trim().length >= 5 && !timeMissing && !mutation.isPending;
 
   return (
     <div className="mt-4 rounded-lg border border-[var(--border-secondary)] p-4">
@@ -91,10 +99,12 @@ export function RequestCorrectionForm({
 
       <div className="mt-3 space-y-3">
         <div>
-          <label className="apex-text-subtle text-[11px] uppercase tracking-wide">
+          <label htmlFor={`${ids}-type`} className="apex-text-subtle text-[11px] uppercase tracking-wide">
             What needs correcting
           </label>
           <select
+            id={`${ids}-type`}
+            aria-describedby={selected ? `${ids}-type-hint` : undefined}
             className="apex-input mt-1"
             value={concern}
             onChange={(e) => setConcern(e.target.value as AttendanceCorrectionConcern)}
@@ -105,17 +115,21 @@ export function RequestCorrectionForm({
               </option>
             ))}
           </select>
-          {selected && <p className="apex-text-subtle mt-1 text-xs">{selected.hint}</p>}
+          {selected && <p id={`${ids}-type-hint`} className="apex-text-subtle mt-1 text-xs">{selected.hint}</p>}
         </div>
 
         {(showPunchIn || showPunchOut) && <div className="grid grid-cols-2 gap-3">
           {showPunchIn &&
           <div>
-            <label className="apex-text-subtle text-[11px] uppercase tracking-wide">
-              Punch in (optional)
+            <label htmlFor={`${ids}-in`} className="apex-text-subtle text-[11px] uppercase tracking-wide">
+              Correct punch-in time
             </label>
             <input
+              id={`${ids}-in`}
               type="time"
+              required
+              aria-required="true"
+              aria-describedby={`${ids}-time-hint`}
               className="apex-input mt-1"
               value={punchIn}
               onChange={(e) => setPunchIn(e.target.value)}
@@ -124,24 +138,32 @@ export function RequestCorrectionForm({
           }
           {showPunchOut &&
           <div>
-            <label className="apex-text-subtle text-[11px] uppercase tracking-wide">
-              Punch out (optional)
+            <label htmlFor={`${ids}-out`} className="apex-text-subtle text-[11px] uppercase tracking-wide">
+              Correct punch-out time
             </label>
             <input
+              id={`${ids}-out`}
               type="time"
+              required
+              aria-required="true"
+              aria-describedby={`${ids}-time-hint`}
               className="apex-input mt-1"
               value={punchOut}
               onChange={(e) => setPunchOut(e.target.value)}
             />
           </div>
           }
+          <p id={`${ids}-time-hint`} className={`col-span-2 text-xs ${timeMissing ? 'text-amber-700 dark:text-amber-300' : 'apex-text-subtle'}`}>
+            {timeMissing ? 'Enter the time to submit this request.' : 'The time you actually started or finished.'}
+          </p>
         </div>}
 
         <div>
-          <label className="apex-text-subtle text-[11px] uppercase tracking-wide">
+          <label htmlFor={`${ids}-reason`} className="apex-text-subtle text-[11px] uppercase tracking-wide">
             Reason
           </label>
           <textarea
+            id={`${ids}-reason`}
             className="apex-input mt-1"
             rows={3}
             value={reason}
