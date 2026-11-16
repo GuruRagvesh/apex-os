@@ -153,7 +153,7 @@ export function RequestCorrectionForm({
             />
           </div>
           }
-          <p id={`${ids}-time-hint`} className={`col-span-2 text-xs ${timeMissing ? 'text-amber-700 dark:text-amber-300' : 'apex-text-subtle'}`}>
+          <p id={`${ids}-time-hint`} className={`col-span-2 text-xs ${timeMissing ? 'text-amber-800' : 'apex-text-subtle'}`}>
             {timeMissing ? 'Enter the time to submit this request.' : 'The time you actually started or finished.'}
           </p>
         </div>}
