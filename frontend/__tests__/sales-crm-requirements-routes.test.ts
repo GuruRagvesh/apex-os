@@ -32,6 +32,7 @@ describe("Requirements routes are thin adapters over the real package", () => {
     expect(read("clients", "page.tsx")).toContain("@apex/sales-crm-clients");
     expect(read("trainers", "page.tsx")).toContain("@apex/sales-crm-trainers");
     expect(read("pipeline", "page.tsx")).toContain("PipelineRedirect");
-    expect(read("deals", "page.tsx")).toContain("PlannedPane");
+    expect(read("deals", "page.tsx")).toContain("@apex/sales-crm-deals");
+    expect(read("deals", "page.tsx")).not.toContain("PlannedPane");
   });
 });

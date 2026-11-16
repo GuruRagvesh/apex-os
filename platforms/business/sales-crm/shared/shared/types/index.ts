@@ -158,7 +158,8 @@ export interface Requirement {
 export interface Deal {
   id: string;
   stage: "Proposal Sent" | "Negotiation" | "Confirmed" | "Payment Pending" | "Won" | "Lost" | "Closed" | "Cancelled";
-  value: number;
+  /** `null` when the server hides the amount (no `deals.amount.view`, and not the lead owner). */
+  value: number | null;
   paymentStatus: "Pending" | "Partial" | "Paid";
   status: "Active" | "Closed";
 }

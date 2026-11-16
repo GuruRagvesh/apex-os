@@ -42,13 +42,14 @@ describe("lead adapter: server response to screen shape", () => {
       followups: [{ id: "f1", dueAt: "2026-11-01T05:00:00Z", followupDate: "2026-11-01", followupTime: "10:30", type: "Call", status: "Pending", isOverdue: true, nextAction: "Ring", note: "n" }],
       notes: [{ id: "n1", body: "hello", createdAt: "2026-11-02T10:00:00Z", createdBy: { name: "Omar" } }],
       requirements: [{ id: "r1", title: "Need", owner: { name: "Sam" } }],
-      deals: [{ id: "d1", stage: "Won", valueNext: 500 }],
+      deals: [{ id: "d1", stage: "Won", value: 500 }, { id: "d2", stage: "Negotiation", value: null }],
     }));
     expect(lead.activities[0]).toMatchObject({ stage: "Level 3(A)", previousStage: "Cold", createdBy: "Omar", stageDetails: { k: "v" } });
     expect(lead.followups[0]).toMatchObject({ status: "Overdue", isOverdue: true, nextAction: "Ring", dueAt: "2026-11-01T05:00:00Z" });
     expect(lead.notes?.[0]).toMatchObject({ body: "hello", createdBy: "Omar" });
     expect(lead.requirements[0]).toMatchObject({ title: "Need", fulfillmentOwner: "Sam" });
     expect(lead.deals[0]).toMatchObject({ value: 500, status: "Closed" });
+    expect(lead.deals[1]).toMatchObject({ value: null, status: "Active" }); // hidden money stays hidden, never 0
   });
 });
 

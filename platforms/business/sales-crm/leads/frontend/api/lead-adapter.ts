@@ -63,7 +63,7 @@ export function mapBackendDeal(d: any): Deal {
   return {
     id: d.id,
     stage: d.stage as Deal["stage"],
-    value: d.valueNext ?? d.value ?? 0,
+    value: typeof d.value === "number" ? d.value : null, // the server reads value_next and redacts it (WP-14)
     paymentStatus: (d.paymentStatus ?? "Pending") as Deal["paymentStatus"],
     status: CLOSED_DEAL_STAGES.has(d.stage) ? "Closed" : "Active",
   };

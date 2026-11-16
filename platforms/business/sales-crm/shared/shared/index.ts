@@ -35,6 +35,7 @@ export type { AuditAction, AuditCollection, AuditLogRecord } from './types/audit
 // Clients and Trainers response and request shapes (WP-13).
 export type * from './types/clients-trainers';
 export type * from './types/requirements';
+export type * from './types/deals';
 
 // ── constants and reference data ────────────────────────────────────────────
 export { APP_NAME, NAVIGATION_ITEMS, ROLE_LABELS, ROLE_COLORS, MOCK_USERS } from './constants/constants';

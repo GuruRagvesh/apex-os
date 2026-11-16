@@ -61,9 +61,9 @@ describe('Sales CRM navigation from the backend entitlement', () => {
     expect(routeForPath('/sales-crm')?.href).toBe('/sales-crm/dashboard');
     expect(routeForPath('/sales-crm/leads/abc')?.href).toBe('/sales-crm/leads');
     expect(routeForPath('/sales-crm/requirements-sourcing/r1')?.href).toBe('/sales-crm/requirements-sourcing');
-    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Leads', 'Requirements & Sourcing', 'Clients', 'Trainers', 'Database']);
+    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Leads', 'Requirements & Sourcing', 'Deals', 'Clients', 'Trainers', 'Database']);
   });
-  it('Leads, Requirements & Sourcing, Clients, Trainers and Database are live without any flag; the other pages are still unmigrated', () => {
+  it('Leads, Requirements & Sourcing, Deals, Clients, Trainers and Database are live without any flag; the other pages are still unmigrated', () => {
     const before = process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
     try {
       delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
@@ -72,7 +72,8 @@ describe('Sales CRM navigation from the backend entitlement', () => {
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Clients')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Trainers')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Requirements & Sourcing')!)).toBe(true);
-      expect(CRM_ROUTES.filter((r) => !['Leads', 'Requirements & Sourcing', 'Clients', 'Trainers', 'Database'].includes(r.label)).some(isRouteLive)).toBe(false);
+      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Deals')!)).toBe(true);
+      expect(CRM_ROUTES.filter((r) => !['Leads', 'Requirements & Sourcing', 'Deals', 'Clients', 'Trainers', 'Database'].includes(r.label)).some(isRouteLive)).toBe(false);
     } finally {
       if (before !== undefined) process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;
     }
