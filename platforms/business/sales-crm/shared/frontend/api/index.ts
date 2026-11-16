@@ -28,6 +28,7 @@ export { salesCrmClientsApi } from './sales-crm-clients-api';
 export { salesCrmTrainersApi } from './sales-crm-trainers-api';
 export { salesCrmRequirementsApi } from './sales-crm-requirements-api';
 export { salesCrmDealsApi } from './sales-crm-deals-api';
+export { salesCrmDashboardApi } from './sales-crm-dashboard-api';
 export { salesCrmMasterDataApi } from './sales-crm-master-data-api';
 export type { SalesCrmMasterCollectionPath, SalesCrmMasterPage } from './sales-crm-master-data-api';
 export {

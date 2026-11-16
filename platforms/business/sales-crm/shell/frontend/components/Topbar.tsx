@@ -20,7 +20,6 @@ import { useAuth, ROLE_LABELS, Role, logAction, canImport } from '@apex/sales-cr
 import { useTheme } from '../lib/theme';
 import { routeForPath } from '../lib/crm-routes';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { filterLeadsFromDashboard } from '@apex/sales-crm-shared/lib/dashboard-calculations';
 import shell from '../styles/shell.module.css';
 import ui from '@apex/sales-crm-shared/styles/primitives.module.css';
 import {
@@ -137,7 +136,7 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
       params.set('search', searchQuery);
       router.push(`/sales-crm/leads?${params.toString()}`);
     } else if (isDashboardPath) {
-      filterLeadsFromDashboard('search', searchQuery);
+      router.push(`/sales-crm/leads?search=${encodeURIComponent(searchQuery)}`);
     }
     // Other pages: no-op (search not wired yet)
   };

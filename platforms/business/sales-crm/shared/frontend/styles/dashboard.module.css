@@ -1011,3 +1011,19 @@
 .settings-text-muted {
   color: var(--color-text-muted);
 }
+
+/* WP-16: Dashboard cards that are real links, and the "Hidden" look for redacted figures. */
+.dash-kpi-link,
+.dash-kpi-link:hover { text-decoration: none; color: inherit; display: block; }
+.dash-kpi-link:focus-visible,
+.dash-work-link:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.dash-work-link { display: flex; align-items: center; gap: var(--space-4); width: 100%; color: inherit; text-decoration: none; min-height: 44px; }
+.dash-hidden { color: var(--color-text-muted); font-style: italic; }
+
+/* WP-16: touch targets on phones and tablets (the header controls were 26 to 37px tall). */
+@media (max-width: 1023px) {
+  .dash-header-actions button,
+  .dash-header-actions select,
+  .dash-header-actions input { min-height: 44px; }
+  .dash-header-actions button { min-width: 44px; }
+}

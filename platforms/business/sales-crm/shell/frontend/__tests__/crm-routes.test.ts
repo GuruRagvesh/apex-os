@@ -26,13 +26,14 @@ describe("Requirements & Sourcing navigation (WP-12 activation)", () => {
     expect(routeForPath("/sales-crm/requirements-sourcing/abc123")).toBe(requirements);
   });
 
-  it("is a first landing target for a requirements person who has nothing else", () => {
-    expect(firstOpenRoute(entitlement(["sourcing.work"]))).toBe(requirements);
+  it("the Dashboard is the first landing page for a requirements person too (it is live and open to everyone with workspace access); Requirements stays one click away", () => {
+    expect(firstOpenRoute(entitlement(["sourcing.work"]))?.href).toBe("/sales-crm/dashboard");
+    expect(canOpenRoute(requirements, entitlement(["sourcing.work"]))).toBe(true);
   });
 
-  it("Deals is now live too; dashboard, analytics and settings are still previews, and clients, trainers, leads and database stay live", () => {
+  it("The Dashboard is live too; only analytics and settings are still previews, and clients, trainers, leads, deals and database stay live", () => {
     const live = Object.fromEntries(CRM_ROUTES.map((route) => [route.label, route.migrated]));
-    expect(live).toEqual({ Dashboard: false, Leads: true, "Requirements & Sourcing": true, Deals: true, Clients: true, Trainers: true, Database: true, Analytics: false, Settings: false });
+    expect(live).toEqual({ Dashboard: true, Leads: true, "Requirements & Sourcing": true, Deals: true, Clients: true, Trainers: true, Database: true, Analytics: false, Settings: false });
     expect(seesUnmigratedPreview(entitlement([], { accessSource: "ROLE" }))).toBe(true);
     expect(seesUnmigratedPreview(entitlement([], { accessSource: "GRANT" }))).toBe(false);
   });
