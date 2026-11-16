@@ -114,10 +114,10 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
 
   const workStatusLabel =
     workStatus === 'WORKING' ? 'Working' :
-    workStatus === 'ON_BREAK' ? 'On Break' :
+    workStatus === 'ON_BREAK' ? 'On break' :
     workStatus === 'IDLE' ? 'Idle' :
     workStatus === 'ON_LEAVE' ? 'On Leave' :
-    workStatus === 'LOGGED_OUT' ? 'Ended' : 'Offline';
+    workStatus === 'LOGGED_OUT' ? 'Ended' : 'Not started'; // never "Offline": it read as a lost connection
 
   const desktopSearchTrigger = (
     <button
@@ -217,7 +217,7 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
             >
               <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-tertiary)' }}>Workday</p>
               <p className="mb-3 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                {workStatusLabel === 'Offline' ? 'Not started' : workStatusLabel}
+                {workStatusLabel}
               </p>
               <button
                 onClick={() => { setShowWorkdayMenu(false); router.push('/dashboard'); }}

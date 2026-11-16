@@ -34,6 +34,8 @@ export function HeroQuickActions({ userId }: { userId: string }) {
 
   const closePause = () => setPauseType(null);
   const canStartPause = (workday as any)?.session?.status === 'WORKING';
+  // Before the workday starts, Break and Meeting are hidden so Start Work is the first action.
+  const notStarted = workday !== undefined && !(workday as any)?.session;
   const openBreak = (workday as any)?.session?.breakLogs?.find((entry: any) => !entry.endAt) ?? null;
   // "Back to Apex" was chosen: the meeting is still running, so the button turns red and pulses.
   const meetingLive = Boolean(openBreak?.meetingId) && openBreak?.breakType === 'MEETING' && hiddenMeetingId === openBreak.meetingId;
@@ -58,8 +60,10 @@ export function HeroQuickActions({ userId }: { userId: string }) {
 
   return <>
     <div className="apex-hero-quick-actions" aria-label="Quick workday actions">
+      {!(notStarted && !meetingLive) && <>
       <button type="button" onClick={() => setPauseType('break')} disabled={!canStartPause} title={canStartPause ? 'Start a tracked break' : 'Start work to take a tracked break'} className="apex-hero-quick-action apex-hero-quick-action-break"><Coffee size={18} aria-hidden="true" />Break</button>
       <button type="button" onClick={onMeetingButton} disabled={!canStartPause && !meetingLive} title={meetingLive ? 'Meeting in progress. Click to return to it' : canStartPause ? 'Start a tracked meeting' : 'Start work to begin a meeting'} className={`apex-hero-quick-action apex-hero-quick-action-meeting${meetingLive ? ' apex-hero-quick-action-meeting-live' : ''}`} aria-live="polite"><UsersRound size={18} aria-hidden="true" />{meetingLive ? 'In meeting' : 'Meeting'}</button>
+      </>}
       <button type="button" onPointerEnter={() => { void prefetchWorkspace(); }} onFocus={() => { void prefetchWorkspace(); }} onClick={() => { void prefetchWorkspace(); setWorkspaceOpen(true); }} className="apex-hero-quick-action apex-hero-quick-action-primary" aria-haspopup="dialog" aria-expanded={workspaceOpen}><PanelRightOpen size={18} aria-hidden="true" />Quick access</button>
     </div>
 

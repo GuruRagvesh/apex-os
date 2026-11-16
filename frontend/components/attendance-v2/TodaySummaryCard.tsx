@@ -1,6 +1,7 @@
 'use client';
 
-import { CalendarDays, Clock3, Eye, FilePenLine, Info } from 'lucide-react';
+import Link from 'next/link';
+import { CalendarDays, Clock3, Eye, FilePenLine, Info, Play } from 'lucide-react';
 import type { MyAttendanceTodayV2 } from './my-attendance-v2-api';
 import {
   formatMinutesOrUnknown,
@@ -92,7 +93,13 @@ export function TodaySummaryCard({
       </div>
 
       <div className={s.actions}>
-        <button type="button" className={s.primary} onClick={onViewDetails}>
+        {/* Start Work itself runs on Home (WorkdayBar owns the punch photo and location); this only takes you there. */}
+        {canStartWork(today) && (
+          <Link href="/dashboard" className={s.primary}>
+            <Play aria-hidden="true" />Start Work
+          </Link>
+        )}
+        <button type="button" className={canStartWork(today) ? s.secondary : s.primary} onClick={onViewDetails}>
           <Eye aria-hidden="true" />View day details
         </button>
         {onRequestCorrection && today.correctionAllowed && (
@@ -116,6 +123,11 @@ function todayStatus(today: MyAttendanceTodayV2): StatusPresentation {
     return { label: 'Not evaluated', shortLabel: 'Not evaluated', color: '#64748B', tint: '#F1F5F9', glyph: '○' };
   }
   return presentOutcome(today.outcome);
+}
+
+/** Not started yet on a working day: no punch, not open, and no leave, holiday or off result. */
+function canStartWork(today: MyAttendanceTodayV2): boolean {
+  return !today.isInProgress && !today.firstPunchAt && today.outcome === null && !today.isFuture;
 }
 
 function todayStatusNote(today: MyAttendanceTodayV2): string {
