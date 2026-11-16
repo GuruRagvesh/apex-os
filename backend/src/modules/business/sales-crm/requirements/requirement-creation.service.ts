@@ -9,6 +9,7 @@ import { runIdempotently } from '../common/sales-crm-idempotent-run';
 import { CreateLeadRequirementDto, CreatePipelineRequirementDto, RequirementFieldsDto } from './dto/requirement.dto';
 import { newRequirementCode } from './requirement-code';
 import { SOURCING_STATES } from './requirement.constants';
+import { SourcingOwnerEligibilityService } from './sourcing-owner-eligibility.service';
 
 export type RequirementOrigin = 'LEAD' | 'DIRECT_PIPELINE';
 
@@ -34,6 +35,7 @@ export class RequirementCreationService {
     private readonly prisma: PrismaService,
     private readonly events: SalesCrmEventsService,
     private readonly idempotency: SalesCrmIdempotencyService,
+    private readonly sourcingOwners: SourcingOwnerEligibilityService,
   ) {}
 
   /** Creates a requirement for a lead, as its own transaction (idempotent). Returns the requirement id. */
@@ -56,7 +58,7 @@ export class RequirementCreationService {
     if (origin === 'DIRECT_PIPELINE' && (!dto.clientId || !dto.pocId)) throw new BadRequestException('A direct requirement needs a client and a contact');
     const clientId = dto.clientId ?? lead?.clientId ?? undefined;
     if (clientId || dto.pocId) await this.assertClientAndContact(tx, clientId, dto.pocId);
-    if (dto.sourcingLeadId) await this.assertActiveUser(tx, dto.sourcingLeadId, 'sourcingLeadId');
+    if (dto.sourcingLeadId) await this.sourcingOwners.assertEligible(dto.sourcingLeadId, 'The sourcing lead');
 
     const code = await this.freeCode(tx);
     const created = await tx.requirement.create({
@@ -168,6 +170,11 @@ export class RequirementCreationService {
       const contact = await tx.salesCrmContact.findFirst({ where: { id: pocId, clientId, archivedAt: null }, select: { id: true } });
       if (!contact) throw new BadRequestException('The contact does not belong to this client');
     }
+  }
+
+  /** The sourcing lead must be eligible right now (the entitlement service decides). Controlled 400 otherwise. */
+  assertSourcingOwnerEligible(userId: string): Promise<void> {
+    return this.sourcingOwners.assertEligible(userId, 'The sourcing lead');
   }
 
   async assertActiveUser(tx: Prisma.TransactionClient, userId: string, field: string): Promise<void> {

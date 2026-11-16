@@ -26,6 +26,7 @@ import { ClientsController } from './clients/clients.controller';
 import { ClientsService } from './clients/clients.service';
 import { RequirementAccessPolicy } from './requirements/requirement-access.policy';
 import { RequirementCreationService } from './requirements/requirement-creation.service';
+import { SourcingOwnerEligibilityService } from './requirements/sourcing-owner-eligibility.service';
 import { RequirementsController } from './requirements/requirements.controller';
 import { RequirementsReadersProvider } from './requirements/requirements-readers.provider';
 import { RequirementsService } from './requirements/requirements.service';
@@ -72,7 +73,7 @@ const CLIENT_PROVIDERS = [
   { provide: CLIENT_REQUIREMENTS_READER, useExisting: RequirementsReadersProvider },
 ];
 
-const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, RequirementAccessPolicy, RequirementsReadersProvider, SourcingService, TrainerMatchingService, RequirementPostCommitService, RequirementFilesService];
+const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, SourcingOwnerEligibilityService, RequirementAccessPolicy, RequirementsReadersProvider, SourcingService, TrainerMatchingService, RequirementPostCommitService, RequirementFilesService];
 
 @Module({
   imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule, UploadsModule],

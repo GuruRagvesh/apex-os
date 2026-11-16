@@ -2,7 +2,8 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
 import { RequireSalesCrmAccess, RequireSalesCrmAction } from '../access/sales-crm-access.guard';
-import { BulkSelectRequirementTrainersDto, RegisterRequirementDocumentDto, ReviewRequirementTrainerDto, SelectRequirementTrainerDto, SourcingQueueQueryDto, TransferRequirementDto } from './dto/sourcing.dto';
+import { BulkSelectRequirementTrainersDto, RegisterRequirementDocumentDto, ReviewRequirementTrainerDto, SelectRequirementTrainerDto, SourcingOwnersQueryDto, SourcingQueueQueryDto, TransferRequirementDto } from './dto/sourcing.dto';
+import { SourcingOwnerEligibilityService } from '../requirements/sourcing-owner-eligibility.service';
 import { SourcingService } from './sourcing.service';
 
 // Registered before the requirements controller: the literal `sourcing` segment must be matched before `:id`.
@@ -12,7 +13,17 @@ import { SourcingService } from './sourcing.service';
 @RequireSalesCrmAccess()
 @Controller('sales-crm/requirements')
 export class SourcingController {
-  constructor(private readonly sourcing: SourcingService) {}
+  constructor(
+    private readonly sourcing: SourcingService,
+    private readonly owners: SourcingOwnerEligibilityService,
+  ) {}
+
+  /** Who can be named Fulfillment Owner when capturing a requirement. Needs `requirements.manage`, not `sourcing.work`. */
+  @Get('sourcing-owners')
+  @RequireSalesCrmAction('requirements.manage')
+  sourcingOwners(@Query() query: SourcingOwnersQueryDto) {
+    return this.owners.listEligible({ search: query.search, limit: query.limit });
+  }
 
   @Get('sourcing')
   @RequireSalesCrmAction('sourcing.work')

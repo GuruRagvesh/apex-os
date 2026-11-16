@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../../src/shared/guards/jwt-auth.guard';
 import { SALES_CRM_REQUIREMENTS, SalesCrmAccessGuard } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
 import { RequirementsController } from '../../src/modules/business/sales-crm/requirements/requirements.controller';
 import { RequirementsService } from '../../src/modules/business/sales-crm/requirements/requirements.service';
+import { SourcingOwnerEligibilityService } from '../../src/modules/business/sales-crm/requirements/sourcing-owner-eligibility.service';
 import { SourcingController } from '../../src/modules/business/sales-crm/sourcing/sourcing.controller';
 import { SourcingService } from '../../src/modules/business/sales-crm/sourcing/sourcing.service';
 
@@ -29,7 +30,7 @@ describe('WP-12 sourcing API: wiring, validation and the action each route needs
     const moduleRef = await Test.createTestingModule({
       // The same order as the module: sourcing owns the literal `sourcing` segment before `:id`.
       controllers: [SourcingController, RequirementsController],
-      providers: [{ provide: SourcingService, useValue: sourcing }, { provide: RequirementsService, useValue: requirements }],
+      providers: [{ provide: SourcingService, useValue: sourcing }, { provide: RequirementsService, useValue: requirements }, { provide: SourcingOwnerEligibilityService, useValue: { listEligible: jest.fn(async () => []) } }],
     }).overrideGuard(JwtAuthGuard).useClass(AllowGuard).overrideGuard(SalesCrmAccessGuard).useClass(AllowGuard).compile();
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));

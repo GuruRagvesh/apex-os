@@ -20,6 +20,7 @@ import type {
   RequirementRecord,
   RequirementTrainerMapping,
   ReviewTrainerInput,
+  SourcingOwnerOption,
   UpdateRequirementInput,
 } from '../../shared/types/requirements';
 
@@ -33,6 +34,8 @@ const base = '/sales-crm/requirements';
 export const salesCrmRequirementsApi = {
   /** GET /requirements/sourcing (sourcing.work): the queue, by view; `legacy` shows pre-migration rows. */
   queue: (options: RequirementListOptions = {}, signal?: AbortSignal) => r<RequirementQueuePage>(api.get(`${base}/sourcing`, { params: clean(options), signal })),
+  /** GET /requirements/sourcing-owners (requirements.manage): who may be named fulfilment owner, evaluated by the server right now. */
+  sourcingOwners: (options: { search?: string; limit?: number } = {}, signal?: AbortSignal) => r<SourcingOwnerOption[]>(api.get(`${base}/sourcing-owners`, { params: clean(options), signal })),
   /** GET /requirements/fulfilled (delivery.work or requirements.manage). */
   listFulfilled: (options: RequirementListOptions = {}, signal?: AbortSignal) => r<CrmPage<RequirementRecord>>(api.get(`${base}/fulfilled`, { params: clean(options), signal })),
   /** GET /requirements/:id: budgets and rates are `null` when hidden; `access` says what the person may do. */

@@ -93,9 +93,17 @@ describe("requirements API: the committed /api/sales-crm/requirements routes and
     expect(mockDelete).toHaveBeenLastCalledWith("/sales-crm/requirements/r1/documents/d1/file");
   });
 
+  it("loads the eligible fulfilment owners with a bounded, trimmed search and the abort signal", async () => {
+    const controller = new AbortController();
+    await salesCrmRequirementsApi.sourcingOwners({ search: "  ", limit: 25 }, controller.signal);
+    expect(mockGet).toHaveBeenLastCalledWith("/sales-crm/requirements/sourcing-owners", { params: { limit: 25 }, signal: controller.signal });
+    await salesCrmRequirementsApi.sourcingOwners({ search: "uma" });
+    expect(mockGet).toHaveBeenLastCalledWith("/sales-crm/requirements/sourcing-owners", { params: { search: "uma" }, signal: undefined });
+  });
+
   it("has no call that deletes a requirement", () => {
     expect(Object.keys(salesCrmRequirementsApi).sort()).toEqual([
-      "addActivity", "addDocumentLink", "addNote", "bulkSelect", "createDirect", "deleteDocument", "deleteStoredFile", "downloadDocument", "get", "listDocuments", "listFulfilled", "matches", "queue", "recalculate", "review", "selectTrainer", "setFulfilledStatus", "transfer", "update", "uploadDocument",
+      "addActivity", "addDocumentLink", "addNote", "bulkSelect", "createDirect", "deleteDocument", "deleteStoredFile", "downloadDocument", "get", "listDocuments", "listFulfilled", "matches", "queue", "recalculate", "review", "selectTrainer", "setFulfilledStatus", "sourcingOwners", "transfer", "update", "uploadDocument",
     ]);
   });
 });

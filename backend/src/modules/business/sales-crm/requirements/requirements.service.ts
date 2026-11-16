@@ -121,7 +121,7 @@ export class RequirementsService {
       const clientId = dto.clientId ?? existing.clientId ?? undefined;
       const pocId = dto.pocId ?? (dto.clientId && dto.clientId !== existing.clientId ? undefined : existing.pocId ?? undefined);
       if (dto.clientId !== undefined || dto.pocId !== undefined) await this.creation.assertClientAndContact(tx, clientId, pocId);
-      if (dto.sourcingLeadId) await this.creation.assertActiveUser(tx, dto.sourcingLeadId, 'sourcingLeadId');
+      if (dto.sourcingLeadId) await this.creation.assertSourcingOwnerEligible(dto.sourcingLeadId);
 
       await tx.requirement.update({
         where: { id },

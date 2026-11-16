@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsInt, Matches, ArrayMinSize, ArrayUnique, IsArray, IsIn, IsNumber, IsOptional, IsString, IsUrl, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsInt, Matches, Max, ArrayMinSize, ArrayUnique, IsArray, IsIn, IsNumber, IsOptional, IsString, IsUrl, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { IsCrmId } from '../../leads/dto/crm-id.decorator';
 import { RequirementListQueryDto } from '../../requirements/dto/requirement.dto';
 import { REQUIREMENT_DOCUMENT_TYPES } from '../../requirements/requirement.constants';
@@ -34,6 +34,12 @@ export const SOURCING_QUEUE_VIEWS = ['all', 'unsourced', 'review', 'approved', '
 
 export class SourcingQueueQueryDto extends RequirementListQueryDto {
   @IsOptional() @IsIn(SOURCING_QUEUE_VIEWS) view: (typeof SOURCING_QUEUE_VIEWS)[number] = 'all';
+}
+
+/** `GET /requirements/sourcing-owners`: a bounded name search for the Fulfillment Owner picker. */
+export class SourcingOwnersQueryDto {
+  @IsOptional() @Transform(blankToUndefined) @IsString() @MaxLength(100) search?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit?: number;
 }
 
 export class SelectRequirementTrainerDto {

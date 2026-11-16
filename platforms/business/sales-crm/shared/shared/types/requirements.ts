@@ -147,6 +147,13 @@ export interface RequirementMatch {
   trainer: { id: string; firstName: string; lastName: string; technologies: string[]; availability: string; location: string | null; dailyRate: string | null };
 }
 
+/** One person who may be named the fulfilment (sourcing) owner of a requirement. Nothing else about them is exposed. */
+export interface SourcingOwnerOption {
+  id: string;
+  name: string;
+  department: string | null;
+}
+
 export interface RequirementListOptions {
   page?: number;
   pageSize?: number;
