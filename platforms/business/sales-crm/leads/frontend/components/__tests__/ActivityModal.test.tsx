@@ -1,6 +1,14 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import ActivityModal from "../ActivityModal";
 
+let mockActions: string[] = [];
+const mockOwners = jest.fn(async (..._args: unknown[]) => [{ id: "u9", name: "Uma Sourcing", department: "Sourcing" }]);
+jest.mock("@apex/sales-crm-shared/api", () => ({
+  salesCrmRequirementsApi: { sourcingOwners: (...args: unknown[]) => mockOwners(...args) },
+  useSalesCrmAccess: (selector: (state: any) => unknown) => selector({ entitlement: { actions: mockActions } }),
+}));
+beforeEach(() => { mockActions = []; });
+
 const pickStage = (stage: string) => fireEvent.change(screen.getByLabelText("New Stage"), { target: { value: stage } });
 const comment = (text: string) => fireEvent.change(screen.getByLabelText(/Stage Comment/), { target: { value: text } });
 const saveStage = () => fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
@@ -13,11 +21,11 @@ describe("ActivityModal: stage change", () => {
     expect(options.filter((o) => o !== "Custom")).toHaveLength(17);
   });
 
-  it.each(["Level 3(A)", "Level 4(A)"])("%s shows a note instead of requirement inputs, and saving still works with just a comment", (stage) => {
+  it.each(["Level 3(A)", "Level 4(A)"])("%s: without requirements.manage there are no requirement inputs, a note says so, and the stage still changes with just a comment", (stage) => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
     pickStage(stage);
-    expect(screen.getByRole("note")).toHaveTextContent("not available yet");
+    expect(screen.getByRole("note")).toHaveTextContent("does not include creating requirements");
     for (const id of ["requirementTitle", "requirementDetails", "requirementPriority", "fulfillmentOwner"]) {
       expect(document.getElementById(id)).toBeNull();
     }
@@ -25,6 +33,69 @@ describe("ActivityModal: stage change", () => {
     saveStage();
     expect(onSave).toHaveBeenCalledTimes(1);
     expect((onSave.mock.calls[0][0] as any)).toMatchObject({ stage, comment: "Requirement received" });
+    expect(JSON.stringify((onSave.mock.calls[0][0] as any).stageDetails)).not.toMatch(/requirement/);
+  });
+
+  it.each(["Level 3(A)", "Level 4(A)"])("%s: with requirements.manage the requirement title, details and priority are offered (the Fulfillment Owner picker only on Level 4(A))", (stage) => {
+    mockActions = ["requirements.manage"];
+    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode />);
+    pickStage(stage);
+    for (const id of ["requirementTitle", "requirementDetails", "requirementPriority"]) expect(document.getElementById(id)).not.toBeNull();
+    expect(document.getElementById("fulfillmentOwner") !== null).toBe(stage === "Level 4(A)");
+    expect(mockOwners).toHaveBeenCalledTimes(stage === "Level 4(A)" ? 1 : 0);
+    expect(screen.getByRole("note")).toHaveTextContent("Add a requirement title to create the requirement");
+  });
+
+  it.each(["Created", "Level 2", "Level 3", "Level 4", "Level 4(B)", "Hold"])("%s does not offer requirement capture, even with requirements.manage", (stage) => {
+    mockActions = ["requirements.manage"];
+    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode />);
+    pickStage(stage);
+    expect(document.getElementById("requirementTitle")).toBeNull();
+    expect(screen.queryByText(/Add a requirement title/)).not.toBeInTheDocument();
+  });
+
+  it("a title is saved with its details and priority, trimmed by the cleaner when the body is built", () => {
+    mockActions = ["requirements.manage"];
+    const onSave = jest.fn();
+    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
+    pickStage("Level 4(A)");
+    fireEvent.change(document.getElementById("requirementTitle")!, { target: { value: "AWS training" } });
+    fireEvent.change(document.getElementById("requirementDetails")!, { target: { value: "15 people" } });
+    fireEvent.change(document.getElementById("requirementPriority")!, { target: { value: "High" } });
+    comment("Requirement received");
+    saveStage();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect((onSave.mock.calls[0][0] as any).stageDetails).toEqual({ requirementTitle: "AWS training", requirementDetails: "15 people", requirementPriority: "High" });
+  });
+
+  it("details or a priority without a title are refused with an explanation instead of being silently dropped; a title over 250 characters too", () => {
+    mockActions = ["requirements.manage"];
+    const onSave = jest.fn();
+    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
+    pickStage("Level 3(A)");
+    fireEvent.change(document.getElementById("requirementDetails")!, { target: { value: "15 people" } });
+    comment("Requirement received");
+    saveStage();
+    expect(screen.getByText(/Add a title to create the requirement/)).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.change(document.getElementById("requirementTitle")!, { target: { value: "x".repeat(251) } });
+    saveStage();
+    expect(screen.getByText("Use 250 characters or fewer")).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.change(document.getElementById("requirementTitle")!, { target: { value: "x".repeat(250) } });
+    saveStage();
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaving the title blank changes the stage without a requirement", () => {
+    mockActions = ["requirements.manage"];
+    const onSave = jest.fn();
+    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
+    pickStage("Level 3(A)");
+    comment("Stage only");
+    saveStage();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect((onSave.mock.calls[0][0] as any).stageDetails).toEqual({});
   });
 
   it("requires a stage comment and the stage's own required fields", () => {

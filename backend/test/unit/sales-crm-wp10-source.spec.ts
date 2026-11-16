@@ -72,18 +72,22 @@ describe('WP-10 Leads frontend: what must not exist yet (later work packages)', 
     }
   });
 
-  it('requirement screens arrived in WP-12 but no route mounts them yet: the Requirements and Sourcing page is still the planned pane', () => {
+  it('requirement screens are active (WP-12): the Requirements and Sourcing route mounts the package, not the planned pane', () => {
     expect(all.some((f) => f.includes('sales-crm/requirements/frontend/screens/'))).toBe(true);
     const page = read(join(root, 'frontend/app/(workspaces)/sales-crm/requirements-sourcing/page.tsx'));
-    expect(page).toContain('PlannedPane');
-    expect(page).not.toMatch(/sales-crm-requirements|SourcingQueue/);
+    expect(page).toContain('@apex/sales-crm-requirements');
+    expect(page).not.toContain('PlannedPane');
+    const detail = read(join(root, 'frontend/app/(workspaces)/sales-crm/requirements-sourcing/[id]/page.tsx'));
+    expect(detail).toContain('RequirementDetailPage');
   });
 
-  it('never sends requirement fields with a stage change: the gated keys are stripped and the form shows a note', () => {
-    const stageForms = text.get(join(root, 'platforms/business/sales-crm/leads/shared/types/stage-forms.ts'.replace(/\//g, '\\'))) ?? read(join(root, 'platforms/business/sales-crm/leads/shared/types/stage-forms.ts'));
-    expect(stageForms).toContain('GATED_STAGE_FIELD_KEYS');
+  it('requirement capture is active (WP-12): the stage form captures a requirement only with a title, and the stage-details cleaner keeps those keys only then', () => {
+    const stageForms = read(join(root, 'platforms/business/sales-crm/leads/shared/types/stage-forms.ts'));
+    expect(stageForms).toContain('REQUIREMENT_CAPTURE_FIELD_KEYS');
+    expect(stageForms).not.toContain('GATED_STAGE_FIELD_KEYS');
     const actions = text.get(join(leadsFrontend, 'api/lead-actions.ts')) as string;
     expect(actions).toContain('cleanStageDetails');
+    expect(actions).toContain('hasTitle');
     expect(actions).not.toMatch(/requirementTitle\s*:/);
   });
 });

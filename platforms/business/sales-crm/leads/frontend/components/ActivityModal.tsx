@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { Activity, LeadStage } from "@apex/sales-crm-shared";
-import { STAGE_FORMS } from "../../shared/types/stage-forms";
+import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { REQUIREMENT_CAPTURE_FIELD_KEYS, REQUIREMENT_TITLE_MAX, STAGE_FORMS } from "../../shared/types/stage-forms";
 import { getLocalTodayISO, getLocalTomorrowISO, isStrictFutureDate, isTodayOrPastDate } from "../../shared/types/date-utils";
+import FulfillmentOwnerPicker from "./FulfillmentOwnerPicker";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -39,6 +41,8 @@ export interface ActivityModalProps {
 
 export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyMode, stageChangeMode, submitError }: ActivityModalProps) {
   const currentStage = initialStage || "Created";
+  // Capturing a requirement needs `requirements.manage`; the server checks it again and creates the requirement in the same transaction as the stage change.
+  const canCapture = (useSalesCrmAccess((state) => state.entitlement?.actions) ?? []).includes("requirements.manage");
   const [systemDateTime] = useState(() => new Date().toISOString());
   const [normalActivityType, setNormalActivityType] = useState(() => ACTIVITY_TYPES_BY_STAGE[currentStage][0]);
   const [includeFollowup, setIncludeFollowup] = useState(false);
@@ -147,6 +151,15 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
       }
     });
 
+    // Requirement capture: the title is what asks for a requirement; details or a priority alone would be silently ignored.
+    const captured = formConfig.fields.some(field => field.captures);
+    if (captured && canCapture) {
+      const title = (stageDetails.requirementTitle || "").trim();
+      const others = REQUIREMENT_CAPTURE_FIELD_KEYS.filter(key => key !== "requirementTitle").some(key => (stageDetails[key] || "").trim());
+      if (!title && others) { newErrors.requirementTitle = "Add a title to create the requirement, or clear the other requirement fields"; hasErrors = true; }
+      else if (title.length > REQUIREMENT_TITLE_MAX) { newErrors.requirementTitle = `Use ${REQUIREMENT_TITLE_MAX} characters or fewer`; hasErrors = true; }
+    }
+
     if (hasErrors) {
       setErrors(newErrors);
       return;
@@ -168,7 +181,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
       comment: comment.trim(),
       stage: activityType === "Custom" ? (initialStage || "Created") : activityType,
       createdBy: "Current User",
-      stageDetails,
+      stageDetails: canCapture ? stageDetails : Object.fromEntries(Object.entries(stageDetails).filter(([key]) => !(REQUIREMENT_CAPTURE_FIELD_KEYS as readonly string[]).includes(key))),
       followupDate: fDate,
       followupTime: fTime,
       followupNote: fNote
@@ -330,7 +343,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
             )}
 
             {activeConfig.fields.map(field => {
-              if (field.gated) return null; // requirement capture arrives with WP-12
+              if (field.captures && !canCapture) return null; // requirement capture needs requirements.manage
               if (field.visibleWhen) {
                 if (stageDetails[field.visibleWhen.field] !== field.visibleWhen.equals) return null;
               }
@@ -342,6 +355,10 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
               let min, max;
               if (field.datePolicy === "strict-future") min = getLocalTomorrowISO();
               if (field.datePolicy === "today-or-past") max = getLocalTodayISO();
+
+              if (field.type === "sourcing-owner") {
+                return <FulfillmentOwnerPicker key={field.key} id={field.key} label={field.label} value={value} error={err} onChange={(userId) => handleFieldChange(field.key, userId)} />;
+              }
 
               return (
                 <div key={field.key} className={`${ui["ui-form-group"]} ${spanClass}`} style={{ marginBottom: 0 }}>
@@ -384,9 +401,11 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
               );
             })}
 
-            {activeConfig.fields.some(field => field.gated) && (
+            {activeConfig.fields.some(field => field.captures) && (
               <div role="note" className={`${styles["lead-activity-full-span"]} ${styles["lead-gated-note"]}`}>
-                Capturing a requirement while changing stage is not available yet. The stage will change without one; add the requirement from the Requirement tab.
+                {canCapture
+                  ? "Add a requirement title to create the requirement together with this stage change. Leave it blank to change the stage only."
+                  : "Your access does not include creating requirements, so the stage will change without one."}
               </div>
             )}
 

@@ -19,7 +19,7 @@ describe('WP-09 concurrency', () => {
     it('lets exactly one win; the other gets 409 SALES_CRM_STAGE_CONFLICT and writes no follow-up or event', async () => {
       const store = fakeLeadStore({ id: 'l1', leadStage: 'Created', deletedAt: null });
       const lead = leadRow();
-      const tx: any = { lead: store.lead };
+      const tx: any = { lead: store.lead, $executeRaw: async () => 0 };
       const prisma: any = { salesCrmIdempotencyKey: { findUnique: jest.fn(async () => null) }, $transaction: jest.fn(async (cb: any) => cb(tx)) };
       const access: any = { findAccessibleLead: jest.fn(async () => lead) }; // both callers read stage "Created"
       const lifecycle: any = { processLifecycle: jest.fn(async () => ({ activity: { id: 'a' }, envelopes: [] })) };
@@ -47,7 +47,7 @@ describe('WP-09 concurrency', () => {
     it('lets one win and returns 409 to the other; history is written once', async () => {
       const store = fakeLeadStore({ id: 'l1', ownerId: 'u1', deletedAt: null });
       const lead = leadRow();
-      const tx: any = { lead: store.lead };
+      const tx: any = { lead: store.lead, $executeRaw: async () => 0 };
       const prisma: any = {
         user: { findUnique: jest.fn(async ({ where }: any) => ({ id: where.id, isActive: true, departmentId: 'd2' })) },
         $transaction: jest.fn(async (cb: any) => cb(tx)),

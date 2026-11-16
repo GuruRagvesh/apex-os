@@ -9,6 +9,7 @@ import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
 import { hasAction } from '../common/sales-crm-record-access';
 import { REQUIREMENT_PRIORITIES } from '../requirements/requirement.constants';
 import { RequirementCreationService } from '../requirements/requirement-creation.service';
+import { SourcingOwnerEligibilityService } from '../requirements/sourcing-owner-eligibility.service';
 import { RequirementPostCommitService } from '../sourcing/requirement-post-commit.service';
 import { FollowupLifecycleService } from '../followups/followup-lifecycle.service';
 import { hasAutoFollowup, resolveFollowupAction, resolveFollowupType } from '../followups/stage-followup-mapping';
@@ -44,6 +45,7 @@ export class LeadStageService {
     private readonly idempotency: SalesCrmIdempotencyService,
     @Optional() private readonly creation?: RequirementCreationService,
     @Optional() private readonly postCommit?: RequirementPostCommitService,
+    @Optional() private readonly sourcingOwners?: SourcingOwnerEligibilityService,
   ) {}
 
   async changeStage(id: string, dto: StageChangeDto, user: any) {
@@ -92,6 +94,8 @@ export class LeadStageService {
       });
     }
     if (lead.leadStage === dto.stage) throw new BadRequestException('Lead is already in the selected stage');
+    // A Fulfillment Owner who stopped being eligible after the form loaded is refused before anything is written.
+    if (capture?.sourcingLeadId && this.sourcingOwners) await this.sourcingOwners.assertEligible(capture.sourcingLeadId, 'The fulfilment owner');
 
     const isAutoFollowupStage = hasAutoFollowup(dto.stage);
     if (isAutoFollowupStage && !dto.followupDueAt) {
@@ -108,6 +112,9 @@ export class LeadStageService {
 
     const outcome = await this.prisma.$transaction(async (tx) => {
       if (key) {
+        // Simultaneous identical submissions queue here, so the losers see the winner's committed key and replay instead of
+        // failing on the unique index (a failed insert aborts the whole transaction). Released automatically at commit or rollback.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
         const claim = await this.idempotency.claim('stage-change', key, payload, tx);
         if (claim.replay) return { replay: true, envelopes: [] as SalesCrmDeliveryEnvelope[] };
       }

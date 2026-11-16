@@ -13,7 +13,8 @@ export type StageFieldType =
   | "date"
   | "time"
   | "number"
-  | "owner";
+  | "owner"
+  | "sourcing-owner";
 
 export interface StageFieldConfig {
   key: string;
@@ -30,16 +31,18 @@ export interface StageFieldConfig {
     equals: string;
   };
   /**
-   * The field belongs to a later work package. It is shown as a disabled note,
-   * never sent to the server, and never blocks saving. Requirement capture
-   * during a stage change is WP-12; until then the server answers 501 to a
-   * stage change that carries a requirement title.
+   * The field captures a requirement while the stage changes (WP-12). It is offered only to people whose entitlement includes
+   * `requirements.manage`, and the requirement is created in the same server transaction as the stage change. Leaving the
+   * title blank changes the stage without one.
    */
-  gated?: "requirements";
+  captures?: "requirement";
 }
 
-/** Keys of every gated field, across all stages (removed from stageDetails before anything is sent). */
-export const GATED_STAGE_FIELD_KEYS = ["requirementTitle", "requirementDetails", "requirementPriority", "fulfillmentOwner"] as const;
+/** The stage-detail keys that capture a requirement. They are sent only together with a non-blank title. */
+export const REQUIREMENT_CAPTURE_FIELD_KEYS = ["requirementTitle", "requirementDetails", "requirementPriority", "fulfillmentOwner"] as const;
+
+/** The title limit the server enforces for a captured requirement. */
+export const REQUIREMENT_TITLE_MAX = 250;
 
 export interface ScheduledActionConfig {
   dateField: string;
@@ -155,9 +158,9 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     stage: "Level 3(A)",
     title: "Level 3(A) - Requirement received before meeting",
     fields: [
-      { key: "requirementTitle", label: "Requirement Title", type: "text", required: false, fullWidth: true, gated: "requirements" },
-      { key: "requirementDetails", label: "Requirement Details/Description", type: "textarea", required: false, fullWidth: true, gated: "requirements" },
-      { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: false, gated: "requirements" }
+      { key: "requirementTitle", label: "Requirement Title", type: "text", required: false, fullWidth: true, captures: "requirement" },
+      { key: "requirementDetails", label: "Requirement Details/Description", type: "textarea", required: false, fullWidth: true, captures: "requirement" },
+      { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: false, captures: "requirement" }
     ]
   },
   "Level 4": {
@@ -174,10 +177,10 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     stage: "Level 4(A)",
     title: "Level 4(A) - Requirement received, fulfillment in progress",
     fields: [
-      { key: "requirementTitle", label: "Requirement Title", type: "text", required: false, fullWidth: true, gated: "requirements" },
-      { key: "requirementDetails", label: "Requirement Details", type: "textarea", required: false, fullWidth: true, gated: "requirements" },
-      { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: false, gated: "requirements" },
-      { key: "fulfillmentOwner", label: "Fulfillment Owner", type: "owner", required: false, gated: "requirements" }
+      { key: "requirementTitle", label: "Requirement Title", type: "text", required: false, fullWidth: true, captures: "requirement" },
+      { key: "requirementDetails", label: "Requirement Details", type: "textarea", required: false, fullWidth: true, captures: "requirement" },
+      { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: false, captures: "requirement" },
+      { key: "fulfillmentOwner", label: "Fulfillment Owner", type: "sourcing-owner", required: false, fullWidth: true, captures: "requirement" }
     ]
   },
   "Level 4(B)": {

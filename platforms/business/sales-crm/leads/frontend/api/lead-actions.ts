@@ -5,7 +5,7 @@
 // saving). The server wants a zoned instant, so they are joined here, once.
 
 import { Activity } from "@apex/sales-crm-shared";
-import { GATED_STAGE_FIELD_KEYS } from "../../shared/types/stage-forms";
+import { REQUIREMENT_CAPTURE_FIELD_KEYS } from "../../shared/types/stage-forms";
 
 const IST_OFFSET = "+05:30";
 
@@ -14,11 +14,19 @@ export function istInstant(date: string, time?: string): string {
   return `${date}T${time && time.trim() ? time.trim() : "09:00"}:00${IST_OFFSET}`;
 }
 
-/** Drops the fields that belong to requirement capture (WP-12) and empty values, so nothing the server would refuse is sent. */
+/**
+ * Empty values are dropped. The requirement-capture fields travel only together with a non-blank title (the server creates the
+ * requirement from the title; details, a priority or a fulfilment owner without one are ignored by it, so they are not sent).
+ */
 export function cleanStageDetails(details?: Record<string, string>): Record<string, string> | undefined {
   if (!details) return undefined;
-  const gated = new Set<string>(GATED_STAGE_FIELD_KEYS);
-  const kept = Object.fromEntries(Object.entries(details).filter(([key, value]) => !gated.has(key) && typeof value === "string" && value.trim() !== ""));
+  const capture = new Set<string>(REQUIREMENT_CAPTURE_FIELD_KEYS);
+  const hasTitle = typeof details.requirementTitle === "string" && details.requirementTitle.trim() !== "";
+  const kept = Object.fromEntries(
+    Object.entries(details)
+      .filter(([key, value]) => (hasTitle || !capture.has(key)) && typeof value === "string" && value.trim() !== "")
+      .map(([key, value]) => [key, capture.has(key) ? value.trim() : value]),
+  );
   return Object.keys(kept).length ? kept : undefined;
 }
 

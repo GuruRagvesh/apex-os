@@ -3,7 +3,7 @@
 // Types and pure helpers usable by both the frontend and, in Phase 1B, the
 // backend of this component. Nothing here imports React or Nest.
 
-export { STAGE_FORMS, GATED_STAGE_FIELD_KEYS } from './types/stage-forms';
+export { STAGE_FORMS, REQUIREMENT_CAPTURE_FIELD_KEYS, REQUIREMENT_TITLE_MAX } from './types/stage-forms';
 export type {
   StageFieldType,
   StageFieldConfig,

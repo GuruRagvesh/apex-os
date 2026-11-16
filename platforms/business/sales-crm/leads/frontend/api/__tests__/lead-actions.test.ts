@@ -7,14 +7,18 @@ describe("lead action bodies", () => {
     expect(new Date(istInstant("2026-11-05", "10:30")).toISOString()).toBe("2026-11-05T05:00:00.000Z");
   });
 
-  it("removes requirement-capture fields and blanks from stage details", () => {
-    expect(cleanStageDetails({ requirementTitle: "x", requirementDetails: "y", requirementPriority: "High", fulfillmentOwner: "z", meetingMode: "Online", empty: "  " })).toEqual({ meetingMode: "Online" });
-    expect(cleanStageDetails({ requirementTitle: "x" })).toBeUndefined();
+  it("keeps the requirement-capture fields (including the fulfilment owner) only together with a title, and drops blanks", () => {
+    expect(cleanStageDetails({ requirementTitle: " x ", requirementDetails: " y ", requirementPriority: "High", fulfillmentOwner: "z", meetingMode: "Online", empty: "  " })).toEqual({ requirementTitle: "x", requirementDetails: "y", requirementPriority: "High", fulfillmentOwner: "z", meetingMode: "Online" });
+    expect(cleanStageDetails({ requirementTitle: "x", fulfillmentOwner: "  " })).toEqual({ requirementTitle: "x" });
+    expect(cleanStageDetails({ requirementTitle: "x" })).toEqual({ requirementTitle: "x" });
+    expect(cleanStageDetails({ requirementTitle: "   ", requirementDetails: "y", requirementPriority: "High", meetingMode: "Online" })).toEqual({ meetingMode: "Online" });
+    expect(cleanStageDetails({ requirementDetails: "y" })).toBeUndefined();
+    expect(cleanStageDetails({ fulfillmentOwner: "z" })).toBeUndefined();
     expect(cleanStageDetails(undefined)).toBeUndefined();
   });
 
   it("builds a stage-change body with the request id, the cleaned details and the follow-up instant", () => {
-    const body = buildStageChangeBody({ id: "t", dateTime: "2026-11-05T00:00:00Z", activityType: "Hold", comment: "Parked", stage: "Hold", createdBy: "me", stageDetails: { holdReason: "Budget", requirementTitle: "no" }, followupDate: "2026-12-01", followupTime: "11:15", followupNote: "After budget" }, "req-1", "Created");
+    const body = buildStageChangeBody({ id: "t", dateTime: "2026-11-05T00:00:00Z", activityType: "Hold", comment: "Parked", stage: "Hold", createdBy: "me", stageDetails: { holdReason: "Budget", requirementTitle: "  " }, followupDate: "2026-12-01", followupTime: "11:15", followupNote: "After budget" }, "req-1", "Created");
     expect(body).toEqual({ stage: "Hold", expectedStage: "Created", comment: "Parked", stageDetails: { holdReason: "Budget" }, followupDueAt: "2026-12-01T11:15:00+05:30", followupNote: "After budget", stageChangeRequestId: "req-1" });
   });
 

@@ -9,6 +9,7 @@ function build(overrides: { lead?: any; claimed?: any; claimReplay?: boolean; up
   const order: string[] = [];
   const lead = overrides.lead ?? leadRow();
   const tx: any = {
+    $executeRaw: jest.fn(async () => 0),
     lead: { updateMany: jest.fn(async () => { order.push('lead.updateMany'); return { count: overrides.updateCount ?? 1 }; }) },
   };
   const prisma: any = {

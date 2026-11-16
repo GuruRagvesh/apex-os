@@ -6,10 +6,10 @@ import { crmUser, leadPolicy, leadRow } from '../helpers/sales-crm-wp09-fixtures
 const future = () => new Date(Date.now() + 86_400_000).toISOString();
 const REQUEST_ID = '123e4567-e89b-42d3-a456-426614174000';
 
-function build(opts: { withCreation?: boolean; creationFails?: boolean; claimReplay?: boolean } = {}) {
+function build(opts: { withCreation?: boolean; creationFails?: boolean; claimReplay?: boolean; ownerEligible?: boolean; expectedStageStale?: boolean } = {}) {
   const order: string[] = [];
   const lead = leadRow({ leadStage: 'Level 2' });
-  const tx: any = { lead: { updateMany: jest.fn(async () => { order.push('lead.updateMany'); return { count: 1 }; }) } };
+  const tx: any = { $executeRaw: jest.fn(async () => 0), lead: { updateMany: jest.fn(async () => { order.push('lead.updateMany'); return { count: 1 }; }) } };
   const prisma: any = {
     salesCrmIdempotencyKey: { findUnique: jest.fn(async () => null) },
     $transaction: jest.fn(async (callback: any) => { order.push('tx:begin'); const result = await callback(tx); order.push('tx:commit'); return result; }),
@@ -21,8 +21,9 @@ function build(opts: { withCreation?: boolean; creationFails?: boolean; claimRep
   const idempotency: any = { fingerprint: (p: unknown) => real.fingerprint(p), claim: jest.fn(async () => ({ replay: opts.claimReplay ?? false, fingerprint: 'f' })) };
   const creation: any = { createInTransaction: jest.fn(async () => { order.push('requirement.create'); if (opts.creationFails) throw new BadRequestException('sourcingLeadId must be an active user'); return { id: 'req1', envelopes: [{ n: 1 }] }; }) };
   const postCommit: any = { afterCreate: jest.fn(async () => { order.push('matching'); }) };
-  const service = new LeadStageService(prisma, access, leadPolicy(), lifecycle, events, idempotency, opts.withCreation === false ? undefined : creation, opts.withCreation === false ? undefined : postCommit);
-  return { service, prisma, tx, creation, postCommit, events, order };
+  const sourcingOwners: any = { assertEligible: jest.fn(async () => { order.push('owner.check'); if (opts.ownerEligible === false) throw new BadRequestException({ code: 'SALES_CRM_SOURCING_OWNER_NOT_ELIGIBLE', message: 'not eligible' }); }) };
+  const service = new LeadStageService(prisma, access, leadPolicy(), lifecycle, events, idempotency, opts.withCreation === false ? undefined : creation, opts.withCreation === false ? undefined : postCommit, opts.ownerEligible === undefined ? undefined : sourcingOwners);
+  return { service, prisma, tx, creation, postCommit, events, order, sourcingOwners };
 }
 
 const owner = (actions = ['requirements.manage']) => crmUser('u1', { actions });
@@ -86,6 +87,40 @@ describe('WP-12 stage capture: the backend path (the frontend control stays disa
     const four = build();
     await four.service.changeStage('l1', body({ stage: 'Level 4(A)' }), owner());
     expect(four.creation.createInTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('the fulfilment owner is checked before the transaction (only when one was chosen); an ineligible one writes nothing and is a controlled 400', async () => {
+    const ok = build({ ownerEligible: true });
+    await ok.service.changeStage('l1', body(), owner());
+    expect(ok.order.indexOf('owner.check')).toBeLessThan(ok.order.indexOf('tx:begin'));
+    expect(ok.sourcingOwners.assertEligible).toHaveBeenCalledWith('src1', expect.any(String));
+
+    const bad = build({ ownerEligible: false });
+    const error: any = await bad.service.changeStage('l1', body(), owner()).catch((e) => e);
+    expect([error.getStatus(), error.getResponse().code]).toEqual([400, 'SALES_CRM_SOURCING_OWNER_NOT_ELIGIBLE']);
+    expect(bad.prisma.$transaction).not.toHaveBeenCalled();
+    expect(bad.creation.createInTransaction).not.toHaveBeenCalled();
+    expect(bad.events.record).not.toHaveBeenCalled();
+    expect(bad.order).not.toContain('lead.updateMany');
+
+    const none = build({ ownerEligible: false });
+    await none.service.changeStage('l1', body({ stageDetails: { requirementTitle: 'No owner chosen' } }), owner());
+    expect(none.sourcingOwners.assertEligible).not.toHaveBeenCalled();
+    const noCapture = build({ ownerEligible: false });
+    await noCapture.service.changeStage('l1', body({ stage: 'Level 3', stageDetails: { fulfillmentOwner: 'src1' } }), owner());
+    expect(noCapture.sourcingOwners.assertEligible).not.toHaveBeenCalled();
+  });
+
+  it('an exact replay is answered before the owner is re-checked, and a stale stage is 409 before it too', async () => {
+    const replayed = build({ ownerEligible: false, claimReplay: true });
+    replayed.prisma.salesCrmIdempotencyKey.findUnique.mockResolvedValue({ scope: 'stage-change', responseHash: 'f' });
+    replayed.service['idempotency'].fingerprint = () => 'f';
+    await replayed.service.changeStage('l1', body(), owner());
+    expect(replayed.sourcingOwners.assertEligible).not.toHaveBeenCalled();
+    const stale = build({ ownerEligible: false });
+    const error: any = await stale.service.changeStage('l1', body({ expectedStage: 'Level 1' }), owner()).catch((e) => e);
+    expect(error.getStatus()).toBe(409);
+    expect(stale.sourcingOwners.assertEligible).not.toHaveBeenCalled();
   });
 
   it('keeps the safe 501 gate when the creation service is not wired, so capture is never silently dropped', async () => {
