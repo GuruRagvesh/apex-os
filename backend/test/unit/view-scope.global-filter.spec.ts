@@ -64,7 +64,13 @@ describe('people lists: the department, its heads and the admin', () => {
 describe('Departments follow the top-bar department', () => {
   function build() {
     const findMany = jest.fn(async () => []);
-    return { findMany, service: new DepartmentsService({ department: { findMany } } as any, new AccessPolicyService({} as any)) };
+    // The list also counts inactive people and active projects per department.
+    const prisma = {
+      department: { findMany },
+      user: { groupBy: jest.fn(async () => []) },
+      project: { groupBy: jest.fn(async () => []) },
+    };
+    return { findMany, service: new DepartmentsService(prisma as any, new AccessPolicyService({} as any)) };
   }
 
   it('lists only the selected department', async () => {

@@ -5465,16 +5465,20 @@ assertContract('every department mutation survived the move', () => {
     "toast.success('Member removed')",
     "toast.success('Team lead set')",
     "toast.success('Department updated')",
+    // Team members are removed from a team on the department page itself.
+    'teamsApi.removeMember(teamId, userId)',
+    "toast.success('Removed from team')",
   ];
   for (const r of DETAIL_REQUIRED) {
     if (!detail.includes(r)) problems.push(`DepartmentDetailScreen: missing ${r}`);
   }
 
-  // Mutation count must not drift: 2 on the list screen, 6 on the detail screen.
+  // Mutation count must not drift: 2 on the list screen, 7 on the detail screen
+  // (the seventh removes a person from a team, added with the department tree).
   const listCount = (list.match(/useMutation\(/g) ?? []).length;
   const detailCount = (detail.match(/useMutation\(/g) ?? []).length;
   if (listCount !== 2) problems.push(`DepartmentsScreen: expected 2 mutations, found ${listCount}`);
-  if (detailCount !== 6) problems.push(`DepartmentDetailScreen: expected 6 mutations, found ${detailCount}`);
+  if (detailCount !== 7) problems.push(`DepartmentDetailScreen: expected 7 mutations, found ${detailCount}`);
   return problems;
 });
 
