@@ -98,7 +98,7 @@ export class LeadsService {
    * instead of a second lead. The key is claimed inside the create transaction, so a transaction that
    * fails or rolls back leaves it unclaimed and the client may retry with the same key.
    */
-  async create(dto: CreateLeadDto, user: any, idempotencyKey?: string) {
+  async create(dto: CreateLeadDto, user: any, idempotencyKey?: string, options: { suppressEvents?: boolean } = {}) {
     const rawKey = this.parseCreateKey(idempotencyKey);
     const key = rawKey ? `lead-create:${user.id}:${rawKey}` : undefined;
     const payload = { actorId: user.id, dto };
@@ -161,7 +161,7 @@ export class LeadsService {
         if (rawKey && duplicateWarnings.length) {
           await tx.leadActivity.updateMany({ where: { leadId: lead.id, activityType: 'Created' }, data: { stageDetails: { idempotencyKey: rawKey, duplicateWarnings } as any } });
         }
-        const evt = await this.events.record(tx, {
+        const evt = options.suppressEvents ? [] : await this.events.record(tx, {
           eventType: 'lead.created', aggregateId: lead.id, actorId: user.id, leadId: lead.id,
           title: 'New Lead Created', message: `${user.name ?? 'A user'} created a lead for ${lead.company}`, actionUrl: `/sales-crm/leads/${lead.id}`,
         });
@@ -186,9 +186,9 @@ export class LeadsService {
       }
       throw error;
     }
-    this.events.deliverAfterCommit(envelopes);
+    if (!options.suppressEvents) this.events.deliverAfterCommit(envelopes);
 
-    this.eventLogger.log({
+    if (!options.suppressEvents) this.eventLogger.log({
       actorId: user.id, entityType: 'Lead', entityId: created.id, action: OperationalAction.LEAD_CREATED,
       metadata: { company: created.company, email: created.email, ownerId: created.ownerId },
     }).catch(() => {});
@@ -197,6 +197,25 @@ export class LeadsService {
     const detail = await this.prisma.lead.findUniqueOrThrow({ where: { id: created.id }, include: leadDetailInclude(user) });
     const view = toLeadDetailView(detail, user, this.policy);
     return warnings.length ? { ...view, duplicateWarnings: warnings } : view;
+  }
+
+  /** Import preview uses the canonical identity, owner, client and duplicate rules without writing. */
+  async validateImport(dto: CreateLeadDto, user: any, seenPhones?: Set<string>) {
+    validateLeadIdentity(dto);
+    if (dto.companyId) await this.assertActiveClient(dto.companyId);
+    let ownerId = user.id;
+    if (dto.ownerId && dto.ownerId !== user.id) {
+      if (!this.accessPolicy.isAdmin(user)) throw new BadRequestException('Only admins can assign a lead to another owner at creation');
+      ownerId = dto.ownerId;
+    }
+    await this.resolveActiveUser(ownerId, 'Owner', ownerId !== user.id);
+    const rows = phoneRows(dto.phone, dto.alternatePhone);
+    const normalized = rows.map((row) => row.normalizedPhone);
+    // An earlier valid row of the same file would already exist when an apply reaches this one.
+    if (seenPhones && normalized.some((phone) => seenPhones.has(phone))) throw new ConflictException(DUPLICATE_MESSAGE);
+    if (await this.phoneExists(normalized, [dto.phone, dto.alternatePhone])) throw new ConflictException(DUPLICATE_MESSAGE);
+    normalized.forEach((phone) => seenPhones?.add(phone));
+    return true;
   }
 
   private parseCreateKey(value?: string): string | undefined {

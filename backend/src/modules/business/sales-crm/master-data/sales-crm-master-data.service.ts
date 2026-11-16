@@ -57,6 +57,53 @@ export class SalesCrmMasterDataService {
     }
   }
 
+  /** Server-authoritative import preview: run the same normalization, owner and scope checks without writing. */
+  async validateCreate(collection: SalesCrmMasterCollection, input: Row, actor: any, seen?: Set<string>) {
+    const clean = this.cleanInput(collection, input);
+    if (this.hasOwner(collection) && !clean.owner_id) clean.owner_id = actor.id;
+    await this.assertOwnerExists(clean.owner_id);
+    if (collection === 'contacts') await this.assertContactParentScope(clean.client_id, actor);
+    const canonical = this.canonical(collection, clean);
+    // Every unique rule an apply would hit (archived rows included), plus earlier valid rows of the same file.
+    const rules = this.uniqueRules(collection, canonical);
+    const tokens = rules.map((rule) => `${collection}:${rule.token}`);
+    const duplicate = () => new ConflictException('A master-data record with these unique details already exists');
+    if (seen && tokens.some((token) => seen.has(token))) throw duplicate();
+    for (const rule of rules) {
+      if (await this.ruleExists(collection, rule)) throw duplicate();
+    }
+    tokens.forEach((token) => seen?.add(token));
+    return clean;
+  }
+
+  /**
+   * The unique rules of each collection: the Prisma @unique columns, the composite key, and the case-insensitive
+   * expression indexes that only exist in SQL (gst, email, service-line name). Only rules the row populates apply.
+   */
+  private uniqueRules(collection: SalesCrmMasterCollection, canonical: Row): Array<{ token: string; where?: Row; lower?: { column: string; value: string } }> {
+    const has = (key: string) => typeof canonical[key] === 'string' && (canonical[key] as string) !== '';
+    const equal = (...keys: string[]) => ({ token: `eq:${keys.map((key) => `${key}=${String(canonical[key])}`).join('|')}`, where: Object.fromEntries(keys.map((key) => [key, canonical[key]])) });
+    const lower = (column: string) => ({ token: `lower:${column}=${String(canonical[column]).toLowerCase()}`, lower: { column, value: String(canonical[column]) } });
+    switch (collection) {
+      case 'clients': return [equal('normalizedCompanyName'), ...(has('gst') ? [lower('gst')] : [])];
+      case 'contacts': return [...(has('normalizedPhone') ? [equal('normalizedPhone')] : []), ...(has('email') ? [lower('email')] : [])];
+      case 'trainers': return [...(has('normalizedPhone') ? [equal('normalizedPhone')] : []), lower('email')];
+      case 'vendors': return [equal('normalizedCompanyName'), ...(has('normalizedPhone') ? [equal('normalizedPhone')] : []), lower('email'), ...(has('gst') ? [lower('gst')] : [])];
+      case 'service-lines': return [lower('name')];
+      case 'leads-master': return [equal('normalizedCompanyName', 'serviceInterest')];
+      default: return [];
+    }
+  }
+
+  private async ruleExists(collection: SalesCrmMasterCollection, rule: { where?: Row; lower?: { column: string; value: string } }): Promise<boolean> {
+    if (rule.where) return Boolean(await this.delegate(collection).findFirst({ where: rule.where, select: { id: true } }));
+    const TABLES: Record<SalesCrmMasterCollection, string> = { clients: 'sales_crm_clients', contacts: 'sales_crm_contacts', trainers: 'sales_crm_trainers', vendors: 'sales_crm_vendors', 'service-lines': 'sales_crm_service_lines', 'leads-master': 'sales_crm_lead_master_records' };
+    const COLUMNS = new Set(['gst', 'email', 'name']);
+    if (!rule.lower || !COLUMNS.has(rule.lower.column)) return false;
+    const found = await this.prisma.$queryRaw<Array<{ one: number }>>(Prisma.sql`SELECT 1 AS one FROM ${Prisma.raw(`"${TABLES[collection]}"`)} WHERE lower(${Prisma.raw(`"${rule.lower.column}"`)}) = lower(${rule.lower.value}) LIMIT 1`);
+    return found.length > 0;
+  }
+
   async update(collection: SalesCrmMasterCollection, id: string, input: Row, actor: any) {
     const before = await this.findRaw(collection, id);
     await this.assertMutationScope(collection, before, actor);
