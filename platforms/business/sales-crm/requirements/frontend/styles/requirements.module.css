@@ -176,3 +176,9 @@
 .req-progress progress { flex: 1; height: 12px; }
 .req-form-grid { display: grid; grid-template-columns: 1fr; gap: var(--space-3); }
 @media (min-width: 640px) { .req-form-grid { grid-template-columns: 1fr 1fr; } }
+
+/* 44px touch targets for inline links below 1024px (list titles, document links, back links). */
+@media (max-width: 1023px) {
+  .req-link,
+  .req-doc-link { display: inline-flex; align-items: center; min-height: 44px; }
+}

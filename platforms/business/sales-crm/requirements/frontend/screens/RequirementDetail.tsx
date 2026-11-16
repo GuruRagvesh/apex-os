@@ -3,11 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, NotFoundPanel, classifyCrmError, useAuth, type RequirementTrainerMapping } from "@apex/sales-crm-shared";
+import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, NotFoundPanel, classifyCrmError, useAuth, type RequirementDocument, type RequirementTrainerMapping } from "@apex/sales-crm-shared";
 import { salesCrmRequirementsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate, formatDateTime, formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
 import RequirementForm from "../components/RequirementForm";
 import PoUploadModal from "../components/PoUploadModal";
+import RemoveDocumentDialog from "../components/RemoveDocumentDialog";
+import TransferDialog from "../components/TransferDialog";
 import { RequirementActivityDialog, RequirementDocumentLinkDialog, RequirementNoteDialog, ReviewTrainerDialog, SelectTrainersDialog } from "../components/RequirementDialogs";
 import TrainerMatches from "../components/TrainerMatches";
 import { saveBlobAsFile } from "../lib/download-file";
@@ -16,7 +18,7 @@ import { approvedMappingId, documentCategoryLabel, mappingStatusLabel, mappingTo
 import styles from "../styles/requirements.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
-type Dialog = "edit" | "note" | "activity" | "document" | "upload" | "select" | { review: RequirementTrainerMapping; mode: "approve" | "reject" } | null;
+type Dialog = "edit" | "note" | "activity" | "document" | "upload" | "transfer" | { remove: RequirementDocument } | "select" | { review: RequirementTrainerMapping; mode: "approve" | "reject" } | null;
 
 /**
  * One requirement: its facts, the trainers under review, the stored matches, notes, activities and document links.
@@ -89,6 +91,8 @@ function RequirementDetailContent({ userId, requirementId }: { userId: string; r
   }
   if (!requirement) return null;
 
+  // Offered while the requirement is still in sourcing; the server decides readiness and answers what is missing.
+  const canTransfer = canSource && !requirement.transferredAt && requirement.origin !== "DIRECT_PIPELINE";
   const mappedIds = requirement.trainers.map((mapping) => mapping.trainerId ?? mapping.trainer.id);
   const currentApproved = approvedMappingId(requirement);
 
@@ -101,6 +105,7 @@ function RequirementDetailContent({ userId, requirementId }: { userId: string; r
         </div>
         <div className={styles["req-toolbar-actions"]}>
           {canEdit && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setDialog("edit")}>Edit</button>}
+          {canTransfer && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setDialog("transfer")}>Transfer to fulfilment</button>}
           {canContribute && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setDialog("note")}>Add note</button>}
           {canContribute && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setDialog("activity")}>Log activity</button>}
         </div>
@@ -178,6 +183,7 @@ function RequirementDetailContent({ userId, requirementId }: { userId: string; r
                   <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void download(document)} disabled={downloading !== null} aria-label={`Download ${document.fileName}`}>{downloading === document.id ? "Downloading…" : "Download"}</button>
                 )}
                 {document.storageKind === "STORED_FILE" && !document.canDownload && <span className={styles["req-hidden"]}>Restricted</span>}
+                {canSource && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setDialog({ remove: document })} aria-label={`Remove ${document.fileName}`}>Remove</button>}
               </li>
             ))}
           </ul>
@@ -212,10 +218,12 @@ function RequirementDetailContent({ userId, requirementId }: { userId: string; r
       )}
       {dialog === "note" && <RequirementNoteDialog requirementId={requirement.id} onClose={() => setDialog(null)} onSaved={() => afterChange("Note added.")} />}
       {dialog === "activity" && <RequirementActivityDialog requirementId={requirement.id} onClose={() => setDialog(null)} onSaved={() => afterChange("Activity logged.")} />}
+      {dialog === "transfer" && <TransferDialog requirementId={requirement.id} onClose={() => setDialog(null)} onTransferred={() => afterChange("Requirement transferred to fulfilment.")} />}
+      {dialog !== null && typeof dialog === "object" && "remove" in dialog && <RemoveDocumentDialog requirementId={requirement.id} document={dialog.remove} onClose={() => setDialog(null)} onRemoved={() => afterChange("Document removed.")} />}
       {dialog === "upload" && <PoUploadModal requirementId={requirement.id} onClose={() => setDialog(null)} onSaved={() => afterChange("File uploaded.")} />}
       {dialog === "document" && <RequirementDocumentLinkDialog requirementId={requirement.id} onClose={() => setDialog(null)} onSaved={() => afterChange("Document link added.")} />}
       {dialog === "select" && <SelectTrainersDialog requirementId={requirement.id} alreadyMapped={mappedIds} onClose={() => setDialog(null)} onSaved={(result) => afterChange(`${result.count} trainer${result.count === 1 ? "" : "s"} added.`)} />}
-      {dialog !== null && typeof dialog === "object" && (
+      {dialog !== null && typeof dialog === "object" && "review" in dialog && (
         <ReviewTrainerDialog
           requirementId={requirement.id}
           mapping={dialog.review}
