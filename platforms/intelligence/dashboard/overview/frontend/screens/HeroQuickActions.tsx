@@ -59,7 +59,7 @@ export function HeroQuickActions({ userId }: { userId: string }) {
   }, [prefetchWorkspace]);
 
   return <>
-    <div className="apex-hero-quick-actions" aria-label="Quick workday actions">
+    <div className="apex-hero-quick-actions max-sm:order-2" aria-label="Quick workday actions">
       {!(notStarted && !meetingLive) && <>
       <button type="button" onClick={() => setPauseType('break')} disabled={!canStartPause} title={canStartPause ? 'Start a tracked break' : 'Start work to take a tracked break'} className="apex-hero-quick-action apex-hero-quick-action-break"><Coffee size={18} aria-hidden="true" />Break</button>
       <button type="button" onClick={onMeetingButton} disabled={!canStartPause && !meetingLive} title={meetingLive ? 'Meeting in progress. Click to return to it' : canStartPause ? 'Start a tracked meeting' : 'Start work to begin a meeting'} className={`apex-hero-quick-action apex-hero-quick-action-meeting${meetingLive ? ' apex-hero-quick-action-meeting-live' : ''}`} aria-live="polite"><UsersRound size={18} aria-hidden="true" />{meetingLive ? 'In meeting' : 'Meeting'}</button>
