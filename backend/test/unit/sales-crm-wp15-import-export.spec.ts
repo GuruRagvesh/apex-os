@@ -4,8 +4,10 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { SalesCrmImportQueryDto } from '../../src/modules/business/sales-crm/imports/dto/sales-crm-import.dto';
 import { SalesCrmImportFileParser } from '../../src/modules/business/sales-crm/imports/import-file.parser';
+import { SalesCrmExportsService } from '../../src/modules/business/sales-crm/exports/sales-crm-exports.service';
 import { SALES_CRM_REQUIREMENTS } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
 import { SalesCrmImportsController } from '../../src/modules/business/sales-crm/imports/sales-crm-imports.controller';
+import { SalesCrmExportsController } from '../../src/modules/business/sales-crm/exports/sales-crm-exports.controller';
 
 function upload(name: string, mimetype: string, buffer: Buffer): Express.Multer.File {
   return { fieldname: 'file', originalname: name, encoding: '7bit', mimetype, size: buffer.length, buffer, destination: '', filename: name, path: '', stream: null as any };
@@ -53,6 +55,22 @@ describe('WP-15 import compatibility adapter', () => {
   });
 });
 
+describe('WP-15 stable and safe master export', () => {
+  it('uses the allow-list, CRLF, RFC quoting, spreadsheet-injection protection and logs only after generation', async () => {
+    const master = { list: jest.fn(async () => ({ items: [{ company_name: '=Acme', industry: 'Training, IT', owner_id: 'secret-owner', status: 'Active' }], pagination: { total: 1, totalPages: 1 } })) };
+    const tx = { salesCrmExportLog: { create: jest.fn(async ({ data }) => ({ id: 'e1', ...data })) } };
+    const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+    const audit = { record: jest.fn(async () => undefined) };
+    const service = new SalesCrmExportsService(prisma as any, master as any, audit as any);
+    const result = await service.masterCsv('clients', { id: 'u1' });
+    const csv = result.content.toString('utf8');
+    expect(csv).toContain("'=Acme"); expect(csv).toContain('"Training, IT"'); expect(csv).toContain('\r\n');
+    expect(csv).not.toContain('secret-owner'); expect(csv).not.toContain('owner_id');
+    expect(tx.salesCrmExportLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ collection: 'clients', rowCount: 1, createdById: 'u1' }) });
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'crm.export.generated' }), tx);
+  });
+});
+
 describe('WP-15 backend authorization contracts', () => {
   const actions = (target: any, method: string) => (Reflect.getMetadata(SALES_CRM_REQUIREMENTS, target.prototype[method]) ?? []).flatMap((item: any) => item.actions ?? []);
   it('requires the approved action on every mutation, history and export route', () => {
@@ -60,6 +78,7 @@ describe('WP-15 backend authorization contracts', () => {
     expect(actions(SalesCrmImportsController, 'master')).toEqual(['database.import']);
     expect(actions(SalesCrmImportsController, 'leadHistory')).toEqual(['leads.import']);
     expect(actions(SalesCrmImportsController, 'masterHistory')).toEqual(['database.import']);
+    expect(actions(SalesCrmExportsController, 'master')).toEqual(['database.export']);
   });
 });
 
@@ -131,6 +150,25 @@ describe('WP-15 dryRun query parameter', () => {
   });
 });
 
+describe('WP-15 export injection rules', () => {
+  it('prefixes every dangerous leading character, including tab and carriage return', async () => {
+    const rows = ['=1+1', '+1', '-1', '@x', '\tx', '\rx'].map((value) => ({ company_name: value }));
+    const master = { list: jest.fn(async () => ({ items: rows, pagination: { total: rows.length, totalPages: 1 } })) };
+    const tx = { salesCrmExportLog: { create: jest.fn(async ({ data }) => ({ id: 'e', ...data })) } };
+    const service = new SalesCrmExportsService({ $transaction: async (callback: any) => callback(tx) } as any, master as any, { record: jest.fn() } as any);
+    const text = (await service.masterCsv('vendors', { id: 'u' })).content.toString('utf8');
+    for (const value of ["'=1+1", "'+1", "'-1", "'@x"]) expect(text).toContain(value);
+    expect(text).toContain("'\tx"); expect(text).toContain("\"'\rx\"");
+  });
+
+  it('refuses more than 10,000 rows before generating anything or logging', async () => {
+    const master = { list: jest.fn(async () => ({ items: [], pagination: { total: 10_001, totalPages: 101 } })) };
+    const prisma = { $transaction: jest.fn() };
+    await expect(new SalesCrmExportsService(prisma as any, master as any, { record: jest.fn() } as any).masterCsv('clients', { id: 'u' })).rejects.toMatchObject({ status: 413 });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
 describe('WP-15 malformed CSV parity with the standalone parser', () => {
   const parser = new SalesCrmImportFileParser();
   it.each([
@@ -153,5 +191,21 @@ describe('WP-15 malformed CSV parity with the standalone parser', () => {
     const workbook = new ExcelJS.Workbook(); const sheet = workbook.addWorksheet('Data');
     sheet.addRow(['company_name']); sheet.addRow(['Acme', 'hidden extra']);
     await expect(parser.parse(upload('a.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', Buffer.from(await workbook.xlsx.writeBuffer())), 'master')).rejects.toThrow('more cells than the header');
+  });
+});
+
+describe('WP-15 export download response', () => {
+  it('sends an attachment with the dated file name and exposes it to the browser, with no caching', async () => {
+    const service = { masterCsv: jest.fn(async () => ({ fileName: 'clients-2026-11-16.csv', content: Buffer.from('a'), rowCount: 0 })) };
+    const headers: Record<string, string> = {}; const sent: Buffer[] = [];
+    const response: any = { setHeader: (name: string, value: string) => { headers[name] = value; }, send: (body: Buffer) => sent.push(body) };
+    await new SalesCrmExportsController(service as any).master('clients', { id: 'u1' }, response);
+    expect(headers['Content-Type']).toBe('text/csv; charset=utf-8');
+    expect(headers['Content-Disposition']).toBe('attachment; filename="clients-2026-11-16.csv"');
+    expect(headers['Access-Control-Expose-Headers']).toBe('Content-Disposition');
+    expect(headers['Cache-Control']).toBe('private, no-store');
+    expect(headers['X-Content-Type-Options']).toBe('nosniff');
+    expect(sent).toHaveLength(1);
+    await expect(new SalesCrmExportsController(service as any).master('nope', { id: 'u1' }, response)).rejects.toMatchObject({ status: 400 });
   });
 });

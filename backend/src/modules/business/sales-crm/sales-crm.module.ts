@@ -48,6 +48,8 @@ import { CLIENT_REQUIREMENTS_READER, TRAINER_REQUIREMENTS_READER } from './commo
 import { SalesCrmImportFileParser } from './imports/import-file.parser';
 import { SalesCrmImportsController } from './imports/sales-crm-imports.controller';
 import { SalesCrmImportsService } from './imports/sales-crm-imports.service';
+import { SalesCrmExportsController } from './exports/sales-crm-exports.controller';
+import { SalesCrmExportsService } from './exports/sales-crm-exports.service';
 
 const LEAD_PROVIDERS = [
   LeadsService,
@@ -83,15 +85,15 @@ const CLIENT_PROVIDERS = [
 const DEAL_PROVIDERS = [DealsService];
 
 const DASHBOARD_PROVIDERS = [DashboardService];
-const IMPORT_EXPORT_PROVIDERS = [SalesCrmImportFileParser, SalesCrmImportsService];
+const IMPORT_EXPORT_PROVIDERS = [SalesCrmImportFileParser, SalesCrmImportsService, SalesCrmExportsService];
 
 const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, SourcingOwnerEligibilityService, RequirementAccessPolicy, RequirementsReadersProvider, SourcingService, TrainerMatchingService, RequirementPostCommitService, RequirementFilesService];
 
 @Module({
   imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule, UploadsModule],
-  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController, SourcingController, RequirementFilesController, DealsController, DashboardController, RequirementsController, SalesCrmImportsController],
+  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController, SourcingController, RequirementFilesController, DealsController, DashboardController, RequirementsController, SalesCrmImportsController, SalesCrmExportsController],
   providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS, ...REQUIREMENT_PROVIDERS, ...DEAL_PROVIDERS, ...DASHBOARD_PROVIDERS, ...IMPORT_EXPORT_PROVIDERS],
   // Later work packages (clients, requirements) build on these.
-  exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService],
+  exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService, SalesCrmExportsService],
 })
 export class SalesCrmModule {}
