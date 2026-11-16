@@ -515,7 +515,7 @@ function RejectDialog({ item, pending, onCancel, onConfirm }: { item: UnifiedRev
       <div role="dialog" aria-modal="true" aria-labelledby="reject-title" className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl dark:bg-slate-900" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Escape') onCancel(); }}>
         <h2 id="reject-title" className="text-base font-bold text-slate-950 dark:text-white">Reject this request?</h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{item.employee?.name ?? 'Request'} · {item.requestTypeLabel}{requestForDate(item) ? ` · ${formatDate(`${requestForDate(item)}T12:00:00`)}` : ''}</p>
-        <label htmlFor="reject-reason" className="mt-4 block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">Reason (shown to the employee)</label>
+        <label htmlFor="reject-reason" className="mt-4 block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">Reason{item.requestType === 'ATTENDANCE_CORRECTION' ? ' (shown to the employee)' : ''}</label>
         <textarea id="reject-reason" autoFocus required aria-required="true" value={reason} onChange={(event) => setReason(event.target.value)} rows={3} placeholder="Why is this request rejected?" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" />
         {!ready && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">At least 5 characters.</p>}
         <div className="mt-4 flex justify-end gap-2">
