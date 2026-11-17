@@ -31,9 +31,13 @@ describe("Requirements & Sourcing navigation (WP-12 activation)", () => {
     expect(canOpenRoute(requirements, entitlement(["sourcing.work"]))).toBe(true);
   });
 
-  it("The Dashboard is live too; only settings is still a preview, and clients, trainers, leads, deals and database stay live", () => {
+  it("every menu page is live since WP-18 activated Settings, so none shows a preview or pending notice", () => {
     const live = Object.fromEntries(CRM_ROUTES.map((route) => [route.label, route.migrated]));
-    expect(live).toEqual({ Dashboard: true, Leads: true, "Requirements & Sourcing": true, Deals: true, Clients: true, Trainers: true, Database: true, Analytics: true, Settings: false });
+    expect(live).toEqual({ Dashboard: true, Leads: true, "Requirements & Sourcing": true, Deals: true, Clients: true, Trainers: true, Database: true, Analytics: true, Settings: true });
+    const settings = CRM_ROUTES.find((route) => route.label === "Settings")!;
+    expect(settings.anyOf).toEqual(["crm.settings.manage", "crm.audit.view"]);
+    expect(canOpenRoute(settings, entitlement(["crm.audit.view"]))).toBe(true);
+    expect(canOpenRoute(settings, entitlement(["leads.view"]))).toBe(false);
     expect(seesUnmigratedPreview(entitlement([], { accessSource: "ROLE" }))).toBe(true);
     expect(seesUnmigratedPreview(entitlement([], { accessSource: "GRANT" }))).toBe(false);
   });

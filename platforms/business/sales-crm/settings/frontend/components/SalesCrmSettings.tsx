@@ -1,115 +1,120 @@
 "use client";
 
-// SalesCRM — Settings page
-// Replaces the placeholder with a full settings management module
+// Sales CRM — Settings workspace (WP-18). Every tab reads and writes the Apex backend; nothing is kept in the browser.
+// Tabs are gated only by the person's evaluated Sales CRM actions (never by a role name); the server still authorizes
+// every call. The standalone CRM's browser-only panels (local profile, backup, local import validators, local audit,
+// integrations placeholder) are no longer mounted: Apex owns identity and backups, imports live in Database, and
+// outbound integrations are WP-19.
 
 import { useState } from "react";
-import ProfileSettings from "./ProfileSettings";
-// UserManagement.tsx and RolePermissions.tsx (the standalone CRM's own user
-// and role administration) are kept in this folder but no longer rendered:
-// Sales CRM has no separate identities, roles or passwords. People and their
-// CRM access are managed in Apex OS Users & Roles (Phase 0E).
 import Link from "next/link";
-import { useAuthStore } from "@apex/core-identity";
-import CRMConfiguration from "./CRMConfiguration";
-import ImportData from "./ImportData";
-import AuditLogs from "./AuditLogs";
-import BackupRestore from "./BackupRestore";
-import Integrations from "./Integrations";
-import styles from "../styles/settings.module.css";
+import { ForbiddenPanel, useAuth } from "@apex/sales-crm-shared";
+import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
+import styles from "../styles/settings.module.css";
+import { SETTINGS_ACTIONS } from "../lib/settings-ui";
+import AuditTab from "./audit/AuditTab";
+import CompanyProfileTab from "./company/CompanyProfileTab";
+import ConfigurationTab from "./configuration/ConfigurationTab";
+import TemplatesTab from "./templates/TemplatesTab";
 
-type SettingsSection = "profile" | "users" | "audit" | "integrations" | "backup" | "import" | "crm";
+type TabId = "configuration" | "company" | "templates" | "audit" | "more";
 
-const SETTINGS_SECTIONS: { id: SettingsSection; label: string; icon: string }[] = [
-  { id: "profile", label: "Profile", icon: "P" },
-  { id: "users", label: "Users & Access", icon: "U" },
-  { id: "audit", label: "Activity Logs", icon: "A" },
-  { id: "integrations", label: "Integrations", icon: "V" },
-  { id: "backup", label: "Backup & Restore", icon: "B" },
-  { id: "import", label: "Import Data", icon: "I" },
-  { id: "crm", label: "Advanced Configuration", icon: "C" },
+const TABS: Array<{ id: TabId; label: string; action: string | null }> = [
+  { id: "configuration", label: "CRM configuration", action: SETTINGS_ACTIONS.manage },
+  { id: "company", label: "Company profile", action: SETTINGS_ACTIONS.manage },
+  { id: "templates", label: "Templates", action: SETTINGS_ACTIONS.manage },
+  { id: "audit", label: "Activity log", action: SETTINGS_ACTIONS.audit },
+  { id: "more", label: "Users, import and profile", action: null },
 ];
 
-export default function SettingsPage() {
-  const [activeSection, setActiveSection] = useState<SettingsSection>("profile");
-  const [searchQuery, setSearchQuery] = useState("");
+/** An account switch remounts the workspace, so nothing from the previous person stays on screen or in its cache keys. */
+export default function SalesCrmSettings() {
+  const { user } = useAuth();
+  const userId = user?.id ?? "";
+  return <SettingsWorkspace key={userId} userId={userId} />;
+}
 
-  const filteredSections = SETTINGS_SECTIONS.filter((section) => section.label.toLowerCase().includes(searchQuery.toLowerCase()));
+function SettingsWorkspace({ userId }: { userId: string }) {
+  const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
+  const hasWorkspace = useSalesCrmAccess((state) => Boolean(state.entitlement?.hasWorkspaceAccess));
+  const canManage = actions.includes(SETTINGS_ACTIONS.manage);
+  const canAudit = actions.includes(SETTINGS_ACTIONS.audit);
+  const visible = TABS.filter((tab) => (tab.action ? actions.includes(tab.action) : true));
+  const [requested, setRequested] = useState<TabId | null>(null);
 
-  const renderSettingsContent = () => {
-    switch (activeSection) {
-      case "profile":
-        return <ProfileSettings />;
-      case "users":
-        return <ApexUsersAndAccess />;
-      case "audit":
-        return <AuditLogs />;
-      case "integrations":
-        return <Integrations />;
-      case "backup":
-        return <BackupRestore />;
-      case "import":
-        return <ImportData />;
-      case "crm":
-        return <CRMConfiguration />;
-      default:
-        return null;
-    }
-  };
+  if (!hasWorkspace || (!canManage && !canAudit)) {
+    return (
+      <main className={styles["settings-page"]}>
+        <ForbiddenPanel title="Settings is not part of your Sales CRM access" message="Ask an administrator if you need to manage Sales CRM settings or read the activity log." />
+      </main>
+    );
+  }
+
+  // A tab whose action was removed mid-session falls back to the first tab still allowed.
+  const active = visible.find((tab) => tab.id === requested)?.id ?? visible[0].id;
 
   return (
-    <div className={styles["settings-page"]}>
+    <main className={styles["settings-page"]}>
       <div className={styles["settings-admin-header"]}>
         <div>
-          <h1 className={styles["settings-admin-title"]}>Settings & Administration</h1>
-          <p className={styles["settings-admin-subtitle"]}>Manage workspace preferences, users, and integrations.</p>
+          <h1 className={styles["settings-admin-title"]}>Sales CRM settings</h1>
+          <p className={styles["settings-admin-subtitle"]}>Shared configuration, company profile, communication templates and the activity log.</p>
         </div>
       </div>
-      <div className={styles["settings-layout"]}>
-        {/* Left sidebar navigation */}
-        <nav className={styles["settings-sidebar-nav"]}>
-          <div className={styles["settings-search-container"]}>
-            <input className={`${ui["ui-input"]} ui-input-sm ${styles["settings-search-input"]}`} placeholder="Search Settings..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
-          </div>
-          {filteredSections.map((section) => (
+      <div className={styles["wp18-layout"]}>
+        <nav className={styles["wp18-tabs"]} aria-label="Settings sections">
+          {visible.map((tab) => (
             <button
-              key={section.id}
-              className={`${styles["settings-sidebar-item"]} ${activeSection === section.id ? styles["settings-sidebar-item-active"] : ""}`}
-              onClick={() => setActiveSection(section.id)}
+              key={tab.id}
+              type="button"
+              className={`${styles["wp18-tab"]} ${active === tab.id ? styles["wp18-tab-active"] : ""}`}
+              aria-current={active === tab.id ? "page" : undefined}
+              onClick={() => setRequested(tab.id)}
             >
-              <span className={styles["settings-sidebar-item-icon"]}>{section.icon}</span>
-              <span className={styles["settings-sidebar-item-label"]}>{section.label}</span>
+              {tab.label}
             </button>
           ))}
         </nav>
-
-        {/* Content panel */}
-        <div className={styles["settings-content-panel"]}>{renderSettingsContent()}</div>
+        <div className={styles["wp18-panel"]}>
+          {active === "configuration" && <ConfigurationTab userId={userId} />}
+          {active === "company" && <CompanyProfileTab userId={userId} />}
+          {active === "templates" && <TemplatesTab userId={userId} />}
+          {active === "audit" && <AuditTab userId={userId} />}
+          {active === "more" && <MoreLinks actions={actions} />}
+        </div>
       </div>
-    </div>
+    </main>
   );
 }
 
-/** Replaces the standalone CRM user administration with a pointer to Apex. */
-function ApexUsersAndAccess() {
-  const { user } = useAuthStore();
-  const role = (user?.role as any)?.name ?? "";
-  const isAdmin = role === "ADMIN" || role === "SUPER_ADMIN";
+/** Pointers to where Apex owns these things now (no role-name checks: the links follow the person's actions). */
+function MoreLinks({ actions }: { actions: string[] }) {
   return (
-    <div className={ui["ui-card"]}>
-      <h2 className={ui["ui-card-title"]}>Users &amp; Access</h2>
-      <p className={ui["ui-card-subtitle"]}>
-        Sales CRM uses your Apex OS account. There are no separate CRM users, passwords, roles or departments.
-        Who can open Sales CRM, their functions and what they can see are managed in Apex OS.
-      </p>
-      {isAdmin ? (
-        <p style={{ marginTop: 12 }}>
-          <Link href="/users" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`}>Open Apex OS Users &amp; Roles</Link>
-        </p>
-      ) : (
-        <p className={ui["ui-card-subtitle"]} style={{ marginTop: 12 }}>Ask an Apex OS administrator if someone needs a change.</p>
-      )}
+    <div className={styles["wp18-link-grid"]}>
+      <section className={ui["ui-card"]} aria-labelledby="wp18-more-profile">
+        <h2 id="wp18-more-profile" className={ui["ui-card-title"]}>Your profile and password</h2>
+        <p className={ui["ui-card-subtitle"]}>Sales CRM uses your Apex OS account. Change your details and password in your Apex profile.</p>
+        <Link href="/profile" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["wp18-touch"]}`}>Open my Apex profile</Link>
+      </section>
+      <section className={ui["ui-card"]} aria-labelledby="wp18-more-users">
+        <h2 id="wp18-more-users" className={ui["ui-card-title"]}>Users &amp; access</h2>
+        <p className={ui["ui-card-subtitle"]}>There are no separate CRM users, roles or passwords. Who can open Sales CRM and what they can do is managed in Apex OS.</p>
+        {actions.includes(SETTINGS_ACTIONS.accessAdmin) ? (
+          <Link href="/users" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]} ${styles["wp18-touch"]}`}>Open Apex OS Users &amp; Roles</Link>
+        ) : (
+          <p className={ui["ui-card-subtitle"]}>Ask an Apex OS administrator if someone needs a change.</p>
+        )}
+      </section>
+      <section className={ui["ui-card"]} aria-labelledby="wp18-more-import">
+        <h2 id="wp18-more-import" className={ui["ui-card-title"]}>Import data</h2>
+        <p className={ui["ui-card-subtitle"]}>Imports are validated and applied on the server from Database.</p>
+        {actions.includes(SETTINGS_ACTIONS.databaseImport) ? (
+          <Link href="/sales-crm/database" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["wp18-touch"]}`}>Go to Database</Link>
+        ) : (
+          <p className={ui["ui-card-subtitle"]}>Importing is not part of your Sales CRM access.</p>
+        )}
+      </section>
     </div>
   );
 }

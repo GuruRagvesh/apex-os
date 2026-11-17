@@ -11,6 +11,7 @@
 //
 // Leads and Database are live on Apex data in every environment (WP-08, WP-10), Clients and
 // Trainers since WP-13, and Requirements & Sourcing since WP-12; the build-time Leads flag is gone.
+// Settings is live since WP-18, so every menu page now reads Apex data.
 
 export interface CrmEntitlementLike {
   hasWorkspaceAccess: boolean;
@@ -35,7 +36,7 @@ export const CRM_ROUTES: CrmRoute[] = [
   { href: '/sales-crm/trainers', label: 'Trainers', anyOf: ['trainers.view'], migrated: true },
   { href: '/sales-crm/database', label: 'Database', anyOf: ['database.view'], migrated: true },
   { href: '/sales-crm/analytics', label: 'Analytics', anyOf: ['analytics.view'], migrated: true },
-  { href: '/sales-crm/settings', label: 'Settings', anyOf: ['crm.settings.manage', 'crm.audit.view'], migrated: false },
+  { href: '/sales-crm/settings', label: 'Settings', anyOf: ['crm.settings.manage', 'crm.audit.view'], migrated: true },
 ];
 
 /**
