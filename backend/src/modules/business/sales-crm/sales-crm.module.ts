@@ -46,6 +46,7 @@ import { TrainersController } from './trainers/trainers.controller';
 import { TrainersService } from './trainers/trainers.service';
 import { CLIENT_REQUIREMENTS_READER, TRAINER_REQUIREMENTS_READER } from './common/sales-crm-requirement-read.port';
 import { AnalyticsController } from './analytics/analytics.controller';
+import { AnalyticsExportService } from './analytics/analytics-export.service';
 import { AnalyticsService } from './analytics/analytics.service';
 import { SalesCrmImportFileParser } from './imports/import-file.parser';
 import { SalesCrmImportsController } from './imports/sales-crm-imports.controller';
@@ -87,7 +88,7 @@ const CLIENT_PROVIDERS = [
 const DEAL_PROVIDERS = [DealsService];
 
 const DASHBOARD_PROVIDERS = [DashboardService];
-const ANALYTICS_PROVIDERS = [AnalyticsService];
+const ANALYTICS_PROVIDERS = [AnalyticsService, AnalyticsExportService];
 const IMPORT_EXPORT_PROVIDERS = [SalesCrmImportFileParser, SalesCrmImportsService, SalesCrmExportsService];
 
 const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, SourcingOwnerEligibilityService, RequirementAccessPolicy, RequirementsReadersProvider, SourcingService, TrainerMatchingService, RequirementPostCommitService, RequirementFilesService];

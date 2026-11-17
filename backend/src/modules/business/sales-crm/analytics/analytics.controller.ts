@@ -1,7 +1,9 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
 import { RequireSalesCrmAccess, RequireSalesCrmAction } from '../access/sales-crm-access.guard';
+import { AnalyticsExportService } from './analytics-export.service';
 import { AnalyticsService } from './analytics.service';
 import { AnalyticsDrilldownQueryDto, AnalyticsQueryDto } from './dto/analytics-query.dto';
 
@@ -15,6 +17,7 @@ import { AnalyticsDrilldownQueryDto, AnalyticsQueryDto } from './dto/analytics-q
 export class AnalyticsController {
   constructor(
     private readonly analytics: AnalyticsService,
+    private readonly exporter: AnalyticsExportService,
   ) {}
 
   @Get('filter-options')
@@ -40,5 +43,17 @@ export class AnalyticsController {
   @Get('drilldown')
   drilldown(@Query() query: AnalyticsDrilldownQueryDto, @CurrentUser() user: any) {
     return this.analytics.drilldown(query, user);
+  }
+
+  /** The download: built and logged on the server, sent as an attachment (WP-15 pattern). */
+  @Get('export')
+  async export(@Query() query: AnalyticsQueryDto, @CurrentUser() user: any, @Res() response: Response) {
+    const result = await this.exporter.build(query, user);
+    response.setHeader('Content-Type', 'application/json; charset=utf-8');
+    response.setHeader('Content-Disposition', `attachment; filename="${result.fileName}"`);
+    response.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.send(result.content);
   }
 }
