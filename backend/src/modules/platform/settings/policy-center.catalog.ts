@@ -1,4 +1,5 @@
 import { CODE_OF_CONDUCT } from './code-of-conduct.content';
+import { REFINED_POLICY_CLAUSES } from './refined-policy-clauses';
 
 export type PolicyPublicationState = 'PUBLISHED' | 'HOLD' | 'REFERENCE';
 
@@ -19,7 +20,7 @@ export type PolicyCatalogItem = {
   version?: number;
   canonicalKey?: string;
   canonicalSection?: string;
-  documentSections?: typeof CODE_OF_CONDUCT;
+  documentSections?: ReadonlyArray<{ number: string; title: string; parts: ReadonlyArray<{ number: string; title: string; text: string }> }>;
 };
 
 export type PolicyCatalogSection = {
@@ -103,10 +104,11 @@ const POLICY_CENTER_CATALOG_BASE: PolicyCatalogSection[] = [
       item('04.01', 'Conduct & ethics', ['5.1', '5.2'], 'Employees are expected to act professionally, accurately and respectfully.', 'Concerns should be raised through an authorized company channel and handled with appropriate confidentiality.'),
       item('04.02', 'Conflicts & gifts', ['5.3'], 'Actual or potential conflicts of interest and gifts must be disclosed under company guidance.', 'Do not accept or offer anything that could improperly influence a business decision. Ask HR or an authorized manager when unsure.'),
       item('04.03', 'Grievance & discipline', ['5.4', '5.5'], 'A grievance or disciplinary matter requires a responsible reviewer, evidence and a fair response process.', 'No automated disciplinary finding is made by Apex OS. Authorized people make documented decisions and provide an appeal route where applicable.'),
-      item('04.04', 'Respectful workplace & POSH', ['5.6', '5.7'], 'The company is committed to a respectful workplace and clear public-review standards.', 'Detailed POSH procedure is awaiting formal approval and a confidential reporting route.', 'HOLD', 'Awaiting formal approval and a confidential reporting procedure.'),
+      item('04.04', 'Respectful workplace & POSH', ['5.7'], 'The specific POSH and complaint-handling procedure awaits a company-approved policy document.', 'Detailed POSH procedure is awaiting formal approval and a confidential reporting route.', 'HOLD', 'Awaiting formal approval and a confidential reporting procedure.'),
       item('04.05', 'NDA, intellectual property & access', ['6.1', '6.2', '6.3'], 'Confidential information, company intellectual property and access credentials must be protected.', 'Use access only for authorized work. Keep credentials private and report a suspected compromise promptly.'),
       item('04.06', 'Internet, email, USB & device security', ['6.4', '6.5', '6.6'], 'Use company systems responsibly and follow approved information-security practices.', 'Technical controls are only represented when an actual managed-device integration exists; this policy does not claim undeployed monitoring.'),
       item('04.07', 'Security incident management', ['6.7'], 'Security incidents should be reported quickly so evidence can be protected and impact contained.', 'Only authorized investigators access incident details. Communications are controlled to protect affected people and the organization.'),
+      item('04.08', 'Public reviews & manual reporting', ['5.6'], 'Policy acknowledgement and manual HR incident reporting are the supported routes for public-review concerns.', 'Private social-media accounts and personal activity are not monitored by Apex OS.'),
     ],
   },
   {
@@ -160,10 +162,11 @@ const POLICY_READER_CONTENT: Record<string, PolicyReaderContent> = {
   '04.01': { owner: 'People Operations', rules: ['Maintain professional behaviour, reliable communication, attendance responsibility and compliance with approved procedures.', 'Provide accurate information, avoid misuse of authority and do not falsify attendance, work, expenses or records.'], process: ['Raise a concern through an approved channel.', 'Cooperate with an authorized review.', 'Use factual, respectful communication.'], examples: ['Correcting an accidental record promptly is different from knowingly falsifying one.'] },
   '04.02': { owner: 'People Operations', rules: ['Disclose potential conflicts of interest and material gifts.', 'The system does not automatically presume a violation from a disclosure.'], process: ['Describe the possible conflict or gift to the authorized management contact.', 'Wait for the documented guidance before taking a related business decision.'], examples: ['A vendor invitation that could influence a purchasing decision should be disclosed for review.'] },
   '04.03': { owner: 'People Operations', rules: ['Employees can submit a grievance, receive a responsible reviewer, use an escalation path and receive a confidential closure decision.', 'Discipline requires an allegation, evidence, employee response opportunity, authorized investigation, decision and appeal path.', 'No automated disciplinary finding is permitted.'], process: ['Use the approved reporting channel.', 'Provide factual information and preserve relevant evidence.', 'The assigned reviewer records the decision and next steps.'], examples: ['A dashboard or attendance flag cannot by itself be treated as a disciplinary decision.'] },
-  '04.04': { owner: 'People Operations & Legal', rules: ['Public or negative reviews are handled through policy acknowledgement and manual HR incident reporting; private social-media accounts are not monitored.', 'Anti-harassment, non-discrimination, anti-retaliation and POSH complaint procedures require an approved company legal policy.'], process: ['Use the designated confidential channel when it is formally published.', 'Do not use this general policy reader as an emergency reporting route.'], examples: ['The detailed POSH process remains unavailable until the approved legal document and reporting route are supplied.'] },
+  '04.04': { owner: 'People Operations & Legal', rules: ['Anti-harassment, non-discrimination, anti-retaliation and POSH complaint procedures require an approved company legal policy.'], process: ['Use the designated confidential channel when it is formally published.', 'Do not use this general policy reader as an emergency reporting route.'], examples: ['The detailed POSH process remains unavailable until the approved legal document and reporting route are supplied.'] },
   '04.05': { owner: 'Security & Legal', rules: ['Protect confidential company, client, employee, training, financial and business information during and after employment.', 'Company source code, designs, documents, data, training material and deliverables are used only under approved company terms.', 'Access is limited to the employee’s authorized company, department, team, role and employee scope.'], process: ['Use information only for an approved business purpose.', 'Report mistaken access or disclosure promptly.', 'Ask for access through the authorized route rather than sharing credentials.'], examples: ['Admin access is a work privilege and does not create a business-reporting relationship.'] },
   '04.06': { owner: 'Security', rules: ['Company systems are for approved business use; suspected misuse follows documented reporting and review.', 'External-storage exceptions are requested where needed; Apex OS does not claim to block USB devices without a real device-management integration.', 'Passwords, sessions, MFA where enabled and company devices must be protected; account sharing is prohibited.'], process: ['Use approved systems and protect your session.', 'Report a lost or compromised device promptly.', 'Request a documented exception for external storage when necessary.'], examples: ['A warning policy does not mean the application can technically block a USB device.'] },
   '04.07': { owner: 'Security', rules: ['Security incidents require reporting, evidence preservation, authorized investigation, corrective action and controlled disclosure.', 'Findings remain human-reviewed.'], process: ['Report the incident promptly using the authorized security route.', 'Do not alter relevant evidence unless directed for containment.', 'Follow the assigned incident owner’s instructions.'], examples: ['A suspected account compromise should be reported immediately, even before all details are known.'] },
+  '04.08': { owner: 'People Operations', rules: ['Only policy acknowledgement and manual HR incident reporting are supported for public or negative reviews.', 'Apex OS does not monitor private social-media accounts or personal activity.'], process: ['Read and acknowledge the applicable published policy.', 'Report a specific concern to HR through the approved manual channel.'], examples: ['A private social-media post is not monitored automatically by Apex OS.'] },
   '05.01': { owner: 'People Operations & IT', rules: ['Issued laptops, phones, accessories, ID cards, documents, software access, issue date, custodian and acknowledgement are recorded.'], process: ['Verify issued items at handover.', 'Keep acknowledgements and report discrepancies promptly.'], examples: ['Software access can be recorded as an issued business asset alongside physical equipment.'] },
   '05.02': { owner: 'People Operations & IT', rules: ['Assets are for approved business use. Employees use reasonable care and report loss, damage, theft or malfunction.', 'Exit clearance records return status, evidence, responsible owner, unresolved item and authorized closure.'], process: ['Report an issue as soon as it occurs.', 'Return assets through the assigned clearance owner.', 'Retain handover evidence where provided.'], examples: ['A returned laptop is not cleared until its condition and handover evidence are recorded.'] },
   '05.03': { owner: 'People Operations & Finance', rules: ['Business travel requires approved purpose, dates, approver, permitted booking method and supporting evidence.', 'This Policy Center publishes the rule only; it does not create fake travel-booking automation.'], process: ['Obtain required approval before booking or travelling.', 'Keep the supporting evidence requested by the travel procedure.'], examples: ['A customer-site visit requires a business purpose and authorized approver before reimbursement review.'] },
@@ -211,7 +214,13 @@ export const POLICY_CENTER_CATALOG: PolicyCatalogSection[] = POLICY_CENTER_CATAL
         owner: "Founder’s Office & People Operations",
       };
     }
-    return { ...policy, ...POLICY_READER_CONTENT[policy.code] };
+    const fullText = policy.state === 'PUBLISHED'
+      ? policy.sourceIds.map((id, index) => ({
+          number: String(index + 1), title: REFINED_POLICY_CLAUSES[id]?.title ?? '',
+          parts: [{ number: '', title: '', text: REFINED_POLICY_CLAUSES[id]?.text ?? '' }],
+        }))
+      : undefined;
+    return { ...policy, ...POLICY_READER_CONTENT[policy.code], documentSections: fullText };
   }),
 }));
 

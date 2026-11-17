@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { TicketStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TVAService } from './tva.service';
+import { effectiveSystemSetting } from './effective-system-setting';
 
 type SlaMap = Record<string, number>;
 
@@ -200,8 +201,7 @@ export class TicketTimingService {
   }
 
   private async readSlaSetting(key: string, defaults: SlaMap): Promise<SlaMap> {
-    const row = await this.prisma.appSetting.findUnique({ where: { key } });
-    const raw = row?.value;
+    const raw = await effectiveSystemSetting(this.prisma, key as 'sla' | 'review_sla');
     let parsed: any = raw;
     if (typeof raw === 'string') {
       try {

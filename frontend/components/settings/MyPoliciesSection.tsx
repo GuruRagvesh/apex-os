@@ -27,7 +27,7 @@ type Policy = {
   process: string[];
   examples: string[];
   owner: string;
-  domain: 'COMPANY' | 'SYSTEM';
+  domain: 'COMPANY';
   canonicalKey?: string;
   canonicalSection?: string;
   documentSections?: DocumentSection[];
@@ -37,7 +37,6 @@ type PolicySection = { key: string; code: string; title: string; description: st
 type PolicyCenterResponse = {
   version: number;
   sections: PolicySection[];
-  systemPolicies?: Policy[];
   summary: { total: number; acknowledged: number; pending: number; awaitingPublication: number; linkedTopics: number };
 };
 
@@ -79,7 +78,7 @@ function DocumentBody({ sections }: { sections: DocumentSection[] }) {
             {part.title && <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
               {part.number} {part.title}
             </h3>}
-            {opening && <p className="text-sm leading-7" style={{ color: 'var(--text-secondary)' }}>{opening}</p>}
+            {opening && <p className="whitespace-pre-line text-sm leading-7" style={{ color: 'var(--text-secondary)' }}>{opening}</p>}
             {bullets.length > 0 && <ul className="list-disc space-y-2 pl-6 text-sm leading-7" style={{ color: 'var(--text-secondary)' }}>
               {bullets.map((bullet, bulletIndex) => <li key={bulletIndex}>{bullet}</li>)}
             </ul>}
@@ -131,7 +130,7 @@ function PolicyReader({ policy, section, initialDocumentSection, onBack, onAckno
     <article className="apex-card overflow-hidden">
       <header className="border-b px-5 py-6 sm:px-8 sm:py-8" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--accent-subtle)' }}>
         <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
-          {policy.domain === 'SYSTEM' ? 'System Policies' : 'Company Policies'} · {section.title}
+          Company policies · {section.title}
         </p>
         <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
@@ -190,9 +189,7 @@ function PolicyReader({ policy, section, initialDocumentSection, onBack, onAckno
             </ReaderBlock>
           </>}
           <section className="my-8 rounded-2xl border p-5 print:hidden sm:p-6" style={{ borderColor: acknowledged ? 'var(--success-border, #a7f3d0)' : 'var(--accent-border)', backgroundColor: acknowledged ? 'var(--success-subtle, #ecfdf5)' : 'var(--accent-subtle)' }}>
-            {policy.acknowledgementRequired === false
-              ? <><h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Current workspace configuration</h2><p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>This System Policy reflects live application settings. It is informational and does not require acknowledgement.</p></>
-              : policy.state === 'HOLD'
+            {policy.state === 'HOLD'
               ? <><h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Acknowledgement is unavailable</h2><p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>This policy needs formal authorization before it can be issued for acknowledgement.</p></>
               : acknowledged
                 ? <div className="flex gap-3"><CheckCircle2 className="mt-0.5 flex-none" size={20} style={{ color: 'var(--success, #047857)' }} /><div><h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Acknowledged</h2><p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>You acknowledged this version on {new Date(acknowledged).toLocaleDateString('en-IN')}. A later version requires a separate acknowledgement.</p></div></div>
@@ -210,7 +207,6 @@ export function MyPoliciesSection({ canManagePolicies = false, onManagePolicies 
 }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
-  const [domain, setDomain] = useState<'COMPANY' | 'SYSTEM'>('COMPANY');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [initialDocumentSection, setInitialDocumentSection] = useState<string | null>(null);
   const { data, isLoading, isError, refetch } = useQuery<PolicyCenterResponse>({
@@ -222,16 +218,12 @@ export function MyPoliciesSection({ canManagePolicies = false, onManagePolicies 
     onSuccess: () => { toast.success('Policy acknowledgement recorded'); queryClient.invalidateQueries({ queryKey: ['settings', 'my-policy-center'] }); },
     onError: (error: any) => toast.error(error?.message ?? 'Could not record acknowledgement'),
   });
-  const systemSection: PolicySection = { key: 'system', code: 'SYS', title: 'System Policies', description: 'Published rules for the Apex OS workspace.', items: data?.systemPolicies ?? [] };
-  const allPolicies = [
-    ...(data?.sections.flatMap((section) => section.items.map((policy) => ({ policy, section }))) ?? []),
-    ...(data?.systemPolicies ?? []).map((policy) => ({ policy, section: systemSection })),
-  ];
+  const allPolicies = data?.sections.flatMap((section) => section.items.map((policy) => ({ policy, section }))) ?? [];
   const selectedEntry = allPolicies.find(({ policy }) => policy.key === selectedKey);
   const filteredSections = useMemo(() => {
     const needle = search.trim().toLowerCase();
     if (!data) return [];
-    const sourceSections = domain === 'COMPANY' ? data.sections : [systemSection];
+    const sourceSections = data.sections;
     if (!needle) return sourceSections.filter((section) => section.items.length > 0);
     return sourceSections.map((section) => ({
       ...section,
@@ -241,7 +233,7 @@ export function MyPoliciesSection({ canManagePolicies = false, onManagePolicies 
         ...(policy.documentSections?.flatMap((documentSection) => [documentSection.title, ...documentSection.parts.map((part) => part.text)]) ?? []),
       ].join(' ').toLowerCase().includes(needle)),
     })).filter((section) => section.items.length > 0);
-  }, [data, search, domain]);
+  }, [data, search]);
 
   if (isLoading) return <section aria-busy="true" className="space-y-5">
     <div className="h-20 animate-pulse rounded-2xl" style={{ backgroundColor: 'var(--bg-secondary)' }} />
@@ -267,9 +259,9 @@ export function MyPoliciesSection({ canManagePolicies = false, onManagePolicies 
     <header className="rounded-2xl border p-5 sm:p-6" style={{ borderColor: 'var(--accent-border)', backgroundColor: 'var(--accent-subtle)' }}>
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
         <div>
-          <div className="flex items-center gap-2" style={{ color: 'var(--accent)' }}><BookOpenCheck size={20} /><p className="text-xs font-semibold uppercase tracking-widest">{domain === 'COMPANY' ? 'Company Policies' : 'System Policies'}</p></div>
+          <div className="flex items-center gap-2" style={{ color: 'var(--accent)' }}><BookOpenCheck size={20} /><p className="text-xs font-semibold uppercase tracking-widest">Company policies</p></div>
           <h1 className="mt-2 text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>My policies</h1>
-          <p className="mt-1 max-w-2xl text-sm" style={{ color: 'var(--text-secondary)' }}>{domain === 'COMPANY' ? 'Open a policy to read its complete guidance. The Code of Conduct brings related conduct topics together in one document.' : 'Read published system policies separately from company policies.'}</p>
+          <p className="mt-1 max-w-2xl text-sm" style={{ color: 'var(--text-secondary)' }}>Open a policy to read its complete guidance. The Code of Conduct brings related conduct topics together in one document.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canManagePolicies && <button type="button" onClick={onManagePolicies} className="apex-btn apex-btn-secondary min-h-11">Manage policies</button>}
@@ -277,22 +269,19 @@ export function MyPoliciesSection({ canManagePolicies = false, onManagePolicies 
         </div>
       </div>
     </header>
-    <nav aria-label="Policy domains" className="flex gap-2 border-b pb-1" style={{ borderColor: 'var(--border-subtle)' }}>
-      {(['COMPANY', 'SYSTEM'] as const).map((entry) => <button key={entry} type="button" aria-current={domain === entry ? 'page' : undefined} onClick={() => { setDomain(entry); setSearch(''); setSelectedKey(null); }} className="min-h-11 border-b-2 px-4 text-sm font-semibold" style={{ borderColor: domain === entry ? 'var(--accent)' : 'transparent', color: domain === entry ? 'var(--accent)' : 'var(--text-secondary)' }}>{entry === 'COMPANY' ? 'Company Policies' : 'System Policies'}</button>)}
-    </nav>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <Stat icon={<FileText size={16} />} label="Policies to read" value={domain === 'COMPANY' ? data.summary.total : (data.systemPolicies ?? []).length} />
-      <Stat icon={<CheckCircle2 size={16} />} label={domain === 'COMPANY' ? 'Acknowledged' : 'Live configuration'} value={domain === 'COMPANY' ? data.summary.acknowledged : (data.systemPolicies ?? []).length} />
-      <Stat icon={<Clock3 size={16} />} label={domain === 'COMPANY' ? 'To review' : 'Acknowledgement'} value={domain === 'COMPANY' ? data.summary.pending : 0} />
-      {domain === 'COMPANY' && <Stat icon={<ShieldAlert size={16} />} label="Awaiting approval" value={data.summary.awaitingPublication} />}
+      <Stat icon={<FileText size={16} />} label="Policies to read" value={data.summary.total} />
+      <Stat icon={<CheckCircle2 size={16} />} label="Acknowledged" value={data.summary.acknowledged} />
+      <Stat icon={<Clock3 size={16} />} label="To review" value={data.summary.pending} />
+      <Stat icon={<ShieldAlert size={16} />} label="Awaiting approval" value={data.summary.awaitingPublication} />
     </div>
     <div className="relative">
       <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" size={17} style={{ color: 'var(--text-tertiary)' }} />
-      <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={domain === 'COMPANY' ? 'Search company policies' : 'Search system policies'} aria-label="Search policies" className="apex-input min-h-11 w-full pl-10" />
+      <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search company policies" aria-label="Search policies" className="apex-input min-h-11 w-full pl-10" />
     </div>
     {filteredSections.length === 0 ? <div className="apex-card p-8 text-center">
-      <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>{domain === 'SYSTEM' && !search ? 'No system policies published yet' : 'No matching policies'}</h2>
-      <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>{domain === 'SYSTEM' && !search ? 'Published system policies will appear here when issued.' : 'Try a broader search term.'}</p>
+      <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>No matching policies</h2>
+      <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>Try a broader search term.</p>
     </div> : <div className="grid gap-4 lg:grid-cols-2">
       {filteredSections.map((section) => <section key={section.key} className="apex-card overflow-hidden">
         <header className="border-b px-5 py-4" style={{ borderColor: 'var(--border-subtle)' }}>

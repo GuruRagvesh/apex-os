@@ -4,17 +4,16 @@ import { useState, useEffect } from 'react';
 import NextImage from 'next/image';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@apex/core-identity';
-import { settingsApi, taskTypesApi } from '@/lib/api';
+import { settingsApi } from '@/lib/api';
 import { authApi } from '@apex/core-identity/api';
 import { usersApi } from '@apex/core-users/api';
-import { departmentsApi } from '@apex/core-organization-departments/api';
 import { UserAvatar } from '@apex/shared-ui/components/user-avatar';
 import toast from 'react-hot-toast';
 import {
   User, Shield, Palette, Building2,
-  Eye, EyeOff, Lock, Tags, Bell, UsersRound, Clock3,
+  Eye, EyeOff, Lock, Bell, UsersRound, Clock3,
   ExternalLink, Globe2, IndianRupee, Mail, MapPin,
-  ArrowLeft, Network,
+  ArrowLeft, Network, SlidersHorizontal,
   BookOpenCheck,
 } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
@@ -28,6 +27,8 @@ import { ComplianceSettings } from '@/components/transitions/ComplianceSettings'
 import { BreakSoundPicker, DEFAULT_BREAK_SOUND, isBreakSoundId } from '@/components/notifications/BreakSoundPicker';
 import { MyPoliciesSection } from './MyPoliciesSection';
 import { PolicyAdministrationSection } from './PolicyAdministrationSection';
+import { SystemSettingsSection } from './SystemSettingsSection';
+import { SystemPoliciesSection } from './SystemPoliciesSection';
 
 // ── Shared CSS-variable-aware styles ──────────────────────────────────────────
 const inputCls  = 'apex-input';
@@ -1256,275 +1257,6 @@ function WorkdayPolicySection({ canEdit = true }: { canEdit?: boolean }) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SECTION: Ticket Classification (admin only)
-// ─────────────────────────────────────────────────────────────────────────────
-function TaskTypesSettings() {
-  const [selectedDeptId, setSelectedDeptId] = useState<string | null>(null); // null = Global
-  const [taxonomySearch, setTaxonomySearch] = useState('');
-  const [editing, setEditing] = useState<{ kind: 'type' | 'subtype'; id: string; typeId?: string; name: string } | null>(null);
-  const { data: allTypesRaw, refetch, isLoading, isError } = useQuery({
-    queryKey: ['task-types-all'],
-    queryFn: () => taskTypesApi.getAll() as Promise<any[]>,
-  });
-  const { data: departmentsRaw } = useQuery({
-    // Organization settings cover every department.
-    queryKey: ['departments', 'all'],
-    queryFn: () => departmentsApi.getAllCompany() as Promise<any[]>,
-  });
-
-  const allTypes: any[] = Array.isArray(allTypesRaw) ? allTypesRaw : [];
-  const departments: any[] = Array.isArray(departmentsRaw) ? departmentsRaw : [];
-
-  const [addTypeModal, setAddTypeModal] = useState(false);
-  const [newTypeName, setNewTypeName] = useState('');
-  const [addingSubtypeFor, setAddingSubtypeFor] = useState<string | null>(null);
-  const [newSubtypeName, setNewSubtypeName] = useState('');
-
-  // Filter types for selected dept
-  const deptTypes = allTypes.filter((t: any) =>
-    (selectedDeptId === null ? t.isGlobal : t.departmentId === selectedDeptId) &&
-    (!taxonomySearch.trim() || `${t.name} ${(t.subtypes ?? []).map((subtype: any) => subtype.name).join(' ')}`.toLowerCase().includes(taxonomySearch.toLowerCase().trim()))
-  );
-
-  const deptList = [
-    { id: null, name: 'Global' },
-    ...departments,
-  ];
-
-  const handleAddType = async () => {
-    if (!newTypeName.trim()) return;
-    try {
-      await taskTypesApi.create({
-        name: newTypeName.trim(),
-        departmentId: selectedDeptId || undefined,
-        isGlobal: selectedDeptId === null,
-      });
-      setNewTypeName('');
-      setAddTypeModal(false);
-      refetch();
-      toast.success('Ticket type added');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to add type');
-    }
-  };
-
-  const handleAddSubtype = async (typeId: string) => {
-    if (!newSubtypeName.trim()) return;
-    try {
-      await taskTypesApi.createSubtype(typeId, { name: newSubtypeName.trim() });
-      setNewSubtypeName('');
-      setAddingSubtypeFor(null);
-      refetch();
-      toast.success('Subtype added');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to add subtype');
-    }
-  };
-
-  const handleDeleteType = async (id: string) => {
-    if (!confirm('Delete this ticket type and all its subtypes?')) return;
-    try {
-      await taskTypesApi.deleteType(id);
-      refetch();
-      toast.success('Ticket type deleted');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to delete type');
-    }
-  };
-
-  const handleDeleteSubtype = async (typeId: string, subtypeId: string) => {
-    try {
-      await taskTypesApi.deleteSubtype(typeId, subtypeId);
-      refetch();
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to delete subtype');
-    }
-  };
-
-  const saveEdit = async () => {
-    if (!editing?.name.trim()) return toast.error('Name is required');
-    try {
-      if (editing.kind === 'type') await taskTypesApi.updateType(editing.id, { name: editing.name.trim() });
-      else await taskTypesApi.updateSubtype(editing.typeId!, editing.id, { name: editing.name.trim() });
-      setEditing(null);
-      refetch();
-      toast.success('Ticket classification updated');
-    } catch (error: any) { toast.error(error?.message || 'Could not update task classification'); }
-  };
-
-  if (isLoading) return <p className="apex-card p-5 text-sm" role="status">Loading ticket types…</p>;
-  if (isError) return <div className="apex-card p-5 text-sm" role="alert">Ticket types could not be loaded. <button type="button" className="underline" onClick={() => refetch()}>Retry</button></div>;
-
-  return (
-    <div>
-      <div className="mb-4">
-        <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Ticket classification</h2>
-        <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-          Define the live types and subtypes used to classify tickets by department. These choices appear in ticket creation for the selected department.
-        </p>
-        <input className="apex-input mt-4 w-full max-w-md" value={taxonomySearch} onChange={(event) => setTaxonomySearch(event.target.value)} placeholder="Search ticket types or subtypes" aria-label="Search ticket types and subtypes" />
-      </div>
-      <div className="flex flex-col gap-6 md:flex-row">
-        {/* Department list sidebar */}
-        <div className="w-full flex-shrink-0 md:w-48">
-          <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: 'var(--text-tertiary)' }}>Department</p>
-          <ul className="space-y-0.5">
-            {deptList.map((d: any) => {
-              const isActive = selectedDeptId === d.id;
-              return (
-                <li key={d.id ?? 'global'}>
-                  <button
-                    onClick={() => setSelectedDeptId(d.id)}
-                    className="w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors"
-                    style={{
-                      backgroundColor: isActive ? 'var(--accent-subtle)' : 'transparent',
-                      color: isActive ? 'var(--accent)' : 'var(--text-secondary)',
-                      fontWeight: isActive ? 500 : 400,
-                    }}
-                    onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-                    onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.backgroundColor = 'transparent'; }}
-                  >
-                    {d.name}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-
-        {/* Types list */}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
-              {selectedDeptId === null ? 'Global' : deptList.find((d: any) => d.id === selectedDeptId)?.name} Types
-            </p>
-            <button
-              onClick={() => setAddTypeModal(true)}
-              className="flex items-center gap-1.5 text-xs font-medium apex-btn-primary px-3 py-1.5"
-            >
-              + Add Type
-            </button>
-          </div>
-
-          {deptTypes.length === 0 ? (
-            <p className="text-sm py-4" style={{ color: 'var(--text-tertiary)' }}>No ticket types yet.</p>
-          ) : (
-            <div className="space-y-3">
-              {deptTypes.map((type: any) => (
-                <div key={type.id} className="apex-card p-3">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      {editing?.kind === 'type' && editing.id === type.id
-                        ? <input className="apex-input max-w-48 text-sm" value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter') saveEdit(); if (event.key === 'Escape') setEditing(null); }} aria-label="Edit ticket type name" />
-                        : <span className="font-medium text-sm" style={{ color: 'var(--text-primary)' }}>{type.name}</span>}
-                      <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{type.subtypes?.length ?? 0} subtypes</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {editing?.kind === 'type' && editing.id === type.id
-                        ? <><button type="button" onClick={saveEdit} className="text-xs" style={{ color: 'var(--accent)' }}>Save</button><button type="button" onClick={() => setEditing(null)} className="text-xs">Cancel</button></>
-                        : <button type="button" onClick={() => setEditing({ kind: 'type', id: type.id, name: type.name })} className="text-xs" style={{ color: 'var(--accent)' }}>Edit</button>}
-                      <button
-                        onClick={() => { setAddingSubtypeFor(type.id); setNewSubtypeName(''); }}
-                        className="text-xs hover:underline"
-                        style={{ color: 'var(--accent)' }}
-                      >
-                        + Subtype
-                      </button>
-                      <button
-                        onClick={() => handleDeleteType(type.id)}
-                        className="text-xs text-red-500 hover:text-red-700"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Subtypes */}
-                  {type.subtypes?.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mb-2">
-                      {type.subtypes.map((sub: any) => (
-                        <span
-                          key={sub.id}
-                          className="flex items-center gap-1 px-2 py-0.5 rounded-full text-xs"
-                          style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-secondary)' }}
-                        >
-                          {editing?.kind === 'subtype' && editing.id === sub.id
-                            ? <><input className="apex-input max-w-28 text-xs" value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter') saveEdit(); if (event.key === 'Escape') setEditing(null); }} aria-label="Edit subtype name" /><button type="button" onClick={saveEdit} aria-label="Save subtype">✓</button></>
-                            : <><span>{sub.name}</span><button type="button" onClick={() => setEditing({ kind: 'subtype', id: sub.id, typeId: type.id, name: sub.name })} aria-label={`Edit ${sub.name}`} style={{ color: 'var(--accent)' }}>Edit</button></>}
-                          <button
-                            onClick={() => handleDeleteSubtype(type.id, sub.id)}
-                            className="ml-0.5 hover:text-red-500"
-                            style={{ color: 'var(--text-tertiary)' }}
-                          >
-                            ×
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Add subtype inline */}
-                  {addingSubtypeFor === type.id && (
-                    <div className="flex items-center gap-2 mt-2">
-                      <input
-                        autoFocus
-                        type="text"
-                        value={newSubtypeName}
-                        onChange={(e) => setNewSubtypeName(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') handleAddSubtype(type.id); if (e.key === 'Escape') setAddingSubtypeFor(null); }}
-                        placeholder="Subtype name..."
-                        className="flex-1 px-2 py-1 text-xs rounded apex-input"
-                        style={{ padding: '0.25rem 0.5rem' }}
-                      />
-                      <button onClick={() => handleAddSubtype(type.id)} className="text-xs apex-btn-primary px-2 py-1">Add</button>
-                      <button onClick={() => setAddingSubtypeFor(null)} className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Cancel</button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Add Type Modal */}
-          {addTypeModal && (
-            <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center">
-              <div className="apex-card p-6 w-96 shadow-xl">
-                <h3 className="font-semibold mb-4" style={{ color: 'var(--text-primary)' }}>Add ticket type</h3>
-                <input
-                  autoFocus
-                  type="text"
-                  value={newTypeName}
-                  onChange={(e) => setNewTypeName(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleAddType(); }}
-                  placeholder="Type name..."
-                  className="apex-input mb-4"
-                />
-                <div className="flex gap-2 justify-end">
-                  <button
-                    onClick={() => setAddTypeModal(false)}
-                    className="px-4 py-2 text-sm rounded-lg border transition-colors"
-                    style={{
-                      borderColor: 'var(--border-primary)',
-                      color: 'var(--text-secondary)',
-                      backgroundColor: 'var(--surface-card)',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-card)')}
-                  >
-                    Cancel
-                  </button>
-                  <button onClick={handleAddType} className="px-4 py-2 text-sm apex-btn-primary">Add Type</button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // SECTION: Appearance (personal display controls and organization defaults)
 // ─────────────────────────────────────────────────────────────────────────────
 type DisplayDraft = {
@@ -1908,7 +1640,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
 // ─────────────────────────────────────────────────────────────────────────────
 type SectionId =
   | 'profile' | 'appearance' | 'notifications' | 'security' | 'team'
-  | 'my-policies' | 'policy-admin' | 'company' | 'ticket-classification' | 'hierarchy' | 'compliance';
+  | 'my-policies' | 'policy-admin' | 'company' | 'hierarchy' | 'compliance' | 'system';
 
 type SettingsNavItem = { id: SectionId; label: string; icon: React.ReactNode; keywords: string };
 type SettingsNavGroup = { label: string; items: SettingsNavItem[] };
@@ -1917,39 +1649,45 @@ export function SettingsCenter() {
   const { user } = useAuthStore();
   const roleName    = (user?.role as any)?.name ?? user?.role ?? '';
   const isAdmin     = ['ADMIN', 'SUPER_ADMIN'].includes(roleName);
+  const isSystemAdmin = roleName === 'SUPER_ADMIN';
   const isPolicyEditor = isAdmin || (user as any)?.isHR === true;
   const isLead = ['MANAGER', 'TEAM_LEAD', 'ADMIN', 'SUPER_ADMIN'].includes(roleName);
   const [active, setActive] = useState<SectionId>('profile');
+  const [policyDomain, setPolicyDomain] = useState<'COMPANY' | 'SYSTEM'>('COMPANY');
   const accountItems: SettingsNavItem[] = [
     { id: 'profile', label: 'Profile', icon: <User size={16} />, keywords: 'photo avatar display name email bio department' },
     { id: 'appearance', label: 'Display & theme', icon: <Palette size={16} />, keywords: 'display theme appearance accent colour color font compact welcome screen' },
     { id: 'notifications', label: 'Notifications', icon: <Bell size={16} />, keywords: 'popup push ticket leave quiet hours' },
     { id: 'security', label: 'Security', icon: <Shield size={16} />, keywords: 'password sign in account session' },
-    { id: 'my-policies', label: 'My policies', icon: <BookOpenCheck size={16} />, keywords: 'policy handbook leave attendance conduct security acknowledgement' },
+    { id: 'my-policies', label: 'Policies', icon: <BookOpenCheck size={16} />, keywords: 'company system policy handbook leave attendance conduct security acknowledgement' },
   ];
   const teamItems: SettingsNavItem[] = isLead ? [
     { id: 'team', label: 'Team operations', icon: <UsersRound size={16} />, keywords: 'assignment approvals capacity escalation delivery rules' },
   ] : [];
   const organizationItems: SettingsNavItem[] = isAdmin ? [
     { id: 'company', label: 'Organization profile', icon: <Building2 size={16} />, keywords: 'company organization name email timezone branding theme accent' },
-    { id: 'ticket-classification', label: 'Ticket classification', icon: <Tags size={16} />, keywords: 'ticket types subtypes departments request categories taxonomy' },
     { id: 'hierarchy', label: 'Organization hierarchy', icon: <Network size={16} />, keywords: 'organization chart reporting manager team lead department structure roles hierarchy' },
     { id: 'compliance', label: 'Compliance', icon: <Shield size={16} />, keywords: 'retention record legal hold delete rollout switch transfer resignation payroll acknowledgement' },
+  ] : [];
+  const systemItems: SettingsNavItem[] = isSystemAdmin ? [
+    { id: 'system', label: 'System settings', icon: <SlidersHorizontal size={16} />, keywords: 'system platform attendance controls workday email delivery safety runtime' },
   ] : [];
   const groups: SettingsNavGroup[] = [
     { label: 'My account', items: accountItems },
     ...(teamItems.length ? [{ label: 'Team', items: teamItems }] : []),
     ...(organizationItems.length ? [{ label: 'Organization', items: organizationItems }] : []),
+    ...(systemItems.length ? [{ label: 'System', items: systemItems }] : []),
   ];
   useEffect(() => {
     const raw = new URLSearchParams(window.location.search).get('tab') ?? '';
-    const mapped = raw === 'task-types' ? 'ticket-classification' : ['leave-policy', 'leave', 'workday', 'sla', 'policies'].includes(raw) ? 'my-policies' : raw;
+    const mapped = ['task-types', 'ticket-classification', 'leave-policy', 'leave', 'workday', 'sla', 'policies'].includes(raw) ? 'my-policies' : raw;
+    if (isSystemAdmin && ['task-types', 'ticket-classification'].includes(raw)) setPolicyDomain('SYSTEM');
     const resolved = (mapped === 'preferences' ? 'notifications' : mapped) as SectionId;
-    const allowedItems = [...accountItems, ...teamItems, ...organizationItems, ...(isPolicyEditor ? [{ id: 'policy-admin' as const }] : [])];
+    const allowedItems = [...accountItems, ...teamItems, ...organizationItems, ...systemItems, ...(isPolicyEditor ? [{ id: 'policy-admin' as const }] : [])];
     const allowed = allowedItems.map((item) => item.id);
     setActive(allowed.includes(resolved) ? resolved : 'profile');
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roleName, isPolicyEditor]);
+  }, [roleName, isPolicyEditor, isSystemAdmin]);
 
   const leaveHierarchy = () => {
     setActive('profile');
@@ -1996,13 +1734,20 @@ export function SettingsCenter() {
           {active === 'appearance' && <AppearanceSettings mode="personal" />}
           {active === 'notifications' && <NotificationsSection isManager={isLead} />}
           {active === 'security' && <SecuritySection user={user} />}
-          {active === 'my-policies' && <MyPoliciesSection canManagePolicies={isPolicyEditor} onManagePolicies={() => { setActive('policy-admin'); window.history.replaceState(null, '', '/settings?tab=policy-admin'); }} />}
+          {active === 'my-policies' && <div className="space-y-5">
+            {isSystemAdmin && <div className="apex-card flex flex-wrap gap-2 p-2" role="tablist" aria-label="Policy domain">
+              {(['COMPANY', 'SYSTEM'] as const).map((domain) => <button key={domain} type="button" role="tab" aria-selected={policyDomain === domain} onClick={() => setPolicyDomain(domain)} className="rounded-lg px-4 py-2 text-sm font-semibold" style={{ backgroundColor: policyDomain === domain ? 'var(--accent-subtle)' : 'transparent', color: policyDomain === domain ? 'var(--accent)' : 'var(--text-secondary)' }}>{domain === 'COMPANY' ? 'Company policies' : 'System policies'}</button>)}
+            </div>}
+            {policyDomain === 'COMPANY' || !isSystemAdmin
+              ? <MyPoliciesSection canManagePolicies={isPolicyEditor} onManagePolicies={() => { setActive('policy-admin'); window.history.replaceState(null, '', '/settings?tab=policy-admin'); }} />
+              : <SystemPoliciesSection />}
+          </div>}
           {active === 'policy-admin' && isPolicyEditor && <PolicyAdministrationSection onBack={() => { setActive('my-policies'); window.history.replaceState(null, '', '/settings?tab=my-policies'); }} />}
           {active === 'team' && isLead && <TeamLeadershipSection />}
           {active === 'company' && isAdmin && <div className="space-y-7"><CompanySection /><AppearanceSettings mode="company" /></div>}
-          {active === 'ticket-classification' && isAdmin && <TaskTypesSettings />}
           {active === 'hierarchy' && isAdmin && <OrganizationHierarchySection />}
           {active === 'compliance' && isAdmin && <ComplianceSettings me={user ? { id: user.id } : undefined} isSuperAdmin={roleName === 'SUPER_ADMIN'} />}
+          {active === 'system' && isSystemAdmin && <SystemSettingsSection onOpenPolicies={() => { setPolicyDomain('SYSTEM'); setActive('my-policies'); window.history.replaceState(null, '', '/settings?tab=my-policies'); }} />}
         </main>
       </div>
     </div>

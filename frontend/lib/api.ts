@@ -57,6 +57,7 @@ export const teamApi = {
 
 // Settings
 export const settingsApi = {
+  getSystemOverview:    ()         => r(api.get('/settings/system-overview')),
   getCompany:          ()         => r(api.get('/settings/company')),
   updateCompany:       (data: any) => r(api.patch('/settings/company', data)),
   getLeavePolicy:      ()         => r(api.get('/settings/leave-policy')),
@@ -74,6 +75,13 @@ export const settingsApi = {
   getPolicyAdministration: () => r(api.get('/settings/policy-center/administration')),
   savePolicyDraft: (policyKey: string, data: any) => r(api.post(`/settings/policy-center/administration/${encodeURIComponent(policyKey)}/draft`, data)),
   publishPolicyDraft: (policyKey: string, effectiveFrom: string) => r(api.post(`/settings/policy-center/administration/${encodeURIComponent(policyKey)}/publish`, { effectiveFrom })),
+  archiveCompanyPolicy: (policyKey: string) => r(api.post(`/settings/policy-center/administration/${encodeURIComponent(policyKey)}/archive`)),
+  discardCompanyDraft: (policyKey: string) => r(api.delete(`/settings/policy-center/administration/${encodeURIComponent(policyKey)}/draft`)),
+  getLeaveAuthorityAdministration: () => r(api.get('/settings/policy-center/leave-authority')),
+  createLeaveAuthorityDraft: (id: string, data: any) => r(api.post(`/settings/policy-center/leave-authority/${encodeURIComponent(id)}/draft`, data)),
+  updateLeaveAuthorityDraft: (id: string, data: any) => r(api.patch(`/settings/policy-center/leave-authority/${encodeURIComponent(id)}/draft`, data)),
+  approveLeaveAuthorityDraft: (id: string) => r(api.post(`/settings/policy-center/leave-authority/${encodeURIComponent(id)}/approve`)),
+  activateLeaveAuthorityDraft: (id: string) => r(api.post(`/settings/policy-center/leave-authority/${encodeURIComponent(id)}/activate`)),
 };
 
 // Task Types

@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Request, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Request, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../shared/guards/roles.guard';
@@ -24,7 +24,7 @@ export class SettingsController {
   /** Employee-safe published policy text and the signed-in user's acknowledgements. */
   @Get('policy-center')
   getPolicyCenter(@Request() req: any) {
-    return this.policyCenter.getForUser(req.user.sub);
+    return this.policyCenter.getForUser(req.user.id);
   }
 
   @Get('policy-center/administration')
@@ -42,10 +42,78 @@ export class SettingsController {
     return this.policyCenter.publishDraft(req.user, policyKey, body);
   }
 
+  @Post('policy-center/administration/:policyKey/archive')
+  archiveCompanyPolicy(@Request() req: any, @Param('policyKey') policyKey: string) {
+    return this.policyCenter.archiveCompanyPolicy(req.user, policyKey);
+  }
+
+  @Delete('policy-center/administration/:policyKey/draft')
+  discardCompanyDraft(@Request() req: any, @Param('policyKey') policyKey: string) {
+    return this.policyCenter.discardCompanyDraft(req.user, policyKey);
+  }
+
+  @Get('policy-center/leave-authority')
+  getLeaveAuthorityAdministration(@Request() req: any) {
+    return this.policyCenter.getLeaveAuthorityAdministration(req.user);
+  }
+
+  @Post('policy-center/leave-authority/:id/draft')
+  createLeaveAuthorityDraft(@Request() req: any, @Param('id') id: string, @Body() body: any) {
+    return this.policyCenter.createLeaveAuthorityDraft(req.user, id, body);
+  }
+
+  @Patch('policy-center/leave-authority/:id/draft')
+  updateLeaveAuthorityDraft(@Request() req: any, @Param('id') id: string, @Body() body: any) {
+    return this.policyCenter.updateLeaveAuthorityDraft(req.user, id, body);
+  }
+
+  @Post('policy-center/leave-authority/:id/approve')
+  approveLeaveAuthorityDraft(@Request() req: any, @Param('id') id: string) {
+    return this.policyCenter.approveLeaveAuthorityDraft(req.user, id);
+  }
+
+  @Post('policy-center/leave-authority/:id/activate')
+  activateLeaveAuthorityDraft(@Request() req: any, @Param('id') id: string) {
+    return this.policyCenter.activateLeaveAuthorityDraft(req.user, id);
+  }
+
   /** Acknowledgement never activates operational rules or changes company settings. */
   @Post('policy-center/:policyKey/acknowledgements')
   acknowledgePolicy(@Request() req: any, @Body() body: any, @Param('policyKey') policyKey: string) {
-    return this.policyCenter.acknowledge(req.user.sub, policyKey, body?.version);
+    return this.policyCenter.acknowledge(req.user.id, policyKey, body?.version);
+  }
+
+  /**
+   * Super Admin operational overview. Critical configuration is intentionally
+   * read-only here: each policy family needs its own effective-dated workflow.
+   */
+  @Get('system-overview')
+  @UseGuards(RolesGuard)
+  @Roles(ROLES.SUPER_ADMIN)
+  async getSystemOverview() {
+    const [rawAttendance, rawWorkday, serviceLevels, reviewServiceLevels, leave, leaveQuotas, company] = await Promise.all([
+      this.settings.get('attendance_v2'),
+      this.settings.getWorkdayPolicy(),
+      this.settings.getSlaHours(),
+      this.settings.getReviewSlaHours(),
+      this.settings.getActiveLeavePolicies(),
+      this.settings.getLeaveQuotas(),
+      this.settings.get('company'),
+    ]);
+    const attendance = Object.fromEntries([
+      'punchEvidenceEnabled', 'leaveAuthorityEnabled', 'leaveApprovalEnabled',
+      'regularizationEnabled', 'shadowEnabled', 'automaticEvaluationEnabled', 'officialWriteEnabled',
+    ].map((key) => [key, rawAttendance?.[key] === true]));
+    const workday = {
+      timezone: rawWorkday?.timezone ?? null,
+      minimumWorkdayMinutes: rawWorkday?.minimumWorkdayMinutes ?? null,
+      employeeTiming: rawWorkday?.employeeTiming ?? null,
+      tlTiming: rawWorkday?.tlTiming ?? null,
+      managerTiming: rawWorkday?.managerTiming ?? null,
+      autoClose: rawWorkday?.autoClose === true,
+      autoCloseTime: rawWorkday?.autoCloseTime ?? null,
+    };
+    return { attendance, workday, serviceLevels, reviewServiceLevels, leave, leaveQuotas, workingDays: company?.workingDays ?? null };
   }
 
   @Get('company')

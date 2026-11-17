@@ -49,6 +49,19 @@ describe('SettingsService - FP-19A Workday Auto-Close Custom Time', () => {
     expect(policy.autoCloseTime).toBe('23:59'); // Injected from default
   });
 
+  it('uses an effective System Policy revision for live SLA and workday rules', async () => {
+    prisma.policyDocumentRevision = { findFirst: jest.fn()
+      .mockResolvedValueOnce({ content: { config: { execution: { URGENT: 3, HIGH: 6, MEDIUM: 12, LOW: 36 }, review: { URGENT: 1, HIGH: 2, MEDIUM: 6, LOW: 12 } } } })
+      .mockResolvedValueOnce({ content: { config: { timezone: 'Asia/Kolkata', minimumWorkdayMinutes: 480, employeeTiming: { start: '09:00', end: '18:00', flexible: false }, tlTiming: { entryStart: '09:00', entryEnd: '10:00', exitStart: '18:00', exitEnd: '19:00', minimumWorkdayMinutes: 480 }, managerTiming: { flexible: true }, autoClose: true, autoCloseTime: '22:00' } } })
+    };
+    expect((await service.getSlaHours()).URGENT).toBe(3);
+    expect((await service.getWorkdayPolicy()).autoCloseTime).toBe('22:00');
+    expect(prisma.policyDocumentRevision.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ domain: 'SYSTEM', status: 'PUBLISHED', effectiveFrom: expect.any(Object) }),
+    }));
+    expect(prisma.appSetting.findUnique).not.toHaveBeenCalled();
+  });
+
   it('merges the essential organization defaults into legacy company settings', async () => {
     prisma.appSetting.findUnique.mockResolvedValue({
       key: 'company',
@@ -83,4 +96,5 @@ describe('SettingsService - FP-19A Workday Auto-Close Custom Time', () => {
     // If we were validating here, we'd expect an error. Let's just mock a success for now.
     expect(true).toBe(true);
   });
+
 });

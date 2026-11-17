@@ -71,6 +71,23 @@ export class SettingsService {
   ) {}
 
   async get(key: string): Promise<any> {
+    // Published System Policies govern live rules from their effective date.
+    // AppSetting remains the baseline until a governed version takes effect.
+    const systemKey = key === 'leave_policy' ? 'system-leave'
+      : key === 'workday_policy' ? 'system-work-schedule'
+        : key === 'sla' || key === 'review_sla' ? 'system-service-levels' : null;
+    if (systemKey && this.prisma.policyDocumentRevision?.findFirst) {
+      const revision = await this.prisma.policyDocumentRevision.findFirst({
+        where: { policyKey: systemKey, domain: 'SYSTEM', status: 'PUBLISHED', effectiveFrom: { lte: new Date(`${companyBusinessDate()}T00:00:00.000Z`) } },
+        orderBy: [{ effectiveFrom: 'desc' }, { version: 'desc' }],
+        select: { content: true },
+      });
+      const config = (revision?.content as any)?.config;
+      if (config) {
+        const value = key === 'sla' ? config.execution : key === 'review_sla' ? config.review : config;
+        if (value && typeof value === 'object') return key === 'workday_policy' ? this.mergeWorkday(value) : value;
+      }
+    }
     const row = await this.prisma.appSetting.findUnique({ where: { key } });
     if (!row) return DEFAULTS[key] ?? {};
     
@@ -83,9 +100,18 @@ export class SettingsService {
           }
         }
       }
-      return merged;
+      return key === 'workday_policy' ? this.mergeWorkday(merged) : merged;
     }
     return row.value as any;
+  }
+
+  private mergeWorkday(value: any) {
+    return {
+      ...DEFAULTS.workday_policy, ...value,
+      employeeTiming: { ...DEFAULTS.workday_policy.employeeTiming, ...value?.employeeTiming },
+      tlTiming: { ...DEFAULTS.workday_policy.tlTiming, ...value?.tlTiming },
+      managerTiming: { ...DEFAULTS.workday_policy.managerTiming, ...value?.managerTiming },
+    };
   }
 
   async set(key: string, value: any, updatedBy?: string): Promise<any> {

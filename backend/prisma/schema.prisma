@@ -1635,13 +1635,12 @@ model LeavePolicy {
   approvedLeavePriorityOverAbsent  Boolean                     @default(true)
   weeklyOffExcluded                Boolean                     @default(true)
   holidaysExcluded                 Boolean                     @default(true)
-  /// Separate management-confirmed authorities. totalPaidLeaves remains for
-  /// historical/legacy leave types; new CASUAL/EMERGENCY funding never pools.
+  /// Historical category allocation. New paid requests use totalPaidLeaves as
+  /// one annual balance; this value remains only for old records and versions.
   casualLeaveAllocation            Int                         @default(10)
-  /// DEPRECATED (Phase 3). Emergency is a submission mode funded from Casual or
-  /// Sick, not a third paid bucket. Kept for history; no reader may use it.
+  /// Historical category allocation, retained for old records and versions.
   emergencyLeaveAllocation         Int                         @default(4)
-  /// The approved Sick entitlement (Phase 3 authority): 10 Casual + 4 Sick.
+  /// Historical category allocation, retained for old records and versions.
   sickLeaveAllocation              Int                         @default(4)
   /// A STANDARD request submitted later than this many days before its start
   /// is saved as a late submission for review. Never a penalty.

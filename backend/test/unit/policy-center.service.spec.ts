@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { PolicyCenterService } from '../../src/modules/platform/settings/policy-center.service';
 import { POLICY_CENTER_CATALOG } from '../../src/modules/platform/settings/policy-center.catalog';
+import { REFINED_POLICY_CLAUSES } from '../../src/modules/platform/settings/refined-policy-clauses';
 
 describe('PolicyCenterService', () => {
   const findMany = jest.fn();
@@ -8,25 +9,23 @@ describe('PolicyCenterService', () => {
   const revisionFindMany = jest.fn();
   const revisionFindFirst = jest.fn();
   const revisionCreate = jest.fn();
+  const revisionUpdate = jest.fn();
+  const revisionDelete = jest.fn();
   const revisionUpdateMany = jest.fn();
   const revisionFindUniqueOrThrow = jest.fn();
   const log = jest.fn();
-  const settings = {
-    getLeaveQuotas: jest.fn(), getWorkdayPolicy: jest.fn(),
-    getSlaHours: jest.fn(), getReviewSlaHours: jest.fn(),
-  };
+  const settings = { get: jest.fn(), getWorkdayPolicy: jest.fn(), getSlaHours: jest.fn(), getReviewSlaHours: jest.fn(), getActiveLeavePolicies: jest.fn(), getLeaveQuotas: jest.fn() };
+  const policyVersions = { listVersions: jest.fn(), createNextVersion: jest.fn(), updateDraft: jest.fn(), approve: jest.fn(), activate: jest.fn() };
   const service = new PolicyCenterService(
-    { policyAcknowledgement: { findMany, upsert }, policyDocumentRevision: { findMany: revisionFindMany, findFirst: revisionFindFirst, create: revisionCreate, updateMany: revisionUpdateMany, findUniqueOrThrow: revisionFindUniqueOrThrow } } as any,
+    { policyAcknowledgement: { findMany, upsert }, policyDocumentRevision: { findMany: revisionFindMany, findFirst: revisionFindFirst, create: revisionCreate, update: revisionUpdate, delete: revisionDelete, updateMany: revisionUpdateMany, findUniqueOrThrow: revisionFindUniqueOrThrow } } as any,
     { log } as any,
     settings as any,
+    policyVersions as any,
   );
 
   beforeEach(() => {
     jest.clearAllMocks(); revisionFindMany.mockResolvedValue([]); revisionFindFirst.mockResolvedValue(null);
-    settings.getLeaveQuotas.mockResolvedValue({ EMPLOYEE: 12, TEAM_LEAD: 12, MANAGER: 15, INTERN: 6 });
-    settings.getWorkdayPolicy.mockResolvedValue({ timezone: 'Asia/Kolkata', minimumWorkdayMinutes: 540, employeeTiming: { start: '09:30', end: '18:30' }, tlTiming: { entryStart: '09:30', entryEnd: '10:30', exitStart: '18:30', exitEnd: '19:30' }, managerTiming: { flexible: true }, autoClose: true, autoCloseTime: '23:59' });
-    settings.getSlaHours.mockResolvedValue({ URGENT: 4, HIGH: 8, MEDIUM: 24, LOW: 72 });
-    settings.getReviewSlaHours.mockResolvedValue({ URGENT: 2, HIGH: 4, MEDIUM: 24, LOW: 48 });
+    settings.getActiveLeavePolicies.mockResolvedValue({ leaveAuthorityEnabled: false, policies: [] });
   });
 
   it('publishes the complete employee-safe policy catalogue with acknowledgement status', async () => {
@@ -35,8 +34,8 @@ describe('PolicyCenterService', () => {
     const result = await service.getForUser('user-1');
 
     expect(result.sections).toHaveLength(6);
-    expect(result.sections.flatMap((section) => section.items)).toHaveLength(31);
-    expect(result.summary.total).toBe(30);
+    expect(result.sections.flatMap((section) => section.items)).toHaveLength(32);
+    expect(result.summary.total).toBe(31);
     expect(result.summary.awaitingPublication).toBe(1);
     expect(result.summary.linkedTopics).toBe(5);
     expect(result.summary.acknowledged).toBe(1);
@@ -47,9 +46,9 @@ describe('PolicyCenterService', () => {
     expect(conduct.version).toBe(2);
     expect(conduct.documentSections).toHaveLength(11);
     expect(conduct.documentSections?.find((section) => section.number === '7')?.parts.some((part) => part.title.includes('No Retaliation'))).toBe(true);
-    expect(result.sections[3].items.map((policy) => policy.title)).toEqual(['Code of Conduct', 'Respectful workplace & POSH']);
-    expect(result.systemPolicies).toHaveLength(4);
-    expect(result.systemPolicies[0]).toMatchObject({ key: 'system-leave', acknowledgementRequired: false });
+    expect(result.sections[3].items.map((policy) => policy.title)).toEqual(['Code of Conduct', 'Respectful workplace & POSH', 'Public reviews & manual reporting']);
+    expect(result.sections[3].items[2].documentSections?.[0].parts[0].text).toContain('must not monitor private social-media accounts');
+    expect(result).not.toHaveProperty('systemPolicies');
   });
 
   it('retains a one-to-one mapping for every refined company-policy topic', () => {
@@ -68,6 +67,17 @@ describe('PolicyCenterService', () => {
     expect(mapped).toHaveLength(60);
     expect(new Set(mapped).size).toBe(60);
     expect([...mapped].sort()).toEqual([...expected].sort());
+    expect(Object.keys(REFINED_POLICY_CLAUSES).sort()).toEqual([...expected].sort());
+    for (const policy of POLICY_CENTER_CATALOG.flatMap((section) => section.items)) {
+      if (policy.state !== 'PUBLISHED' || policy.code === '04.01') continue;
+      expect(policy.documentSections).toHaveLength(policy.sourceIds.length);
+      policy.sourceIds.forEach((id, index) => {
+        expect(policy.documentSections?.[index]).toMatchObject({
+          title: REFINED_POLICY_CLAUSES[id].title,
+          parts: [{ text: REFINED_POLICY_CLAUSES[id].text }],
+        });
+      });
+    }
   });
 
   it('records an acknowledgement against the current published policy version only', async () => {
@@ -77,6 +87,7 @@ describe('PolicyCenterService', () => {
 
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { userId_policyKey_policyVersion: { userId: 'user-1', policyKey: 'policy-01-01', policyVersion: 1 } },
+      update: { viewedAt: expect.any(Date) },
     }));
     expect(log).toHaveBeenCalledWith(expect.objectContaining({ action: 'POLICY_ACKNOWLEDGED' }));
   });
@@ -98,7 +109,93 @@ describe('PolicyCenterService', () => {
     const input = { domain: 'COMPANY', title: 'Joining', summary: 'Joining rules', guidance: 'Follow the joining process', owner: 'HR', content: { rules: ['Rule'], process: ['Step'], examples: [] } };
     const draft = await service.saveDraft(hr, 'policy-01-01', input);
     expect(draft.version).toBe(2);
-    await expect(service.saveDraft(hr, 'system-attendance', { ...input, domain: 'SYSTEM', content: { body: 'System rule' } })).rejects.toThrow('You cannot edit this policy domain');
+    await expect(service.saveDraft(hr, 'system-leave', { ...input, domain: 'SYSTEM', content: { body: 'System rule' } })).rejects.toThrow('cannot edit');
+  });
+
+  it('lets an authorized editor create and publish an additional company policy', async () => {
+    const key = 'company-custom-12345678-1234-1234-1234-123456789abc';
+    const admin = { id: 'admin-1', role: { name: 'ADMIN' } };
+    const input = { domain: 'COMPANY', title: 'New policy', summary: 'Approved guidance', guidance: 'Read this policy', owner: 'HR', content: { rules: ['Follow this rule'], process: [], examples: [] } };
+    revisionCreate.mockImplementation(async ({ data }) => ({ id: 'draft-custom', status: 'DRAFT', ...data }));
+    const draft = await service.saveDraft(admin, key, input);
+    expect(draft.key).toBe(key);
+    revisionFindFirst.mockResolvedValue({ id: 'draft-custom', policyKey: key, domain: 'COMPANY', version: draft.version, status: 'DRAFT', content: input.content });
+    revisionUpdateMany.mockResolvedValue({ count: 1 });
+    revisionFindUniqueOrThrow.mockResolvedValue({ id: 'draft-custom', policyKey: key, domain: 'COMPANY', version: draft.version, status: 'PUBLISHED', content: input.content });
+    const tomorrow = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    expect((await service.publishDraft(admin, key, { effectiveFrom: tomorrow })).status).toBe('PUBLISHED');
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ action: 'POLICY_PUBLISHED' }));
+  });
+
+  it('shows published additional company policies to employees without source labels', async () => {
+    const key = 'company-custom-12345678-1234-1234-1234-123456789abc';
+    findMany.mockResolvedValue([]);
+    revisionFindMany.mockResolvedValue([{ id: 'rev-custom', policyKey: key, domain: 'COMPANY', status: 'PUBLISHED', version: 2, title: 'Custom guidance', summary: 'Summary', guidance: 'Read it', owner: 'HR', content: { rules: ['Rule'], process: [], examples: [] } }]);
+    const result = await service.getForUser('user-1');
+    expect(result.sections.at(-1)?.title).toBe('Additional company policies');
+    expect(result.sections.at(-1)?.items[0]).toMatchObject({ key, title: 'Custom guidance', acknowledgement: null });
+    expect(result.summary.total).toBe(32);
+  });
+
+  it('archives only additional company policies and keeps the supplied library', async () => {
+    const key = 'company-custom-12345678-1234-1234-1234-123456789abc';
+    const admin = { id: 'admin-1', role: { name: 'ADMIN' } };
+    await expect(service.archiveCompanyPolicy(admin, 'policy-01-01')).rejects.toThrow('cannot be archived');
+    const published = { id: 'custom-live', policyKey: key, domain: 'COMPANY', status: 'PUBLISHED', version: 2, title: 'Custom', summary: 'Summary', guidance: 'Read', owner: 'HR', content: { rules: ['Rule'], process: [], examples: [] } };
+    revisionFindFirst.mockImplementation(async ({ where }) => where.status?.in ? published : where.status === 'DRAFT' ? null : published);
+    revisionCreate.mockImplementation(async ({ data }) => ({ id: 'custom-archive', ...data }));
+    expect((await service.archiveCompanyPolicy(admin, key)).status).toBe('ARCHIVED');
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ action: 'POLICY_ARCHIVED' }));
+  });
+
+  it('discards an unpublished additional policy draft', async () => {
+    const key = 'company-custom-12345678-1234-1234-1234-123456789abc';
+    revisionFindFirst.mockResolvedValue({ id: 'draft-custom', policyKey: key, domain: 'COMPANY', version: 2, status: 'DRAFT' });
+    await expect(service.discardCompanyDraft({ id: 'hr-1', isHR: true }, key)).resolves.toEqual({ discarded: true });
+    expect(revisionDelete).toHaveBeenCalledWith({ where: { id: 'draft-custom' } });
+  });
+
+  it('keeps legacy system revisions out of company policy administration', async () => {
+    revisionFindMany.mockResolvedValue([]);
+    const result = await service.getAdministration({ id: 'admin-1', role: { name: 'ADMIN' } });
+    expect(result.system).toEqual([]);
+    expect(revisionFindMany).toHaveBeenCalledWith({ where: { domain: 'COMPANY' }, orderBy: { version: 'desc' } });
+  });
+
+  it('publishes a valid System Policy draft for the live effective-date resolver', async () => {
+    const superAdmin = { id: 'super-1', role: { name: 'SUPER_ADMIN' } };
+    const content = { body: 'Ticket targets', config: { execution: { URGENT: 3, HIGH: 6, MEDIUM: 12, LOW: 36 }, review: { URGENT: 1, HIGH: 2, MEDIUM: 6, LOW: 12 } } };
+    revisionCreate.mockImplementation(async ({ data }) => ({ id: 'system-draft', status: 'DRAFT', ...data }));
+    const draft = await service.saveDraft(superAdmin, 'system-service-levels', { domain: 'SYSTEM', title: 'Service levels', summary: 'Targets', guidance: 'Review before changing', owner: 'Operations', content });
+    expect(draft.content.config.execution.URGENT).toBe(3);
+    revisionFindFirst.mockResolvedValue({ id: 'system-draft', policyKey: 'system-service-levels', domain: 'SYSTEM', status: 'DRAFT', version: draft.version, content });
+    revisionUpdateMany.mockResolvedValue({ count: 1 });
+    revisionFindUniqueOrThrow.mockResolvedValue({ id: 'system-draft', policyKey: 'system-service-levels', domain: 'SYSTEM', status: 'PUBLISHED', version: draft.version, content });
+    const tomorrow = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    expect((await service.publishDraft(superAdmin, 'system-service-levels', { effectiveFrom: tomorrow })).status).toBe('PUBLISHED');
+  });
+
+  it('creates a governed leave version through the existing approval lifecycle', async () => {
+    const superAdmin = { id: 'super-1', role: { name: 'SUPER_ADMIN' } };
+    policyVersions.listVersions.mockResolvedValue([{ id: 'leave-current', policyKey: 'standard-leave', status: 'ACTIVE', version: 1 }]);
+    policyVersions.createNextVersion.mockResolvedValue({ id: 'leave-draft', policyKey: 'standard-leave', version: 2, status: 'DRAFT' });
+    const effectiveFrom = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    const values = {
+      name: 'Standard leave', totalPaidLeaves: 14, standardLeaveMinimumNoticeDays: 1, compOffExpiryDays: 30,
+      lwpAfterBalanceExhausted: true, approvedLeavePriorityOverAbsent: true,
+      weeklyOffExcluded: true, holidaysExcluded: true,
+      firstHalfInEarliest: '09:30', firstHalfInLatest: '10:30', firstHalfRequiredPresenceMinutes: 240,
+      secondHalfInEarliest: '14:00', secondHalfInLatest: '14:30', secondHalfOutTime: '18:30',
+    };
+    expect((await service.createLeaveAuthorityDraft(superAdmin, 'leave-current', { effectiveFrom, values })).status).toBe('DRAFT');
+    expect(policyVersions.createNextVersion).toHaveBeenCalledWith('LEAVE_POLICY', 'leave-current', values, { userId: 'super-1', role: 'SUPER_ADMIN' }, expect.any(Date));
+    await expect(service.createLeaveAuthorityDraft(superAdmin, 'leave-current', { effectiveFrom, values: { ...values, casualLeaveAllocation: 20 } })).rejects.toThrow('Unknown leave policy field');
+    await expect(service.createLeaveAuthorityDraft(superAdmin, 'leave-current', { effectiveFrom, values: { ...values, firstHalfInLatest: '08:00' } })).rejects.toThrow('chronological');
+  });
+
+  it('requires Super Admin access for governed leave activation', async () => {
+    await expect(service.activateLeaveAuthorityDraft({ id: 'admin-1', role: { name: 'ADMIN' } }, 'leave-draft')).rejects.toThrow('Super Admin');
+    expect(policyVersions.activate).not.toHaveBeenCalled();
   });
 
   it('keeps a future published version out of the employee reader until its effective date', async () => {
@@ -107,7 +204,7 @@ describe('PolicyCenterService', () => {
     const result = await service.getForUser('user-1');
     expect(result.sections[3].items[0].version).toBe(2);
     expect(result.sections[3].items[0].title).toBe('Code of Conduct');
-    expect(revisionFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ effectiveFrom: expect.any(Object) }) }));
+    expect(revisionFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ domain: 'COMPANY', effectiveFrom: expect.any(Object) }) }));
   });
 
   it('shows a published company revision and requires acknowledgement of that exact version', async () => {
@@ -129,16 +226,12 @@ describe('PolicyCenterService', () => {
     expect(revisionUpdateMany).not.toHaveBeenCalled();
   });
 
-  it('lets a Super Admin publish a System Policy revision without changing operational settings', async () => {
+  it('rejects a malformed System Policy draft before publication', async () => {
     const superAdmin = { id: 'super-1', role: { name: 'SUPER_ADMIN' } };
     const draft = { id: 'system-draft', policyKey: 'system-leave', domain: 'SYSTEM', version: 2, status: 'DRAFT', title: 'Leave rules', summary: 'Summary', guidance: 'Guidance', owner: 'HR', content: { body: 'Approved system policy text' } };
     revisionFindFirst.mockResolvedValue(draft);
-    revisionUpdateMany.mockResolvedValue({ count: 1 });
-    revisionFindUniqueOrThrow.mockResolvedValue({ ...draft, status: 'PUBLISHED', effectiveFrom: new Date('2026-11-05') });
-    const result = await service.publishDraft(superAdmin, 'system-leave', { effectiveFrom: '2026-11-05' });
-    expect(result.status).toBe('PUBLISHED');
-    expect(revisionUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'system-draft', status: 'DRAFT' } }));
-    expect(log).toHaveBeenCalledWith(expect.objectContaining({ action: 'POLICY_PUBLISHED', metadata: expect.objectContaining({ domain: 'SYSTEM' }) }));
+    await expect(service.publishDraft(superAdmin, 'system-leave', { effectiveFrom: '2026-11-05' })).rejects.toThrow('Rule settings');
+    expect(revisionUpdateMany).not.toHaveBeenCalled();
   });
 
   it('does not allow acknowledgement of live System Policy configuration', async () => {

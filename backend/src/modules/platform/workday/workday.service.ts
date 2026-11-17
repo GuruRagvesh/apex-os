@@ -13,6 +13,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { AttendanceAuthorityService } from '../../../common/services/attendance-authority.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { isPunchedInSession, ticketCreationState } from '../../../common/services/active-workday-policy.service';
+import { effectiveSystemSetting } from '../../../common/services/effective-system-setting';
 import { CompOffService } from '../../operations/leave/comp-off.service';
 import { OperationalHierarchyScopeService } from '../../../common/services/operational-hierarchy-scope.service';
 import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
@@ -348,12 +349,10 @@ export class WorkdayService {
     });
     if (!stale?.length) return;
 
-    const policySetting = await tx.appSetting.findUnique({ where: { key: 'workday_policy' } });
-    const policy = (policySetting?.value as any) ?? null;
-    const timezone = policy?.timezone || DEFAULT_COMPANY_TIMEZONE;
-    const autoCloseTime = policy?.autoCloseTime || '23:59';
-
     for (const s of stale) {
+      const policy = await effectiveSystemSetting(tx, 'workday_policy', s.date);
+      const timezone = policy?.timezone || DEFAULT_COMPANY_TIMEZONE;
+      const autoCloseTime = policy?.autoCloseTime || '23:59';
       const dayStr = formatInTimeZone(s.loginAt ?? s.createdAt, timezone, 'yyyy-MM-dd');
       const cutoff = buildCompanyDateTimeUtc(dayStr, autoCloseTime, timezone);
       const effectiveEndAt = cutoff.getTime() > now.getTime() ? now : cutoff;
@@ -1239,8 +1238,7 @@ export class WorkdayService {
     // Auto-close is frozen while the person is in a meeting: no prompt until it ends.
     const inMeeting = Boolean(session?.breakLogs?.some((b: any) => !b.endAt && b.breakType === 'MEETING'));
     if (session?.status === 'WORKING' && !inMeeting) {
-      const policySetting = await this.prisma.appSetting.findUnique({ where: { key: 'workday_policy' } });
-      const policy = (policySetting?.value as any) ?? null;
+      const policy = await effectiveSystemSetting(this.prisma, 'workday_policy');
       if (policy?.autoClose === true) {
         const timezone = policy.timezone || DEFAULT_COMPANY_TIMEZONE;
         const currentCompanyDateStr = formatInTimeZone(now, timezone, 'yyyy-MM-dd');
@@ -1357,8 +1355,7 @@ export class WorkdayService {
       userFilter.role = { name: { in: ['MANAGER', 'TEAM_LEAD', 'EMPLOYEE', 'INTERN'] } };
     }
 
-    const globalPolicySetting = await this.prisma.appSetting.findUnique({ where: { key: 'workday_policy' } });
-    const globalPolicy = (globalPolicySetting?.value as any) ?? {
+    const globalPolicy = (await effectiveSystemSetting(this.prisma, 'workday_policy')) ?? {
       timezone: DEFAULT_COMPANY_TIMEZONE,
       employee: { startTime: '09:30', endTime: '18:30', flexible: false },
       teamLead: { entryWindowStart: '09:30', entryWindowEnd: '10:30', flexible: false },

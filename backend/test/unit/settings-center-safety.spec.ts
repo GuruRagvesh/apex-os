@@ -71,4 +71,33 @@ describe('Settings Center safety', () => {
     expect(() => controller.updateSla()).toThrow(BadRequestException);
     expect(() => controller.updateWorkdayPolicy()).toThrow(BadRequestException);
   });
+
+  it('returns the existing operational controls without exposing a direct write path', async () => {
+    const settings = {
+      get: jest.fn().mockResolvedValue({ shadowEnabled: true }),
+      getWorkdayPolicy: jest.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }),
+      getSlaHours: jest.fn().mockResolvedValue({ HIGH: 8 }),
+      getReviewSlaHours: jest.fn().mockResolvedValue({ HIGH: 4 }),
+      getActiveLeavePolicies: jest.fn().mockResolvedValue({ leaveAuthorityEnabled: false, policies: [] }),
+      getLeaveQuotas: jest.fn().mockResolvedValue({ EMPLOYEE: 12 }),
+    };
+    const controller = new SettingsController(settings as any, {} as any, {} as any);
+
+    await expect(controller.getSystemOverview()).resolves.toEqual({
+      attendance: {
+        punchEvidenceEnabled: false, leaveAuthorityEnabled: false, leaveApprovalEnabled: false,
+        regularizationEnabled: false, shadowEnabled: true, automaticEvaluationEnabled: false, officialWriteEnabled: false,
+      },
+      workday: {
+        timezone: 'Asia/Kolkata', minimumWorkdayMinutes: null, employeeTiming: null,
+        tlTiming: null, managerTiming: null, autoClose: false, autoCloseTime: null,
+      },
+      serviceLevels: { HIGH: 8 },
+      reviewServiceLevels: { HIGH: 4 },
+      leave: { leaveAuthorityEnabled: false, policies: [] },
+      leaveQuotas: { EMPLOYEE: 12 },
+      workingDays: null,
+    });
+    expect(settings.get).toHaveBeenCalledWith('attendance_v2');
+  });
 });
