@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, ChevronDown, History, Palmtree } from 'lucide-react';
 import { useAuthStore } from '@apex/core-identity';
-import { getMyAttendanceV2 } from './my-attendance-v2-api';
+import { getMyAttendanceTodayV2, getMyAttendanceV2 } from './my-attendance-v2-api';
 import { getMyRegularizations, stageLabel } from '../attendance/regularization-api';
 import { AttendanceDialog } from './AttendanceDialog';
 import { DayDetailDrawer } from './DayDetailDrawer';
@@ -35,6 +35,14 @@ export function MyAttendanceV2() {
     queryFn: () => getMyAttendanceV2(month ?? undefined),
     retry: false,
   });
+  // The Today card has its own request so it shows before the month is evaluated.
+  // Its key sits under 'my-attendance-v2', so every existing refresh of that key reaches it.
+  const todayQuery = useQuery({
+    queryKey: ['my-attendance-v2', 'today'],
+    queryFn: getMyAttendanceTodayV2,
+    retry: false,
+  });
+  const today = todayQuery.data ?? overview.data?.today;
   const corrections = useQuery({
     queryKey: ['my-regularizations'],
     queryFn: getMyRegularizations,
@@ -83,6 +91,16 @@ export function MyAttendanceV2() {
         </div>
       </header>
 
+      <main className={s.content}>
+        {today ? (
+          <TodaySummaryCard
+            today={today}
+            onViewDetails={() => openDay(today.date)}
+            onRequestCorrection={() => openDay(today.date, true)}
+          />
+        ) : !overview.isError && (todayQuery.isLoading || overview.isLoading) ? (
+          <Skeleton className={s.todaySkeleton} />
+        ) : null}
       {overview.isError ? (
         <div role="alert" className={s.errorState}>
           <AlertCircle aria-hidden="true" />
@@ -93,17 +111,10 @@ export function MyAttendanceV2() {
           </div>
         </div>
       ) : overview.isLoading ? (
-        <div className={s.loadingStack} aria-label="Loading attendance">
-          <Skeleton className={s.todaySkeleton} />
+        <div className={s.loadingStack} aria-label="Loading attendance calendar">
           <Skeleton className={s.calendarSkeleton} />
         </div>
       ) : overview.data ? (
-        <main className={s.content}>
-          <TodaySummaryCard
-            today={overview.data.today}
-            onViewDetails={() => openDay(overview.data.today.date)}
-            onRequestCorrection={() => openDay(overview.data.today.date, true)}
-          />
           <AttendanceCalendarSection
             overview={overview.data}
             month={displayedMonth as string}
@@ -116,8 +127,8 @@ export function MyAttendanceV2() {
             onPrevMonth={() => displayedMonth && setMonth(shiftMonth(displayedMonth, -1))}
             onNextMonth={() => displayedMonth && setMonth(shiftMonth(displayedMonth, 1))}
           />
-        </main>
       ) : null}
+      </main>
 
       {correctionsOpen && (
         <AttendanceDialog title="My Corrections" onClose={() => setCorrectionsOpen(false)}>

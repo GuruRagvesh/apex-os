@@ -200,6 +200,11 @@ export async function getMyAttendanceV2(month?: string): Promise<MyAttendanceOve
   return r(api.get('/attendance/me/v2', { params: month ? { month } : undefined }));
 }
 
+/** Today only: the Today card loads this on its own, ahead of the month. */
+export async function getMyAttendanceTodayV2(): Promise<MyAttendanceTodayV2> {
+  return r(api.get('/attendance/me/v2/today'));
+}
+
 export async function getMyAttendanceDayV2(date: string): Promise<MyAttendanceDayDetailV2> {
   return r(api.get(`/attendance/me/v2/${date}`));
 }
