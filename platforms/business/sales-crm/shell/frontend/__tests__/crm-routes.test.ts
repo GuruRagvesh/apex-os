@@ -31,9 +31,9 @@ describe("Requirements & Sourcing navigation (WP-12 activation)", () => {
     expect(canOpenRoute(requirements, entitlement(["sourcing.work"]))).toBe(true);
   });
 
-  it("The Dashboard is live too; only analytics and settings are still previews, and clients, trainers, leads, deals and database stay live", () => {
+  it("The Dashboard is live too; only settings is still a preview, and clients, trainers, leads, deals and database stay live", () => {
     const live = Object.fromEntries(CRM_ROUTES.map((route) => [route.label, route.migrated]));
-    expect(live).toEqual({ Dashboard: true, Leads: true, "Requirements & Sourcing": true, Deals: true, Clients: true, Trainers: true, Database: true, Analytics: false, Settings: false });
+    expect(live).toEqual({ Dashboard: true, Leads: true, "Requirements & Sourcing": true, Deals: true, Clients: true, Trainers: true, Database: true, Analytics: true, Settings: false });
     expect(seesUnmigratedPreview(entitlement([], { accessSource: "ROLE" }))).toBe(true);
     expect(seesUnmigratedPreview(entitlement([], { accessSource: "GRANT" }))).toBe(false);
   });

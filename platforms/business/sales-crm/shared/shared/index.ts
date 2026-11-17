@@ -37,6 +37,7 @@ export type * from './types/clients-trainers';
 export type * from './types/requirements';
 export type * from './types/deals';
 export type * from './types/dashboard';
+export type * from './types/analytics';
 
 // ── constants and reference data ────────────────────────────────────────────
 export { APP_NAME, NAVIGATION_ITEMS, ROLE_LABELS, ROLE_COLORS, MOCK_USERS } from './constants/constants';

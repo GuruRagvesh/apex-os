@@ -34,7 +34,7 @@ export const CRM_ROUTES: CrmRoute[] = [
   { href: '/sales-crm/clients', label: 'Clients', anyOf: ['clients.view'], migrated: true },
   { href: '/sales-crm/trainers', label: 'Trainers', anyOf: ['trainers.view'], migrated: true },
   { href: '/sales-crm/database', label: 'Database', anyOf: ['database.view'], migrated: true },
-  { href: '/sales-crm/analytics', label: 'Analytics', anyOf: ['analytics.view'], migrated: false },
+  { href: '/sales-crm/analytics', label: 'Analytics', anyOf: ['analytics.view'], migrated: true },
   { href: '/sales-crm/settings', label: 'Settings', anyOf: ['crm.settings.manage', 'crm.audit.view'], migrated: false },
 ];
 
