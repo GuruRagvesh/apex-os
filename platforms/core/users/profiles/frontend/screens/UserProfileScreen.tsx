@@ -12,6 +12,7 @@ import { api, unwrap as r } from '@apex/shared-auth';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
 import { ChevronRight, Edit2, Upload, Building2, UsersRound, Package, X } from 'lucide-react';
+import { ChangeEmployeeIdDialog } from './ChangeEmployeeIdDialog';
 
 const fmtAssetDate = (value?: string | null) => value
   ? new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' }).format(new Date(value))
@@ -130,6 +131,7 @@ export default function UserProfileScreen() {
   const [formData, setFormData] = useState<any>({});
   const [uploading, setUploading] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
+  const [changingId, setChangingId] = useState(false);
 
   const currentRoleName = (currentUser?.role as any)?.name ?? '';
   const isHR = (currentUser as any)?.isHR;
@@ -233,6 +235,12 @@ export default function UserProfileScreen() {
   const { data: assignedAssets = [], isLoading: assetsLoading } = useQuery({
     queryKey: ['user-assets', userId],
     queryFn: () => r<any[]>(api.get(`/assets/users/${userId}/allocations`)),
+    enabled: canSeeAssets && !!userId,
+    retry: false,
+  });
+  const { data: pastAssets = [] } = useQuery({
+    queryKey: ['user-asset-history', userId],
+    queryFn: () => r<any[]>(api.get(`/assets/users/${userId}/asset-history`)),
     enabled: canSeeAssets && !!userId,
     retry: false,
   });
@@ -427,8 +435,10 @@ export default function UserProfileScreen() {
               </div>
               <div>
                 <h1 className="text-3xl font-black text-white drop-shadow-sm">{profile?.name}</h1>
-                {profile?.employeeId && (
-                  <p className="text-blue-100 text-sm font-semibold tracking-wide mt-1">EMP ID: {profile.employeeId}</p>
+                {(profile?.employeeId || canEditAll) && (
+                  <p className="text-blue-100 text-sm font-semibold tracking-wide mt-1 flex items-center gap-2">EMP ID: {profile?.employeeId || 'not set'}
+                    {canEditAll && <button type="button" onClick={() => setChangingId(true)} className="rounded-control px-2 py-0.5 text-xs font-semibold text-white ring-1 ring-inset ring-white/40 hover:bg-white/10">Change</button>}
+                  </p>
                 )}
                 <div className="flex items-center gap-2 mt-2 flex-wrap">
                   {authorityLabel && (
@@ -643,7 +653,7 @@ export default function UserProfileScreen() {
               </div>
               <div className={sectionCls}>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <Field label="Employee ID *" field="employeeId" readOnly={!canEditAll} />
+                  <Field label="Employee ID *" field="employeeId" readOnly />
                   <div><label className={labelCls}>Company</label><div className={readCls}>TechnoEdge Learning Solutions</div></div>
                   <div><label className={labelCls}>Department *</label><div className={readCls}>{profile?.department?.name || 'Not set'}</div></div>
                   <Field label="Designation *" field="designation" readOnly={!canEditAll} />
@@ -659,6 +669,10 @@ export default function UserProfileScreen() {
               </div>
             </div>
           )}
+
+          {changingId && <ChangeEmployeeIdDialog userId={userId} name={profile?.name ?? ''} current={profile?.employeeId ?? null}
+            onClose={() => setChangingId(false)}
+            onDone={() => { setChangingId(false); qc.invalidateQueries({ queryKey: ['user-profile', userId] }); qc.invalidateQueries({ queryKey: ['users'] }); }} />}
 
           {/* Asset Management */}
           {activeTab === 'assets' && canSeeAssets && (
@@ -700,6 +714,26 @@ export default function UserProfileScreen() {
                       </div>
                     </button>
                   ))}
+                </div>
+              )}
+
+              {/* Returned assets stay on the profile, including for inactive and archived people. */}
+              {pastAssets.length > 0 && (
+                <div className="mt-8">
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">Past assets</h3>
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]">Assets {isOwnProfile ? 'you' : profile?.name} returned.</p>
+                  <ul className="mt-3 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-xl border border-[var(--border-primary)]">
+                    {pastAssets.map((allocation: any) => (
+                      <li key={allocation.id}>
+                        <button type="button" onClick={() => setSelectedAsset(allocation)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left text-sm hover:bg-[var(--bg-tertiary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                          <span className="font-mono text-caption font-bold text-[var(--text-primary)]">{allocation.asset?.assetCode ?? 'NO ID'}</span>
+                          <span className="text-[var(--text-primary)]">{allocation.asset?.assetType?.name ?? 'Asset'}</span>
+                          <span className="text-[var(--text-secondary)]">{allocation.asset?.brandModel || ''}</span>
+                          <span className="ml-auto tabular-nums text-xs text-[var(--text-secondary)]">{fmtAssetDate(allocation.fromDate)} – {allocation.toDate ? fmtAssetDate(allocation.toDate) : 'date not recorded'}{allocation.conditionAtReturn ? ` · ${allocation.conditionAtReturn}` : ''}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
 

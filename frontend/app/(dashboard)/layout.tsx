@@ -6,6 +6,7 @@ import { useAuthStore } from '@/store/auth.store';
 import { useTheme } from '@apex/shared-utilities/use-theme';
 import { applyDisplayPreferences, readAppearancePreference, resolveTheme } from '@apex/shared-utilities/appearance-preferences';
 import { settingsApi } from '@/lib/api';
+import { loginUrlFor } from '@/lib/return-path';
 import { Sidebar } from '@/components/layout/sidebar';
 import { TopBar } from '@/components/layout/topbar';
 import { ColdStartBanner } from '@apex/apps-web/components/cold-start-banner';
@@ -39,7 +40,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // on first render the store is empty, so the old check fired /login before the
   // saved token loaded. Every other auth consumer in the app already waits on this flag.
   useEffect(() => {
-    if (hasHydrated && !isAuthenticated) router.replace('/login');
+    // Signed out on a deep link (e.g. "Fill now" in an asset form email): come back to it after sign-in.
+    if (hasHydrated && !isAuthenticated) router.replace(loginUrlFor(`${window.location.pathname}${window.location.search}`));
   }, [hasHydrated, isAuthenticated, router]);
 
   useEffect(() => {

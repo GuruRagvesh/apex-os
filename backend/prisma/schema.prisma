@@ -3732,6 +3732,8 @@ model LeaveEvidence {
 model AssetType {
   id        String         @id @default(cuid())
   name      String         @unique
+  /// Asset ID prefix for this type (LAPTOP → L, MONITOR → S, DESKTOP → CPU). New assets get <prefix>-<next number>.
+  codePrefix String?
   isActive  Boolean        @default(true)
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
@@ -3762,6 +3764,7 @@ model CompanyAsset {
   allocations      AssetAllocation[]
   repairs          AssetRepair[]
   rentalPayments   AssetRentalPayment[]
+  formItems        AssetFormItem[]
 
   @@index([assetTypeId])
   @@index([status])
@@ -3945,4 +3948,114 @@ model AssetImportBatch {
   @@index([fileSha256])
   @@index([createdAt])
   @@map("asset_import_batches")
+}
+
+/// An online asset form HR sends to one employee: ASSIGN (company gives assets)
+/// or HANDOVER (employee gives them back), SINGLE (one asset) or MULTIPLE.
+/// The employee confirms it with a required acknowledgement tick box, which
+/// replaces the paper signature. Purpose, scope and status are CHECK-constrained
+/// in SQL. Person ids are plain ids (no FK), like AssetAllocation.employeeId, so
+/// the user lifecycle (archive / permanent delete) is never blocked by a form.
+model AssetForm {
+  id                    String          @id @default(cuid())
+  formCode              String          @unique
+  /// ASSIGN | HANDOVER
+  purpose               String
+  /// SINGLE | MULTIPLE
+  scope                 String
+  /// SENT -> SUBMITTED (handover awaiting HR check) -> COMPLETED, or CANCELLED
+  status                String          @default("SENT")
+  recipientId           String
+  recipientName         String
+  recipientEmployeeCode String?
+  recipientEmail        String
+  recipientDepartment   String?
+  recipientDesignation  String?
+  recipientManager      String?
+  /// What the employee typed in sections 1-2 (the recipient* fields above are the profile at send time).
+  enteredName           String?
+  enteredEmployeeCode   String?
+  enteredDepartment     String?
+  enteredDesignation    String?
+  enteredManager        String?
+  /// Section 4: the HR/admin user the employee says issued (or received) the assets, and the date.
+  issuedById            String?
+  issuedByName          String?
+  issuedDate            DateTime?       @db.Date
+  sentById              String
+  sentByName            String
+  sentAt                DateTime        @default(now())
+  emailSentAt           DateTime?
+  submittedAt           DateTime?
+  acknowledgementText   String?
+  acknowledgedAt        DateTime?
+  verifiedById          String?
+  verifiedByName        String?
+  verifiedAt            DateTime?
+  adminRemark           String?
+  cancelledById         String?
+  cancelledByName       String?
+  cancelledAt           DateTime?
+  cancelReason          String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  items                 AssetFormItem[]
+
+  @@index([recipientId, status])
+  @@index([status])
+  @@index([sentAt])
+  @@map("asset_forms")
+}
+
+/// One asset on a form, with the asset details copied as they were when sent.
+/// `active` is true while the form is open; a partial unique index on assetId
+/// WHERE active keeps an asset on at most one open form (the Reserved hold).
+model AssetFormItem {
+  id                String       @id @default(cuid())
+  formId            String
+  /// Null while the employee's asset is not in Apex yet (unregistered); set when HR links or registers it.
+  assetId           String?
+  position          Int
+  active            Boolean      @default(true)
+  assetTypeName     String?
+  assetCode         String?
+  /// The employee said the asset is not in the Apex list and typed its details instead.
+  unregistered      Boolean      @default(false)
+  /// Asset ID the employee read off the sticker (unregistered items only).
+  enteredAssetCode  String?
+  /// A registry asset with the same serial number, shown to HR as a likely match.
+  suggestedAssetId  String?
+  suggestedAssetCode String?
+  brandModel        String
+  specification     String?
+  serialNumber      String?
+  ownership         String
+  entityName        String?
+  issueDate         DateTime?    @db.Date
+  conditionAtIssue  String?
+  chargerIncluded   Boolean?
+  /// Asset status before the form touched it; restored on cancel or not-received.
+  priorAssetStatus  String
+  /// HANDOVER: the open allocation being returned. ASSIGN: the allocation created on receipt.
+  allocationId      String?
+  /// Employee answer. ASSIGN: RECEIVED | NOT_RECEIVED. HANDOVER: HANDED_OVER.
+  response          String?
+  employeeCondition String?
+  employeeRemark    String?
+  returnDate        DateTime?    @db.Date
+  /// HR check of a handover: condition seen on receipt.
+  verifiedCondition String?
+  /// Set when Apex showed the asset as held by someone else at submit; HR decides.
+  heldByName        String?
+  conflictAllocationId String?
+  /// ASSIGNED | PENDING_REVIEW | REJECTED | RETURNED | SENT_TO_REPAIR | RELEASED | CANCELLED
+  outcome           String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  form              AssetForm    @relation(fields: [formId], references: [id], onDelete: Cascade)
+  asset             CompanyAsset? @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@unique([formId, position])
+  @@index([assetId])
+  @@map("asset_form_items")
 }

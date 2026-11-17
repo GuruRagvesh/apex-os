@@ -78,7 +78,12 @@ api.interceptors.response.use(
       localStorage.removeItem('apex-auth');
       // Only redirect if not already on the login page
       if (!window.location.pathname.startsWith('/login')) {
-        window.location.href = '/login?expired=true';
+        // Come back to this page after signing in again (e.g. "Fill now" in an
+        // asset form email opened with an old session). The login page only
+        // follows same-site paths (frontend/lib/return-path.ts).
+        const here = `${window.location.pathname}${window.location.search}`;
+        const target = '/login?expired=true';
+        window.location.href = `${target}&next=${encodeURIComponent(here)}`;
       }
     }
     const data = error.response?.data;

@@ -10,10 +10,11 @@ import { ScheduledUserActivationService } from './scheduled-user-activation.serv
 import { UserSetupIssuesService } from './user-setup-issues.service';
 import { GatewayModule } from '../../platform/gateway/gateway.module';
 import { TransitionCapabilitiesService } from './transitions/capabilities.service';
+import { EmployeeIdService } from './employee-id.service';
 
 @Module({
   imports: [forwardRef(() => NotificationsModule), EmailModule, BackupVaultModule, GatewayModule],
-  providers: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService],
+  providers: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, EmployeeIdService],
   controllers: [UsersController, ChangeRequestsController],
   exports: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService],
 })

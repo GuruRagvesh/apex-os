@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@apex/core-identity';
+import { takeReturnPath } from '@/lib/return-path';
 
 const roleColors: Record<string, string> = {
   SUPER_ADMIN: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
@@ -23,7 +24,7 @@ export default function WelcomePage() {
     if (!hasHydrated) return;
     if (!user) { router.push('/login'); return; }
     if (localStorage.getItem('apexWelcomeSeen') === 'true') {
-      router.push('/dashboard');
+      router.push(takeReturnPath() ?? '/dashboard');
       return;
     }
     setVisible(true);
@@ -48,7 +49,7 @@ export default function WelcomePage() {
 
   const handleEnter = () => {
     localStorage.setItem('apexWelcomeSeen', 'true');
-    router.push('/dashboard');
+    router.push(takeReturnPath() ?? '/dashboard');
   };
 
   if (!visible) {
