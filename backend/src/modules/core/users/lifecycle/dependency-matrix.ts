@@ -151,12 +151,21 @@ export const HANDLERS: Handler[] = [
   { key: 'QuickTicketTemplatePreference.ownerUserId', model: 'QuickTicketTemplatePreference', field: 'ownerUserId', fk: false, holds: 'id', action: 'DEL', history: false, sheet: 'Ticket Templates', note: 'The person\'s own Quick Tag display preference.' },
 
   // Imported asset rows may hold either the application user id or employee code.
-  // Preserve operational history while removing structured identity; NAME must run before SCRUB.
-  { key: 'AssetAllocation.employeeName', model: 'AssetAllocation', field: 'employeeName', fk: false, holds: 'id', action: 'NAME', where: (u) => ({ employeeId: { in: subjectIdentifiers(u) } }), history: true, sheet: 'Asset Management', note: 'Linked allocation history stays with an anonymized employee name.' },
+  // The account link is scrubbed; the employee NAME is kept on purpose (company
+  // decision, Nov 2026): asset history must still say who held an asset after
+  // the account is gone. See NOT_USER_REFERENCES for the three name columns.
   { key: 'AssetAllocation.employeeId[user-or-employee-code]', model: 'AssetAllocation', field: 'employeeId', fk: false, holds: 'id', action: 'SCRUB', where: (u) => ({ employeeId: { in: subjectIdentifiers(u) } }), history: true, sheet: 'Asset Management', note: 'The identifier may contain either a user id or employee code.' },
-  { key: 'AssetMobileSubscription.employeeName', model: 'AssetMobileSubscription', field: 'employeeName', fk: false, holds: 'id', action: 'NAME', where: (u) => ({ employeeId: { in: subjectIdentifiers(u) } }), history: true, sheet: 'Asset Management', note: 'Linked subscription history stays with an anonymized employee name.' },
   { key: 'AssetMobileSubscription.employeeId[user-or-employee-code]', model: 'AssetMobileSubscription', field: 'employeeId', fk: false, holds: 'id', action: 'SCRUB', where: (u) => ({ employeeId: { in: subjectIdentifiers(u) } }), history: true, sheet: 'Asset Management', note: 'The identifier may contain either a user id or employee code.' },
-  { key: 'AssetRequest.employeeName', model: 'AssetRequest', field: 'employeeName', fk: false, holds: 'id', action: 'NAME', where: (u) => ({ employeeId: { in: subjectIdentifiers(u) } }), history: true, sheet: 'Asset Management', note: 'Linked request history stays with an anonymized employee name.' },
+  // Asset forms: account links, the email and exact employee codes are scrubbed;
+  // names, department and designation stay so the form still reads correctly.
+  { key: 'AssetForm.recipientId', model: 'AssetForm', field: 'recipientId', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Forms', note: 'The person an asset form was sent to.' },
+  { key: 'AssetForm.recipientEmail', model: 'AssetForm', field: 'recipientEmail', fk: false, holds: 'id', action: 'SCRUB', where: (u) => ({ recipientEmail: { equals: u.email, mode: 'insensitive' } }), history: true, sheet: 'Asset Forms', note: 'The recipient\'s email copied at send time.' },
+  { key: 'AssetForm.recipientEmployeeCode', model: 'AssetForm', field: 'recipientEmployeeCode', fk: false, holds: 'employeeId', action: 'SCRUB', where: (u) => (u.employeeId ? { recipientEmployeeCode: { equals: u.employeeId, mode: 'insensitive' } } : { id: { in: [] } }), history: true, sheet: 'Asset Forms', note: 'Exact employee code copied at send time.' },
+  { key: 'AssetForm.enteredEmployeeCode', model: 'AssetForm', field: 'enteredEmployeeCode', fk: false, holds: 'employeeId', action: 'SCRUB', where: (u) => (u.employeeId ? { enteredEmployeeCode: { equals: u.employeeId, mode: 'insensitive' } } : { id: { in: [] } }), history: true, sheet: 'Asset Forms', note: 'Exact employee code the recipient typed.' },
+  { key: 'AssetForm.issuedById', model: 'AssetForm', field: 'issuedById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Forms', note: 'Who issued the assets.' },
+  { key: 'AssetForm.sentById', model: 'AssetForm', field: 'sentById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Forms', note: 'Who sent the form.' },
+  { key: 'AssetForm.verifiedById', model: 'AssetForm', field: 'verifiedById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Forms', note: 'Who checked the assets in.' },
+  { key: 'AssetForm.cancelledById', model: 'AssetForm', field: 'cancelledById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Forms', note: 'Who cancelled the form.' },
   { key: 'AssetRequest.employeeId[user-or-employee-code]', model: 'AssetRequest', field: 'employeeId', fk: false, holds: 'id', action: 'SCRUB', where: (u) => ({ employeeId: { in: subjectIdentifiers(u) } }), history: true, sheet: 'Asset Management', note: 'The identifier may contain either a user id or employee code.' },
 
   // ── 3b. Lifecycle foundation (Phase 1): own rows, children before parents ─
@@ -389,6 +398,18 @@ export const NOT_USER_REFERENCES: Record<string, string> = {
   'CompanyAsset.ownership': 'An ownership category such as company-owned or rented, not a person reference.',
   'AssetAllocation.employeeId': 'Covered by the qualified AssetAllocation employee-identifier handler.',
   'AssetAllocation.hodManagerName': 'A historical manager-name snapshot, not an exact account reference.',
+  'AssetAllocation.employeeName': 'Kept on Permanent Delete by company decision: asset history keeps the holder\'s name; the account link (employeeId) is scrubbed.',
+  'AssetMobileSubscription.employeeName': 'Kept on Permanent Delete by company decision: SIM/phone history keeps the holder\'s name; the account link (employeeId) is scrubbed.',
+  'AssetRequest.employeeName': 'Kept on Permanent Delete by company decision: asset request history keeps the requester\'s name; the account link (employeeId) is scrubbed.',
+  'AssetForm.recipientName': 'Kept on Permanent Delete by company decision: the asset form keeps who it was for; the account link is scrubbed.',
+  'AssetForm.recipientDepartment': 'A department name snapshot, not a person reference.',
+  'AssetForm.recipientDesignation': 'A job title snapshot, not a person reference.',
+  'AssetForm.recipientManager': 'A manager-name snapshot, not an exact account reference.',
+  'AssetForm.enteredManager': 'A manager name the recipient typed, not an exact account reference.',
+  'AssetForm.verifiedByName': 'Kept with the asset record: the name of who checked the assets in; the account link is scrubbed.',
+  'AssetFormItem.ownership': 'An ownership category such as company-owned or rented, not a person reference.',
+  'AssetFormItem.employeeCondition': 'A condition label the employee picked.',
+  'AssetFormItem.employeeRemark': 'Narrative remark text, not a structured person reference.',
   'AssetRentalPayment.employeeName': 'A historical workbook name snapshot without a stable account identifier.',
   'AssetRentalPayment.approvedBy': 'A historical approver-name snapshot without a stable account identifier.',
   'AssetMobileSubscription.employeeId': 'Covered by the qualified mobile-subscription employee-identifier handler.',

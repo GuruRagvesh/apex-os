@@ -369,6 +369,25 @@ export class EmailService {
     await this.sendEmail(to, `Assigned to you: ${ticketId}`, html);
   }
 
+  /** Asset form sent by HR. Returns whether the provider accepted the email. */
+  async sendAssetForm(to: string, input: {
+    recipientName: string; formCode: string; purpose: 'ASSIGN' | 'HANDOVER'; scope: 'SINGLE' | 'MULTIPLE'; sentByName: string; formUrl: string;
+  }): Promise<boolean> {
+    const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+    const isAssign = input.purpose === 'ASSIGN';
+    const kind = `${isAssign ? 'asset issuance' : 'asset handover'} form (${input.scope === 'SINGLE' ? 'single asset' : 'multiple assets'})`;
+    const html = this.buildHtml(
+      isAssign ? 'Fill in your asset issuance form' : 'Fill in your asset handover form',
+      `<p>Hi ${esc(input.recipientName)},</p>
+       <p><strong>${esc(input.sentByName)}</strong> sent you an ${kind}:</p>
+       <p style="background:#f8fafc;border-left:4px solid #2563eb;padding:12px 16px;border-radius:4px;margin:16px 0"><strong>${esc(input.formCode)}</strong></p>
+       <p>${isAssign ? 'Fill in your details and every asset you received' : 'Fill in your details and every asset you are handing back'}, tick the confirmation box and submit. You can fill it in at any time; you do not need to punch in. If Apex OS asks you to sign in, the form opens straight after.</p>`,
+      'Fill now',
+      input.formUrl,
+    );
+    return this.sendEmail(to, `${isAssign ? 'Asset issuance' : 'Asset handover'} form ${input.formCode}`, html);
+  }
+
   async sendTicketResolved(to: string, ticketId: string, title: string, frontendUrl: string) {
     const html = this.buildHtml(
       `Ticket ${ticketId} resolved`,
