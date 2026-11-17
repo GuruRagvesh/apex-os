@@ -33,6 +33,8 @@ const config: Config = {
         base: ['0.875rem', { lineHeight: '1.45' }],
         md: ['0.9375rem', { lineHeight: '1.4' }],
         lg: ['1rem', { lineHeight: '1.4' }],
+        // 11px: the smallest text Apex allows (badges, hints).
+        caption: ['0.6875rem', { lineHeight: '1.35' }],
         xl: ['1.25rem', { lineHeight: '1.3' }],
         '2xl': ['1.5rem', { lineHeight: '1.25' }],
         '3xl': ['1.875rem', { lineHeight: '1.15' }],
@@ -67,6 +69,9 @@ const config: Config = {
         xl: '16px',
         '2xl': '24px',
         md: "calc(var(--radius) - 2px)",
+        control: 'var(--radius-control)',
+        card: 'var(--radius-card)',
+        panel: 'var(--radius-panel)',
       },
       keyframes: {
         "accordion-down": { from: { height: "0" }, to: { height: "var(--radix-accordion-content-height)" } },

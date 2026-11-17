@@ -1,0 +1,66 @@
+import { Body, Controller, Get, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
+import { AssetsService } from './assets.service';
+import { AssetRecordsService } from './asset-records.service';
+
+/**
+ * Recording new stock: HR registers assets as they arrive, as well as admins.
+ * The rest of Inventory (/assets) stays admin-only. isHR is a flag, not a role,
+ * so a @Roles guard cannot express "HR or admin"; the service checks it.
+ */
+@ApiTags('Asset Management')
+@ApiBearerAuth()
+@Controller('asset-registry')
+@UseGuards(JwtAuthGuard)
+export class AssetRegistryController {
+  constructor(private readonly assets: AssetsService, private readonly records: AssetRecordsService) {}
+
+  /** The registry (assets and types), as the Inventory → Registry tab shows it. */
+  @Get() async registry(@CurrentUser() user: any) {
+    const actor = await this.assets.assertCanRegister(user);
+    return this.assets.overview('registry', actor);
+  }
+
+  /** The Asset ID the next asset of a type would get (L-58 …). */
+  @Get('next-code') async nextCode(@CurrentUser() user: any, @Query('typeId') typeId?: string) {
+    await this.assets.assertCanRegister(user);
+    return this.assets.nextCode(typeId);
+  }
+
+  /** Register an asset; an empty Asset ID gets the next one for its type. */
+  @Post() async register(@CurrentUser() user: any, @Body() body: any) {
+    const actor = await this.assets.assertCanRegister(user);
+    return this.assets.createAsset(actor, body);
+  }
+
+  /** Who can be named as "Issued by" on asset forms (and who could be added). HR and admins can see it. */
+  @Get('issuers') async issuers(@CurrentUser() user: any) {
+    await this.assets.assertCanRegister(user, 'see who issues assets');
+    return this.assets.issuerSettings();
+  }
+
+  /** Change the issuers. Admins and super admin. */
+  @Put('issuers') setIssuers(@CurrentUser() user: any, @Body() body: any) {
+    return this.assets.setIssuers(user, body);
+  }
+
+  /** Allocations & Returns for HR: the main list, or ?section=allocation-history. */
+  @Get('allocations') async allocations(@CurrentUser() user: any, @Query('section') section?: string) {
+    const actor = await this.assets.assertCanRegister(user, 'view asset assignments');
+    return this.assets.overview(section === 'allocation-history' ? 'allocation-history' : 'allocations', actor);
+  }
+
+  /** Record what really happened to an asset marked "Check with HR". */
+  @Post('allocations/:id/resolve') async resolve(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
+    const actor = await this.assets.assertCanRegister(user, 'resolve asset records');
+    return this.records.resolve(actor, id, body);
+  }
+
+  /** Correct an assignment's details (dates, conditions, branch, HOD, remarks), with a reason. */
+  @Patch('allocations/:id') async edit(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
+    const actor = await this.assets.assertCanRegister(user, 'edit asset records');
+    return this.records.edit(actor, id, body);
+  }
+}

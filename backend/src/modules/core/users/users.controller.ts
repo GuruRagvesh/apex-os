@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service';
+import { EmployeeIdService } from './employee-id.service';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../shared/guards/roles.guard';
 import { Roles } from '../../../shared/decorators/roles.decorator';
@@ -14,7 +15,7 @@ import { ROLES } from '../../../shared/constants/roles';
 @UseGuards(JwtAuthGuard)
 @Controller('users')
 export class UsersController {
-  constructor(private usersService: UsersService) {}
+  constructor(private usersService: UsersService, private employeeIds: EmployeeIdService) {}
 
   @Get('me')
   getMe(@CurrentUser() user: any) {
@@ -143,6 +144,7 @@ export class UsersController {
       roleId: string;
       departmentId?: string | null;
       joiningDate?: string;
+      employeeId?: string;
     },
     @CurrentUser() actor: any,
   ) {
@@ -209,6 +211,12 @@ export class UsersController {
   @Patch(':id/profile')
   updateProfile(@Param('id') id: string, @Request() req: any, @Body() dto: any) {
     return this.usersService.updateProfile(req.user.id ?? req.user.sub, id, dto);
+  }
+
+  /** Set or correct the company Employee ID (OWN + 4 digits). HR, admins and super admin; logged with a reason. */
+  @Patch(':id/employee-id')
+  changeEmployeeId(@Param('id') id: string, @Request() req: any, @Body() body: any) {
+    return this.employeeIds.change(req.user.id ?? req.user.sub, id, body);
   }
 
   @Patch(':id/admin-correction')
