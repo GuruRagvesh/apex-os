@@ -302,6 +302,14 @@ export class SalesAccessService {
     );
   }
 
+  /**
+   * The caller's effective record scope from the evaluated entitlement, with the people it covers (null when the call did not pass
+   * the Sales CRM guard). Read-only views, such as Analytics, use it to decide which people's work they may total.
+   */
+  async resolveEffectiveScope(user: any): Promise<ResolvedCrmScope | null> {
+    return this.resolveScope(user, true);
+  }
+
   private entitlementFor(user: any): any | null {
     const entitlement = user?.salesCrmEntitlement;
     if (!user?.id || !entitlement?.hasWorkspaceAccess || entitlement.userId !== user.id) return null;
