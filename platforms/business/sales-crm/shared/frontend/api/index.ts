@@ -34,6 +34,39 @@ export { salesCrmMasterDataApi } from './sales-crm-master-data-api';
 export type { SalesCrmMasterCollectionPath, SalesCrmMasterPage } from './sales-crm-master-data-api';
 export { salesCrmImportExportApi } from './sales-crm-import-export-api';
 export type { SalesCrmImportBatch, SalesCrmImportRowResult } from './sales-crm-import-export-api';
+export { salesCrmSettingsApi, SALES_CRM_SETTINGS_ERRORS } from './sales-crm-settings-api';
+export type {
+  SalesCrmPersonRef,
+  SalesCrmEditableConfig,
+  SalesCrmReadOnlyConfig,
+  SalesCrmConfiguration,
+  SalesCrmVersionEntry,
+  SalesCrmVersionPage,
+  SalesCrmConfigurationVersion,
+  SalesCrmCompanyProfileValues,
+  SalesCrmCompanyProfile,
+  SalesCrmCompanyProfileVersion,
+  SalesCrmTemplateChannel,
+  SalesCrmTemplateStatus,
+  SalesCrmTemplateCatalog,
+  SalesCrmTemplateSummary,
+  SalesCrmTemplate,
+  SalesCrmTemplatePage,
+  SalesCrmTemplateInput,
+  SalesCrmTemplateListOptions,
+  SalesCrmTemplateRevision,
+  SalesCrmTemplatePreview,
+} from './sales-crm-settings-api';
+export { salesCrmAuditApi, SALES_CRM_AUDIT_ERRORS, SALES_CRM_AUDIT_HIDDEN, SALES_CRM_AUDIT_REDACTED } from './sales-crm-audit-api';
+export type {
+  SalesCrmAuditSource,
+  SalesCrmAuditActor,
+  SalesCrmAuditSummary,
+  SalesCrmAuditDetail,
+  SalesCrmAuditPage,
+  SalesCrmAuditFilters,
+  SalesCrmAuditFilterOptions,
+} from './sales-crm-audit-api';
 export {
   salesCrmAccessApi,
   useSalesCrmAccess,
