@@ -15,8 +15,9 @@ import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
 export const SNAPSHOT_SEPARATOR = '@v';
 export const SNAPSHOT_MAX_VERSION = 999_999;
 export const COMPANY_PROFILE_DOCUMENT = 'company-profile';
+export const TEMPLATES_DOCUMENT = 'communication-templates';
 
-export type SnapshotChangeType = 'create' | 'update' | 'restore';
+export type SnapshotChangeType = 'create' | 'update' | 'restore' | 'status';
 
 /** The JSON stored in a snapshot row's `config`. */
 export interface SnapshotPayload {
@@ -25,6 +26,8 @@ export interface SnapshotPayload {
   changeType: SnapshotChangeType;
   reason: string;
   restoredFromVersion?: number;
+  /** Template snapshots: the template this revision belongs to (the snapshot holds that one template). */
+  templateId?: string;
   snapshot: Record<string, unknown>;
 }
 
@@ -88,13 +91,14 @@ export function stale(currentVersion: number): ConflictException {
 }
 
 /** Inserts an immutable snapshot. A duplicate key (unique violation) means two writers raced, which the locks prevent. */
-export async function insertSnapshot(db: Db, input: { documentKey: string; version: number; actorId: string; changeType: SnapshotChangeType; reason: string; restoredFromVersion?: number; snapshot: Record<string, unknown> }) {
+export async function insertSnapshot(db: Db, input: { documentKey: string; version: number; actorId: string; changeType: SnapshotChangeType; reason: string; restoredFromVersion?: number; templateId?: string; snapshot: Record<string, unknown> }) {
   const payload: SnapshotPayload = {
     kind: 'snapshot',
     documentKey: input.documentKey,
     changeType: input.changeType,
     reason: input.reason,
     ...(input.restoredFromVersion !== undefined ? { restoredFromVersion: input.restoredFromVersion } : {}),
+    ...(input.templateId !== undefined ? { templateId: input.templateId } : {}),
     snapshot: input.snapshot,
   };
   return db.salesCrmConfiguration.create({
@@ -109,10 +113,14 @@ export async function findSnapshot(db: Db, documentKey: string, version: number)
 }
 
 /** Newest first; `cursor` is the last version of the previous page (exclusive). */
-export async function listSnapshots(db: Db, documentKey: string, options: { cursor?: number; limit: number }): Promise<{ items: SnapshotRow[]; nextCursor: number | null }> {
+export async function listSnapshots(db: Db, documentKey: string, options: { cursor?: number; limit: number; templateId?: string }): Promise<{ items: SnapshotRow[]; nextCursor: number | null }> {
   assertCurrentKey(documentKey);
   const rows = await db.salesCrmConfiguration.findMany({
-    where: { key: { startsWith: `${documentKey}${SNAPSHOT_SEPARATOR}` }, ...(options.cursor ? { version: { lt: options.cursor } } : {}) },
+    where: {
+      key: { startsWith: `${documentKey}${SNAPSHOT_SEPARATOR}` },
+      ...(options.cursor ? { version: { lt: options.cursor } } : {}),
+      ...(options.templateId ? { config: { path: ['templateId'], equals: options.templateId } } : {}),
+    },
     include: { updatedBy: UPDATED_BY },
     orderBy: { version: 'desc' },
     take: options.limit + 1,

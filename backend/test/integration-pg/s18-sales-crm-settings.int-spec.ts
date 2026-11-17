@@ -13,6 +13,7 @@ import { SalesCrmIdempotencyService } from '../../src/modules/business/sales-crm
 import { lockSettingsDocument, lockSettingsName } from '../../src/modules/business/sales-crm/common/sales-crm-row-locks';
 import { CompanyProfileService } from '../../src/modules/business/sales-crm/settings/company-profile.service';
 import { CrmConfigurationService } from '../../src/modules/business/sales-crm/settings/crm-configuration.service';
+import { TemplatesService } from '../../src/modules/business/sales-crm/templates/templates.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const ADMIN = 'u-s18-admin';
@@ -36,6 +37,8 @@ describe('S18 Sales CRM settings: versioning, locks and atomicity (PostgreSQL)',
   let configB: CrmConfigurationService;
   let profileA: CompanyProfileService;
   let profileB: CompanyProfileService;
+  let templatesA: TemplatesService;
+  let templatesB: TemplatesService;
   const events = { deliverAfterCommit: jest.fn() };
 
   const build = (prisma: PrismaService) => new CrmConfigurationService(prisma, new SalesCrmAuditService(prisma), new SalesCrmIdempotencyService(prisma), events as any);
@@ -51,6 +54,8 @@ describe('S18 Sales CRM settings: versioning, locks and atomicity (PostgreSQL)',
     configB = build(prismaB);
     profileA = new CompanyProfileService(prismaA, new SalesCrmAuditService(prismaA));
     profileB = new CompanyProfileService(prismaB, new SalesCrmAuditService(prismaB));
+    templatesA = new TemplatesService(prismaA, new SalesCrmAuditService(prismaA), new SalesCrmIdempotencyService(prismaA), events as any);
+    templatesB = new TemplatesService(prismaB, new SalesCrmAuditService(prismaB), new SalesCrmIdempotencyService(prismaB), events as any);
 
     await prismaA.$executeRawUnsafe(`TRUNCATE TABLE sales_crm_configurations, sales_crm_company_profiles, sales_crm_idempotency_keys, activity_logs, users, roles RESTART IDENTITY CASCADE`);
     const role = await prismaA.role.create({ data: { id: 'r-s18-admin', name: 'ADMIN', level: 1 } as any });
@@ -195,5 +200,67 @@ describe('S18 Sales CRM settings: versioning, locks and atomicity (PostgreSQL)',
     const next: any = await profileA.update({ ...profile, contactDetails: 'sales@technoedge.test', expectedUpdatedAt: current.updatedAt, reason: 'New contact' } as any, ADMIN);
     expect(next.contactDetails).toBe('sales@technoedge.test');
     expect(events.deliverAfterCommit).not.toHaveBeenCalledWith(expect.arrayContaining([expect.anything()]));
+  });
+
+  // ── Slice 2: communication templates ─────────────────────────────────────
+  const intro = { name: 'Intro', channel: 'email', category: 'intro', subject: 'Hello {{contact_person}}', body: 'Dear {{contact_person}}, welcome.' };
+  const templateDoc = () => prismaA.salesCrmConfiguration.findUnique({ where: { key: 'communication-templates' } });
+
+  it('templates: eight simultaneous creates with the same name on one channel give one template, seven 409 NAME_TAKEN', async () => {
+    const results = await Promise.all(Array.from({ length: 8 }, (_, i) => outcome((i % 2 ? templatesB : templatesA).create({ ...intro, name: i % 2 ? 'INTRO' : 'Intro' } as any, ADMIN))));
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409 && r.code === 'SALES_CRM_TEMPLATE_NAME_TAKEN')).toHaveLength(7);
+    expect(((await templateDoc())?.config as any).templates).toHaveLength(1);
+    expect(await snapshots('communication-templates')).toBe(1);
+    expect(await audits('crm.template.created')).toBe(1);
+  });
+
+  it('templates: two simultaneous updates of the same template give one 200 and one 409 with one new revision', async () => {
+    await templatesA.create({ ...intro, name: 'Follow up', category: 'follow_up' } as any, ADMIN);
+    const [intro1] = ((await templateDoc())?.config as any).templates;
+    const [a, b] = await Promise.all([
+      outcome(templatesA.update(intro1.id, { ...intro, body: 'From A', expectedRevision: 1 } as any, ADMIN)),
+      outcome(templatesB.update(intro1.id, { ...intro, body: 'From B', expectedRevision: 1 } as any, MANAGER)),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect([a, b].find((r) => r.status === 409)!.code).toBe('SALES_CRM_SETTINGS_STALE');
+    const stored = ((await templateDoc())?.config as any).templates.find((t: any) => t.id === intro1.id);
+    expect(stored.revision).toBe(2);
+    expect(await audits('crm.template.updated')).toBe(1);
+  });
+
+  it('templates: simultaneous updates of two different templates both succeed and neither is lost', async () => {
+    const [first, second] = ((await templateDoc())?.config as any).templates;
+    const [a, b] = await Promise.all([
+      outcome(templatesA.update(first.id, { ...intro, body: 'Intro v3', expectedRevision: first.revision } as any, ADMIN)),
+      outcome(templatesB.update(second.id, { ...intro, name: 'Follow up', category: 'follow_up', body: 'Follow up v2', expectedRevision: second.revision } as any, MANAGER)),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    const stored = ((await templateDoc())?.config as any).templates;
+    expect(stored.map((t: any) => t.body).sort()).toEqual(['Follow up v2', 'Intro v3']);
+    expect(await snapshots('communication-templates')).toBe(5);
+  });
+
+  it('templates: simultaneous status changes on one revision give one activation; the repeat is a no-op', async () => {
+    const [first] = ((await templateDoc())?.config as any).templates;
+    const results = await Promise.all([
+      outcome(templatesA.setStatus(first.id, { status: 'active', expectedRevision: first.revision } as any, ADMIN)),
+      outcome(templatesB.setStatus(first.id, { status: 'active', expectedRevision: first.revision } as any, MANAGER)),
+    ]);
+    // The second writer waits, then sees the status already active: a no-op 200, not a second revision.
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
+    expect(results.map((r) => r.value.revision)).toEqual([first.revision + 1, first.revision + 1]);
+    expect(await audits('crm.template.activated')).toBe(1);
+    const versions = await templatesA.versions(first.id, { limit: 50 } as any);
+    expect(versions.items.map((i: any) => i.revision)).toEqual([first.revision + 1, first.revision, ...Array.from({ length: first.revision - 1 }, (_, i) => first.revision - 1 - i)]);
+  });
+
+  it('templates: preview reads no record and writes nothing', async () => {
+    const before = await countRows(`SELECT count(*) AS n FROM sales_crm_configurations`);
+    const [first] = ((await templateDoc())?.config as any).templates;
+    const preview = await templatesA.preview({ templateId: first.id } as any);
+    expect(preview.subject).toBe('Hello Priya Sample');
+    expect(await countRows(`SELECT count(*) AS n FROM sales_crm_configurations`)).toBe(before);
+    expect(events.deliverAfterCommit.mock.calls.every(([envelopes]) => Array.isArray(envelopes) && envelopes.length === 0)).toBe(true);
   });
 });

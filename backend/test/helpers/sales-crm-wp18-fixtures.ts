@@ -52,6 +52,7 @@ export function createSettingsFake() {
       if (typeof where.version === 'object' && where.version.lt !== undefined && !(row.version < where.version.lt)) return false;
     }
     if (where.updatedById !== undefined && row.updatedById !== where.updatedById) return false;
+    if (where.config?.path && row.config?.[where.config.path[0]] !== where.config.equals) return false;
     if (where.createdAt?.gte !== undefined && row.createdAt < where.createdAt.gte) return false;
     return true;
   };
@@ -95,6 +96,7 @@ export function createSettingsFake() {
         return withUser(row);
       }),
     },
+    user: { findMany: jest.fn(async ({ where }: any) => (where?.id?.in ?? []).filter((id: string) => USERS[id]).map((id: string) => ({ id, name: USERS[id] }))) },
     salesCrmServiceLine: { findMany: jest.fn(async () => [{ name: 'Cloud Services' }, { name: 'Cybersecurity' }]) },
     salesCrmIdempotencyKey: {
       findUnique: jest.fn(async ({ where }: any) => idempotency.find((row) => row.key === where.key) ?? null),
