@@ -58,6 +58,8 @@ import { CrmConfigurationService } from './settings/crm-configuration.service';
 import { CompanyProfileService } from './settings/company-profile.service';
 import { TemplatesController } from './templates/templates.controller';
 import { TemplatesService } from './templates/templates.service';
+import { AuditController } from './audit/audit.controller';
+import { AuditReaderService } from './audit/audit-reader.service';
 
 const LEAD_PROVIDERS = [
   LeadsService,
@@ -95,13 +97,13 @@ const DEAL_PROVIDERS = [DealsService];
 const DASHBOARD_PROVIDERS = [DashboardService];
 const ANALYTICS_PROVIDERS = [AnalyticsService, AnalyticsExportService];
 const IMPORT_EXPORT_PROVIDERS = [SalesCrmImportFileParser, SalesCrmImportsService, SalesCrmExportsService];
-const SETTINGS_PROVIDERS = [CrmConfigurationService, CompanyProfileService, TemplatesService];
+const SETTINGS_PROVIDERS = [CrmConfigurationService, CompanyProfileService, TemplatesService, AuditReaderService];
 
 const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, SourcingOwnerEligibilityService, RequirementAccessPolicy, RequirementsReadersProvider, SourcingService, TrainerMatchingService, RequirementPostCommitService, RequirementFilesService];
 
 @Module({
   imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule, UploadsModule],
-  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController, SourcingController, RequirementFilesController, DealsController, DashboardController, AnalyticsController, RequirementsController, SalesCrmImportsController, SalesCrmExportsController, SettingsController, TemplatesController],
+  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController, SourcingController, RequirementFilesController, DealsController, DashboardController, AnalyticsController, RequirementsController, SalesCrmImportsController, SalesCrmExportsController, SettingsController, TemplatesController, AuditController],
   providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS, ...REQUIREMENT_PROVIDERS, ...DEAL_PROVIDERS, ...DASHBOARD_PROVIDERS, ...ANALYTICS_PROVIDERS, ...IMPORT_EXPORT_PROVIDERS, ...SETTINGS_PROVIDERS],
   // Later work packages (clients, requirements) build on these.
   exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService, SalesCrmExportsService],

@@ -106,9 +106,9 @@ export function canMutateMasterRecord(userId: string, scope: ResolvedCrmScope, o
 }
 
 /**
- * Audit visibility follows the role, as the source audit.view.* permissions
- * did: Admin/Super Admin COMPANY, Manager DEPARTMENT, Team Lead TEAM, everyone
- * else OWN. `actorField` is the audit row's actor column.
+ * The source's role-based audit ladder (audit.view.*): Admin/Super Admin COMPANY, Manager DEPARTMENT, Team Lead TEAM,
+ * everyone else OWN. Kept as a reference for parity tests only: since WP-18 (D7) audit scope comes from the entitlement
+ * scope (see SalesAccessService.resolveAuditScope), never from a role name.
  */
 export function auditScopeLevel(roleName: string): CrmScopeLevel {
   if (roleName === ROLES.SUPER_ADMIN || roleName === ROLES.ADMIN) return 'COMPANY';
@@ -222,18 +222,20 @@ export class SalesAccessService {
     }
   }
 
-  /** Audit `where` for the caller; requires crm.audit.view and follows the role (not the CRM scope override). */
+  /**
+   * Audit `where` for the caller; requires crm.audit.view. Since WP-18 (D7) the level comes from the evaluated entitlement
+   * scope, so a scope override applies and no role name is consulted.
+   */
   async buildAuditWhere(user: any, actorField = 'userId'): Promise<any> {
+    const resolved = await this.resolveAuditScope(user);
+    return resolved ? auditScopeWhere(user.id, resolved, actorField) : NO_RECORDS;
+  }
+
+  /** The caller's audit scope (level and the people it covers), or null without a valid entitlement holding crm.audit.view. */
+  async resolveAuditScope(user: any): Promise<ResolvedCrmScope | null> {
     const entitlement = this.entitlementFor(user);
-    if (!entitlement || !entitlement.actions?.includes('crm.audit.view')) return NO_RECORDS;
-    const level = auditScopeLevel(this.access.roleName(user));
-    const scope = entitlement.scope ?? {};
-    const departmentIds = level === 'DEPARTMENT'
-      ? (scope.level === 'DEPARTMENT' && scope.departmentIds?.length ? scope.departmentIds : user.departmentId ? [user.departmentId] : [])
-      : [];
-    const teamIds = level === 'TEAM' && scope.level === 'TEAM' ? scope.teamIds ?? [] : [];
-    const resolved = await this.resolveIds(user.id, { level, departmentIds, teamIds });
-    return auditScopeWhere(user.id, resolved, actorField);
+    if (!entitlement || !entitlement.actions?.includes('crm.audit.view')) return null;
+    return this.resolveScope(user, true);
   }
 
   private buildFilterWhere(filters: any, user?: any): any {
