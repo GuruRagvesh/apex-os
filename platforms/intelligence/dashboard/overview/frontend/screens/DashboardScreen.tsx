@@ -161,7 +161,8 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode 
         </div>
         <HeroGridMesh />
         <div className="relative z-10 flex flex-col gap-5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
+          {/* On phones the header row dissolves so Today's workday (Start Work) can sit above Quick access. */}
+          <div className="flex flex-wrap items-start justify-between gap-4 max-sm:contents">
             <div className="min-w-0">
               <h1 className="apex-dashboard-hero-title">
                 Good {timeOfDay}, {firstName}
@@ -170,11 +171,13 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode 
             {user?.id && <HeroQuickActions userId={user.id} />}
           </div>
 
-          <div className="apex-hero-workday">
+          <div className="apex-hero-workday max-sm:order-1">
             <WorkdayBar hero />
           </div>
 
-          <HeroKpis isLead={isLeadOrAbove} userId={user?.id} role={role} />
+          <div className="max-sm:order-3">
+            <HeroKpis isLead={isLeadOrAbove} userId={user?.id} role={role} />
+          </div>
         </div>
       </motion.section>
 
