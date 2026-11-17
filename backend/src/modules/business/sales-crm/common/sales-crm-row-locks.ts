@@ -47,3 +47,30 @@ export async function lockOwnershipRequest(tx: Prisma.TransactionClient, request
   const rows = await tx.$queryRaw<LockedOwnershipRequest[]>`SELECT id, "leadId", status::text AS status FROM "sales_crm_ownership_transfer_requests" WHERE id = ${requestId} FOR UPDATE`;
   return rows[0] ?? null;
 }
+
+export interface LockedSettingsDocument {
+  id: string;
+  key: string;
+  version: number;
+}
+
+/**
+ * Locks a current settings document row in `sales_crm_configurations` (FOR UPDATE) and returns its version, or null
+ * when the row does not exist yet. WP-18 always takes `lockSettingsName` for the same key first, so the
+ * "no row yet" case is serialised too.
+ *
+ * Lock order used by WP-18 (never reversed): settings name (advisory) -> settings document row.
+ */
+export async function lockSettingsDocument(tx: Prisma.TransactionClient, key: string): Promise<LockedSettingsDocument | null> {
+  const rows = await tx.$queryRaw<LockedSettingsDocument[]>`SELECT id, key, version FROM "sales_crm_configurations" WHERE key = ${key} FOR UPDATE`;
+  return rows[0] ?? null;
+}
+
+/**
+ * Transaction-scoped advisory lock on a settings document name (for example `default` or `company-profile`). It
+ * serialises writers even before the document row exists, and covers snapshot numbering for that document.
+ */
+export async function lockSettingsName(tx: Prisma.TransactionClient, name: string): Promise<void> {
+  // pg_advisory_xact_lock returns void, which $queryRaw cannot read; the lock is released at commit or rollback.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`sales-crm-settings:${name}`}, 0))`;
+}
