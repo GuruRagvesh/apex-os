@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ticketsApi } from '@apex/operations-tickets-lifecycle/api';
-import { departmentsApi } from '@apex/core-organization-departments/api';
+import { departmentsApi, lockedByTopBarHint } from '@apex/core-organization-departments/api';
 import { usersApi } from '@apex/core-users/api';
 import { useAuthStore } from '@apex/core-identity';
 import toast from 'react-hot-toast';
@@ -27,6 +27,7 @@ import {
   useTicketNavState,
 } from '@apex/operations-tickets-lifecycle/components/use-ticket-nav-state';
 import { pollWhileHealthy } from '@apex/shared-auth';
+import { useActiveViewDepartment, useActiveViewDepartmentName } from '@/components/layout/DefaultDepartment';
 
 const STATUSES = ['', 'OPEN', 'IN_PROGRESS', 'REVIEW', 'DONE', 'CLOSED'];
 const PRIORITIES = ['', 'URGENT', 'HIGH', 'MEDIUM', 'LOW'];
@@ -221,9 +222,13 @@ export default function TicketsPage() {
   if (myTickets && currentUser?.id) extraFilters.assignedToId = currentUser.id;
   if (reviewFilter) extraFilters.filter = reviewFilter;
 
+  // The top-bar department locks the page's department filter.
+  const viewDepartment = useActiveViewDepartment();
+  const effectiveFilters = viewDepartment ? { ...filters, departmentId: viewDepartment.id } : filters;
+
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['tickets', { ...filters, ...extraFilters, search: debouncedSearch }, page],
-    queryFn: () => ticketsApi.getAll({ ...filters, ...extraFilters, search: debouncedSearch, page, limit: 25 }) as Promise<any>,
+    queryKey: ['tickets', { ...effectiveFilters, ...extraFilters, search: debouncedSearch }, page],
+    queryFn: () => ticketsApi.getAll({ ...effectiveFilters, ...extraFilters, search: debouncedSearch, page, limit: 25 }) as Promise<any>,
     // Time Left follows each assignee's work timer, which their own break / end
     // day / punch pauses and resumes without touching this page. Poll like Kanban.
     refetchInterval: pollWhileHealthy(30_000),
@@ -238,6 +243,7 @@ export default function TicketsPage() {
   // Assignee filter options: GET /users is already scoped by role (leads and
   // managers see their managed departments), the same scope as assignment.
   const roleNameForFilters = (currentUser?.role as any)?.name ?? currentUser?.role ?? '';
+  const viewDepartmentName = useActiveViewDepartmentName();
   const canFilterByAssignee = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(roleNameForFilters);
   const { data: assigneeOptions } = useQuery({
     queryKey: ['ticket-filter-assignees'],
@@ -245,7 +251,9 @@ export default function TicketsPage() {
     enabled: canFilterByAssignee,
     staleTime: 5 * 60_000,
   });
-  const assigneeList: any[] = Array.isArray(assigneeOptions) ? assigneeOptions : assigneeOptions?.users ?? [];
+  // Active people only.
+  const assigneeList: any[] = (Array.isArray(assigneeOptions) ? assigneeOptions : assigneeOptions?.users ?? [])
+    .filter((u: any) => u.isActive !== false);
 
   const { data: stats } = useQuery({
     queryKey: ['ticket-stats'],
@@ -293,6 +301,7 @@ export default function TicketsPage() {
 
   const roleName = (currentUser?.role as any)?.name ?? currentUser?.role ?? '';
   const scopeText =
+    viewDepartmentName ? `Showing ${viewDepartmentName} tickets` :
     roleName === 'SUPER_ADMIN' || roleName === 'ADMIN' ? 'Showing company-wide tickets' :
     roleName === 'MANAGER' ? 'Showing managed department tickets' :
     roleName === 'TEAM_LEAD' ? 'Showing your team tickets' :
@@ -393,8 +402,11 @@ export default function TicketsPage() {
           </select>
 
           <select
-            value={filters.departmentId}
+            aria-label="Department"
+            value={effectiveFilters.departmentId}
             onChange={(e) => setFilter('departmentId', e.target.value)}
+            disabled={Boolean(viewDepartment)}
+            title={viewDepartment ? lockedByTopBarHint(viewDepartment.name) : undefined}
             className="apex-select"
           >
             <option value="">All Departments</option>

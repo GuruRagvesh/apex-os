@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { BusinessCalendarService } from '../attendance/calendar/business-calendar.service';
+import { OperationalHierarchyScopeService } from '../../../common/services/operational-hierarchy-scope.service';
 
 type Interval = { start: Date; end: Date };
 
@@ -91,9 +92,15 @@ export class ProductivityTimelineService {
     private readonly prisma: PrismaService,
     private readonly tva: TVAService,
     private readonly businessCalendar: BusinessCalendarService,
+    private readonly hierarchyScope: OperationalHierarchyScopeService,
   ) {}
 
-  private async requesterScope(requesterId: string) {
+  /**
+   * `viewDepartmentId` is the admin's top-bar department (req.user). The
+   * requester is re-read from the database, so it has to be carried over or the
+   * timeline would ignore the department filter.
+   */
+  private async requesterScope(requesterId: string, viewDepartmentId: string | null = null) {
     const requester = await this.prisma.user.findUnique({
       where: { id: requesterId },
       include: { role: true, department: true },
@@ -104,47 +111,16 @@ export class ProductivityTimelineService {
       throw new ForbiddenException('Productivity timelines are available to supervisors only');
     }
 
-    let ids: string[] = [];
-    if (role === 'TEAM_LEAD') {
-      const teams = await this.prisma.team.findMany({
-        where: { teamLeadId: requester.id, isActive: true },
-        select: { members: { select: { userId: true } } },
-      });
-      ids = [requester.id, ...teams.flatMap((team) => team.members.map((member) => member.userId))];
-    } else if (role === 'MANAGER') {
-      const access = await this.prisma.managerDeptAccess.findMany({ where: { managerId: requester.id } });
-      const departmentIds = access.map((item) => item.departmentId);
-      if (!departmentIds.length && requester.departmentId) departmentIds.push(requester.departmentId);
-      if (departmentIds.length) {
-        const people = await this.prisma.user.findMany({
-          where: {
-            isActive: true,
-            isSystemAccount: false,
-            id: { not: requester.id },
-            departmentId: { in: [...new Set(departmentIds)] },
-            role: { name: { in: ['TEAM_LEAD', 'EMPLOYEE', 'INTERN'] } },
-          },
-          select: { id: true },
-        });
-        ids = people.map((person) => person.id);
-      }
-    } else {
-      const people = await this.prisma.user.findMany({
-        where: {
-          isActive: true,
-          isSystemAccount: false,
-          id: { not: requester.id },
-          role: { name: { in: ['MANAGER', 'TEAM_LEAD', 'EMPLOYEE', 'INTERN'] } },
-        },
-        select: { id: true },
-      });
-      ids = people.map((person) => person.id);
-    }
-    return { requester, role, ids: [...new Set(ids)] };
+    const scope = await this.hierarchyScope.visibleUserIds(
+      { ...requester, viewDepartmentId } as any,
+      // The viewer's own timeline is always in the list.
+      { includeSelf: true },
+    );
+    return { requester, role, ids: scope.userIds };
   }
 
-  async people(requesterId: string) {
-    const scope = await this.requesterScope(requesterId);
+  async people(requesterId: string, viewDepartmentId: string | null = null) {
+    const scope = await this.requesterScope(requesterId, viewDepartmentId);
     if (!scope.ids.length) return [];
     return this.prisma.user.findMany({
       where: {
@@ -163,8 +139,8 @@ export class ProductivityTimelineService {
     });
   }
 
-  async get(requesterId: string, userId: string, month: string) {
-    const scope = await this.requesterScope(requesterId);
+  async get(requesterId: string, userId: string, month: string, viewDepartmentId: string | null = null) {
+    const scope = await this.requesterScope(requesterId, viewDepartmentId);
     if (!scope.ids.includes(userId)) throw new ForbiddenException('This person is outside your productivity timeline scope');
     const target = await this.prisma.user.findUnique({
       where: { id: userId },

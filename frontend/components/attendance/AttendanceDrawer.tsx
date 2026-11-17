@@ -25,11 +25,14 @@ export function AttendanceDrawer({
   subtitle,
   onClose,
   children,
+  surfaceClassName,
 }: {
   open: boolean;
   title: string;
   subtitle?: string;
   onClose: () => void;
+  /** Optional colour scope for the panel, for content drawn in a fixed palette. */
+  surfaceClassName?: string;
   children: React.ReactNode;
 }) {
   const panelRef = useRef<HTMLElement>(null);
@@ -105,7 +108,7 @@ export function AttendanceDrawer({
           role="dialog"
           aria-modal="true"
           aria-label={title}
-          className="absolute inset-y-0 right-0 flex w-full flex-col shadow-2xl sm:w-[92%] md:w-[55%] lg:w-[48%]"
+          className={`absolute inset-y-0 right-0 flex w-full flex-col shadow-2xl sm:w-[92%] md:w-[55%] lg:w-[48%] ${surfaceClassName ?? ''}`}
           style={{ backgroundColor: 'var(--surface-elevated)' }}
         >
           <header className="flex items-start justify-between gap-3 border-b border-[var(--border-secondary)] px-5 py-4">

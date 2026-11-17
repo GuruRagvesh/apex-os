@@ -173,6 +173,7 @@ export function DayDetailDrawer({
 
 function Badges({ day }: { day: MyAttendanceDayV2 }) {
   const status = presentOutcome(day.isInProgress ? 'IN_PROGRESS' : day.outcome);
+  const stateLabel = day.evaluationState === 'NEEDS_REVIEW' ? 'Needs review' : day.evaluationState === 'FINALIZED' ? 'Finalized' : day.evaluationState ? 'Calculated' : null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span
@@ -182,13 +183,10 @@ function Badges({ day }: { day: MyAttendanceDayV2 }) {
         <span aria-hidden="true">{status.glyph}</span>
         {status.label}
       </span>
-      {day.evaluationState ? (
+      {/* The state badge is skipped when it would repeat the status ("Needs review" twice). */}
+      {stateLabel && stateLabel !== status.label ? (
         <span className="rounded-full px-2.5 py-1 text-xs" style={{ background: day.evaluationState === 'FINALIZED' ? '#E0FBEA' : '#F0F7FF', color: day.evaluationState === 'FINALIZED' ? '#008B41' : '#2666C4' }}>
-          {day.evaluationState === 'NEEDS_REVIEW'
-            ? 'Needs review'
-            : day.evaluationState === 'FINALIZED'
-              ? 'Finalized'
-              : 'Calculated'}
+          {stateLabel}
         </span>
       ) : null}
       {day.dataSource === 'HISTORICAL_RECORD' && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700">Historical record</span>}

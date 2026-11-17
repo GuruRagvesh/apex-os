@@ -5,8 +5,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, ChevronDown, History, Palmtree } from 'lucide-react';
 import { useAuthStore } from '@apex/core-identity';
-import { workdayApi } from '@/lib/api';
-import { getMyAttendanceV2 } from './my-attendance-v2-api';
+import { getMyAttendanceTodayV2, getMyAttendanceV2 } from './my-attendance-v2-api';
 import { getMyRegularizations, stageLabel } from '../attendance/regularization-api';
 import { AttendanceDialog } from './AttendanceDialog';
 import { DayDetailDrawer } from './DayDetailDrawer';
@@ -36,12 +35,14 @@ export function MyAttendanceV2() {
     queryFn: () => getMyAttendanceV2(month ?? undefined),
     retry: false,
   });
-  const workday = useQuery({
-    queryKey: ['workday-today'],
-    queryFn: () => workdayApi.getToday() as Promise<WorkdayTodayProjection>,
-    staleTime: 60_000,
+  // The Today card has its own request so it shows before the month is evaluated.
+  // Its key sits under 'my-attendance-v2', so every existing refresh of that key reaches it.
+  const todayQuery = useQuery({
+    queryKey: ['my-attendance-v2', 'today'],
+    queryFn: getMyAttendanceTodayV2,
     retry: false,
   });
+  const today = todayQuery.data ?? overview.data?.today;
   const corrections = useQuery({
     queryKey: ['my-regularizations'],
     queryFn: getMyRegularizations,
@@ -57,16 +58,6 @@ export function MyAttendanceV2() {
     ? `${overview.data.month.year}-${String(overview.data.month.month).padStart(2, '0')}`
     : month;
   const canGoNext = !!displayedMonth && displayedMonth < (overview.data?.today.date.slice(0, 7) ?? displayedMonth);
-  const sessions = Array.isArray(workday.data?.allSessions) ? workday.data.allSessions : null;
-  const sessionCount = typeof workday.data?.sessionCount === 'number'
-    ? workday.data.sessionCount
-    : sessions?.length ?? null;
-  const breakCount = typeof workday.data?.breakCount === 'number'
-    ? workday.data.breakCount
-    : sessions?.reduce(
-      (total, session) => total + (session.breakLogs ?? []).filter(item => item.breakType !== 'MEETING').length,
-      0,
-    ) ?? null;
 
   const openDay = (date: string, correction = false) => {
     if (correction) {
@@ -84,7 +75,7 @@ export function MyAttendanceV2() {
       <header className={s.pageHeader}>
         <div>
           <h1>My Attendance</h1>
-          <p>Today’s workday and your recorded attendance.</p>
+          <p>Your recorded attendance for each day, and why it looks the way it does.</p>
         </div>
         <div className={s.headerActions}>
           <button type="button" className={s.textAction} onClick={() => setCorrectionsOpen(true)}>
@@ -100,6 +91,16 @@ export function MyAttendanceV2() {
         </div>
       </header>
 
+      <main className={s.content}>
+        {today ? (
+          <TodaySummaryCard
+            today={today}
+            onViewDetails={() => openDay(today.date)}
+            onRequestCorrection={() => openDay(today.date, true)}
+          />
+        ) : !overview.isError && (todayQuery.isLoading || overview.isLoading) ? (
+          <Skeleton className={s.todaySkeleton} />
+        ) : null}
       {overview.isError ? (
         <div role="alert" className={s.errorState}>
           <AlertCircle aria-hidden="true" />
@@ -110,18 +111,10 @@ export function MyAttendanceV2() {
           </div>
         </div>
       ) : overview.isLoading ? (
-        <div className={s.loadingStack} aria-label="Loading attendance">
-          <Skeleton className={s.todaySkeleton} />
+        <div className={s.loadingStack} aria-label="Loading attendance calendar">
           <Skeleton className={s.calendarSkeleton} />
         </div>
       ) : overview.data ? (
-        <main className={s.content}>
-          <TodaySummaryCard
-            today={overview.data.today}
-            sessionCount={sessionCount}
-            breakCount={breakCount}
-            onViewDetails={() => openDay(overview.data.today.date)}
-          />
           <AttendanceCalendarSection
             overview={overview.data}
             month={displayedMonth as string}
@@ -134,8 +127,8 @@ export function MyAttendanceV2() {
             onPrevMonth={() => displayedMonth && setMonth(shiftMonth(displayedMonth, -1))}
             onNextMonth={() => displayedMonth && setMonth(shiftMonth(displayedMonth, 1))}
           />
-        </main>
       ) : null}
+      </main>
 
       {correctionsOpen && (
         <AttendanceDialog title="My Corrections" onClose={() => setCorrectionsOpen(false)}>
@@ -169,14 +162,6 @@ export function MyAttendanceV2() {
       />
     </div>
   );
-}
-
-interface WorkdayTodayProjection {
-  sessionCount?: number;
-  breakCount?: number;
-  allSessions?: Array<{
-    breakLogs?: Array<{ breakType?: string }>;
-  }>;
 }
 
 function Skeleton({ className }: { className: string }) {

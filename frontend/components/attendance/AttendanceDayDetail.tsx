@@ -9,6 +9,7 @@ import { DrawerFact, DrawerSection } from './AttendanceDrawer';
 import { LeaveBalanceCard } from './LeaveBalanceCard';
 import { PunchPhoto } from './PunchPhoto';
 import { RequestCorrectionForm } from './RequestCorrectionForm';
+import { suggestedConcern } from './correction-suggestion';
 import { assessPresence } from './attendance-presence';
 import { exceptionText, formatMinutes, formatTime, presentStatus, reasonText } from './attendance-status';
 import {
@@ -342,6 +343,7 @@ export function AttendanceDayDetail({
           {requesting && (
             <RequestCorrectionForm
               businessDate={businessDate}
+              suggested={day ? suggestedConcern(day) : undefined}
               onDone={onRequestDone}
               onCancel={onRequestDone}
             />
