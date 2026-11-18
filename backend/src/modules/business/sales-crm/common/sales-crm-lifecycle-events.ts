@@ -35,6 +35,8 @@ export const SALES_CRM_LIFECYCLE_EVENTS = {
   'lead.activity_updated': auditOnly('lead.activity_updated', 'lead'),
   'lead.activity_deleted': auditOnly('lead.activity_deleted', 'lead'),
   'lead.call_logged': auditOnly('lead.call_logged', 'lead'),
+  // WP-19: a message recorded on the lead (LOG_ONLY, nothing delivered). Audit only: no notification is created.
+  'lead.communication_logged': auditOnly('lead.communication_logged', 'lead'),
   'lead.note_added': auditOnly('lead.note_added', 'lead'),
   'lead.owner_changed': auditOnly('lead.owner_changed', 'lead'),
   'lead.owner_transfer_requested': auditOnly('lead.owner_transfer_requested', 'lead'),

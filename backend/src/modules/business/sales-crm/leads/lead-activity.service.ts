@@ -14,6 +14,22 @@ import { LeadAccessPolicy } from './lead-access.policy';
 import { recalculateLastActivityDate, recordActivityMonotonically } from './lead-activity-clock';
 import { leadAccessInclude } from './lead-includes';
 import { containsSensitiveText, toActivityView } from './lead-response.mapper';
+import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
+import { claimsCommunicationRecord, isCommunicationRecord, isReservedCommunicationActivityType } from '../communications/communication.constants';
+
+/** D-19.7: the generic route cannot create (or rename into) a communication type, nor fake a communication record. */
+function assertNotCommunicationForgery(activityType: string | undefined, stageDetails: unknown) {
+  if ((activityType !== undefined && isReservedCommunicationActivityType(activityType)) || claimsCommunicationRecord(stageDetails)) {
+    throw new BadRequestException({ code: SALES_CRM_ERROR.ACTIVITY_TYPE_RESERVED, message: 'Communication records can only be created through the communications composer.' });
+  }
+}
+
+/** D-19.8: communication records cannot be edited or deleted through the generic routes, whatever the action held. */
+function assertNotCommunicationRecord(activity: { activityType?: string | null; stageDetails?: unknown }) {
+  if (isCommunicationRecord(activity)) {
+    throw new ConflictException({ code: SALES_CRM_ERROR.COMMUNICATION_IMMUTABLE, message: 'Communication records cannot be changed or removed.' });
+  }
+}
 
 /**
  * Lead activities (ported from the standalone CRM's addActivity, activities,
@@ -42,6 +58,7 @@ export class LeadActivityService {
 
   async add(id: string, dto: CreateActivityDto, user: any) {
     const activityType = dto.activityType.trim();
+    assertNotCommunicationForgery(activityType, dto.stageDetails);
     const isFollowupDone = activityType === 'Follow-up Done';
     if (isFollowupDone && !dto.completedFollowupId) {
       throw new BadRequestException('completedFollowupId is required when activityType is "Follow-up Done"');
@@ -161,6 +178,8 @@ export class LeadActivityService {
     const lead = await this.access.findAccessibleLead(id, user, leadAccessInclude(user), 'write');
     const existing = await this.prisma.leadActivity.findUnique({ where: { id: activityId } });
     if (!existing || existing.leadId !== id) throw new NotFoundException('Activity not found on this lead');
+    assertNotCommunicationRecord(existing);
+    assertNotCommunicationForgery(dto.activityType, dto.stageDetails);
 
     const comment = dto.comment !== undefined ? dto.comment.trim() : existing.comment;
     const message = dto.message !== undefined ? dto.message : existing.message;
@@ -193,6 +212,7 @@ export class LeadActivityService {
     const lead = await this.access.findAccessibleLead(id, user, undefined, 'write');
     const existing = await this.prisma.leadActivity.findUnique({ where: { id: activityId } });
     if (!existing || existing.leadId !== id) throw new NotFoundException('Activity not found on this lead');
+    assertNotCommunicationRecord(existing);
     const envelopes = await this.prisma.$transaction(async (tx) => {
       await tx.leadActivity.delete({ where: { id: activityId } });
       await recalculateLastActivityDate(tx, id);
