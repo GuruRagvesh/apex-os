@@ -4,8 +4,9 @@ import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react
 import { createPortal } from "react-dom";
 import { Lead, LeadStage, ColumnConfig, useAuth, classifyCrmError } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
-import { MoreVertical, Mail, Phone, PhoneCall, PlusCircle, UserCog } from "lucide-react";
+import { MoreVertical, Mail, Phone, PhoneCall, PlusCircle, UserCog, MessageSquare } from "lucide-react";
 import CallActionModal, { CallData } from "./CallActionModal";
+import MessageComposer from "./MessageComposer";
 import { buildCallLogBody } from "../api/lead-actions";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -40,6 +41,7 @@ export default function LeadList({
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const ownerChoices = assignableUsers ?? [];
   const [callLead, setCallLead] = useState<Lead | null>(null);
+  const [messageLead, setMessageLead] = useState<Lead | null>(null);
 
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [ownerChangeId, setOwnerChangeId] = useState<string | null>(null);
@@ -331,6 +333,7 @@ export default function LeadList({
           <button
             className={`${ui["ui-btn"]} ui-btn-icon ${ui["ui-btn-sm"]} lead-action-trigger`}
             onClick={(e) => handleToggleMenu(e, lead.id)}
+            data-lead-actions={lead.id}
             title="Actions"
           >
             <MoreVertical size={16} />
@@ -419,6 +422,22 @@ export default function LeadList({
           <PlusCircle size={14} />
           <span>Add Activity</span>
         </button>
+        {actions.includes("leads.activity.create") && (
+          <button
+            className={styles["lead-action-item"]}
+            disabled={!canWrite}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!canWrite) return;
+              setMessageLead(lead);
+              closeAll();
+            }}
+            title={canWrite ? "Log a message (not sent)" : "Only the lead owner or an admin can log a message"}
+          >
+            <MessageSquare size={14} />
+            <span>Message</span>
+          </button>
+        )}
         {canLogCall && (
           <button
             className={styles["lead-action-item"]}
@@ -537,6 +556,18 @@ export default function LeadList({
       {renderActionMenu()}
       {callLead && (
         <CallActionModal isOpen onClose={() => setCallLead(null)} lead={callLead} onLogCall={handleLogCall} onStartCall={(phone) => { window.location.href = `tel:${phone}`; }} />
+      )}
+      {messageLead && (
+        <MessageComposer
+          leadId={messageLead.id}
+          leadName={messageLead.company}
+          onClose={() => {
+            const id = messageLead.id;
+            setMessageLead(null);
+            // The menu item that opened the composer is gone; focus returns to that row's Actions button.
+            requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-lead-actions="${CSS.escape(id)}"]`)?.focus());
+          }}
+        />
       )}
     </div>
   );

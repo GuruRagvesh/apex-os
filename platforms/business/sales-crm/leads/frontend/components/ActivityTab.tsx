@@ -10,6 +10,14 @@ import { STAGE_FORMS } from "../../shared/types/stage-forms";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
+// WP-19: communication records are immutable (the server refuses edit and delete) and their details are structured,
+// so they get a badge instead of the stage-details grid and no edit/delete controls. Only the three WP-19 types are
+// "Logged only — not sent"; migrated source types keep their own label.
+const LOGGED_COMMUNICATION_TYPES = ["Email Logged", "WhatsApp Logged", "Teams Logged"];
+const SOURCE_COMMUNICATION_TYPES = ["Email Sent", "Email Failed", "WhatsApp Sent", "WhatsApp Opened", "WhatsApp Failed", "Teams Share", "Teams Failed"];
+const isLoggedCommunication = (act: Activity) => LOGGED_COMMUNICATION_TYPES.includes(act.activityType);
+const isCommunicationRecord = (act: Activity) => isLoggedCommunication(act) || SOURCE_COMMUNICATION_TYPES.includes(act.activityType);
+
 interface ActivityTabProps {
   activities: Activity[];
   currentStage: LeadStage;
@@ -286,6 +294,7 @@ export default function ActivityTab({ activities, currentStage, onAddActivity, n
                         <div className={styles["lead-timeline-card-header"]}>
                           <h4 className={styles["lead-timeline-title"]}>
                             {act.activityType}
+                            {isLoggedCommunication(act) && <> <span className={`${ui["ui-badge"]} ${ui["ui-badge-warning"]}`}>Logged only — not sent</span></>}
                           </h4>
                           <span className={styles["lead-timeline-time"]}>
                             {new Date(act.dateTime).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
@@ -307,7 +316,7 @@ export default function ActivityTab({ activities, currentStage, onAddActivity, n
                             </div>
                           )
                         )}
-                        {(onEditActivity || onDeleteActivity) && editingId !== act.id && (
+                        {(onEditActivity || onDeleteActivity) && editingId !== act.id && !isCommunicationRecord(act) && (
                           <div className={styles["lead-activity-row-actions"]}>
                             {onEditActivity && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]}`} onClick={() => { setEditingId(act.id); setEditText(act.comment || ""); setConfirmDeleteId(null); }}>Edit</button>}
                             {onDeleteActivity && (confirmDeleteId === act.id ? (
@@ -322,7 +331,7 @@ export default function ActivityTab({ activities, currentStage, onAddActivity, n
                           </div>
                         )}
 
-                        {act.stageDetails && Object.keys(act.stageDetails).length > 0 && (
+                        {act.stageDetails && Object.keys(act.stageDetails).length > 0 && !isCommunicationRecord(act) && (
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px', padding: '12px', background: 'var(--color-bg-elevated)', borderRadius: 'var(--radius-md)', margin: '8px 0', border: '1px solid var(--color-border)' }}>
                             {Object.entries(act.stageDetails).map(([key, value]) => {
                               if (!value) return null;

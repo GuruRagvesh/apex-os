@@ -7,7 +7,9 @@ import { salesCrmLeadsApi, salesCrmOwnershipApi, useSalesCrmAccess } from "@apex
 import ActivityModal from "./ActivityModal";
 import CallActionModal, { CallData } from "./CallActionModal";
 import OwnershipRequestDialog from "./OwnershipRequestDialog";
-import { Phone, Mail, MoreHorizontal, Activity as ActivityIcon, Edit3, PhoneCall } from "lucide-react";
+import { Phone, Mail, MoreHorizontal, Activity as ActivityIcon, Edit3, PhoneCall, MessageSquare } from "lucide-react";
+import MessageComposer from "./MessageComposer";
+import CommunicationHistory from "./CommunicationHistory";
 import { useSearchParams } from "next/navigation";
 import { getLocalTomorrowISO, isStrictFutureDate } from "../../shared/types/date-utils";
 import { STAGE_FORMS } from "../../shared/types/stage-forms";
@@ -54,6 +56,9 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers }: LeadI
   const [pendingStage, setPendingStage] = useState<LeadStage | undefined>(undefined);
   const [pendingNoteOnly, setPendingNoteOnly] = useState(false);
   const [showCallModal, setShowCallModal] = useState(false);
+  const [showMessage, setShowMessage] = useState(false);
+  const [messagesVersion, setMessagesVersion] = useState(0);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
   const [actionError, setActionError] = useState("");
   // One request id per open stage dialog: a retry or a double click is one stage change on the server.
   const stageRequestId = useRef<string | null>(null);
@@ -295,7 +300,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers }: LeadI
            </a>
            {(canLogActivity || canEdit) && (
            <div className={styles["lead-relative"]}>
-             <button className={`${styles["lead-profile-action"]} ${styles["lead-profile-action-button"]}`} onClick={() => setShowMoreMenu(!showMoreMenu)}>
+             <button ref={moreButtonRef} className={`${styles["lead-profile-action"]} ${styles["lead-profile-action-button"]}`} onClick={() => setShowMoreMenu(!showMoreMenu)}>
                 <MoreHorizontal size={14} className={styles["lead-mr-2"]} /> More
              </button>
              {showMoreMenu && (
@@ -309,6 +314,11 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers }: LeadI
                  <button className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]} ${styles["lead-w-full"]} ${styles["lead-text-left"]}`} onClick={() => handleStageChangeClick(editLead.leadStage)}>
                    <ActivityIcon size={14} className={styles["lead-mr-2"]} /> Change Stage
                  </button>
+                 {canLogActivity && (
+                   <button className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]} ${styles["lead-w-full"]} ${styles["lead-text-left"]}`} onClick={() => { setShowMoreMenu(false); setShowMessage(true); }}>
+                     <MessageSquare size={14} className={styles["lead-mr-2"]} /> Message (logged only)
+                   </button>
+                 )}
                  {canLogCall && (
                    <button className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]} ${styles["lead-w-full"]} ${styles["lead-text-left"]}`} onClick={() => { setShowMoreMenu(false); setShowCallModal(true); }}>
                      <PhoneCall size={14} className={styles["lead-mr-2"]} /> Log Call
@@ -564,6 +574,17 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers }: LeadI
           </div>
         </div>
       </div>
+
+      <div className={ui["ui-card"]}>
+        <div className={ui["ui-card-body"]}>
+          <h3 className={styles["lead-field-label"]}>Messages (logged only — not sent)</h3>
+          <CommunicationHistory leadId={lead.id} refreshKey={messagesVersion} />
+        </div>
+      </div>
+
+      {showMessage && (
+        <MessageComposer leadId={lead.id} leadName={lead.company} onClose={() => { setShowMessage(false); requestAnimationFrame(() => moreButtonRef.current?.focus()); }} onLogged={() => setMessagesVersion((v) => v + 1)} />
+      )}
 
       {isActivityModalOpen && (
         <ActivityModal
