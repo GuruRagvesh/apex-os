@@ -3,8 +3,8 @@
 // Sales CRM — Settings workspace (WP-18). Every tab reads and writes the Apex backend; nothing is kept in the browser.
 // Tabs are gated only by the person's evaluated Sales CRM actions (never by a role name); the server still authorizes
 // every call. The standalone CRM's browser-only panels (local profile, backup, local import validators, local audit,
-// integrations placeholder) are no longer mounted: Apex owns identity and backups, imports live in Database, and
-// outbound integrations are WP-19.
+// legacy integrations placeholder) are no longer mounted: Apex owns identity and backups, imports live in Database,
+// and WP-19 mounts only a safe read-only communication status panel.
 
 import { useState } from "react";
 import Link from "next/link";
@@ -16,14 +16,16 @@ import { SETTINGS_ACTIONS } from "../lib/settings-ui";
 import AuditTab from "./audit/AuditTab";
 import CompanyProfileTab from "./company/CompanyProfileTab";
 import ConfigurationTab from "./configuration/ConfigurationTab";
+import Integrations from "./Integrations";
 import TemplatesTab from "./templates/TemplatesTab";
 
-type TabId = "configuration" | "company" | "templates" | "audit" | "more";
+type TabId = "configuration" | "company" | "templates" | "integrations" | "audit" | "more";
 
 const TABS: Array<{ id: TabId; label: string; action: string | null }> = [
   { id: "configuration", label: "CRM configuration", action: SETTINGS_ACTIONS.manage },
   { id: "company", label: "Company profile", action: SETTINGS_ACTIONS.manage },
   { id: "templates", label: "Templates", action: SETTINGS_ACTIONS.manage },
+  { id: "integrations", label: "Integrations", action: SETTINGS_ACTIONS.manage },
   { id: "audit", label: "Activity log", action: SETTINGS_ACTIONS.audit },
   { id: "more", label: "Users, import and profile", action: null },
 ];
@@ -80,6 +82,7 @@ function SettingsWorkspace({ userId }: { userId: string }) {
           {active === "configuration" && <ConfigurationTab userId={userId} />}
           {active === "company" && <CompanyProfileTab userId={userId} />}
           {active === "templates" && <TemplatesTab userId={userId} />}
+          {active === "integrations" && <Integrations userId={userId} />}
           {active === "audit" && <AuditTab userId={userId} />}
           {active === "more" && <MoreLinks actions={actions} />}
         </div>

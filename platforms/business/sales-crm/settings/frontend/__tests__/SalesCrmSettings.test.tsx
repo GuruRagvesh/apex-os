@@ -10,12 +10,14 @@ const settingsApi = {
   templateCatalog: jest.fn(), templates: jest.fn(), template: jest.fn(), createTemplate: jest.fn(), updateTemplate: jest.fn(), setTemplateStatus: jest.fn(), templateVersions: jest.fn(), previewTemplate: jest.fn(),
 };
 const auditApi = { list: jest.fn(), filterOptions: jest.fn(), detail: jest.fn() };
+const communicationsApi = { status: jest.fn() };
 let mockEntitlement: any = null;
 let mockUserId = "u1";
 
 jest.mock("@apex/sales-crm-shared/api", () => ({
   salesCrmSettingsApi: new Proxy({}, { get: (_t, name: string) => (...args: unknown[]) => (settingsApi as any)[name](...args) }),
   salesCrmAuditApi: new Proxy({}, { get: (_t, name: string) => (...args: unknown[]) => (auditApi as any)[name](...args) }),
+  salesCrmCommunicationsApi: new Proxy({}, { get: (_t, name: string) => (...args: unknown[]) => (communicationsApi as any)[name](...args) }),
   useSalesCrmAccess: (selector: (state: any) => unknown) => selector({ entitlement: mockEntitlement }),
   SALES_CRM_AUDIT_HIDDEN: "[HIDDEN]",
   SALES_CRM_AUDIT_REDACTED: "[REDACTED]",
@@ -67,6 +69,7 @@ beforeEach(() => {
   settingsApi.templates.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 25 });
   auditApi.filterOptions.mockResolvedValue({ actors: [{ kind: "apex", id: "u9", name: "Maya Manager" }], actions: [{ action: "crm.lead.created", label: "Lead created", source: "apex", entityType: "lead" }], entityTypes: [{ key: "lead", label: "Lead" }], sources: [{ key: "all", label: "All" }, { key: "apex", label: "Apex" }, { key: "legacy", label: "Former CRM" }] });
   auditApi.list.mockResolvedValue({ items: [auditRow(1)], nextCursor: null, total: 1, totalCapped: false });
+  communicationsApi.status.mockResolvedValue({ mode: "LOG_ONLY", reason: "default", statusLabel: "Logged only — not sent", liveDeliveryAvailable: false, channels: [] });
 });
 
 describe("Sales CRM settings workspace (WP-18)", () => {
@@ -89,7 +92,7 @@ describe("Sales CRM settings workspace (WP-18)", () => {
   it("settings-only people see configuration, profile and templates but no activity log", async () => {
     mockEntitlement = entitlement(MANAGE);
     renderSettings();
-    expect(within(nav()).getAllByRole("button").map((b) => b.textContent)).toEqual(["CRM configuration", "Company profile", "Templates", "Users, import and profile"]);
+    expect(within(nav()).getAllByRole("button").map((b) => b.textContent)).toEqual(["CRM configuration", "Company profile", "Templates", "Integrations", "Users, import and profile"]);
     expect(await screen.findByText(/Reference only: not yet enforced/)).toBeInTheDocument();
   });
 
@@ -263,6 +266,15 @@ describe("Sales CRM settings workspace (WP-18)", () => {
     await act(async () => view.again());
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(within(nav()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Activity log", "Users, import and profile"]);
+  });
+
+  it("loads integration status only after a settings manager selects its tab", async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    expect(communicationsApi.status).not.toHaveBeenCalled();
+    await user.click(within(nav()).getByRole("button", { name: "Integrations" }));
+    expect(await screen.findByText("Communication integrations")).toBeInTheDocument();
+    expect(communicationsApi.status).toHaveBeenCalledTimes(1);
   });
 
   it("an account switch drops the previous person's data", async () => {
