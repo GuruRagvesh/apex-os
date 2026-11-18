@@ -1,11 +1,11 @@
-import { Body, Controller, Get, Headers, Param, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
 import { RequireSalesCrmAccess, RequireSalesCrmAction } from '../access/sales-crm-access.guard';
 import { CommunicationsService } from './communications.service';
 import { CommunicationContextQueryDto } from './dto/communication-context-query.dto';
 import { CommunicationHistoryQueryDto } from './dto/communication-history-query.dto';
-import { DispatchCommunicationDto } from './dto/dispatch-communication.dto';
+import { DispatchCommunicationDto, PreviewCommunicationDto } from './dto/dispatch-communication.dto';
 
 /**
  * Lead communications (WP-19 R2, R5, R6, R7). LOG_ONLY: dispatch records the message on the lead and delivers
@@ -23,6 +23,14 @@ export class CommunicationsController {
   @RequireSalesCrmAction('leads.activity.create')
   context(@Param('id') id: string, @Query() query: CommunicationContextQueryDto, @CurrentUser() user: any) {
     return this.communications.context(id, user, query.channel);
+  }
+
+  /** R4: read-only server preview with this viewer's real data (no key, nothing written). */
+  @Post('preview')
+  @HttpCode(200)
+  @RequireSalesCrmAction('leads.activity.create')
+  preview(@Param('id') id: string, @Body() dto: PreviewCommunicationDto, @CurrentUser() user: any) {
+    return this.communications.preview(id, dto, user);
   }
 
   /** 201 for a new record; 200 with `idempotentReplay: true` for an exact replay of a completed request. */

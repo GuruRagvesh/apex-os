@@ -24,6 +24,8 @@ import { SalesCrmRealtimeService } from '../../src/modules/business/sales-crm/co
 import { CommunicationModeResolver } from '../../src/modules/business/sales-crm/communications/communication-mode.resolver';
 import { CommunicationsService } from '../../src/modules/business/sales-crm/communications/communications.service';
 import { LeadAccessPolicy } from '../../src/modules/business/sales-crm/leads/lead-access.policy';
+import { CommunicationRenderContextService } from '../../src/modules/business/sales-crm/communications/communication-render-context.service';
+import { CommunicationTemplatesReader } from '../../src/modules/business/sales-crm/communications/communication-templates.reader';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const OWNER = 'u-s19b-owner';
@@ -66,7 +68,14 @@ describe('S19B Sales CRM communications: zero outbound on the real stack (Postgr
     const access = new AccessPolicyService(prisma);
     const authz = new SalesCrmAuthorizationService(prisma, { now: () => new Date(), companyTimezone: () => 'Asia/Kolkata' } as any, apexNotifications as any, email as any);
     const events = new SalesCrmEventsService(new SalesCrmAuditService(prisma), new SalesCrmRecipientResolverService(authz), new SalesCrmNotificationService(new SalesCrmRealtimeService(gateway as any)));
-    comms = new CommunicationsService(prisma, new SalesAccessService(prisma, access), new LeadAccessPolicy(access), events, new SalesCrmIdempotencyService(prisma), authz, new CommunicationModeResolver());
+    const salesAccess = new SalesAccessService(prisma, access);
+    const leadPolicy = new LeadAccessPolicy(access);
+    comms = new CommunicationsService(prisma, salesAccess, leadPolicy, events, new SalesCrmIdempotencyService(prisma), authz, new CommunicationModeResolver(), new CommunicationTemplatesReader(prisma), new CommunicationRenderContextService(prisma, salesAccess, leadPolicy));
+    // Slice 2: an active template in the WP-18 document, written directly (no WP-18 service needed for this proof).
+    await prisma.$executeRawUnsafe(`DELETE FROM sales_crm_configurations WHERE key LIKE 'communication-templates%'`);
+    await prisma.salesCrmConfiguration.create({ data: { key: 'communication-templates', version: 1, updatedById: OWNER, config: { templates: [
+      { id: 'tpl_s19b', name: 'S19B intro', channel: 'email', category: 'intro', subject: 'Hello {{contact_person}}', body: 'Dear {{contact_person}} at {{company_name}}, reach me at {{sender_email}}.', status: 'active', revision: 1, createdAt: new Date().toISOString(), createdById: OWNER, updatedAt: new Date().toISOString(), updatedById: OWNER },
+    ] } } });
     const row = await prisma.user.findUniqueOrThrow({ where: { id: OWNER }, select: { id: true, name: true, departmentId: true, role: { select: { name: true } } } });
     owner = { ...row, salesCrmEntitlement: await authz.snapshot(OWNER) };
 
@@ -114,6 +123,14 @@ describe('S19B Sales CRM communications: zero outbound on the real stack (Postgr
     expect(results.map((r) => [r.record.channel, r.status, r.idempotentReplay])).toEqual([['email', 'logged_not_sent', false], ['whatsapp', 'logged_not_sent', false], ['teams', 'logged_not_sent', false], ['email', 'logged_not_sent', true]]);
     await comms.context(LEAD, owner);
     await comms.history(LEAD, owner, {});
+    // Slice 2: templates list, preview and a template dispatch (plus its replay) on the same trapped stack.
+    expect((await comms.listTemplates('email')).templates.map((t) => t.id)).toEqual(['tpl_s19b']);
+    const preview = await comms.preview(LEAD, { channel: 'email', destinationRef: 'lead.email', templateId: 'tpl_s19b', templateRevision: 1 }, owner);
+    expect(preview).toMatchObject({ subject: 'Hello Ravi', hiddenPlaceholders: [], canDispatch: true });
+    const templated = await comms.dispatch(LEAD, { channel: 'email', destinationRef: 'lead.email', templateId: 'tpl_s19b', templateRevision: 1, confirm: true }, owner, 's19b-key-tpl-0001');
+    const templatedAgain = await comms.dispatch(LEAD, { channel: 'email', destinationRef: 'lead.email', templateId: 'tpl_s19b', templateRevision: 1, confirm: true }, owner, 's19b-key-tpl-0001');
+    expect([templated.status, templated.idempotentReplay, templatedAgain.idempotentReplay]).toEqual(['logged_not_sent', false, true]);
+    expect(templated.record.template).toMatchObject({ id: 'tpl_s19b', revision: 1 });
 
     expect(attempts).toEqual([]);
     expect((globalThis as any).fetch).not.toHaveBeenCalled();
@@ -122,6 +139,6 @@ describe('S19B Sales CRM communications: zero outbound on the real stack (Postgr
     // The communication event is audit-only: no notification row. The follow-up keeps the existing in-app behaviour.
     expect(await prisma.salesCrmNotification.count({ where: { eventType: 'lead.communication_logged' } })).toBe(0);
     expect(await prisma.leadActivity.count({ where: { leadId: LEAD, stageDetails: { path: ['status'], equals: 'sent' } } })).toBe(0);
-    expect(await prisma.leadActivity.count({ where: { leadId: LEAD, stageDetails: { path: ['kind'], equals: 'communication' } } })).toBe(3);
+    expect(await prisma.leadActivity.count({ where: { leadId: LEAD, stageDetails: { path: ['kind'], equals: 'communication' } } })).toBe(4);
   });
 });

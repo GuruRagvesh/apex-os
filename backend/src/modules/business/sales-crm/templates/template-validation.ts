@@ -47,6 +47,15 @@ function checkText(field: string, value: string, singleLine: boolean) {
   if (SCRIPT_URL.test(value)) throw rejected(field, 'must not contain javascript:, vbscript: or data: URLs');
 }
 
+/**
+ * The same plain-text rules, for text that has already been rendered (WP-19): rendered values come from user-entered
+ * record data, so the result is checked again. Placeholders are not scanned here, because a rendered value may contain
+ * literal braces that are data, not placeholders.
+ */
+export function assertPlainText(field: string, value: string, singleLine: boolean) {
+  checkText(field, value, singleLine);
+}
+
 export function isTemplateChannel(value: unknown): value is TemplateChannel {
   return typeof value === 'string' && (TEMPLATE_CHANNELS as readonly string[]).includes(value);
 }

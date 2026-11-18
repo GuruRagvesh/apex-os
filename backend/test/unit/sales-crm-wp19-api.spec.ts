@@ -24,6 +24,8 @@ describe('WP-19 communications API contract', () => {
     dispatch: jest.fn(async () => ok),
     history: jest.fn(async () => ({ items: [], nextCursor: null })),
     detail: jest.fn(async () => ({ record: { id: 'act1' } })),
+    preview: jest.fn(async () => ({ body: 'x' })),
+    listTemplates: jest.fn(async () => ({ templates: [] })),
   };
 
   beforeAll(async () => {
@@ -52,7 +54,8 @@ describe('WP-19 communications API contract', () => {
     ['an actor field', { actorId: 'u9' }],
     ['a sender field', { senderEmail: 'x@y.test' }],
     ['a raw address', { to: 'x@y.test' }],
-    ['a template id (slice 2)', { templateId: 't1' }],
+    ['a rendered-text field', { renderedBody: 'pre-rendered' }],
+    ['a hidden-value override', { values: { email: 'x@y.test' } }],
     ['a status claim', { status: 'sent' }],
     ['a provider field', { provider: 'resend' }],
   ])('dispatch rejects %s (forbidNonWhitelisted)', async (_label, extra) => {
@@ -100,5 +103,41 @@ describe('WP-19 communications API contract', () => {
     expect(actionsOf(CommunicationsController, 'detail')).toEqual({ workspace: true, actions: ['leads.view'] });
     // D-19.13: integration status only with crm.settings.manage.
     expect(actionsOf(CommunicationStatusController, 'status')).toEqual({ workspace: true, actions: ['crm.settings.manage'] });
+    // Slice 2: R3 templates for composers (D-19.5) and R4 preview, both leads.activity.create.
+    expect(actionsOf(CommunicationStatusController, 'templates')).toEqual({ workspace: true, actions: ['leads.activity.create'] });
+    expect(actionsOf(CommunicationsController, 'preview')).toEqual({ workspace: true, actions: ['leads.activity.create'] });
+  });
+
+  it('R3: channel required, category optional, unknown query fields rejected', async () => {
+    await http().get('/sales-crm/communications/templates?channel=email&category=intro').expect(200);
+    expect(service.listTemplates).toHaveBeenCalledWith('email', 'intro');
+    await http().get('/sales-crm/communications/templates').expect(400);
+    await http().get('/sales-crm/communications/templates?channel=sms').expect(400);
+    await http().get('/sales-crm/communications/templates?channel=email&status=inactive').expect(400);
+    await http().get('/sales-crm/communications/templates?channel=email&category=Bad-Value').expect(400);
+  });
+
+  it('R4 preview: 200, not captured by dispatch; template fields validated; no key, confirm or follow-up object', async () => {
+    await http().post('/sales-crm/leads/l1/communications/preview').send({ channel: 'email', destinationRef: 'lead.email', templateId: 'tpl_email1', templateRevision: 3 }).expect(200);
+    expect(service.preview).toHaveBeenCalledWith('l1', expect.objectContaining({ templateId: 'tpl_email1', templateRevision: 3 }), expect.anything());
+    expect(service.dispatch).not.toHaveBeenCalled();
+    await http().post('/sales-crm/leads/l1/communications/preview').send({ channel: 'email', templateId: 'tpl_email1', templateRevision: 0 }).expect(400);
+    await http().post('/sales-crm/leads/l1/communications/preview').send({ channel: 'email', templateId: 'bad id!', templateRevision: 1 }).expect(400);
+    await http().post('/sales-crm/leads/l1/communications/preview').send({ channel: 'email', body: 'x', confirm: true }).expect(400);
+    await http().post('/sales-crm/leads/l1/communications/preview').send({ channel: 'email', body: 'x', followup: { dueAt: '2027-01-01T10:00:00Z', nextAction: 'x' } }).expect(400);
+    await http().post('/sales-crm/leads/l1/communications/preview').send({ channel: 'email', body: 'x', followupDueAt: '2027-01-01T10:00:00Z' }).expect(200);
+  });
+
+  it('R5 empty-placeholder refusal reaches the client as 400 with the code and keys only', async () => {
+    const { BadRequestException } = await import('@nestjs/common');
+    service.dispatch.mockRejectedValueOnce(new BadRequestException({ code: 'SALES_CRM_COMMUNICATION_PLACEHOLDER_EMPTY', message: 'Some details this message uses are empty on the lead.', keys: ['deal_value'] }));
+    const res = await http().post('/sales-crm/leads/l1/communications').set('X-Idempotency-Key', 'key-00000003').send({ channel: 'email', destinationRef: 'lead.email', templateId: 'tpl_empty', templateRevision: 1, confirm: true }).expect(400);
+    expect(res.body).toMatchObject({ code: 'SALES_CRM_COMMUNICATION_PLACEHOLDER_EMPTY', keys: ['deal_value'] });
+    expect(JSON.stringify(res.body)).not.toMatch(/\[Deal Value\]|₹/);
+  });
+
+  it('R5 dispatch accepts a template reference and an optional body', async () => {
+    await http().post('/sales-crm/leads/l1/communications').set('X-Idempotency-Key', 'key-00000002').send({ channel: 'email', destinationRef: 'lead.email', templateId: 'tpl_email1', templateRevision: 2, confirm: true }).expect(201);
+    expect(service.dispatch).toHaveBeenCalledWith('l1', expect.objectContaining({ templateId: 'tpl_email1', templateRevision: 2 }), expect.anything(), 'key-00000002');
   });
 });

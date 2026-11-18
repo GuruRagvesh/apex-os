@@ -25,9 +25,9 @@ describe('WP-19 no outbound: static', () => {
 
   it('covers every communications file (constants, resolver, destination, mapper, service, controllers, DTOs, port)', () => {
     expect(sources.map((s) => s.path.replace(/\\/g, '/')).sort()).toEqual([
-      'communication-destination.ts', 'communication-mode.resolver.ts', 'communication-response.mapper.ts', 'communication-status.controller.ts',
+      'communication-destination.ts', 'communication-mode.resolver.ts', 'communication-render-context.service.ts', 'communication-response.mapper.ts', 'communication-status.controller.ts', 'communication-templates.reader.ts',
       'communication.constants.ts', 'communications.controller.ts', 'communications.providers.ts', 'communications.service.ts',
-      'dto/communication-context-query.dto.ts', 'dto/communication-history-query.dto.ts', 'dto/dispatch-communication.dto.ts',
+      'dto/communication-context-query.dto.ts', 'dto/communication-history-query.dto.ts', 'dto/communication-templates-query.dto.ts', 'dto/dispatch-communication.dto.ts',
       'providers/communication-provider.port.ts',
     ]);
   });

@@ -26,7 +26,7 @@ export interface CommunicationRecordView {
  * are not Admin / Super Admin or the owner get no subject, body or stage details. For them the destination keeps its
  * class only (no masked value) and Teams recipient ids are withheld. The status is always `logged_not_sent`.
  */
-export function toCommunicationRecord(activity: any, lead: any, user: any, policy: LeadAccessPolicy): CommunicationRecordView {
+export function toCommunicationRecord(activity: any, lead: any, user: any, policy: LeadAccessPolicy, knownTemplateIds?: ReadonlySet<string>): CommunicationRecordView {
   const view: any = toActivityView(activity, lead, user, policy);
   const details: any = view.stageDetails && typeof view.stageDetails === 'object' ? view.stageDetails : null;
   const redacted = details === null;
@@ -42,7 +42,9 @@ export function toCommunicationRecord(activity: any, lead: any, user: any, polic
     body: redacted ? null : (view.message ?? null),
     // The destination class (e.g. lead_email) is not personal data, so it is read from the stored row for every viewer.
     destination: { class: (activity.stageDetails as any)?.destination?.class ?? (channel === 'teams' ? 'internal_recipients' : null), masked: redacted ? null : (details?.destination?.masked ?? null) },
-    template: { id: details?.templateId ?? null, revision: details?.templateRevision ?? null, edited: Boolean(details?.templateEdited), available: Boolean(details?.templateId) },
+    // `available` is false when the record used no template, or the template no longer exists ("Template no longer
+    // available"). Templates are never hard-deleted (WP-18 D11), but a missing one is still handled.
+    template: { id: details?.templateId ?? null, revision: details?.templateRevision ?? null, edited: Boolean(details?.templateEdited), available: Boolean(details?.templateId) && (!knownTemplateIds || knownTemplateIds.has(details.templateId)) },
     contentHash: details?.contentHash ?? null,
     followupId: details?.followupId ?? null,
     actor: { id: activity.createdBy?.id ?? activity.createdById ?? null, name: activity.createdBy?.name ?? null },

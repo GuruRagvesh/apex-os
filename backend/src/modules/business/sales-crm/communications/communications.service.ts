@@ -17,8 +17,8 @@ import { istDate, istTime } from '../followups/followup-time';
 import { LeadAccessPolicy } from '../leads/lead-access.policy';
 import { recordActivityMonotonically } from '../leads/lead-activity-clock';
 import { leadAccessInclude } from '../leads/lead-includes';
-import { scanPlaceholders } from '../templates/template-renderer';
-import { validateTemplateContent } from '../templates/template-validation';
+import { renderTemplate, scanPlaceholders } from '../templates/template-renderer';
+import { assertPlainText, validateTemplateContent } from '../templates/template-validation';
 import {
   COMMUNICATION_ACTIVITY_TYPES,
   COMMUNICATION_ACTIVITY_TYPE_LIST,
@@ -35,11 +35,13 @@ import {
   CommunicationChannel,
   DestinationClass,
 } from './communication.constants';
-import { listDestinations, resolveDestination } from './communication-destination';
+import { listDestinations, resolveDestination, ResolvedDestination } from './communication-destination';
 import { CommunicationModeResolver } from './communication-mode.resolver';
+import { CommunicationRenderContextService, RenderLead, sensitivityOf } from './communication-render-context.service';
 import { CommunicationRecordView, toCommunicationRecord } from './communication-response.mapper';
+import { CommunicationTemplatesReader, ComposerTemplate } from './communication-templates.reader';
 import { CommunicationHistoryQueryDto } from './dto/communication-history-query.dto';
-import { DispatchCommunicationDto } from './dto/dispatch-communication.dto';
+import { CommunicationMessageDto, DispatchCommunicationDto, PreviewCommunicationDto } from './dto/dispatch-communication.dto';
 
 export interface DispatchResult {
   record: CommunicationRecordView;
@@ -51,14 +53,28 @@ export interface DispatchResult {
 
 interface PreparedMessage {
   channel: CommunicationChannel;
-  subject: string;
-  body: string;
   destination: { class: DestinationClass; ref: string | null; masked: string | null };
+  resolvedDestination: ResolvedDestination | null;
   recipients: Array<{ type: 'user' | 'team' | 'department'; id: string }>;
   followup: { dueAt: Date; nextAction: string; type: string } | null;
 }
 
+/** The message after template resolution and single-pass rendering for one viewer. */
+interface ComposedMessage {
+  subject: string;
+  body: string;
+  template: ComposerTemplate | null;
+  templateEdited: boolean;
+  keys: string[];
+  hidden: string[];
+  unavailable: string[];
+  empty: string[];
+}
+
+type Db = Prisma.TransactionClient | PrismaService;
+
 const ACTOR_SELECT = { createdBy: { select: { id: true, name: true } } } as const;
+const normaliseBody = (value: string) => value.replace(/\r\n?/g, '\n').trim();
 
 /**
  * WP-19 communications, LOG_ONLY (plan sections 6-12). A dispatch writes one immutable `LeadActivity`, an optional
@@ -75,6 +91,8 @@ export class CommunicationsService {
     private readonly idempotency: SalesCrmIdempotencyService,
     private readonly authz: SalesCrmAuthorizationService,
     private readonly modes: CommunicationModeResolver,
+    private readonly templates: CommunicationTemplatesReader,
+    private readonly renderContext: CommunicationRenderContextService,
   ) {}
 
   /** R1: mode only. No configuration names, values, provider hosts or credential state. */
@@ -89,6 +107,11 @@ export class CommunicationsService {
     };
   }
 
+  /** R3: active composer templates (D-19.5). */
+  async listTemplates(channel: CommunicationChannel, category?: string) {
+    return { templates: await this.templates.listActive(channel, category) };
+  }
+
   /** R2: what the composer may offer for this lead. Destinations are masked; raw values never leave the server. */
   async context(leadId: string, user: any, channel?: CommunicationChannel) {
     const lead = await this.loadWritableLead(leadId, user);
@@ -101,6 +124,34 @@ export class CommunicationsService {
       channels: channels.map((c) => ({ channel: c, label: COMMUNICATION_CHANNEL_LABELS[c], hasSubject: c !== 'whatsapp', bodyMax: COMMUNICATION_LIMITS.bodyMax[c] })),
       destinations: Object.fromEntries(channels.map((c) => [c, listDestinations(lead, c).map(({ ref, class: klass, label, masked, valid }) => ({ ref, class: klass, label, masked, valid }))])),
       teamsRecipientsAllowed: true,
+    };
+  }
+
+  /**
+   * R4: server-side preview with this viewer's real data. Read-only. Hidden values render as `[Hidden]` and
+   * `meeting_link` as `[Meeting Link Unavailable]`; only their keys are listed.
+   */
+  async preview(leadId: string, dto: PreviewCommunicationDto, user: any) {
+    const lead = await this.loadWritableLead(leadId, user);
+    const destination = dto.channel !== 'teams' && dto.destinationRef ? resolveDestination(lead, dto.channel, dto.destinationRef) : null;
+    const followupDueAt = dto.followupDueAt ? new Date(dto.followupDueAt) : null;
+    const composed = await this.compose(this.prisma, lead, user, dto, { destination, followupDueAt });
+    const mode = this.modes.resolve();
+    return {
+      channel: dto.channel,
+      subject: dto.channel === 'whatsapp' ? null : composed.subject,
+      body: composed.body,
+      length: composed.body.length,
+      limit: COMMUNICATION_LIMITS.bodyMax[dto.channel],
+      placeholders: composed.keys.map((key) => ({ key, sensitivity: sensitivityOf(key) })),
+      hiddenPlaceholders: composed.hidden,
+      unavailablePlaceholders: composed.unavailable,
+      emptyPlaceholders: composed.empty,
+      unknownPlaceholders: [] as string[],
+      template: composed.template ? { id: composed.template.id, revision: composed.template.revision, stale: false, edited: composed.templateEdited } : null,
+      mode: mode.mode,
+      canDispatch: mode.mode !== 'DISABLED' && composed.hidden.length === 0 && composed.unavailable.length === 0 && composed.empty.length === 0,
+      statusLabel: COMMUNICATION_STATUS_LABEL,
     };
   }
 
@@ -121,17 +172,26 @@ export class CommunicationsService {
     if (mode.mode === 'DISABLED') throw new ConflictException({ code: SALES_CRM_ERROR.COMMUNICATION_DISABLED, message: 'Messaging is turned off. Nothing was recorded.' });
     if (dto.confirm !== true) throw new BadRequestException({ code: SALES_CRM_ERROR.COMMUNICATION_CONFIRM_REQUIRED, message: 'Confirm the message before it is logged.' });
 
+    // Early, unlocked pass: fast 400/403/404/409 without opening a transaction. The transaction repeats it under locks.
     const prepared = await this.prepare(lead, dto);
-    const contentHash = createHash('sha256').update(`${prepared.channel}\n${prepared.subject}\n${prepared.body}`).digest('hex');
+    assertDispatchable(await this.compose(this.prisma, lead, user, dto, { destination: prepared.resolvedDestination, followupDueAt: prepared.followup?.dueAt ?? null }));
 
     let outcome: { result: DispatchResult | null; envelopes: SalesCrmDeliveryEnvelope[] };
     try {
       outcome = await this.prisma.$transaction(async (tx) => {
-        // Lock order: lead -> idempotency key. Concurrent dispatches on one lead serialise here, so a second identical
-        // request sees the first one's committed key and replays instead of racing the unique index.
-        await this.revalidateInTransaction(tx, leadId, user);
+        // Lock order: lead -> idempotency key -> templates document (FOR SHARE). Concurrent dispatches on one lead
+        // serialise on the lead, so a second identical request sees the first one's committed key and replays.
+        const viewer = await this.revalidateInTransaction(tx, leadId, user);
         const claim = await this.idempotency.claim(COMMUNICATION_IDEMPOTENCY_SCOPE, key, payload, tx);
         if (claim.replay) return { result: null, envelopes: [] };
+
+        // Authoritative pass on fresh data: the lead row, the template and every placeholder permission as of now.
+        const freshLead = await tx.lead.findUnique({ where: { id: leadId }, include: { ...leadAccessInclude(user), phones: { select: { id: true, type: true, normalizedPhone: true } } } });
+        if (!freshLead) throw new NotFoundException('Lead not found');
+        const destination = prepared.channel === 'teams' ? null : resolveDestination(freshLead, prepared.channel, dto.destinationRef);
+        const composed = await this.compose(tx, freshLead, viewer, dto, { destination, followupDueAt: prepared.followup?.dueAt ?? null, lockTemplate: true });
+        assertDispatchable(composed);
+        const contentHash = createHash('sha256').update(`${prepared.channel}\n${composed.subject}\n${composed.body}`).digest('hex');
 
         const envelopes: SalesCrmDeliveryEnvelope[] = [];
         const occurredAt = new Date();
@@ -153,17 +213,18 @@ export class CommunicationsService {
           await recalculateNextFollowUpAt(tx, leadId);
           envelopes.push(...(await this.events.record(tx, {
             eventType: 'followup.created', aggregateId: created.id, actorId: user.id, leadId, followupId: created.id,
-            title: 'Follow-up Scheduled', message: `Follow-up scheduled for ${lead.company}`, actionUrl: `/sales-crm/leads/${leadId}`,
+            title: 'Follow-up Scheduled', message: `Follow-up scheduled for ${freshLead.company}`, actionUrl: `/sales-crm/leads/${leadId}`,
           })));
         }
 
+        const destinationRecord = destination ? { class: destination.class, ref: destination.ref, masked: destination.masked } : prepared.destination;
         const activity = await tx.leadActivity.create({
           data: {
             leadId,
             activityType: COMMUNICATION_ACTIVITY_TYPES[prepared.channel],
-            comment: prepared.subject || null,
-            message: prepared.body,
-            stage: lead.leadStage,
+            comment: composed.subject || null,
+            message: composed.body,
+            stage: freshLead.leadStage,
             stageDetails: {
               kind: COMMUNICATION_RECORD_KIND,
               v: COMMUNICATION_RECORD_VERSION,
@@ -173,14 +234,15 @@ export class CommunicationsService {
               provider: COMMUNICATION_PROVIDER_NONE,
               providerRef: null,
               failureCategory: null,
-              destination: prepared.destination,
+              destination: destinationRecord,
               ...(prepared.channel === 'teams' ? { recipients: prepared.recipients } : {}),
-              templateId: null,
-              templateRevision: null,
-              templateEdited: false,
+              templateId: composed.template?.id ?? null,
+              templateRevision: composed.template?.revision ?? null,
+              templateCategory: composed.template?.category ?? null,
+              templateEdited: composed.templateEdited,
               contentHash,
-              bodyLength: prepared.body.length,
-              placeholdersUsed: [],
+              bodyLength: composed.body.length,
+              placeholdersUsed: composed.keys,
               idempotencyKey: rawKey,
               followupId: followup?.id ?? null,
               loggedAt: occurredAt.toISOString(),
@@ -196,14 +258,15 @@ export class CommunicationsService {
 
         envelopes.push(...(await this.events.record(tx, {
           eventType: 'lead.communication_logged', aggregateId: leadId, actorId: user.id, leadId,
-          title: 'Message logged (not sent)', message: `${COMMUNICATION_CHANNEL_LABELS[prepared.channel]} message logged on ${lead.company}; nothing was sent`,
+          title: 'Message logged (not sent)', message: `${COMMUNICATION_CHANNEL_LABELS[prepared.channel]} message logged on ${freshLead.company}; nothing was sent`,
           metadata: auditMetadata({
-            activityId: activity.id, channel: prepared.channel, mode: 'LOG_ONLY', status: COMMUNICATION_STATUS, templateId: null, templateRevision: null,
-            contentHash, destinationClass: prepared.destination.class, recipientCount: prepared.channel === 'teams' ? prepared.recipients.length : 1, followupId: followup?.id ?? null,
+            activityId: activity.id, channel: prepared.channel, mode: 'LOG_ONLY', status: COMMUNICATION_STATUS,
+            templateId: composed.template?.id ?? null, templateRevision: composed.template?.revision ?? null, templateEdited: composed.templateEdited, placeholderKeys: composed.keys,
+            contentHash, destinationClass: destinationRecord.class, recipientCount: prepared.channel === 'teams' ? prepared.recipients.length : 1, followupId: followup?.id ?? null,
           }),
         })));
 
-        return { result: this.result(activity, lead, user, followup, false), envelopes };
+        return { result: this.result(activity, freshLead, user, followup, false, true), envelopes };
       });
     } catch (error) {
       // Two identical requests raced past the pre-check: the loser re-reads the winner's committed result.
@@ -235,7 +298,8 @@ export class CommunicationsService {
     }
     const rows = await this.prisma.leadActivity.findMany({ where, orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }], take: limit + 1, include: ACTOR_SELECT });
     const page = rows.slice(0, limit);
-    return { items: page.map((row) => toCommunicationRecord(row, lead, user, this.policy)), nextCursor: rows.length > limit ? page[page.length - 1].id : null };
+    const known = await this.knownTemplates(page);
+    return { items: page.map((row) => toCommunicationRecord(row, lead, user, this.policy, known)), nextCursor: rows.length > limit ? page[page.length - 1].id : null };
   }
 
   /** R7: one communication record. 404 when it is not on this lead or is not a communication record (no IDOR). */
@@ -246,7 +310,7 @@ export class CommunicationsService {
       include: ACTOR_SELECT,
     });
     if (!row) throw new NotFoundException('Communication not found on this lead');
-    return { record: toCommunicationRecord(row, lead, user, this.policy) };
+    return { record: toCommunicationRecord(row, lead, user, this.policy, await this.knownTemplates([row])) };
   }
 
   // ── internals ─────────────────────────────────────────────────────────────
@@ -262,6 +326,7 @@ export class CommunicationsService {
    * Inside the transaction, after locking the lead row: the lead still exists and is not archived, the actor is still
    * active, still holds the Sales CRM workspace and `leads.activity.create`, and still has the owner/Admin
    * relationship (the existing `canMutate` rule, evaluated against the actor's current role; no new role check).
+   * Returns the viewer as of now (current role and entitlement), which the placeholder permissions are evaluated with.
    */
   private async revalidateInTransaction(tx: Prisma.TransactionClient, leadId: string, user: any) {
     const locked = await lockLead(tx, leadId);
@@ -277,24 +342,53 @@ export class CommunicationsService {
     if (!this.policy.canMutate({ ownerId: locked.ownerId }, { ...user, role: actor.role })) {
       throw new ForbiddenException('Only the lead owner or an admin can log a message on this lead');
     }
+    return { ...user, role: actor.role, salesCrmEntitlement: entitlement };
+  }
+
+  /**
+   * Resolves the template (if any), validates the source text with the WP-18 rules, renders once for this viewer and
+   * checks the rendered text again. Manual text (no template) keeps the slice 1 rule: no placeholders at all.
+   */
+  private async compose(db: Db, lead: RenderLead, viewer: any, dto: CommunicationMessageDto, options: { destination: ResolvedDestination | null; followupDueAt: Date | null; lockTemplate?: boolean }): Promise<ComposedMessage> {
+    const channel = dto.channel;
+    const hasId = dto.templateId !== undefined;
+    const hasRevision = dto.templateRevision !== undefined;
+    if (hasId !== hasRevision) {
+      throw new BadRequestException({ code: SALES_CRM_ERROR.SETTINGS_INVALID, message: 'A template needs both templateId and templateRevision.', errors: [{ path: hasId ? 'templateRevision' : 'templateId', message: 'is required with a template' }] });
+    }
+    const template = hasId ? await this.templates.requireUsable(db, { templateId: dto.templateId!, templateRevision: dto.templateRevision!, channel }, { lock: options.lockTemplate }) : null;
+
+    const sourceSubject = dto.subject ?? template?.subject ?? '';
+    const sourceBody = dto.body ?? template?.body;
+    if (!sourceBody) throw new BadRequestException({ code: SALES_CRM_ERROR.SETTINGS_INVALID, message: 'A message body is required.', errors: [{ path: 'body', message: 'is required' }] });
+
+    // WP-18 plain-text rules on the source: tags, script URLs, control characters, channel limits, single-line subject,
+    // no WhatsApp subject, balanced braces and known placeholders only.
+    const content = validateTemplateContent({ channel, subject: sourceSubject, body: sourceBody }, { forPreview: true });
+    if (channel === 'email' && !content.subject) {
+      throw new BadRequestException({ code: SALES_CRM_ERROR.SETTINGS_INVALID, message: 'An email needs a subject.', errors: [{ path: 'subject', message: 'is required for email' }] });
+    }
+    const keys = scanPlaceholders(content.subject, content.body).keys;
+    if (!template && keys.length) {
+      throw new BadRequestException({ code: SALES_CRM_ERROR.COMMUNICATION_PLACEHOLDER_UNRESOLVED, message: 'Placeholders can only be used with a template. Replace them with the actual text.', keys });
+    }
+    const templateEdited = Boolean(template) && (content.subject !== (template!.subject ?? '').trim() || content.body !== normaliseBody(template!.body));
+
+    const context = await this.renderContext.build({ lead, viewer, channel, destination: options.destination, followupDueAt: options.followupDueAt, keys }, db);
+    // Single pass: a substituted value is never scanned again, so a value containing `{{...}}` stays literal text.
+    const subject = renderTemplate(content.subject, context.values).trim();
+    const body = renderTemplate(content.body, context.values).trim();
+    if (subject.length > COMMUNICATION_LIMITS.subjectMax) throw renderedTooLong('subject', COMMUNICATION_LIMITS.subjectMax);
+    if (body.length > COMMUNICATION_LIMITS.bodyMax[channel]) throw renderedTooLong('body', COMMUNICATION_LIMITS.bodyMax[channel]);
+    if (subject) assertPlainText('subject', subject, true);
+    assertPlainText('body', body, false);
+    return { subject, body, template, templateEdited, keys, hidden: context.hidden, unavailable: context.unavailable, empty: context.empty };
   }
 
   private async prepare(lead: any, dto: DispatchCommunicationDto): Promise<PreparedMessage> {
     const channel = dto.channel;
-    // Plain-text rules shared with WP-18 templates: no tags, no script URLs, no control characters, channel limits,
-    // single-line subject, no subject on WhatsApp, balanced and known placeholders.
-    const content = validateTemplateContent({ channel, subject: dto.subject ?? '', body: dto.body }, { forPreview: true });
-    if (channel === 'email' && !content.subject) {
-      throw new BadRequestException({ code: SALES_CRM_ERROR.SETTINGS_INVALID, message: 'An email needs a subject.', errors: [{ path: 'subject', message: 'is required for email' }] });
-    }
-    // Slice 1 logs manual text only. Placeholder rendering with per-viewer authorisation arrives with slice 2, so a
-    // known placeholder is refused here: nothing is ever stored with an unrendered `{{...}}` in it.
-    const placeholders = scanPlaceholders(content.subject, content.body).keys;
-    if (placeholders.length) {
-      throw new BadRequestException({ code: SALES_CRM_ERROR.COMMUNICATION_PLACEHOLDER_UNRESOLVED, message: 'Placeholders cannot be logged yet. Replace them with the actual text.', keys: placeholders });
-    }
-
     let destination: PreparedMessage['destination'];
+    let resolvedDestination: ResolvedDestination | null = null;
     let recipients: PreparedMessage['recipients'] = [];
     if (channel === 'teams') {
       if (dto.destinationRef) throw this.invalidDestination('Teams messages use internal recipients, not a lead destination.');
@@ -302,8 +396,8 @@ export class CommunicationsService {
       destination = { class: 'internal_recipients', ref: null, masked: null };
     } else {
       if (dto.recipients?.length) throw this.invalidDestination('Recipients are only used for Teams.');
-      const resolved = resolveDestination(lead, channel, dto.destinationRef);
-      destination = { class: resolved.class, ref: resolved.ref, masked: resolved.masked };
+      resolvedDestination = resolveDestination(lead, channel, dto.destinationRef);
+      destination = { class: resolvedDestination.class, ref: resolvedDestination.ref, masked: resolvedDestination.masked };
     }
 
     let followup: PreparedMessage['followup'] = null;
@@ -315,7 +409,7 @@ export class CommunicationsService {
       followup = { dueAt, nextAction, type: dto.followup.type?.trim() || 'Follow-up' };
     }
 
-    return { channel, subject: content.subject, body: content.body, destination, recipients, followup };
+    return { channel, destination, resolvedDestination, recipients, followup };
   }
 
   /** D-19.9: internal ids only, each existing and active. Errors list positions, never names or addresses. */
@@ -342,12 +436,12 @@ export class CommunicationsService {
     return new BadRequestException({ code: SALES_CRM_ERROR.COMMUNICATION_DESTINATION_INVALID, message, ...(positions ? { positions } : {}) });
   }
 
-  /** The canonical request (plan section 12): as the client sent it, before any normalisation. */
+  /** The canonical request (plan section 12): as the client sent it, before any normalisation or rendering. */
   private fingerprintPayload(leadId: string, actorId: string, dto: DispatchCommunicationDto) {
     const recipients = [...(dto.recipients ?? [])].map((r) => ({ type: r.type, id: r.id })).sort((a, b) => `${a.type}:${a.id}`.localeCompare(`${b.type}:${b.id}`));
     return {
       leadId, actorId, channel: dto.channel, destinationRef: dto.destinationRef ?? null, recipients,
-      templateId: null, templateRevision: null, subject: dto.subject ?? null, body: dto.body,
+      templateId: dto.templateId ?? null, templateRevision: dto.templateRevision ?? null, subject: dto.subject ?? null, body: dto.body ?? null,
       followup: dto.followup ? { dueAt: dto.followup.dueAt, nextAction: dto.followup.nextAction, type: dto.followup.type ?? null } : null,
       confirm: dto.confirm,
     };
@@ -365,12 +459,39 @@ export class CommunicationsService {
     const followupId = (activity.stageDetails as any)?.followupId as string | null;
     const row = followupId ? await this.prisma.followUp.findUnique({ where: { id: followupId } }) : null;
     const followup = row ? { id: row.id, dueAt: row.dueAt ? row.dueAt.toISOString() : '', nextAction: row.nextAction, type: row.type } : null;
-    return this.result(activity, lead, user, followup, true);
+    const templateId = (activity.stageDetails as any)?.templateId as string | null;
+    return this.result(activity, lead, user, followup, true, templateId ? (await this.templates.knownIds()).has(templateId) : true);
   }
 
-  private result(activity: any, lead: any, user: any, followup: DispatchResult['followup'], idempotentReplay: boolean): DispatchResult {
-    return { record: toCommunicationRecord(activity, lead, user, this.policy), status: COMMUNICATION_STATUS, label: COMMUNICATION_STATUS_LABEL, followup, idempotentReplay };
+  private result(activity: any, lead: any, user: any, followup: DispatchResult['followup'], idempotentReplay: boolean, templateAvailable: boolean): DispatchResult {
+    const known = templateAvailable ? undefined : new Set<string>();
+    return { record: toCommunicationRecord(activity, lead, user, this.policy, known), status: COMMUNICATION_STATUS, label: COMMUNICATION_STATUS_LABEL, followup, idempotentReplay };
   }
+
+  /** Template ids still present in the WP-18 document, read only when a page references a template. */
+  private async knownTemplates(rows: any[]): Promise<Set<string> | undefined> {
+    return rows.some((row) => (row.stageDetails as any)?.templateId) ? this.templates.knownIds() : undefined;
+  }
+}
+
+/**
+ * D-19.10, D-19.11 and the slice 2 review: nothing is logged with a hidden value, an unavailable meeting link or an
+ * empty placeholder rendered as its `[Label]` fallback. Errors carry keys only, never values.
+ */
+function assertDispatchable(composed: ComposedMessage) {
+  if (composed.hidden.length) {
+    throw new ForbiddenException({ code: SALES_CRM_ERROR.COMMUNICATION_PLACEHOLDER_FORBIDDEN, message: 'This message uses details you are not allowed to see.', keys: composed.hidden });
+  }
+  if (composed.unavailable.length) {
+    throw new BadRequestException({ code: SALES_CRM_ERROR.COMMUNICATION_PLACEHOLDER_UNAVAILABLE, message: 'This template needs a value Apex does not have yet (meeting link).', keys: composed.unavailable });
+  }
+  if (composed.empty.length) {
+    throw new BadRequestException({ code: SALES_CRM_ERROR.COMMUNICATION_PLACEHOLDER_EMPTY, message: 'Some details this message uses are empty on the lead. Fill them in or edit the text, then try again.', keys: composed.empty });
+  }
+}
+
+function renderedTooLong(field: 'subject' | 'body', max: number) {
+  return new BadRequestException({ code: SALES_CRM_ERROR.SETTINGS_INVALID, message: `The ${field} is too long once filled in.`, errors: [{ path: field, message: `must be at most ${max} characters after the placeholders are filled in` }] });
 }
 
 /** Audit metadata is built from an allow-list: no subject, body, address, phone, rendered value or secret can enter. */

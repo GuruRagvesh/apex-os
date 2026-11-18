@@ -81,4 +81,4 @@ export type TeamsRecipientType = (typeof TEAMS_RECIPIENT_TYPES)[number];
 export const COMMUNICATION_IDEMPOTENCY_SCOPE = 'lead-communication';
 
 /** The only keys allowed in the `crm.lead.communication_logged` audit metadata (plan 10.2). No text, no address. */
-export const COMMUNICATION_AUDIT_METADATA_KEYS = ['activityId', 'channel', 'mode', 'status', 'templateId', 'templateRevision', 'contentHash', 'destinationClass', 'recipientCount', 'followupId'] as const;
+export const COMMUNICATION_AUDIT_METADATA_KEYS = ['activityId', 'channel', 'mode', 'status', 'templateId', 'templateRevision', 'templateEdited', 'placeholderKeys', 'contentHash', 'destinationClass', 'recipientCount', 'followupId'] as const;

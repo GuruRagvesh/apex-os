@@ -25,6 +25,10 @@ import { CommunicationsService } from '../../src/modules/business/sales-crm/comm
 import { COMMUNICATION_AUDIT_METADATA_KEYS } from '../../src/modules/business/sales-crm/communications/communication.constants';
 import { LeadAccessPolicy } from '../../src/modules/business/sales-crm/leads/lead-access.policy';
 import { LeadActivityService } from '../../src/modules/business/sales-crm/leads/lead-activity.service';
+import { CommunicationRenderContextService } from '../../src/modules/business/sales-crm/communications/communication-render-context.service';
+import { CommunicationTemplatesReader } from '../../src/modules/business/sales-crm/communications/communication-templates.reader';
+import { lockSettingsDocument, lockSettingsName } from '../../src/modules/business/sales-crm/common/sales-crm-row-locks';
+import { TemplatesService } from '../../src/modules/business/sales-crm/templates/templates.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const OWNER = 'u-s19-owner';
@@ -71,8 +75,11 @@ describe('S19 Sales CRM communications: log-only dispatch (PostgreSQL)', () => {
     const policyAccess = new AccessPolicyService(prisma);
     const authz = new SalesCrmAuthorizationService(prisma, { now: () => new Date(), companyTimezone: () => 'Asia/Kolkata' } as any, { create: outbound.apexNotification } as any, { sendEmail: outbound.email } as any);
     const events = overrides.events ?? new SalesCrmEventsService(new SalesCrmAuditService(prisma), new SalesCrmRecipientResolverService(authz), new SalesCrmNotificationService(new SalesCrmRealtimeService(gateway as any)));
-    const comms = new CommunicationsService(prisma, new SalesAccessService(prisma, policyAccess), new LeadAccessPolicy(policyAccess), events, new SalesCrmIdempotencyService(prisma), authz, new CommunicationModeResolver());
-    return { comms, authz, events, policyAccess };
+    const salesAccess = new SalesAccessService(prisma, policyAccess);
+    const leadPolicy = new LeadAccessPolicy(policyAccess);
+    const comms = new CommunicationsService(prisma, salesAccess, leadPolicy, events, new SalesCrmIdempotencyService(prisma), authz, new CommunicationModeResolver(), new CommunicationTemplatesReader(prisma), new CommunicationRenderContextService(prisma, salesAccess, leadPolicy));
+    const templates = new TemplatesService(prisma, new SalesCrmAuditService(prisma), new SalesCrmIdempotencyService(prisma), { deliverAfterCommit: jest.fn() } as any);
+    return { comms, authz, events, policyAccess, templates };
   };
 
   const count = async (sql: string) => Number((await prismaA.$queryRawUnsafe<Array<{ n: bigint }>>(sql))[0].n);
@@ -358,5 +365,154 @@ describe('S19 Sales CRM communications: log-only dispatch (PostgreSQL)', () => {
     expect([...first.items, ...second.items, ...third.items].map((i) => i.id)).toEqual(all.items.map((i) => i.id));
     expect(third.nextCursor).toBeNull();
     expect((await commsA.history(LEAD_B, owner, { channel: 'teams' })).items).toHaveLength(0);
+  });
+
+  describe('slice 2: templates, preview and template dispatch', () => {
+    let templatesA: TemplatesService;
+    let introId: string;
+    let meetingId: string;
+    const LEAD_T = 'lead-s19-templates';
+    const templateComms = (leadId = LEAD_T) => count(`SELECT count(*) AS n FROM sales_lead_activities WHERE "leadId" = '${leadId}' AND "stageDetails"->>'templateId' IS NOT NULL`);
+    const revisionOf = async (id: string) => ((await prismaA.salesCrmConfiguration.findUniqueOrThrow({ where: { key: 'communication-templates' } })).config as any).templates.find((t: any) => t.id === id).revision as number;
+
+    beforeAll(async () => {
+      templatesA = build(prismaA).templates;
+      await prismaA.$executeRawUnsafe(`DELETE FROM sales_crm_configurations WHERE key LIKE 'communication-templates%'`);
+      await prismaA.lead.create({ data: { id: LEAD_T, ownerId: OWNER, departmentId: 'd-s19', company: 'S19 Templates Client', poc: 'Meera', email: RAW_EMAIL, phone: RAW_PHONE, leadStage: 'Level 2', createdById: OWNER } as any });
+      await prismaA.requirement.create({ data: { leadId: LEAD_T, title: 'Cloud bootcamp for 40', ownerId: OWNER } as any });
+      const intro: any = await templatesA.create({ name: 'S19 intro', channel: 'email', category: 'intro', subject: 'Hello {{contact_person}}', body: 'Dear {{contact_person}}, about {{requirement_title}} for {{company_name}}.', reason: 'test' } as any, ADMIN);
+      introId = intro.id;
+      await templatesA.setStatus(introId, { status: 'active', expectedRevision: intro.revision, reason: 'go live' } as any, ADMIN);
+      const meeting: any = await templatesA.create({ name: 'S19 meeting', channel: 'whatsapp', category: 'meeting_reminder', subject: '', body: 'Join {{meeting_link}} on {{follow_up_date}}', reason: 'test' } as any, ADMIN);
+      meetingId = meeting.id;
+      await templatesA.setStatus(meetingId, { status: 'active', expectedRevision: meeting.revision, reason: 'go live' } as any, ADMIN);
+    });
+
+    it('R3 lists active templates; R4 previews with real, scoped data; R5 stores id, exact revision and rendered text', async () => {
+      const owner = await user(OWNER);
+      const list = await commsA.listTemplates('email');
+      expect(list.templates.map((t) => t.id)).toEqual([introId]);
+      const revision = await revisionOf(introId);
+      const preview = await commsA.preview(LEAD_T, { channel: 'email', destinationRef: 'lead.email', templateId: introId, templateRevision: revision }, owner);
+      expect(preview).toMatchObject({ subject: 'Hello Meera', body: 'Dear Meera, about Cloud bootcamp for 40 for S19 Templates Client.', hiddenPlaceholders: [], canDispatch: true });
+      const result = await commsA.dispatch(LEAD_T, { channel: 'email', destinationRef: 'lead.email', templateId: introId, templateRevision: revision, confirm: true }, owner, 's19-key-tpl-0001');
+      expect(result.record).toMatchObject({ subject: 'Hello Meera', template: { id: introId, revision, edited: false, available: true } });
+      const row = await prismaA.leadActivity.findUniqueOrThrow({ where: { id: result.record.id } });
+      expect(row.stageDetails).toMatchObject({ templateId: introId, templateRevision: revision, templateCategory: 'intro', placeholdersUsed: ['contact_person', 'requirement_title', 'company_name'] });
+      const audit = await prismaA.activityLog.findFirstOrThrow({ where: { action: 'crm.lead.communication_logged', entityId: LEAD_T } });
+      expect((audit.details as any).metadata).toMatchObject({ templateId: introId, templateRevision: revision, placeholderKeys: ['contact_person', 'requirement_title', 'company_name'] });
+      expect(JSON.stringify(audit.details)).not.toMatch(/Meera|bootcamp|Hello|Dear/);
+    });
+
+    it('an out-of-scope peer cannot preview the lead (established 403); nothing is rendered for them', async () => {
+      const peer = await user(PEER);
+      // PEER cannot even reach the lead for writing (OWN scope): established 403, nothing rendered.
+      expect((await outcome(commsA.preview(LEAD_T, { channel: 'email', templateId: introId, templateRevision: await revisionOf(introId) }, peer))).status).toBe(403);
+    });
+
+    it('preview then a WP-18 template update: dispatch with the previewed revision is 409 stale and writes nothing', async () => {
+      const owner = await user(OWNER);
+      const before = await templateComms();
+      const previewed = await revisionOf(introId);
+      await commsA.preview(LEAD_T, { channel: 'email', templateId: introId, templateRevision: previewed }, owner);
+      await templatesA.update(introId, { name: 'S19 intro', channel: 'email', category: 'intro', subject: 'Hi {{contact_person}}', body: 'Updated body for {{company_name}}.', expectedRevision: previewed, reason: 'edit' } as any, ADMIN);
+      const result = await outcome(commsA.dispatch(LEAD_T, { channel: 'email', destinationRef: 'lead.email', templateId: introId, templateRevision: previewed, confirm: true }, owner, 's19-key-tpl-stale-01'));
+      expect(result).toMatchObject({ status: 409, code: 'SALES_CRM_TEMPLATE_STALE' });
+      expect(await templateComms()).toBe(before);
+      expect(await count(`SELECT count(*) AS n FROM sales_crm_idempotency_keys WHERE key LIKE '%s19-key-tpl-stale-01'`)).toBe(0);
+      const fresh = await commsA.preview(LEAD_T, { channel: 'email', templateId: introId, templateRevision: previewed + 1 }, owner);
+      expect(fresh.body).toBe('Updated body for S19 Templates Client.');
+    });
+
+    it('template disabled while the dispatch waits for the templates document: 409 inactive and nothing written', async () => {
+      const owner = await user(OWNER);
+      const revision = await revisionOf(introId);
+      const before = await templateComms();
+      let release!: () => void;
+      let locked!: () => void;
+      const lockedP = new Promise<void>((r) => { locked = r; });
+      // Connection B acts as a WP-18 writer: settings name lock, then the document row FOR UPDATE, then the change.
+      const writer = prismaB.$transaction(async (tx) => {
+        await lockSettingsName(tx, 'communication-templates');
+        const row = await lockSettingsDocument(tx, 'communication-templates');
+        locked();
+        await new Promise<void>((r) => { release = r; });
+        const current = await tx.salesCrmConfiguration.findUniqueOrThrow({ where: { key: 'communication-templates' } });
+        const config: any = current.config;
+        const target = config.templates.find((t: any) => t.id === introId);
+        target.status = 'inactive';
+        target.revision += 1;
+        await tx.salesCrmConfiguration.update({ where: { key: 'communication-templates' }, data: { config, version: (row?.version ?? 0) + 1 } });
+      }, { timeout: 30000 });
+      await lockedP;
+      let settled = false;
+      const pending = outcome(commsA.dispatch(LEAD_T, { channel: 'email', destinationRef: 'lead.email', templateId: introId, templateRevision: revision, confirm: true }, owner, 's19-key-tpl-disable-1')).then((r) => { settled = true; return r; });
+      await new Promise((r) => setTimeout(r, 750));
+      expect(settled).toBe(false); // the dispatch is waiting on FOR SHARE behind the writer's FOR UPDATE
+      release();
+      await writer;
+      expect(await pending).toMatchObject({ status: 409, code: 'SALES_CRM_TEMPLATE_INACTIVE' });
+      expect(await templateComms()).toBe(before);
+      // Re-activate for the remaining tests, through WP-18.
+      await templatesA.setStatus(introId, { status: 'active', expectedRevision: revision + 1, reason: 'back' } as any, ADMIN);
+    });
+
+    it('ten simultaneous identical template dispatches on two connections: exactly one record, the rest replay', async () => {
+      const owner = await user(OWNER);
+      const revision = await revisionOf(introId);
+      const before = await templateComms();
+      const body = { channel: 'email' as const, destinationRef: 'lead.email', templateId: introId, templateRevision: revision, confirm: true };
+      const results = await Promise.all(Array.from({ length: 10 }, (_, i) => outcome((i % 2 ? commsB : commsA).dispatch(LEAD_T, body, owner, 's19-key-tpl-race-001'))));
+      expect(results.every((r) => r.status === 200)).toBe(true);
+      expect(new Set(results.map((r) => r.value!.record.id)).size).toBe(1);
+      expect(results.filter((r) => !r.value!.idempotentReplay)).toHaveLength(1);
+      expect(await templateComms()).toBe(before + 1);
+      const conflict = await outcome(commsA.dispatch(LEAD_T, { ...body, body: 'Edited text' }, owner, 's19-key-tpl-race-001'));
+      expect(conflict).toMatchObject({ status: 409, code: 'SALES_CRM_IDEMPOTENCY_CONFLICT' });
+    });
+
+    it('meeting_link: preview shows it unavailable; dispatch is refused and no fake link is stored', async () => {
+      const owner = await user(OWNER);
+      const revision = await revisionOf(meetingId);
+      const preview = await commsA.preview(LEAD_T, { channel: 'whatsapp', destinationRef: 'lead.phone', templateId: meetingId, templateRevision: revision }, owner);
+      expect(preview).toMatchObject({ unavailablePlaceholders: ['meeting_link'], canDispatch: false });
+      expect(preview.body).toContain('[Meeting Link Unavailable]');
+      const refused = await outcome(commsA.dispatch(LEAD_T, { channel: 'whatsapp', destinationRef: 'lead.phone', templateId: meetingId, templateRevision: revision, confirm: true }, owner, 's19-key-tpl-meet-01'));
+      expect(refused).toMatchObject({ status: 400, code: 'SALES_CRM_COMMUNICATION_PLACEHOLDER_UNAVAILABLE' });
+      expect(await count(`SELECT count(*) AS n FROM sales_lead_activities WHERE message LIKE '%Meeting Link%'`)).toBe(0);
+    });
+
+    it('former owner and archived lead: preview follows the established 403/404', async () => {
+      const former = await user(FORMER);
+      expect((await outcome(commsA.preview(LEAD, { channel: 'email', templateId: introId, templateRevision: await revisionOf(introId) }, former))).status).toBe(403);
+      expect((await outcome(commsA.preview(LEAD_ARCHIVED, { channel: 'email', templateId: introId, templateRevision: await revisionOf(introId) }, await user(OWNER)))).status).toBe(404);
+    });
+
+    it('empty placeholder: preview cannot dispatch; dispatch is 400 and consumes nothing; adding the deal lets the same key succeed', async () => {
+      const owner = await user(OWNER);
+      const created: any = await templatesA.create({ name: 'S19 deal value', channel: 'email', category: 'proposal', subject: 'Proposal for {{company_name}}', body: 'Deal value: {{deal_value}}.', reason: 'test' } as any, ADMIN);
+      await templatesA.setStatus(created.id, { status: 'active', expectedRevision: created.revision, reason: 'go live' } as any, ADMIN);
+      const revision = await revisionOf(created.id);
+      const preview = await commsA.preview(LEAD_T, { channel: 'email', destinationRef: 'lead.email', templateId: created.id, templateRevision: revision }, owner);
+      expect(preview).toMatchObject({ body: 'Deal value: [Deal Value].', emptyPlaceholders: ['deal_value'], canDispatch: false });
+
+      const before = { comms: await templateComms(), audits: await audits(), keys: await keys() };
+      const body = { channel: 'email' as const, destinationRef: 'lead.email', templateId: created.id, templateRevision: revision, confirm: true };
+      const refused = await outcome(commsB.dispatch(LEAD_T, body, owner, 's19-key-tpl-empty-01'));
+      expect(refused).toMatchObject({ status: 400, code: 'SALES_CRM_COMMUNICATION_PLACEHOLDER_EMPTY' });
+      expect({ comms: await templateComms(), audits: await audits(), keys: await keys() }).toEqual(before);
+      expect(await count(`SELECT count(*) AS n FROM sales_lead_activities WHERE message LIKE '%[Deal Value]%'`)).toBe(0);
+
+      await prismaA.deal.create({ data: { leadId: LEAD_T, stage: 'Proposal Sent', value: 0, valueNext: 75000, status: 'Active' } as any });
+      const retried = await commsA.dispatch(LEAD_T, body, owner, 's19-key-tpl-empty-01');
+      expect(retried).toMatchObject({ idempotentReplay: false, record: { body: 'Deal value: ₹75,000.' } });
+      expect({ comms: await templateComms(), audits: await audits(), keys: await keys() }).toEqual({ comms: before.comms + 1, audits: before.audits + 1, keys: before.keys + 1 });
+    });
+
+    it('manual-text dispatch still works unchanged alongside templates', async () => {
+      const owner = await user(OWNER);
+      const result = await commsA.dispatch(LEAD_T, email({ body: 'Plain manual text after slice 2.' }), owner, 's19-key-tpl-manual-1');
+      expect(result.record).toMatchObject({ body: 'Plain manual text after slice 2.', template: { id: null, available: false } });
+    });
   });
 });
