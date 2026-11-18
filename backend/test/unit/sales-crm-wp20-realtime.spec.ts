@@ -14,6 +14,7 @@ import { SalesCrmAuditService } from '../../src/modules/business/sales-crm/commo
 import { SalesCrmEventsService } from '../../src/modules/business/sales-crm/common/sales-crm-events.service';
 import { SalesCrmIdempotencyService } from '../../src/modules/business/sales-crm/common/sales-crm-idempotency.service';
 import { SALES_CRM_LIFECYCLE_EVENTS, SalesCrmLifecycleEventCode } from '../../src/modules/business/sales-crm/common/sales-crm-lifecycle-events';
+import { copyFor } from '../../src/modules/business/sales-crm/common/sales-crm-notification-copy';
 import { SalesCrmNotificationService } from '../../src/modules/business/sales-crm/common/sales-crm-notification.service';
 import { SalesCrmRealtimeService } from '../../src/modules/business/sales-crm/common/sales-crm-realtime.service';
 import { SALES_CRM_TOPICS, topicsForEvent } from '../../src/modules/business/sales-crm/common/sales-crm-realtime-topics';
@@ -27,7 +28,7 @@ import { admin, leadPolicy, leadRow } from '../helpers/sales-crm-wp09-fixtures';
 const CODES = Object.keys(SALES_CRM_LIFECYCLE_EVENTS) as SalesCrmLifecycleEventCode[];
 const isAuditOnly = (code: SalesCrmLifecycleEventCode) => {
   const config = SALES_CRM_LIFECYCLE_EVENTS[code];
-  return !config.notifyAdmins && !config.notifyStakeholders;
+  return !config.notifyAdmins && !config.notifyStakeholders && !('explicitOnly' in config && config.explicitOnly);
 };
 
 /** Values that must never leave the durable rows. */
@@ -157,7 +158,8 @@ describe('WP-20 S1 safe realtime envelope', () => {
         c.events.deliverAfterCommit(envelopes);
         payloads.push(...c.emitted.map((e) => e.payload));
         // The durable bell row still holds the real copy.
-        if (!isAuditOnly(code)) expect(c.tx.notification.upsert.mock.calls[0][0].create).toMatchObject({ title: SENTINEL.title, link: SENTINEL.url });
+        // WP-20 S2 (D3): the bell row holds the fixed catalogue copy; producer free text is ignored, only the opaque record id may appear in the link.
+        if (!isAuditOnly(code)) { const row = c.tx.notification.upsert.mock.calls[0][0].create; expect(row).toMatchObject({ title: copyFor(code).title, message: copyFor(code).message }); expect(`${row.title}|${row.message}`).not.toContain(SENTINEL.company); expect(row.link).not.toContain(SENTINEL.url); }
       }
       const socketText = JSON.stringify(payloads);
       for (const value of SENTINEL_VALUES) expect(socketText).not.toContain(value);
@@ -190,6 +192,7 @@ describe('WP-20 S1 safe realtime envelope', () => {
           create: write('lead', ({ data }: any) => ({ id: 'new1', company: data.company, poc: data.poc, email: data.email, ownerId: data.ownerId })),
           findMany: jest.fn(async () => []),
           findUnique: jest.fn(async () => ({ ownerId: 'u2' })),
+          count: jest.fn(async () => 1),
         },
         salesCrmLeadPhone: { createMany: write('phones', {}) },
         salesCrmLeadNote: { create: write('note', {}) },
@@ -198,6 +201,7 @@ describe('WP-20 S1 safe realtime envelope', () => {
         salesCrmNotification: { upsert: write('crm-notification', ({ create }: any) => ({ id: 'crm-1', ...create })) },
         notification: { upsert: write('apex-notification', ({ create }: any) => ({ id: `apex-${create.userId}`, ...create })) },
         $executeRaw: jest.fn(async () => 0),
+        user: { findMany: jest.fn(async ({ where }: any) => (where.id?.in ?? []).map((id: string) => ({ id }))) },
       };
       const prisma: any = {
         lead: { findFirst: jest.fn(async () => null), findUniqueOrThrow: jest.fn(async () => leadRow({ id: 'new1', ownerId: 'u2', owner: { id: 'u2', name: 'U2' } })) },
@@ -218,7 +222,7 @@ describe('WP-20 S1 safe realtime envelope', () => {
       const popup = { popupAllowed: jest.fn(async () => { if (options.popupThrows) throw new Error('prefs down'); return true; }) };
       const authorization = { snapshot: jest.fn(async () => ({ hasWorkspaceAccess: true })) };
       const notifications = new SalesCrmNotificationService(new SalesCrmRealtimeService(gateway as any), popup as any);
-      const events = new SalesCrmEventsService(new SalesCrmAuditService(prisma), new SalesCrmRecipientResolverService(authorization as any), notifications);
+      const events = new SalesCrmEventsService(new SalesCrmAuditService(prisma), new SalesCrmRecipientResolverService(authorization as any, { buildLeadWhereForUser: jest.fn(async () => ({})), buildRequirementWhere: jest.fn(async () => ({})) } as any), notifications);
       const access: any = { buildLeadWhereForUser: jest.fn(async () => ({ deletedAt: null })) };
       const service = new LeadsService(prisma, access, new AccessPolicyService(prisma), { log: jest.fn(async () => undefined) } as any, leadPolicy(), events, new LeadOwnershipRecorder(), { assertEligible: jest.fn(async () => undefined) } as any, new SalesCrmIdempotencyService(prisma as any));
       return { service, order, committed, gateway, tx };

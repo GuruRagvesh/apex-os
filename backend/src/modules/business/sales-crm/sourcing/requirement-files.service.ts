@@ -104,8 +104,8 @@ export class RequirementFilesService {
           });
           // Neither the object reference nor any delivery address is copied into the audit trail or the notification.
           const envelopes = await this.events.record(tx, {
-            eventType: 'requirement.document_added', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Requirement document added', message: `A ${dto.category} file was added to a requirement`,
-            actionUrl: `/sales-crm/requirements-sourcing/${id}`, metadata: { requirementId: id, documentId: document.id, category: dto.category, version: document.version, stored: true },
+            eventType: 'requirement.document_added', aggregateId: id, actorId: actor.id, requirementId: id,
+            metadata: { requirementId: id, documentId: document.id, category: dto.category, version: document.version, stored: true },
           });
           return { result: { documentId: document.id }, envelopes };
         },
@@ -174,7 +174,7 @@ export class RequirementFilesService {
       if (stillUsed === 0) await tx.salesCrmFile.delete({ where: { id: document.file.id } });
       await tx.salesCrmRequirementActivity.create({ data: { requirementId: id, activityType: 'UPDATED', comment: `Document removed: ${document.category} version ${document.version}`, createdById: actor.id } });
       const envelopes = await this.events.record(tx, {
-        eventType: 'requirement.updated', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Requirement document removed', message: 'A stored document was removed from a requirement',
+        eventType: 'requirement.updated', aggregateId: id, actorId: actor.id, requirementId: id,
         metadata: { requirementId: id, documentId, category: document.category, stored: true },
       });
       if (stillUsed === 0) await this.removeObject(document.file.storageKey);

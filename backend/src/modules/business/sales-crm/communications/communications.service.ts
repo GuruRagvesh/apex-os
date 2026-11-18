@@ -213,7 +213,6 @@ export class CommunicationsService {
           await recalculateNextFollowUpAt(tx, leadId);
           envelopes.push(...(await this.events.record(tx, {
             eventType: 'followup.created', aggregateId: created.id, actorId: user.id, leadId, followupId: created.id,
-            title: 'Follow-up Scheduled', message: `Follow-up scheduled for ${freshLead.company}`, actionUrl: `/sales-crm/leads/${leadId}`,
           })));
         }
 
@@ -258,7 +257,6 @@ export class CommunicationsService {
 
         envelopes.push(...(await this.events.record(tx, {
           eventType: 'lead.communication_logged', aggregateId: leadId, actorId: user.id, leadId,
-          title: 'Message logged (not sent)', message: `${COMMUNICATION_CHANNEL_LABELS[prepared.channel]} message logged on ${freshLead.company}; nothing was sent`,
           metadata: auditMetadata({
             activityId: activity.id, channel: prepared.channel, mode: 'LOG_ONLY', status: COMMUNICATION_STATUS,
             templateId: composed.template?.id ?? null, templateRevision: composed.template?.revision ?? null, templateEdited: composed.templateEdited, placeholderKeys: composed.keys,

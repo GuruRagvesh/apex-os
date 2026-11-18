@@ -95,11 +95,11 @@ describe('WP-07 Sales CRM common services', () => {
   describe('recipient resolver and lifecycle service', () => {
     it('keeps only active CRM-entitled stakeholders, excludes the actor, and has no broad fallback', async () => {
       const tx = {
-        lead: { findUnique: jest.fn().mockResolvedValue({ ownerId: 'owner' }) },
-        user: { findMany: jest.fn().mockResolvedValue([{ id: 'admin' }]) },
+        lead: { findUnique: jest.fn().mockResolvedValue({ ownerId: 'owner' }), count: jest.fn().mockResolvedValue(1) },
+        user: { findMany: jest.fn(async ({ where }: any) => (where.id ? where.id.in.map((id: string) => ({ id })) : [{ id: 'admin' }])) },
       };
       const authorization = { snapshot: jest.fn(async (id: string) => ({ hasWorkspaceAccess: id !== 'blocked' })) };
-      const resolver = new SalesCrmRecipientResolverService(authorization as any);
+      const resolver = new SalesCrmRecipientResolverService(authorization as any, { buildLeadWhereForUser: jest.fn(async () => ({})), buildRequirementWhere: jest.fn(async () => ({})) } as any);
       await expect(resolver.resolve(tx as any, { eventType: 'lead.created', actorId: 'actor', leadId: 'lead-1', explicitTargetUserIds: ['blocked'] })).resolves.toEqual(['owner']);
       await expect(resolver.resolve({ lead: { findUnique: jest.fn().mockResolvedValue(null) }, user: { findMany: jest.fn() } } as any, { eventType: 'lead.created', actorId: 'actor', leadId: 'missing' })).resolves.toEqual([]);
     });
@@ -113,7 +113,7 @@ describe('WP-07 Sales CRM common services', () => {
       const recipients = { resolve: jest.fn().mockResolvedValue(['u1']) };
       const notifications = { persistNewBatch: jest.fn().mockResolvedValue([{ userId: 'u1' }]), actorEcho: jest.fn((userId: string) => ({ userId, echo: true })), deliverAfterCommit: jest.fn() };
       const service = new SalesCrmEventsService(audit as any, recipients as any, notifications as any);
-      const result = await service.record({} as any, { eventType: 'lead.created', aggregateId: 'l1', actorId: 'a1', leadId: 'l1', title: 'Created', message: 'Created' });
+      const result = await service.record({} as any, { eventType: 'lead.created', aggregateId: 'l1', actorId: 'a1', leadId: 'l1' });
       expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'a1', action: 'crm.lead.created' }), expect.anything());
       // WP-20: one envelope per recipient plus one actor echo.
       expect(result).toEqual([{ userId: 'u1' }, { userId: 'a1', echo: true }]);

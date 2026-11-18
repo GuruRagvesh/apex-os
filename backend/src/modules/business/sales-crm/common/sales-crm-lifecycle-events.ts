@@ -1,10 +1,11 @@
 export enum SalesCrmNotificationPriority { HIGH = 'HIGH', NORMAL = 'NORMAL', LOW = 'LOW' }
 export type SalesCrmLifecycleEntity = 'lead' | 'requirement' | 'followup' | 'trainer' | 'client' | 'deal' | 'system';
-export interface SalesCrmLifecycleEventConfig { code: string; entityType: SalesCrmLifecycleEntity; priority: SalesCrmNotificationPriority; notifyAdmins: boolean; notifyStakeholders: boolean; includeActor: boolean; }
+export interface SalesCrmLifecycleEventConfig { code: string; entityType: SalesCrmLifecycleEntity; priority: SalesCrmNotificationPriority; notifyAdmins: boolean; notifyStakeholders: boolean; includeActor: boolean; /** D7: notifies only the explicitTargetUserIds the producer names (each scope-checked). */ explicitOnly?: boolean; }
 const normal = SalesCrmNotificationPriority.NORMAL;
 const high = SalesCrmNotificationPriority.HIGH;
 const event = (code: string, entityType: SalesCrmLifecycleEntity, priority = normal, notifyAdmins = false, notifyStakeholders = true, includeActor = false): SalesCrmLifecycleEventConfig => ({ code, entityType, priority, notifyAdmins, notifyStakeholders, includeActor });
 /** Recorded in the audit trail only: no admin or stakeholder notification (D09-10). */
+const explicitOnly = (code: string, entityType: SalesCrmLifecycleEntity): SalesCrmLifecycleEventConfig => ({ ...event(code, entityType, normal, false, false, false), explicitOnly: true });
 const auditOnly = (code: string, entityType: SalesCrmLifecycleEntity): SalesCrmLifecycleEventConfig => event(code, entityType, normal, false, false, false);
 
 export const SALES_CRM_LIFECYCLE_EVENTS = {
@@ -38,10 +39,10 @@ export const SALES_CRM_LIFECYCLE_EVENTS = {
   // WP-19: a message recorded on the lead (LOG_ONLY, nothing delivered). Audit only: no notification is created.
   'lead.communication_logged': auditOnly('lead.communication_logged', 'lead'),
   'lead.note_added': auditOnly('lead.note_added', 'lead'),
-  'lead.owner_changed': auditOnly('lead.owner_changed', 'lead'),
-  'lead.owner_transfer_requested': auditOnly('lead.owner_transfer_requested', 'lead'),
-  'lead.owner_transfer_partially_approved': auditOnly('lead.owner_transfer_partially_approved', 'lead'),
-  'lead.owner_transfer_rejected': auditOnly('lead.owner_transfer_rejected', 'lead'),
+  'lead.owner_changed': explicitOnly('lead.owner_changed', 'lead'),
+  'lead.owner_transfer_requested': explicitOnly('lead.owner_transfer_requested', 'lead'),
+  'lead.owner_transfer_partially_approved': explicitOnly('lead.owner_transfer_partially_approved', 'lead'),
+  'lead.owner_transfer_rejected': explicitOnly('lead.owner_transfer_rejected', 'lead'),
   'followup.updated': auditOnly('followup.updated', 'followup'),
   'followup.deleted': auditOnly('followup.deleted', 'followup'),
   'requirement.updated': auditOnly('requirement.updated', 'requirement'),

@@ -1,42 +1,104 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { SalesAccessService } from '../../../../common/services/sales-access.service';
 import { SalesCrmAuthorizationService } from '../access/sales-crm-authorization.service';
 import { SALES_CRM_LIFECYCLE_EVENTS, SalesCrmLifecycleEventCode } from './sales-crm-lifecycle-events';
 
 export interface SalesCrmRecipientInput { eventType: SalesCrmLifecycleEventCode; actorId?: string | null; leadId?: string | null; requirementId?: string | null; followupId?: string | null; explicitTargetUserIds?: string[]; previousSourcingLeadId?: string | null; newSourcingLeadId?: string | null; }
 
+/** Recipients per event (plan 18/19). The oversight scan is bounded too, so a large profile table cannot stall a write. */
+export const SALES_CRM_MAX_RECIPIENTS = 200;
+const MAX_OVERSIGHT_CANDIDATES = 500;
+const OVERSIGHT_ACTION = 'crm.access.admin';
+
+/**
+ * WP-20 (D5/D7): who is told about a lifecycle event. Direct recipients (explicit targets and the record's
+ * stakeholders) and oversight users (the evaluated `crm.access.admin` action, never a role name) are merged into one
+ * list. Every candidate must hold workspace access and have the record in scope at send time. One entry per user,
+ * capped at SALES_CRM_MAX_RECIPIENTS. Entitlement snapshots are cached for the one call.
+ */
 @Injectable()
 export class SalesCrmRecipientResolverService {
-  constructor(private readonly authorization: SalesCrmAuthorizationService) {}
+  constructor(
+    private readonly authorization: SalesCrmAuthorizationService,
+    private readonly access: SalesAccessService,
+  ) {}
+
   async resolve(tx: Prisma.TransactionClient, input: SalesCrmRecipientInput): Promise<string[]> {
     const config = SALES_CRM_LIFECYCLE_EVENTS[input.eventType];
-    const recipients = new Set((input.explicitTargetUserIds ?? []).filter(Boolean));
+    const direct = new Set<string>((input.explicitTargetUserIds ?? []).filter(Boolean));
+    let followupLeadId: string | null = null;
     if (input.requirementId) {
       const requirement: any = await (tx as any).requirement.findUnique({ where: { id: input.requirementId }, select: { ownerId: true, createdById: true, sourcingLeadId: true, lead: { select: { ownerId: true } } } });
-      if (requirement && config.notifyStakeholders) [requirement.ownerId, requirement.createdById, requirement.sourcingLeadId, requirement.lead?.ownerId].filter(Boolean).forEach((id: string) => recipients.add(id));
+      if (requirement && config.notifyStakeholders) [requirement.ownerId, requirement.createdById, requirement.sourcingLeadId, requirement.lead?.ownerId].filter(Boolean).forEach((id: string) => direct.add(id));
     } else if (input.leadId) {
       const lead: any = await (tx as any).lead.findUnique({ where: { id: input.leadId }, select: { ownerId: true } });
-      if (lead?.ownerId && config.notifyStakeholders) recipients.add(lead.ownerId);
+      if (lead?.ownerId && config.notifyStakeholders) direct.add(lead.ownerId);
     }
     if (input.followupId) {
-      const followup: any = await (tx as any).followUp.findUnique({ where: { id: input.followupId }, select: { createdById: true, lead: { select: { ownerId: true } } } });
-      if (followup?.createdById && config.notifyStakeholders) recipients.add(followup.createdById);
-      if (followup?.lead?.ownerId && config.notifyStakeholders) recipients.add(followup.lead.ownerId);
+      const followup: any = await (tx as any).followUp.findUnique({ where: { id: input.followupId }, select: { createdById: true, leadId: true, lead: { select: { ownerId: true } } } });
+      followupLeadId = followup?.leadId ?? null;
+      if (followup?.createdById && config.notifyStakeholders) direct.add(followup.createdById);
+      if (followup?.lead?.ownerId && config.notifyStakeholders) direct.add(followup.lead.ownerId);
     }
     if (input.eventType === 'requirement.sourcing_lead_changed') {
-      if (input.previousSourcingLeadId) recipients.add(input.previousSourcingLeadId);
-      if (input.newSourcingLeadId) recipients.add(input.newSourcingLeadId);
+      if (input.previousSourcingLeadId) direct.add(input.previousSourcingLeadId);
+      if (input.newSourcingLeadId) direct.add(input.newSourcingLeadId);
     }
+    // Defence in depth: whoever the candidate came from, only active, non-system accounts can receive anything.
+    // The entitlement evaluator also refuses them; this pins it here so a change there cannot widen recipients.
+    const eligibleDirect = new Set<string>();
+    if (direct.size) {
+      const rows: any[] = await (tx as any).user.findMany({ where: { id: { in: [...direct] }, isActive: true, isSystemAccount: false }, select: { id: true } });
+      for (const row of rows) eligibleDirect.add(row.id);
+    }
+    const oversight = new Set<string>();
     if (config.notifyAdmins) {
-      const admins: any[] = await (tx as any).user.findMany({ where: { isActive: true, isSystemAccount: false, role: { name: { in: ['ADMIN', 'SUPER_ADMIN'] } } }, select: { id: true } });
-      admins.forEach((admin) => recipients.add(admin.id));
+      // Active, non-system users with a live CRM access profile; the evaluated action decides below.
+      const rows: any[] = await (tx as any).user.findMany({
+        where: { isActive: true, isSystemAccount: false, salesCrmAccessProfile: { is: { endedAt: null } } },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+        take: MAX_OVERSIGHT_CANDIDATES,
+      });
+      for (const row of rows) if (!direct.has(row.id)) oversight.add(row.id);
     }
-    const allowed: string[] = [];
-    for (const userId of recipients) {
-      if (userId === input.actorId && !config.includeActor) continue;
+
+    const allowed = new Set<string>();
+    const consider = async (userId: string, requireOversightAction: boolean) => {
+      if (allowed.size >= SALES_CRM_MAX_RECIPIENTS || allowed.has(userId)) return;
+      if (userId === input.actorId && !config.includeActor) return;
       const entitlement = await this.authorization.snapshot(userId);
-      if (entitlement.hasWorkspaceAccess) allowed.push(userId);
+      if (!entitlement?.hasWorkspaceAccess) return;
+      if (requireOversightAction && !(entitlement.actions ?? []).includes(OVERSIGHT_ACTION)) return;
+      if (await this.hasRecordScope(tx, userId, entitlement, input, config.entityType, followupLeadId)) allowed.add(userId);
+    };
+    for (const userId of direct) if (eligibleDirect.has(userId)) await consider(userId, false);
+    for (const userId of oversight) await consider(userId, true);
+    return [...allowed];
+  }
+
+  /**
+   * Is the record in this user's scope right now? The where-clause comes from the shared scope builders and is
+   * counted on the transaction client, so a record created in this same transaction is visible. Fails closed.
+   */
+  private async hasRecordScope(tx: Prisma.TransactionClient, userId: string, entitlement: any, input: SalesCrmRecipientInput, entityType: string, followupLeadId: string | null): Promise<boolean> {
+    const user = { id: userId, salesCrmEntitlement: entitlement };
+    try {
+      if (input.requirementId) {
+        const where = await this.access.buildRequirementWhere(user);
+        return (await (tx as any).requirement.count({ where: { AND: [{ id: input.requirementId }, where] } })) > 0;
+      }
+      const leadId = followupLeadId ?? input.leadId;
+      if (leadId) {
+        const where = await this.access.buildLeadWhereForUser({}, user);
+        return (await (tx as any).lead.count({ where: { AND: [{ id: leadId }, where] } })) > 0;
+      }
+      // Workspace-level events (system.alert, import.completed) carry no record. Client, trainer and deal events have no
+      // scope builder here (they are audit-only), so they fail closed instead of guessing.
+      return entityType === 'system';
+    } catch {
+      return false;
     }
-    return [...new Set(allowed)];
   }
 }

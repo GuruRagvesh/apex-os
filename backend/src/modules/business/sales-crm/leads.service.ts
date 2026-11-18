@@ -163,7 +163,6 @@ export class LeadsService {
         }
         const evt = options.suppressEvents ? [] : await this.events.record(tx, {
           eventType: 'lead.created', aggregateId: lead.id, actorId: user.id, leadId: lead.id,
-          title: 'New Lead Created', message: `${user.name ?? 'A user'} created a lead for ${lead.company}`, actionUrl: `/sales-crm/leads/${lead.id}`,
         });
         return { created: lead, warnings: duplicateWarnings, envelopes: evt };
       });
@@ -295,7 +294,7 @@ export class LeadsService {
         // Field names only: contact values never go into the audit trail.
         envelopes = await this.events.record(tx, {
           eventType: 'lead.updated', aggregateId: id, actorId: user.id, leadId: id,
-          title: 'Lead updated', message: `${lead.company} was updated`, metadata: { fields: Object.keys(data) },
+          metadata: { fields: Object.keys(data) },
         });
       });
     } catch (error) {
@@ -323,7 +322,6 @@ export class LeadsService {
       if (archived.count !== 1) return null;
       return this.events.record(tx, {
         eventType: 'lead.archived', aggregateId: id, actorId: user.id, leadId: id,
-        title: 'Lead archived', message: `${lead.company} was archived`,
       });
     });
     if (!envelopes) throw new NotFoundException('Lead not found');
@@ -358,7 +356,8 @@ export class LeadsService {
         await this.recorder.record(tx, { leadId: id, fromOwnerId: lead.ownerId, toOwnerId: newOwner.id, actorId: user.id, reason, stage: lead.leadStage });
         return this.events.record(tx, {
           eventType: 'lead.owner_changed', aggregateId: id, actorId: user.id, leadId: id,
-          title: 'Lead owner changed', message: `${lead.company} was reassigned`, metadata: { fromOwnerId: lead.ownerId, toOwnerId: newOwner.id },
+          explicitTargetUserIds: [newOwner.id], // D7: the new owner only
+          metadata: { fromOwnerId: lead.ownerId, toOwnerId: newOwner.id },
         });
       });
       this.events.deliverAfterCommit(envelopes);
@@ -402,7 +401,8 @@ export class LeadsService {
           await this.recorder.record(tx, { leadId: original.id, fromOwnerId: original.ownerId, toOwnerId: newOwner.id, actorId: user.id, reason, stage: original.leadStage });
           envelopes.push(...(await this.events.record(tx, {
             eventType: 'lead.owner_changed', aggregateId: original.id, actorId: user.id, leadId: original.id,
-            title: 'Lead owner changed', message: 'A lead was reassigned', metadata: { fromOwnerId: original.ownerId, toOwnerId: newOwner.id },
+            explicitTargetUserIds: [newOwner.id],
+            metadata: { fromOwnerId: original.ownerId, toOwnerId: newOwner.id },
           })));
         }
       }
@@ -515,7 +515,6 @@ export class LeadsService {
     await this.prisma.$transaction(async (tx) => {
       await this.events.record(tx, {
         eventType: 'lead.creation_rejected_duplicate', aggregateId: user.id, actorId: user.id,
-        title: 'Duplicate lead rejected', message: 'A lead with the same phone number already exists',
       });
     }).catch(() => undefined);
   }

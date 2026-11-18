@@ -138,8 +138,7 @@ export class OwnershipTransferService {
         aggregateId: leadId,
         actorId: user.id,
         leadId,
-        title: 'Ownership transfer requested',
-        message: `An ownership transfer was requested for ${lead.company}`,
+        explicitTargetUserIds: approvers.map((a) => a.approverId), // D7: the approvers only
         metadata: { requestId: created.id, fromOwnerId: lead.ownerId, toOwnerId: target.id, approverIds: approvers.map((a) => a.approverId) },
       });
       return { created, envelopes };
@@ -229,14 +228,16 @@ export class OwnershipTransferService {
         await this.closeRequest(tx, id, 'REJECTED', now);
         envelopes = await this.events.record(tx, {
           eventType: 'lead.owner_transfer_rejected', aggregateId: request.leadId, actorId: user.id, leadId: request.leadId,
-          title: 'Ownership transfer rejected', message: 'An ownership transfer request was rejected', metadata: meta,
+          explicitTargetUserIds: [request.requestedById], // D7: the requester is told of the decision
+          metadata: meta,
         });
       } else {
         const remaining = await tx.salesCrmOwnershipTransferApproval.count({ where: { requestId: id, decision: { not: 'APPROVED' } } });
         if (remaining > 0) {
           envelopes = await this.events.record(tx, {
             eventType: 'lead.owner_transfer_partially_approved', aggregateId: request.leadId, actorId: user.id, leadId: request.leadId,
-            title: 'Ownership transfer partially approved', message: 'An ownership transfer request was approved by one department', metadata: meta,
+            explicitTargetUserIds: [request.requestedById],
+            metadata: meta,
           });
         } else {
           const completed = await this.complete(tx, request, user.id, now, meta);
@@ -261,7 +262,7 @@ export class OwnershipTransferService {
   /** Final approval: stale checks, owner change, history, former-owner grant, activity, request status. Runs under the request lock. */
   private async complete(
     tx: Prisma.TransactionClient,
-    request: { id: string; leadId: string; fromOwnerId: string | null; toOwnerId: string | null; reason: string },
+    request: { id: string; leadId: string; fromOwnerId: string | null; toOwnerId: string | null; reason: string; requestedById: string },
     actorId: string,
     now: Date,
     meta: Record<string, unknown>,
@@ -292,7 +293,7 @@ export class OwnershipTransferService {
     await this.closeRequest(tx, request.id, 'APPROVED', now);
     const envelopes = await this.events.record(tx, {
       eventType: 'lead.owner_changed', aggregateId: request.leadId, actorId, leadId: request.leadId,
-      title: 'Lead owner changed', message: `${lead.company} was reassigned`,
+      explicitTargetUserIds: [toOwner.id, request.requestedById], // D7: new owner and requester
       metadata: { ...meta, transferRequestId: request.id, fromOwnerId: request.fromOwnerId, toOwnerId: toOwner.id },
     });
     return { envelopes, ownerChange: { from: request.fromOwnerId, to: toOwner.id } };

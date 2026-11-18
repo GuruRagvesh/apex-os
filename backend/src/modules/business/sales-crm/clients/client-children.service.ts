@@ -60,7 +60,6 @@ export class ClientChildrenService {
         });
         const envelopes = await this.events.record(tx, {
           eventType: 'client.activity.created', aggregateId: clientId, actorId: actor.id,
-          title: 'Client activity added', message: 'An activity was added to a client',
           metadata: { clientId, activityId: activity.id, activityType: activity.activityType },
         });
         return { result: this.activityView(activity), envelopes };
@@ -79,7 +78,6 @@ export class ClientChildrenService {
       });
       const envelopes = await this.events.record(tx, {
         eventType: 'client.note.created', aggregateId: clientId, actorId: actor.id,
-        title: 'Client note added', message: 'A note was added to a client',
         metadata: { clientId, noteId: note.id, visibility: note.visibility },
       });
       return { note, envelopes };
@@ -119,7 +117,6 @@ export class ClientChildrenService {
         });
         const envelopes = await this.events.record(tx, {
           eventType: 'client.followup.created', aggregateId: clientId, actorId: actor.id,
-          title: 'Client follow-up scheduled', message: 'A follow-up was scheduled for a client',
           metadata: { clientId, followupId: followup.id, dueAt: dueAt.toISOString() },
         });
         return { result: this.followupView(followup), envelopes };
@@ -153,7 +150,6 @@ export class ClientChildrenService {
       });
       const envelopes = await this.events.record(tx, {
         eventType: 'client.followup.completed', aggregateId: clientId, actorId: actor.id,
-        title: 'Client follow-up completed', message: 'A client follow-up was completed',
         metadata: { clientId, followupId },
       });
       return { followup, envelopes };

@@ -99,8 +99,6 @@ export class RequirementCreationService {
     await tx.salesCrmRequirementActivity.create({ data: { requirementId: created.id, activityType: 'CREATED', comment: `Requirement created: ${created.title}`, createdById: actor.id } });
     const envelopes = await this.events.record(tx, {
       eventType: 'requirement.received', aggregateId: created.id, actorId: actor.id, requirementId: created.id, leadId: lead?.id,
-      title: 'Requirement received', message: `Requirement ${created.title} was created`,
-      actionUrl: `/sales-crm/requirements-sourcing/${created.id}`,
       metadata: { requirementId: created.id, origin },
     });
     return { id: created.id, envelopes };

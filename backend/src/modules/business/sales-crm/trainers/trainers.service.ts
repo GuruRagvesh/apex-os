@@ -160,7 +160,6 @@ export class TrainersService {
         });
         const envelopes = await this.events.record(tx, {
           eventType: 'trainer.created', aggregateId: trainer.id, actorId: actor.id,
-          title: 'Trainer created', message: 'A trainer was created',
           metadata: { trainerId: trainer.id },
         });
         return { trainer, envelopes };
@@ -215,7 +214,6 @@ export class TrainersService {
         });
         const envelopes = await this.events.record(tx, {
           eventType: 'trainer.updated', aggregateId: id, actorId: actor.id,
-          title: 'Trainer updated', message: 'A trainer was updated',
           metadata: { trainerId: id, changedFields: changed as string[] },
         });
         const trainer = await tx.salesCrmTrainer.findUniqueOrThrow({ where: { id }, include: { owner: OWNER_SELECT } });

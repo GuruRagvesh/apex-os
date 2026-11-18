@@ -63,7 +63,6 @@ export class TrainerChildrenService {
         });
         const envelopes = await this.events.record(tx, {
           eventType: 'trainer.activity.created', aggregateId: trainerId, actorId: actor.id,
-          title: 'Trainer activity added', message: 'An activity was added to a trainer',
           metadata: { trainerId, activityId: activity.id },
         });
         return { result: this.activityView(activity), envelopes };
@@ -85,7 +84,6 @@ export class TrainerChildrenService {
       });
       const envelopes = await this.events.record(tx, {
         eventType: 'trainer.feedback.created', aggregateId: trainerId, actorId: actor.id,
-        title: 'Trainer feedback added', message: 'Feedback was added to a trainer',
         metadata: { trainerId, feedbackId: feedback.id, rating: feedback.rating, requirementId: dto.requirementId ?? null },
       });
       return { feedback, envelopes };
@@ -126,7 +124,6 @@ export class TrainerChildrenService {
         // The link itself is not copied into the audit trail.
         const envelopes = await this.events.record(tx, {
           eventType: 'trainer.document.registered', aggregateId: trainerId, actorId: actor.id,
-          title: 'Trainer document link registered', message: 'A document link was registered for a trainer',
           metadata: { trainerId, documentId: document.id, category: document.category, version: document.version },
         });
         return { document, envelopes };

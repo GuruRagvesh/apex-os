@@ -77,7 +77,6 @@ export class FollowupsService {
         const result = await this.lifecycle.processLifecycle(tx, {
           leadId,
           actor: { id: user.id, name: user.name },
-          leadCompany: lead.company,
           dueAt,
           dueAtValidated: true,
           type,
@@ -174,8 +173,6 @@ export class FollowupsService {
         actorId: user.id,
         leadId,
         followupId,
-        title: 'Follow-up updated',
-        message: `A follow-up on ${lead.company} was updated`,
         metadata: {
           followupId,
           before: { status: existing.status, dueAt: existing.dueAt?.toISOString() ?? null, nextAction: existing.nextAction },
@@ -221,7 +218,6 @@ export class FollowupsService {
       const result = await this.lifecycle.processLifecycle(tx, {
         leadId,
         actor: { id: user.id, name: user.name },
-        leadCompany: lead.company,
         completedFollowupId: followupId,
         source: 'COMPLETION',
         sourceStage: lead.leadStage,
@@ -237,9 +233,6 @@ export class FollowupsService {
         actorId: user.id,
         leadId,
         followupId,
-        title: 'Follow-up Completed',
-        message: `${user.name ?? 'A user'} completed a follow-up for ${lead.company}`,
-        actionUrl: `/sales-crm/leads/${leadId}`,
         metadata: { activityId: result.activity.id },
       });
       const activity = await tx.leadActivity.findUniqueOrThrow({ where: { id: result.activity.id }, include: { createdBy: CREATED_BY } });
@@ -252,7 +245,7 @@ export class FollowupsService {
 
   async remove(leadId: string, followupId: string, user: any) {
     this.assertAdmin(user, 'Only an admin can delete follow-ups');
-    const lead = await this.access.findAccessibleLead(leadId, user, undefined, 'write');
+    await this.access.findAccessibleLead(leadId, user, undefined, 'write');
     const envelopes = await this.prisma.$transaction(async (tx) => {
       const locked = await lockLead(tx, leadId);
       if (!locked || locked.deletedAt) throw new NotFoundException('Lead not found');
@@ -269,8 +262,6 @@ export class FollowupsService {
         aggregateId: followupId,
         actorId: user.id,
         leadId,
-        title: 'Follow-up removed',
-        message: `A follow-up on ${lead.company} was removed`,
         metadata: {
           followupId,
           removed: { type: existing.type, status: existing.status, dueAt: existing.dueAt?.toISOString() ?? null, nextAction: existing.nextAction, note: existing.note },

@@ -155,12 +155,12 @@ export class RequirementsService {
       });
       await tx.salesCrmRequirementActivity.create({ data: { requirementId: id, activityType: 'UPDATED', comment: `Requirement updated: ${changed.join(', ')}`, createdById: actor.id } });
       const envelopes = await this.events.record(tx, {
-        eventType: 'requirement.updated', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Requirement updated', message: 'A requirement was updated',
+        eventType: 'requirement.updated', aggregateId: id, actorId: actor.id, requirementId: id,
         metadata: { requirementId: id, changedFields: changed as string[] },
       });
       if (dto.sourcingLeadId !== undefined && dto.sourcingLeadId !== existing.sourcingLeadId) {
         envelopes.push(...(await this.events.record(tx, {
-          eventType: 'requirement.sourcing_lead_changed', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Sourcing lead changed', message: 'The sourcing lead of a requirement changed',
+          eventType: 'requirement.sourcing_lead_changed', aggregateId: id, actorId: actor.id, requirementId: id,
           previousSourcingLeadId: existing.sourcingLeadId, newSourcingLeadId: dto.sourcingLeadId, metadata: { requirementId: id },
         } as any)));
       }
@@ -179,7 +179,7 @@ export class RequirementsService {
         include: { createdBy: PERSON },
       });
       const envelopes = await this.events.record(tx, {
-        eventType: 'requirement.activity_added', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Requirement activity added', message: 'An activity was added to a requirement',
+        eventType: 'requirement.activity_added', aggregateId: id, actorId: actor.id, requirementId: id,
         metadata: { requirementId: id, activityId: activity.id, activityType: activity.activityType },
       });
       return { activity, envelopes };
@@ -198,7 +198,7 @@ export class RequirementsService {
         include: { createdBy: PERSON },
       });
       const envelopes = await this.events.record(tx, {
-        eventType: 'requirement.note_added', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Requirement note added', message: 'A note was added to a requirement',
+        eventType: 'requirement.note_added', aggregateId: id, actorId: actor.id, requirementId: id,
         metadata: { requirementId: id, noteId: note.id, visibility: note.visibility },
       });
       return { note, envelopes };
@@ -221,7 +221,7 @@ export class RequirementsService {
       await tx.requirement.update({ where: { id }, data: { ownerId: dto.ownerId, updatedAt: new Date() } });
       await tx.salesCrmRequirementOwnershipHistory.create({ data: { requirementId: id, previousOwnerId: current.ownerId, newOwnerId: dto.ownerId, changedById: actor.id, reason: dto.reason } });
       const envelopes = await this.events.record(tx, {
-        eventType: 'requirement.owner_changed', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Requirement owner changed', message: 'The owner of a requirement changed',
+        eventType: 'requirement.owner_changed', aggregateId: id, actorId: actor.id, requirementId: id,
         metadata: { requirementId: id, previousOwnerId: current.ownerId, newOwnerId: dto.ownerId },
       });
       return { envelopes };
@@ -243,7 +243,7 @@ export class RequirementsService {
       if (moved.count !== 1) throw new ConflictException({ code: SALES_CRM_ERROR.REQUIREMENT_STATUS_CONFLICT, message: 'The status changed while you were saving. Reload the requirement and try again.' });
       await tx.salesCrmRequirementActivity.create({ data: { requirementId: id, activityType: 'STATUS_CHANGED', comment: `Status changed from ${existing.status} to ${dto.status}`, createdById: actor.id } });
       const envelopes = await this.events.record(tx, {
-        eventType: 'requirement.status_changed', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Requirement status changed', message: `Requirement status changed to ${dto.status}`,
+        eventType: 'requirement.status_changed', aggregateId: id, actorId: actor.id, requirementId: id,
         metadata: { requirementId: id, from: existing.status, to: dto.status },
       });
       return { envelopes };

@@ -4,15 +4,13 @@ import { randomUUID } from 'crypto';
 import { SalesCrmAuditService } from './sales-crm-audit.service';
 import { SalesCrmDeliveryEnvelope } from './sales-crm-common.types';
 import { SALES_CRM_LIFECYCLE_EVENTS, SalesCrmLifecycleEventCode, SalesCrmNotificationPriority } from './sales-crm-lifecycle-events';
+import { copyFor, targetFor } from './sales-crm-notification-copy';
 import { SalesCrmNotificationService } from './sales-crm-notification.service';
 import { SalesCrmRecipientInput, SalesCrmRecipientResolverService } from './sales-crm-recipient-resolver.service';
 
 export interface SalesCrmLifecycleInput extends Omit<SalesCrmRecipientInput, 'eventType'> {
   eventType: SalesCrmLifecycleEventCode;
   aggregateId: string;
-  title: string;
-  message: string;
-  actionUrl?: string | null;
   metadata?: Prisma.InputJsonValue;
 }
 
@@ -39,8 +37,11 @@ export class SalesCrmEventsService {
     }, tx);
 
     // WP-20: audit-only codes notify nobody; they only refresh the actor's own tabs.
-    const auditOnly = !config.notifyAdmins && !config.notifyStakeholders;
+    const auditOnly = !config.notifyAdmins && !config.notifyStakeholders && !config.explicitOnly;
     const targetUserIds = auditOnly ? [] : await this.recipients.resolve(tx, input);
+    // WP-20 (D3): copy and link come from the catalogue, never from the producer; ids only.
+    const copy = copyFor(input.eventType);
+    const actionUrl = targetFor(input.eventType, { leadId: input.leadId, requirementId: input.requirementId, clientId: config.entityType === 'client' ? input.aggregateId : null, trainerId: config.entityType === 'trainer' ? input.aggregateId : null });
     const envelopes = await this.notifications.persistNewBatch(tx, targetUserIds.map((targetUserId) => ({
       sourceEventId,
       actorId: input.actorId,
@@ -51,9 +52,9 @@ export class SalesCrmEventsService {
       leadId: input.leadId,
       requirementId: input.requirementId,
       followupId: input.followupId,
-      actionUrl: input.actionUrl,
-      title: input.title,
-      message: input.message,
+      actionUrl,
+      title: copy.title,
+      message: copy.message,
       metadata: input.metadata,
       apexType: config.priority === SalesCrmNotificationPriority.HIGH ? NotificationType.WARNING : NotificationType.INFO,
     })));

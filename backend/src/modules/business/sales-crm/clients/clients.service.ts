@@ -197,7 +197,6 @@ export class ClientsService {
         });
         const envelopes = await this.events.record(tx, {
           eventType: 'client.created', aggregateId: client.id, actorId: actor.id,
-          title: 'Client created', message: `Client ${client.companyName} was created`,
           metadata: { clientId: client.id },
         });
         return { client, envelopes };
@@ -268,7 +267,6 @@ export class ClientsService {
         }
         const envelopes = await this.events.record(tx, {
           eventType: 'client.updated', aggregateId: id, actorId: actor.id,
-          title: 'Client updated', message: 'A client was updated',
           metadata: { clientId: id, changedFields: changed as string[] },
         });
         const client = await tx.salesCrmClient.findUniqueOrThrow({ where: { id }, include: { owner: OWNER_SELECT, contacts: { where: { archivedAt: null }, orderBy: [...CONTACT_ORDER] } } });

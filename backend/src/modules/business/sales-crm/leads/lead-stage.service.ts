@@ -132,7 +132,6 @@ export class LeadStageService {
       const result = await this.lifecycle.processLifecycle(tx, {
         leadId: id,
         actor: { id: user.id, name: user.name },
-        leadCompany: lead.company,
         completedFollowupId: dto.completedFollowupId,
         dueAt,
         type: followupType,
@@ -154,9 +153,6 @@ export class LeadStageService {
         aggregateId: id,
         actorId: user.id,
         leadId: id,
-        title: 'Lead Stage Changed',
-        message: `Lead ${lead.company} moved from ${lead.leadStage} to ${dto.stage}`,
-        actionUrl: `/sales-crm/leads/${id}`,
       });
       // The requirement is created inside the same transaction: if it fails (an inactive sourcing lead, a duplicate request
       // key) the stage change, follow-up and events roll back with it, and a replay finds both or neither.

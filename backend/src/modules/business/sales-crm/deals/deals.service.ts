@@ -96,7 +96,7 @@ export class DealsService {
         });
         const envelopes = await this.events.record(tx, {
           eventType: 'deal.created', aggregateId: row.id, actorId: user.id, leadId,
-          title: 'Deal created', message: `${user.name ?? 'Someone'} created a deal (${stage}) for ${lead.company}`, actionUrl: '/sales-crm/deals', metadata: { leadId, stage },
+          metadata: { leadId, stage },
         });
         return { result: { id: row.id }, envelopes };
       },
@@ -149,7 +149,7 @@ export class DealsService {
       });
       return this.events.record(tx, {
         eventType: 'deal.updated', aggregateId: id, actorId: user.id, leadId: existing.leadId,
-        title: 'Deal updated', message: `${user.name ?? 'Someone'} updated a deal for ${lead.company}`, actionUrl: '/sales-crm/deals', metadata: { leadId: existing.leadId, stage: dto.stage ?? locked.stage },
+        metadata: { leadId: existing.leadId, stage: dto.stage ?? locked.stage },
       });
     });
     this.events.deliverAfterCommit(envelopes);

@@ -96,7 +96,6 @@ export class LeadCallLogService {
           envelopes.push(
             ...(await this.events.record(tx, {
               eventType: 'followup.created', aggregateId: followup.id, actorId: user.id, leadId: id, followupId: followup.id,
-              title: 'Follow-up Scheduled', message: `Call follow-up scheduled for ${lead.company}`, actionUrl: `/sales-crm/leads/${id}`,
             })),
           );
         }
@@ -104,7 +103,6 @@ export class LeadCallLogService {
         envelopes.push(
           ...(await this.events.record(tx, {
             eventType: 'lead.call_logged', aggregateId: id, actorId: user.id, leadId: id,
-            title: 'Call logged', message: `Call logged on ${lead.company}`,
             metadata: { activityId: activity.id, callOutcome: dto.callOutcome, durationMinutes: dto.durationMinutes, followupCreated: Boolean(followupId) },
           })),
         );

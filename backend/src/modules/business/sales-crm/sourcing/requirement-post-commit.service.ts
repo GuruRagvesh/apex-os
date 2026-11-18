@@ -23,15 +23,15 @@ export class RequirementPostCommitService {
     try {
       const outcome = await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "sales_requirements" WHERE id = ${requirementId} FOR UPDATE`;
-        const requirement = await tx.requirement.findUnique({ where: { id: requirementId }, select: { id: true, title: true, technologyOrTopic: true } });
+        const requirement = await tx.requirement.findUnique({ where: { id: requirementId }, select: { id: true, technologyOrTopic: true } });
         if (!requirement) return { envelopes: [] as any[] };
         if (this.matching.parseTechnologies(requirement.technologyOrTopic).length === 0) {
           await tx.salesCrmRequirementActivity.create({ data: { requirementId, activityType: 'NOTE', comment: 'Trainer matching skipped because no technologies were provided', metadata: { reason: 'NO_TECHNOLOGIES' }, createdById: actor.id } });
-          return { envelopes: await this.record(tx, 'requirement.unmatched', requirement, actor, 'Trainer matching skipped', 'No technologies were provided for matching.') };
+          return { envelopes: await this.record(tx, 'requirement.unmatched', requirement.id, actor) };
         }
         const matches = await this.matching.calculateAndStoreMatches(tx, requirementId);
         await tx.salesCrmRequirementActivity.create({ data: { requirementId, activityType: 'NOTE', comment: `${matches.length} matching trainer profile(s) found`, metadata: { matchCount: matches.length }, createdById: actor.id } });
-        return { envelopes: await this.record(tx, matches.length > 0 ? 'requirement.matched' : 'requirement.unmatched', requirement, actor, 'Trainer matching completed', `${matches.length} matching trainer profile(s) found for "${requirement.title}"`) };
+        return { envelopes: await this.record(tx, matches.length > 0 ? 'requirement.matched' : 'requirement.unmatched', requirement.id, actor) };
       });
       this.events.deliverAfterCommit(outcome.envelopes);
     } catch (error) {
@@ -39,7 +39,7 @@ export class RequirementPostCommitService {
       try {
         const envelopes = await this.prisma.$transaction(async (tx) => {
           await tx.salesCrmRequirementActivity.create({ data: { requirementId, activityType: 'NOTE', comment: 'Trainer matching failed and can be retried', metadata: { error: error instanceof Error ? error.message.slice(0, 500) : 'Unknown error' }, createdById: actor.id } });
-          return this.record(tx, 'requirement.matching_failed', { id: requirementId, title: 'requirement' }, actor, 'Trainer matching failed', 'Trainer matching failed and can be retried.');
+          return this.record(tx, 'requirement.matching_failed', requirementId, actor);
         });
         this.events.deliverAfterCommit(envelopes);
       } catch (inner) {
@@ -48,7 +48,7 @@ export class RequirementPostCommitService {
     }
   }
 
-  private record(tx: Prisma.TransactionClient, eventType: 'requirement.matched' | 'requirement.unmatched' | 'requirement.matching_failed', requirement: { id: string; title: string }, actor: { id: string }, title: string, message: string) {
-    return this.events.record(tx, { eventType, aggregateId: requirement.id, actorId: actor.id, requirementId: requirement.id, title, message, actionUrl: `/sales-crm/requirements-sourcing/${requirement.id}`, metadata: { requirementId: requirement.id } });
+  private record(tx: Prisma.TransactionClient, eventType: 'requirement.matched' | 'requirement.unmatched' | 'requirement.matching_failed', requirementId: string, actor: { id: string }) {
+    return this.events.record(tx, { eventType, aggregateId: requirementId, actorId: actor.id, requirementId, metadata: { requirementId } });
   }
 }

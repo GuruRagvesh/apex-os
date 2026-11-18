@@ -90,7 +90,7 @@ export class SourcingService {
       await this.lock(tx, id);
       const top10 = await this.matching.calculateAndStoreMatches(tx, id);
       const envelopes = await this.events.record(tx, {
-        eventType: 'requirement.matches_recalculated', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Trainer matches recalculated', message: 'The trainer matches of a requirement were recalculated',
+        eventType: 'requirement.matches_recalculated', aggregateId: id, actorId: actor.id, requirementId: id,
         metadata: { requirementId: id, matches: top10.length },
       });
       return { envelopes };
@@ -118,8 +118,8 @@ export class SourcingService {
         });
         await tx.salesCrmRequirementActivity.create({ data: { requirementId: id, activityType: 'TRAINER_SELECTED', comment: `Trainer selected: ${trainer.firstName} ${trainer.lastName}`, metadata: { trainerId: trainer.id }, createdById: actor.id } });
         const envelopes = await this.events.record(tx, {
-          eventType: 'requirement.trainer_selected', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Trainer selected', message: `Trainer ${trainer.firstName} ${trainer.lastName} was selected for a requirement`,
-          actionUrl: `/sales-crm/requirements-sourcing/${id}`, metadata: { requirementId: id, trainerId: trainer.id },
+          eventType: 'requirement.trainer_selected', aggregateId: id, actorId: actor.id, requirementId: id,
+          metadata: { requirementId: id, trainerId: trainer.id },
         });
         return { mapping, envelopes };
       });
@@ -145,8 +145,8 @@ export class SourcingService {
       await tx.salesCrmRequirementTrainer.createMany({ data: fresh.map((trainer) => ({ requirementId: id, trainerId: trainer.id, status: 'SELECTED' as const })), skipDuplicates: true });
       await tx.salesCrmRequirementActivity.create({ data: { requirementId: id, activityType: 'TRAINER_SELECTED', comment: `${fresh.length} trainer(s) selected: ${fresh.map((t) => `${t.firstName} ${t.lastName}`).join(', ')}`, metadata: { trainerIds: fresh.map((t) => t.id) }, createdById: actor.id } });
       const envelopes = await this.events.record(tx, {
-        eventType: 'requirement.trainer_selected', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Trainers selected', message: `${fresh.length} trainer(s) were selected for a requirement`,
-        actionUrl: `/sales-crm/requirements-sourcing/${id}`, metadata: { requirementId: id, trainerIds: fresh.map((t) => t.id) },
+        eventType: 'requirement.trainer_selected', aggregateId: id, actorId: actor.id, requirementId: id,
+        metadata: { requirementId: id, trainerIds: fresh.map((t) => t.id) },
       });
       return { count: fresh.length, envelopes };
     });
@@ -189,7 +189,7 @@ export class SourcingService {
       const type = dto.status === 'APPROVED' ? 'TRAINER_APPROVED' : dto.status === 'REJECTED' ? 'TRAINER_REJECTED' : 'TRAINER_SELECTED';
       await tx.salesCrmRequirementActivity.create({ data: { requirementId: id, activityType: type, comment: `${mapping.trainer.firstName} ${mapping.trainer.lastName}: ${dto.status}`, metadata: { trainerId: mapping.trainerId, mappingId }, createdById: actor.id } });
       const envelopes = await this.events.record(tx, {
-        eventType: 'requirement.trainer_reviewed', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Trainer reviewed', message: `A trainer was ${dto.status.toLowerCase()} for a requirement`,
+        eventType: 'requirement.trainer_reviewed', aggregateId: id, actorId: actor.id, requirementId: id,
         metadata: { requirementId: id, mappingId, trainerId: mapping.trainerId, status: dto.status },
       });
       return { mapping, envelopes };
@@ -240,7 +240,7 @@ export class SourcingService {
           await tx.salesCrmRequirementActivity.create({ data: { requirementId: id, activityType: 'TRANSFERRED_TO_PIPELINE', comment: 'Requirement transferred from sourcing to fulfilled requirements', createdById: actor.id } });
           // Audit-only: one record, no notification, so a retry can never notify twice.
           const envelopes = await this.events.record(tx, {
-            eventType: 'requirement.transferred_to_pipeline', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Requirement transferred', message: 'A requirement was transferred to fulfilment',
+            eventType: 'requirement.transferred_to_pipeline', aggregateId: id, actorId: actor.id, requirementId: id,
             metadata: { requirementId: id },
           });
           return { result: { id }, envelopes };
@@ -277,8 +277,8 @@ export class SourcingService {
         await tx.salesCrmRequirementActivity.create({ data: { requirementId: id, activityType: 'UPDATED', comment: `Document link added: ${dto.category} version ${document.version}`, metadata: { documentId: document.id }, createdById: actor.id } });
         // The link itself is not copied into the audit trail or the notification.
         const envelopes = await this.events.record(tx, {
-          eventType: 'requirement.document_added', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Requirement document added', message: `A ${dto.category} link was added to a requirement`,
-          actionUrl: `/sales-crm/requirements-sourcing/${id}`, metadata: { requirementId: id, documentId: document.id, category: dto.category, version: document.version },
+          eventType: 'requirement.document_added', aggregateId: id, actorId: actor.id, requirementId: id,
+          metadata: { requirementId: id, documentId: document.id, category: dto.category, version: document.version },
         });
         return { document, envelopes };
       });
@@ -306,7 +306,7 @@ export class SourcingService {
       await tx.salesCrmFile.delete({ where: { id: document.file.id } });
       await tx.salesCrmRequirementActivity.create({ data: { requirementId: id, activityType: 'UPDATED', comment: `Document link removed: ${document.category} version ${document.version}`, createdById: actor.id } });
       const envelopes = await this.events.record(tx, {
-        eventType: 'requirement.updated', aggregateId: id, actorId: actor.id, requirementId: id, title: 'Requirement document removed', message: 'A document link was removed from a requirement',
+        eventType: 'requirement.updated', aggregateId: id, actorId: actor.id, requirementId: id,
         metadata: { requirementId: id, documentId, category: document.category },
       });
       return { envelopes };

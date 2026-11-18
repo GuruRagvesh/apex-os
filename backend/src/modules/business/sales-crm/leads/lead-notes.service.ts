@@ -34,7 +34,7 @@ export class LeadNotesService {
       await recordActivityMonotonically(tx, id, now);
       const envelopes = await this.events.record(tx, {
         eventType: 'lead.note_added', aggregateId: id, actorId: user.id, leadId: id,
-        title: 'Note added', message: `A note was added to ${lead.company}`, metadata: { noteId: note.id },
+        metadata: { noteId: note.id },
       });
       return { note, envelopes };
     });

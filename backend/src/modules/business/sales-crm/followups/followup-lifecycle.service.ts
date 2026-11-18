@@ -8,7 +8,6 @@ import { istDate, istTime } from './followup-time';
 export interface FollowupLifecycleParams {
   leadId: string;
   actor: { id: string; name?: string | null };
-  leadCompany: string;
   /** Completes this pending follow-up of the lead (guarded). */
   completedFollowupId?: string;
   /** Creates a follow-up due at this instant (must be in the future). */
@@ -120,9 +119,6 @@ export class FollowupLifecycleService {
           actorId: params.actor.id,
           leadId: params.leadId,
           followupId: createdFollowupId,
-          title: 'Follow-up Scheduled',
-          message: `${params.type} follow-up scheduled for ${params.leadCompany} on ${params.dueAt.toISOString()}`,
-          actionUrl: `/sales-crm/leads/${params.leadId}`,
         })),
       );
     }

@@ -148,9 +148,6 @@ export class LeadActivityService {
             actorId: user.id,
             leadId: id,
             followupId: created.id,
-            title: 'Follow-up Scheduled',
-            message: `${created.type} follow-up scheduled for ${lead.company}`,
-            actionUrl: `/sales-crm/leads/${id}`,
           })),
         );
       }
@@ -159,8 +156,8 @@ export class LeadActivityService {
 
       envelopes.push(
         ...(await this.events.record(tx, legacyStage
-          ? { eventType: 'lead.stage_changed', aggregateId: id, actorId: user.id, leadId: id, title: 'Lead Stage Changed', message: `Lead ${lead.company} moved from ${lead.leadStage} to ${legacyStage}`, actionUrl: `/sales-crm/leads/${id}` }
-          : { eventType: 'lead.activity_added', aggregateId: id, actorId: user.id, leadId: id, title: 'Activity added', message: `${activity.activityType} on ${lead.company}`, actionUrl: `/sales-crm/leads/${id}`, metadata: { activityId: activity.id, followupCreated: Boolean(followupId) } })),
+          ? { eventType: 'lead.stage_changed', aggregateId: id, actorId: user.id, leadId: id,  }
+          : { eventType: 'lead.activity_added', aggregateId: id, actorId: user.id, leadId: id, metadata: { activityId: activity.id, followupCreated: Boolean(followupId) } })),
       );
       return { activity, followupId, envelopes };
     });
@@ -200,7 +197,7 @@ export class LeadActivityService {
       await recalculateLastActivityDate(tx, id);
       const envelopes = await this.events.record(tx, {
         eventType: 'lead.activity_updated', aggregateId: id, actorId: user.id, leadId: id,
-        title: 'Activity corrected', message: `An activity on ${lead.company} was corrected`, metadata: { activityId, before: { comment: existing.comment, message: existing.message } },
+        metadata: { activityId, before: { comment: existing.comment, message: existing.message } },
       });
       return { updated, envelopes };
     });
@@ -209,7 +206,7 @@ export class LeadActivityService {
   }
 
   async remove(id: string, activityId: string, user: any): Promise<void> {
-    const lead = await this.access.findAccessibleLead(id, user, undefined, 'write');
+    await this.access.findAccessibleLead(id, user, undefined, 'write');
     const existing = await this.prisma.leadActivity.findUnique({ where: { id: activityId } });
     if (!existing || existing.leadId !== id) throw new NotFoundException('Activity not found on this lead');
     assertNotCommunicationRecord(existing);
@@ -218,7 +215,7 @@ export class LeadActivityService {
       await recalculateLastActivityDate(tx, id);
       return this.events.record(tx, {
         eventType: 'lead.activity_deleted', aggregateId: id, actorId: user.id, leadId: id,
-        title: 'Activity removed', message: `An activity on ${lead.company} was removed`, metadata: { activityId, removed: { activityType: existing.activityType, comment: existing.comment } },
+        metadata: { activityId, removed: { activityType: existing.activityType, comment: existing.comment } },
       });
     });
     this.events.deliverAfterCommit(envelopes);
