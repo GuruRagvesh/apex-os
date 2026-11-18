@@ -57,6 +57,35 @@ export type {
   SalesCrmTemplateRevision,
   SalesCrmTemplatePreview,
 } from './sales-crm-settings-api';
+export {
+  salesCrmCommunicationsApi,
+  newCommunicationIdempotencyKey,
+  SALES_CRM_COMMUNICATION_ERRORS,
+  SALES_CRM_COMMUNICATION_STATUS_LABEL,
+} from './sales-crm-communications-api';
+export type {
+  SalesCrmCommunicationChannel,
+  SalesCrmCommunicationMode,
+  SalesCrmCommunicationModeReason,
+  SalesCrmCommunicationStatus,
+  SalesCrmDestinationClass,
+  SalesCrmPlaceholderSensitivity,
+  SalesCrmTeamsRecipient,
+  SalesCrmCommunicationStatusView,
+  SalesCrmCommunicationDestination,
+  SalesCrmCommunicationContext,
+  SalesCrmComposerTemplate,
+  SalesCrmCommunicationMessage,
+  SalesCrmCommunicationPreviewInput,
+  SalesCrmCommunicationPreview,
+  SalesCrmCommunicationFollowupInput,
+  SalesCrmCommunicationDispatchInput,
+  SalesCrmCommunicationRecord,
+  SalesCrmCommunicationDispatchResult,
+  SalesCrmCommunicationHistoryOptions,
+  SalesCrmCommunicationHistoryPage,
+  SalesCrmCommunicationErrorCode,
+} from './sales-crm-communications-api';
 export { salesCrmAuditApi, SALES_CRM_AUDIT_ERRORS, SALES_CRM_AUDIT_HIDDEN, SALES_CRM_AUDIT_REDACTED } from './sales-crm-audit-api';
 export type {
   SalesCrmAuditSource,
