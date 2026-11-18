@@ -1,4 +1,5 @@
 import { NotificationType, Prisma } from '@prisma/client';
+import type { SalesCrmTopic } from './sales-crm-realtime-topics';
 
 export type SalesCrmDb = Prisma.TransactionClient;
 
@@ -9,19 +10,20 @@ export interface SalesCrmStoredFileInput {
   buffer: Buffer;
 }
 
+/**
+ * WP-20: what is delivered after commit. Only ids and topics: the socket
+ * payload built from it carries no title, message or record data.
+ */
 export interface SalesCrmDeliveryEnvelope {
+  /** The room the envelope goes to (recipient, or the actor for the echo). */
   userId: string;
-  eventKey: string;
-  notification: {
-    id: string;
-    title: string;
-    message: string;
-    type: NotificationType;
-    link: string | null;
-    entityId: string | null;
-    entityType: string | null;
-    dedupeKey: string | null;
-  };
+  /** The lifecycle sourceEventId, used by clients for duplicate suppression. */
+  eventId: string;
+  /** The recipient's Apex notification id; null for the actor echo. */
+  notificationId: string | null;
+  topics: SalesCrmTopic[];
+  /** Preferences and quiet hours allow a popup toast. */
+  popup: boolean;
 }
 
 export interface SalesCrmNotificationInput {

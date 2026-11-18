@@ -58,13 +58,7 @@ export class NotificationEventService {
     }
   ) {
     // 1. Fetch user preferences
-    let prefs: any = {};
-    try {
-      prefs = await this.usersService.getPreferences(userId);
-    } catch (e) {
-      // Fallback
-    }
-    const resolvedPrefs = { ...NOTIF_DEFAULTS, ...prefs };
+    const resolvedPrefs = await this.resolvedPreferences(userId);
 
     // 2. Preferences decide the delivery channels only (spec §4). The
     //    Notification Center row below is created whatever they say.
@@ -96,11 +90,7 @@ export class NotificationEventService {
     if (!created) return notification;
 
     // 4. Check quiet hours for real-time socket delivery
-    const quietFrom = resolvedPrefs.quietFrom || '22:00';
-    const quietTo = resolvedPrefs.quietTo || '08:00';
-    const userTimezone = resolvedPrefs.timezone || 'Asia/Kolkata';
-
-    const inQuietHours = resolvedPrefs.quietHoursEnabled !== false && this.isInQuietHours(quietFrom, quietTo, userTimezone, this.tva.now());
+    const inQuietHours = this.quietHoursNow(resolvedPrefs);
 
     if (!inQuietHours && channels.popup) {
       // 5. Deliver real-time socket notification
@@ -113,6 +103,33 @@ export class NotificationEventService {
     }
 
     return notification;
+  }
+
+  /**
+   * WP-20: whether a popup may be shown for this event now, using the same
+   * preferences and quiet-hours rules as sendNotification. Read-only: it
+   * creates nothing and emits nothing.
+   */
+  async popupAllowed(userId: string, eventKey: string): Promise<boolean> {
+    const resolvedPrefs = await this.resolvedPreferences(userId);
+    return effectiveChannels(resolvedPrefs, eventKey).popup && !this.quietHoursNow(resolvedPrefs);
+  }
+
+  private async resolvedPreferences(userId: string): Promise<any> {
+    let prefs: any = {};
+    try {
+      prefs = await this.usersService.getPreferences(userId);
+    } catch (e) {
+      // Fallback
+    }
+    return { ...NOTIF_DEFAULTS, ...prefs };
+  }
+
+  private quietHoursNow(resolvedPrefs: any): boolean {
+    const quietFrom = resolvedPrefs.quietFrom || '22:00';
+    const quietTo = resolvedPrefs.quietTo || '08:00';
+    const userTimezone = resolvedPrefs.timezone || 'Asia/Kolkata';
+    return resolvedPrefs.quietHoursEnabled !== false && this.isInQuietHours(quietFrom, quietTo, userTimezone, this.tva.now());
   }
 
   isInQuietHours(from: string, to: string, timezone: string, now: Date): boolean {

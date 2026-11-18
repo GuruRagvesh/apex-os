@@ -1,13 +1,23 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, Optional, forwardRef } from '@nestjs/common';
 import { NotificationType, Prisma } from '@prisma/client';
+import { NotificationEventService } from '../../../operations/notifications/notification-event.service';
 import { SalesCrmDeliveryEnvelope, SalesCrmNotificationInput } from './sales-crm-common.types';
 import { SalesCrmRealtimeService } from './sales-crm-realtime.service';
+import { topicsForEvent } from './sales-crm-realtime-topics';
+
+/** Preference key for Sales CRM popups, e.g. `salesCrm.lead.created`. */
+export const salesCrmPopupKey = (eventType: string) => `salesCrm.${eventType}`;
 
 @Injectable()
 export class SalesCrmNotificationService {
-  constructor(private readonly realtime: SalesCrmRealtimeService) {}
+  private readonly logger = new Logger(SalesCrmNotificationService.name);
 
-  /** Historical/import path: CRM history only, with no Apex bell or delivery. */
+  constructor(
+    private readonly realtime: SalesCrmRealtimeService,
+    @Optional() @Inject(forwardRef(() => NotificationEventService)) private readonly notificationEvents?: NotificationEventService,
+  ) {}
+
+  /** Historical/import path: CRM history only, with no Apex bell, no emit and no push. */
   async persistHistorical(tx: Prisma.TransactionClient, input: SalesCrmNotificationInput & { legacyId: string; migrationBatchId: string }) {
     return (tx as any).salesCrmNotification.create({ data: { ...this.crmData(input), sourceEventId: null, legacyId: input.legacyId, migrationBatchId: input.migrationBatchId } });
   }
@@ -22,7 +32,14 @@ export class SalesCrmNotificationService {
       create: { userId: input.targetUserId, title: input.title, message: input.message, type: input.apexType ?? NotificationType.INFO, link: input.actionUrl ?? null, entityId: input.entityId, entityType: 'sales_crm', dedupeKey },
       update: {},
     });
-    return { userId: input.targetUserId, eventKey: input.eventType, notification: { id: apex.id, title: apex.title, message: apex.message, type: apex.type, link: apex.link, entityId: apex.entityId, entityType: apex.entityType, dedupeKey: apex.dedupeKey } };
+    // Only ids, topics and the popup flag leave this method; title/message stay in the durable rows.
+    return {
+      userId: input.targetUserId,
+      eventId: input.sourceEventId,
+      notificationId: apex.id,
+      topics: topicsForEvent(input.eventType),
+      popup: await this.popupAllowed(input.targetUserId, input.eventType),
+    };
   }
 
   async persistNewBatch(tx: Prisma.TransactionClient, inputs: SalesCrmNotificationInput[]) {
@@ -31,8 +48,28 @@ export class SalesCrmNotificationService {
     return envelopes;
   }
 
-  deliverAfterCommit(envelopes: SalesCrmDeliveryEnvelope | SalesCrmDeliveryEnvelope[]) {
-    for (const envelope of Array.isArray(envelopes) ? envelopes : [envelopes]) this.realtime.deliver(envelope);
+  /** Echo for the actor's other tabs: no notification, no popup. */
+  actorEcho(actorId: string, eventId: string, eventType: string): SalesCrmDeliveryEnvelope {
+    return { userId: actorId, eventId, notificationId: null, topics: topicsForEvent(eventType), popup: false };
+  }
+
+  /** Best effort, after commit: a failing emit is logged and never reaches the caller. */
+  deliverAfterCommit(envelopes: SalesCrmDeliveryEnvelope | SalesCrmDeliveryEnvelope[] | null | undefined) {
+    const list = Array.isArray(envelopes) ? envelopes : envelopes ? [envelopes] : [];
+    for (const envelope of list) {
+      try { this.realtime.deliver(envelope); }
+      catch (error: any) { this.logger.warn(`Sales CRM delivery failed: ${error?.message ?? error}`); }
+    }
+  }
+
+  /** Preferences + quiet hours; any failure means no popup (the bell row still exists). */
+  private async popupAllowed(userId: string, eventType: string): Promise<boolean> {
+    if (!this.notificationEvents) return false;
+    try { return (await this.notificationEvents.popupAllowed(userId, salesCrmPopupKey(eventType))) === true; }
+    catch (error: any) {
+      this.logger.warn(`Sales CRM popup check failed: ${error?.message ?? error}`);
+      return false;
+    }
   }
 
   private crmData(input: SalesCrmNotificationInput): Prisma.SalesCrmNotificationUncheckedCreateInput {

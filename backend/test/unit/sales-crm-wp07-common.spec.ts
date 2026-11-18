@@ -77,16 +77,18 @@ describe('WP-07 Sales CRM common services', () => {
       const envelope = await service.persistNew(tx as any, notificationInput({ actionUrl: '/sales-crm/leads/lead-1' }) as any);
       expect(tx.salesCrmNotification.upsert).toHaveBeenCalledTimes(1);
       expect(tx.notification.upsert).toHaveBeenCalledTimes(1);
+      // WP-20: the envelope carries ids and topics only; title/message stay in the durable rows.
+      expect(envelope).toEqual({ userId: 'user-1', eventId: 'event-1', notificationId: 'n1', topics: ['leads', 'dashboard', 'analytics'], popup: false });
       expect(realtime.deliver).not.toHaveBeenCalled();
       service.deliverAfterCommit(envelope);
       expect(realtime.deliver).toHaveBeenCalledWith(envelope);
     });
 
-    it('emits to the target user room through the dedicated CRM gateway helper', () => {
-      const gateway = { emitSalesCrmNotificationToUser: jest.fn() };
+    it('emits the WP-20 changed payload to the target user room through the dedicated CRM gateway helper', () => {
+      const gateway = { emitSalesCrmChanged: jest.fn() };
       const service = new SalesCrmRealtimeService(gateway as any);
-      service.deliver({ userId: 'u1', eventKey: 'lead.created', notification: { id: 'n', title: 't', message: 'm', type: NotificationType.INFO, link: null, entityId: 'l', entityType: 'sales_crm', dedupeKey: 'e' } });
-      expect(gateway.emitSalesCrmNotificationToUser).toHaveBeenCalledWith('u1', expect.objectContaining({ id: 'n' }));
+      service.deliver({ userId: 'u1', eventId: 'e', notificationId: 'n', topics: ['leads'], popup: true });
+      expect(gateway.emitSalesCrmChanged).toHaveBeenCalledWith('u1', { v: 1, id: 'e', n: 'n', t: ['leads'], p: 1 });
     });
   });
 
@@ -109,11 +111,12 @@ describe('WP-07 Sales CRM common services', () => {
       expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).toHaveLength(53); // 46 + four audit-only client and trainer events (WP-13) + two audit-only sourcing events (WP-12) + lead.communication_logged (WP-19)
       const audit = { record: jest.fn() };
       const recipients = { resolve: jest.fn().mockResolvedValue(['u1']) };
-      const notifications = { persistNewBatch: jest.fn().mockResolvedValue([{ userId: 'u1' }]), deliverAfterCommit: jest.fn() };
+      const notifications = { persistNewBatch: jest.fn().mockResolvedValue([{ userId: 'u1' }]), actorEcho: jest.fn((userId: string) => ({ userId, echo: true })), deliverAfterCommit: jest.fn() };
       const service = new SalesCrmEventsService(audit as any, recipients as any, notifications as any);
       const result = await service.record({} as any, { eventType: 'lead.created', aggregateId: 'l1', actorId: 'a1', leadId: 'l1', title: 'Created', message: 'Created' });
       expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'a1', action: 'crm.lead.created' }), expect.anything());
-      expect(result).toEqual([{ userId: 'u1' }]);
+      // WP-20: one envelope per recipient plus one actor echo.
+      expect(result).toEqual([{ userId: 'u1' }, { userId: 'a1', echo: true }]);
       expect(notifications.deliverAfterCommit).not.toHaveBeenCalled();
       service.deliverAfterCommit(result as any);
       expect(notifications.deliverAfterCommit).toHaveBeenCalledWith(result);

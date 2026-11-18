@@ -65,12 +65,12 @@ function makeDb() {
   return { db, state };
 }
 
-function makeService(now = new Date('2026-11-02T12:00:00.000Z')) {
+function makeService(now = new Date('2026-11-02T12:00:00.000Z'), gateway?: any) {
   const { db, state } = makeDb();
   const tva: any = { now: () => now, companyTimezone: () => 'Asia/Kolkata' };
   const notifications: any = { create: jest.fn(async (...args: any[]) => { state.notifications.push(args); }) };
   const email: any = { sendEmail: jest.fn(async () => true) };
-  const service = new SalesCrmAuthorizationService(db, tva, notifications, email);
+  const service = new SalesCrmAuthorizationService(db, tva, notifications, email, gateway);
   return { service, db, state, notifications, email };
 }
 
@@ -93,6 +93,19 @@ describe('SalesCrmAuthorizationService', () => {
     await service.update('boss', 'target', { mode: 'GRANT', functions: ['SALES'], reason: 'New role' });
     expect(notifications.create).toHaveBeenCalledWith('target', 'Sales CRM access granted', expect.stringContaining('Sales'), 'SUCCESS', '/sales-crm', 'target', 'SalesCrmAccess');
     expect(email.sendEmail).toHaveBeenCalledWith('t@example.com', 'You now have Sales CRM access in Apex OS', expect.not.stringContaining('password'));
+  });
+
+  it('WP-20 B-U12: emits sales-crm:access-changed only after the change committed; a throwing gateway changes nothing', async () => {
+    const order: string[] = [];
+    const gateway = { emitSalesCrmAccessChanged: jest.fn(() => { order.push('emit'); throw new Error('socket down'); }) };
+    const { service, db, state } = makeService(undefined, gateway);
+    const inner = db.$transaction.getMockImplementation();
+    db.$transaction.mockImplementation(async (fn: any) => { order.push('begin'); const r = await inner(fn); order.push('commit'); return r; });
+    const out = await service.update('boss', 'target', { mode: 'GRANT', functions: ['SALES'], reason: 'New role' });
+    expect(out.entitlement.hasWorkspaceAccess).toBe(true);
+    expect(order).toEqual(['begin', 'commit', 'emit']);
+    expect(gateway.emitSalesCrmAccessChanged).toHaveBeenCalledWith('target');
+    expect(state.audits).toHaveLength(1);
   });
 
   it('an email failure does not undo the access change', async () => {

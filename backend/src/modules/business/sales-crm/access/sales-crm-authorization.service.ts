@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { EventsGateway } from '../../../platform/gateway/events.gateway';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { NotificationsService } from '../../../operations/notifications/notifications.service';
@@ -75,6 +76,7 @@ export class SalesCrmAuthorizationService {
     private readonly tva: TVAService,
     private readonly notifications: NotificationsService,
     private readonly email: EmailService,
+    @Optional() private readonly gateway?: EventsGateway,
   ) {}
 
   now(): Date {
@@ -503,6 +505,16 @@ export class SalesCrmAuthorizationService {
   }
 
   async sendAccessMessage(userId: string, change: AccessChangeMessage, after: Pick<SalesCrmEntitlement, 'functions'>) {
+    try {
+      await this.deliverAccessMessage(userId, change, after);
+    } finally {
+      // WP-20: tell the user's open tabs to refresh their entitlement (payload { v: 1 }). Best effort.
+      try { this.gateway?.emitSalesCrmAccessChanged(userId); }
+      catch (error: any) { this.logger.warn(`Sales CRM access-changed emit failed: ${error?.message ?? error}`); }
+    }
+  }
+
+  private async deliverAccessMessage(userId: string, change: AccessChangeMessage, after: Pick<SalesCrmEntitlement, 'functions'>) {
     try {
       await this.notifications.create(userId, change.title, change.message, change.type as NotificationType, '/sales-crm', userId, 'SalesCrmAccess');
     } catch (error: any) {

@@ -38,8 +38,10 @@ export class SalesCrmEventsService {
       metadata: { sourceEventId, ...(input.metadata as Record<string, unknown> ?? {}) },
     }, tx);
 
-    const targetUserIds = await this.recipients.resolve(tx, input);
-    return this.notifications.persistNewBatch(tx, targetUserIds.map((targetUserId) => ({
+    // WP-20: audit-only codes notify nobody; they only refresh the actor's own tabs.
+    const auditOnly = !config.notifyAdmins && !config.notifyStakeholders;
+    const targetUserIds = auditOnly ? [] : await this.recipients.resolve(tx, input);
+    const envelopes = await this.notifications.persistNewBatch(tx, targetUserIds.map((targetUserId) => ({
       sourceEventId,
       actorId: input.actorId,
       targetUserId,
@@ -55,9 +57,18 @@ export class SalesCrmEventsService {
       metadata: input.metadata,
       apexType: config.priority === SalesCrmNotificationPriority.HIGH ? NotificationType.WARNING : NotificationType.INFO,
     })));
+    // One echo (n: null) so the actor's other tabs refresh. Skipped when the actor
+    // already has a recipient envelope for this event, which refreshes them too
+    // and must not be dropped by the client's duplicate-id check.
+    if (!envelopes.some((envelope) => envelope.userId === input.actorId)) {
+      envelopes.push(this.notifications.actorEcho(input.actorId, sourceEventId, input.eventType));
+    }
+    return envelopes;
   }
 
+  /** Call only after the transaction resolved. Never throws. */
   deliverAfterCommit(envelopes: SalesCrmDeliveryEnvelope[]) {
-    this.notifications.deliverAfterCommit(envelopes);
+    try { this.notifications.deliverAfterCommit(envelopes); }
+    catch { /* Delivery is best effort and never fails the committed business call. */ }
   }
 }

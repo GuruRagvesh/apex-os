@@ -17,6 +17,15 @@ import { resolveCorsOrigins } from '../../../shared/config/cors-origins';
 // could recover while live updates continued failing their handshake.
 const WS_ORIGINS = resolveCorsOrigins();
 
+/** WP-20 `sales-crm:changed` payload: event id, notification id, topics, popup flag. */
+export interface SalesCrmChangedPayload {
+  v: 1;
+  id: string;
+  n: string | null;
+  t: string[];
+  p: 0 | 1;
+}
+
 @WebSocketGateway({
   cors: { origin: WS_ORIGINS, credentials: true },
   transports: ['websocket', 'polling'],
@@ -111,9 +120,18 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     this.server.to(`user:${userId}`).emit('notification:new', { notification });
   }
 
-  /** Sales CRM uses the same authenticated per-user room, never a global broadcast. */
-  emitSalesCrmNotificationToUser(userId: string, notification: any) {
-    this.server?.to(`user:${userId}`).emit('sales-crm:notification', { notification });
+  /**
+   * WP-20: Sales CRM "something changed" signal, sent only to the user's own
+   * authenticated room. The payload holds ids and topics only; clients refetch
+   * through the authorized API.
+   */
+  emitSalesCrmChanged(userId: string, payload: SalesCrmChangedPayload) {
+    this.server?.to(`user:${userId}`).emit('sales-crm:changed', payload);
+  }
+
+  /** WP-20: the user's Sales CRM access changed; the client refreshes its entitlement. */
+  emitSalesCrmAccessChanged(userId: string) {
+    this.server?.to(`user:${userId}`).emit('sales-crm:access-changed', { v: 1 });
   }
 
   /** Notify the leave owner about an approval/rejection decision */

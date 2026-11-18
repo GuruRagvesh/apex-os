@@ -48,7 +48,7 @@ describe('S19B Sales CRM communications: zero outbound on the real stack (Postgr
   const originalFetch = (globalThis as any).fetch;
   const email = { sendEmail: jest.fn() };
   const apexNotifications = { create: jest.fn() };
-  const gateway = { emitSalesCrmNotificationToUser: jest.fn() };
+  const gateway = { emitSalesCrmChanged: jest.fn() };
 
   beforeAll(async () => {
     assertIsolatedDatabase();

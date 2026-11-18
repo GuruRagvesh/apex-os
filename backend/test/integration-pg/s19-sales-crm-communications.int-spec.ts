@@ -68,7 +68,7 @@ describe('S19 Sales CRM communications: log-only dispatch (PostgreSQL)', () => {
   let activitiesA: LeadActivityService;
   let authzA: SalesCrmAuthorizationService;
   const outbound = { email: jest.fn(), apexNotification: jest.fn(), socket: jest.fn() };
-  const gateway = { emitSalesCrmNotificationToUser: jest.fn() };
+  const gateway = { emitSalesCrmChanged: jest.fn() };
   const savedMode = process.env[SETTING];
 
   const build = (prisma: PrismaService, overrides: { events?: SalesCrmEventsService } = {}) => {
