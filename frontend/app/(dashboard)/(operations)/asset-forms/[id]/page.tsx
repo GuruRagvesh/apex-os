@@ -244,7 +244,7 @@ export default function AssetFormPage() {
       {form.status === 'SENT' && !canFill && (
         <div className="flex items-start gap-2 rounded-card bg-[var(--info-bg)] px-4 py-3 text-sm text-[var(--info-text)]">
           <Info size={16} className="mt-0.5 shrink-0" />
-          <span>Sent to {form.recipientName} ({form.recipientEmail}) on {formatMoment(form.sentAt)} by {form.sentByName}. Email: {form.emailSentAt ? `sent ${formatMoment(form.emailSentAt)}` : 'not delivered'}. Only {form.recipientName} can fill it in.</span>
+          <span>Sent to {form.recipientName} ({form.recipientEmail}) on {formatMoment(form.sentAt)} by {form.sentByName}. Email: {form.emailSentAt ? `sent ${formatMoment(form.emailSentAt)}` : 'not delivered'}. {form.viewer.canManage && (form.reminderCount ? `Reminders: ${form.reminderCount} of 3 sent, last ${formatMoment(form.lastReminderAt!)}. ` : 'Reminders: none yet; Apex emails one the next weekday at 10:00, then every 2 days (3 at most). ')}Only {form.recipientName} can fill it in.</span>
         </div>
       )}
 
