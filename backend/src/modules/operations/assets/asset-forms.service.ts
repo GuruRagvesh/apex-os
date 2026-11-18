@@ -8,6 +8,7 @@ import { NotificationEventService } from '../notifications/notification-event.se
 import { nextAssetCode, typePrefix } from './asset-codes';
 import { hasLeftCompany, LEFT_COMPANY_STATUSES, leftCompanyMessage } from './asset-states';
 import { assetIssuers } from './asset-issuers';
+import { REMINDER_LIMIT, reminderDue } from './asset-form-reminders';
 
 /**
  * Online asset forms (replace the paper issuance / handover forms).
@@ -145,6 +146,64 @@ export class AssetFormsService {
     if (form.status !== 'SENT') throw new BadRequestException('Only a form that is still waiting for the employee can be sent again.');
     const emailed = await this.deliver(form);
     return { ...(await this.find(id)), emailed };
+  }
+
+  /**
+   * Daily job: email employees whose form is still unfilled (rules in asset-form-reminders.ts).
+   * Each reminder is claimed in the database before sending, so two servers never send the same one;
+   * if the email fails the claim is undone and the next run tries again.
+   */
+  async sendDueReminders(now = new Date()) {
+    if (!this.email.canSend) return { sent: 0, failed: 0, skipped: 'no email provider configured (RESEND_API_KEY / RESEND_FROM_EMAIL)' };
+    const waiting = await this.prisma.assetForm.findMany({
+      where: { status: 'SENT', reminderCount: { lt: REMINDER_LIMIT } },
+      select: { id: true, formCode: true, purpose: true, status: true, recipientId: true, recipientName: true, recipientEmail: true, sentByName: true, sentAt: true, emailSentAt: true, lastReminderAt: true, reminderCount: true },
+      orderBy: { sentAt: 'asc' },
+    });
+    const due = waiting.filter((form) => reminderDue(form, now));
+    if (!due.length) return { sent: 0, failed: 0 };
+    // People who have left (inactive or archived) are not chased.
+    const active = new Set((await this.prisma.user.findMany({
+      where: { id: { in: [...new Set(due.map((form) => form.recipientId))] }, isActive: true },
+      select: { id: true },
+    })).map((person) => person.id));
+    let sent = 0;
+    let failed = 0;
+    for (const form of due) {
+      if (!active.has(form.recipientId) || !form.recipientEmail) continue;
+      const number = form.reminderCount + 1;
+      const claimed = await this.prisma.assetForm.updateMany({
+        where: { id: form.id, status: 'SENT', reminderCount: form.reminderCount },
+        data: { reminderCount: number, lastReminderAt: now },
+      });
+      if (!claimed.count) continue;
+      let emailed = false;
+      try {
+        emailed = await this.email.sendAssetFormReminder(form.recipientEmail, {
+          recipientName: form.recipientName, formCode: form.formCode, purpose: form.purpose as 'ASSIGN' | 'HANDOVER', sentByName: form.sentByName,
+          sentOn: new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }).format(form.sentAt),
+          formUrl: this.formUrl(form.id), reminderNumber: number, reminderLimit: REMINDER_LIMIT,
+        });
+      } catch (error: any) {
+        this.logger.warn(`Asset form ${form.formCode} reminder failed: ${error?.message}`);
+      }
+      if (!emailed) {
+        await this.prisma.assetForm.updateMany({
+          where: { id: form.id, reminderCount: number },
+          data: { reminderCount: form.reminderCount, lastReminderAt: form.lastReminderAt },
+        });
+        failed += 1;
+        continue;
+      }
+      sent += 1;
+      await this.notifications.sendNotification(form.recipientId, 'assetForm', {
+        title: `Reminder: fill in your asset form (${form.formCode})`,
+        message: `${form.sentByName} is still waiting for this form.`,
+        type: NotificationType.WARNING, link: `/asset-forms/${form.id}`, entityId: form.id, entityType: 'AssetForm',
+        dedupeKey: `asset-form-reminder:${form.id}:${number}`,
+      }).catch(() => undefined);
+    }
+    return { sent, failed };
   }
 
   async cancel(user: any, id: string, body: any) {

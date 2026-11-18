@@ -355,3 +355,64 @@ describe('AssetFormsService review, verify and cancel', () => {
     expect(tx.companyAsset.updateMany).toHaveBeenCalledWith({ where: { id: 'asset-l36', status: 'RESERVED' }, data: { status: 'AVAILABLE' } });
   });
 });
+
+describe('AssetFormsService.sendDueReminders', () => {
+  const NOW = new Date('2026-11-18T04:30:00.000Z'); // 10:00 IST
+  const waiting = (over: any = {}) => ({
+    id: 'form-1', formCode: 'AF-1', purpose: 'ASSIGN', status: 'SENT', recipientId: 'emp-1', recipientName: 'Shama', recipientEmail: 'shama@example.test',
+    sentByName: 'Shubham', sentAt: new Date('2026-11-16T09:00:00.000Z'), emailSentAt: new Date('2026-11-16T09:00:00.000Z'), lastReminderAt: null, reminderCount: 0, ...over,
+  });
+  function reminders(forms: any[], emailed = true) {
+    const { prisma, email, notifications, service } = setup();
+    prisma.assetForm.findMany = jest.fn().mockResolvedValue(forms);
+    prisma.assetForm.updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    prisma.user.findMany = jest.fn().mockResolvedValue([{ id: 'emp-1' }]);
+    email.canSend = true;
+    email.sendAssetFormReminder = jest.fn().mockResolvedValue(emailed);
+    return { prisma, email, notifications, service };
+  }
+
+  it('does nothing when no email provider is configured', async () => {
+    const { prisma, email, service } = reminders([waiting()]);
+    email.canSend = false;
+    const out = await service.sendDueReminders(NOW);
+    expect(out.sent).toBe(0);
+    expect(out.skipped).toMatch(/no email provider/);
+    expect(prisma.assetForm.findMany).not.toHaveBeenCalled();
+  });
+
+  it('claims the reminder, emails the employee and tells them in Apex', async () => {
+    const { prisma, email, notifications, service } = reminders([waiting()]);
+    expect(await service.sendDueReminders(NOW)).toEqual({ sent: 1, failed: 0 });
+    expect(prisma.assetForm.updateMany).toHaveBeenCalledWith({ where: { id: 'form-1', status: 'SENT', reminderCount: 0 }, data: { reminderCount: 1, lastReminderAt: NOW } });
+    expect(email.sendAssetFormReminder).toHaveBeenCalledWith('shama@example.test', expect.objectContaining({ formCode: 'AF-1', reminderNumber: 1, reminderLimit: 3, sentOn: '16 Nov 2026' }));
+    expect(notifications.sendNotification).toHaveBeenCalledWith('emp-1', 'assetForm', expect.objectContaining({ dedupeKey: 'asset-form-reminder:form-1:1' }));
+  });
+
+  it('undoes the claim when the email fails, so the next run retries', async () => {
+    const { prisma, notifications, service } = reminders([waiting()], false);
+    expect(await service.sendDueReminders(NOW)).toEqual({ sent: 0, failed: 1 });
+    expect(prisma.assetForm.updateMany).toHaveBeenLastCalledWith({ where: { id: 'form-1', reminderCount: 1 }, data: { reminderCount: 0, lastReminderAt: null } });
+    expect(notifications.sendNotification).not.toHaveBeenCalled();
+  });
+
+  it('skips a form another server already claimed', async () => {
+    const { prisma, email, service } = reminders([waiting()]);
+    prisma.assetForm.updateMany.mockResolvedValue({ count: 0 });
+    expect(await service.sendDueReminders(NOW)).toEqual({ sent: 0, failed: 0 });
+    expect(email.sendAssetFormReminder).not.toHaveBeenCalled();
+  });
+
+  it('does not chase someone who is no longer active', async () => {
+    const { prisma, email, service } = reminders([waiting()]);
+    prisma.user.findMany.mockResolvedValue([]);
+    await service.sendDueReminders(NOW);
+    expect(email.sendAssetFormReminder).not.toHaveBeenCalled();
+  });
+
+  it('leaves forms that are not due yet alone', async () => {
+    const { email, service } = reminders([waiting({ sentAt: new Date('2026-11-18T03:00:00.000Z'), emailSentAt: new Date('2026-11-18T03:00:00.000Z') })]);
+    await service.sendDueReminders(NOW);
+    expect(email.sendAssetFormReminder).not.toHaveBeenCalled();
+  });
+});

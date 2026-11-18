@@ -388,6 +388,32 @@ export class EmailService {
     return this.sendEmail(to, `${isAssign ? 'Asset issuance' : 'Asset handover'} form ${input.formCode}`, html);
   }
 
+  /** True when an email provider is configured, so emails can actually go out. */
+  get canSend(): boolean {
+    return this.resendClient !== null;
+  }
+
+  /** Automatic reminder for an asset form the employee has not filled in yet. */
+  async sendAssetFormReminder(to: string, input: {
+    recipientName: string; formCode: string; purpose: 'ASSIGN' | 'HANDOVER'; sentByName: string; sentOn: string; formUrl: string;
+    reminderNumber: number; reminderLimit: number;
+  }): Promise<boolean> {
+    const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+    const kind = input.purpose === 'ASSIGN' ? 'asset issuance form' : 'asset handover form';
+    const last = input.reminderNumber >= input.reminderLimit;
+    const html = this.buildHtml(
+      `Reminder: please fill in your ${kind}`,
+      `<p>Hi ${esc(input.recipientName)},</p>
+       <p>This is a reminder that your ${kind} is still waiting for you. <strong>${esc(input.sentByName)}</strong> sent it on ${esc(input.sentOn)}.</p>
+       <p style="background:#f8fafc;border-left:4px solid #f59e0b;padding:12px 16px;border-radius:4px;margin:16px 0"><strong>${esc(input.formCode)}</strong></p>
+       <p>Open the form, fill in your details and the assets, tick the confirmation box and submit. It takes a few minutes and you do not need to punch in.</p>
+       ${last ? '<p>This is the last automatic reminder. If you have a problem with the form, please contact HR.</p>' : ''}`,
+      'Fill now',
+      input.formUrl,
+    );
+    return this.sendEmail(to, `Reminder: ${input.purpose === 'ASSIGN' ? 'asset issuance' : 'asset handover'} form ${input.formCode} is waiting for you`, html);
+  }
+
   async sendTicketResolved(to: string, ticketId: string, title: string, frontendUrl: string) {
     const html = this.buildHtml(
       `Ticket ${ticketId} resolved`,

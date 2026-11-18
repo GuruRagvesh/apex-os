@@ -3986,6 +3986,9 @@ model AssetForm {
   sentByName            String
   sentAt                DateTime        @default(now())
   emailSentAt           DateTime?
+  /// Automatic "please fill in your form" emails sent while the form is still SENT (max 3).
+  reminderCount         Int             @default(0)
+  lastReminderAt        DateTime?
   submittedAt           DateTime?
   acknowledgementText   String?
   acknowledgedAt        DateTime?
