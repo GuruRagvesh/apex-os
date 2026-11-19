@@ -10,9 +10,12 @@ import { InsightsAvailabilityService } from './insights-availability.service';
 import { AttendanceInsightsService } from './attendance/attendance-insights.service';
 import { LeaveInsightsService } from './leave/leave-insights.service';
 import { LeaveInsightsController } from './leave/leave-insights.controller';
+import { DataHealthInsightsService } from './data-health/data-health-insights.service';
+import { DataHealthInsightsController } from './data-health/data-health-insights.controller';
 
 /**
- * Insights (dashboards 01-10). Dashboard 01, Attendance; dashboard 02, Leave.
+ * Insights (dashboards 01-10). Dashboard 01, Attendance; dashboard 02, Leave;
+ * dashboard 10, Data health.
  *
  * Read-only by construction: no provider here creates, updates, upserts or
  * deletes anything. Imported modules are used only for their read methods:
@@ -22,7 +25,7 @@ import { LeaveInsightsController } from './leave/leave-insights.controller';
  */
 @Module({
   imports: [SettingsModule, AttendanceProcessingModule, BusinessCalendarModule, LeaveModule, PolicyVersionModule],
-  controllers: [InsightsController, LeaveInsightsController],
-  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService],
+  controllers: [InsightsController, LeaveInsightsController, DataHealthInsightsController],
+  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService],
 })
 export class InsightsModule {}
