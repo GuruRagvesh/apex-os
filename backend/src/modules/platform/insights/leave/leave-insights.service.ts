@@ -127,6 +127,29 @@ export class LeaveInsightsService {
 
   // ── Build ───────────────────────────────────────────────────────────────
 
+  /**
+   * Paid leave left this financial year for one person, by the same read-only
+   * rule as the "How much leave does each person have left?" list. Used by
+   * My attendance (dashboard 01). Null parts mean it cannot be worked out.
+   */
+  async leaveLeftFor(userId: string): Promise<{ balance: number | null; allocation: number | null }> {
+    const fyBounds = this.tva.financialYearBounds(this.tva.now());
+    const yearApproved = await this.prisma.leaveRequest.findMany({
+      where: {
+        userId,
+        status: 'APPROVED',
+        approvalStage: 'COMPLETE',
+        startDate: { gte: this.tva.companyDayStart(fyBounds.start), lte: this.tva.companyDayEnd(fyBounds.end) },
+      },
+      select: LEAVE_SELECT,
+    });
+    const person = (await this.peopleById([userId], [])).get(userId);
+    if (!person) return { balance: null, allocation: null };
+    const durations = await this.durations(yearApproved as LeaveRow[]);
+    const [row] = await this.balances([person], yearApproved as LeaveRow[], durations, fyBounds, null);
+    return { balance: row?.left.value ?? null, allocation: row?.left.of ?? null };
+  }
+
   private async build(scope: InsightsScope, date: string, official: boolean): Promise<LeaveData> {
     const week = reportingWeek(this.tva, date);
     const nextWeek = reportingWeek(this.tva, addDays(date, 7));

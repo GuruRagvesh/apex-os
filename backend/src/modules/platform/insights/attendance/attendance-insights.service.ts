@@ -5,6 +5,7 @@ import { TVAService } from '../../../../common/services/tva.service';
 import { BusinessCalendarService } from '../../attendance/calendar/business-calendar.service';
 import { CompOffService } from '../../../operations/leave/comp-off.service';
 import { PolicyVersionService } from '../../attendance/policy/policy-version.service';
+import { LeaveInsightsService } from '../leave/leave-insights.service';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
 import { InsightsAvailabilityService } from '../insights-availability.service';
 import {
@@ -110,6 +111,7 @@ export class AttendanceInsightsService {
     private readonly calendar: BusinessCalendarService,
     private readonly compOff: CompOffService,
     private readonly policies: PolicyVersionService,
+    private readonly leaveInsights: LeaveInsightsService,
   ) {}
 
   // ── Public pages ────────────────────────────────────────────────────────
@@ -456,7 +458,7 @@ export class AttendanceInsightsService {
       // `scope` is SELF: only this person's own rows are read.
       this.loadDays(scope, from, to),
       this.workingDays(month),
-      this.leaveLeft(userId, fy.startYear),
+      this.leaveLeft(userId),
       this.compOff.listAvailable(userId).catch(() => null),
       this.prisma.attendanceRegularization.findMany({
         where: { userId },
@@ -539,14 +541,17 @@ export class AttendanceInsightsService {
   // ── Shared reads ────────────────────────────────────────────────────────
 
   /**
-   * Paid leave left this year. Not available on this branch: the existing
-   * LeaveBalanceService.getLeaveBalance() can write (via
-   * PolicyVersionService.resolveWithHealth it records a policy-health issue
-   * when the leave policy has a gap), and insights endpoints never write.
-   * Shown as "—" until a read-only answer exists.
+   * Paid leave left this year, from dashboard 02's read-only calculation.
+   * LeaveBalanceService.getLeaveBalance() is never called: it can record a
+   * policy-health issue (a write) through PolicyVersionService.resolveWithHealth.
    */
-  private async leaveLeft(_userId: string, _fyStartYear: number): Promise<{ balance: number | null; allocation: number | null } | null> {
-    return null;
+  private async leaveLeft(userId: string): Promise<{ balance: number | null; allocation: number | null } | null> {
+    try {
+      return await this.leaveInsights.leaveLeftFor(userId);
+    } catch (error: any) {
+      this.logger.warn(`leave left unavailable: ${error?.message ?? error}`);
+      return null;
+    }
   }
 
   private async loadDays(scope: InsightsScope, from: string, to: string): Promise<Day[]> {

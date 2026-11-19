@@ -9,7 +9,7 @@
  *
  * Stand-ins (existing services the pages only read through, replaced so the
  * test controls their answers): processing mode = OFFICIAL, the switch = on,
- * the company calendar = Monday to Friday working days, leave balance = (not used)
+ * the company calendar = Monday to Friday working days, leave left (dashboard 02's read-only rule) = 10 of 12
  * days left of 12, comp off = 1 credit. Everything else is real: the Prisma
  * client, the scope helper, OperationalHierarchyScopeService and the rows.
  *
@@ -144,7 +144,8 @@ describe('I1 insights attendance numbers (PostgreSQL)', () => {
     };
     const compOff = { listAvailable: async () => [{ id: 'c-1' }] };
     const policies = { listVersions: (_kind: string, where: any) => prisma.shiftPolicy.findMany({ where }) };
-    insights = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, compOff as any, policies as any);
+    const leaveInsights = { leaveLeftFor: async () => ({ balance: 10, allocation: 12 }) };
+    insights = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, compOff as any, policies as any, leaveInsights as any);
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
@@ -344,7 +345,7 @@ describe('I1 insights attendance numbers (PostgreSQL)', () => {
         workedToday: { minutes: 120, shiftMinutes: null },
         daysIn: { value: 3, of: 4 },    // 17, 18, 19 in; 16 has no row but attendance applied
         late: 1,
-        leaveLeft: null,                // not available: the balance service can write (see DECISIONS A12)
+        leaveLeft: 10,                  // from the read-only leave calculation (stand-in here; proven in i2)
         toFix: 0,
       });
       expect(data!.calendar.find((c) => c.date === '2026-11-16')!.state).toBe('NO_RESULT');
