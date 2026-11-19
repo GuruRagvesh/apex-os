@@ -20,6 +20,23 @@ export async function purgeSalesCrmQueries(queryClient: Pick<QueryClient, 'cance
   queryClient.removeQueries({ queryKey: ['sales-crm'] });
 }
 
+/**
+ * The two shared Apex notification queries (the bell's list and its unread count). A row the person could see while they had
+ * CRM access may be cached there; once access ends the server no longer returns it, so the cached copy must stop being
+ * readable the moment they leave, and the server's answer must be what comes back.
+ *
+ * `resetQueries` does exactly that, per exact key and in this order inside one batch: it cancels the request in flight (so a
+ * response to a question asked before the revocation can never be written), returns the query to its empty initial state
+ * (nothing to open or flash, and nothing to fall back on if the next read fails), and refetches only the queries a mounted
+ * bell is watching. A bell that mounts later (Apex Home) finds no data and asks the server. Unrelated queries are untouched
+ * and the server stays the authority: nothing here filters rows by their entity type.
+ */
+export function refreshSharedNotificationQueries(queryClient: Pick<QueryClient, 'resetQueries'>): void {
+  for (const queryKey of [['notifications'], ['notifications-count']]) {
+    void queryClient.resetQueries({ queryKey, exact: true }).catch(() => undefined); // a failed read leaves the query empty, never stale
+  }
+}
+
 export interface SalesCrmSessionGuardOptions {
   /** Shows the one-line notice when the person is sent out. */
   notify?: (message: string) => void;
@@ -50,6 +67,7 @@ export function useSalesCrmSessionGuard(options: SalesCrmSessionGuardOptions = {
   const leaveWorkspace = useCallback((message: string) => {
     if (leaving.current) return;
     leaving.current = true;
+    refreshSharedNotificationQueries(queryClient); // synchronous: the stale rows are gone before the bell can be opened
     void purgeSalesCrmQueries(queryClient);
     notifyRef.current?.(message);
     router.replace(SALES_CRM_EXIT_HREF);
