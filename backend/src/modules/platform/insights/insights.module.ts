@@ -24,12 +24,15 @@ import { AssetsInsightsService } from './assets/assets-insights.service';
 import { AssetsInsightsController } from './assets/assets-insights.controller';
 import { SalesInsightsService } from './sales/sales-insights.service';
 import { SalesInsightsController } from './sales/sales-insights.controller';
+import { CompanyInsightsService } from './company/company-insights.service';
+import { CompanyInsightsController } from './company/company-insights.controller';
 
 /**
  * Insights (dashboards 01-10). Dashboard 01, Attendance; dashboard 02, Leave;
  * dashboard 03, Workday;
  * dashboard 04, Tickets; dashboard 05, Projects; dashboard 06, People;
- * dashboard 07, Assets; dashboard 08, Sales;
+ * dashboard 07, Assets; dashboard 08, Sales; dashboard 09, Company today
+ * (reads the other insights services only, counts nothing itself);
  * dashboard 10, Data health.
  *
  * Read-only by construction: no provider here creates, updates, upserts or
@@ -44,7 +47,7 @@ import { SalesInsightsController } from './sales/sales-insights.controller';
  */
 @Module({
   imports: [SettingsModule, AttendanceProcessingModule, BusinessCalendarModule, LeaveModule, PolicyVersionModule],
-  controllers: [InsightsController, LeaveInsightsController, DataHealthInsightsController, TicketsInsightsController, PeopleInsightsController, WorkdayInsightsController, ProjectsInsightsController, AssetsInsightsController, SalesInsightsController],
-  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService, TicketsInsightsService, PeopleInsightsService, WorkdayInsightsService, ProjectsInsightsService, AssetsInsightsService, SalesInsightsService],
+  controllers: [InsightsController, LeaveInsightsController, DataHealthInsightsController, TicketsInsightsController, PeopleInsightsController, WorkdayInsightsController, ProjectsInsightsController, AssetsInsightsController, SalesInsightsController, CompanyInsightsController],
+  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService, TicketsInsightsService, PeopleInsightsService, WorkdayInsightsService, ProjectsInsightsService, AssetsInsightsService, SalesInsightsService, CompanyInsightsService],
 })
 export class InsightsModule {}
