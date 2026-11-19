@@ -75,6 +75,7 @@ function answer(method: string, path: string): { status: number; body: unknown }
   if (path === '/sales-crm/dashboard/action-board') return { status: 200, body: { summary: { callsDue: 0, followupsOverdue: 0, followupsDue: 0, meetingsToday: 0, requirementsPending: 0 }, overdueFollowups: [], workList: [], meta: META } };
   if (path === '/sales-crm/dashboard/owner-performance' || path === '/sales-crm/dashboard/needs-attention') return { status: 200, body: [] };
   if (path === '/sales-crm/leads/columns' || path === '/sales-crm/ownership-requests') return { status: 200, body: [] };
+  if (/^\/sales-crm\/database\/(clients|trainers|vendors|service-lines|leads-master)$/.test(path)) return { status: 200, body: { items: [], pagination: { page: 1, pageSize: 100, total: 0, totalPages: 1 } } };
   if (/^\/sales-crm\/(clients|trainers)\/[^/]+/.test(path)) return { status: 404, body: { message: 'Not found' } };
   if (path.startsWith('/sales-crm/analytics') || path.startsWith('/sales-crm/settings') || path.startsWith('/sales-crm/audit')) return { status: 500, body: { message: 'Stubbed: no data in this check' } };
   // Lists and everything else: an empty page that also satisfies the array-shaped readers.
@@ -351,5 +352,65 @@ test.describe('theme', () => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await open(page, '/sales-crm/leads');
     await expect(page.locator('[data-salescrm-theme]').first()).toHaveAttribute('data-salescrm-theme', 'dark');
+  });
+});
+
+test.describe('WP-21A S2 familiar shell smoke', () => {
+  test('Pipeline expands to the canonical Clients route on desktop and mobile', async ({ page }) => {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 812 }]) {
+      await page.setViewportSize(viewport);
+      await open(page, '/sales-crm/clients');
+      if (viewport.width <= 768) await openMobileDrawer(page);
+      const sidebar = page.locator('#sales-crm-sidebar');
+      const pipeline = sidebar.getByRole('button', { name: 'Pipeline' });
+      const clients = sidebar.getByRole('link', { name: 'Clients' });
+      await expect(pipeline).toHaveAttribute('aria-expanded', 'true');
+      await expect(clients).toHaveAttribute('href', '/sales-crm/clients');
+      await expect(clients).toHaveAttribute('aria-current', 'page');
+      await pipeline.click();
+      await expect(pipeline).toHaveAttribute('aria-expanded', 'false');
+      await expect(clients).toBeHidden();
+      await pipeline.click();
+      await expect(clients).toBeVisible();
+      const o = await overflow(page);
+      expect(o.scrollWidth).toBeLessThanOrEqual(o.innerWidth);
+    }
+  });
+
+  test('visible shell searches update the URL and the real page filter', async ({ page }) => {
+    const cases = [
+      { route: '/sales-crm/clients', label: 'Search clients', pageSearch: 'Search clients' },
+      { route: '/sales-crm/trainers', label: 'Search trainers and skills', pageSearch: 'Search' },
+      { route: '/sales-crm/deals', label: 'Search deals, companies', pageSearch: 'Search' },
+      { route: '/sales-crm/requirements-sourcing', label: 'Search requirements', pageSearch: 'Search' },
+    ];
+    for (const item of cases) {
+      await open(page, item.route);
+      const topbarSearch = page.getByRole('banner').getByRole('searchbox', { name: item.label });
+      await topbarSearch.fill('Acme India');
+      await topbarSearch.press('Enter');
+      await expect(page).toHaveURL(new RegExp(`${item.route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\?.*search=Acme\\+India`));
+      await expect(page.getByRole('main').getByRole('searchbox', { name: item.pageSearch }).first()).toHaveValue('Acme India');
+    }
+
+    await open(page, '/sales-crm/database');
+    const databaseSearch = page.getByRole('banner').getByRole('searchbox', { name: 'Search database records' });
+    await databaseSearch.fill('Acme India');
+    await databaseSearch.press('Enter');
+    await expect(page).toHaveURL(/\/sales-crm\/database\?search=Acme\+India$/);
+    await expect(page.getByRole('main').locator('input[placeholder^="Search "]').first()).toHaveValue('Acme India');
+
+    await open(page, '/sales-crm/dashboard');
+    const dashboardSearch = page.getByRole('banner').getByRole('searchbox', { name: 'Search leads, deals, companies' });
+    await dashboardSearch.fill('Zenith');
+    await dashboardSearch.press('Enter');
+    await expect(page).toHaveURL(/\/sales-crm\/leads\?search=Zenith$/);
+  });
+
+  test('unsupported and detail pages do not expose a decorative shell search', async ({ page }) => {
+    for (const route of ['/sales-crm/analytics', '/sales-crm/settings', '/sales-crm/clients/c1', '/sales-crm/trainers/t1']) {
+      await open(page, route);
+      await expect(page.getByRole('banner').getByRole('searchbox')).toHaveCount(0);
+    }
   });
 });

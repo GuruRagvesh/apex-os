@@ -9,6 +9,7 @@ import { salesCrmTrainersApi, useSalesCrmAccess } from "@apex/sales-crm-shared/a
 import StatStrip from "@apex/sales-crm-shared/components/StatStrip";
 import { formatMoney, initialsOf } from "@apex/sales-crm-shared/lib/crm-format";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
+import { useSalesCrmShellSearch } from "@apex/sales-crm-shared";
 import TrainerForm from "../components/TrainerForm";
 import { AVAILABILITY_OPTIONS, availabilityLabel, availabilityTone, experienceText, ratingText, trainerName } from "../lib/trainer-view";
 import styles from "../styles/trainers.module.css";
@@ -36,7 +37,7 @@ function TrainerListContent({ userId }: { userId: string }) {
   const canView = actions.includes("trainers.view");
   const canManage = actions.includes("trainers.manage");
 
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useSalesCrmShellSearch("/sales-crm/trainers");
   const [technology, setTechnology] = useState("");
   const [availability, setAvailability] = useState<"" | TrainerAvailabilityValue>("");
   const [sort, setSort] = useState<(typeof SORTS)[number]["value"]>("name:asc");

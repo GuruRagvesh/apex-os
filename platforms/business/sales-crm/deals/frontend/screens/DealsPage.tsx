@@ -7,6 +7,7 @@ import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth,
 import { salesCrmDealsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate } from "@apex/sales-crm-shared/lib/crm-format";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
+import { useSalesCrmShellSearch } from "@apex/sales-crm-shared";
 import DealEditDialog from "../components/DealEditDialog";
 import { DEAL_PAYMENT_STATUSES, DEAL_STAGES, DEAL_STATUSES, formatDealAmount, stageTone } from "../lib/deal-vocab";
 import styles from "../styles/deals.module.css";
@@ -29,7 +30,7 @@ function DealsContent({ userId }: { userId: string }) {
   const qc = useQueryClient();
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const canView = actions.includes("deals.work");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useSalesCrmShellSearch("/sales-crm/deals");
   const [stage, setStage] = useState("");
   const [paymentStatus, setPaymentStatus] = useState("");
   const [status, setStatus] = useState("");

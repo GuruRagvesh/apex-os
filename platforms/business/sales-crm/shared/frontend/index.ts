@@ -24,6 +24,11 @@ export type { SalesCrmDataMode } from './api/api-connector';
 export { LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from './components/StatePanels';
 export { classifyCrmError, crmErrorMessage } from './lib/crm-errors';
 export type { CrmError, CrmErrorKind } from './lib/crm-errors';
+export {
+  SALES_CRM_SHELL_SEARCH_EVENT,
+  dispatchSalesCrmShellSearch,
+  useSalesCrmShellSearch,
+} from './lib/shell-search';
 
 // The Leads HTTP API is deliberately NOT exported here. It lives behind the
 // '@apex/sales-crm-shared/api' subpath so that consumers needing only types,

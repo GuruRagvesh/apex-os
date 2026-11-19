@@ -8,6 +8,7 @@ import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth,
 import { salesCrmClientsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import StatStrip from "@apex/sales-crm-shared/components/StatStrip";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
+import { useSalesCrmShellSearch } from "@apex/sales-crm-shared";
 import ClientForm from "../components/ClientForm";
 import { ClientLocationsDialog } from "../components/ClientInfoDialogs";
 import { formatDate, initialsOf, personName, uniqueLocations } from "../lib/client-view";
@@ -36,7 +37,7 @@ function ClientListContent({ userId }: { userId: string }) {
   const canView = actions.includes("clients.view");
   const canManage = actions.includes("clients.manage");
 
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useSalesCrmShellSearch("/sales-crm/clients");
   const [sort, setSort] = useState<(typeof SORTS)[number]["value"]>("companyName:asc");
   const [view, setView] = useState<"list" | "grid">("list");
   const [creating, setCreating] = useState(false);

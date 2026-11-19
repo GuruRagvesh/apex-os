@@ -23,7 +23,7 @@ jest.mock("@apex/sales-crm-shared/api", () => ({
 jest.mock("../../../shared/frontend/components/ImportWorkflowDialog", () => ({ __esModule: true, default: () => null }));
 
 const ENTITLEMENT = { hasWorkspaceAccess: true, actions: ["crm.workspace.open", "leads.view", "deals.work", "clients.view"] };
-const mount = () => render(<SalesCrmShell entitlement={ENTITLEMENT}><div>page</div></SalesCrmShell>);
+const mount = (entitlement = ENTITLEMENT) => render(<SalesCrmShell entitlement={entitlement}><div>page</div></SalesCrmShell>);
 const hamburger = () => screen.getByRole("button", { name: "Toggle menu" });
 const sidebar = () => document.getElementById("sales-crm-sidebar") as HTMLElement;
 const sidebarFocusables = () => Array.from(sidebar().querySelectorAll<HTMLElement>("a[href], button:not([disabled])"));
@@ -43,6 +43,31 @@ describe("semantics", () => {
     mount();
     const current = within(sidebar()).getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
     expect(current.map((link) => link.textContent?.trim())).toEqual(["Leads"]);
+  });
+
+  it("restores Pipeline as an expandable navigation group with the canonical Clients child", () => {
+    mockPath = "/sales-crm/clients";
+    mount();
+    const pipeline = within(sidebar()).getByRole("button", { name: "Pipeline" });
+    const clients = within(sidebar()).getByRole("link", { name: "Clients" });
+    expect(pipeline).toHaveAttribute("aria-expanded", "true");
+    expect(clients).toHaveAttribute("href", "/sales-crm/clients");
+    expect(clients).toHaveAttribute("aria-current", "page");
+    fireEvent.click(pipeline);
+    expect(pipeline).toHaveAttribute("aria-expanded", "false");
+    expect(within(sidebar()).queryByRole("link", { name: "Clients" })).not.toBeInTheDocument();
+  });
+
+  it("does not reveal Pipeline or Clients without clients.view", () => {
+    mount({ hasWorkspaceAccess: true, actions: ["crm.workspace.open", "leads.view"] });
+    expect(within(sidebar()).queryByRole("button", { name: "Pipeline" })).not.toBeInTheDocument();
+    expect(within(sidebar()).queryByRole("link", { name: "Clients" })).not.toBeInTheDocument();
+  });
+
+  it("reports the live Apex workspace accurately in the footer", () => {
+    mount();
+    expect(within(sidebar()).getByText("Sales CRM · All workspace pages live on Apex OS")).toBeInTheDocument();
+    expect(sidebar()).not.toHaveTextContent(/pending migration/i);
   });
 
   it("the menu button reports its state and controls the sidebar", () => {

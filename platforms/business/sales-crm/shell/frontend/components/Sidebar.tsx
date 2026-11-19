@@ -11,6 +11,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useState } from 'react';
 import { APP_NAME } from '@apex/sales-crm-shared';
 import styles from '../styles/shell.module.css';
 import { CRM_ROUTES, canOpenRoute, isRouteLive, seesUnmigratedPreview, type CrmEntitlementLike } from '../lib/crm-routes';
@@ -26,6 +27,8 @@ import {
   Settings,
   PanelLeftClose,
   PanelLeftOpen,
+  GitBranch,
+  ChevronDown,
 } from 'lucide-react';
 
 const ICONS: Record<string, typeof LayoutDashboard> = {
@@ -52,6 +55,7 @@ export const SIDEBAR_ID = 'sales-crm-sidebar';
 
 export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, entitlement = null }: SidebarProps) {
   const pathname = usePathname();
+  const [pipelineOpen, setPipelineOpen] = useState(true);
   // Only pages the backend entitlement allows. Unmigrated pages are marked.
   const preview = seesUnmigratedPreview(entitlement);
   const items = CRM_ROUTES.filter((r) => canOpenRoute(r, entitlement)).map((r) => ({ ...r, icon: ICONS[r.href] ?? LayoutDashboard, pending: !isRouteLive(r) }));
@@ -81,6 +85,42 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, e
             const isActive = isDashboard
               ? pathname === '/sales-crm' || pathname === item.href || pathname.startsWith(`${item.href}/`)
               : pathname === item.href || pathname.startsWith(`${item.href}/`);
+
+            if (item.href === '/sales-crm/clients') {
+              return (
+                <li key="pipeline" className={styles['sidebar-nav-group']}>
+                  <button
+                    type="button"
+                    className={`${styles['sidebar-nav-item']} ${styles['sidebar-nav-group-toggle']} ${isActive ? styles['sidebar-nav-item-active'] : ''}`}
+                    aria-expanded={pipelineOpen}
+                    aria-controls="sales-crm-pipeline-children"
+                    title={collapsed ? 'Pipeline' : undefined}
+                    onClick={() => setPipelineOpen((open) => !open)}
+                  >
+                    <span className={styles['sidebar-nav-icon']}><GitBranch size={20} /></span>
+                    <span className={styles['sidebar-nav-label']}>Pipeline</span>
+                    <ChevronDown size={15} aria-hidden="true" className={`${styles['sidebar-nav-chevron']} ${pipelineOpen ? styles['sidebar-nav-chevron-open'] : ''}`} />
+                  </button>
+                  {pipelineOpen && (
+                    <ul id="sales-crm-pipeline-children" className={styles['sidebar-nav-children']}>
+                      <li>
+                        <Link
+                          href={item.href}
+                          className={`${styles['sidebar-nav-item']} ${styles['sidebar-nav-child']} ${isActive ? styles['sidebar-nav-item-active'] : ''}`}
+                          title={collapsed ? item.label : undefined}
+                          aria-current={isActive ? 'page' : undefined}
+                          onClick={onNavItemClick}
+                        >
+                          <span className={styles['sidebar-nav-icon']}><Icon size={16} /></span>
+                          <span className={styles['sidebar-nav-label']}>{item.label}</span>
+                          {isActive && <div className={styles['sidebar-active-indicator']} />}
+                        </Link>
+                      </li>
+                    </ul>
+                  )}
+                </li>
+              );
+            }
 
             return (
               <li key={item.href}>
@@ -113,7 +153,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, e
       {/* Footer */}
       <div className={styles['sidebar-footer']}>
         <div className={styles['sidebar-footer-divider']} />
-        <p className={styles['sidebar-footer-text']}>{APP_NAME} · Leads, Clients, Trainers and Database live · other pages pending migration</p>
+        <p className={styles['sidebar-footer-text']}>{APP_NAME} · All workspace pages live on Apex OS</p>
       </div>
     </aside>
   );

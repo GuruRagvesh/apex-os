@@ -8,6 +8,7 @@ import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth 
 import { salesCrmRequirementsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate, formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
+import { useSalesCrmShellSearch } from "@apex/sales-crm-shared";
 import RequirementForm from "../components/RequirementForm";
 import { personLabel } from "../lib/requirement-view";
 import { requirementHref } from "./SourcingQueue";
@@ -31,7 +32,7 @@ function FulfilledContent({ userId }: { userId: string }) {
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const canView = actions.includes("delivery.work") || actions.includes("requirements.manage");
   const canCreate = actions.includes("requirements.manage");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useSalesCrmShellSearch("/sales-crm/requirements-sourcing");
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState<{ id: string; title: string } | null>(null);
   const term = useDebounce(search.trim(), 300);

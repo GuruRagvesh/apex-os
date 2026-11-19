@@ -17,6 +17,7 @@ import { useTheme } from '../lib/theme';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import shell from '../styles/shell.module.css';
 import ui from '@apex/sales-crm-shared/styles/primitives.module.css';
+import { dispatchSalesCrmShellSearch } from '@apex/sales-crm-shared';
 import {
   type LucideIcon,
   Search,
@@ -72,6 +73,26 @@ export function importActionFor(pathname: string): 'leads.import' | 'database.im
   return null;
 }
 
+const SEARCH_PLACEHOLDERS: Record<string, string> = {
+  '/sales-crm/leads': 'Search leads, companies, contacts...',
+  '/sales-crm/requirements-sourcing': 'Search requirements...',
+  '/sales-crm/deals': 'Search deals, companies...',
+  '/sales-crm/clients': 'Search clients...',
+  '/sales-crm/trainers': 'Search trainers and skills...',
+  '/sales-crm/database': 'Search database records...',
+};
+
+/** A visible shell search must drive a real filter. Unsupported and detail pages return null and render no fake control. */
+export function shellSearchTarget(pathname: string): string | null {
+  if (pathname === '/sales-crm' || pathname === '/sales-crm/dashboard') return '/sales-crm/leads';
+  return Object.prototype.hasOwnProperty.call(SEARCH_PLACEHOLDERS, pathname) ? pathname : null;
+}
+
+export function shellSearchPlaceholder(pathname: string): string | null {
+  if (pathname === '/sales-crm' || pathname === '/sales-crm/dashboard') return 'Search leads, deals, companies...';
+  return SEARCH_PLACEHOLDERS[pathname] ?? null;
+}
+
 interface TopbarProps {
   onToggleMobile: () => void;
   /** Whether the mobile navigation drawer is open, and the id of the drawer the menu button controls. */
@@ -97,7 +118,10 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
   const showImport = importAction !== null && entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes(importAction);
   const canImportLeads = entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes('leads.import');
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchDraft, setSearchDraft] = useState({ pathname, value: searchParams.get('search') ?? '' });
+  const searchQuery = searchDraft.pathname === pathname ? searchDraft.value : searchParams.get('search') ?? '';
+  const searchTarget = shellSearchTarget(pathname);
+  const searchPlaceholder = shellSearchPlaceholder(pathname);
 
   // The dialog belongs to the person who opened it: a different account on the same screen never sees it.
   const importOwnerId = user?.id ?? '';
@@ -117,7 +141,7 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
     setIsProfileOpen(false);
     focusRequest.current = null;
     if (returnFocus) profileButtonRef.current?.focus();
-  }, []);
+  }, [setIsProfileOpen]);
 
   // A press outside the account menu closes it; Escape closes it and returns focus to its button.
   useEffect(() => {
@@ -167,17 +191,13 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchQuery.trim()) return;
+    const query = searchQuery.trim();
+    if (!query || !searchTarget) return;
 
-    // Only trigger search on pages that support it
-    if (pathname.startsWith('/sales-crm/leads')) {
-      const params = new URLSearchParams(searchParams?.toString() || '');
-      params.set('search', searchQuery);
-      router.push(`/sales-crm/leads?${params.toString()}`);
-    } else if (isDashboardPath) {
-      router.push(`/sales-crm/leads?search=${encodeURIComponent(searchQuery)}`);
-    }
-    // Other pages: no-op (search not wired yet)
+    const params = new URLSearchParams(searchTarget === pathname ? searchParams.toString() : '');
+    params.set('search', query);
+    dispatchSalesCrmShellSearch(searchTarget, query);
+    router.push(`${searchTarget}?${params.toString()}`);
   };
 
   const handleImportClick = () => {
@@ -188,17 +208,6 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
     } else {
       setLeadImportOpen(true);
     }
-  };
-
-  const getSearchPlaceholder = () => {
-    if (isDashboardPath) return 'Search leads, deals, companies...';
-    if (pathname.startsWith('/sales-crm/analytics')) return 'Search analytics reports...';
-    if (pathname.startsWith('/sales-crm/leads')) return 'Search leads, companies, contacts...';
-    if (pathname.startsWith('/sales-crm/requirements-sourcing')) return 'Search requirements...';
-    if (pathname.startsWith('/sales-crm/deals')) return 'Search deals, companies...';
-    if (pathname.startsWith('/sales-crm/database')) return 'Search database records...';
-    if (pathname.startsWith('/sales-crm/settings')) return 'Search settings...';
-    return 'Search...';
   };
 
   if (!user) return null;
@@ -224,17 +233,20 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
 
       {/* Search */}
       <div className={shell['topbar-search']}>
-        <form onSubmit={handleSearch} className={ui['ui-search-wrapper']}>
-          <Search size={16} className={ui['ui-search-icon']} />
-          <input
-            type="text"
-            placeholder={getSearchPlaceholder()}
-            aria-label={getSearchPlaceholder().replace(/[.]{3}$/, '')}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className={ui['ui-search-input']}
-          />
-        </form>
+        {searchTarget && searchPlaceholder && (
+          <form onSubmit={handleSearch} className={ui['ui-search-wrapper']}>
+            <Search size={16} className={ui['ui-search-icon']} />
+            <input
+              type="search"
+              maxLength={200}
+              placeholder={searchPlaceholder}
+              aria-label={searchPlaceholder.replace(/[.]{3}$/, '')}
+              value={searchQuery}
+              onChange={(e) => setSearchDraft({ pathname, value: e.target.value })}
+              className={ui['ui-search-input']}
+            />
+          </form>
+        )}
       </div>
 
       {/* Right section */}

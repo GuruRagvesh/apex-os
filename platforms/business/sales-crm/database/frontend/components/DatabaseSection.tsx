@@ -6,6 +6,7 @@ import { computeLinkedData } from "../lib/database-utils";
 import { UserCog, Archive } from "lucide-react";
 import styles from "../styles/database.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
+import { useSalesCrmShellSearch } from "@apex/sales-crm-shared";
 
 interface DatabaseSectionProps {
   title: CollectionType;
@@ -28,7 +29,7 @@ export default function DatabaseSection({
   onUpdate,
   onArchive,
 }: DatabaseSectionProps) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useSalesCrmShellSearch("/sales-crm/database");
   const [isExpanded, setIsExpanded] = useState(false);
   const [archiveConfirm, setArchiveConfirm] = useState<{ collection: CollectionType; recordId: string } | null>(null);
 

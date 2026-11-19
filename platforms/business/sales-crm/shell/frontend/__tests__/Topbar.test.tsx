@@ -8,7 +8,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import Topbar, { importActionFor, isPageOrChild } from "../components/Topbar";
+import Topbar, { importActionFor, isPageOrChild, shellSearchPlaceholder, shellSearchTarget } from "../components/Topbar";
 import { CRM_ROUTES } from "../lib/crm-routes";
 import { SALES_CRM_SAFE_PATHS } from "@apex/sales-crm-shared/api";
 
@@ -16,6 +16,7 @@ const push = jest.fn();
 const replace = jest.fn();
 const logout = jest.fn();
 let mockPath = "/sales-crm/leads";
+let mockSearchParams = new URLSearchParams();
 let mockUser: any = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN" };
 let mockEntitlement: { hasWorkspaceAccess: boolean; actions: string[]; functions: string[] } | null = null;
 const dialogProps: any[] = [];
@@ -23,9 +24,12 @@ const dialogProps: any[] = [];
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push, replace }),
   usePathname: () => mockPath,
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => mockSearchParams,
 }));
-jest.mock("@apex/sales-crm-shared", () => ({ useAuth: () => ({ user: mockUser, logout }) }));
+jest.mock("@apex/sales-crm-shared", () => ({
+  ...jest.requireActual("@apex/sales-crm-shared"),
+  useAuth: () => ({ user: mockUser, logout }),
+}));
 jest.mock("@apex/sales-crm-shared/api", () => ({
   useSalesCrmAccess: (selector: (state: any) => unknown) => selector({ entitlement: mockEntitlement }),
   functionLabel: (id: string) => ({ SALES: "Sales", PRE_SALES: "Pre-Sales", LEADERSHIP: "Leadership" } as Record<string, string>)[id] ?? id,
@@ -48,6 +52,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   dialogProps.length = 0;
   mockPath = "/sales-crm/leads";
+  mockSearchParams = new URLSearchParams();
   mockUser = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN" };
   mockEntitlement = null;
   localStorage.clear();
@@ -497,12 +502,55 @@ describe("S7 Topbar accessibility", () => {
     ["/sales-crm/leads", "Search leads, companies, contacts"],
     ["/sales-crm/dashboard", "Search leads, deals, companies"],
     ["/sales-crm/database", "Search database records"],
-    ["/sales-crm/clients", "Search"],
+    ["/sales-crm/clients", "Search clients"],
+    ["/sales-crm/trainers", "Search trainers and skills"],
+    ["/sales-crm/deals", "Search deals, companies"],
+    ["/sales-crm/requirements-sourcing", "Search requirements"],
   ])("the search field on %s has an accessible name (%s)", (path, name) => {
     mockPath = path;
     entitle([]);
     renderTopbar();
-    expect(screen.getByRole("textbox", { name })).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name })).toBeInTheDocument();
+  });
+
+  it.each([["/sales-crm/analytics"], ["/sales-crm/settings"], ["/sales-crm/clients/c1"], ["/sales-crm/trainers/t1"], ["/sales-crm/leads/l1"]])("%s renders no decorative search field", (path) => {
+    mockPath = path;
+    entitle([]);
+    renderTopbar();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  });
+
+  it("submits a same-page search to both the URL and the real page filter", () => {
+    mockPath = "/sales-crm/clients";
+    mockSearchParams = new URLSearchParams("sort=name");
+    entitle([]);
+    const seen = jest.fn();
+    window.addEventListener("salescrm:shell-search", seen);
+    renderTopbar();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search clients" }), { target: { value: "  Acme Corp  " } });
+    fireEvent.submit(screen.getByRole("searchbox", { name: "Search clients" }).closest("form") as HTMLFormElement);
+    expect(push).toHaveBeenCalledWith("/sales-crm/clients?sort=name&search=Acme+Corp");
+    expect((seen.mock.calls[0][0] as CustomEvent).detail).toEqual({ pathname: "/sales-crm/clients", query: "Acme Corp" });
+    window.removeEventListener("salescrm:shell-search", seen);
+  });
+
+  it("the Dashboard search opens the canonical Leads result page", () => {
+    mockPath = "/sales-crm/dashboard";
+    entitle([]);
+    renderTopbar();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search leads, deals, companies" }), { target: { value: "zen" } });
+    fireEvent.submit(screen.getByRole("searchbox", { name: "Search leads, deals, companies" }).closest("form") as HTMLFormElement);
+    expect(push).toHaveBeenCalledWith("/sales-crm/leads?search=zen");
+  });
+
+  it.each([
+    ["/sales-crm", "/sales-crm/leads", "Search leads, deals, companies..."],
+    ["/sales-crm/clients", "/sales-crm/clients", "Search clients..."],
+    ["/sales-crm/settings", null, null],
+    ["/sales-crm/clients/c1", null, null],
+  ])("has an honest search contract for %s", (path, target, placeholder) => {
+    expect(shellSearchTarget(path)).toBe(target);
+    expect(shellSearchPlaceholder(path)).toBe(placeholder);
   });
 
   it("the account menu items carry the touch-target class, and the import icon is hidden from assistive technology", () => {

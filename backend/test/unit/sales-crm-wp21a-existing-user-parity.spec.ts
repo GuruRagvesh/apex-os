@@ -134,21 +134,29 @@ describe('WP-21A secure adaptations and additions', () => {
   });
 });
 
-describe('WP-21A named gaps match the current baseline', () => {
-  it('records Pipeline as a redirect rather than pretending the familiar group already exists', () => {
+describe('WP-21A slice completion matches the current implementation', () => {
+  it('keeps the direct Pipeline compatibility redirect while restoring the familiar scoped navigation group', () => {
     expect(source.routes).toContain("PIPELINE_TARGET = '/sales-crm/requirements-sourcing?view=fulfilled'");
     expect(source.routes).toContain('Kept out of CRM_ROUTES so the sidebar never links to it');
-    expect(source.sidebar).not.toContain("'/sales-crm/pipeline':");
+    expect(source.sidebar).toContain('sales-crm-pipeline-children');
+    expect(source.sidebar).toContain("item.href === '/sales-crm/clients'");
+    expect(source.sidebar).toContain('aria-expanded={pipelineOpen}');
   });
 
-  it('records the current search no-op outside Dashboard and Leads', () => {
-    expect(source.topbar).toContain('Other pages: no-op (search not wired yet)');
-    expect(source.topbar).toContain("pathname.startsWith('/sales-crm/leads')");
+  it('wires every visible shell search to a real filter and hides unsupported controls', () => {
+    expect(source.topbar).toContain('shellSearchTarget(pathname)');
+    expect(source.topbar).toContain('dispatchSalesCrmShellSearch(searchTarget, query)');
+    expect(source.topbar).not.toContain('search not wired yet');
+    for (const screen of [source.clients, source.trainers, source.requirements]) {
+      expect(screen).toContain('useSalesCrmShellSearch');
+    }
   });
 
-  it('records the stale visible footer instead of treating it as acceptable final copy', () => {
-    expect(source.sidebar).toContain('other pages pending migration');
-    expect(source.contract).toMatch(/Correct\s+the inaccurate “other pages pending migration” footer/);
+  it('uses an accurate live-workspace footer and records G1 and G4 as complete', () => {
+    expect(source.sidebar).toContain('All workspace pages live on Apex OS');
+    expect(source.sidebar).not.toContain('other pages pending migration');
+    expect(source.contract).toMatch(/G1 — Pipeline navigation \(Slice 2\)/);
+    expect(source.contract).toMatch(/G4 — Search honesty \(Slice 2\)/);
   });
 });
 

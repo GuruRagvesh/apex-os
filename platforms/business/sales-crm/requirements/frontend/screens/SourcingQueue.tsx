@@ -7,6 +7,7 @@ import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth,
 import { salesCrmRequirementsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate, formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
+import { useSalesCrmShellSearch } from "@apex/sales-crm-shared";
 import { QUEUE_VIEWS, personLabel, priorityTone } from "../lib/requirement-view";
 import styles from "../styles/requirements.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -27,7 +28,7 @@ function SourcingQueueContent({ userId }: { userId: string }) {
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const canWork = actions.includes("sourcing.work");
   const [view, setView] = useState<RequirementQueueView>("all");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useSalesCrmShellSearch("/sales-crm/requirements-sourcing");
   const term = useDebounce(search.trim(), 300);
   const [pager, setPager] = useState({ key: "", page: 1 });
   const filterKey = `${view}|${term}`;

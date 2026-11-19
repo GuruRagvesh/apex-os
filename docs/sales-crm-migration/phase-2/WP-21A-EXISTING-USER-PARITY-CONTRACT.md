@@ -23,7 +23,7 @@ edit. Later WP-21A slices must update the gap state and tests when they implemen
 | 1 | Dashboard: Personal/Team, KPI cards, funnel, action board | Dashboard package and four scoped backend reads | Preserved |
 | 2 | Leads: ownership approvals, KPIs, filters, columns, LinkedIn lead | Leads package | Preserved with placement gap G3 |
 | 3 | Requirement Sourcing KPI strip and inline decision table | Requirements queue, details and secure dialogs | Functional adaptation with layout/formula gap G2 |
-| 4 | Pipeline parent with Clients child and client directory | Client directory is live; Pipeline redirects to fulfilled requirements | Navigation gap G1 |
+| 4 | Pipeline parent with Clients child and client directory | Expandable Pipeline group opens the canonical live Client directory | Completed in Slice 2 |
 | 5 | Trainer directory, KPIs, list/grid, domain filtering | Trainers package | Preserved and extended |
 | 6 | Analytics overview | Analytics workspace overview | Preserved |
 | 7 | Manager analysis numbers | Analytics manager numbers | Preserved |
@@ -39,18 +39,23 @@ edit. Later WP-21A slices must update the gap state and tests when they implemen
 | 17 | Integrations | Read-only Email/WhatsApp/Teams communication status | Honest capability difference G7 |
 | 18 | Communication Templates | Server templates, preview, revisions, history and status | Preserved with default-template gap G6 |
 
+## Completed parity gaps
+
+- **G1 — Pipeline navigation (Slice 2):** the entitlement-filtered expandable Pipeline group exposes Clients only with
+  `clients.view`, and its child opens canonical `/sales-crm/clients`. The direct `/sales-crm/pipeline` compatibility route
+  keeps its existing fulfilled-requirements redirect, but is not presented as the Clients page. The footer now reports
+  that every workspace page is live on Apex OS.
+- **G4 — Search honesty (Slice 2):** Dashboard search opens Leads; Leads, Requirements, Deals, Clients, Trainers and
+  Database searches update both the URL and the real page filter. Analytics, Settings and detail pages render no shell
+  search until they have a real target.
+
 ## Open parity gaps
 
-- **G1 — Pipeline navigation:** restore an entitlement-filtered expandable Pipeline group whose Clients child opens the
-  canonical `/sales-crm/clients` route. Pipeline must no longer imply that Clients means fulfilled requirements. Correct
-  the inaccurate “other pages pending migration” footer at the same time.
 - **G2 — Requirement Sourcing:** restore the four familiar scoped figures and default dense table with inline entry
   points. Port the committed source formulas exactly. In particular, Delayed means no progress for three days; it is not
   merely a training start date in the past. Keep the card view and detail screen as additional views.
 - **G3 — Leads placement:** move Ownership Approval Pipeline above the lead figures, filters and table. Reconcile header
   actions so Import, Add LinkedIn Lead and Add Lead are familiar and not duplicated.
-- **G4 — Search honesty:** the shell currently submits only Dashboard and Leads searches. Wire each visible page search
-  to a real filter or do not render it.
 - **G5 — Settings familiarity:** restore the familiar searchable labels while continuing to link profile/password,
   users and access to their canonical Apex owners. Never remount the legacy browser-only stores.
 - **G6 — Template continuity:** audit the six committed-source defaults and prepare deterministic, validated WP-22
