@@ -238,3 +238,39 @@ Cut from `feat/insights-06-people`. Question the page answers: "How did the work
 - No workday, meeting or scheduler service is called (several close or reconcile sessions while reading). The `Meeting` table is not read (W2).
 - A stop time past midnight would land in an early-morning half hour; in practice the system closes such days and they are left out of stops (W7).
 - Seen in existing code (report only, not changed): `WorkSession.totalLoggedMinutes` and `totalIdleMinutes` are never written; a system-closed session's work minutes run to the cut-off time (e.g. 23:59), so any screen that sums `totalWorkMinutes` without checking `autoClosed` over-counts those days.
+
+## 05 Projects (`feat/insights-05-projects`)
+
+Cut from `feat/insights-03-workday`. Question the page answers: "Which projects are on track, and which are stuck?"
+
+**What was built**
+- Backend (new files only, in the layer): `backend/src/modules/platform/insights/projects/`
+  - `projects.definitions.ts`: the six number texts and the pure rules (running, end passed, behind, done and counted ticket, overdue, current stage). Ticket words are imported from `../tickets/tickets.definitions.ts` (dashboard 04).
+  - `projects-insights.service.ts`: `GET /api/insights/projects`. Plain Prisma reads of `Project` (with stages and members) and `Ticket`, plus `AccessPolicyService.projectWhereForUser` (reads `managerDeptAccess` only) and `TicketTimingService.getSlaConfig`/`getTimingState` (read-only, as in dashboard 04).
+  - `projects-insights.types.ts`, `projects-insights.controller.ts` (own controller, GET only, no-store, 404 while `insights.projects` is off, 403 for employees).
+  - `insights.module.ts`: registers the controller and service.
+- Frontend: `frontend/app/(dashboard)/insights/projects/page.tsx` and `frontend/components/insights/projects/*` (screen, types, API call, words). One request per page. One `ENTRIES` line in `insights-nav.ts`: "Projects overview", section `analytics`, audiences TEAM and COMPANY.
+- Tests: `backend/test/unit/insights-projects.spec.ts` (rules, switch, roles, scope, department narrowing, empty data), `backend/test/integration-pg/i5-insights-projects.int-spec.ts` (every number by hand, real PostgreSQL).
+
+**Numbers (5 of 6 working)**: projects are running · are on track · are behind · end this month · tickets still open. **Finished this year is "—"**: a project stores no finish date (J9).
+
+**Visuals (6 of 6 working)**: how far along each project is ("N of N tickets done", A to Z) · what is due soon (next 30 days, by week) · which step each project is at (stage now, department, ends, state) · which projects have overdue work · are projects taking longer than planned (running projects past their planned end; finished ones cannot be compared, J14) · who is on which project (A to Z). Card 3 will mostly read "No stages set": stages have no screen (J12).
+
+**Checks**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Backend typecheck / frontend typecheck | PASS / PASS |
+| 2 | `npx jest --config jest.config.js test/unit/insights- test/unit/phase3-policy-resolver-guard.spec.ts` | PASS, 12 suites, 168 tests (15 new in `insights-projects.spec.ts`, plus no-writes cases for the four new backend files) |
+| 3 | Each number against known rows | PASS. `i5-insights-projects.int-spec.ts` 7 of 7 on the throwaway database (`127.0.0.1:55432/apex_os_attendance_integration`); `i1`, `i2`, `i3`, `i4`, `i5`, `i6`, `i10` together with `--runInBand`: 7 suites, 57 tests PASS. Edge cases: a start day of today is running, a start day ahead is not; on hold and cancelled are not counted; a passed end day makes a project behind with no overdue work; overdue work makes a project behind before its end; a blocked ticket past its due time is not overdue; a cancelled closed ticket and one waiting for approval are left out of "N of N" and counted; a DONE ticket with no time is done; a system-account ticket is never counted; a project with no tickets is "0 of 0"; an end day earlier this month counts in "end this month"; a member who left is not shown and is counted; finished this year is null. |
+| 4 | Scope per role | PASS. Unit: switch off 404 for every role; employee 403 with nothing read; team lead (own department + member), manager (headed departments + own + member), HR and admin (all), admin top-bar department (department + member). Integration: admin and HR (same numbers), manager, team lead, admin with department B, employee refused. |
+| 5 | Guard scripts and boundary checks | PASS: every `verify-*.mjs` exits 0 except `verify-attendance-exception-queue.mjs` = 1 (pre-existing); `validate-boundaries.mjs` 0; `validate-boundaries.test.mjs` 0. |
+| 6 | `git diff --stat feat/insights-03-workday` | PASS: only new layer files, `insights.module.ts`, `insights-nav.ts`, tests and these docs. Nothing under `prisma/`. |
+| 7 | No-writes test | PASS (it scans the new projects files too). |
+| 8 | One request, six numbers, at most six visuals, no "%", no banned words | PASS by code review, a unit test on the definitions text, and grep of the new frontend files and definitions (the only hit is the code comment "not an approved KPI"). |
+| 9 | Switch off means nothing new shows | PASS by code and unit test: the route answers 404, and the nav entry needs `dashboards.projects === true` and audience TEAM or COMPANY. |
+| 10 | Screenshots | NOT CHECKED (orchestrator) |
+
+**Skipped / notes**
+- No projects service method is called; only `projectWhereForUser` (a where-clause builder that reads `managerDeptAccess`).
+- Seen in existing code (report only, not changed): the Projects detail progress counts every CLOSED ticket as done, cancelled and refused ones included, and divides by all linked tickets including ones waiting for approval (`projects.service.ts:98-103`); a project has no finish date and the edit form always resends `status`, so when a project was finished cannot be recovered; stages have API routes but no screen, and `Ticket.projectStageId` is never written; HR without an admin role sees only their own projects on the Projects screen (`projectWhereForUser` treats HR as an employee).
