@@ -47,7 +47,7 @@ export const OPEN_FIX_REQUEST_STATUSES = ['PENDING', 'STALE_REVIEW_REQUIRED', 'M
 export const APPROVED_FIX_REQUEST_STATUSES = ['APPROVED', 'HR_APPROVED'] as const;
 export const REJECTED_FIX_REQUEST_STATUSES = ['REJECTED'] as const;
 
-/** Month-close statuses that mean "HR has finalised the month". */
+/** Month-close statuses that mean "HR has closed the month" (FINALIZED or SENT). */
 export const CLOSED_MONTH_STATUSES = ['FINALIZED', 'SENT'] as const;
 
 export interface WordRule {
@@ -68,7 +68,7 @@ export const ATTENDANCE_WORDS: WordRule[] = [
   { word: 'Days still to check', means: 'A day the system could not decide', counts: 'Missing punch, two leaves on one day, days with no result', doesNotCount: 'Days already settled' },
   { word: 'Working days in', means: '"19 of 22 working days"', counts: 'Days in, out of working days the person was expected, shown as two numbers', doesNotCount: 'Shown as a percentage: never' },
   { word: 'Worked', means: 'Time from punch-in to punch-out, minus breaks', counts: 'Closed days only', doesNotCount: 'Days with a missing punch-out' },
-  { word: 'Month closed', means: 'HR has finalised the month', counts: 'Numbers will not change again', doesNotCount: 'Open months: numbers can still change' },
+  { word: 'Month closed', means: 'HR has closed the month', counts: 'Numbers will not change again', doesNotCount: 'Open months: numbers can still change' },
 ];
 
 export interface NumberDefinition {
@@ -100,7 +100,7 @@ export const MONTH_NUMBERS: NumberDefinition[] = [
 ];
 
 export const YEAR_NUMBERS: NumberDefinition[] = [
-  { id: 'monthsClosed', label: 'months closed', sentence: 'Months HR has finalised', rule: 'Months of the financial year whose month close is Finalized or Sent.' },
+  { id: 'monthsClosed', label: 'months closed', sentence: 'Months HR has closed', rule: 'Months of the year that HR has closed, including months already sent to finance.' },
   { id: 'usualDay', label: 'people in on a usual day', sentence: 'Average across working days', rule: 'Average people in per past working day, out of average people expected per past working day.' },
   { id: 'late', label: 'late arrivals', sentence: 'Compared with the same part of last year', rule: 'Days with a punch-in whose late minutes are above zero. The comparison uses last year from its start to the same date.' },
   { id: 'paidLeave', label: 'leave days taken', sentence: 'Paid leave', rule: 'Approved paid leave days; a half day counts as half.' },
