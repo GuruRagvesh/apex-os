@@ -430,7 +430,7 @@ export class LeaveInsightsService {
       totalPaidLeaves: r.totalPaidLeaves as number,
     }));
     const covers = (c: (typeof candidates)[number]) => c.effectiveFrom <= probe && (c.effectiveTo === null || c.effectiveTo >= probe);
-    const companyPolicy = resolveContinuousPolicy(candidates, probe).policy;
+    const companyPolicy = this.newestGoverning(candidates, probe);
 
     const out = new Map<string, number | null>();
     for (const id of ids) {
@@ -448,6 +448,22 @@ export class LeaveInsightsService {
       out.set(id, policy ? policy.totalPaidLeaves : null);
     }
     return out;
+  }
+
+  /**
+   * The policy for someone with no assignment: the newest version covering
+   * the day (the existing resolver's `findFirst` ordered by effectiveFrom and
+   * version, newest first), else the continuity answer. Two versions tied on
+   * both date and version have no defined order there, so the answer is null
+   * rather than an arbitrary pick.
+   */
+  private newestGoverning<T extends { id: string; version: number | null; effectiveFrom: string; effectiveTo: string | null }>(candidates: T[], probe: string): T | null {
+    const covering = candidates
+      .filter((c) => c.effectiveFrom <= probe && (c.effectiveTo === null || c.effectiveTo >= probe))
+      .sort((a, b) => (a.effectiveFrom === b.effectiveFrom ? (b.version ?? 0) - (a.version ?? 0) : a.effectiveFrom < b.effectiveFrom ? 1 : -1));
+    if (covering.length > 1 && covering[0].effectiveFrom === covering[1].effectiveFrom && (covering[0].version ?? 0) === (covering[1].version ?? 0)) return null;
+    if (covering.length) return covering[0];
+    return resolveContinuousPolicy(candidates, probe).policy;
   }
 
   // ── Small helpers ───────────────────────────────────────────────────────
