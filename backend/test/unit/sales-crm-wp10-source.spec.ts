@@ -63,11 +63,17 @@ describe('WP-10 Leads frontend: what must be gone', () => {
   });
 });
 
-describe('WP-10 Leads frontend: what must not exist yet (later work packages)', () => {
+describe('WP-10 Leads frontend: later work-package contracts', () => {
   const all = walk(join(root, 'platforms/business/sales-crm')).map((f) => f.replace(/\\/g, '/'));
 
-  it('has no message composer, template picker or location tracker (WP-19 and TQ-21)', () => {
-    for (const name of ['MessageComposer', 'TemplatePicker', 'user-location-store', 'AppLocationTracker']) {
+  it('has the approved WP-19 message composer and template picker', () => {
+    for (const name of ['MessageComposer.tsx', 'CommunicationTemplatePicker.tsx']) {
+      expect([name, all.some((f) => f.endsWith(name))]).toEqual([name, true]);
+    }
+  });
+
+  it('still has no location tracker (TQ-21)', () => {
+    for (const name of ['user-location-store', 'AppLocationTracker']) {
       expect([name, all.some((f) => f.includes(name))]).toEqual([name, false]);
     }
   });
