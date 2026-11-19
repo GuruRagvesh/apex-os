@@ -18,11 +18,14 @@ import { PeopleInsightsService } from './people/people-insights.service';
 import { PeopleInsightsController } from './people/people-insights.controller';
 import { WorkdayInsightsService } from './workday/workday-insights.service';
 import { WorkdayInsightsController } from './workday/workday-insights.controller';
+import { ProjectsInsightsService } from './projects/projects-insights.service';
+import { ProjectsInsightsController } from './projects/projects-insights.controller';
 
 /**
  * Insights (dashboards 01-10). Dashboard 01, Attendance; dashboard 02, Leave;
  * dashboard 03, Workday;
- * dashboard 04, Tickets; dashboard 06, People; dashboard 10, Data health.
+ * dashboard 04, Tickets; dashboard 05, Projects; dashboard 06, People;
+ * dashboard 10, Data health.
  *
  * Read-only by construction: no provider here creates, updates, upserts or
  * deletes anything. Imported modules are used only for their read methods:
@@ -30,11 +33,13 @@ import { WorkdayInsightsController } from './workday/workday-insights.controller
  * available comp-off credits. PrismaService, TVAService and
  * OperationalHierarchyScopeService come from the global CommonModule, and
  * so does TicketTimingService (dashboard 04 uses only its reads:
- * getSlaConfig, a settings read, and getTimingState, a pure function).
+ * getSlaConfig, a settings read, and getTimingState, a pure function), and
+ * AccessPolicyService (dashboard 05 uses only projectWhereForUser, which
+ * reads managerDeptAccess).
  */
 @Module({
   imports: [SettingsModule, AttendanceProcessingModule, BusinessCalendarModule, LeaveModule, PolicyVersionModule],
-  controllers: [InsightsController, LeaveInsightsController, DataHealthInsightsController, TicketsInsightsController, PeopleInsightsController, WorkdayInsightsController],
-  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService, TicketsInsightsService, PeopleInsightsService, WorkdayInsightsService],
+  controllers: [InsightsController, LeaveInsightsController, DataHealthInsightsController, TicketsInsightsController, PeopleInsightsController, WorkdayInsightsController, ProjectsInsightsController],
+  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService, TicketsInsightsService, PeopleInsightsService, WorkdayInsightsService, ProjectsInsightsService],
 })
 export class InsightsModule {}
