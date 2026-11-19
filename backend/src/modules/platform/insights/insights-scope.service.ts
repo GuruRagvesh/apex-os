@@ -1,0 +1,76 @@
+import { ForbiddenException, Injectable } from '@nestjs/common';
+import { OperationalHierarchyScopeService } from '../../../common/services/operational-hierarchy-scope.service';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
+
+/**
+ * Who an insights page counts. Every insights endpoint goes through here.
+ *
+ *  - SELF: employees and interns. Only "My attendance".
+ *  - TEAM: team leads and managers. Everyone below them in the reporting line,
+ *    as OperationalHierarchyScopeService.visibleUserIds() answers it today:
+ *    active, non-system people only, from the current reporting tree. People
+ *    who have left are therefore not in a team view (the page says so).
+ *  - COMPANY: admins, super admins and HR (a flag on any role). Everyone whose
+ *    attendance applies, of every role, admins included, people who have left
+ *    included for the days they worked. Only system accounts are excluded.
+ *    visibleUserIds() is NOT used here because it drops admins, the viewer
+ *    and anyone inactive. Whether attendance applies on a day is decided by
+ *    the stored DailyAttendance row itself: none is written for a person or a
+ *    day it does not apply to.
+ *
+ * An admin's top-bar department narrows the company view exactly as other
+ * services narrow it (view-scope.ts): its members, the managers heading it,
+ * and the admin themself.
+ */
+export type InsightsScope =
+  | { audience: 'SELF'; viewerId: string; userIds: string[] }
+  | { audience: 'TEAM'; viewerId: string; userIds: string[]; currentReportsOnly: true }
+  | { audience: 'COMPANY'; viewerId: string; departmentId: string | null };
+
+const COMPANY_ROLES = ['ADMIN', 'SUPER_ADMIN'];
+const TEAM_ROLES = ['MANAGER', 'TEAM_LEAD'];
+
+function roleOf(user: any): string {
+  const role = user?.role;
+  return typeof role === 'string' ? role : role?.name ?? '';
+}
+
+@Injectable()
+export class InsightsScopeService {
+  constructor(private readonly hierarchy: OperationalHierarchyScopeService) {}
+
+  async resolve(viewer: any): Promise<InsightsScope> {
+    if (!viewer?.id) throw new ForbiddenException();
+    const role = roleOf(viewer);
+    if (COMPANY_ROLES.includes(role) || viewer.isHR === true) {
+      return { audience: 'COMPANY', viewerId: viewer.id, departmentId: viewDepartmentOf(viewer) };
+    }
+    if (TEAM_ROLES.includes(role)) {
+      const { userIds } = await this.hierarchy.visibleUserIds(viewer);
+      return { audience: 'TEAM', viewerId: viewer.id, userIds, currentReportsOnly: true };
+    }
+    return { audience: 'SELF', viewerId: viewer.id, userIds: [viewer.id] };
+  }
+
+  /** Today, This month and This year are for team leads and above. */
+  assertTeamOrCompany(scope: InsightsScope): Exclude<InsightsScope, { audience: 'SELF' }> {
+    if (scope.audience === 'SELF') throw new ForbiddenException('These attendance pages are for team leads, managers, HR and admins.');
+    return scope;
+  }
+
+  /** A where-clause fragment for any model with `userId` and a `user` relation. */
+  rowUserFilter(scope: InsightsScope): Record<string, unknown> {
+    if (scope.audience !== 'COMPANY') return { userId: { in: scope.userIds } };
+    const user: Record<string, unknown> = { isSystemAccount: false };
+    if (scope.departmentId) Object.assign(user, viewDepartmentPeopleWhere(scope.departmentId, scope.viewerId));
+    return { user };
+  }
+
+  /** The same population as a `User` where clause. */
+  userFilter(scope: InsightsScope): Record<string, unknown> {
+    if (scope.audience !== 'COMPANY') return { id: { in: scope.userIds } };
+    const where: Record<string, unknown> = { isSystemAccount: false };
+    if (scope.departmentId) Object.assign(where, viewDepartmentPeopleWhere(scope.departmentId, scope.viewerId));
+    return where;
+  }
+}
