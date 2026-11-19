@@ -8,6 +8,7 @@ interface User {
   avatar?: string;
   photoUrl?: string;
   bio?: string;
+  designation?: string | null;
   mustChangePassword?: boolean;
   role: { id: string; name: string; level: number };
   department?: { id: string; name: string; color: string };

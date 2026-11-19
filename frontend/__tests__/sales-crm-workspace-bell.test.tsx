@@ -51,7 +51,7 @@ import SalesCrmLayout from '../app/(workspaces)/sales-crm/layout';
 import { useAuthStore } from '@apex/core-identity';
 import { useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 
-const user = (id: string) => ({ id, email: `${id}@x.test`, name: 'Asha Rao', role: { id: 'r', name: 'EMPLOYEE', level: 4 } }) as any;
+const user = (id: string) => ({ id, email: `${id}@x.test`, name: 'Asha Rao', designation: 'Account Manager', role: { id: 'r', name: 'EMPLOYEE', level: 4 } }) as any;
 const entitlement = {
   hasWorkspaceAccess: true, status: 'ACTIVE', accessSource: 'ROLE', startsAt: null, expiresAt: null, functions: ['SALES', 'PRE_SALES'],
   actions: ['crm.workspace.open', 'leads.view', 'leads.import'], scope: { level: 'OWN', overridden: false }, evaluatedAt: new Date().toISOString(),
@@ -100,9 +100,10 @@ describe('one bell and one socket in the Sales CRM workspace', () => {
     expect(sockets).toHaveLength(1);
   });
 
-  it('shows the evaluated function names and the import entry for leads.import in the real Topbar', async () => {
+  it('shows the person position, hides access functions, and keeps the import entry for leads.import', async () => {
     mountWorkspace();
-    expect(await screen.findByText('Sales, Pre-Sales')).toBeInTheDocument();
+    expect(await screen.findByText('Account Manager')).toBeInTheDocument();
+    expect(screen.queryByText('Sales, Pre-Sales')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import leads' })).toBeInTheDocument();
   });
 });

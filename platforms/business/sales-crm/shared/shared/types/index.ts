@@ -15,6 +15,8 @@ export interface User {
   email: string;
   role: Role;
   avatarUrl?: string;
+  /** The person's business position from Apex identity. Never derived from CRM access. */
+  designation?: string | null;
 }
 
 export interface ColumnConfig {

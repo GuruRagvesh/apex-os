@@ -56,6 +56,7 @@ export function useAuth(): UseAuthResult {
         email: apexUser.email,
         role: mapApexRoleToCrmRole(apexUser.role?.name),
         avatarUrl: apexUser.photoUrl || apexUser.avatar,
+        designation: apexUser.designation ?? null,
       }
     : null;
 

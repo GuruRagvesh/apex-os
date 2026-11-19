@@ -3,7 +3,7 @@
  *   F-U11 the import entry exists only with the evaluated action, on the right pages, and opens the existing workflows
  *   F-U12 nothing is written to the browser audit log; the mock bell, local-data badge and dead menu entries are gone
  *   F-U14 (Topbar part) the account menu and the import button work from the keyboard; focus returns to the opener
- * Also: the injected bell slot, evaluated function names instead of a role label, and the shell/platform boundary.
+ * Also: the injected bell slot, the person's business position instead of access details, and the shell/platform boundary.
  */
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -17,7 +17,7 @@ const replace = jest.fn();
 const logout = jest.fn();
 let mockPath = "/sales-crm/leads";
 let mockSearchParams = new URLSearchParams();
-let mockUser: any = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN" };
+let mockUser: any = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN", designation: "Account Manager" };
 let mockEntitlement: { hasWorkspaceAccess: boolean; actions: string[]; functions: string[] } | null = null;
 const dialogProps: any[] = [];
 
@@ -53,7 +53,7 @@ beforeEach(() => {
   dialogProps.length = 0;
   mockPath = "/sales-crm/leads";
   mockSearchParams = new URLSearchParams();
-  mockUser = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN" };
+  mockUser = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN", designation: "Account Manager" };
   mockEntitlement = null;
   localStorage.clear();
 });
@@ -352,18 +352,21 @@ describe("the injected bell slot and the account label", () => {
     expect(screen.queryByRole("button", { name: /^Notifications/ })).not.toBeInTheDocument();
   });
 
-  it("shows the evaluated CRM function names, not a role", () => {
+  it("shows the person's position and never exposes CRM functions or the access role", () => {
     entitle([], ["SALES", "PRE_SALES"]);
-    mockUser = { ...mockUser, role: "SUPER_ADMIN" };
+    mockUser = { ...mockUser, role: "SUPER_ADMIN", designation: "Regional Sales Head" };
     renderTopbar();
-    expect(screen.getByText("Sales, Pre-Sales")).toBeInTheDocument();
+    expect(screen.getByText("Regional Sales Head")).toBeInTheDocument();
+    expect(screen.queryByText("Sales, Pre-Sales")).not.toBeInTheDocument();
     expect(screen.queryByText(/Super Admin|Administrator|Employee/i)).not.toBeInTheDocument();
   });
 
-  it("says so when no function is assigned yet", () => {
-    entitle([], []);
+  it("uses an honest position fallback and still hides functions when designation is absent", () => {
+    entitle([], ["SALES", "PRE_SALES", "LEADERSHIP"]);
+    mockUser = { ...mockUser, designation: null };
     renderTopbar();
-    expect(screen.getByText("No functions yet")).toBeInTheDocument();
+    expect(screen.getByText("Position not set")).toBeInTheDocument();
+    expect(screen.queryByText(/Sales|Pre-Sales|Leadership/)).not.toBeInTheDocument();
   });
 
   it("the shell package opens no socket and imports nothing from frontend/", () => {

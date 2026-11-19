@@ -11,7 +11,7 @@
 
 import { useState, useRef, useEffect, useId, useCallback } from 'react';
 import { useAuth } from '@apex/sales-crm-shared';
-import { functionLabel, salesCrmImportExportApi, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
+import { salesCrmImportExportApi, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 import ImportWorkflowDialog from '@apex/sales-crm-shared/components/ImportWorkflowDialog';
 import { useTheme } from '../lib/theme';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
@@ -181,9 +181,8 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
     else if (event.key === 'Tab') closeProfile(false);
   };
 
-  // Function names come from the evaluated entitlement; a role is never used to describe or grant authority.
-  const functionNames = (entitlement?.functions ?? []).map((id) => functionLabel(id));
-  const functionsLabel = functionNames.length > 0 ? functionNames.join(', ') : 'No functions yet';
+  // Identity belongs here, not authorization. Never expose the entitlement's function/action list in the account label.
+  const positionLabel = user.designation?.trim() || 'Position not set';
 
   // Find current page info
   const pageKey = isDashboardPath
@@ -332,7 +331,7 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
             <div className={shell['topbar-user-details']}>
               <span className={shell['topbar-user-name']}>{user.name}</span>
               <span className={shell['topbar-user-role']} style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
-                {functionsLabel}
+                {positionLabel}
               </span>
             </div>
           </button>
