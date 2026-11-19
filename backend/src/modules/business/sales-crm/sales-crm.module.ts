@@ -1,4 +1,6 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
+import { NotificationsModule } from '../../operations/notifications/notifications.module';
+import { SalesCrmNotificationVisibilityProvider } from './common/sales-crm-notification-visibility.provider';
 import { LeadsController } from './leads.controller';
 import { LeadsService } from './leads.service';
 import { SalesCrmAccessModule } from './access/sales-crm-access.module';
@@ -105,9 +107,9 @@ const SETTINGS_PROVIDERS = [CrmConfigurationService, CompanyProfileService, Temp
 const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, SourcingOwnerEligibilityService, RequirementAccessPolicy, RequirementsReadersProvider, SourcingService, TrainerMatchingService, RequirementPostCommitService, RequirementFilesService];
 
 @Module({
-  imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule, UploadsModule],
+  imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule, UploadsModule, forwardRef(() => NotificationsModule)],
   controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController, SourcingController, RequirementFilesController, DealsController, DashboardController, AnalyticsController, RequirementsController, SalesCrmImportsController, SalesCrmExportsController, SettingsController, TemplatesController, AuditController, CommunicationsController, CommunicationStatusController],
-  providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS, ...REQUIREMENT_PROVIDERS, ...DEAL_PROVIDERS, ...DASHBOARD_PROVIDERS, ...ANALYTICS_PROVIDERS, ...IMPORT_EXPORT_PROVIDERS, ...SETTINGS_PROVIDERS, ...COMMUNICATION_PROVIDERS],
+  providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS, ...REQUIREMENT_PROVIDERS, ...DEAL_PROVIDERS, ...DASHBOARD_PROVIDERS, ...ANALYTICS_PROVIDERS, ...IMPORT_EXPORT_PROVIDERS, ...SETTINGS_PROVIDERS, ...COMMUNICATION_PROVIDERS, SalesCrmNotificationVisibilityProvider],
   // Later work packages (clients, requirements) build on these.
   exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService, SalesCrmExportsService],
 })

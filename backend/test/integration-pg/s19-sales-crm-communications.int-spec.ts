@@ -74,7 +74,7 @@ describe('S19 Sales CRM communications: log-only dispatch (PostgreSQL)', () => {
   const build = (prisma: PrismaService, overrides: { events?: SalesCrmEventsService } = {}) => {
     const policyAccess = new AccessPolicyService(prisma);
     const authz = new SalesCrmAuthorizationService(prisma, { now: () => new Date(), companyTimezone: () => 'Asia/Kolkata' } as any, { create: outbound.apexNotification } as any, { sendEmail: outbound.email } as any);
-    const events = overrides.events ?? new SalesCrmEventsService(new SalesCrmAuditService(prisma), new SalesCrmRecipientResolverService(authz), new SalesCrmNotificationService(new SalesCrmRealtimeService(gateway as any)));
+    const events = overrides.events ?? new SalesCrmEventsService(new SalesCrmAuditService(prisma), new SalesCrmRecipientResolverService(authz, new SalesAccessService(prisma, policyAccess)), new SalesCrmNotificationService(new SalesCrmRealtimeService(gateway as any)));
     const salesAccess = new SalesAccessService(prisma, policyAccess);
     const leadPolicy = new LeadAccessPolicy(policyAccess);
     const comms = new CommunicationsService(prisma, salesAccess, leadPolicy, events, new SalesCrmIdempotencyService(prisma), authz, new CommunicationModeResolver(), new CommunicationTemplatesReader(prisma), new CommunicationRenderContextService(prisma, salesAccess, leadPolicy));

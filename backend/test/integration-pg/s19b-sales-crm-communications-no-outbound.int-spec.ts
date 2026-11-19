@@ -67,7 +67,7 @@ describe('S19B Sales CRM communications: zero outbound on the real stack (Postgr
 
     const access = new AccessPolicyService(prisma);
     const authz = new SalesCrmAuthorizationService(prisma, { now: () => new Date(), companyTimezone: () => 'Asia/Kolkata' } as any, apexNotifications as any, email as any);
-    const events = new SalesCrmEventsService(new SalesCrmAuditService(prisma), new SalesCrmRecipientResolverService(authz), new SalesCrmNotificationService(new SalesCrmRealtimeService(gateway as any)));
+    const events = new SalesCrmEventsService(new SalesCrmAuditService(prisma), new SalesCrmRecipientResolverService(authz, new SalesAccessService(prisma, access)), new SalesCrmNotificationService(new SalesCrmRealtimeService(gateway as any)));
     const salesAccess = new SalesAccessService(prisma, access);
     const leadPolicy = new LeadAccessPolicy(access);
     comms = new CommunicationsService(prisma, salesAccess, leadPolicy, events, new SalesCrmIdempotencyService(prisma), authz, new CommunicationModeResolver(), new CommunicationTemplatesReader(prisma), new CommunicationRenderContextService(prisma, salesAccess, leadPolicy));
