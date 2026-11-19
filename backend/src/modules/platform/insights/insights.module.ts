@@ -16,9 +16,12 @@ import { TicketsInsightsService } from './tickets/tickets-insights.service';
 import { TicketsInsightsController } from './tickets/tickets-insights.controller';
 import { PeopleInsightsService } from './people/people-insights.service';
 import { PeopleInsightsController } from './people/people-insights.controller';
+import { WorkdayInsightsService } from './workday/workday-insights.service';
+import { WorkdayInsightsController } from './workday/workday-insights.controller';
 
 /**
  * Insights (dashboards 01-10). Dashboard 01, Attendance; dashboard 02, Leave;
+ * dashboard 03, Workday;
  * dashboard 04, Tickets; dashboard 06, People; dashboard 10, Data health.
  *
  * Read-only by construction: no provider here creates, updates, upserts or
@@ -31,7 +34,7 @@ import { PeopleInsightsController } from './people/people-insights.controller';
  */
 @Module({
   imports: [SettingsModule, AttendanceProcessingModule, BusinessCalendarModule, LeaveModule, PolicyVersionModule],
-  controllers: [InsightsController, LeaveInsightsController, DataHealthInsightsController, TicketsInsightsController, PeopleInsightsController],
-  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService, TicketsInsightsService, PeopleInsightsService],
+  controllers: [InsightsController, LeaveInsightsController, DataHealthInsightsController, TicketsInsightsController, PeopleInsightsController, WorkdayInsightsController],
+  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService, TicketsInsightsService, PeopleInsightsService, WorkdayInsightsService],
 })
 export class InsightsModule {}
