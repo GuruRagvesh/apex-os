@@ -62,7 +62,7 @@ export interface PeopleData {
     exitsNotFinished: number | null;
   };
   leftOutNoDates: number;
-  countedButSwitchedOff: number | null;
+  leftOutSignInOff: number;
   probationNotRecorded: number | null;
   months: MonthPoint[];
   departments: DepartmentCount[] | null;

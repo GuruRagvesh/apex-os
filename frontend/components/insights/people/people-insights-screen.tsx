@@ -92,7 +92,13 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
   const nowOnly = data ? !data.isToday : false;
   const nowSentence = (sentence: string) => (nowOnly ? 'Shown for today only' : sentence);
   const leftOut = data?.leftOutNoDates ?? 0;
-  const worksSentence = leftOut > 0 ? `${formatNumber(leftOut)} ${plural(leftOut, 'person', 'people')} left out: no dates` : W.worksHere.sentence;
+  const signInOff = data?.leftOutSignInOff ?? 0;
+  // Who is left out of the headcount, e.g. "2 people left out: no dates · 3 sign-in off with no end date".
+  const leftOutParts = [
+    leftOut > 0 ? `${formatNumber(leftOut)} ${plural(leftOut, 'person', 'people')} left out: no dates` : null,
+    signInOff > 0 ? `${formatNumber(signInOff)} ${leftOut > 0 ? '' : 'left out: '}sign-in off with no end date` : null,
+  ].filter(Boolean);
+  const worksSentence = leftOutParts.length > 0 ? leftOutParts.join(' · ') : W.worksHere.sentence;
   const monthSentence = (sentence: string) => (data && !data.isToday ? `${formatDate(data.month.from)} to ${formatDate(data.date)}` : sentence);
 
   return (
@@ -141,7 +147,6 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
             {() => {
               if (!data?.departments || data.departments.length === 0) return null;
               const max = Math.max(1, ...data.departments.map((d) => d.people));
-              const off = data.countedButSwitchedOff ?? 0;
               return (
                 <div className="flex flex-col gap-3">
                   <BarRows
@@ -155,11 +160,6 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
                       tone: 'info',
                     }))}
                   />
-                  {off > 0 && (
-                    <p className="text-xs text-apex-muted">
-                      Includes <b className="tabular-nums text-apex-text">{formatNumber(off)}</b> {plural(off, 'person whose sign-in is', 'people whose sign-in is')} switched off but whose employment is still open.
-                    </p>
-                  )}
                 </div>
               );
             }}

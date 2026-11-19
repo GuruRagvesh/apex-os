@@ -12,7 +12,7 @@ export interface NumberWords {
 type Key = 'worksHere' | 'joinedThisMonth' | 'leftThisMonth' | 'servingNotice' | 'onProbation' | 'exitsNotFinished';
 
 export const PEOPLE_WORDS: Record<Key, NumberWords> = {
-  worksHere: { label: 'people work here today', sentence: 'Employed today', rule: 'People whose employment record covers today. People with no record are counted from their joining and last working dates; people with neither are left out. System accounts are never counted.' },
+  worksHere: { label: 'people work here today', sentence: 'Employed today', rule: 'People whose employment record covers today. People with no record are counted from their joining and last working dates; people with neither are left out. People whose sign-in is switched off and who have no end date are left out too. System accounts are never counted.' },
   joinedThisMonth: { label: 'joined this month', sentence: 'Started work', rule: 'People whose employment started between the 1st of this month and today. Someone who came back the day after leaving is not counted again.' },
   leftThisMonth: { label: 'left this month', sentence: 'Last working day passed', rule: 'People whose last working day was this month, before today.' },
   servingNotice: { label: 'are serving notice', sentence: 'Resigned, still working', rule: 'Open resignations whose last working day is today or later.' },
