@@ -21,7 +21,8 @@ import {
   otherChecks,
   spansOf,
   stepState,
-  worksOn,
+  countsOn,
+  isSignInOffNoEnd,
   type Span,
 } from './people.definitions';
 import type { ComingRow, DepartmentCount, ExitRowView, MonthPoint, PeopleData, StaffKind } from './people-insights.types';
@@ -153,7 +154,8 @@ export class PeopleInsightsService {
       if (spans) known.push({ person, spans });
       else leftOutNoDates += 1;
     }
-    const working = known.filter((k) => worksOn(k.spans, date));
+    const working = known.filter((k) => countsOn(k.person.isActive, k.spans, date));
+    const signInOffNoEnd = known.filter((k) => isSignInOffNoEnd(k.person.isActive, k.spans, date)).length;
     const yesterday = addDays(date, -1);
 
     const months: MonthPoint[] = year.months.map((key) => {
@@ -164,7 +166,7 @@ export class PeopleInsightsService {
       return {
         month: key,
         countedOn,
-        people: known.filter((k) => worksOn(k.spans, countedOn)).length,
+        people: known.filter((k) => countsOn(k.person.isActive, k.spans, countedOn)).length,
         joined: known.reduce((n, k) => n + joinedBetween(k.spans, m.from, countedOn), 0),
         left: leftTo < m.from ? 0 : known.reduce((n, k) => n + leftBetween(k.spans, m.from, leftTo), 0),
       };
@@ -186,7 +188,7 @@ export class PeopleInsightsService {
         exitsNotFinished: null,
       },
       leftOutNoDates,
-      countedButSwitchedOff: null,
+      leftOutSignInOff: signInOffNoEnd,
       probationNotRecorded: null,
       months,
       departments: null,
@@ -199,8 +201,6 @@ export class PeopleInsightsService {
     if (!isToday || !exitRows || !transferRows) return data;
 
     // ── Right now (today only) ───────────────────────────────────────────
-    data.countedButSwitchedOff = working.filter((k) => !k.person.isActive).length;
-
     let onProbation = 0;
     let notRecorded = 0;
     for (const { person } of working) {

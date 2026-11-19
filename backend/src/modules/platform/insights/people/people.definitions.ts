@@ -96,6 +96,25 @@ export function worksOn(spans: Span[], date: string): boolean {
   return spans.some((s) => s.start <= date && (s.end === null || s.end >= date));
 }
 
+/**
+ * Sign-in off with no end date: the person is not active and the span that
+ * covers the date has no end. Deactivation and archive both switch sign-in
+ * off but leave the employment period open, so whether such a person still
+ * works here cannot be told. They are left out of "works here" on that date
+ * (and counted aside), never guessed. Someone not active whose span has a
+ * real end (period end or profile last working day) still counts up to it.
+ */
+export function isSignInOffNoEnd(isActive: boolean, spans: Span[], date: string): boolean {
+  if (isActive) return false;
+  const span = spanOn(spans, date);
+  return span !== null && span.end === null;
+}
+
+/** Works here on a date and is not a sign-in-off-with-no-end-date case. */
+export function countsOn(isActive: boolean, spans: Span[], date: string): boolean {
+  return worksOn(spans, date) && !isSignInOffNoEnd(isActive, spans, date);
+}
+
 /** Days a span started on, inside [from, to]. */
 export function joinedBetween(spans: Span[], from: string, to: string): number {
   return spans.filter((s) => s.start >= from && s.start <= to).length;
@@ -205,7 +224,7 @@ export interface NumberDefinition {
 }
 
 export const PEOPLE_NUMBERS: NumberDefinition[] = [
-  { id: 'worksHere', label: 'people work here today', sentence: 'Employed today', rule: 'People whose employment record covers today. People with no record are counted from their joining and last working dates; people with neither are left out. System accounts are never counted.' },
+  { id: 'worksHere', label: 'people work here today', sentence: 'Employed today', rule: 'People whose employment record covers today. People with no record are counted from their joining and last working dates; people with neither are left out. People whose sign-in is switched off and who have no end date are left out too. System accounts are never counted.' },
   { id: 'joinedThisMonth', label: 'joined this month', sentence: 'Started work', rule: 'People whose employment started between the 1st of this month and today. Someone who came back the day after leaving is not counted again.' },
   { id: 'leftThisMonth', label: 'left this month', sentence: 'Last working day passed', rule: 'People whose last working day was this month, before today.' },
   { id: 'servingNotice', label: 'are serving notice', sentence: 'Resigned, still working', rule: 'Open resignations whose last working day is today or later.' },

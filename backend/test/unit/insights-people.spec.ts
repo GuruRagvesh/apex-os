@@ -16,6 +16,8 @@ import {
   leftBetween,
   otherChecks,
   spansOf,
+  countsOn,
+  isSignInOffNoEnd,
   stepState,
   worksOn,
 } from '../../src/modules/platform/insights/people/people.definitions';
@@ -53,6 +55,26 @@ describe('people rules: who works here', () => {
     expect(worksOn(gap, '2026-08-01')).toBe(true);
     expect(joinedBetween(gap, '2026-08-01', '2026-08-31')).toBe(1);
     expect(leftBetween(gap, '2026-03-01', '2026-03-31')).toBe(1);
+  });
+});
+
+describe('people rules: sign-in off with no end date', () => {
+  it('not active with an open span: left out and counted aside; active or with a real end: counted', () => {
+    const open = spansOf(person({ employmentPeriods: [{ startDate: d('2024-02-01'), endDate: null }] }))!;
+    expect(isSignInOffNoEnd(false, open, '2026-11-19')).toBe(true);
+    expect(countsOn(false, open, '2026-11-19')).toBe(false);
+    // Also left out of past month ends: when they stopped cannot be told.
+    expect(countsOn(false, open, '2026-04-30')).toBe(false);
+    expect(countsOn(true, open, '2026-11-19')).toBe(true);
+    // A future start is neither working nor counted aside.
+    const ahead = spansOf(person({ employmentPeriods: [{ startDate: d('2026-12-01'), endDate: null }] }))!;
+    expect(isSignInOffNoEnd(false, ahead, '2026-11-19')).toBe(false);
+    // Not active with a profile last working day: counted up to that day, gone after it.
+    const ended = spansOf(person({ lastWorkingDate: d('2026-08-20'), employmentPeriods: [{ startDate: d('2024-06-01'), endDate: null }] }))!;
+    expect(countsOn(false, ended, '2026-07-31')).toBe(true);
+    expect(countsOn(false, ended, '2026-08-20')).toBe(true);
+    expect(countsOn(false, ended, '2026-08-31')).toBe(false);
+    expect(isSignInOffNoEnd(false, ended, '2026-08-31')).toBe(false);
   });
 });
 

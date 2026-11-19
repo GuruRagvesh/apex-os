@@ -72,8 +72,8 @@ export interface PeopleData {
   };
   /** People with neither an employment record nor a joining date: left out of every count. */
   leftOutNoDates: number;
-  /** Counted as working today but their sign-in is switched off (employment record still open). Null for an earlier day. */
-  countedButSwitchedOff: number | null;
+  /** Sign-in switched off and no end date on `date` (deactivated or archived, period still open): left out of every "works here" count. */
+  leftOutSignInOff: number;
   /** Working today with no probation status recorded. Null for an earlier day. */
   probationNotRecorded: number | null;
   /** One point per month of the financial year. */
