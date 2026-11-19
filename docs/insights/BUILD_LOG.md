@@ -56,3 +56,39 @@ Throwaway test database: a new local PostgreSQL 18 cluster in the session scratc
 - Canvas "click a person / a day to see their day": no read-only per-person day endpoint exists in the new layer, so names link to the existing Attendance Console instead.
 - Comp off shows "N days available". The canvas has "N of N", but only the available count is stored in a usable form.
 - In the dark theme, the year heatmap's darker blue for "more" reads brighter. It uses the `--info-fill` token at five strengths.
+
+## 02 Leave (`feat/insights-02-leave`)
+
+Cut from `feat/insights-attendance`. Question the page answers: "Who is off, how much leave is left, and what is waiting?"
+
+**What was built**
+- Backend (new files only, in the layer): `backend/src/modules/platform/insights/leave/`
+  - `leave.definitions.ts`: the six number texts and the pure rules (approved, covers a day, kind, waiting for, owes proof).
+  - `leave-insights.service.ts`: `GET /api/insights/leave?date=yyyy-MM-dd` (default company today; future dates 400).
+  - `leave-insights.types.ts`, `leave-insights.controller.ts` (its own controller under `/insights`, GET only, no-store, 404 while `insights.leave` is off, 403 for employees).
+  - `insights.module.ts`: registers the controller and service.
+- Frontend: `frontend/app/(dashboard)/insights/leave/page.tsx` and `frontend/components/insights/leave/*` (screen, types, API call, words). One request per page. One `ENTRIES` line in `insights-nav.ts`: "Leave overview", section `analytics`, audiences TEAM and COMPANY.
+- Tests: `backend/test/unit/insights-leave.spec.ts` (rules, switch, roles, scope), `backend/test/integration-pg/i2-insights-leave.int-spec.ts` (every number by hand, real PostgreSQL).
+
+**Numbers (6 of 6 working)**: are on leave today · requests need an answer (with "oldest has waited N days") · leave days this month · unpaid days this month · people off next week · still owe proof. The two "this month" numbers read day records and are "—" when attendance processing is not official or no past day of the month has a record.
+
+**Visuals (6 of 6 working)**: who is off today and this week (person-by-weekday grid with people per day) · what is waiting (manager / HR / proof, each with the oldest wait) · when do people take leave (paid and unpaid per month of the year, from day records) · what kind of leave (planned, emergency, half days, comp off used, unpaid; in days) · leave left per person A to Z ("N of N days", taken, comp off left, unpaid days) · department short next week ("N of N").
+
+**Checks**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Backend typecheck / frontend typecheck | PASS / PASS |
+| 2 | `npx jest --config jest.config.js test/unit/insights- test/unit/phase3-policy-resolver-guard.spec.ts` | PASS, 7 suites, 76 tests (11 new in `insights-leave.spec.ts`) |
+| 3 | Each number against known rows | PASS. `i2-insights-leave.int-spec.ts` 10 of 10 on the throwaway database (`127.0.0.1:55432/apex_os_attendance_integration`). Edge cases: a half day counts half; leave stored at UTC midnight still covers the company day; a request marked APPROVED whose chain is not COMPLETE is not counted; pending leave never counts as off; the viewer's own pending request is not "waiting" for them but is for HR; system accounts never count; today's day record is not a past day; last year's rows are out; a file without the submitted stamp settles proof; rejected requests owe nothing; an approved emergency request can still owe proof; waits are counted to a past page date. |
+| 4 | Scope per role | PASS. Unit: employee 403; team lead and manager limited to their people on every read; HR and admin see all non-system people; switch off gives 404 for every role. Integration: admin, HR and team-lead views. |
+| 5 | Guard scripts and boundary checks | PASS: every `verify-*.mjs` exits 0 except `verify-attendance-exception-queue.mjs` = 1 (pre-existing); `validate-boundaries.mjs` 0; `validate-boundaries.test.mjs` 0. |
+| 6 | `git diff --stat feat/insights-attendance` | PASS: only new layer files, `insights.module.ts`, `insights-nav.ts`, tests and these docs. Nothing under `prisma/`. |
+| 7 | No-writes test | PASS (it scans the new leave files too). |
+| 8 | One request, six numbers, at most six visuals, no "%", no banned words | PASS by code review and grep of the new frontend files and `leave.definitions.ts`. The canvas "Download" button is left out, and "Department" is used where the canvas says "Team". |
+| 9 | Switch off means nothing new shows | PASS by code and unit test: the route answers 404, and the nav entry needs `dashboards.leave === true`. |
+| 10 | Screenshots | NOT CHECKED (orchestrator) |
+
+**Skipped / notes**
+- The canvas "This month" and "All teams" pickers are replaced by one "Day" picker. The admin top-bar department narrows the page as it does on 01.
+- "Taken this year" and "Leave left" do not call `LeaveBalanceService.getLeaveBalance`; see L2.
