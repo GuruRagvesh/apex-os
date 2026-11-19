@@ -164,3 +164,40 @@ Cut from `feat/insights-10-data-health`. Question the page answers: "Is work get
 **Skipped / notes**
 - The only existing service called is `TicketTimingService` (`getSlaConfig`: one settings read; `getTimingState`: pure). Nothing from `backend/src/modules/platform/analytics` or the tickets module is imported.
 - Seen in existing code (report only, not changed): a refused creation approval moves a ticket to CLOSED with no closed/cancelled stamps (`tickets.service.ts:632-640`, a direct `prisma.ticket.update`, outside `prepareUpdate`), so such tickets look different from every other closed ticket; and `cancelledAt` is stamped on every close, so the field cannot mark cancellation on its own.
+
+## 06 People (`feat/insights-06-people`)
+
+Cut from `feat/insights-04-tickets`. Question the page answers: "How many people do we have, who joined, who is leaving?"
+
+**What was built**
+- Backend (new files only, in the layer): `backend/src/modules/platform/insights/people/`
+  - `people.definitions.ts`: the six number texts, step and final-pay words, and the pure rules (employment spans, works on a date, joined/left between, serving notice, exit not finished, clearance steps).
+  - `people-insights.service.ts`: `GET /api/insights/people?date=yyyy-MM-dd` (company view only). Plain Prisma reads of `User`, `EmploymentPeriod`, `ExitCase` (+ clearance item statuses, settlement state), `DepartmentTransfer`, `Department`. No other service method is called.
+  - `people-insights.types.ts`, `people-insights.controller.ts` (own controller, GET only, no-store, 404 while `insights.people` is off, 403 for anyone but HR and admins).
+  - `insights.module.ts`: registers the controller and service.
+- Frontend: `frontend/app/(dashboard)/insights/people/page.tsx` and `frontend/components/insights/people/*` (screen, types, API call, words). One request per page. One `ENTRIES` line in `insights-nav.ts`: "People overview", section `analytics`, audience COMPANY.
+- Tests: `backend/test/unit/insights-people.spec.ts` (rules, switch, roles, scope, department narrowing, earlier day, empty data), `backend/test/integration-pg/i6-insights-people.int-spec.ts` (every number by hand, real PostgreSQL).
+
+**Numbers (6 of 6 working)**: people work here today · joined this month · left this month · are serving notice · are on probation · exits not finished. On an earlier day the last three are "—" (P11). "People work here today" shows "N people left out: no dates" as its small line when anyone has no dates.
+
+**Visuals (5 of 6 working)**: growing or shrinking (people at each month end of the year, joined and left per month) · people in each department today · joining, leaving and moving in the next 30 days (A to Z) · where each exit is stuck (handover, assets returned, other checks, final pay; A to Z) · kinds of staff (employment type, counts). **Not working: "Whose probation ends soon?"**: no probation end date is stored anywhere (`User.probationPeriod` is free text); the card says so in one sentence and shows how many people working today have no probation status recorded (P8).
+
+**Checks**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Backend typecheck / frontend typecheck | PASS / PASS |
+| 2 | `npx jest --config jest.config.js test/unit/insights- test/unit/phase3-policy-resolver-guard.spec.ts` | PASS, 10 suites, 130 tests (13 new in `insights-people.spec.ts`, plus no-writes cases for the four new backend files) |
+| 3 | Each number against known rows | PASS. `i6-insights-people.int-spec.ts` 6 of 6 on the throwaway database (`127.0.0.1:55432/apex_os_attendance_integration`); `i1`, `i2`, `i4`, `i6`, `i10` together with `--runInBand`: 5 suites, 42 tests PASS. Edge cases: person with no period counted from the profile joining date; person with no dates left out and counted aside; system account never counted; joining today counts as working and joined; last working day today is still working, serving notice and not "left"; a last day on the month's last day counts in that month's people and its "left"; a rehire the day after an old period ended is neither a join nor a leave; a rehire after a gap is a leave and a join; a deactivated person with an open period is counted (and noted); an open period ends on a future profile last working day (shows as leaving); a withdrawn resignation is not serving notice and not in the exits list; a completed exit (final pay released) is not counted; a cleared exit with final pay ready to release is still "not finished"; cancelled clearance items are ignored; a scheduled move shows with the department moved to, a cancelled one does not; mixed spellings of an employment type are one kind. |
+| 4 | Scope per role | PASS. Unit: switch off 404 for every role; employee, team lead and manager 403 with nothing read; HR and admin every non-system person (people, exit cases and moves all filtered); admin top-bar department narrows to the department's people, its managers and the admin. Integration: admin and HR (same numbers), admin with department B, employee / team lead / manager refused. |
+| 5 | Guard scripts and boundary checks | PASS: every `verify-*.mjs` exits 0 except `verify-attendance-exception-queue.mjs` = 1 (pre-existing); `validate-boundaries.mjs` 0; `validate-boundaries.test.mjs` 0. |
+| 6 | `git diff --stat feat/insights-04-tickets` | PASS: only new layer files, `insights.module.ts`, `insights-nav.ts`, tests and these docs. Nothing under `prisma/`. |
+| 7 | No-writes test | PASS (it scans the new people files too). |
+| 8 | One request, six numbers, at most six visuals, no "%", no banned words | PASS by code review, a unit test on the definitions text (also no "team", "salary", "F&F"), and grep of the new frontend files (the only hit is a code comment saying "Nothing here is an approved KPI"). No salary, pay amount, email, phone or document is read or sent (the integration test checks the response text). |
+| 9 | Switch off means nothing new shows | PASS by code and unit test: the route answers 404, and the nav entry needs `dashboards.people === true` and audience COMPANY. |
+| 10 | Screenshots | NOT CHECKED (orchestrator) |
+
+**Skipped / notes**
+- No existing service is called (not `ExitService`, not `FnfService`, whose `evaluate` writes, not `UsersService`). The tables are read directly.
+- Performance: one read of every non-system person in scope with their employment periods (a few columns), open exit cases with their clearance statuses, and scheduled moves. Fine for a small company; nothing is capped.
+- Seen in existing code (report only, not changed): ordinary deactivation and archive leave the `EmploymentPeriod` open (`employment-continuity.ts:28-49`; the archive path in `user-lifecycle.service.ts` never touches it), so an archived person still "works here" by their employment record (P3). There is no stored probation end date; `User.probationPeriod` is free text.
