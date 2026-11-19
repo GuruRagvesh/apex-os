@@ -201,3 +201,40 @@ Cut from `feat/insights-04-tickets`. Question the page answers: "How many people
 - No existing service is called (not `ExitService`, not `FnfService`, whose `evaluate` writes, not `UsersService`). The tables are read directly.
 - Performance: one read of every non-system person in scope with their employment periods (a few columns), open exit cases with their clearance statuses, and scheduled moves. Fine for a small company; nothing is capped.
 - Seen in existing code (report only, not changed): ordinary deactivation and archive leave the `EmploymentPeriod` open (`employment-continuity.ts:28-49`; the archive path in `user-lifecycle.service.ts` never touches it), so by the employment record alone an archived person would still "work here"; this page leaves such people out and counts them aside (P3). There is no stored probation end date; `User.probationPeriod` is free text.
+
+## 03 Workday (`feat/insights-03-workday`)
+
+Cut from `feat/insights-06-people`. Question the page answers: "How did the working day go?"
+
+**What was built**
+- Backend (new files only, in the layer): `backend/src/modules/platform/insights/workday/`
+  - `workday.definitions.ts`: the six number texts, break and "right now" labels, and the pure rules (`summarizeDay`, `nowStateOf`, system-closed and meeting rules).
+  - `workday-insights.service.ts`: `GET /api/insights/workday?date=yyyy-MM-dd`. Plain Prisma reads of `WorkSession` with its `BreakLog` rows. No other service method is called.
+  - `workday-insights.types.ts`, `workday-insights.controller.ts` (own controller, GET only, no-store, 404 while `insights.workday` is off, 403 for employees).
+  - `insights.module.ts`: registers the controller and service.
+- Frontend: `frontend/app/(dashboard)/insights/workday/page.tsx` and `frontend/components/insights/workday/*` (screen, types, API call, words). One request per page. One `ENTRIES` line in `insights-nav.ts`: "Workday overview", section `analytics`, audiences TEAM and COMPANY.
+- Tests: `backend/test/unit/insights-workday.spec.ts` (rules, switch, roles, scope, department narrowing, earlier day, empty data), `backend/test/integration-pg/i3-insights-workday.int-spec.ts` (every number by hand, real PostgreSQL).
+
+**Numbers (6 of 6 working)**: are working now · are on a break · worked yesterday (average per person, includes meetings) · break time yesterday (average per person) · forgot to end their day (this week) · in meetings this week (hours). On an earlier day the first two are "—" (W6). "Yesterday" is the last day anyone worked (W5).
+
+**Visuals (6 of 6 working)**: what everyone is doing right now (working, in a meeting, on a break, away, done) · when people start and stop (per half hour, last full day) · where the day goes (average work, meetings, breaks per day this week) · which breaks run over (planned and real minutes by kind, "N of N ran over") · how long each person's day was (A to Z) · who forgot to end their day (A to Z, with date and how it was closed).
+
+**Checks**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Backend typecheck / frontend typecheck | PASS / PASS |
+| 2 | `npx jest --config jest.config.js test/unit/insights- test/unit/phase3-policy-resolver-guard.spec.ts` | PASS, 11 suites, 149 tests (14 new in `insights-workday.spec.ts`, plus no-writes cases for the four new backend files) |
+| 3 | Each number against known rows | PASS. `i3-insights-workday.int-spec.ts` 8 of 8 on the throwaway database (`127.0.0.1:55432/apex_os_attendance_integration`); `i1`, `i2`, `i3`, `i4`, `i6`, `i10` together with `--runInBand`: 6 suites, 50 tests PASS. Edge cases: two sessions in a day add up; a cancelled meeting is not meeting time; a day closed at the day boundary and one closed at the stop time are "forgot" and left out of averages; a system close followed by a resumed session is not "forgot" but still left out; an archived close is not "forgot"; a still-open day is left out of averages and stop times; a break with no planned length is counted aside; an unknown break kind shows as "Other"; running breaks and breaks in system-closed days are left out; a finished meeting in today's open session counts toward this week's meetings, a running one does not; an inactive person counts in the company view; a system account never counts; a session that never started work and a leave row are not workdays; last week's forgotten day is not this week's. |
+| 4 | Scope per role | PASS. Unit: switch off 404 for every role; employee 403 with nothing read; team lead and manager only their people; HR and admin every non-system person; admin top-bar department narrows. Integration: admin and HR (same numbers), manager, team lead, admin with department B, employee refused. |
+| 5 | Guard scripts and boundary checks | PASS: every `verify-*.mjs` exits 0 except `verify-attendance-exception-queue.mjs` = 1 (pre-existing); `validate-boundaries.mjs` 0; `validate-boundaries.test.mjs` 0. |
+| 6 | `git diff --stat feat/insights-06-people` | PASS: only new layer files, `insights.module.ts`, `insights-nav.ts`, tests and these docs. Nothing under `prisma/`. |
+| 7 | No-writes test | PASS (it scans the new workday files too). |
+| 8 | One request, six numbers, at most six visuals, no "%", no banned words | PASS by code review, a unit test on the definitions text, and grep of the new frontend files (the only hit is a code comment mentioning "team leads"). |
+| 9 | Switch off means nothing new shows | PASS by code and unit test: the route answers 404, and the nav entry needs `dashboards.workday === true` and audience TEAM or COMPANY. |
+| 10 | Screenshots | NOT CHECKED (orchestrator) |
+
+**Skipped / notes**
+- No workday, meeting or scheduler service is called (several close or reconcile sessions while reading). The `Meeting` table is not read (W2).
+- A stop time past midnight would land in an early-morning half hour; in practice the system closes such days and they are left out of stops (W7).
+- Seen in existing code (report only, not changed): `WorkSession.totalLoggedMinutes` and `totalIdleMinutes` are never written; a system-closed session's work minutes run to the cut-off time (e.g. 23:59), so any screen that sums `totalWorkMinutes` without checking `autoClosed` over-counts those days.
