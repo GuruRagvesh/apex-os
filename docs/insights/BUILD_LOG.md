@@ -274,3 +274,39 @@ Cut from `feat/insights-03-workday`. Question the page answers: "Which projects 
 **Skipped / notes**
 - No projects service method is called; only `projectWhereForUser` (a where-clause builder that reads `managerDeptAccess`).
 - Seen in existing code (report only, not changed): the Projects detail progress counts every CLOSED ticket as done, cancelled and refused ones included, and divides by all linked tickets including ones waiting for approval (`projects.service.ts:98-103`); a project has no finish date and the edit form always resends `status`, so when a project was finished cannot be recovered; stages have API routes but no screen, and `Ticket.projectStageId` is never written; HR without an admin role sees only their own projects on the Projects screen (`projectWhereForUser` treats HR as an employee).
+
+## 07 Assets (`feat/insights-07-assets`)
+
+Cut from `feat/insights-05-projects`. Question the page answers: "Who has which laptop or phone, and what is it costing?"
+
+**What was built**
+- Backend (new files only, in the layer): `backend/src/modules/platform/insights/assets/`
+  - `assets.definitions.ts`: the six number texts, the check words and the pure rules (item state, holder link, holder has left, open repair, paise, kind and request words).
+  - `assets-insights.service.ts`: `GET /api/insights/assets?month=yyyy-MM`. Plain Prisma reads of `CompanyAsset` (with open hand-outs), `AssetRequest`, `AssetRepair`, `AssetRentalPayment` and `User`. No other service is called.
+  - `assets-insights.types.ts`, `assets-insights.controller.ts` (own controller, GET only, no-store, 404 while `insights.assets` is off, 403 for anyone but HR and admins).
+  - `insights.module.ts`: registers the controller and service.
+- Frontend: `frontend/app/(dashboard)/insights/assets/page.tsx` and `frontend/components/insights/assets/*` (screen, types, API call, words). One request per page. One `ENTRIES` line in `insights-nav.ts`: "Assets overview", section `analytics`, audience COMPANY.
+- Tests: `backend/test/unit/insights-assets.spec.ts` (rules, switch, roles, scope, department narrowing, empty data), `backend/test/integration-pg/i7-insights-assets.int-spec.ts` (every number by hand, real PostgreSQL).
+
+**Numbers (6 of 6 working)**: items we have · are with people · are spare · are in repair (with "longest has been N days") · requests waiting · ₹ rent this month ("N of N marked paid"; "—" when no rent is recorded for the month). Under an admin's top-bar department, items, spare, in repair and rent are "—" (whole company only, S4).
+
+**Visuals (6 of 6 working)**: what do we have (by kind: with people, spare, in repair) · what are people asking for (waiting requests by type, oldest first) · who has what (A to Z, typed names shown as typed and marked) · what is in repair and for how long · what are we paying in rent (per month, this financial year) · what needs a check (eight kinds with counts). Repairs and rent are whole-company only.
+
+**Checks**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Backend typecheck / frontend typecheck | PASS / PASS |
+| 2 | `npx jest --config jest.config.js test/unit/insights- test/unit/phase3-policy-resolver-guard.spec.ts` | PASS, 15 suites (incl. home and team insights), 216 tests (15 new in `insights-assets.spec.ts`, plus no-writes cases for the four new backend files) |
+| 3 | Each number against known rows | PASS. `i7-insights-assets.int-spec.ts` 6 of 6 on the throwaway database (`127.0.0.1:55432/apex_os_attendance_integration`); `i1` to `i7` and `i10` together with `--runInBand`: 8 suites, 63 tests PASS. Edge cases: scrapped item not counted; item in repair while still assigned counts as in repair (holder list marks it); ALLOCATED with no hand-out and RESERVED are unclear; RETURN_PENDING with a holder counts as with people; link by employee code and by user id; typed name and unknown ID shown as typed; holder with sign-in off and holder past last working day; two open repairs on one item use the earliest date; item in repair with no record shows "—" days; repair on a spare item and repair with no item counted aside; completed repair ignored; approved and rejected requests not counted; a request raised 00:30 IST on 1 Nov is dated 1 Nov; rent ₹1,500.50 + ₹999.50 = ₹2,500 with 1 of 2 paid; months with no rent "—"; an earlier month's rent and year; costs never sent. |
+| 4 | Scope per role | PASS. Unit: switch off 404 for every role; employee, team lead, manager 403 with nothing read; HR and admin whole company; admin top-bar department (scope helper's where, unlinked counted aside). Integration: admin and HR (same numbers), admin with department A and with B, employee / team lead / manager refused. |
+| 5 | Guard scripts and boundary checks | PASS: every `verify-*.mjs` exits 0 except `verify-attendance-exception-queue.mjs` = 1 (pre-existing); `validate-boundaries.mjs` 0; `validate-boundaries.test.mjs` 0. |
+| 6 | `git diff --stat feat/insights-05-projects` | PASS: only new layer files, `insights.module.ts`, `insights-nav.ts`, tests and these docs. Nothing under `prisma/`. |
+| 7 | No-writes test | PASS (it scans the new assets files too). |
+| 8 | One request, six numbers, at most six visuals, no "%", no banned words | PASS by code review, a unit test on the definitions text (also bans "cost" and "purchase"), and grep of the new frontend files and definitions (no hits). |
+| 9 | Switch off means nothing new shows | PASS by code and unit test: the route answers 404, and the nav entry needs `dashboards.assets === true` and audience COMPANY. |
+| 10 | Screenshots | NOT CHECKED (orchestrator) |
+
+**Skipped / notes**
+- Mobile SIM subscriptions and recharges are not read (recharge amounts are not to be shown; phones as items come from `CompanyAsset`).
+- Seen in existing code (report only, not changed): logging a repair sets the item IN_REPAIR without closing its hand-out, and marking the repair COMPLETED sets the item AVAILABLE while the hand-out stays open, so the item reads "available" yet held (`assets.service.ts:374`, `:450`); imported repairs get the import day as their report date (`asset-workbook.service.ts:425`); requests store an employee code or a user id in the same field (`assets.service.ts:395`); Inventory and profiles link holders by fuzzy name match (`asset-allocation-user-match.ts`), which can attach an item to the wrong person when names are close; rent records have no paid date or due date.
