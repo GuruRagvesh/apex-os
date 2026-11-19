@@ -346,3 +346,39 @@ Cut from `feat/insights-07-assets`. Question the page answers: "How many leads, 
 **Skipped / notes**
 - With the Leads backend flag off in an environment, nothing is stored and the page shows 0 leads; the page says only leads saved in Apex count.
 - Seen in existing code (report only, not changed): lead endpoints take `any` bodies with no DTO validation; lead stage is never checked against a list (bulk update and activities store any text) and two different stage lists exist in the settings store; `followupDate` is accepted as any text and `status` can be set by the caller, but no endpoint can ever complete a follow-up; `addDeal` stores `body.value ?? 0` unchecked into a Float, has no caller and no update path; `Lead.departmentId` is copied from the owner and goes stale when the owner moves department; the follow-up tab adds follow-ups to its local list even when the backend is off; deleting a lead hard-deletes its activities, follow-ups and deals (cascade).
+
+## 09 Company today (`feat/insights-09-company`)
+
+Cut from `feat/insights-08-sales`. Question the page answers: "Is the company healthy today, in one look?" Departments only: no person's name or id anywhere in the response or the page.
+
+**What was built**
+- Backend (new files only, in the layer): `backend/src/modules/platform/insights/company/`
+  - `company.definitions.ts`: the six number texts, the "not official" sentence, and three pure helpers that only add up other dashboards' answers (`ticketWeeks`: days by reporting week; `departmentRows`: one row per department; `leaveShare`).
+  - `company-insights.service.ts`: `GET /api/insights/company`. Counts nothing itself and reads no table. Calls, with the same viewer, `AttendanceInsightsService.today` and `.month`, `LeaveInsightsService.overview`, `TicketsInsightsService.overview`, `ProjectsInsightsService.overview`, `PeopleInsightsService.overview`, `DataHealthInsightsService.overview`, each in its own try/catch (one failed source makes only its numbers null). Person rows the sources return are added up by department and dropped.
+  - `company-insights.types.ts`, `company-insights.controller.ts` (own controller, GET only, no-store, 404 while `insights.company` is off, 403 for anyone but admins, HR included).
+  - `insights.module.ts`: registers the controller and service. No existing insights service or controller got a new constructor parameter.
+- Frontend: `frontend/app/(dashboard)/insights/company/page.tsx` and `frontend/components/insights/company/*` (screen, types, API call, words). One request per page. One `ENTRIES` line in `insights-nav.ts`: "Company today", section `analytics`, audience COMPANY (availability gives HR `company: false`, readers ADMIN).
+- Tests: `backend/test/unit/insights-company.spec.ts` (rules, assembly, a failed source, all sources failed, processing off, same viewer passed to every source, admins only, controller switch, no names or ids in the JSON), `backend/test/integration-pg/i9-insights-company.int-spec.ts` (every number and visual by hand on real PostgreSQL with all six real source services, plus "equals the source dashboard's own number", top-bar department, processing SHADOW, distinctive seeded names absent from the JSON).
+
+**Numbers (6 of 6 working)**: N of N people are in today (01) · on leave today (02) · tickets overdue (04) · projects behind (05) · "+N −N" joined and left this month (06) · things wait for a decision (10, requests waiting). Attendance "in today" is "— of —" with one sentence while processing is not OFFICIAL.
+
+**Visuals (6 of 6 working)**: is today a normal day (01 today's where-everyone-is-now bar, plus "on a usual day this month: N of N in" from 01 month) · which department needs help (in of expected today, on leave, overdue tickets, people with missing details) · what is waiting and for how long (10's age buckets) · is work keeping up (04's new and finished per day, added up by reporting week) · how are the projects doing (running, on track, behind, plus on hold and not started) · can I trust these numbers (10's people with missing details and attendance days to check, link to /insights/data-health).
+
+**Checks**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Backend typecheck / frontend typecheck | PASS / PASS |
+| 2 | `npx jest --config jest.config.js test/unit/insights- test/unit/phase3-policy-resolver-guard.spec.ts` | PASS, 15 suites, 220 tests (14 new in `insights-company.spec.ts`, plus no-writes cases for the four new backend files) |
+| 3 | Each number against known rows | PASS. `i9-insights-company.int-spec.ts` 6 tests on the throwaway database (`127.0.0.1:55432/apex_os_attendance_integration`); all `i*-insights-*.int-spec.ts` together with `--runInBand`: 10 suites, 74 tests PASS. Edge cases: half-day leave counts half (1.5 on leave); system account's day and ticket never counted; blocked overdue ticket not counted; unowned overdue ticket counted under its own department; a week only partly inside the 14 days left out of "keeping up"; joiner on 5 Nov and leaver on 10 Nov counted; pending leave 9 days old in "more than a week", fix request 1 day old in "1 to 3 days"; every other dashboard switch OFF and the page still answers; processing SHADOW blanks only the attendance parts. |
+| 4 | Scope per role | PASS. Unit: HR (employee role), team lead, employee refused (403); admin and super admin answered; the same viewer object (with top-bar department) reaches every source; controller 404 with the switch off even when other switches are on; `mayRead` false for HR and team lead. Integration: admin whole company; admin with top-bar department B gets 1 of 3 in and every number equal to its source for the same narrowed viewer; HR and employee refused. |
+| 5 | Guard scripts and boundary checks | PASS: every `verify-*.mjs` exits 0 except `verify-attendance-exception-queue.mjs` = 1 (pre-existing); `validate-boundaries.mjs` 0; `validate-boundaries.test.mjs` 0. |
+| 6 | `git diff --stat feat/insights-08-sales` | PASS: only new layer files, `insights.module.ts`, `insights-nav.ts`, tests and these docs. Nothing under `prisma/`. |
+| 7 | No-writes test | PASS (it scans the new company files too; the service has no Prisma call at all). |
+| 8 | One request, six numbers, at most six visuals, no "%", no banned words | PASS by code review, a unit test on the definitions text, and grep of the new frontend files and definitions (only hit: the modulo operator in `mondayOf`, code not text). The canvas "Download" button is left out. |
+| 9 | Switch off means nothing new shows | PASS by code and unit test: the route answers 404, and the nav entry needs `dashboards.company === true` and audience COMPANY. |
+| 10 | Screenshots | NOT CHECKED (orchestrator) |
+
+**Skipped / notes**
+- Each page load runs seven full source builds (01 today and month, 02, 04, 05, 06, 10). Correct but heavier than any single dashboard; see Y10.
+- "Waiting for a decision" and "days to check" per department are not shown: Data health does not give them by department (Y6).
