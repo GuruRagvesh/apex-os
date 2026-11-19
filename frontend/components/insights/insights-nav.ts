@@ -1,0 +1,39 @@
+// Sidebar items for the insights dashboards. The sidebar maps over this, so a
+// new dashboard only needs a line here, never another sidebar edit.
+import { CalendarRange, type LucideIcon } from 'lucide-react';
+import type { Availability, AudienceKind, DashboardKeyName } from './insights-types';
+
+export interface InsightsNavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+interface InsightsNavEntry extends InsightsNavItem {
+  dashboard: DashboardKeyName;
+  /** analytics = the existing "Analytics" section; main = the "Main" section. */
+  section: 'analytics' | 'main';
+  audiences: AudienceKind[];
+}
+
+const ENTRIES: InsightsNavEntry[] = [
+  { dashboard: 'attendance', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/attendance', label: 'Attendance overview', icon: CalendarRange },
+  { dashboard: 'attendance', section: 'main', audiences: ['SELF'], href: '/insights/attendance/me', label: 'My attendance overview', icon: CalendarRange },
+];
+
+/**
+ * Items to show, by section. Nothing while availability is unknown or every
+ * switch is off. When the sidebar does not show its "Analytics" section to
+ * this user (an HR-flag employee, for example), analytics items move to Main.
+ */
+export function insightsNavItems(availability: Availability | null | undefined, analyticsSectionShown = true): { analytics: InsightsNavItem[]; main: InsightsNavItem[] } {
+  const result = { analytics: [] as InsightsNavItem[], main: [] as InsightsNavItem[] };
+  if (!availability) return result;
+  for (const entry of ENTRIES) {
+    if (availability.dashboards?.[entry.dashboard] !== true) continue;
+    if (!entry.audiences.includes(availability.audience)) continue;
+    const section = entry.section === 'analytics' && !analyticsSectionShown ? 'main' : entry.section;
+    result[section].push({ href: entry.href, label: entry.label, icon: entry.icon });
+  }
+  return result;
+}
