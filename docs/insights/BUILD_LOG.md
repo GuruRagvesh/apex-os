@@ -128,3 +128,39 @@ Cut from `feat/insights-02-leave`. Question the page answers: "Can I trust the n
 **Skipped / notes**
 - No existing service is called except `BusinessCalendarService.classifyMonth` (read-only; the same call 01 makes) and the availability and processing reads. `ReviewQueueService`, `UserSetupIssuesService` and `PolicyVersionService` are not called; their tables are read directly.
 - Performance: the attendance part reads every day record of the year so far for the scope (four columns) and the calendar for each month so far. Fine for a small company; nothing is capped.
+
+## 04 Tickets (`feat/insights-04-tickets`)
+
+Cut from `feat/insights-10-data-health`. Question the page answers: "Is work getting done on time, and right the first time?"
+
+**What was built**
+- Backend (new files only, in the layer): `backend/src/modules/platform/insights/tickets/`
+  - `tickets.definitions.ts`: the six number texts, step names, and the pure rules (open, finished, step, due today). Overdue is not redefined: it is `TicketTimingService.getTimingState` (read-only).
+  - `tickets-insights.service.ts`: `GET /api/insights/tickets?date=yyyy-MM-dd` (team and company views).
+  - `tickets-insights.types.ts`, `tickets-insights.controller.ts` (own controller, GET only, no-store, 404 while `insights.tickets` is off, 403 for employees).
+  - `insights.module.ts`: registers the controller and service.
+- Frontend: `frontend/app/(dashboard)/insights/tickets/page.tsx` and `frontend/components/insights/tickets/*` (screen, types, API call, words). One request per page. One `ENTRIES` line in `insights-nav.ts`: "Tickets overview", section `analytics`, audiences TEAM and COMPANY.
+- Tests: `backend/test/unit/insights-tickets.spec.ts` (rules, switch, roles, scope, department narrowing, earlier day, empty data), `backend/test/integration-pg/i4-insights-tickets.int-spec.ts` (every number by hand, real PostgreSQL).
+
+**Numbers (6 of 6 working)**: tickets are open · are due today · are overdue · finished this week · waiting for review · sent back this week. On an earlier day the four "right now" numbers are "—" (T12).
+
+**Visuals (6 of 6 working)**: finishing as fast as it comes in (new and finished per day, 14 days) · where is work stuck (open by step, adds up to "open") · what is overdue (tickets, most overdue first, owner shown, searchable) · which department has too much on its plate ("N for N" people, plus a nobody-owned line) · does work take as long as we planned (planned and real hours by kind of work, finished tickets of 8 weeks; tickets without a plan or without recorded time counted aside) · how much work gets sent back (per week, 8 weeks).
+
+**Checks**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Backend typecheck / frontend typecheck | PASS / PASS |
+| 2 | `npx jest --config jest.config.js test/unit/insights- test/unit/phase3-policy-resolver-guard.spec.ts` | PASS, 9 suites, 113 tests (13 new in `insights-tickets.spec.ts`, plus 4 no-writes cases for the four new backend files) |
+| 3 | Each number against known rows | PASS. `i4-insights-tickets.int-spec.ts` 8 of 8 on the throwaway database (`127.0.0.1:55432/apex_os_attendance_integration`); `i1`, `i2`, `i4` and `i10` together with `--runInBand`: 4 suites, 36 tests PASS. Edge cases: waiting-for-approval ticket not open; blocked ticket not overdue and its own step; scheduled start still ahead is not "due today"; a review due today counts; a nobody-owned ticket counts for the company view and the admin's department only; system-account tickets never count; DONE then CLOSED is finished at the DONE time; CLOSED straight from work and a refused creation approval are not finished; DONE last week is not this week; a WITHDRAWN decision is not a send-back; a send-back last week is in last week's bar; reviewer time and non-work timer rows are not real time; a ticket with a running timer or no recorded time is not measured; an inactive person is not counted in department people. |
+| 4 | Scope per role | PASS. Unit: switch off 404 for every role; employee 403 with nothing read; team lead and manager only their people's tickets, never nobody-owned ones; HR and admin non-system owners plus nobody-owned; admin top-bar department narrows owners and nobody-owned tickets. Integration: admin and HR (same numbers), manager, team lead, admin with department B, employee refused. |
+| 5 | Guard scripts and boundary checks | PASS: every `verify-*.mjs` exits 0 except `verify-attendance-exception-queue.mjs` = 1 (pre-existing); `validate-boundaries.mjs` 0; `validate-boundaries.test.mjs` 0. |
+| 6 | `git diff --stat feat/insights-10-data-health` | PASS: only new layer files, `insights.module.ts`, `insights-nav.ts`, tests and these docs. Nothing under `prisma/`. |
+| 7 | No-writes test | PASS (it scans the new tickets files too). |
+| 8 | One request, six numbers, at most six visuals, no "%", no banned words | PASS by code review, a unit test on the definitions text, and grep of the new frontend files (the only hits are a code comment and the `%` operator). |
+| 9 | Switch off means nothing new shows | PASS by code and unit test: the route answers 404, and the nav entry needs `dashboards.tickets === true` and audience TEAM or COMPANY. |
+| 10 | Screenshots | NOT CHECKED (orchestrator) |
+
+**Skipped / notes**
+- The only existing service called is `TicketTimingService` (`getSlaConfig`: one settings read; `getTimingState`: pure). Nothing from `backend/src/modules/platform/analytics` or the tickets module is imported.
+- Seen in existing code (report only, not changed): a refused creation approval moves a ticket to CLOSED with no closed/cancelled stamps (`tickets.service.ts:632-640`, a direct `prisma.ticket.update`, outside `prepareUpdate`), so such tickets look different from every other closed ticket; and `cancelledAt` is stamped on every close, so the field cannot mark cancellation on its own.
