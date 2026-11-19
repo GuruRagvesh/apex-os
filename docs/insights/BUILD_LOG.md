@@ -1,5 +1,121 @@
 # Insights: build log
 
+## Morning report (2026-11-19)
+
+**All ten dashboards are built, each on its own stacked branch with a draft pull request. Every switch is off, and nothing existing changed.** Outside the new insights layer, exactly three existing files were touched, all of them the allowed edits:
+- `app.module.ts`, +2 lines: registers the module.
+- `settings.service.ts`, +14 lines: ten switch defaults, all `false`.
+- `sidebar.tsx`, +7 lines: shows the new items only when a switch is on.
+
+Nothing under `prisma/` changed. No migration was written and no shared database was touched.
+
+### Where each dashboard stands
+
+| Dashboard | Branch | Draft PR (base) | Numbers | Visuals | Checks failed / not checked |
+|---|---|---|---|---|---|
+| Foundation + 01 Attendance | `feat/insights-attendance` | [#204](https://github.com/Techno-Apex-OS/apex-os/pull/204) (staging) | 6 of 6 (see note) | 6 of 6 | none |
+| 02 Leave | `feat/insights-02-leave` | [#205](https://github.com/Techno-Apex-OS/apex-os/pull/205) (#204) | 6 of 6 | 6 of 6 | none |
+| 10 Data health | `feat/insights-10-data-health` | [#206](https://github.com/Techno-Apex-OS/apex-os/pull/206) (#205) | 6 of 6 | 5 of 6 | none |
+| 04 Tickets | `feat/insights-04-tickets` | [#207](https://github.com/Techno-Apex-OS/apex-os/pull/207) (#206) | 6 of 6 | 6 of 6 | none |
+| 06 People | `feat/insights-06-people` | [#208](https://github.com/Techno-Apex-OS/apex-os/pull/208) (#207) | 6 of 6 | 5 of 6 | none |
+| 03 Workday | `feat/insights-03-workday` | [#209](https://github.com/Techno-Apex-OS/apex-os/pull/209) (#208) | 6 of 6 | 6 of 6 | none |
+| 05 Projects | `feat/insights-05-projects` | [#210](https://github.com/Techno-Apex-OS/apex-os/pull/210) (#209) | 5 of 6 | 6 of 6 | none |
+| 07 Assets | `feat/insights-07-assets` | [#211](https://github.com/Techno-Apex-OS/apex-os/pull/211) (#210) | 6 of 6 | 6 of 6 | none |
+| 08 Sales | `feat/insights-08-sales` | [#212](https://github.com/Techno-Apex-OS/apex-os/pull/212) (#211) | 2 of 6 | 5 of 6 | none |
+| 09 Company today | `feat/insights-09-company` | [#213](https://github.com/Techno-Apex-OS/apex-os/pull/213) (#212) | 6 of 6 | 6 of 6 | none |
+
+**Note on 01:** on its own branch, "leave left" on My attendance shows "—". From 02 onward it uses a read-only calculation (see the most important decision below).
+
+**Checks across the whole stack, at the top branch:**
+- Backend and frontend typecheck: PASS.
+- Insights unit tests: 220 of 220 PASS.
+- PostgreSQL integration tests on the throwaway local database: 74 of 74 PASS, all ten suites run together.
+- `verify-*.mjs` and the boundary check / self-test: identical to the staging baseline. `verify-attendance-exception-queue.mjs` already fails on staging.
+- No-writes test: PASS.
+
+**Screenshots: PASS.** There are 13 light-theme page screenshots in `docs/insights/screenshots/`, at 800 px wide.
+- They were taken from the top branch, running locally against the throwaway database with synthetic data. Every switch was turned on in that throwaway database only and switched off again afterwards.
+- The attendance pages show the hand-worked test numbers, for example 3 of 5 in, 1 late and 6h 47m worked yesterday.
+- The other pages show empty states, because each test suite clears the others' data.
+- No browser console errors.
+
+### What could not be built
+
+1. **05, "Finished this year":** projects store no finish date, and `updatedAt` moves on any edit.
+2. **06, "Whose probation ends soon?":** no probation end date is stored anywhere; `User.probationPeriod` is free text.
+3. **10, "Are we fixing faster than new problems come?":** reopening a problem overwrites its resolved date, so history is unreliable. The card shows "Not tracked yet".
+4. **08, follow-ups missed:** nothing can mark a follow-up as done.
+5. **08, deals open / won / ₹ won and "Which deals are open?":** no screen creates deals, deals cannot be changed, and no won date is stored.
+
+### Decisions for the owner to confirm, most important first
+
+1. **Every number definition is proposed, not approved.** They are all in `DECISIONS.md`.
+2. **A12 / L2: the existing `LeaveBalanceService.getLeaveBalance` can write.** It records a policy-health issue through `PolicyVersionService.resolveWithHealth`. The insights layer never calls it. "Leave left" is recalculated read-only by the same rule.
+3. **F4 / F6, who each view counts:**
+   - The HR/admin view counts everyone the subject applies to, including admins who mark attendance and people who have since left.
+   - The team-lead/manager view comes from `visibleUserIds` and the reporting tree as it is today. It shows "Shows your team as it is today."
+4. **P3: headcount leaves out people whose sign-in is off but who have no end date.** Archive leaves the employment period open. The real fix is for archive to close it.
+5. **T3: "Finished" for tickets.** Every move to CLOSED stamps `cancelledAt`, so a CLOSED ticket counts as finished only if it was DONE first.
+6. **W4: workday days closed by the system are left out of the averages.** They store minutes up to the cut-off time. W3 asks whether the company stop-time close counts as "forgot".
+7. **Y2: Company today checks only its own switch**, so it shows the other dashboards' numbers even when their switches are off.
+8. **H4: Data health "no manager"** counts admins and the top of the tree. Should admins be left out?
+9. **C1: Sales leads may not be saved at all** while `NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED` is off, so the page would truthfully show 0.
+10. **J1 (projects scope), S3 (asset holders matched only on exact ID or employee code), L5 / L8 (how leave waits and leave kinds are split), and H14 (who fixes each data problem)** are listed in `DECISIONS.md`.
+
+### Things in existing code that look wrong or unsafe (reported only, nothing changed)
+
+- **Possible leak:** any employee can read a same-department colleague's activity feed through `/dashboard/activity-feed?userId=` (`dashboard.service.ts:200-243`). This is from the earlier audit and is still open.
+- **Leave balance:**
+  - `getLeaveBalance` writes policy-health issues.
+  - It subtracts approved leave only (`leave-balance.service.ts:334`).
+  - It skips leave it cannot measure yet, so the balance it returns can be too high (`:314-326`).
+- **Archive:** archive and deactivation leave `EmploymentPeriod` open (`employment-continuity.ts:28`), so any headcount built from those periods counts too many people.
+- **Tickets:**
+  - A refused creation approval closes the ticket with no closed or cancelled stamps (`tickets.service.ts:632-640`).
+  - `cancelledAt` is stamped on every move to CLOSED (`:2165-2170`).
+  - The Projects detail progress counts cancelled CLOSED tickets as done (`projects.service.ts:98-103`).
+- **Workday:** sessions closed by the system store work minutes up to the cut-off. Any screen that adds up `totalWorkMinutes` without checking `autoClosed` over-counts. `totalLoggedMinutes` and `totalIdleMinutes` are never written.
+- **Assets:**
+  - Putting an item in repair keeps its assignment open, and completing the repair marks the item available while it is still assigned (`assets.service.ts:374`, `:450`).
+  - Imported repairs are never closed (`asset-workbook.service.ts:425`).
+  - Inventory matches holders by fuzzy name.
+  - `AssetImportBatch.errorCount` is never written.
+- **Sales:**
+  - Lead endpoints take unvalidated `any` bodies.
+  - Follow-up dates are free text.
+  - Deleting a lead hard-deletes its follow-ups and deals.
+- **Problem history:** reopening a setup or policy problem overwrites its resolved date (`user-setup-issues.service.ts:136`, `policy-version.service.ts:569`).
+- **Exception queue script:** `verify-attendance-exception-queue.mjs` already fails on staging because of the `acknowledgedAt` column.
+
+### How to switch one dashboard on in a test environment, and off again
+
+The owner runs this against a **test** database only. Each key is one of `attendance`, `leave`, `workday`, `tickets`, `projects`, `people`, `assets`, `sales`, `company`, `dataHealth`. The example below uses `attendance`.
+
+To switch it on:
+
+```sql
+INSERT INTO app_settings (id, key, value, "updatedAt") VALUES ('insights-switches', 'insights', '{"attendance": true}', now())
+ON CONFLICT (key) DO UPDATE SET value = jsonb_set(app_settings.value, '{attendance}', 'true'), "updatedAt" = now();
+```
+
+To switch it off:
+
+```sql
+UPDATE app_settings SET value = jsonb_set(value, '{attendance}', 'false'), "updatedAt" = now() WHERE key = 'insights';
+```
+
+Both statements were proven on the throwaway database. The next page load picks up the change; no restart is needed.
+
+**Attendance pages:** they show numbers only while attendance processing is in official mode. Otherwise they show one sentence: "Attendance processing is not switched on, so there are no numbers yet."
+
+**Merge order:** the stack must merge in order, #204 → #213. Each pull request's base is the one before it.
+
+**Known side effect while every switch is off:** the sidebar makes one small read-only request, `GET /api/insights/availability`, on each page load. Nothing renders from it.
+
+**Speed:** Company today builds seven source pages per load (Y10). Watch its response time before switching it on.
+
+---
+
 Each dashboard below lists what was built and its checks (brief section 8), each marked PASS, FAIL or NOT CHECKED. Paths are relative to the repo root.
 
 ## Baseline (staging `6a7ecc35`, before any change)
