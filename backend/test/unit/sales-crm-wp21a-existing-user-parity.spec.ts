@@ -101,8 +101,10 @@ describe('WP-21A preserved operational surfaces', () => {
     for (const marker of ['Stage movement numerical heatmap', 'Hide zero values']) expect(source.analyticsLifecycle).toContain(marker);
   });
 
-  it('keeps the sourcing operations even though the familiar summary/table layout is still a named gap', () => {
-    for (const marker of ['Requirements &amp; Sourcing', 'Queue view', 'Sourcing queue', 'trainerCounts']) expect(source.requirements).toContain(marker);
+  it('keeps the sourcing operations with the restored familiar summary and default table', () => {
+    for (const marker of ['Requirements &amp; Sourcing', 'Sourcing summary', 'Sourcing queue', 'Unsourced Requirements', 'Profiles Under Review', 'Approved Profiles', 'Delayed Requirements', 'trainerCounts']) expect(source.requirements).toContain(marker);
+    expect(source.requirements).toContain('useState<"table" | "cards">("table")');
+    expect(source.requirements).toContain('<th>Trainer selection</th><th>PO</th><th>Status</th><th>Decision</th>');
     for (const marker of ['Select trainers', 'Approve trainer', 'Reject trainer']) expect(source.requirementDialogs).toContain(marker);
   });
 });
@@ -160,6 +162,12 @@ describe('WP-21A slice completion matches the current implementation', () => {
     expect(source.sidebar).not.toContain('other pages pending migration');
     expect(source.contract).toMatch(/G1 — Pipeline navigation \(Slice 2\)/);
     expect(source.contract).toMatch(/G4 — Search honesty \(Slice 2\)/);
+  });
+
+  it('records the scoped sourcing summary and familiar table as complete', () => {
+    expect(source.contract).toMatch(/G2 — Requirement Sourcing \(Slice 4\)/);
+    expect(source.contract).toContain('Delayed is derived from no progress for three days');
+    expect(source.contract).not.toMatch(/Open parity gaps[\s\S]*G2 — Requirement Sourcing:/);
   });
 });
 

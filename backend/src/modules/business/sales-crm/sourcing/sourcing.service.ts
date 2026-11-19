@@ -14,6 +14,20 @@ import { BulkSelectRequirementTrainersDto, RegisterRequirementDocumentDto, Revie
 import { TrainerMatchingService } from './trainer-matching.service';
 
 const TRAINER_SELECT = { select: { id: true, firstName: true, lastName: true, technologies: true, availability: true, ownerId: true } } as const;
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+
+const activeSourcingWhere = (): Prisma.RequirementWhereInput => ({
+  transferredAt: null,
+  origin: { not: 'DIRECT_PIPELINE' },
+  OR: [{ sourcingState: 'SOURCING_MANAGED' }, { leadId: null }],
+});
+
+/** One formula for the Delayed figure, filter and row badge: no recorded progress during the last three full days. */
+export const delayedSourcingWhere = (cutoff: Date): Prisma.RequirementWhereInput => ({
+  createdAt: { lt: cutoff },
+  activities: { none: { occurredAt: { gte: cutoff } } },
+  trainerMappings: { none: { status: 'APPROVED' } },
+});
 
 /**
  * Sourcing (WP-12 slice 2): the queue, the trainer ranking, selecting trainers for a requirement and reviewing them.
@@ -37,40 +51,54 @@ export class SourcingService {
   async queue(query: SourcingQueueQueryDto, actor: any) {
     const scope = await this.policy.viewWhere(actor);
     const term = query.search?.trim();
-    const today = new Date(new Date().toISOString().slice(0, 10));
+    const cutoff = new Date(Date.now() - THREE_DAYS_MS);
     const notApproved: Prisma.RequirementWhereInput = { trainerMappings: { none: { status: 'APPROVED' } } };
     const base: Prisma.RequirementWhereInput = query.view === 'legacy'
       ? { origin: 'LEGACY' }
-      : { transferredAt: null, origin: { not: 'DIRECT_PIPELINE' }, OR: [{ sourcingState: 'SOURCING_MANAGED' }, { leadId: null }] };
+      : activeSourcingWhere();
     const view: Prisma.RequirementWhereInput[] = [];
     if (query.view === 'unsourced') view.push({ trainerMappings: { none: {} } });
     if (query.view === 'review') view.push({ trainerMappings: { some: { status: { in: ['SELECTED', 'REVIEWING'] } } } }, notApproved);
     if (query.view === 'approved') view.push({ trainerMappings: { some: { status: 'APPROVED' } } });
-    if (query.view === 'delayed') view.push({ trainingStartDate: { lt: today } }, notApproved);
+    if (query.view === 'delayed') view.push(delayedSourcingWhere(cutoff));
     const filters: Prisma.RequirementWhereInput[] = [];
     if (query.status) filters.push({ status: query.status });
     if (query.clientId) filters.push({ clientId: query.clientId });
     if (term) filters.push({ OR: [{ title: { contains: term, mode: 'insensitive' } }, { code: { contains: term, mode: 'insensitive' } }, { client: { companyName: { contains: term, mode: 'insensitive' } } }] });
     const where: Prisma.RequirementWhereInput = { AND: [scope, base, ...view, ...filters] };
-    const [rows, total] = await Promise.all([
+    const summaryBase: Prisma.RequirementWhereInput = { AND: [scope, activeSourcingWhere()] };
+    const [rows, total, unsourcedRequirements, profilesUnderReview, approvedProfiles, delayedRequirements] = await Promise.all([
       this.prisma.requirement.findMany({
         where,
-        include: { ...REQUIREMENT_INCLUDE, trainerMappings: { select: { status: true } } },
+        include: {
+          ...REQUIREMENT_INCLUDE,
+          trainerMappings: { select: { status: true } },
+          activities: { select: { occurredAt: true }, orderBy: { occurredAt: 'desc' }, take: 1 },
+          documents: { where: { category: 'CLIENT_PO' }, select: { id: true }, take: 1 },
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
       }),
       this.prisma.requirement.count({ where }),
+      this.prisma.requirement.count({ where: { AND: [summaryBase, { trainerMappings: { none: {} } }] } }),
+      this.prisma.salesCrmRequirementTrainer.count({ where: { status: { in: ['SELECTED', 'REVIEWING'] }, requirement: { is: summaryBase } } }),
+      this.prisma.salesCrmRequirementTrainer.count({ where: { status: 'APPROVED', requirement: { is: summaryBase } } }),
+      this.prisma.requirement.count({ where: { AND: [summaryBase, delayedSourcingWhere(cutoff)] } }),
     ]);
     return {
-      items: rows.map((row: any) => ({
-        ...toRequirementBase(row, actor, this.policy),
-        trainerCounts: { selected: row.trainerMappings.filter((m: any) => m.status === 'SELECTED').length, reviewing: row.trainerMappings.filter((m: any) => m.status === 'REVIEWING').length, approved: row.trainerMappings.filter((m: any) => m.status === 'APPROVED').length, rejected: row.trainerMappings.filter((m: any) => m.status === 'REJECTED').length },
-      })),
+      items: rows.map((row: any) => {
+        const trainerCounts = { selected: row.trainerMappings.filter((m: any) => m.status === 'SELECTED').length, reviewing: row.trainerMappings.filter((m: any) => m.status === 'REVIEWING').length, approved: row.trainerMappings.filter((m: any) => m.status === 'APPROVED').length, rejected: row.trainerMappings.filter((m: any) => m.status === 'REJECTED').length };
+        const lastProgressAt = row.activities[0]?.occurredAt ?? row.createdAt;
+        const isDelayed = trainerCounts.approved === 0 && row.createdAt < cutoff && lastProgressAt < cutoff;
+        const sourcingStatus = trainerCounts.approved > 0 ? 'Approved' : trainerCounts.selected + trainerCounts.reviewing > 0 ? 'Under review' : 'Unsourced';
+        return { ...toRequirementBase(row, actor, this.policy), trainerCounts, sourcingStatus, isDelayed, hasClientPo: row.documents.length > 0 };
+      }),
       total,
       page: query.page,
       pageSize: query.pageSize,
       view: query.view,
+      summary: { unsourcedRequirements, profilesUnderReview, approvedProfiles, delayedRequirements },
     };
   }
 

@@ -27,12 +27,12 @@ export function makeQueueItem(over: Partial<RequirementQueueItem> = {}): Require
     trainingStartDate: "2026-12-01", trainingEndDate: "2026-12-05", requirementBudget: "500000.00", commercialValue: null, costPerUnit: null, trainerBudget: "200000.00",
     lead: { id: "l1", company: "Acme Corp" }, client: { id: "c1", companyName: "Acme Corp" }, poc: { id: "p1", firstName: "Priya", lastName: "Shah", email: "priya@acme.test", phone: null, designation: "Head of L and D" },
     owner: { id: "u1", name: "Omar Owner" }, sourcingLead: { id: "u2", name: "Sam Sourcer" }, createdBy: { id: "u1", name: "Omar Owner" }, transferredAt: null, createdAt: T0, updatedAt: T0,
-    trainerCounts: { selected: 1, reviewing: 1, approved: 0, rejected: 0 }, ...over,
+    trainerCounts: { selected: 1, reviewing: 1, approved: 0, rejected: 0 }, sourcingStatus: "Under review", isDelayed: false, hasClientPo: false, ...over,
   };
 }
 
 export function makeQueuePage(items: RequirementQueueItem[] = [makeQueueItem()], over: Partial<RequirementQueuePage> = {}): RequirementQueuePage {
-  return { items, total: items.length, page: 1, pageSize: 25, view: "all", ...over };
+  return { items, total: items.length, page: 1, pageSize: 25, view: "all", summary: { unsourcedRequirements: 4, profilesUnderReview: 3, approvedProfiles: 2, delayedRequirements: 1 }, ...over };
 }
 
 export function makeDetail(over: Partial<RequirementDetail> = {}): RequirementDetail {

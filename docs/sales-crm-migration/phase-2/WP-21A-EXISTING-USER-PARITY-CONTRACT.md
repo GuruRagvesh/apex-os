@@ -1,8 +1,9 @@
 # WP-21A existing-user experience parity contract
 
-Status: Slice 1 evidence contract. This document records the 18 supplied screenshots and the committed Apex surface at
-`5710ead6`. It does not approve a database write, schema change, provider call, deployment, staging movement or source-CRM
-edit. Later WP-21A slices must update the gap state and tests when they implement a repair.
+Status: updated through Slice 4. This document records the 18 supplied screenshots against the Slice 1 baseline at
+`5710ead6`, then tracks each approved parity repair. It does not approve a database write, schema change, provider call,
+deployment, staging movement or source-CRM edit. Later WP-21A slices must update the gap state and tests when they
+implement a repair.
 
 ## Rules
 
@@ -22,7 +23,7 @@ edit. Later WP-21A slices must update the gap state and tests when they implemen
 |---:|---|---|---|
 | 1 | Dashboard: Personal/Team, KPI cards, funnel, action board | Dashboard package and four scoped backend reads | Preserved |
 | 2 | Leads: ownership approvals, KPIs, filters, columns, LinkedIn lead | Leads package | Preserved with placement gap G3 |
-| 3 | Requirement Sourcing KPI strip and inline decision table | Requirements queue, details and secure dialogs | Functional adaptation with layout/formula gap G2 |
+| 3 | Requirement Sourcing KPI strip and inline decision table | Requirements queue, details and secure dialogs | Completed in Slice 4 |
 | 4 | Pipeline parent with Clients child and client directory | Expandable Pipeline group opens the canonical live Client directory | Completed in Slice 2 |
 | 5 | Trainer directory, KPIs, list/grid, domain filtering | Trainers package | Preserved and extended |
 | 6 | Analytics overview | Analytics workspace overview | Preserved |
@@ -51,12 +52,13 @@ edit. Later WP-21A slices must update the gap state and tests when they implemen
 - **G3 — Leads placement (Slice 3):** Ownership Approval Pipeline appears above the figures, filters and table. The
   evaluated `leads.create` action exposes Add LinkedIn Lead and Add Lead once in the Topbar, while `leads.import`
   independently controls Import; the page no longer duplicates either create entry.
+- **G2 — Requirement Sourcing (Slice 4):** four backend-scoped figures restore Unsourced Requirements, Profiles Under
+  Review, Approved Profiles and Delayed Requirements. The dense inline workflow table is the default, while the newer
+  card and detail views remain available. Delayed is derived from no progress for three days and never from a past
+  training start date.
 
 ## Open parity gaps
 
-- **G2 — Requirement Sourcing:** restore the four familiar scoped figures and default dense table with inline entry
-  points. Port the committed source formulas exactly. In particular, Delayed means no progress for three days; it is not
-  merely a training start date in the past. Keep the card view and detail screen as additional views.
 - **G5 — Settings familiarity:** restore the familiar searchable labels while continuing to link profile/password,
   users and access to their canonical Apex owners. Never remount the legacy browser-only stores.
 - **G6 — Template continuity:** audit the six committed-source defaults and prepare deterministic, validated WP-22

@@ -30,19 +30,27 @@ beforeEach(() => {
 });
 
 describe("SourcingQueue", () => {
-  it("lists the queue with counts, linking each requirement, and shows the budget as the server sent it", async () => {
+  it("opens with the familiar scoped figures and dense workflow table", async () => {
     renderWithQuery(<SourcingQueue />);
     const link = await screen.findByRole("link", { name: "AWS bootcamp" });
     expect(link).toHaveAttribute("href", "/sales-crm/requirements-sourcing/r1");
-    expect(screen.getByText("Selected 1")).toBeInTheDocument();
-    expect(screen.getByText("₹5,00,000")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Unsourced Requirements Requires action 4/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Profiles Under Review Trainer evaluation 3/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Approved Profiles Ready for transfer 2/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Delayed Requirements No progress in 3 days 1/ })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Trainer selection" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "2 profiles" })).toHaveAttribute("href", "/sales-crm/requirements-sourcing/r1");
+    expect(screen.getByRole("link", { name: "Upload PO" })).toBeInTheDocument();
+    expect(screen.getByText("Under review")).toBeInTheDocument();
     expect(mockApi.queue).toHaveBeenCalledWith({ view: "all", search: "", page: 1, pageSize: 25 }, expect.anything());
   });
 
-  it("writes Hidden for a withheld budget", async () => {
+  it("keeps the richer card view and writes Hidden for a withheld budget", async () => {
     mockApi.queue.mockResolvedValue(makeQueuePage([makeQueueItem({ requirementBudget: null })]));
     renderWithQuery(<SourcingQueue />);
     await screen.findByRole("link", { name: "AWS bootcamp" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Cards" }));
+    expect(screen.getByText("Selected 1")).toBeInTheDocument();
     expect(screen.getByText("Hidden")).toBeInTheDocument();
   });
 
@@ -50,11 +58,20 @@ describe("SourcingQueue", () => {
     const user = userEvent.setup();
     renderWithQuery(<SourcingQueue />);
     await screen.findByRole("link", { name: "AWS bootcamp" });
-    await user.click(screen.getByRole("button", { name: "Needs trainers" }));
+    await user.selectOptions(screen.getByLabelText("Status"), "unsourced");
     await waitFor(() => expect(mockApi.queue).toHaveBeenLastCalledWith({ view: "unsourced", search: "", page: 1, pageSize: 25 }, expect.anything()));
-    expect(screen.getByRole("button", { name: "Needs trainers" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Status")).toHaveValue("unsourced");
     await user.type(screen.getByLabelText("Search"), "aws");
     await waitFor(() => expect(mockApi.queue).toHaveBeenLastCalledWith({ view: "unsourced", search: "aws", page: 1, pageSize: 25 }, expect.anything()));
+  });
+
+  it("uses the same delayed view from the summary card and marks delayed rows", async () => {
+    const user = userEvent.setup();
+    mockApi.queue.mockResolvedValue(makeQueuePage([makeQueueItem({ isDelayed: true })]));
+    renderWithQuery(<SourcingQueue />);
+    await screen.findByText("Delayed", { selector: "span" });
+    await user.click(screen.getByRole("button", { name: /Delayed Requirements No progress in 3 days 1/ }));
+    await waitFor(() => expect(mockApi.queue).toHaveBeenLastCalledWith(expect.objectContaining({ view: "delayed" }), expect.anything()));
   });
 
   it("paginates", async () => {

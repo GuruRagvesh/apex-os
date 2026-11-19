@@ -67,10 +67,19 @@ export interface RequirementTrainerCounts {
 
 export interface RequirementQueueItem extends RequirementRecord {
   trainerCounts: RequirementTrainerCounts;
+  sourcingStatus: 'Unsourced' | 'Under review' | 'Approved';
+  isDelayed: boolean;
+  hasClientPo: boolean;
 }
 
 export interface RequirementQueuePage extends CrmPage<RequirementQueueItem> {
   view: RequirementQueueView;
+  summary: {
+    unsourcedRequirements: number;
+    profilesUnderReview: number;
+    approvedProfiles: number;
+    delayedRequirements: number;
+  };
 }
 
 export interface RequirementActivity {

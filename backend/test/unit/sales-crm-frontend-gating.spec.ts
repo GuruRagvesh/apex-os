@@ -60,7 +60,7 @@ describe('Sales CRM navigation from the backend entitlement', () => {
     expect(routeForPath('/sales-crm')?.href).toBe('/sales-crm/dashboard');
     expect(routeForPath('/sales-crm/leads/abc')?.href).toBe('/sales-crm/leads');
     expect(routeForPath('/sales-crm/requirements-sourcing/r1')?.href).toBe('/sales-crm/requirements-sourcing');
-    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Dashboard', 'Leads', 'Requirements & Sourcing', 'Deals', 'Clients', 'Trainers', 'Database', 'Analytics', 'Settings']);
+    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Trainers', 'Deals', 'Database', 'Analytics', 'Settings']);
   });
   it('Dashboard, Leads, Requirements & Sourcing, Deals, Clients, Trainers, Database, Analytics and Settings are live without any flag; the other pages are still unmigrated', () => {
     const before = process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;

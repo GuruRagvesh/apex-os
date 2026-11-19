@@ -28,6 +28,7 @@ function SourcingQueueContent({ userId }: { userId: string }) {
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const canWork = actions.includes("sourcing.work");
   const [view, setView] = useState<RequirementQueueView>("all");
+  const [layout, setLayout] = useState<"table" | "cards">("table");
   const [search, setSearch] = useSalesCrmShellSearch("/sales-crm/requirements-sourcing");
   const term = useDebounce(search.trim(), 300);
   const [pager, setPager] = useState({ key: "", page: 1 });
@@ -48,6 +49,12 @@ function SourcingQueueContent({ userId }: { userId: string }) {
   const data = query.data;
   const failure = query.isError ? classifyCrmError(query.error) : null;
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
+  const summaryCards: ReadonlyArray<{ view: RequirementQueueView; label: string; hint: string; value: number | undefined }> = [
+    { view: "unsourced", label: "Unsourced Requirements", hint: "Requires action", value: data?.summary.unsourcedRequirements },
+    { view: "review", label: "Profiles Under Review", hint: "Trainer evaluation", value: data?.summary.profilesUnderReview },
+    { view: "approved", label: "Approved Profiles", hint: "Ready for transfer", value: data?.summary.approvedProfiles },
+    { view: "delayed", label: "Delayed Requirements", hint: "No progress in 3 days", value: data?.summary.delayedRequirements },
+  ];
 
   return (
     <div className={styles["req-page"]}>
@@ -58,14 +65,30 @@ function SourcingQueueContent({ userId }: { userId: string }) {
         </div>
       </div>
 
+      <section className={styles["req-sourcing-summary"]} aria-label="Sourcing summary" aria-busy={query.isPending}>
+        {summaryCards.map((card) => (
+          <button key={card.view} type="button" className={styles["req-summary-card"]} aria-pressed={view === card.view} onClick={() => setView(card.view)} disabled={!data}>
+            <span className={styles["req-summary-copy"]}><strong>{card.label}</strong><small>{card.hint}</small></span>
+            <span className={styles["req-summary-value"]}>{card.value ?? "—"}</span>
+          </button>
+        ))}
+      </section>
+
       <section className={styles["req-panel"]} aria-label="Sourcing queue">
         <div className={`${styles["req-panel-body"]} ${styles["req-filter-row"]}`}>
-          <div role="group" aria-label="Queue view" className={styles["req-view-tabs"]}>
-            {QUEUE_VIEWS.map((item) => <button key={item.value} type="button" aria-pressed={view === item.value} onClick={() => setView(item.value)}>{item.label}</button>)}
+          <div>
+            <label className={ui["ui-label"]} htmlFor="requirement-status-filter">Status</label>
+            <select id="requirement-status-filter" className={ui["ui-select"]} value={view} onChange={(event) => setView(event.target.value as RequirementQueueView)}>
+              {QUEUE_VIEWS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
           </div>
           <div>
             <label className={ui["ui-label"]} htmlFor="requirement-search">Search</label>
             <input id="requirement-search" type="search" className={ui["ui-input"]} placeholder="Title or code" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <div role="group" aria-label="Queue layout" className={styles["req-view-toggle"]}>
+            <button type="button" aria-pressed={layout === "table"} onClick={() => setLayout("table")}>Table</button>
+            <button type="button" aria-pressed={layout === "cards"} onClick={() => setLayout("cards")}>Cards</button>
           </div>
         </div>
 
@@ -76,7 +99,30 @@ function SourcingQueueContent({ userId }: { userId: string }) {
           </div>
         )}
         {data && data.items.length === 0 && <div className={styles["req-empty"]}>{term || view !== "all" ? "No requirements match these filters." : "Nothing is waiting for sourcing."}</div>}
-        {data && data.items.length > 0 && (
+        {data && data.items.length > 0 && layout === "table" && (
+          <div className={styles["req-table-wrap"]}>
+            <table className={styles["req-table"]}>
+              <thead><tr><th>Requirement</th><th>Client / POC</th><th>Trainer selection</th><th>PO</th><th>Status</th><th>Decision</th></tr></thead>
+              <tbody>
+                {data.items.map((item) => {
+                  const profileCount = item.trainerCounts.selected + item.trainerCounts.reviewing + item.trainerCounts.approved;
+                  const displayedStatus = item.isDelayed ? "Delayed" : item.sourcingStatus;
+                  return (
+                    <tr key={item.id}>
+                      <td data-label="Requirement"><Link className={styles["req-link"]} href={requirementHref(item.id)}>{item.title}</Link><div className={styles["req-muted"]}>{item.code ?? "No code"}</div></td>
+                      <td data-label="Client / POC"><strong>{item.client?.companyName ?? item.lead?.company ?? "No client"}</strong><div className={styles["req-muted"]}>{item.poc ? `${item.poc.firstName} ${item.poc.lastName}`.trim() : "No POC"}</div></td>
+                      <td data-label="Trainer selection"><Link className={styles["req-inline-action"]} href={requirementHref(item.id)}>{profileCount > 0 ? `${profileCount} profile${profileCount === 1 ? "" : "s"}` : "Select trainers"}</Link></td>
+                      <td data-label="PO"><Link className={styles["req-inline-action"]} href={requirementHref(item.id)}>{item.hasClientPo ? "View PO" : "Upload PO"}</Link></td>
+                      <td data-label="Status"><span className={`${styles["req-chip"]} ${item.isDelayed ? styles["req-chip-danger"] : item.sourcingStatus === "Approved" ? styles["req-chip-success"] : styles["req-chip-warning"]}`}>{displayedStatus}</span></td>
+                      <td data-label="Decision">{item.trainerCounts.reviewing + item.trainerCounts.selected > 0 ? <Link className={styles["req-inline-action"]} href={requirementHref(item.id)}>Review</Link> : item.trainerCounts.approved > 0 ? <Link className={styles["req-inline-action"]} href={requirementHref(item.id)}>View approval</Link> : <span className={styles["req-muted"]}>—</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {data && data.items.length > 0 && layout === "cards" && (
           <div className={styles["req-list"]}>
             {data.items.map((item) => (
               <article className={styles["req-card"]} key={item.id}>

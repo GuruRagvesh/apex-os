@@ -49,11 +49,11 @@ const ROUTES = [
   '/sales-crm/trainers/t1',
 ];
 
-const USER = { id: 'u-e2e', email: 'e2e@example.test', name: 'Asha Rao', role: { id: 'r1', name: 'EMPLOYEE', level: 4 } };
+const USER = { id: 'u-e2e', email: 'e2e@example.test', name: 'Asha Rao', designation: 'Account Manager', role: { id: 'r1', name: 'EMPLOYEE', level: 4 } };
 const ENTITLEMENT = {
   hasWorkspaceAccess: true, status: 'ACTIVE', accessSource: 'EXPLICIT_GRANT', startsAt: null, expiresAt: null,
   functions: ['SALES', 'LEADERSHIP'],
-  actions: ['crm.workspace.open', 'leads.view', 'leads.create', 'leads.import', 'requirements.manage', 'deals.work', 'clients.view', 'trainers.view', 'database.view', 'database.import', 'database.manage', 'analytics.view', 'crm.settings.manage', 'crm.audit.view'],
+  actions: ['crm.workspace.open', 'leads.view', 'leads.create', 'leads.import', 'requirements.manage', 'sourcing.work', 'deals.work', 'clients.view', 'trainers.view', 'database.view', 'database.import', 'database.manage', 'analytics.view', 'crm.settings.manage', 'crm.audit.view'],
   scope: { level: 'COMPANY', overridden: false }, evaluatedAt: new Date().toISOString(),
 };
 const NOTIFICATIONS = [
@@ -75,6 +75,26 @@ function answer(method: string, path: string): { status: number; body: unknown }
   if (path === '/sales-crm/dashboard/action-board') return { status: 200, body: { summary: { callsDue: 0, followupsOverdue: 0, followupsDue: 0, meetingsToday: 0, requirementsPending: 0 }, overdueFollowups: [], workList: [], meta: META } };
   if (path === '/sales-crm/dashboard/owner-performance' || path === '/sales-crm/dashboard/needs-attention') return { status: 200, body: [] };
   if (path === '/sales-crm/leads/columns' || path === '/sales-crm/ownership-requests') return { status: 200, body: [] };
+  if (path === '/sales-crm/requirements/sourcing') return {
+    status: 200,
+    body: {
+      items: [{
+        id: 'r1', code: 'REQ-001', title: 'AWS bootcamp', details: null, priority: 'High', status: 'Pending',
+        timeline: null, origin: 'SOURCING', sourcingState: 'SOURCING_MANAGED', category: null, technologies: ['AWS'],
+        deliveryMode: null, location: 'Pune', batchSize: 15, numberOfBatches: null, costMode: null,
+        trainingDuration: null, customTrainingCategory: null, trainingStartDate: null, trainingEndDate: null,
+        requirementBudget: null, commercialValue: null, costPerUnit: null, trainerBudget: null,
+        lead: null, client: { id: 'c1', companyName: 'Acme Corp' },
+        poc: { id: 'p1', firstName: 'Priya', lastName: 'Shah', email: null, phone: null, designation: null },
+        owner: null, sourcingLead: null, createdBy: null, transferredAt: null,
+        createdAt: '2026-11-10T08:00:00.000Z', updatedAt: '2026-11-10T08:00:00.000Z',
+        trainerCounts: { selected: 1, reviewing: 1, approved: 0, rejected: 0 },
+        sourcingStatus: 'Under review', isDelayed: true, hasClientPo: false,
+      }],
+      total: 1, page: 1, pageSize: 25, view: 'all',
+      summary: { unsourcedRequirements: 4, profilesUnderReview: 2, approvedProfiles: 1, delayedRequirements: 1 },
+    },
+  };
   if (/^\/sales-crm\/database\/(clients|trainers|vendors|service-lines|leads-master)$/.test(path)) return { status: 200, body: { items: [], pagination: { page: 1, pageSize: 100, total: 0, totalPages: 1 } } };
   if (/^\/sales-crm\/(clients|trainers)\/[^/]+/.test(path)) return { status: 404, body: { message: 'Not found' } };
   if (path.startsWith('/sales-crm/analytics') || path.startsWith('/sales-crm/settings') || path.startsWith('/sales-crm/audit')) return { status: 500, body: { message: 'Stubbed: no data in this check' } };
@@ -432,5 +452,45 @@ test.describe('WP-21A S3 familiar Leads placement', () => {
 
     await page.getByRole('button', { name: 'Add LinkedIn lead' }).click();
     await expect(page).toHaveURL(/\/sales-crm\/leads\?action=add-linkedin$/);
+  });
+});
+
+test.describe('WP-21A S4 familiar sourcing workflow', () => {
+  test('four scoped figures lead into the dense table while the card view remains available', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, '/sales-crm/requirements-sourcing');
+
+    const summary = page.getByRole('region', { name: 'Sourcing summary' });
+    await expect(summary.getByRole('button', { name: /Unsourced Requirements.*4/ })).toBeVisible();
+    await expect(summary.getByRole('button', { name: /Profiles Under Review.*2/ })).toBeVisible();
+    await expect(summary.getByRole('button', { name: /Approved Profiles.*1/ })).toBeVisible();
+    await expect(summary.getByRole('button', { name: /Delayed Requirements.*1/ })).toBeVisible();
+
+    await expect(page.getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'true');
+    for (const heading of ['Requirement', 'Client / POC', 'Trainer selection', 'PO', 'Status', 'Decision']) {
+      await expect(page.getByRole('columnheader', { name: heading, exact: true })).toBeVisible();
+    }
+    await expect(page.getByRole('link', { name: '2 profiles' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Upload PO' })).toBeVisible();
+    await expect(page.getByRole('table').getByText('Delayed', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Review' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Cards' }).click();
+    await expect(page.getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('Selected 1')).toBeVisible();
+    await expect(page.getByText('Hidden', { exact: true })).toBeVisible();
+
+    await summary.getByRole('button', { name: /Delayed Requirements.*1/ }).click();
+    await expect(page.getByLabel('Status')).toHaveValue('delayed');
+  });
+
+  test('the restored summary and table remain contained on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await open(page, '/sales-crm/requirements-sourcing');
+    await expect(page.getByRole('region', { name: 'Sourcing summary' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Upload PO' })).toBeVisible();
+    const o = await overflow(page);
+    expect(o.scrollWidth).toBeLessThanOrEqual(o.innerWidth);
+    expect(o.bodyScrollWidth).toBeLessThanOrEqual(o.innerWidth);
   });
 });
