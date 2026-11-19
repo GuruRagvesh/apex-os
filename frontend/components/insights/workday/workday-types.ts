@@ -1,0 +1,107 @@
+/**
+ * Response shape of GET /api/insights/workday, mirrored from the backend
+ * (backend/src/modules/platform/insights/workday/workday-insights.types.ts).
+ * The frontend never imports backend files; keep this copy in step by hand.
+ */
+import type { DepartmentRef } from '../insights-types';
+
+export interface NowCounts {
+  working: number;
+  inMeeting: number;
+  onBreak: number;
+  away: number;
+  done: number;
+  /** Everyone who started work today: the five above added up. */
+  started: number;
+}
+
+export interface StartStopBucket {
+  /** Half-hour start, 'HH:mm' company time. */
+  from: string;
+  started: number;
+  stopped: number;
+}
+
+export interface WeekDay {
+  date: string;
+  /** People whose day ended normally that day; null for a day still ahead. */
+  people: number | null;
+  /** Average per person: work without meetings, meetings, breaks. Null when nobody is counted. */
+  workMinutes: number | null;
+  meetingMinutes: number | null;
+  breakMinutes: number | null;
+  /** People who started work that day but are not counted (day still open, or closed by the system). */
+  leftOut: number;
+}
+
+export interface BreakTypeRow {
+  type: string;
+  label: string;
+  /** Finished breaks of this kind with a planned length. */
+  breaks: number;
+  plannedMinutes: number;
+  realMinutes: number;
+  /** Of `breaks`, how many lasted longer than planned. */
+  ranOver: number;
+}
+
+export interface PersonDay {
+  userId: string;
+  name: string;
+  department: DepartmentRef;
+  started: string;
+  stopped: string | null;
+  workedMinutes: number | null;
+  breakMinutes: number | null;
+  meetingMinutes: number | null;
+  /** Why worked/breaks are "—": still open, or closed by the system. */
+  note: 'OPEN' | 'CLOSED_BY_SYSTEM' | null;
+}
+
+export interface ForgotRow {
+  userId: string;
+  name: string;
+  department: DepartmentRef;
+  date: string;
+  /** When the system closed it, 'HH:mm' company time. */
+  closedAt: string | null;
+  /** DAY_END = closed at the company day boundary; STOP_TIME = closed at the company stop time; OTHER = no reason stored. */
+  how: 'DAY_END' | 'STOP_TIME' | 'OTHER';
+}
+
+export interface WorkdayData {
+  /** The day the page is about ('yyyy-MM-dd', company time). */
+  date: string;
+  today: string;
+  /** False for an earlier day: what people are doing right now is only known for today. */
+  isToday: boolean;
+  /** The full day the "yesterday" numbers, the start/stop chart and the person list use. */
+  day: string;
+  /** Monday to Sunday holding `date`. Counted up to `date`. */
+  week: { from: string; to: string };
+  numbers: {
+    workingNow: number | null;
+    onBreakNow: number | null;
+    workedAverage: { minutes: number | null; people: number; leftOut: number };
+    breakAverage: { minutes: number | null; people: number };
+    forgotThisWeek: number;
+    meetingMinutesThisWeek: number;
+  };
+  /** Null for an earlier day. */
+  now: NowCounts | null;
+  startStop: {
+    buckets: StartStopBucket[];
+    /** People who started on `day` whose stop time is not shown (still open, or closed by the system). */
+    stopsLeftOut: number;
+  };
+  weekDays: WeekDay[];
+  breaks: {
+    rows: BreakTypeRow[];
+    /** Finished breaks this week with no planned length. */
+    withoutPlan: number;
+    /** Breaks still running, or in a day the system closed. */
+    leftOut: number;
+  };
+  people: PersonDay[];
+  forgot: ForgotRow[];
+}
