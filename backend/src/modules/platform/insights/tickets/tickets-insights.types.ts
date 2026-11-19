@@ -76,7 +76,7 @@ export interface TicketsData {
     rows: PlanRow[];
     /** Finished tickets in the window with no planned time. */
     withoutPlan: number;
-    /** Finished tickets with a plan whose time cannot be measured (a timer still running). */
+    /** Finished tickets with a plan whose time cannot be measured (no worker time recorded, or a timer still running). */
     unmeasured: number;
   };
   /** Times work was sent back, per reporting week, the 8 weeks ending with this week. */

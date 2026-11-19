@@ -236,7 +236,7 @@ function TicketsBody({ data }: { data: TicketsData | undefined }) {
                   )}
                   {p.unmeasured > 0 && (
                     <p className="text-xs text-apex-muted">
-                      <b className="tabular-nums text-apex-text">{formatNumber(p.unmeasured)}</b> {p.unmeasured === 1 ? 'ticket has' : 'tickets have'} a timer still running and {p.unmeasured === 1 ? 'is' : 'are'} not shown.
+                      <b className="tabular-nums text-apex-text">{formatNumber(p.unmeasured)}</b> {p.unmeasured === 1 ? 'ticket has' : 'tickets have'} no recorded time or a timer still running and {p.unmeasured === 1 ? 'is' : 'are'} not shown.
                     </p>
                   )}
                 </>

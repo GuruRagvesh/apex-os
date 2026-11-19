@@ -37,6 +37,7 @@
  *   F5  E1  DONE 18 Nov 10:00; plan 30, no kind; 2400 s = 40 min
  *   F6  E2  DONE 18 Nov 11:00; plan 45, "I4 Copy"; a timer row still running -> cannot be measured
  *   F7  SYS DONE 18 Nov                              <- never counted
+ *   F9  E3  DONE 13 Nov 10:00; plan 90, "I4 Design"; no timer rows at all -> cannot be measured
  *   F8  E1  CLOSED, creation approval refused (no stamps) -> not finished, not new
  *
  * Review decisions: T2 REWORK 18 Nov (rework open); F1 REWORK 16 Nov then APPROVED 17 Nov;
@@ -52,11 +53,11 @@
  *   6. sent back this week = T2's, F1's = 2 (week 9-15 Nov: T3's = 1)
  *   steps: not started T4 T6 T7 = 3; in progress T1 = 1; waiting for review 2; sent back T2 = 1; blocked T5 = 1
  *   flow new: 10 Nov T1; 12 F1; 14 F2; 15 T2; 16 T3 F5 F6 = 3; 17 T10 F3 = 2; 18 T6; 19 T4 T7 = 2
- *   flow finished: 12 F4; 16 F2; 17 F1; 18 F5 F6 = 2
+ *   flow finished: 12 F4; 13 F9; 16 F2; 17 F1; 18 F5 F6 = 2
  *   departments: A people ADM HR MGR E1 E2 = 5, open T1 T2 T3 T4 T5 T10 = 6;
  *                B people TL E3 = 2, open T6 = 1; nobody owns: T7 = 1
  *   plan: "I4 Design" 2 tickets, 180 planned, 200 real; no kind 1 ticket, 30 planned, 40 real;
- *         without plan F4 = 1; cannot be measured F6 = 1
+ *         without plan F4 = 1; cannot be measured F6 (timer running), F9 (no time) = 2
  *
  * Manager MGR (E1, E2): open T1..T5 = 5; due today T2 = 1; overdue T3, T1 = 2; finished F1 F2 F5 F6 = 4;
  *   waiting for review T3 = 1; sent back T2's, F1's = 2; department A: 2 people, 5 open.
@@ -64,7 +65,7 @@
  * Admin with top-bar department B (E3, TL, plus the admin; nobody-owned tickets of B):
  *   open T6 T7 T10 = 3; overdue T7 = 1; nobody owns T7 = 1.
  * Employee E1: refused.
- * Earlier day 12 Nov (week 9-15 Nov, company): finished F4 = 1; sent back T3's = 1; open-now numbers "—".
+ * Earlier day 12 Nov (week 9-15 Nov, company): finished F4, F9 = 2 (the whole week 9-15 Nov); sent back T3's = 1; open-now numbers "—".
  */
 import { ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -202,6 +203,7 @@ describe('I4 insights tickets numbers (PostgreSQL)', () => {
         ticket('F5', E1, { ...done(ist('2026-11-18', '10:00')), estimatedMinutes: 30, createdAt: ist('2026-11-16', '10:00') }),
         ticket('F6', E2, { ...done(ist('2026-11-18', '11:00')), estimatedMinutes: 45, taskTypeId: 'tt-i4-copy', createdAt: ist('2026-11-16', '11:00') }),
         ticket('F7', SYS, { ...done(ist('2026-11-18', '10:00')), estimatedMinutes: 60, createdAt: ist('2026-11-18', '09:00') }),
+        ticket('F9', E3, { ...done(ist('2026-11-13', '10:00')), estimatedMinutes: 90, taskTypeId: 'tt-i4-design', createdAt: ist('2026-11-03', '10:00') }),
         ticket('F8', E1, { status: 'CLOSED', approvalState: 'REJECTED', rejectedAt: ist('2026-11-18', '12:00'), createdAt: ist('2026-11-18', '10:00') }),
       ] as any,
     });
@@ -264,7 +266,7 @@ describe('I4 insights tickets numbers (PostgreSQL)', () => {
     const created = Object.fromEntries(data!.flow.filter((f) => f.created).map((f) => [f.date, f.created]));
     const finished = Object.fromEntries(data!.flow.filter((f) => f.finished).map((f) => [f.date, f.finished]));
     expect(created).toEqual({ '2026-11-10': 1, '2026-11-12': 1, '2026-11-14': 1, '2026-11-15': 1, '2026-11-16': 3, '2026-11-17': 2, '2026-11-18': 1, '2026-11-19': 2 });
-    expect(finished).toEqual({ '2026-11-12': 1, '2026-11-16': 1, '2026-11-17': 1, '2026-11-18': 2 });
+    expect(finished).toEqual({ '2026-11-12': 1, '2026-11-13': 1, '2026-11-16': 1, '2026-11-17': 1, '2026-11-18': 2 });
     expect(data!.sentBackByWeek.map((w) => w.count)).toEqual([0, 0, 0, 0, 0, 0, 1, 2]);
     expect(data!.sentBackByWeek[6]).toEqual({ from: '2026-11-09', to: '2026-11-15', count: 1 });
     expect(data!.plan).toEqual({
@@ -275,7 +277,7 @@ describe('I4 insights tickets numbers (PostgreSQL)', () => {
         { taskTypeId: null, name: null, tickets: 1, plannedMinutes: 30, realMinutes: 40 },
       ],
       withoutPlan: 1,
-      unmeasured: 1,
+      unmeasured: 2,
     });
   });
 
@@ -309,7 +311,7 @@ describe('I4 insights tickets numbers (PostgreSQL)', () => {
   it('an earlier day: that week\'s numbers, and "—" for what is open now', async () => {
     const { data } = await insights.overview(viewer(ADM), '2026-11-12');
     expect(data!.week).toEqual({ from: '2026-11-09', to: '2026-11-15' });
-    expect(data!.numbers).toEqual({ open: null, dueToday: null, overdue: null, finishedThisWeek: 1, waitingForReview: null, sentBackThisWeek: 1 });
+    expect(data!.numbers).toEqual({ open: null, dueToday: null, overdue: null, finishedThisWeek: 2, waitingForReview: null, sentBackThisWeek: 1 });
     expect(data!.steps).toBeNull();
   });
 });

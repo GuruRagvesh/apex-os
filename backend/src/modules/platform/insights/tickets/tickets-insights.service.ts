@@ -339,7 +339,8 @@ export class TicketsInsightsService {
    * written). Real = the owner's productive timer rows on the ticket, whole
    * life, rework included (ownerType ASSIGNEE, countsAsWork true). Tickets
    * without a plan are counted aside; a ticket with a timer row still
-   * running is left out of both sides.
+   * running, or with no worker time recorded at all, cannot be measured and
+   * is left out of both sides (counted aside as unmeasured).
    */
   private async plannedAgainstReal(rows: Array<{ id: string; estimatedMinutes: number | null; taskTypeId: string | null }>) {
     const planned = rows.filter((r) => r.estimatedMinutes != null && r.estimatedMinutes > 0);
@@ -375,7 +376,8 @@ export class TicketsInsightsService {
     const groups = new Map<string, PlanRow>();
     let unmeasured = 0;
     for (const r of planned) {
-      if (running.has(r.id)) {
+      // No worker time at all is not "took no time": the time was never recorded.
+      if (running.has(r.id) || !seconds.has(r.id)) {
         unmeasured += 1;
         continue;
       }
