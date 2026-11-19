@@ -245,15 +245,22 @@ export class PeopleInsightsService {
     data.departments = [...deptMap.values()].sort(byName);
 
     // Kinds of staff today (User.employmentType, free text; case and spaces ignored).
-    const kindMap = new Map<string, StaffKind>();
+    // The label is the spelling most people have (ties: A to Z).
+    const kindMap = new Map<string, { people: number; spellings: Map<string, number> }>();
     for (const { person } of working) {
-      const text = person.employmentType?.trim() || null;
-      const key = text ? text.toLowerCase() : '';
-      const entry = kindMap.get(key) ?? { kind: text, people: 0 };
+      const text = person.employmentType?.trim() || '';
+      const key = text.toLowerCase();
+      const entry = kindMap.get(key) ?? { people: 0, spellings: new Map<string, number>() };
       entry.people += 1;
+      entry.spellings.set(text, (entry.spellings.get(text) ?? 0) + 1);
       kindMap.set(key, entry);
     }
-    data.staffKinds = [...kindMap.values()].sort((a, b) => byName({ name: a.kind }, { name: b.kind }));
+    data.staffKinds = [...kindMap.values()]
+      .map((entry): StaffKind => {
+        const [label] = [...entry.spellings.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+        return { kind: label || null, people: entry.people };
+      })
+      .sort((a, b) => byName({ name: a.kind }, { name: b.kind }));
 
     // Joining, leaving and moving: today to 30 days ahead.
     const coming: ComingRow[] = [];
