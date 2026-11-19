@@ -5,6 +5,7 @@ import { TVAService } from '../../../../common/services/tva.service';
 import { BusinessCalendarService } from '../../attendance/calendar/business-calendar.service';
 import { LeaveBalanceService } from '../../../operations/leave/leave-balance.service';
 import { CompOffService } from '../../../operations/leave/comp-off.service';
+import { PolicyVersionService } from '../../attendance/policy/policy-version.service';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
 import { InsightsAvailabilityService } from '../insights-availability.service';
 import {
@@ -110,6 +111,7 @@ export class AttendanceInsightsService {
     private readonly calendar: BusinessCalendarService,
     private readonly leaveBalance: LeaveBalanceService,
     private readonly compOff: CompOffService,
+    private readonly policies: PolicyVersionService,
   ) {}
 
   // ── Public pages ────────────────────────────────────────────────────────
@@ -452,11 +454,10 @@ export class AttendanceInsightsService {
     const monthStart = this.tva.companyInstantAt(period.from, '00:00') as Date;
     const monthEnd = this.tva.companyInstantAt(addDays(period.to, 1), '00:00') as Date;
 
-    const [days, calendar, profileShift, balance, compOff, regularizations, leaves] = await Promise.all([
+    const [days, calendar, balance, compOff, regularizations, leaves] = await Promise.all([
       // `scope` is SELF: only this person's own rows are read.
       this.loadDays(scope, from, to),
       this.workingDays(month),
-      this.currentShift(userId),
       this.leaveBalance.getLeaveBalance(userId, fy.startYear).catch((error) => {
         this.logger.warn(`leave balance unavailable: ${error?.message ?? error}`);
         return null;
@@ -477,7 +478,9 @@ export class AttendanceInsightsService {
     const todayRow = days.find((d) => d.businessDate === today) ?? null;
     const missingDates = calendar ? await this.noResultDates(userId, calendar, period.from, until, monthDays) : new Set<string>();
     const myNoResult = missingDates.size;
-    const shift = (todayRow?.shiftPolicyId ? await this.shiftById(todayRow.shiftPolicyId) : null) ?? profileShift;
+    // Shift facts come only from the shift version stored on today's record.
+    // Before today's record exists they are unknown ("—"), never guessed.
+    const shift = todayRow?.shiftPolicyId ? (await this.shiftsById([todayRow.shiftPolicyId])).get(todayRow.shiftPolicyId) ?? null : null;
     const workingDays = calendar ? new Set(calendar) : null;
 
     const decidedIn = (at: Date | null) => at != null && at >= monthStart && at < monthEnd;
@@ -601,28 +604,21 @@ export class AttendanceInsightsService {
     });
   }
 
-  private async shiftStarts(ids: Array<string | null>): Promise<Set<string>> {
+  /**
+   * The exact shift versions stored on day records, by id, read through the
+   * policy-version service (a plain read; it resolves nothing and records
+   * nothing). Which version governed the day was already decided when the
+   * record was written.
+   */
+  private async shiftsById(ids: Array<string | null>): Promise<Map<string, { startTime: string; endTime: string; minimumWorkingMinutes: number }>> {
     const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
-    if (!unique.length) return new Set();
-    const shifts = await this.prisma.shiftPolicy.findMany({ where: { id: { in: unique } }, select: { startTime: true } });
-    return new Set(shifts.map((s) => s.startTime));
+    if (!unique.length) return new Map();
+    const shifts = await this.policies.listVersions('SHIFT_POLICY', { id: { in: unique } });
+    return new Map(shifts.map((s: any) => [s.id, { startTime: s.startTime, endTime: s.endTime, minimumWorkingMinutes: s.minimumWorkingMinutes }]));
   }
 
-  private shiftById(id: string) {
-    return this.prisma.shiftPolicy.findUnique({
-      where: { id },
-      select: { startTime: true, endTime: true, minimumWorkingMinutes: true },
-    });
-  }
-
-  private async currentShift(userId: string) {
-    const now = this.tva.now();
-    const profile = await this.prisma.employeeAttendanceProfile.findFirst({
-      where: { userId, effectiveFrom: { lte: now }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
-      orderBy: { effectiveFrom: 'desc' },
-      select: { assignedShift: { select: { startTime: true, endTime: true, minimumWorkingMinutes: true } } },
-    });
-    return profile?.assignedShift ?? null;
+  private async shiftStarts(ids: Array<string | null>): Promise<Set<string>> {
+    return new Set([...(await this.shiftsById(ids)).values()].map((s) => s.startTime));
   }
 
   /**

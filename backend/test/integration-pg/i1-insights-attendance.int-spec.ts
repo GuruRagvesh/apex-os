@@ -144,7 +144,8 @@ describe('I1 insights attendance numbers (PostgreSQL)', () => {
     };
     const leaveBalance = { getLeaveBalance: async () => ({ allocation: 12, approved: 2, pending: 0, balance: 10, bucket: 'ANNUAL', setupStatus: 'RESOLVED', unmeasuredRequests: 0 }) };
     const compOff = { listAvailable: async () => [{ id: 'c-1' }] };
-    insights = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, leaveBalance as any, compOff as any);
+    const policies = { listVersions: (_kind: string, where: any) => prisma.shiftPolicy.findMany({ where }) };
+    insights = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, leaveBalance as any, compOff as any, policies as any);
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE

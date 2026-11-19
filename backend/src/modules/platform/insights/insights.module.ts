@@ -3,6 +3,7 @@ import { SettingsModule } from '../settings/settings.module';
 import { AttendanceProcessingModule } from '../attendance/processing/attendance-processing.module';
 import { BusinessCalendarModule } from '../attendance/calendar/business-calendar.module';
 import { LeaveModule } from '../../operations/leave/leave.module';
+import { PolicyVersionModule } from '../attendance/policy/policy-version.module';
 import { InsightsController } from './insights.controller';
 import { InsightsScopeService } from './insights-scope.service';
 import { InsightsAvailabilityService } from './insights-availability.service';
@@ -18,7 +19,7 @@ import { AttendanceInsightsService } from './attendance/attendance-insights.serv
  * OperationalHierarchyScopeService come from the global CommonModule.
  */
 @Module({
-  imports: [SettingsModule, AttendanceProcessingModule, BusinessCalendarModule, LeaveModule],
+  imports: [SettingsModule, AttendanceProcessingModule, BusinessCalendarModule, LeaveModule, PolicyVersionModule],
   controllers: [InsightsController],
   providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService],
 })
