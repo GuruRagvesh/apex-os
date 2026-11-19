@@ -310,3 +310,39 @@ Cut from `feat/insights-05-projects`. Question the page answers: "Who has which 
 **Skipped / notes**
 - Mobile SIM subscriptions and recharges are not read (recharge amounts are not to be shown; phones as items come from `CompanyAsset`).
 - Seen in existing code (report only, not changed): logging a repair sets the item IN_REPAIR without closing its hand-out, and marking the repair COMPLETED sets the item AVAILABLE while the hand-out stays open, so the item reads "available" yet held (`assets.service.ts:374`, `:450`); imported repairs get the import day as their report date (`asset-workbook.service.ts:425`); requests store an employee code or a user id in the same field (`assets.service.ts:395`); Inventory and profiles link holders by fuzzy name match (`asset-allocation-user-match.ts`), which can attach an item to the wrong person when names are close; rent records have no paid date or due date.
+
+## 08 Sales (`feat/insights-08-sales`)
+
+Cut from `feat/insights-07-assets`. Question the page answers: "How many leads, how many follow-ups due, how many deals won?"
+
+**What was built**
+- Backend (new files only, in the layer): `backend/src/modules/platform/insights/sales/`
+  - `sales.definitions.ts`: the six number texts, the lead step list, "not available" reasons and the pure rules (lead step, strict follow-up date and time, source label).
+  - `sales-insights.service.ts`: `GET /api/insights/sales`. Two plain Prisma reads (`Lead` with owner, waiting `FollowUp` with lead). No other service is called; `Deal` is never read.
+  - `sales-insights.types.ts`, `sales-insights.controller.ts` (own controller, GET only, no-store, 404 while `insights.sales` is off, 403 for anyone but admins, HR included).
+  - `insights.module.ts`: registers the controller and service.
+- Frontend: `frontend/app/(dashboard)/insights/sales/page.tsx` and `frontend/components/insights/sales/*` (screen, types, API call, words). One request per page. One `ENTRIES` line in `insights-nav.ts`: "Sales overview", section `analytics`, audience COMPANY (availability gives HR false).
+- Tests: `backend/test/unit/insights-sales.spec.ts` (rules, switch, roles, availability flag, scope, department narrowing, counting, empty data), `backend/test/integration-pg/i8-insights-sales.int-spec.ts` (every number by hand, real PostgreSQL).
+
+**Numbers (2 of 6 working)**: new leads this month · follow-ups due today. "Not available yet" (null + reason): follow-ups missed (a follow-up cannot be marked done, C5) · deals open · deals won this month · ₹ won this month (no screen saves deals, no deal can be changed, no won date, C6).
+
+**Visuals (5 of 6 working)**: how many leads make it to a deal (leads per stored step, unknown steps as "Other", counted; which leads became deals cannot be shown) · who needs a call today (today's follow-ups by time; bad dates counted aside) · where do our leads come from (this month, by source) · are we getting more leads (per week, last 8 weeks) · how many leads does each person look after (A to Z). Not available: which deals are open (C6).
+
+**Checks**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Backend typecheck / frontend typecheck | PASS / PASS |
+| 2 | `npx jest --config jest.config.js test/unit/insights- test/unit/phase3-policy-resolver-guard.spec.ts` | PASS, 14 suites, 202 tests (11 new in `insights-sales.spec.ts`, plus no-writes cases for the four new backend files) |
+| 3 | Each number against known rows | PASS. `i8-insights-sales.int-spec.ts` 5 tests on the throwaway database (`127.0.0.1:55432/apex_os_attendance_integration`); all `i*-insights-*.int-spec.ts` together with `--runInBand`: 9 suites, 68 tests PASS. Edge cases: lead created 00:30 IST on 1 Nov counts this month, 23:30 IST on 31 Oct does not; step from the second list ("Qualification") goes to Other; empty source = Not set; follow-up dated yesterday not counted (missed is "—"); follow-up "19/11/2026" left out and counted aside; follow-up marked "Done" for today not counted; tomorrow not counted; no time sorts last; owner with sign-in off marked; a stored "Won" deal of ₹50,000 shows nowhere; contact names and emails never sent. The four deal/missed numbers are null by construction (unit + integration). |
+| 4 | Scope per role | PASS. Unit: switch off 404 for every role; employee, team lead, manager, HR (employee and manager role) 403 with nothing read; admin and super admin whole company, no filter; admin top-bar department (owner in the scope helper's where); `mayRead` false for HR. Integration: admin whole company, admin with department A and B (admin's own lead stays in view), HR and employee refused. |
+| 5 | Guard scripts and boundary checks | PASS: every `verify-*.mjs` exits 0 except `verify-attendance-exception-queue.mjs` = 1 (pre-existing); `validate-boundaries.mjs` 0; `validate-boundaries.test.mjs` 0. |
+| 6 | `git diff --stat feat/insights-07-assets` | PASS: only new layer files, `insights.module.ts`, `insights-nav.ts`, tests and these docs. Nothing under `prisma/`. |
+| 7 | No-writes test | PASS (it scans the new sales files too). |
+| 8 | One request, six numbers, at most six visuals, no "%", no banned words | PASS by code review, a unit test on the definitions text, and grep of the new frontend files and definitions (no hits; no import from `platforms/business/sales-crm`). |
+| 9 | Switch off means nothing new shows | PASS by code and unit test: the route answers 404, and the nav entry needs `dashboards.sales === true` and audience COMPANY. |
+| 10 | Screenshots | NOT CHECKED (orchestrator) |
+
+**Skipped / notes**
+- With the Leads backend flag off in an environment, nothing is stored and the page shows 0 leads; the page says only leads saved in Apex count.
+- Seen in existing code (report only, not changed): lead endpoints take `any` bodies with no DTO validation; lead stage is never checked against a list (bulk update and activities store any text) and two different stage lists exist in the settings store; `followupDate` is accepted as any text and `status` can be set by the caller, but no endpoint can ever complete a follow-up; `addDeal` stores `body.value ?? 0` unchecked into a Float, has no caller and no update path; `Lead.departmentId` is copied from the owner and goes stale when the owner moves department; the follow-up tab adds follow-ups to its local list even when the backend is off; deleting a lead hard-deletes its activities, follow-ups and deals (cascade).
