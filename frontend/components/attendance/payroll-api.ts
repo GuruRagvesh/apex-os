@@ -54,6 +54,16 @@ export interface PayrollPreview {
   unresolvedSetup?: UnresolvedSetup | null;
   employmentRecordReview?: Array<{ userId: string; name: string; employeeId: string | null; reasonCode: string; attendanceDays: number }>;
   unresolvedAckRequired?: boolean;
+  /** P1-8: where the payroll summary and the monthly register count days differently. */
+  registerReconciliation?: RegisterReconciliation | null;
+}
+
+export interface RegisterReconciliation {
+  consistent: boolean;
+  employeesCompared: number;
+  onlyInRegister: string[];
+  onlyInPayroll: string[];
+  mismatches: Array<{ userId: string; name: string; field: 'present' | 'absent' | 'halfDays' | 'leave' | 'unresolved'; register: number; payroll: number }>;
 }
 
 /**

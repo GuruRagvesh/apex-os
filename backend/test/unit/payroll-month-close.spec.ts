@@ -107,6 +107,7 @@ function build(over: any = {}) {
           : { outcome: 'REJECTED', reason: 'validation_error' };
       }),
     } as any,
+    over.registerReport,
   );
 
   // Pins what renderCanonical produces, so a fixture can carry a REAL
@@ -144,6 +145,44 @@ describe('only HR may touch payroll attendance', () => {
     for (const bad of ['2026', '2026-13', 'August', '', '2026-8']) {
       await expect(service.preview(HR, bad)).rejects.toBeInstanceOf(BadRequestException);
     }
+  });
+});
+
+// P1-8: the preview compares the payroll summary with the monthly register.
+describe('register reconciliation in the preview', () => {
+  const registerWith = (employees: any[]) => ({ register: jest.fn(async () => ({ employees })) });
+
+  it('lists where the register and the payroll summary count the same person differently', async () => {
+    const registerReport = registerWith([
+      { userId: 'emp-1', name: 'Rahul', daysPresent: 2, daysAbsent: 0, halfDays: 0, leaveDays: 1, unresolvedDays: 0 },
+    ]);
+    const { service } = build({ registerReport });
+
+    const out = await service.preview(HR, '2026-08');
+
+    expect(registerReport.register).toHaveBeenCalledWith(HR, { month: '2026-08' });
+    expect(out.registerReconciliation).toMatchObject({ consistent: false, employeesCompared: 1 });
+    expect(out.registerReconciliation!.mismatches).toEqual([
+      { userId: 'emp-1', name: 'Rahul', field: 'present', register: 2, payroll: 0 },
+      { userId: 'emp-1', name: 'Rahul', field: 'leave', register: 1, payroll: 0 },
+    ]);
+  });
+
+  it('is consistent when both count the same', async () => {
+    const { service } = build({ registerReport: registerWith([
+      { userId: 'emp-1', name: 'Rahul', daysPresent: 0, daysAbsent: 0, halfDays: 0, leaveDays: 0, unresolvedDays: 0 },
+    ]) });
+    expect((await service.preview(HR, '2026-08')).registerReconciliation).toMatchObject({ consistent: true, mismatches: [] });
+  });
+
+  it('a register that cannot be built gives null, never a failed preview; nothing is written', async () => {
+    const { service, prisma } = build({ registerReport: { register: jest.fn(async () => { throw new Error('calendar unresolved'); }) } });
+
+    const out = await service.preview(HR, '2026-08');
+
+    expect(out.registerReconciliation).toBeNull();
+    expect(prisma.attendanceMonthClose.upsert).not.toHaveBeenCalled();
+    expect(prisma.attendanceMonthClose.update).not.toHaveBeenCalled();
   });
 });
 

@@ -14,6 +14,7 @@ import {
   sendToFinance,
   setFinanceRecipients,
   startMonthReview,
+  type RegisterReconciliation,
   type UnresolvedSetup,
 } from './payroll-api';
 
@@ -168,6 +169,8 @@ export function PayrollMonthClose() {
             </span>
           </p>
         )}
+
+        {!finalized && <RegisterReconciliationPanel reconciliation={preview.data?.registerReconciliation ?? null} />}
 
         {!finalized && (
           <UnresolvedSetupPanel
@@ -485,5 +488,62 @@ function UnresolvedSetupPanel({
         </div>
       )}
     </section>
+  );
+}
+
+const RECONCILED_LABEL: Record<RegisterReconciliation['mismatches'][number]['field'], string> = {
+  present: 'Present days',
+  absent: 'Absent days',
+  halfDays: 'Half days',
+  leave: 'Leave days',
+  unresolved: 'Unresolved days',
+};
+
+/**
+ * Where this payroll summary and the monthly attendance register disagree
+ * (P1-8). Information only: which counting rules payroll follows is a
+ * pending decision, so nothing here changes either report.
+ */
+function RegisterReconciliationPanel({ reconciliation }: { reconciliation: RegisterReconciliation | null }) {
+  if (!reconciliation || reconciliation.consistent) return null;
+  const { mismatches, onlyInRegister, onlyInPayroll } = reconciliation;
+  return (
+    <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/40 dark:bg-amber-900/20 dark:text-amber-200">
+      <p className="flex items-start gap-1.5 font-medium">
+        <AlertTriangle size={14} className="mt-px shrink-0" />
+        The payroll summary and the monthly attendance register count some days differently.
+      </p>
+      <p className="mt-1">
+        The two use different counting rules (for example, days still under review and annual leave). Which rules
+        payroll should follow is pending a decision; check these rows before finalizing.
+      </p>
+      {mismatches.length > 0 && (
+        <table className="mt-2 w-full text-left">
+          <thead>
+            <tr>
+              <th className="py-1 pr-2 font-medium">Employee</th>
+              <th className="py-1 pr-2 font-medium">Figure</th>
+              <th className="py-1 pr-2 text-right font-medium">Register</th>
+              <th className="py-1 text-right font-medium">Payroll</th>
+            </tr>
+          </thead>
+          <tbody>
+            {mismatches.map((m) => (
+              <tr key={`${m.userId}-${m.field}`} className="border-t border-amber-200/60 dark:border-amber-900/40">
+                <td className="py-1 pr-2">{m.name}</td>
+                <td className="py-1 pr-2">{RECONCILED_LABEL[m.field]}</td>
+                <td className="py-1 pr-2 text-right">{m.register}</td>
+                <td className="py-1 text-right">{m.payroll}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {(onlyInRegister.length > 0 || onlyInPayroll.length > 0) && (
+        <p className="mt-2">
+          {onlyInRegister.length} employee(s) appear only in the register and {onlyInPayroll.length} only in payroll.
+        </p>
+      )}
+    </div>
   );
 }

@@ -4,12 +4,20 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
 import { EventLoggerService } from '../../../../common/services/event-logger.service';
 import { SettingsService } from '../../settings/settings.service';
+import { MonthlyAttendanceReportService } from '../console/export/monthly-attendance-report.service';
+import {
+  payrollCounts,
+  reconcilePayrollWithRegister,
+  registerCounts,
+  type PayrollRegisterReconciliation,
+} from './payroll-register-reconciliation';
 import { EmailService } from '../../email/email.service';
 import {
   monthTotals,
@@ -96,6 +104,11 @@ export interface PreviewResult {
   unresolvedSetup?: unknown;
   employmentRecordReview?: unknown[];
   unresolvedAckRequired?: boolean;
+  /**
+   * P1-8: where this payroll summary and the monthly register count the same
+   * days differently. Read-only; null when the register could not be built.
+   */
+  registerReconciliation?: PayrollRegisterReconciliation | null;
 }
 
 import {
@@ -117,7 +130,32 @@ export class PayrollReportService {
     private readonly eventLogger: EventLoggerService,
     private readonly settings: SettingsService,
     private readonly email: EmailService,
+    // Always provided by Nest; absent only in hand-built tests.
+    @Optional() private readonly registerReport?: MonthlyAttendanceReportService,
   ) {}
+
+  /**
+   * Compares this payroll summary with the monthly register for the same month
+   * (P1-8). Changes neither: which rules payroll should follow is undecided.
+   * A register that cannot be built (e.g. unresolved calendar) gives null,
+   * never a failed preview.
+   */
+  private async registerReconciliation(
+    actor: any,
+    month: string,
+    rendered: { people: Array<{ userId: string; name: string }>; summaries: ReturnType<typeof summarise>[] },
+  ): Promise<PayrollRegisterReconciliation | null> {
+    if (!this.registerReport) return null;
+    try {
+      const register = await this.registerReport.register(actor, { month });
+      return reconcilePayrollWithRegister(
+        register.employees.map((e: any) => ({ userId: e.userId, name: e.name, counts: registerCounts(e) })),
+        rendered.people.map((p, i) => ({ ...p, counts: payrollCounts(rendered.summaries[i]) })),
+      );
+    } catch {
+      return null;
+    }
+  }
 
   private assertHr(actor: any) {
     if (!this.accessPolicy.isHrOrAdmin(actor)) {
@@ -287,6 +325,8 @@ export class PayrollReportService {
     return {
       buffer,
       summaries,
+      // Same order as summaries, for the register reconciliation.
+      people: meta.map((e) => ({ userId: e.id, name: e.name })),
       totals: monthTotals(summaries, facts),
       // Over the DATA, not the file bytes: an XLSX is a ZIP and its entry
       // headers carry clock timestamps, so file hashes are not reproducible.
@@ -350,6 +390,7 @@ export class PayrollReportService {
         ? { unresolvedSetup: (close as any)?.unresolvedSummary ?? null, employmentRecordReview: [] }
         : await this.unresolvedFor(month)),
       unresolvedAckRequired: await this.ackRequired(),
+      registerReconciliation: await this.registerReconciliation(actor, month, rendered),
     };
   }
 
