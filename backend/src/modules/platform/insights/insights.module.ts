@@ -12,20 +12,24 @@ import { LeaveInsightsService } from './leave/leave-insights.service';
 import { LeaveInsightsController } from './leave/leave-insights.controller';
 import { DataHealthInsightsService } from './data-health/data-health-insights.service';
 import { DataHealthInsightsController } from './data-health/data-health-insights.controller';
+import { TicketsInsightsService } from './tickets/tickets-insights.service';
+import { TicketsInsightsController } from './tickets/tickets-insights.controller';
 
 /**
  * Insights (dashboards 01-10). Dashboard 01, Attendance; dashboard 02, Leave;
- * dashboard 10, Data health.
+ * dashboard 04, Tickets; dashboard 10, Data health.
  *
  * Read-only by construction: no provider here creates, updates, upserts or
  * deletes anything. Imported modules are used only for their read methods:
  * processing mode (settings read), company calendar, leave balance and
  * available comp-off credits. PrismaService, TVAService and
- * OperationalHierarchyScopeService come from the global CommonModule.
+ * OperationalHierarchyScopeService come from the global CommonModule, and
+ * so does TicketTimingService (dashboard 04 uses only its reads:
+ * getSlaConfig, a settings read, and getTimingState, a pure function).
  */
 @Module({
   imports: [SettingsModule, AttendanceProcessingModule, BusinessCalendarModule, LeaveModule, PolicyVersionModule],
-  controllers: [InsightsController, LeaveInsightsController, DataHealthInsightsController],
-  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService],
+  controllers: [InsightsController, LeaveInsightsController, DataHealthInsightsController, TicketsInsightsController],
+  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService, TicketsInsightsService],
 })
 export class InsightsModule {}
