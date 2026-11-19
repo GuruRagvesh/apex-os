@@ -20,11 +20,14 @@ import { WorkdayInsightsService } from './workday/workday-insights.service';
 import { WorkdayInsightsController } from './workday/workday-insights.controller';
 import { ProjectsInsightsService } from './projects/projects-insights.service';
 import { ProjectsInsightsController } from './projects/projects-insights.controller';
+import { AssetsInsightsService } from './assets/assets-insights.service';
+import { AssetsInsightsController } from './assets/assets-insights.controller';
 
 /**
  * Insights (dashboards 01-10). Dashboard 01, Attendance; dashboard 02, Leave;
  * dashboard 03, Workday;
  * dashboard 04, Tickets; dashboard 05, Projects; dashboard 06, People;
+ * dashboard 07, Assets;
  * dashboard 10, Data health.
  *
  * Read-only by construction: no provider here creates, updates, upserts or
@@ -39,7 +42,7 @@ import { ProjectsInsightsController } from './projects/projects-insights.control
  */
 @Module({
   imports: [SettingsModule, AttendanceProcessingModule, BusinessCalendarModule, LeaveModule, PolicyVersionModule],
-  controllers: [InsightsController, LeaveInsightsController, DataHealthInsightsController, TicketsInsightsController, PeopleInsightsController, WorkdayInsightsController, ProjectsInsightsController],
-  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService, TicketsInsightsService, PeopleInsightsService, WorkdayInsightsService, ProjectsInsightsService],
+  controllers: [InsightsController, LeaveInsightsController, DataHealthInsightsController, TicketsInsightsController, PeopleInsightsController, WorkdayInsightsController, ProjectsInsightsController, AssetsInsightsController],
+  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService, TicketsInsightsService, PeopleInsightsService, WorkdayInsightsService, ProjectsInsightsService, AssetsInsightsService],
 })
 export class InsightsModule {}
