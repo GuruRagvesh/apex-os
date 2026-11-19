@@ -1,0 +1,355 @@
+import { test, expect, Page } from '@playwright/test';
+
+/**
+ * WP-20 S7: Sales CRM shell accessibility and responsive checks in a real browser (local only).
+ *   E-1  no page-level horizontal overflow at 375, 768, 1023 and 1280 px on every CRM route, in the base state and with the
+ *        bell panel, the account menu, the import dialog and (on phones) the mobile navigation drawer open
+ *   E-2  every interactive control in the Topbar, Sidebar, bell panel, account menu and import dialog is at least 44 x 44 px
+ *        at 375, 768 and 1023 px (and the 1024 px boundary keeps the desktop sizes)
+ *   E-3  keyboard only: open the bell, move through it, open a notification, open the import dialog, cancel with Escape, and
+ *        focus returns to the control that opened each; the mobile drawer opens on Enter, takes focus, traps Tab and closes
+ *        on Escape
+ *   theme: a stored dark theme is applied after hydration with no hydration warning
+ *
+ * No backend or database is involved: the production frontend (`next start`) is served on SHELL_BASE_URL and every call to
+ * the API origin is answered inside the browser by the stubs below. Real data is therefore NOT exercised (lists are empty);
+ * this checks the shell and its popups, not record content.
+ *
+ *   SHELL_BASE_URL  the running production frontend (default http://localhost:3100)
+ *   SHELL_API_ORIGIN the API origin the frontend calls (default http://localhost:3001)
+ *   A11Y_CHROMIUM   optional path to a Chromium executable
+ */
+
+const BASE = process.env.SHELL_BASE_URL ?? 'http://localhost:3100';
+const API_ORIGIN = process.env.SHELL_API_ORIGIN ?? 'http://localhost:3001';
+if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(BASE) || !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(API_ORIGIN)) {
+  throw new Error('This spec only runs against a local frontend and a local (stubbed) API origin');
+}
+if (process.env.A11Y_CHROMIUM) test.use({ launchOptions: { executablePath: process.env.A11Y_CHROMIUM } });
+
+const VIEWPORTS = [
+  { name: '375', width: 375, height: 812 },
+  { name: '768', width: 768, height: 1024 },
+  { name: '1023', width: 1023, height: 768 },
+  { name: '1280', width: 1280, height: 800 },
+] as const;
+const TOUCH_VIEWPORTS = VIEWPORTS.filter((v) => v.width < 1024);
+
+const ROUTES = [
+  '/sales-crm/dashboard',
+  '/sales-crm/leads',
+  '/sales-crm/requirements-sourcing',
+  '/sales-crm/deals',
+  '/sales-crm/clients',
+  '/sales-crm/trainers',
+  '/sales-crm/database',
+  '/sales-crm/analytics',
+  '/sales-crm/settings',
+  '/sales-crm/clients/c1',
+  '/sales-crm/trainers/t1',
+];
+
+const USER = { id: 'u-e2e', email: 'e2e@example.test', name: 'Asha Rao', role: { id: 'r1', name: 'EMPLOYEE', level: 4 } };
+const ENTITLEMENT = {
+  hasWorkspaceAccess: true, status: 'ACTIVE', accessSource: 'EXPLICIT_GRANT', startsAt: null, expiresAt: null,
+  functions: ['SALES', 'LEADERSHIP'],
+  actions: ['crm.workspace.open', 'leads.view', 'leads.import', 'requirements.manage', 'deals.work', 'clients.view', 'trainers.view', 'database.view', 'database.import', 'database.manage', 'analytics.view', 'crm.settings.manage', 'crm.audit.view'],
+  scope: { level: 'COMPANY', overridden: false }, evaluatedAt: new Date().toISOString(),
+};
+const NOTIFICATIONS = [
+  { id: 'n1', title: 'New lead assigned', message: 'A lead was assigned to you.', isRead: false, createdAt: new Date().toISOString(), entityType: 'sales_crm', entityId: 'l1', link: '/sales-crm/leads?leadId=abc123' },
+  { id: 'n2', title: 'Trainer selected', message: 'A trainer was selected for a requirement.', isRead: false, createdAt: new Date().toISOString(), entityType: 'sales_crm', entityId: 'r1', link: '/sales-crm/requirements-sourcing/r1' },
+  { id: 'n3', title: 'Older update', message: 'There is an update in Sales CRM.', isRead: true, createdAt: new Date().toISOString(), entityType: 'sales_crm', entityId: 'x', link: 'https://evil.test/phish' },
+];
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS' };
+
+const META = { mode: 'personal', dateRange: 'all', timezone: 'Asia/Kolkata', rangeStart: null };
+/** What each read answers. Valid, empty shapes where a screen needs data to render; 404 or 500 where the contract is heavy. */
+function answer(method: string, path: string): { status: number; body: unknown } {
+  if (path === '/auth/me') return { status: 200, body: { ...USER, salesCrm: ENTITLEMENT } };
+  if (path === '/notifications/unread-count') return { status: 200, body: { count: 2 } };
+  if (path === '/notifications') return { status: 200, body: NOTIFICATIONS };
+  if (method !== 'GET') return { status: 200, body: {} };
+  if (path === '/sales-crm/dashboard/summary') return { status: 200, body: { totalLeads: 0, activeLeads: 0, activeLeadsPercentage: 0, newLeads: 0, conversionRate: 0, convertedLeads: 0, opportunityPipeline: 0, opportunityValue: 0, revenue: 0, requirementsCaptured: { total: 0, new: 0, inProgress: 0, converted: 0 }, activeDeals: { count: 0, value: 0 }, leadFunnel: [], moneyHidden: false, meta: META } };
+  if (path === '/sales-crm/dashboard/action-board') return { status: 200, body: { summary: { callsDue: 0, followupsOverdue: 0, followupsDue: 0, meetingsToday: 0, requirementsPending: 0 }, overdueFollowups: [], workList: [], meta: META } };
+  if (path === '/sales-crm/dashboard/owner-performance' || path === '/sales-crm/dashboard/needs-attention') return { status: 200, body: [] };
+  if (path === '/sales-crm/leads/columns' || path === '/sales-crm/ownership-requests') return { status: 200, body: [] };
+  if (/^\/sales-crm\/(clients|trainers)\/[^/]+/.test(path)) return { status: 404, body: { message: 'Not found' } };
+  if (path.startsWith('/sales-crm/analytics') || path.startsWith('/sales-crm/settings') || path.startsWith('/sales-crm/audit')) return { status: 500, body: { message: 'Stubbed: no data in this check' } };
+  // Lists and everything else: an empty page that also satisfies the array-shaped readers.
+  return { status: 200, body: { items: [], rows: [], data: [], total: 0, page: 1, pageSize: 25, nextCursor: null, hasMore: false } };
+}
+
+/** Answers every call to the API origin inside the browser; nothing leaves the machine. */
+async function stubApi(page: Page) {
+  await page.route(`${API_ORIGIN}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/socket.io')) return route.abort();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    const { status, body } = answer(request.method(), url.pathname.replace(/^\/api/, ''));
+    return route.fulfill({ status, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
+  });
+}
+
+async function signIn(page: Page, extra: Record<string, string> = {}) {
+  await page.addInitScript(([user, extraEntries]) => {
+    localStorage.setItem('apex_token', 'e2e-token');
+    localStorage.setItem('apex-auth', JSON.stringify({ state: { user, token: 'e2e-token', isAuthenticated: true }, version: 0 }));
+    localStorage.setItem('apex:desktop-notif-prompt-dismissed', 'true');
+    for (const [key, value] of Object.entries(extraEntries as Record<string, string>)) localStorage.setItem(key, value);
+  }, [USER, extra] as const);
+}
+
+async function open(page: Page, route: string) {
+  await page.goto(`${BASE}${route}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.getByRole('banner').waitFor({ state: 'visible', timeout: 30000 });
+}
+
+const overflow = (page: Page) => page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, bodyScrollWidth: document.body.scrollWidth, innerWidth: window.innerWidth }));
+
+/** Every visible interactive control inside `rootSelector`, with its rendered size. */
+async function controlSizes(page: Page, rootSelector: string) {
+  return page.evaluate((selector) => {
+    const roots = Array.from(document.querySelectorAll(selector));
+    const out: Array<{ label: string; width: number; height: number }> = [];
+    for (const root of roots) {
+      for (const el of Array.from(root.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [role="menuitem"], [role="button"]'))) {
+        const style = getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        if (style.visibility === 'hidden' || style.display === 'none' || rect.width === 0 || rect.height === 0) continue;
+        if (el instanceof HTMLInputElement && (el.type === 'hidden')) continue;
+        const label = (el.getAttribute('aria-label') || el.textContent || el.getAttribute('placeholder') || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 40);
+        out.push({ label: `${el.tagName.toLowerCase()}[${label}]`, width: Math.round(rect.width * 10) / 10, height: Math.round(rect.height * 10) / 10 });
+      }
+    }
+    return out;
+  }, rootSelector);
+}
+
+const tooSmall = (sizes: Array<{ label: string; width: number; height: number }>) => sizes.filter((s) => s.width < 43.5 || s.height < 43.5);
+
+async function openMobileDrawer(page: Page) {
+  const hamburger = page.getByRole('button', { name: 'Toggle menu' });
+  if (await hamburger.isVisible()) { await hamburger.click(); await expect(hamburger).toHaveAttribute('aria-expanded', 'true'); }
+}
+
+test.beforeEach(async ({ page }) => {
+  await stubApi(page);
+  await signIn(page);
+});
+
+test.describe('E-1 no page-level horizontal overflow', () => {
+  for (const viewport of VIEWPORTS) {
+    test(`${viewport.name}px: every CRM route, with the bell, account menu, import dialog and drawer open`, async ({ page }) => {
+      test.setTimeout(240000);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      const failures: string[] = [];
+      const check = async (route: string, state: string) => {
+        const o = await overflow(page);
+        if (o.scrollWidth > o.innerWidth || o.bodyScrollWidth > o.innerWidth) failures.push(`${route} [${state}] scrollWidth ${o.scrollWidth} / body ${o.bodyScrollWidth} > ${o.innerWidth}`);
+      };
+      for (const route of ROUTES) {
+        await open(page, route);
+        await check(route, 'base');
+
+        const bell = page.getByRole('button', { name: /^Notifications/ });
+        await bell.click();
+        await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeVisible();
+        await check(route, 'bell open');
+        await page.keyboard.press('Escape');
+
+        await page.getByRole('button', { name: 'Account menu' }).click();
+        await expect(page.getByRole('menu', { name: 'Account' })).toBeVisible();
+        await check(route, 'account menu open');
+        await page.keyboard.press('Escape');
+
+        const importButton = page.getByRole('button', { name: /^Import (leads|master data)$/ });
+        if (route.startsWith('/sales-crm/leads') || route === '/sales-crm/dashboard') {
+          await importButton.click();
+          await expect(page.getByRole('dialog', { name: 'Import leads' })).toBeVisible();
+          await check(route, 'import dialog open');
+          await page.keyboard.press('Escape');
+        }
+        if (viewport.width <= 768) {
+          await openMobileDrawer(page);
+          await check(route, 'mobile drawer open');
+          await page.keyboard.press('Escape');
+        }
+      }
+      expect(failures, failures.join('\n')).toEqual([]);
+    });
+  }
+});
+
+test.describe('E-2 controls are at least 44 x 44 px below 1024 px', () => {
+  for (const viewport of TOUCH_VIEWPORTS.concat([{ name: '1023', width: 1023, height: 768 }].filter((v) => !TOUCH_VIEWPORTS.some((t) => t.width === v.width)))) {
+    test(`${viewport.name}px: Topbar, Sidebar, bell panel, account menu and import dialog`, async ({ page }) => {
+      test.setTimeout(180000);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      const small: string[] = [];
+      const record = (where: string, sizes: Array<{ label: string; width: number; height: number }>) => {
+        for (const s of tooSmall(sizes)) small.push(`${where}: ${s.label} is ${s.width} x ${s.height}`);
+      };
+      await open(page, '/sales-crm/leads');
+      record('topbar', await controlSizes(page, 'header'));
+
+      await openMobileDrawer(page);
+      record('sidebar', await controlSizes(page, 'aside'));
+      if (viewport.width <= 768) await page.keyboard.press('Escape');
+
+      await page.getByRole('button', { name: /^Notifications/ }).click();
+      record('bell panel', await controlSizes(page, '[role="dialog"][aria-labelledby]'));
+      await page.keyboard.press('Escape');
+
+      await page.getByRole('button', { name: 'Account menu' }).click();
+      record('account menu', await controlSizes(page, '[role="menu"]'));
+      await page.keyboard.press('Escape');
+
+      await page.getByRole('button', { name: 'Import leads' }).click();
+      await expect(page.getByRole('dialog', { name: 'Import leads' })).toBeVisible();
+      record('import dialog', await controlSizes(page, '[role="dialog"][aria-modal="true"]'));
+      expect(small, small.join('\n')).toEqual([]);
+    });
+  }
+
+  test('at 1024 px and above the desktop sizes apply (the boundary is exactly 1023/1024)', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await open(page, '/sales-crm/leads');
+    const theme = page.getByRole('button', { name: /Switch to (dark|light) theme/ });
+    const box = await theme.boundingBox();
+    expect(Math.round(box!.width)).toBe(36);
+    await page.setViewportSize({ width: 1023, height: 768 });
+    await expect.poll(async () => Math.round((await theme.boundingBox())!.width)).toBe(44);
+  });
+});
+
+test.describe('E-3 keyboard only', () => {
+  test('1280px: bell, notification, import dialog; Escape returns focus every time', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, '/sales-crm/leads');
+
+    const bell = page.getByRole('button', { name: /^Notifications/ });
+    await bell.focus();
+    await page.keyboard.press('Enter');
+    const panel = page.getByRole('dialog', { name: 'Notifications' });
+    await expect(panel).toBeVisible();
+    await expect(bell).toHaveAttribute('aria-expanded', 'true');
+    // Tab reaches the controls and rows inside the panel
+    await page.keyboard.press('Tab');
+    await expect(panel.locator(':focus')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(bell).toBeFocused();
+
+    // open a notification from the keyboard: a safe CRM target is followed, the panel closes
+    await page.keyboard.press('Enter');
+    const row = panel.getByRole('button', { name: /New lead assigned/ });
+    await row.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/sales-crm\/leads\?leadId=abc123/);
+    await expect(panel).toBeHidden();
+
+    // an unsafe stored link falls back to the workspace home
+    await bell.focus();
+    await page.keyboard.press('Enter');
+    await panel.getByRole('button', { name: /Older update/ }).focus();
+    await page.keyboard.press('Space');
+    await expect(page).toHaveURL(/\/sales-crm(\/dashboard)?$/);
+
+    // import dialog: open, Tab stays inside, Escape closes, focus returns to Import
+    await open(page, '/sales-crm/leads');
+    const importButton = page.getByRole('button', { name: 'Import leads' });
+    await importButton.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Import leads' });
+    await expect(dialog).toBeVisible();
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab');
+      expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    }
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Shift+Tab');
+      expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(importButton).toBeFocused();
+  });
+
+  test('1280px: account menu from the keyboard', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, '/sales-crm/leads');
+    const button = page.getByRole('button', { name: 'Account menu' });
+    await button.focus();
+    await page.keyboard.press('ArrowDown');
+    const items = page.getByRole('menuitem');
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(items.last()).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toBeHidden();
+    await expect(button).toBeFocused();
+  });
+
+  test('375px: the mobile drawer opens on Enter, takes focus, traps Tab, closes on Escape; closed links are not focusable', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await open(page, '/sales-crm/leads');
+    const hamburger = page.getByRole('button', { name: 'Toggle menu' });
+    await expect(hamburger).toHaveAttribute('aria-expanded', 'false');
+    await expect(hamburger).toHaveAttribute('aria-controls', 'sales-crm-sidebar');
+    // closed: the off-screen links are out of the tab order
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById('sales-crm-sidebar')!).visibility)).toBe('hidden');
+
+    await hamburger.focus();
+    await page.keyboard.press('Enter');
+    await expect(hamburger).toHaveAttribute('aria-expanded', 'true');
+    const drawer = page.locator('#sales-crm-sidebar');
+    await expect(drawer.getByRole('link').first()).toBeFocused();
+    for (let i = 0; i < 14; i++) {
+      await page.keyboard.press('Tab');
+      expect(await drawer.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    }
+    await page.keyboard.press('Shift+Tab');
+    expect(await drawer.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(hamburger).toHaveAttribute('aria-expanded', 'false');
+    await expect(hamburger).toBeFocused();
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.getElementById('sales-crm-sidebar')!).visibility)).toBe('hidden');
+  });
+
+  test('375px: the overlay closes the drawer too (pointer), and a nav link click closes it', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await open(page, '/sales-crm/leads');
+    const hamburger = page.getByRole('button', { name: 'Toggle menu' });
+    await hamburger.click();
+    await page.mouse.click(360, 400); // the overlay area to the right of the 260px drawer
+    await expect(hamburger).toHaveAttribute('aria-expanded', 'false');
+    await hamburger.click();
+    await page.locator('#sales-crm-sidebar').getByRole('link', { name: 'Deals' }).click();
+    await expect(hamburger).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+test.describe('theme', () => {
+  test('a stored dark theme is applied after hydration with no hydration warning', async ({ page }) => {
+    await signIn(page, { 'salescrm-theme': 'dark' });
+    const problems: string[] = [];
+    page.on('console', (message) => { if (['error', 'warning'].includes(message.type()) && /hydrat|did not match|mismatch/i.test(message.text())) problems.push(message.text()); });
+    page.on('pageerror', (error) => { if (/hydrat|did not match|mismatch/i.test(error.message)) problems.push(error.message); });
+    await open(page, '/sales-crm/leads');
+    await expect(page.locator('[data-salescrm-theme]').first()).toHaveAttribute('data-salescrm-theme', 'dark');
+    expect(problems).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.hasAttribute('data-salescrm-theme'))).toBe(false);
+  });
+
+  test('with nothing stored the theme follows the system preference', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await open(page, '/sales-crm/leads');
+    await expect(page.locator('[data-salescrm-theme]').first()).toHaveAttribute('data-salescrm-theme', 'dark');
+  });
+});

@@ -103,7 +103,7 @@ export function NotificationBell({ variant = 'apex' }: { variant?: 'apex' | 'crm
         onClick={() => setShowNotifs(!showNotifs)}
         className={crm ? undefined : 'relative p-2 rounded-xl transition-colors'}
         style={crm
-          ? { position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text-secondary)', cursor: 'pointer' }
+          ? { position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 'var(--control-size, 36px)', height: 'var(--control-size, 36px)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text-secondary)', cursor: 'pointer' }
           : { color: 'var(--text-secondary)' }}
         onMouseEnter={crm ? undefined : (e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
         onMouseLeave={crm ? undefined : (e) => (e.currentTarget.style.backgroundColor = 'transparent')}
@@ -144,7 +144,7 @@ export function NotificationBell({ variant = 'apex' }: { variant?: 'apex' | 'crm
                   onClick={() => markAllRead.mutate()}
                   disabled={markAllRead.isPending}
                   className="flex items-center gap-1 text-xs disabled:opacity-40 hover:underline"
-                  style={{ color: colors.accent }}
+                  style={crm ? { color: colors.accent, minHeight: 'var(--control-size, 36px)', minWidth: 'var(--control-size, 36px)', justifyContent: 'center' } : { color: colors.accent }}
                   title="Mark all as read"
                 >
                   <CheckCheck size={13} />
@@ -155,7 +155,7 @@ export function NotificationBell({ variant = 'apex' }: { variant?: 'apex' | 'crm
                 type="button"
                 onClick={closeAndFocus}
                 className="text-xs hover:opacity-70"
-                style={{ color: colors.textTertiary }}
+                style={crm ? { color: colors.textTertiary, minHeight: 'var(--control-size, 36px)', minWidth: 'var(--control-size, 36px)' } : { color: colors.textTertiary }}
               >
                 Close
               </button>
@@ -200,6 +200,7 @@ export function NotificationBell({ variant = 'apex' }: { variant?: 'apex' | 'crm
                     }}
                     className="flex gap-2.5 transition-colors"
                     style={{
+                      ...(crm ? { minHeight: 'var(--control-size, 36px)' } : {}),
                       padding: '0.75rem',
                       borderBottom: `1px solid ${colors.borderSubtle}`,
                       backgroundColor: !n.isRead ? colors.accentSubtle : 'transparent',

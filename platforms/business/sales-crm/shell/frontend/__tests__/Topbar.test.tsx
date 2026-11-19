@@ -475,3 +475,42 @@ describe("F-U14 account menu", () => {
     await waitFor(() => expect(screen.getByTestId("lead-import-dialog")).toBeInTheDocument());
   });
 });
+
+describe("S7 Topbar accessibility", () => {
+  it("the menu button reports the drawer state and names the drawer it controls", () => {
+    entitle([]);
+    const { rerender } = renderTopbar({ mobileOpen: false, sidebarId: "sales-crm-sidebar" });
+    const button = screen.getByRole("button", { name: "Toggle menu" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveAttribute("aria-controls", "sales-crm-sidebar");
+    rerender(<Topbar onToggleMobile={jest.fn()} mobileOpen sidebarId="sales-crm-sidebar" />);
+    expect(screen.getByRole("button", { name: "Toggle menu" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("the menu button is a real button of type button", () => {
+    entitle([]);
+    renderTopbar();
+    expect(screen.getByRole("button", { name: "Toggle menu" })).toHaveAttribute("type", "button");
+  });
+
+  it.each([
+    ["/sales-crm/leads", "Search leads, companies, contacts"],
+    ["/sales-crm/dashboard", "Search leads, deals, companies"],
+    ["/sales-crm/database", "Search database records"],
+    ["/sales-crm/clients", "Search"],
+  ])("the search field on %s has an accessible name (%s)", (path, name) => {
+    mockPath = path;
+    entitle([]);
+    renderTopbar();
+    expect(screen.getByRole("textbox", { name })).toBeInTheDocument();
+  });
+
+  it("the account menu items carry the touch-target class, and the import icon is hidden from assistive technology", () => {
+    mockPath = "/sales-crm/leads";
+    entitle(["leads.import"]);
+    renderTopbar();
+    expect(importButton()?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    for (const item of screen.getAllByRole("menuitem")) expect(item.className).toMatch(/topbar-menu-item/);
+  });
+});

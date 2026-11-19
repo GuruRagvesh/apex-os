@@ -18,6 +18,8 @@ interface CrmDialogProps {
   busy?: boolean;
   /** If the person loses this Sales CRM function while the dialog is open (mid-session revocation), it closes itself. */
   requiredAction?: string;
+  /** Extra class for the dialog frame (e.g. a narrower width). */
+  className?: string;
   children: ReactNode;
   footer: ReactNode;
 }
@@ -27,7 +29,7 @@ interface CrmDialogProps {
  * + aria-modal, focus moves in on open, Tab stays inside, Escape closes (unless a save is running), and focus returns
  * to the control that opened it. Below 640 px the dialog fills the screen (see `.crm-dialog` in crm-dialog.module.css).
  */
-export default function CrmDialog({ id, title, subtitle, onClose, busy = false, requiredAction, children, footer }: CrmDialogProps) {
+export default function CrmDialog({ id, title, subtitle, onClose, busy = false, requiredAction, className, children, footer }: CrmDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const titleId = `${id}-title`;
@@ -74,7 +76,7 @@ export default function CrmDialog({ id, title, subtitle, onClose, busy = false, 
         aria-busy={busy || undefined}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className={`${ui["ui-modal"]} ${styles["crm-dialog"]}`}
+        className={[ui["ui-modal"], styles["crm-dialog"], className].filter(Boolean).join(" ")}
       >
         <div className={ui["ui-modal-header"]}>
           <div>

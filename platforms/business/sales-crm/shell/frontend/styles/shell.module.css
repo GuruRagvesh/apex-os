@@ -13,6 +13,14 @@
   display: flex;
   min-height: 100vh;
   background: var(--color-bg);
+  /* The size of an icon control (Topbar buttons, the injected bell). 44px below 1024px (WP-20 S7). */
+  --control-size: 36px;
+}
+
+@media (max-width: 1023px) {
+  .shell {
+    --control-size: 44px;
+  }
 }
 
 .shell-main {
@@ -309,12 +317,13 @@
 }
 
 /* Theme toggle */
+/* The Topbar's own icon buttons (theme toggle and the like) */
 .topbar-theme-toggle {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: var(--control-size);
+  height: var(--control-size);
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
@@ -516,12 +525,6 @@
     gap: var(--space-1);
   }
 
-  .topbar-hamburger,
-  .topbar-theme-toggle {
-    width: 44px;
-    height: 44px;
-  }
-
   .topbar-user-info {
     padding-left: 0;
     border-left: none;
@@ -531,8 +534,35 @@
     justify-content: center;
   }
 
-  .topbar-actions button {
+}
+
+/* The page icon drops out on the narrowest screens; the Import shortcut stays (icon only) so it can always be reached. */
+@media (max-width: 480px) {
+  .topbar-page-icon {
+    display: none;
+  }
+}
+
+/* ============================================================
+   WP-20 S7: ACCESSIBILITY AND TOUCH TARGETS
+   Every Topbar and Sidebar control is at least 44 x 44px below 1024px (phones, tablets and the 1023px boundary), and every
+   one shows a 2px outline when focused from the keyboard (the same ring the shared dialogs use).
+   ============================================================ */
+@media (max-width: 1023px) {
+  .topbar-hamburger,
+  .topbar-theme-toggle {
+    width: 44px;
+    height: 44px;
+  }
+
+  .topbar-actions button,
+  .topbar-user-info,
+  .topbar-menu-item {
     min-width: 44px;
+    min-height: 44px;
+  }
+
+  .topbar-search input {
     min-height: 44px;
   }
 
@@ -546,9 +576,35 @@
   }
 }
 
-@media (max-width: 480px) {
-  .topbar-page-icon,
-  .topbar-import {
-    display: none;
+.topbar-menu-item {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.topbar :focus-visible,
+.sidebar :focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* A closed mobile drawer is off-screen, so it must also be out of the tab order and the accessibility tree
+   (visibility: hidden does both). It becomes visible with no delay when it opens, and hides after it has slid away. */
+@media (max-width: 768px) {
+  .sidebar {
+    visibility: hidden;
+    transition: transform var(--transition-base), visibility 0s linear 250ms;
+  }
+
+  .shell.shell--mobile-open .sidebar {
+    visibility: visible;
+    transition-delay: 0s;
+  }
+
+  /* The links and the collapse button transition `all`, which includes `visibility`. Their inherited visibility would then
+     animate too and read "hidden" for the first frames after the drawer opens, so a script cannot move focus into it. Limit
+     their transitions to what they actually animate. */
+  .sidebar-nav-item,
+  .sidebar-toggle {
+    transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
   }
 }

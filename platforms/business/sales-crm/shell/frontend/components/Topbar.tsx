@@ -74,11 +74,14 @@ export function importActionFor(pathname: string): 'leads.import' | 'database.im
 
 interface TopbarProps {
   onToggleMobile: () => void;
+  /** Whether the mobile navigation drawer is open, and the id of the drawer the menu button controls. */
+  mobileOpen?: boolean;
+  sidebarId?: string;
   /** The shared notification bell, injected by the app layer. */
   notificationBell?: React.ReactNode;
 }
 
-export default function Topbar({ onToggleMobile, notificationBell = null }: TopbarProps) {
+export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId = 'sales-crm-sidebar', notificationBell = null }: TopbarProps) {
   const { user, logout } = useAuth();
   const { theme, setTheme } = useTheme();
   const router = useRouter();
@@ -203,7 +206,7 @@ export default function Topbar({ onToggleMobile, notificationBell = null }: Topb
   return (
     <header className={shell.topbar}>
       {/* Mobile hamburger */}
-      <button className={shell['topbar-hamburger']} onClick={onToggleMobile} aria-label="Toggle menu">
+      <button type="button" className={shell['topbar-hamburger']} onClick={onToggleMobile} aria-label="Toggle menu" aria-expanded={mobileOpen} aria-controls={sidebarId}>
         <Menu size={22} />
       </button>
 
@@ -226,6 +229,7 @@ export default function Topbar({ onToggleMobile, notificationBell = null }: Topb
           <input
             type="text"
             placeholder={getSearchPlaceholder()}
+            aria-label={getSearchPlaceholder().replace(/[.]{3}$/, '')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className={ui['ui-search-input']}
@@ -245,7 +249,7 @@ export default function Topbar({ onToggleMobile, notificationBell = null }: Topb
                 title={importAction === 'database.import' ? 'Import master data' : 'Import leads'}
                 onClick={handleImportClick}
               >
-                <Import size={16} />
+                <Import size={16} aria-hidden="true" />
                 <span className="hidden lg:inline">Import</span>
               </button>
             )}
@@ -315,7 +319,7 @@ export default function Topbar({ onToggleMobile, notificationBell = null }: Topb
               </div>
 
               <div id={menuId} role="menu" aria-label="Account" onKeyDown={onMenuKeyDown} style={{ borderTop: '1px solid var(--color-border)', padding: 'var(--space-2)' }}>
-                <button role="menuitem" tabIndex={-1} ref={(el) => { menuItemRefs.current[0] = el; }} className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`} style={{ width: '100%', justifyContent: 'flex-start' }} onClick={() => { closeProfile(false); router.push('/profile'); }}>
+                <button role="menuitem" tabIndex={-1} ref={(el) => { menuItemRefs.current[0] = el; }} className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`} onClick={() => { closeProfile(false); router.push('/profile'); }}>
                   <User size={16} /> My Profile
                 </button>
 
@@ -323,8 +327,7 @@ export default function Topbar({ onToggleMobile, notificationBell = null }: Topb
                   role="menuitem"
                   tabIndex={-1}
                   ref={(el) => { menuItemRefs.current[1] = el; }}
-                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}
-                  style={{ width: '100%', justifyContent: 'flex-start' }}
+                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
                   onClick={() => {
                     closeProfile(false);
                     if (isDashboardPath) window.dispatchEvent(new Event('salescrm:refresh-dashboard'));
@@ -338,8 +341,7 @@ export default function Topbar({ onToggleMobile, notificationBell = null }: Topb
                   role="menuitem"
                   tabIndex={-1}
                   ref={(el) => { menuItemRefs.current[2] = el; }}
-                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}
-                  style={{ width: '100%', justifyContent: 'flex-start' }}
+                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
                   onClick={() => {
                     closeProfile(false);
                     router.push('/sales-crm/settings');
@@ -352,8 +354,8 @@ export default function Topbar({ onToggleMobile, notificationBell = null }: Topb
                   role="menuitem"
                   tabIndex={-1}
                   ref={(el) => { menuItemRefs.current[3] = el; }}
-                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}
-                  style={{ width: '100%', justifyContent: 'flex-start', color: 'var(--color-danger)' }}
+                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
+                  style={{ color: 'var(--color-danger)' }}
                   onClick={() => {
                     logout();
                     router.replace('/login');

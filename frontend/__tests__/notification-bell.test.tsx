@@ -365,3 +365,33 @@ describe('S6 Sales CRM rows open only safe targets', () => {
     expect(push).toHaveBeenLastCalledWith('/tickets/t1');
   });
 });
+
+describe('S7 touch-sized controls in the Sales CRM variant', () => {
+  const mountVariant = (variant: 'apex' | 'crm') => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><NotificationBell variant={variant} /></QueryClientProvider>);
+
+  it('the CRM bell button takes its size from the shell variable, which the shell sets to 44px below 1024px', async () => {
+    mountVariant('crm');
+    const button = await screen.findByRole('button', { name: /^Notifications/ });
+    expect(button.style.width).toBe('var(--control-size, 36px)');
+    expect(button.style.height).toBe('var(--control-size, 36px)');
+  });
+
+  it('the CRM panel actions are as tall as that control, and rows are at least that tall', async () => {
+    mountVariant('crm');
+    fireEvent.click(await screen.findByRole('button', { name: /^Notifications/ }));
+    const markAll = await screen.findByText('Mark all read');
+    expect((markAll.closest('button') as HTMLElement).style.minHeight).toBe('var(--control-size, 36px)');
+    expect((screen.getByText('Close') as HTMLElement).style.minHeight).toBe('var(--control-size, 36px)');
+    const row = (await screen.findByText('Title one')).closest('[role="button"]') as HTMLElement;
+    expect(row.style.minHeight).toBe('var(--control-size, 36px)');
+  });
+
+  it('the Apex variant is untouched: no shell variable anywhere in its controls', async () => {
+    mountVariant('apex');
+    const button = await screen.findByRole('button', { name: /^Notifications/ });
+    expect(button.style.width).toBe('');
+    fireEvent.click(button);
+    await screen.findByText('Mark all read');
+    expect(document.body.innerHTML).not.toContain('--control-size');
+  });
+});

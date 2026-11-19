@@ -47,6 +47,9 @@ interface SidebarProps {
   onNavItemClick?: () => void;
 }
 
+/** The id the Topbar's menu button controls. */
+export const SIDEBAR_ID = 'sales-crm-sidebar';
+
 export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, entitlement = null }: SidebarProps) {
   const pathname = usePathname();
   // Only pages the backend entitlement allows. Unmigrated pages are marked.
@@ -54,7 +57,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, e
   const items = CRM_ROUTES.filter((r) => canOpenRoute(r, entitlement)).map((r) => ({ ...r, icon: ICONS[r.href] ?? LayoutDashboard, pending: !isRouteLive(r) }));
 
   return (
-    <aside className={styles.sidebar}>
+    <aside id={SIDEBAR_ID} className={styles.sidebar} aria-label="Sales CRM navigation">
       {/* Logo */}
       <div className={styles['sidebar-logo']}>
         <div className={styles['sidebar-logo-icon']}>S</div>
@@ -70,7 +73,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, e
       </div>
 
       {/* Navigation */}
-      <nav className={styles['sidebar-nav']}>
+      <nav className={styles['sidebar-nav']} aria-label="Sales CRM pages">
         <ul className={styles['sidebar-nav-list']}>
           {items.map((item) => {
             const Icon = item.icon;
@@ -85,6 +88,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, e
                   href={item.href}
                   className={`${styles['sidebar-nav-item']} ${isActive ? styles['sidebar-nav-item-active'] : ''}`}
                   title={collapsed ? item.label : undefined}
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={onNavItemClick}
                 >
                   <span className={styles['sidebar-nav-icon']}>
