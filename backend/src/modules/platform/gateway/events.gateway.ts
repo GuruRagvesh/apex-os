@@ -139,7 +139,12 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
       const allowed: string[] = [];
       // shortcut: one canViewTicket query per connected user per event; batch the scope check if live users reach several hundred.
       for (const user of users) {
-        if (await this.ticketAccess.canViewTicket(user, ticketId)) allowed.push(user.id);
+        // One user's failed check skips only that user; the rest still hear.
+        try {
+          if (await this.ticketAccess.canViewTicket(user, ticketId)) allowed.push(user.id);
+        } catch (err: any) {
+          this.logger.warn(`Skipping user ${user.id} for ticket ${ticketId}: access check failed: ${err?.message}`);
+        }
       }
       return allowed;
     } catch (err: any) {

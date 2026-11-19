@@ -163,6 +163,17 @@ describe('EventsGateway: ticket events reach only users who may view the ticket'
       expect(emitted).toHaveLength(0);
     });
 
+    it("skips only the user whose check fails; the others still receive it", async () => {
+      await setup([UNAUTHORISED, AUTHORISED]);
+      canViewTicket.mockImplementation(async (user: any) => {
+        if (user.id === UNAUTHORISED.id) throw new Error('db hiccup');
+        return user.id === AUTHORISED.id;
+      });
+      await gateway.emitTicketStatusChanged(TICKET_ID, 'IN_PROGRESS', 'u-manager');
+      expect(recipients('ticket:status_changed')).toEqual([AUTHORISED.id]);
+      expect(emitted.filter((e) => e.room === null)).toHaveLength(0);
+    });
+
     it('emits to nobody when no user is connected', async () => {
       await setup([]);
       await gateway.emitTicketStatusChanged(TICKET_ID, 'DONE', 'u-manager');
