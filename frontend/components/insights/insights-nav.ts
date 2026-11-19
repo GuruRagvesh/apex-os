@@ -1,6 +1,6 @@
 // Sidebar items for the insights dashboards. The sidebar maps over this, so a
 // new dashboard only needs a line here, never another sidebar edit.
-import { CalendarOff, CalendarRange, Clock, FolderKanban, Laptop, ShieldCheck, Ticket, TrendingUp, Users, type LucideIcon } from 'lucide-react';
+import { Building2, CalendarOff, CalendarRange, Clock, FolderKanban, Laptop, ShieldCheck, Ticket, TrendingUp, Users, type LucideIcon } from 'lucide-react';
 import type { Availability, AudienceKind, DashboardKeyName } from './insights-types';
 
 export interface InsightsNavItem {
@@ -27,6 +27,8 @@ const ENTRIES: InsightsNavEntry[] = [
   { dashboard: 'assets', section: 'analytics', audiences: ['COMPANY'], href: '/insights/assets', label: 'Assets overview', icon: Laptop },
   // Admins only: the availability flag for `sales` is false for HR (readers: ADMIN), so HR never sees it.
   { dashboard: 'sales', section: 'analytics', audiences: ['COMPANY'], href: '/insights/sales', label: 'Sales overview', icon: TrendingUp },
+  // Admins only: the availability flag for `company` is false for HR (readers: ADMIN), so HR never sees it.
+  { dashboard: 'company', section: 'analytics', audiences: ['COMPANY'], href: '/insights/company', label: 'Company today', icon: Building2 },
   { dashboard: 'dataHealth', section: 'analytics', audiences: ['COMPANY'], href: '/insights/data-health', label: 'Data health', icon: ShieldCheck },
 ];
 
