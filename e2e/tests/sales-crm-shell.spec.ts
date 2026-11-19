@@ -494,3 +494,40 @@ test.describe('WP-21A S4 familiar sourcing workflow', () => {
     expect(o.bodyScrollWidth).toBeLessThanOrEqual(o.innerWidth);
   });
 });
+
+test.describe('WP-21A S5 familiar Settings navigation', () => {
+  test('familiar searchable labels point to canonical Apex-owned account and import screens', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, '/sales-crm/settings');
+
+    await expect(page.getByRole('heading', { name: 'Settings & Administration' })).toBeVisible();
+    const settingsNav = page.getByRole('navigation', { name: 'Settings sections' });
+    for (const label of ['Profile', 'Activity Logs', 'Integrations', 'Import Data', 'Advanced Configuration', 'Communication Templates']) {
+      await expect(settingsNav.getByRole('button', { name: label })).toBeVisible();
+    }
+    await expect(settingsNav.getByRole('button', { name: 'User Management' })).toHaveCount(0);
+    await expect(settingsNav.getByRole('button', { name: 'Role Permissions' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Open My Profile' })).toHaveAttribute('href', '/profile');
+    await expect(page.getByRole('link', { name: 'Open Password Settings' })).toHaveAttribute('href', '/settings?tab=security');
+
+    const search = page.getByRole('searchbox', { name: 'Search settings' });
+    await search.fill('communication');
+    await expect(settingsNav.getByRole('button')).toHaveCount(1);
+    await expect(settingsNav.getByRole('button', { name: 'Communication Templates' })).toBeVisible();
+    await search.fill('');
+    await settingsNav.getByRole('button', { name: 'Import Data' }).click();
+    await expect(page.getByRole('link', { name: 'Open Import Data' })).toHaveAttribute('href', '/sales-crm/database');
+  });
+
+  test('Settings navigation remains contained and touch-sized on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await open(page, '/sales-crm/settings');
+    const settingsNav = page.getByRole('navigation', { name: 'Settings sections' });
+    const sizes = await controlSizes(page, 'nav[aria-label="Settings sections"]');
+    expect(tooSmall(sizes)).toEqual([]);
+    const o = await overflow(page);
+    expect(o.scrollWidth).toBeLessThanOrEqual(o.innerWidth);
+    expect(o.bodyScrollWidth).toBeLessThanOrEqual(o.innerWidth);
+    await expect(settingsNav.getByRole('button', { name: 'Profile' })).toBeVisible();
+  });
+});

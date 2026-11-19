@@ -112,7 +112,10 @@ describe('WP-21A preserved operational surfaces', () => {
 describe('WP-21A secure adaptations and additions', () => {
   it('keeps identity, password and user administration with Apex instead of remounting legacy stores', () => {
     expect(source.settings).toContain('href="/profile"');
+    expect(source.settings).toContain('href="/settings?tab=security"');
     expect(source.settings).toContain('href="/users"');
+    for (const marker of ['Profile', 'User Management', 'Role Permissions', 'Activity Logs', 'Integrations', 'Import Data', 'Advanced Configuration', 'Communication Templates']) expect(source.settings).toContain(marker);
+    expect(source.settings).toContain('Search settings');
     expect(source.settings).not.toMatch(/<UserManagement|<RolePermissions|<ProfileSettings/);
     expect(source.apexSettings).toContain('Change Password');
     expect(source.users).toContain('createMutation');
@@ -168,6 +171,12 @@ describe('WP-21A slice completion matches the current implementation', () => {
     expect(source.contract).toMatch(/G2 — Requirement Sourcing \(Slice 4\)/);
     expect(source.contract).toContain('Delayed is derived from no progress for three days');
     expect(source.contract).not.toMatch(/Open parity gaps[\s\S]*G2 — Requirement Sourcing:/);
+  });
+
+  it('records searchable familiar Settings labels over canonical Apex owners as complete', () => {
+    expect(source.contract).toMatch(/G5 — Settings familiarity \(Slice 5\)/);
+    expect(source.contract).toContain('No legacy browser-only identity, role, password or settings store is mounted');
+    expect(source.contract).not.toMatch(/Open parity gaps[\s\S]*G5 — Settings familiarity:/);
   });
 });
 

@@ -2139,6 +2139,18 @@
   flex-direction: column;
   gap: 4px;
 }
+.wp21-settings-search { display: block; margin-bottom: 8px; }
+.wp21-settings-search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+.wp21-settings-search input:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; }
 .wp18-tab {
   min-height: 40px;
   padding: 8px 12px;
@@ -2248,8 +2260,9 @@
   .wp18-layout { grid-template-columns: minmax(0, 1fr); }
   .wp18-tabs { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
   .wp18-tab { white-space: nowrap; flex: 0 0 auto; }
+  .wp21-settings-search { flex: 0 0 220px; margin-bottom: 0; }
   /* WP-18 controls are at least 44 px tall on touch-sized screens. */
-  .wp18-tab, .wp18-touch { min-height: 44px; }
+  .wp18-tab, .wp18-touch, .wp21-settings-search input { min-height: 44px; }
 }
 
 @media (max-width: 640px) {

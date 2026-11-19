@@ -1,6 +1,6 @@
 # WP-21A existing-user experience parity contract
 
-Status: updated through Slice 4. This document records the 18 supplied screenshots against the Slice 1 baseline at
+Status: updated through Slice 5. This document records the 18 supplied screenshots against the Slice 1 baseline at
 `5710ead6`, then tracks each approved parity repair. It does not approve a database write, schema change, provider call,
 deployment, staging movement or source-CRM edit. Later WP-21A slices must update the gap state and tests when they
 implement a repair.
@@ -30,12 +30,12 @@ implement a repair.
 | 7 | Manager analysis numbers | Analytics manager numbers | Preserved |
 | 8 | Manager analysis graphs | Analytics manager graphs | Preserved |
 | 9 | Lead lifecycle heatmap | Analytics lifecycle view | Preserved |
-| 10 | Settings Profile / My Profile | Apex profile link; CRM company profile remains in CRM | Secure adaptation G5 |
+| 10 | Settings Profile / My Profile | Apex profile link; CRM company profile remains in CRM | Completed in Slice 5 |
 | 11 | Company Profile | CRM company-profile tab | Preserved and versioned |
-| 12 | My Password | Apex Settings security/password screen | Secure adaptation G5 |
-| 13 | User Management list | Apex Users & Roles | Secure adaptation G5 |
-| 14 | Add User | Apex user administration | Secure adaptation G5 |
-| 15 | Role Permissions matrix | Evaluated Sales CRM access in Apex Users & Roles | Secure adaptation G5 |
+| 12 | My Password | Apex Settings security/password screen | Completed in Slice 5 |
+| 13 | User Management list | Apex Users & Roles | Completed in Slice 5 |
+| 14 | Add User | Apex user administration | Completed in Slice 5 |
+| 15 | Role Permissions matrix | Evaluated Sales CRM access in Apex Users & Roles | Completed in Slice 5 |
 | 16 | Activity Logs | Scoped, merged and redacted CRM audit reader | Preserved and hardened |
 | 17 | Integrations | Read-only Email/WhatsApp/Teams communication status | Honest capability difference G7 |
 | 18 | Communication Templates | Server templates, preview, revisions, history and status | Preserved with default-template gap G6 |
@@ -56,11 +56,13 @@ implement a repair.
   Review, Approved Profiles and Delayed Requirements. The dense inline workflow table is the default, while the newer
   card and detail views remain available. Delayed is derived from no progress for three days and never from a past
   training start date.
+- **G5 — Settings familiarity (Slice 5):** the searchable navigation restores Profile, User Management, Role
+  Permissions, Activity Logs, Integrations, Import Data, Advanced Configuration and Communication Templates. Profile,
+  password, users and access link to their canonical Apex owners; company profile and the secured CRM settings remain
+  server-backed. No legacy browser-only identity, role, password or settings store is mounted.
 
 ## Open parity gaps
 
-- **G5 — Settings familiarity:** restore the familiar searchable labels while continuing to link profile/password,
-  users and access to their canonical Apex owners. Never remount the legacy browser-only stores.
 - **G6 — Template continuity:** audit the six committed-source defaults and prepare deterministic, validated WP-22
   bootstrap records. Keep no-hard-delete, server rendering and immutable history.
 - **G7 — Integration continuity:** retain familiar channel headings but show honest status. Outbound delivery stays off;
