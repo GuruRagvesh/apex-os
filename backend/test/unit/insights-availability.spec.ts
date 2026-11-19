@@ -15,7 +15,7 @@ function build(opts: { enabled?: boolean | undefined; mode?: string } = {}) {
   jest.spyOn(tva, 'now').mockImplementation(() => new Date('2026-11-19T06:00:00.000Z'));
   // Any database read would throw: these tests prove which paths never reach it.
   const prisma = new Proxy({}, { get: () => { throw new Error('unexpected database read'); } });
-  const service = new AttendanceInsightsService(prisma as any, tva, scopes, availability, {} as any, {} as any, {} as any, {} as any);
+  const service = new AttendanceInsightsService(prisma as any, tva, scopes, availability, {} as any, {} as any, {} as any);
   const controller = new InsightsController(service, availability);
   return { settings, processing, availability, service, controller };
 }

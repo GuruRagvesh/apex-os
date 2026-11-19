@@ -3,7 +3,6 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { BusinessCalendarService } from '../../attendance/calendar/business-calendar.service';
-import { LeaveBalanceService } from '../../../operations/leave/leave-balance.service';
 import { CompOffService } from '../../../operations/leave/comp-off.service';
 import { PolicyVersionService } from '../../attendance/policy/policy-version.service';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
@@ -109,7 +108,6 @@ export class AttendanceInsightsService {
     private readonly scopes: InsightsScopeService,
     private readonly availability: InsightsAvailabilityService,
     private readonly calendar: BusinessCalendarService,
-    private readonly leaveBalance: LeaveBalanceService,
     private readonly compOff: CompOffService,
     private readonly policies: PolicyVersionService,
   ) {}
@@ -458,10 +456,7 @@ export class AttendanceInsightsService {
       // `scope` is SELF: only this person's own rows are read.
       this.loadDays(scope, from, to),
       this.workingDays(month),
-      this.leaveBalance.getLeaveBalance(userId, fy.startYear).catch((error) => {
-        this.logger.warn(`leave balance unavailable: ${error?.message ?? error}`);
-        return null;
-      }),
+      this.leaveLeft(userId, fy.startYear),
       this.compOff.listAvailable(userId).catch(() => null),
       this.prisma.attendanceRegularization.findMany({
         where: { userId },
@@ -542,6 +537,17 @@ export class AttendanceInsightsService {
   }
 
   // ── Shared reads ────────────────────────────────────────────────────────
+
+  /**
+   * Paid leave left this year. Not available on this branch: the existing
+   * LeaveBalanceService.getLeaveBalance() can write (via
+   * PolicyVersionService.resolveWithHealth it records a policy-health issue
+   * when the leave policy has a gap), and insights endpoints never write.
+   * Shown as "—" until a read-only answer exists.
+   */
+  private async leaveLeft(_userId: string, _fyStartYear: number): Promise<{ balance: number | null; allocation: number | null } | null> {
+    return null;
+  }
 
   private async loadDays(scope: InsightsScope, from: string, to: string): Promise<Day[]> {
     const rows = (await this.prisma.dailyAttendance.findMany({
