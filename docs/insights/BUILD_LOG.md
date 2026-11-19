@@ -92,3 +92,39 @@ Cut from `feat/insights-attendance`. Question the page answers: "Who is off, how
 **Skipped / notes**
 - The canvas "This month" and "All teams" pickers are replaced by one "Day" picker. The admin top-bar department narrows the page as it does on 01.
 - "Taken this year" and "Leave left" do not call `LeaveBalanceService.getLeaveBalance`; see L2.
+
+## 10 Data health (`feat/insights-10-data-health`)
+
+Cut from `feat/insights-02-leave`. Question the page answers: "Can I trust the numbers on the other pages?"
+
+**What was built**
+- Backend (new files only, in the layer): `backend/src/modules/platform/insights/data-health/`
+  - `data-health.definitions.ts`: the six number texts, the "fix first" list of problems, and the pure rules (missing details, reporting line, manager text, waiting buckets, upload outcome).
+  - `data-health-insights.service.ts`: `GET /api/insights/data-health` (no parameters; company view only).
+  - `data-health-insights.types.ts`, `data-health-insights.controller.ts` (own controller, GET only, no-store, 404 while `insights.dataHealth` is off, 403 for anyone but HR and admins).
+  - `insights.module.ts`: registers the controller and service.
+- Frontend: `frontend/app/(dashboard)/insights/data-health/page.tsx` and `frontend/components/insights/data-health/*` (screen, types, API call, words). One request per page. One `ENTRIES` line in `insights-nav.ts`: "Data health", section `analytics`, audience COMPANY.
+- Tests: `backend/test/unit/insights-data-health.spec.ts` (rules, switch, roles, scope, department narrowing, processing off, calendar unresolved), `backend/test/integration-pg/i10-insights-data-health.int-spec.ts` (every number by hand, real PostgreSQL).
+
+**Numbers (6 of 6 working)**: people have missing details · attendance days to check ("—" with a sentence when processing is not official or the calendar cannot be resolved) · requests wait for a decision · uploads had errors (last 90 days) · months not closed ("N of N" ended months) · setup problems.
+
+**Visuals (5 of 6 working)**: what should we fix first (problem, how many, who fixes it, which pages) · how long have things been waiting (four age buckets) · who is missing what (A to Z, one column per detail; "Manager not found" never shows the typed text) · which months are final (twelve months, 01's states) · did the last uploads work (last 10, attendance and asset). **Not drawn**: "Are we fixing faster than new problems come?" shows "Not tracked yet": a problem that comes back has its old fix date cleared, so past weeks cannot be counted correctly (H12).
+
+**Checks**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Backend typecheck / frontend typecheck | PASS / PASS |
+| 2 | `npx jest --config jest.config.js test/unit/insights- test/unit/phase3-policy-resolver-guard.spec.ts` | PASS, 8 suites, 96 tests (20 new in `insights-data-health.spec.ts`) |
+| 3 | Each number against known rows | PASS. `i10-insights-data-health.int-spec.ts` 8 of 8 on the throwaway database (`127.0.0.1:55432/apex_os_attendance_integration`); `i1`, `i2` and `i10` together with `--runInBand`: 3 suites, 28 tests PASS. Edge cases: inactive and system people never in missing details; a typed manager matched by ID, email or name (other case) is found; an ended assignment, or one whose assignee has left, is no line; a future profile counts as set up but needs no shift; a leaver's days count only up to their last day; today's review day counts, last year's does not; decided, system-account and non-pending requests are out; a punch alert is not a request; a `REVIEW_REQUIRED` upload is not an error, a cancelled one with bad rows is; an upload older than 90 days is out of the number but still listed; the current and future months are not "not closed"; resolved issues and system-account issues are out; department B narrows per-person sources only. Final settlement changes are not seeded (they need an exit case and a settlement); they are read and narrowed exactly like legal holds. |
+| 4 | Scope per role | PASS. Unit: switch off 404 for every role; employee, team lead and manager 403 with nothing read; HR and admin see all non-system people; admin top-bar department narrows every per-person read and not the company-level ones. Integration: admin, HR (same numbers), admin with department B, manager / employee / team lead refused. |
+| 5 | Guard scripts and boundary checks | PASS: every `verify-*.mjs` exits 0 except `verify-attendance-exception-queue.mjs` = 1 (pre-existing); `validate-boundaries.mjs` 0; `validate-boundaries.test.mjs` 0. |
+| 6 | `git diff --stat feat/insights-02-leave` | PASS: only new layer files, `insights.module.ts`, `insights-nav.ts`, tests and these docs. Nothing under `prisma/`. |
+| 7 | No-writes test | PASS (it scans the new data-health files too). |
+| 8 | One request, six numbers, at most six visuals, no "%", no banned words | PASS by code review, a unit test on the definitions text, and grep of the new frontend files. |
+| 9 | Switch off means nothing new shows | PASS by code and unit test: the route answers 404, and the nav entry needs `dashboards.dataHealth === true` and audience COMPANY. |
+| 10 | Screenshots | NOT CHECKED (orchestrator) |
+
+**Skipped / notes**
+- No existing service is called except `BusinessCalendarService.classifyMonth` (read-only; the same call 01 makes) and the availability and processing reads. `ReviewQueueService`, `UserSetupIssuesService` and `PolicyVersionService` are not called; their tables are read directly.
+- Performance: the attendance part reads every day record of the year so far for the scope (four columns) and the calendar for each month so far. Fine for a small company; nothing is capped.
