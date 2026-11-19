@@ -23,7 +23,11 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 jest.mock('@apex/shared-auth', () => ({ pollWhileHealthy: (ms: number) => pollWhileHealthy(ms), onSocketReconnect: jest.fn() }));
 jest.mock('@apex/shared-utilities', () => ({ formatRelativeTime: () => '2 min ago' }));
 jest.mock('react-hot-toast', () => ({ __esModule: true, default: (...args: any[]) => toast(...args) }));
-jest.mock('@apex/sales-crm-shared/api', () => ({ useSalesCrmAccess: { getState: () => ({ refresh }) } }));
+jest.mock('@apex/sales-crm-shared/api', () => ({
+  useSalesCrmAccess: { getState: () => ({ refresh }) },
+  // the real safe-target rules, so the bell is tested against them and not against a stand-in
+  ...jest.requireActual('../../platforms/business/sales-crm/shared/frontend/api/sales-crm-realtime'),
+}));
 jest.mock('../lib/api', () => ({
   notificationsApi: { getUnreadCount: jest.fn(), getAll: jest.fn(), markRead: jest.fn(), markAllRead: jest.fn() },
   workdayApi: { getToday: jest.fn(async () => ({ session: { status: 'WORKING' } })) },
@@ -233,5 +237,131 @@ describe('F-U16 handleApexNotificationNew is the unchanged notification:new beha
     handleApexNotificationNew(qc, { id: 'c', title: 'Plain', entityType: 'TICKET' });
     expect(spy).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe('S6 keyboard and assistive-technology semantics (both variants)', () => {
+  const mountVariant = (variant?: 'apex' | 'crm') => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(<QueryClientProvider client={client}><NotificationBell {...(variant ? { variant } : {})} /></QueryClientProvider>);
+  };
+
+  it.each([[undefined], ['apex'], ['crm']] as const)('the button announces the unread count and controls a non-modal dialog (%s)', async (variant) => {
+    mountVariant(variant as any);
+    const button = await screen.findByRole('button', { name: 'Notifications, 3 unread' });
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveAttribute('aria-controls');
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAttribute('id', button.getAttribute('aria-controls'));
+    expect(dialog).toHaveAttribute('aria-modal', 'false');
+    const heading = screen.getByRole('heading', { name: 'Notifications' });
+    expect(dialog).toHaveAttribute('aria-labelledby', heading.id);
+  });
+
+  it('with nothing unread the button is simply "Notifications"', async () => {
+    api.getUnreadCount.mockResolvedValue({ count: 0 });
+    mountVariant();
+    expect(await screen.findByRole('button', { name: 'Notifications' })).toBeInTheDocument();
+  });
+
+  it('Escape closes the panel and returns focus to the bell', async () => {
+    mountVariant('crm');
+    const button = await screen.findByRole('button', { name: /^Notifications/ });
+    fireEvent.click(button);
+    await screen.findByRole('dialog');
+    (screen.getByText('Mark all read') as HTMLElement).focus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('a press outside closes the panel; a press inside does not', async () => {
+    mountVariant();
+    fireEvent.click(await screen.findByRole('button', { name: /^Notifications/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.mouseDown(dialog);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('closing the panel with Close returns focus to the bell; the Escape and outside listeners are removed afterwards', async () => {
+    const remove = jest.spyOn(document, 'removeEventListener');
+    mountVariant();
+    const button = await screen.findByRole('button', { name: /^Notifications/ });
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByText('Close'));
+    expect(button).toHaveFocus();
+    expect(remove.mock.calls.map(([type]) => type)).toEqual(expect.arrayContaining(['keydown', 'mousedown']));
+    remove.mockRestore();
+  });
+
+  it('rows are operable from the keyboard with Enter and Space, and are focusable', async () => {
+    api.getAll.mockResolvedValue([row({ link: '/attendance/reviews' }), row({ id: 'n2', title: 'Second', isRead: true, link: '/leave' })]);
+    mountVariant();
+    fireEvent.click(await screen.findByRole('button', { name: /^Notifications/ }));
+    const first = (await screen.findByText('Title one')).closest('[role="button"]') as HTMLElement;
+    expect(first).toHaveAttribute('tabindex', '0');
+    fireEvent.keyDown(first, { key: 'Enter' });
+    expect(push).toHaveBeenCalledWith('/attendance/reviews');
+    expect(api.markRead).toHaveBeenCalledWith('n1');
+    fireEvent.click(await screen.findByRole('button', { name: /^Notifications/ }));
+    const second = (await screen.findByText('Second')).closest('[role="button"]') as HTMLElement;
+    fireEvent.keyDown(second, { key: ' ' });
+    expect(push).toHaveBeenCalledWith('/leave');
+    fireEvent.keyDown(second, { key: 'a' });
+    expect(push).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('S6 Sales CRM rows open only safe targets', () => {
+  const open = async (rows: any[]) => {
+    api.getAll.mockResolvedValue(rows);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><NotificationBell variant="crm" /></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: /^Notifications/ }));
+  };
+  const crmRow = (link: any, over: Record<string, any> = {}) => row({ entityType: 'sales_crm', link, ...over });
+
+  it.each([
+    ['/sales-crm/leads?leadId=abc123&tab=followup'],
+    ['/sales-crm/requirements-sourcing/abc123'],
+    ['/sales-crm/dashboard'],
+  ])('a catalogue target (%s) is opened as is', async (link) => {
+    await open([crmRow(link)]);
+    fireEvent.click(await screen.findByText('Title one'));
+    expect(push).toHaveBeenCalledWith(link);
+  });
+
+  it.each([
+    ['an external URL', 'https://evil.test/x'],
+    ['a protocol-relative URL', '//evil.test'],
+    ['javascript:', 'javascript:alert(1)'],
+    ['an unknown CRM path', '/sales-crm/admin'],
+    ['an Apex page', '/dashboard'],
+    ['an unknown query key', '/sales-crm/leads?next=/login'],
+    ['a missing link', null],
+    ['an empty link', ''],
+  ])('%s falls back to the workspace home', async (_label, link) => {
+    await open([crmRow(link)]);
+    fireEvent.click(await screen.findByText('Title one'));
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith('/sales-crm');
+  });
+
+  it('a CRM row still marks itself read and closes the panel', async () => {
+    await open([crmRow('/sales-crm/dashboard')]);
+    fireEvent.click(await screen.findByText('Title one'));
+    expect(api.markRead).toHaveBeenCalledWith('n1');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('non-CRM rows route exactly as before, whatever the variant', async () => {
+    await open([row({ id: 'a', entityType: 'TICKET', entityId: 't1', title: 'A' }), row({ id: 'b', link: '/attendance/reviews', title: 'B' })]);
+    fireEvent.click(await screen.findByText('A'));
+    expect(push).toHaveBeenLastCalledWith('/tickets/t1');
   });
 });

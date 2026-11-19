@@ -128,3 +128,4 @@ export {
   SALES_CRM_COMMUNICATIONS_CHANGED_EVENT,
 } from './sales-crm-realtime';
 export type { SalesCrmRealtime, SalesCrmRealtimeOptions, SalesCrmRealtimeEnvelope } from './sales-crm-realtime';
+export { isSafeCrmTarget, SALES_CRM_SAFE_PATHS, SALES_CRM_HOME } from './sales-crm-realtime';

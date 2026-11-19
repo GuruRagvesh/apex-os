@@ -1,0 +1,477 @@
+/**
+ * WP-20 S6: the Sales CRM Topbar.
+ *   F-U11 the import entry exists only with the evaluated action, on the right pages, and opens the existing workflows
+ *   F-U12 nothing is written to the browser audit log; the mock bell, local-data badge and dead menu entries are gone
+ *   F-U14 (Topbar part) the account menu and the import button work from the keyboard; focus returns to the opener
+ * Also: the injected bell slot, evaluated function names instead of a role label, and the shell/platform boundary.
+ */
+import { readFileSync } from "fs";
+import { join } from "path";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import Topbar, { importActionFor, isPageOrChild } from "../components/Topbar";
+import { CRM_ROUTES } from "../lib/crm-routes";
+import { SALES_CRM_SAFE_PATHS } from "@apex/sales-crm-shared/api";
+
+const push = jest.fn();
+const replace = jest.fn();
+const logout = jest.fn();
+let mockPath = "/sales-crm/leads";
+let mockUser: any = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN" };
+let mockEntitlement: { hasWorkspaceAccess: boolean; actions: string[]; functions: string[] } | null = null;
+const dialogProps: any[] = [];
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push, replace }),
+  usePathname: () => mockPath,
+  useSearchParams: () => new URLSearchParams(),
+}));
+jest.mock("@apex/sales-crm-shared", () => ({ useAuth: () => ({ user: mockUser, logout }) }));
+jest.mock("@apex/sales-crm-shared/api", () => ({
+  useSalesCrmAccess: (selector: (state: any) => unknown) => selector({ entitlement: mockEntitlement }),
+  functionLabel: (id: string) => ({ SALES: "Sales", PRE_SALES: "Pre-Sales", LEADERSHIP: "Leadership" } as Record<string, string>)[id] ?? id,
+  salesCrmImportExportApi: { leadImport: jest.fn(), history: jest.fn() },
+  // the real safe-path list, for the parity test below
+  SALES_CRM_SAFE_PATHS: jest.requireActual("../../../shared/frontend/api/sales-crm-realtime").SALES_CRM_SAFE_PATHS,
+}));
+jest.mock("../../../shared/frontend/components/ImportWorkflowDialog", () => ({
+  __esModule: true,
+  default: (props: any) => { dialogProps.push(props); return <div role="dialog" aria-label={props.title} data-testid="lead-import-dialog" />; },
+}));
+jest.mock("../lib/theme", () => ({ useTheme: () => ({ theme: "light", setTheme: jest.fn() }) }));
+
+const entitle = (actions: string[], functions: string[] = ["SALES"], hasWorkspaceAccess = true) => { mockEntitlement = { hasWorkspaceAccess, actions: ["crm.workspace.open", ...actions], functions }; };
+const renderTopbar = (props: Record<string, unknown> = {}) => render(<Topbar onToggleMobile={jest.fn()} {...props} />);
+const importButton = () => screen.queryByRole("button", { name: /^Import (leads|master data)$/ });
+const readSource = (...parts: string[]) => readFileSync(join(__dirname, "..", ...parts), "utf8");
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  dialogProps.length = 0;
+  mockPath = "/sales-crm/leads";
+  mockUser = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN" };
+  mockEntitlement = null;
+  localStorage.clear();
+});
+
+describe("F-U11 import entry", () => {
+  it.each([["/sales-crm"], ["/sales-crm/dashboard"], ["/sales-crm/leads"], ["/sales-crm/leads/anything"]])("%s: lead import appears with leads.import", (path) => {
+    mockPath = path;
+    entitle(["leads.import"]);
+    renderTopbar();
+    const button = importButton();
+    expect(button).toBeInTheDocument();
+    expect(button).toHaveAccessibleName("Import leads");
+    expect(button).toHaveTextContent("Import");
+  });
+
+  it.each([["/sales-crm"], ["/sales-crm/dashboard"], ["/sales-crm/leads"]])("%s: no button without leads.import, even for an Admin role and even with database.import", (path) => {
+    mockPath = path;
+    mockUser = { ...mockUser, role: "SUPER_ADMIN" };
+    entitle(["leads.view", "database.import", "database.manage"]);
+    renderTopbar();
+    expect(importButton()).not.toBeInTheDocument();
+  });
+
+  it("the Database page: master import appears with database.import and not with leads.import alone", () => {
+    mockPath = "/sales-crm/database";
+    entitle(["database.import"]);
+    const first = renderTopbar();
+    expect(importButton()).toHaveAccessibleName("Import master data");
+    first.unmount();
+    entitle(["leads.import", "database.view"]);
+    renderTopbar();
+    expect(importButton()).not.toBeInTheDocument();
+  });
+
+  it.each([["/sales-crm/deals"], ["/sales-crm/clients"], ["/sales-crm/clients/abc"], ["/sales-crm/trainers"], ["/sales-crm/analytics"], ["/sales-crm/settings"], ["/sales-crm/requirements-sourcing"]])("%s: no import entry even with both actions", (path) => {
+    mockPath = path;
+    entitle(["leads.import", "database.import"]);
+    renderTopbar();
+    expect(importButton()).not.toBeInTheDocument();
+  });
+
+  it("no role gates it: a plain employee role with the action sees the button", () => {
+    mockUser = { ...mockUser, role: "EMPLOYEE" };
+    entitle(["leads.import"]);
+    renderTopbar();
+    expect(importButton()).toBeInTheDocument();
+  });
+
+  it("no button before the entitlement is known or without workspace access, and nothing is rendered then refused", () => {
+    mockEntitlement = null;
+    const first = renderTopbar();
+    expect(importButton()).not.toBeInTheDocument();
+    first.unmount();
+    entitle(["leads.import"], ["SALES"], false);
+    renderTopbar();
+    expect(importButton()).not.toBeInTheDocument();
+    expect(screen.queryByText(/do not have permission/i)).not.toBeInTheDocument();
+  });
+
+  it("clicking lead import opens the existing workflow dialog with its existing contract", () => {
+    entitle(["leads.import"]);
+    renderTopbar();
+    expect(screen.queryByTestId("lead-import-dialog")).not.toBeInTheDocument();
+    fireEvent.click(importButton() as HTMLElement);
+    expect(screen.getByTestId("lead-import-dialog")).toBeInTheDocument();
+    expect(dialogProps.at(-1)).toMatchObject({ id: "lead-import", title: "Import leads", requiredAction: "leads.import", accept: ".csv,text/csv" });
+  });
+
+  it("an applied import tells the Leads screen through the existing event, and closing removes the dialog", () => {
+    entitle(["leads.import"]);
+    const imported = jest.fn();
+    window.addEventListener("salescrm:leads-imported", imported);
+    renderTopbar();
+    fireEvent.click(importButton() as HTMLElement);
+    act(() => { dialogProps.at(-1).onApplied(); });
+    expect(imported).toHaveBeenCalledTimes(1);
+    act(() => { dialogProps.at(-1).onClose(); });
+    expect(screen.queryByTestId("lead-import-dialog")).not.toBeInTheDocument();
+    window.removeEventListener("salescrm:leads-imported", imported);
+  });
+
+  it("on the Database page the button dispatches the existing event and opens no dialog of its own", () => {
+    mockPath = "/sales-crm/database";
+    entitle(["database.import"]);
+    const opened = jest.fn();
+    window.addEventListener("salescrm:open-database-import", opened);
+    renderTopbar();
+    fireEvent.click(importButton() as HTMLElement);
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("lead-import-dialog")).not.toBeInTheDocument();
+    window.removeEventListener("salescrm:open-database-import", opened);
+  });
+
+  it("revocation while the lead import dialog is open removes the dialog and the button", () => {
+    entitle(["leads.import"]);
+    const { rerender } = renderTopbar();
+    fireEvent.click(importButton() as HTMLElement);
+    expect(screen.getByTestId("lead-import-dialog")).toBeInTheDocument();
+    entitle([]); // the evaluated entitlement lost leads.import
+    rerender(<Topbar onToggleMobile={jest.fn()} />);
+    expect(screen.queryByTestId("lead-import-dialog")).not.toBeInTheDocument();
+    expect(importButton()).not.toBeInTheDocument();
+  });
+
+  it("a dialog opened by one account is never shown to another", () => {
+    entitle(["leads.import"]);
+    const { rerender } = renderTopbar();
+    fireEvent.click(importButton() as HTMLElement);
+    mockUser = { ...mockUser, id: "u2" };
+    rerender(<Topbar onToggleMobile={jest.fn()} />);
+    expect(screen.queryByTestId("lead-import-dialog")).not.toBeInTheDocument();
+  });
+
+  it("the page list the shared safe-target rules use equals the shell's route list", () => {
+    expect([...SALES_CRM_SAFE_PATHS].sort()).toEqual(["/sales-crm", ...CRM_ROUTES.map((route) => route.href)].sort());
+  });
+});
+
+describe("import action path matching", () => {
+  it.each([
+    ["/sales-crm", "leads.import"], ["/sales-crm/dashboard", "leads.import"], ["/sales-crm/leads", "leads.import"], ["/sales-crm/leads/abc", "leads.import"],
+    ["/sales-crm/database", "database.import"], ["/sales-crm/database/anything", "database.import"],
+  ])("%s -> %s", (path, action) => { expect(importActionFor(path)).toBe(action); });
+
+  it.each([
+    ["/sales-crm/leads-evil"], ["/sales-crm/leadsX"], ["/sales-crm/leads_old"], ["/sales-crm/leads.json"], ["/sales-crm/leads%2Fx"],
+    ["/sales-crm/database-copy"], ["/sales-crm/databases"], ["/sales-crm/database_backup"],
+    ["/sales-crm/dashboard-old"], ["/sales-crm/dashboards"], ["/sales-crm/deals"], ["/sales-crm/clients"], ["/sales-crm/trainers"], ["/other/leads"], [""],
+  ])("the look-alike or unrelated path %s has no import action", (path) => { expect(importActionFor(path)).toBeNull(); });
+
+  it.each([["/sales-crm/leads-evil"], ["/sales-crm/database-copy"]])("the Topbar shows no import button on %s even with both actions", (path) => {
+    mockPath = path;
+    entitle(["leads.import", "database.import"]);
+    renderTopbar();
+    expect(importButton()).not.toBeInTheDocument();
+  });
+});
+
+describe("page heading for every live page, list and detail", () => {
+  const headingOf = () => (screen.getByRole("heading", { level: 1 }).textContent ?? "").trim();
+
+  it.each([
+    ["/sales-crm", "Dashboard"], ["/sales-crm/dashboard", "Dashboard"], ["/sales-crm/leads", "Leads"], ["/sales-crm/leads/abc", "Leads"],
+    ["/sales-crm/requirements-sourcing", "Requirements & Sourcing"], ["/sales-crm/requirements-sourcing/r1", "Requirements & Sourcing"],
+    ["/sales-crm/deals", "Deals"], ["/sales-crm/database", "Database"], ["/sales-crm/analytics", "Analytics"], ["/sales-crm/settings", "Settings"],
+    ["/sales-crm/clients", "Clients"], ["/sales-crm/clients/c1", "Clients"],
+    ["/sales-crm/trainers", "Trainers"], ["/sales-crm/trainers/t1", "Trainers"],
+  ])("%s is headed %s", (path, heading) => {
+    mockPath = path;
+    entitle([]);
+    renderTopbar();
+    expect(headingOf()).toBe(heading);
+  });
+
+  it("Clients and Trainers, list and detail, never fall back to the Dashboard heading", () => {
+    for (const path of ["/sales-crm/clients", "/sales-crm/clients/c1", "/sales-crm/trainers", "/sales-crm/trainers/t1"]) {
+      mockPath = path;
+      entitle([]);
+      const view = renderTopbar();
+      expect(headingOf()).not.toBe("Dashboard");
+      view.unmount();
+    }
+  });
+
+  it("a look-alike path does not take another page's heading", () => {
+    mockPath = "/sales-crm/clients-old";
+    entitle([]);
+    renderTopbar();
+    expect(headingOf()).not.toBe("Clients");
+  });
+
+  it("every CRM menu page has a heading and an icon entry in the source, Clients and Trainers with their own icons", () => {
+    const source = readSource("components", "Topbar.tsx");
+    for (const route of CRM_ROUTES) expect(source.split(`'${route.href}':`).length - 1).toBeGreaterThanOrEqual(2); // PAGE_ICONS and PAGE_LABELS
+    expect(source).toContain("'/sales-crm/clients': Building2");
+    expect(source).toContain("'/sales-crm/trainers': GraduationCap");
+  });
+});
+
+
+describe("Add Lead button path matching", () => {
+  const addLead = () => screen.queryByRole("button", { name: "Add lead" });
+  it.each([
+    ["/sales-crm/leads", "/sales-crm/leads", true], ["/sales-crm/leads/abc", "/sales-crm/leads", true], ["/sales-crm/leads/a/b", "/sales-crm/leads", true],
+    ["/sales-crm/leads-evil", "/sales-crm/leads", false], ["/sales-crm/leadsX", "/sales-crm/leads", false], ["/sales-crm/leads_old", "/sales-crm/leads", false],
+    ["/sales-crm/leads.json", "/sales-crm/leads", false], ["/sales-crm/leads%2Fx", "/sales-crm/leads", false], ["/sales-crm/lead", "/sales-crm/leads", false],
+    ["/sales-crm/leads", "/sales-crm/leads/", false], ["/x/sales-crm/leads", "/sales-crm/leads", false], ["", "/sales-crm/leads", false],
+  ])("isPageOrChild(%p, %p) is %p", (path, base, expected) => { expect(isPageOrChild(path, base)).toBe(expected); });
+
+
+  it.each([["/sales-crm/leads"], ["/sales-crm/leads/abc"], ["/sales-crm/leads/abc/def"]])("shows Add Lead on %s", (path) => {
+    mockPath = path;
+    entitle([]);
+    renderTopbar();
+    expect(addLead()).toBeInTheDocument();
+  });
+
+  it.each([
+    ["/sales-crm/leads-evil"], ["/sales-crm/leadsX"], ["/sales-crm/leads_old"], ["/sales-crm/leads.json"], ["/sales-crm/leads%2Fx"],
+    ["/sales-crm"], ["/sales-crm/dashboard"], ["/sales-crm/deals"], ["/sales-crm/clients"], ["/sales-crm/database"], ["/other/leads"],
+  ])("shows no Add Lead on %s", (path) => {
+    mockPath = path;
+    entitle(["leads.import", "database.import"]);
+    renderTopbar();
+    expect(addLead()).not.toBeInTheDocument();
+  });
+
+  it("Add Lead goes to the add form on a real Leads page", () => {
+    mockPath = "/sales-crm/leads";
+    entitle([]);
+    renderTopbar();
+    fireEvent.click(addLead() as HTMLElement);
+    expect(push).toHaveBeenCalledWith("/sales-crm/leads?action=add");
+  });
+
+  it("Add Lead and the lead import use the same route rule: either both appear on a Leads page, or neither on a look-alike", () => {
+    for (const [path, expected] of [["/sales-crm/leads", true], ["/sales-crm/leads/x", true], ["/sales-crm/leads-evil", false], ["/sales-crm/leadsX", false]] as const) {
+      mockPath = path;
+      entitle(["leads.import"]);
+      const view = renderTopbar();
+      expect(Boolean(addLead())).toBe(expected);
+      expect(Boolean(importButton())).toBe(expected);
+      view.unmount();
+    }
+  });
+
+  it("the source matches the Leads route only through the shared exact-or-child helper", () => {
+    const source = readSource("components", "Topbar.tsx");
+    expect(source).toMatch(/const showAddLead = isPageOrChild\(pathname, '\/sales-crm\/leads'\)/);
+    expect(source).not.toMatch(/showAddLead = pathname\.startsWith/);
+    expect(source).toMatch(/isPageOrChild\(pathname, '\/sales-crm\/leads'\)\) return 'leads\.import'/);
+  });
+});
+
+describe("F-U12 browser-only behaviour is gone", () => {
+  it("writes nothing to the browser audit log or any storage during interactions", () => {
+    entitle(["leads.import"]);
+    localStorage.setItem("salescrm_audit_logs", JSON.stringify([{ id: "keep" }]));
+    const before = JSON.stringify({ ...localStorage });
+    const setItem = jest.spyOn(Storage.prototype, "setItem");
+    renderTopbar();
+    fireEvent.click(importButton() as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /My Dashboards/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Settings/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /My Profile/ }));
+    fireEvent.change(screen.getByPlaceholderText(/Search/), { target: { value: "acme" } });
+    fireEvent.submit(screen.getByPlaceholderText(/Search/).closest("form") as HTMLFormElement);
+    expect(setItem).not.toHaveBeenCalled();
+    expect(JSON.stringify({ ...localStorage })).toBe(before);
+    expect(localStorage.getItem("salescrm_audit_logs")).toBe(JSON.stringify([{ id: "keep" }]));
+    setItem.mockRestore();
+  });
+
+  it("the source neither imports nor calls logAction, and holds no mock bell, local-data badge or dead entries", () => {
+    const source = readSource("components", "Topbar.tsx");
+    expect(source).not.toMatch(/logAction/);
+    expect(source).not.toMatch(/salescrm_audit_logs|localStorage|sessionStorage/);
+    expect(source).not.toMatch(/Mock notifications|New lead assigned|Maintenance at 10 PM|Mark all read|markNotificationsRead/);
+    expect(source).not.toMatch(/Phase 1|Local data|showsLocalData|Location feature|MapPin/);
+    expect(source).not.toMatch(/ROLE_LABELS/);
+  });
+
+  it("renders no mock bell rows, local-data badge, location entry or permission-refusal modal", () => {
+    mockPath = "/sales-crm/analytics";
+    entitle([]);
+    renderTopbar();
+    for (const text of [/Phase 1/, /Local data/, /New lead assigned/, /Maintenance at 10 PM/, /Location/, /do not have permission/i]) expect(screen.queryByText(text)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Notifications/ })).not.toBeInTheDocument(); // no bell of its own
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    expect(screen.queryByRole("menuitem", { name: /Location/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("the injected bell slot and the account label", () => {
+  it("renders the supplied bell exactly once in the Topbar, and nothing when none is supplied", () => {
+    entitle([]);
+    const { unmount } = renderTopbar({ notificationBell: <button data-testid="injected-bell" aria-label="Notifications, 2 unread" /> });
+    expect(screen.getAllByTestId("injected-bell")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Notifications/ })).toHaveLength(1);
+    unmount();
+    renderTopbar();
+    expect(screen.queryByRole("button", { name: /^Notifications/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the evaluated CRM function names, not a role", () => {
+    entitle([], ["SALES", "PRE_SALES"]);
+    mockUser = { ...mockUser, role: "SUPER_ADMIN" };
+    renderTopbar();
+    expect(screen.getByText("Sales, Pre-Sales")).toBeInTheDocument();
+    expect(screen.queryByText(/Super Admin|Administrator|Employee/i)).not.toBeInTheDocument();
+  });
+
+  it("says so when no function is assigned yet", () => {
+    entitle([], []);
+    renderTopbar();
+    expect(screen.getByText("No functions yet")).toBeInTheDocument();
+  });
+
+  it("the shell package opens no socket and imports nothing from frontend/", () => {
+    for (const file of ["components/Topbar.tsx", "components/SalesCrmShell.tsx", "components/Sidebar.tsx"]) {
+      const source = readSource(...file.split("/"));
+      expect(source).not.toMatch(/socket\.io-client|useSocket/);
+      // import lines only (comments may mention frontend/): nothing from the app layer
+      expect(source).not.toMatch(/^import [^\n]* from ['"](@\/|(\.\.\/)+frontend\/)/m);
+    }
+  });
+});
+
+describe("F-U14 account menu", () => {
+  const open = () => { const button = screen.getByRole("button", { name: "Account menu" }); fireEvent.click(button); return button; };
+
+  it("has menu semantics: a labelled button that controls a menu of menuitems", () => {
+    entitle([]);
+    renderTopbar();
+    const button = screen.getByRole("button", { name: "Account menu" });
+    expect(button).toHaveAttribute("aria-haspopup", "menu");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const menu = screen.getByRole("menu", { name: "Account" });
+    expect(menu).toHaveAttribute("id", button.getAttribute("aria-controls"));
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual(["My Profile", "My Dashboards", "Settings", "Log out"]);
+  });
+
+  it("opening focuses the first item; ArrowDown/ArrowUp move and wrap; Home and End jump", () => {
+    entitle([]);
+    renderTopbar();
+    open();
+    const items = screen.getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[0], { key: "ArrowDown" }); expect(items[1]).toHaveFocus();
+    fireEvent.keyDown(items[1], { key: "ArrowDown" }); expect(items[2]).toHaveFocus();
+    fireEvent.keyDown(items[2], { key: "End" }); expect(items[3]).toHaveFocus();
+    fireEvent.keyDown(items[3], { key: "ArrowDown" }); expect(items[0]).toHaveFocus(); // wraps
+    fireEvent.keyDown(items[0], { key: "ArrowUp" }); expect(items[3]).toHaveFocus(); // wraps back
+    fireEvent.keyDown(items[3], { key: "Home" }); expect(items[0]).toHaveFocus();
+  });
+
+  it("ArrowDown on the closed button opens it on the first item and ArrowUp on the last", () => {
+    entitle([]);
+    renderTopbar();
+    const button = screen.getByRole("button", { name: "Account menu" });
+    button.focus();
+    fireEvent.keyDown(button, { key: "ArrowDown" });
+    expect(screen.getAllByRole("menuitem")[0]).toHaveFocus();
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    expect(button).toHaveFocus();
+    fireEvent.keyDown(button, { key: "ArrowUp" });
+    expect(screen.getAllByRole("menuitem")[3]).toHaveFocus();
+  });
+
+  it("Escape closes the menu and returns focus to its button", () => {
+    entitle([]);
+    renderTopbar();
+    const button = open();
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("a press outside closes it, and Tab closes it without trapping focus", () => {
+    entitle([]);
+    renderTopbar();
+    open();
+    fireEvent.mouseDown(screen.getByRole("menu"));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    open();
+    fireEvent.keyDown(screen.getAllByRole("menuitem")[0], { key: "Tab" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("clicking the button again closes it", () => {
+    entitle([]);
+    renderTopbar();
+    const button = open();
+    fireEvent.click(button);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("My Profile goes to /profile and closes the menu; the other items keep their destinations", () => {
+    entitle([]);
+    renderTopbar();
+    open();
+    fireEvent.click(screen.getByRole("menuitem", { name: /My Profile/ }));
+    expect(push).toHaveBeenLastCalledWith("/profile");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    open(); fireEvent.click(screen.getByRole("menuitem", { name: /Settings/ }));
+    expect(push).toHaveBeenLastCalledWith("/sales-crm/settings");
+    open(); fireEvent.click(screen.getByRole("menuitem", { name: /My Dashboards/ }));
+    expect(push).toHaveBeenLastCalledWith("/sales-crm/dashboard");
+    open(); fireEvent.click(screen.getByRole("menuitem", { name: /Log out/ }));
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith("/login");
+  });
+
+  it("My Dashboards on the dashboard refreshes it through the existing local event instead of navigating", () => {
+    mockPath = "/sales-crm/dashboard";
+    entitle([]);
+    const refresh = jest.fn();
+    window.addEventListener("salescrm:refresh-dashboard", refresh);
+    renderTopbar();
+    open();
+    fireEvent.click(screen.getByRole("menuitem", { name: /My Dashboards/ }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+    window.removeEventListener("salescrm:refresh-dashboard", refresh);
+  });
+
+  it("the import button is a native button: focusable and operable with the keyboard", async () => {
+    entitle(["leads.import"]);
+    renderTopbar();
+    const button = importButton() as HTMLButtonElement;
+    expect(button.tagName).toBe("BUTTON");
+    button.focus();
+    expect(button).toHaveFocus();
+    // A native button turns Enter/Space into a click; fireEvent.click is what the browser dispatches.
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByTestId("lead-import-dialog")).toBeInTheDocument());
+  });
+});

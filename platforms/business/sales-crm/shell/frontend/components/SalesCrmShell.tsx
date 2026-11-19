@@ -29,17 +29,22 @@ interface SalesCrmShellProps {
   children: React.ReactNode;
   /** Backend entitlement: decides which pages the sidebar lists. */
   entitlement?: CrmEntitlementLike | null;
+  /**
+   * The notification bell, supplied by the app layer (platforms may not import frontend/). Rendered in the Topbar where the
+   * bell belongs; the shell opens no socket and knows nothing about notifications.
+   */
+  notificationBell?: React.ReactNode;
 }
 
-export default function SalesCrmShell({ children, entitlement = null }: SalesCrmShellProps) {
+export default function SalesCrmShell({ children, entitlement = null, notificationBell = null }: SalesCrmShellProps) {
   return (
     <ThemeProvider>
-      <SalesCrmShellInner entitlement={entitlement}>{children}</SalesCrmShellInner>
+      <SalesCrmShellInner entitlement={entitlement} notificationBell={notificationBell}>{children}</SalesCrmShellInner>
     </ThemeProvider>
   );
 }
 
-function SalesCrmShellInner({ children, entitlement }: { children: React.ReactNode; entitlement: CrmEntitlementLike | null }) {
+function SalesCrmShellInner({ children, entitlement, notificationBell }: { children: React.ReactNode; entitlement: CrmEntitlementLike | null; notificationBell: React.ReactNode }) {
   const { theme } = useTheme();
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -71,7 +76,7 @@ function SalesCrmShellInner({ children, entitlement }: { children: React.ReactNo
         <div className={shell['sidebar-overlay']} onClick={closeMobile} aria-hidden="true" />
         <div className={shell['shell-main']}>
           <Suspense fallback={<div style={{ height: 'var(--topbar-height)' }} />}>
-            <Topbar onToggleMobile={toggleMobile} />
+            <Topbar onToggleMobile={toggleMobile} notificationBell={notificationBell} />
           </Suspense>
           <main className={shell['shell-content']}>{children}</main>
         </div>

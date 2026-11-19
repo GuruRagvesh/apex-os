@@ -180,3 +180,67 @@ export function createSalesCrmRealtime(options: SalesCrmRealtimeOptions): SalesC
     },
   };
 }
+
+// ── Safe navigation targets for Sales CRM bell rows (WP-20 S6) ───────────────
+
+/**
+ * The pages a CRM notification may open. This mirrors the shell's CRM_ROUTES (the shared package cannot import the
+ * shell, so a shell test asserts the two stay equal) plus the workspace home, which is where an unsafe or missing
+ * target falls back to.
+ */
+export const SALES_CRM_SAFE_PATHS: readonly string[] = [
+  '/sales-crm',
+  '/sales-crm/dashboard',
+  '/sales-crm/leads',
+  '/sales-crm/requirements-sourcing',
+  '/sales-crm/deals',
+  '/sales-crm/clients',
+  '/sales-crm/trainers',
+  '/sales-crm/database',
+  '/sales-crm/analytics',
+  '/sales-crm/settings',
+];
+/** Detail pages that take one opaque id: `/sales-crm/<segment>/<id>`. */
+const DETAIL_SEGMENTS = new Set(['requirements-sourcing', 'clients', 'trainers']);
+const SAFE_QUERY_KEYS = new Set(['leadId', 'tab', 'view']);
+/** Record ids and tab/view names are opaque tokens; anything else (spaces, dots, slashes, percent escapes) is rejected. */
+const SAFE_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_TARGET_LENGTH = 300;
+
+/** Where a row with an unsafe or missing target goes. The destination page still does its own authorized read. */
+export const SALES_CRM_HOME = '/sales-crm';
+
+/**
+ * True only for a same-origin Sales CRM path the server's catalogue can produce:
+ *   - a known page, or `/sales-crm/{requirements-sourcing|clients|trainers}/<id>`;
+ *   - optionally followed by a query using only `leadId`, `tab` and `view`, each at most once, with opaque values;
+ *   - no scheme, host, backslash, percent escape, dot segment, double slash, fragment or control character.
+ * It never throws.
+ */
+export function isSafeCrmTarget(link: unknown): link is string {
+  if (typeof link !== 'string' || link.length === 0 || link.length > MAX_TARGET_LENGTH) return false;
+  if (!link.startsWith('/sales-crm')) return false; // also rejects "//host", "http:", "javascript:", relative paths
+  if (/[\%#\u0000-\u001f\u007f\s]/.test(link) || link.includes('//')) return false;
+
+  const queryAt = link.indexOf('?');
+  const path = queryAt === -1 ? link : link.slice(0, queryAt);
+  const query = queryAt === -1 ? null : link.slice(queryAt + 1);
+
+  if (!SALES_CRM_SAFE_PATHS.includes(path)) {
+    const parts = path.split('/'); // ["", "sales-crm", segment, id]
+    const isDetail = parts.length === 4 && parts[1] === 'sales-crm' && DETAIL_SEGMENTS.has(parts[2]) && SAFE_TOKEN.test(parts[3]);
+    if (!isDetail) return false;
+  }
+  if (query === null) return true;
+  if (query.length === 0) return false;
+
+  const seen = new Set<string>();
+  for (const pair of query.split('&')) {
+    const pieces = pair.split('=');
+    if (pieces.length !== 2) return false;
+    const [key, value] = pieces;
+    if (!SAFE_QUERY_KEYS.has(key) || seen.has(key) || !SAFE_TOKEN.test(value)) return false;
+    seen.add(key);
+  }
+  return true;
+}

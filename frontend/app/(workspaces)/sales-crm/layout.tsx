@@ -11,6 +11,7 @@ import { Clock, Lock, ShieldAlert } from 'lucide-react';
 import { SalesCrmShell, canOpenRoute, firstOpenRoute, isRouteLive, routeForPath, seesUnmigratedPreview, useSalesCrmSessionGuard } from '@apex/sales-crm-shell';
 import { SALES_CRM_WORKSPACE_CODES, createSalesCrmRealtime, describeNoAccess, useSalesCrmAccess, type SalesCrmRealtime } from '@apex/sales-crm-shared/api';
 import { useSocket } from '@/hooks/useSocket';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
 
 // Shared shell + access gate for the whole /sales-crm route tree (Phase 0E).
 //
@@ -200,7 +201,9 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
     );
   }
 
-  return <SalesCrmShell entitlement={entitlement}>{content}</SalesCrmShell>;
+  // The shared Apex bell is injected here (platforms may not import frontend/). It is the only bell in the workspace and opens
+  // no socket: the one socket above feeds it through the realtime helper's bell-query refresh.
+  return <SalesCrmShell entitlement={entitlement} notificationBell={<NotificationBell variant="crm" />}>{content}</SalesCrmShell>;
 }
 
 function GateCard({ icon, title, body, action }: { icon: React.ReactNode; title: string; body: string; action?: { label: string; onClick: () => void } }) {

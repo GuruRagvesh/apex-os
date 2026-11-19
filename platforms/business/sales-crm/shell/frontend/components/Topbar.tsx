@@ -1,26 +1,19 @@
 'use client';
 
-// Adapted from intern source (src/components/layout/Topbar.tsx). Structure,
-// state, and behavior are ported as-is (search, import/add-lead actions,
-// notifications, profile dropdown, theme toggle). Adapted pieces only:
-//   - useAuth() now comes from lib/sales-crm/auth-adapter.ts (Apex real
-//     auth), not intern's mock lib/auth.ts
-//   - useTheme() now comes from lib/sales-crm/theme.tsx (CRM-local, scoped
-//     theme), not intern's document.documentElement-writing version
-//   - every route is prefixed with /sales-crm, and the bare /sales-crm
-//     landing route is treated as the Dashboard page everywhere intern
-//     checked pathname === "/dashboard"
-//   - logout redirects to /login, which is Apex's real login page (the one
-//     explicitly-allowed root link per the containment rules)
-//   - a "Phase 1 · Local data" badge next to the page title, shown only on pages that still
-//     use the standalone CRM's local data (never on a page that reads the Apex backend)
+// Adapted from intern source (src/components/layout/Topbar.tsx): search, import and add-lead actions, the account menu and the
+// theme toggle. Adapted pieces:
+//   - useAuth() comes from the shared auth adapter (Apex real auth), useTheme() from the CRM-local scoped theme
+//   - every route is prefixed with /sales-crm, and the bare /sales-crm landing route is the Dashboard page
+//   - logout redirects to /login, Apex's real login page
+// WP-20 S6: the mock bell is gone (the app layer injects the shared Apex bell through `notificationBell`), the import button
+// exists only for people whose evaluated entitlement holds the action, nothing is written to the browser's audit log, the
+// standalone-data badge and the no-op profile and location entries are gone, and the account menu is keyboard-operable.
 
-import { useState, useRef, useEffect } from 'react';
-import { useAuth, ROLE_LABELS, Role, logAction } from '@apex/sales-crm-shared';
-import { salesCrmImportExportApi, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
+import { useState, useRef, useEffect, useId, useCallback } from 'react';
+import { useAuth } from '@apex/sales-crm-shared';
+import { functionLabel, salesCrmImportExportApi, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 import ImportWorkflowDialog from '@apex/sales-crm-shared/components/ImportWorkflowDialog';
 import { useTheme } from '../lib/theme';
-import { routeForPath } from '../lib/crm-routes';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import shell from '../styles/shell.module.css';
 import ui from '@apex/sales-crm-shared/styles/primitives.module.css';
@@ -39,9 +32,9 @@ import {
   Handshake,
   Database,
   Settings,
-  Bell,
+  Building2,
+  GraduationCap,
   User,
-  MapPin,
   LogOut,
 } from 'lucide-react';
 
@@ -53,6 +46,8 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
   '/sales-crm/deals': Handshake,
   '/sales-crm/database': Database,
   '/sales-crm/settings': Settings,
+  '/sales-crm/clients': Building2,
+  '/sales-crm/trainers': GraduationCap,
 };
 
 const PAGE_LABELS: Record<string, string> = {
@@ -63,13 +58,27 @@ const PAGE_LABELS: Record<string, string> = {
   '/sales-crm/deals': 'Deals',
   '/sales-crm/database': 'Database',
   '/sales-crm/settings': 'Settings',
+  '/sales-crm/clients': 'Clients',
+  '/sales-crm/trainers': 'Trainers',
 };
+
+/** The page itself or a real child path of it. A look-alike such as `/sales-crm/leads-evil` is neither. */
+export const isPageOrChild = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
+
+/** The page's import action, from where the person is. Pages without an import entry return null. */
+export function importActionFor(pathname: string): 'leads.import' | 'database.import' | null {
+  if (pathname === '/sales-crm' || pathname === '/sales-crm/dashboard' || isPageOrChild(pathname, '/sales-crm/leads')) return 'leads.import';
+  if (isPageOrChild(pathname, '/sales-crm/database')) return 'database.import';
+  return null;
+}
 
 interface TopbarProps {
   onToggleMobile: () => void;
+  /** The shared notification bell, injected by the app layer. */
+  notificationBell?: React.ReactNode;
 }
 
-export default function Topbar({ onToggleMobile }: TopbarProps) {
+export default function Topbar({ onToggleMobile, notificationBell = null }: TopbarProps) {
   const { user, logout } = useAuth();
   const { theme, setTheme } = useTheme();
   const router = useRouter();
@@ -78,53 +87,73 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
   const entitlement = useSalesCrmAccess((state) => state.entitlement);
 
   const isDashboardPath = pathname === '/sales-crm' || pathname === '/sales-crm/dashboard';
-  const showAddLead = pathname.startsWith('/sales-crm/leads');
-  const showsLocalData = !routeForPath(pathname)?.migrated;
-  const showImport = isDashboardPath || showAddLead || pathname.startsWith('/sales-crm/database');
+  const showAddLead = isPageOrChild(pathname, '/sales-crm/leads');
+  // The import button exists only when the evaluated entitlement holds the action for this page. No role is consulted, and
+  // without the action there is no button to refuse.
+  const importAction = importActionFor(pathname);
+  const showImport = importAction !== null && entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes(importAction);
+  const canImportLeads = entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes('leads.import');
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [uiMessage, setUiMessage] = useState<string | null>(null);
 
   // The dialog belongs to the person who opened it: a different account on the same screen never sees it.
   const importOwnerId = user?.id ?? '';
   const [leadImportFor, setLeadImportFor] = useState<string | null>(null);
-  const leadImportOpen = leadImportFor !== null && leadImportFor === importOwnerId;
+  const leadImportOpen = leadImportFor !== null && leadImportFor === importOwnerId && canImportLeads;
   const setLeadImportOpen = (open: boolean) => setLeadImportFor(open ? importOwnerId : null);
   const profileRef = useRef<HTMLDivElement>(null);
-  const notificationsRef = useRef<HTMLDivElement>(null);
+  const profileButtonRef = useRef<HTMLButtonElement>(null);
+  const menuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const menuId = useId();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  // Which menu item to focus once the menu is open (set by the key or click that opened it). A ref: it is read by an effect
+  // after the menu renders and never drives rendering itself.
+  const focusRequest = useRef<'first' | 'last' | null>(null);
 
-  // Mock notifications state
-  const [notifications, setNotifications] = useState([
-    { id: 1, type: 'Lead', text: 'New lead assigned', read: false },
-    { id: 2, type: 'System', text: 'Maintenance at 10 PM', read: true },
-  ]);
+  const closeProfile = useCallback((returnFocus: boolean) => {
+    setIsProfileOpen(false);
+    focusRequest.current = null;
+    if (returnFocus) profileButtonRef.current?.focus();
+  }, []);
 
+  // A press outside the account menu closes it; Escape closes it and returns focus to its button.
   useEffect(() => {
+    if (!isProfileOpen) return;
     function handleClickOutside(event: MouseEvent) {
-      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
-        setIsProfileOpen(false);
-      }
-      if (notificationsRef.current && !notificationsRef.current.contains(event.target as Node)) {
-        setIsNotificationsOpen(false);
-      }
+      if (profileRef.current && !profileRef.current.contains(event.target as Node)) closeProfile(false);
     }
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setIsProfileOpen(false);
-        setIsNotificationsOpen(false);
-      }
+      if (event.key === 'Escape') closeProfile(true);
     }
-    if (isProfileOpen || isNotificationsOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      document.addEventListener('keydown', handleEscape);
-    }
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleEscape);
     };
-  }, [isProfileOpen, isNotificationsOpen]);
+  }, [isProfileOpen, closeProfile]);
+
+  useEffect(() => {
+    if (!isProfileOpen || !focusRequest.current) return;
+    const items = menuItemRefs.current.filter(Boolean) as HTMLButtonElement[];
+    (focusRequest.current === 'last' ? items[items.length - 1] : items[0])?.focus();
+    focusRequest.current = null;
+  }, [isProfileOpen]);
+
+  const onMenuKeyDown = (event: React.KeyboardEvent) => {
+    const items = menuItemRefs.current.filter(Boolean) as HTMLButtonElement[];
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const focusAt = (index: number) => { event.preventDefault(); items[(index + items.length) % items.length]?.focus(); };
+    if (event.key === 'ArrowDown') focusAt(at + 1);
+    else if (event.key === 'ArrowUp') focusAt(at <= 0 ? items.length - 1 : at - 1);
+    else if (event.key === 'Home') focusAt(0);
+    else if (event.key === 'End') focusAt(items.length - 1);
+    else if (event.key === 'Tab') closeProfile(false);
+  };
+
+  // Function names come from the evaluated entitlement; a role is never used to describe or grant authority.
+  const functionNames = (entitlement?.functions ?? []).map((id) => functionLabel(id));
+  const functionsLabel = functionNames.length > 0 ? functionNames.join(', ') : 'No functions yet';
 
   // Find current page info
   const pageKey = isDashboardPath
@@ -149,32 +178,12 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
   };
 
   const handleImportClick = () => {
-    if (!user) return;
-    const action = pathname.startsWith('/sales-crm/database') ? 'database.import' : 'leads.import';
-    if (!entitlement?.actions?.includes(action)) {
-      setUiMessage('You do not have permission to import data.');
-      return;
-    }
-
-    if (pathname.startsWith('/sales-crm/database')) {
+    if (!user || !showImport) return;
+    if (importAction === 'database.import') {
+      // The Database screen opens its own import dialog after its own permission check.
       window.dispatchEvent(new Event('salescrm:open-database-import'));
     } else {
       setLeadImportOpen(true);
-    }
-  };
-
-
-  const markNotificationsRead = () => {
-    setNotifications(notifications.map((n) => ({ ...n, read: true })));
-    if (user) {
-      logAction({
-        userId: user.id,
-        userName: user.name,
-        userRole: user.role,
-        action: 'update',
-        collection: 'System',
-        details: 'Marked all notifications as read.',
-      });
     }
   };
 
@@ -208,7 +217,6 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
           )}
           {pageLabel}
         </h1>
-        {showsLocalData && <span className={`${ui['ui-badge']} ${ui['ui-badge-primary']}`}>Phase 1 · Local data</span>}
       </div>
 
       {/* Search */}
@@ -233,8 +241,8 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
             {showImport && (
               <button
                 className={`${ui['ui-btn']} ${ui['ui-btn-secondary']} ${ui['ui-btn-sm']} ${shell['topbar-import']}`}
-                aria-label="Import leads"
-                title="Import leads"
+                aria-label={importAction === 'database.import' ? 'Import master data' : 'Import leads'}
+                title={importAction === 'database.import' ? 'Import master data' : 'Import leads'}
                 onClick={handleImportClick}
               >
                 <Import size={16} />
@@ -264,81 +272,28 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
           {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
         </button>
 
-        <div ref={notificationsRef} style={{ position: 'relative' }}>
-          <button
-            className={shell['topbar-theme-toggle']}
-            aria-label="Notifications"
-            title="Notifications"
-            onClick={() => {
-              setIsNotificationsOpen(!isNotificationsOpen);
-              setIsProfileOpen(false);
-            }}
-          >
-            <Bell size={18} />
-            {notifications.some((n) => !n.read) && (
-              <span
-                style={{
-                  position: 'absolute',
-                  top: 6,
-                  right: 6,
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  background: 'var(--color-danger)',
-                }}
-              />
-            )}
-          </button>
+        {/* The shared notification bell (supplied by the app layer, where the mock bell used to be). */}
+        {notificationBell}
 
-          {isNotificationsOpen && (
-            <div
-              className={ui['ui-card']}
-              style={{ position: 'absolute', right: 0, top: '110%', width: 300, zIndex: 60 }}
-            >
-              <div className={ui['ui-card-header']}>
-                <span className={ui['ui-card-title']}>Notifications</span>
-                {notifications.some((n) => !n.read) && (
-                  <button onClick={markNotificationsRead} className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}>
-                    Mark all read
-                  </button>
-                )}
-              </div>
-              <div className={ui['ui-card-body']} style={{ maxHeight: 260, overflowY: 'auto' }}>
-                {notifications.length === 0 ? (
-                  <p className={ui['ui-empty-desc']}>No notifications.</p>
-                ) : (
-                  notifications.map((n) => (
-                    <div key={n.id} style={{ display: 'flex', gap: 8, padding: '8px 0' }}>
-                      <div
-                        style={{
-                          width: 6,
-                          height: 6,
-                          borderRadius: '50%',
-                          marginTop: 6,
-                          flexShrink: 0,
-                          background: n.read ? 'var(--color-border-strong)' : 'var(--color-primary)',
-                        }}
-                      />
-                      <div>
-                        <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--color-text-muted)' }}>{n.type}</div>
-                        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)' }}>{n.text}</div>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* User Info / Profile Dropdown */}
+        {/* Account menu */}
         <div ref={profileRef} style={{ position: 'relative' }}>
           <button
+            ref={profileButtonRef}
+            type="button"
             className={shell['topbar-user-info']}
             style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+            aria-label="Account menu"
+            aria-haspopup="menu"
+            aria-expanded={isProfileOpen}
+            aria-controls={menuId}
             onClick={() => {
-              setIsProfileOpen(!isProfileOpen);
-              setIsNotificationsOpen(false);
+              if (isProfileOpen) { closeProfile(false); return; }
+              focusRequest.current = 'first';
+              setIsProfileOpen(true);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown') { event.preventDefault(); focusRequest.current = 'first'; setIsProfileOpen(true); }
+              else if (event.key === 'ArrowUp') { event.preventDefault(); focusRequest.current = 'last'; setIsProfileOpen(true); }
             }}
           >
             <div className={shell['topbar-user-avatar']} style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
@@ -347,7 +302,7 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
             <div className={shell['topbar-user-details']}>
               <span className={shell['topbar-user-name']}>{user.name}</span>
               <span className={shell['topbar-user-role']} style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
-                {ROLE_LABELS[user.role as Role]}
+                {functionsLabel}
               </span>
             </div>
           </button>
@@ -359,51 +314,44 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', margin: 0 }}>{user.email}</p>
               </div>
 
-              <div style={{ borderTop: '1px solid var(--color-border)', padding: 'var(--space-2)' }}>
-                <button className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`} style={{ width: '100%', justifyContent: 'flex-start' }} onClick={() => setIsProfileOpen(false)}>
+              <div id={menuId} role="menu" aria-label="Account" onKeyDown={onMenuKeyDown} style={{ borderTop: '1px solid var(--color-border)', padding: 'var(--space-2)' }}>
+                <button role="menuitem" tabIndex={-1} ref={(el) => { menuItemRefs.current[0] = el; }} className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`} style={{ width: '100%', justifyContent: 'flex-start' }} onClick={() => { closeProfile(false); router.push('/profile'); }}>
                   <User size={16} /> My Profile
                 </button>
 
                 <button
+                  role="menuitem"
+                  tabIndex={-1}
+                  ref={(el) => { menuItemRefs.current[1] = el; }}
                   className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}
                   style={{ width: '100%', justifyContent: 'flex-start' }}
                   onClick={() => {
-                    setUiMessage('Location feature coming soon.');
-                    setIsProfileOpen(false);
-                  }}
-                >
-                  <MapPin size={16} /> Location
-                </button>
-
-                <button
-                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}
-                  style={{ width: '100%', justifyContent: 'flex-start' }}
-                  onClick={() => {
-                    setIsProfileOpen(false);
-                    if (isDashboardPath) {
-                      window.dispatchEvent(new Event('salescrm:refresh-dashboard'));
-                      logAction({ userId: user.id, userName: user.name, userRole: user.role, action: 'update', collection: 'System', details: 'Refreshed dashboard from My Dashboards.' });
-                    } else {
-                      router.push('/sales-crm/dashboard');
-                      logAction({ userId: user.id, userName: user.name, userRole: user.role, action: 'update', collection: 'System', details: 'Opened dashboard from My Dashboards.' });
-                    }
+                    closeProfile(false);
+                    if (isDashboardPath) window.dispatchEvent(new Event('salescrm:refresh-dashboard'));
+                    else router.push('/sales-crm/dashboard');
                   }}
                 >
                   <LayoutDashboard size={16} /> My Dashboards
                 </button>
 
                 <button
+                  role="menuitem"
+                  tabIndex={-1}
+                  ref={(el) => { menuItemRefs.current[2] = el; }}
                   className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}
                   style={{ width: '100%', justifyContent: 'flex-start' }}
                   onClick={() => {
+                    closeProfile(false);
                     router.push('/sales-crm/settings');
-                    setIsProfileOpen(false);
                   }}
                 >
                   <Settings size={16} /> Settings
                 </button>
 
                 <button
+                  role="menuitem"
+                  tabIndex={-1}
+                  ref={(el) => { menuItemRefs.current[3] = el; }}
                   className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}
                   style={{ width: '100%', justifyContent: 'flex-start', color: 'var(--color-danger)' }}
                   onClick={() => {
@@ -419,22 +367,6 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
         </div>
       </div>
 
-      {/* UI Message Modal */}
-      {uiMessage && (
-        <div className={ui['ui-modal-overlay']} onClick={() => setUiMessage(null)}>
-          <div className={ui['ui-modal']} onClick={(e) => e.stopPropagation()}>
-            <div className={ui['ui-modal-body']}>
-              <h3 className={ui['ui-modal-title']}>Notice</h3>
-              <p style={{ marginTop: 8, color: 'var(--color-text-secondary)' }}>{uiMessage}</p>
-            </div>
-            <div className={ui['ui-modal-footer']}>
-              <button className={`${ui['ui-btn']} ${ui['ui-btn-primary']}`} onClick={() => setUiMessage(null)}>
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {leadImportOpen && (
         <ImportWorkflowDialog
           key={importOwnerId ?? 'anonymous'}
