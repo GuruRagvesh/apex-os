@@ -69,7 +69,8 @@ describe('F-U10 Sales CRM queries are not persisted', () => {
     const a = memoryStorage(); const b = memoryStorage();
     saveQueryCache(withCrm, a, 'u1', NOW);
     saveQueryCache(without, b, 'u1', NOW);
-    const strip = (s: string) => JSON.stringify(JSON.parse(s).state.queries.map(({ dataUpdatedAt: _d, ...rest }: any) => rest));
+    // Two clients built a millisecond apart differ only in their own clocks (dehydratedAt and state.dataUpdatedAt); nothing else may.
+    const strip = (s: string) => JSON.stringify(JSON.parse(s).state.queries.map(({ dehydratedAt: _h, state: { dataUpdatedAt: _d, ...state }, ...rest }: any) => ({ ...rest, state })));
     expect(strip(a.getItem(cacheKeyFor('u1')) as string)).toBe(strip(b.getItem(cacheKeyFor('u1')) as string));
   });
 
