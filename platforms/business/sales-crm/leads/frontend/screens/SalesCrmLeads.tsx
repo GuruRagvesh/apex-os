@@ -283,15 +283,12 @@ function LeadsPageContent() {
   } else {
     content = (
       <>
+        {/* Familiar placement: approval work appears before the KPIs, filters and lead table. */}
+        <OwnershipPipeline key={userId} onOpenLead={handleSelectLead} />
+
         <div className={styles["lead-list-summary-row"]}>
           <LeadStats stats={stats} active={(filters.kpi as LeadKpiCardKey | undefined) ?? "total"} onSelect={handleSelectKpi} />
           <div className={styles["lead-list-toolbar"]}>
-            {canCreate && (
-              <>
-                <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => goTo((p) => p.set("action", "add"))}>Add Lead</button>
-                <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => goTo((p) => p.set("action", "add-linkedin"))}>Add LinkedIn Lead</button>
-              </>
-            )}
             <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["lead-list-columns-button"]}`} onClick={() => void leadsQuery.refetch()} title="Refresh" aria-label="Refresh leads">
               <RefreshCw size={18} aria-hidden="true" />
             </button>
@@ -373,8 +370,6 @@ function LeadsPageContent() {
         {leads.length === 0 && !leadsQuery.isFetching && !loadError && (
           <p className={styles["lead-table-empty"]}>{canCreate ? "No leads yet. Use Add Lead to create the first one." : "No leads yet."}</p>
         )}
-        {/* WP-11b: the approval pipeline sits below the list, as in the standalone CRM. Keyed by person so nothing carries over on an account switch. */}
-        <OwnershipPipeline key={userId} onOpenLead={handleSelectLead} />
         {showColumnManager && <ColumnManager columns={columns} setColumns={handleSetColumns} onClose={() => setShowColumnManager(false)} />}
       </>
     );

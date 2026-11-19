@@ -81,8 +81,11 @@ describe('WP-21A preserved operational surfaces', () => {
 
   it('keeps Leads figures, filters, LinkedIn creation, columns and ownership approvals', () => {
     for (const marker of ['Total Leads', 'Active Leads', 'Pending Follow-ups', 'Qualified Leads']) expect(source.leadStats).toContain(marker);
-    for (const marker of ['Add LinkedIn Lead', 'Add Lead', 'Columns', '<LeadFilters', '<LeadList']) expect(source.leads).toContain(marker);
+    for (const marker of ['Add LinkedIn Lead', 'Add Lead']) expect(source.topbar).toContain(marker);
+    for (const marker of ['Columns', '<LeadFilters', '<LeadList']) expect(source.leads).toContain(marker);
     expect(source.ownership).toContain('Ownership Approval Pipeline');
+    expect(source.leads.indexOf('<OwnershipPipeline')).toBeLessThan(source.leads.indexOf('<LeadStats'));
+    expect(source.topbar).toContain("entitlement.actions.includes('leads.create')");
   });
 
   it('keeps Clients and Trainers directories with the familiar figures and views', () => {

@@ -81,7 +81,7 @@ describe("A3 Topbar and Sidebar controls", () => {
   });
 
   it("hamburger and theme toggle are 44 x 44, actions, account button and menu items are at least 44, below 1024px", () => {
-    expect(block).toMatch(/\.topbar-hamburger,\s*\.topbar-theme-toggle \{ width: 44px; height: 44px; \}/);
+    expect(block).toMatch(/\.topbar-hamburger,\s*\.topbar-theme-toggle \{ width: 44px; height: 44px; flex: 0 0 44px; \}/);
     expect(block).toMatch(/\.topbar-actions button,\s*\.topbar-user-info,\s*\.topbar-menu-item \{ min-width: 44px; min-height: 44px; \}/);
     expect(block).toMatch(/\.topbar-search input \{ min-height: 44px; \}/);
   });
@@ -97,9 +97,11 @@ describe("A3 Topbar and Sidebar controls", () => {
     }
   });
 
-  it("the Import shortcut is no longer hidden on the narrowest screens (only the page icon is)", () => {
-    expect(compact(inQuery(shell, "(max-width: 480px)"))).toMatch(/\.topbar-page-icon \{ display: none; \}/);
-    expect(compact(inQuery(shell, "(max-width: 480px)"))).not.toMatch(/topbar-import/);
+  it("the narrowest Topbar hides its duplicate page title, while all action shortcuts remain", () => {
+    const phone = compact(inQuery(shell, "(max-width: 480px)"));
+    expect(phone).toMatch(/\.topbar-left \{ display: none; \}/);
+    expect(phone).toMatch(/\.topbar-page-icon \{ display: none; \}/);
+    expect(phone).not.toMatch(/topbar-import|topbar-actions/);
   });
 });
 

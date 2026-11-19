@@ -23,6 +23,7 @@ import {
   Search,
   BarChart3,
   Import,
+  Linkedin,
   Plus,
   Sun,
   Moon,
@@ -111,7 +112,9 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
   const entitlement = useSalesCrmAccess((state) => state.entitlement);
 
   const isDashboardPath = pathname === '/sales-crm' || pathname === '/sales-crm/dashboard';
-  const showAddLead = isPageOrChild(pathname, '/sales-crm/leads');
+  const onLeadsPage = isPageOrChild(pathname, '/sales-crm/leads');
+  const canCreateLeads = entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes('leads.create');
+  const showAddLead = onLeadsPage && canCreateLeads;
   // The import button exists only when the evaluated entitlement holds the action for this page. No role is consulted, and
   // without the action there is no button to refuse.
   const importAction = importActionFor(pathname);
@@ -268,11 +271,22 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
             {showAddLead && (
               <button
                 className={`${ui['ui-btn']} ${ui['ui-btn-primary']} ${ui['ui-btn-sm']}`}
+                aria-label="Add LinkedIn lead"
+                title="Add LinkedIn lead"
+                onClick={() => router.push('/sales-crm/leads?action=add-linkedin')}
+              >
+                <Linkedin size={16} aria-hidden="true" />
+                <span className="hidden lg:inline">Add LinkedIn Lead</span>
+              </button>
+            )}
+            {showAddLead && (
+              <button
+                className={`${ui['ui-btn']} ${ui['ui-btn-primary']} ${ui['ui-btn-sm']}`}
                 aria-label="Add lead"
                 title="Add lead"
                 onClick={() => router.push('/sales-crm/leads?action=add')}
               >
-                <Plus size={16} />
+                <Plus size={16} aria-hidden="true" />
                 <span className="hidden lg:inline">Add Lead</span>
               </button>
             )}

@@ -53,7 +53,7 @@ const USER = { id: 'u-e2e', email: 'e2e@example.test', name: 'Asha Rao', role: {
 const ENTITLEMENT = {
   hasWorkspaceAccess: true, status: 'ACTIVE', accessSource: 'EXPLICIT_GRANT', startsAt: null, expiresAt: null,
   functions: ['SALES', 'LEADERSHIP'],
-  actions: ['crm.workspace.open', 'leads.view', 'leads.import', 'requirements.manage', 'deals.work', 'clients.view', 'trainers.view', 'database.view', 'database.import', 'database.manage', 'analytics.view', 'crm.settings.manage', 'crm.audit.view'],
+  actions: ['crm.workspace.open', 'leads.view', 'leads.create', 'leads.import', 'requirements.manage', 'deals.work', 'clients.view', 'trainers.view', 'database.view', 'database.import', 'database.manage', 'analytics.view', 'crm.settings.manage', 'crm.audit.view'],
   scope: { level: 'COMPANY', overridden: false }, evaluatedAt: new Date().toISOString(),
 };
 const NOTIFICATIONS = [
@@ -412,5 +412,25 @@ test.describe('WP-21A S2 familiar shell smoke', () => {
       await open(page, route);
       await expect(page.getByRole('banner').getByRole('searchbox')).toHaveCount(0);
     }
+  });
+});
+
+test.describe('WP-21A S3 familiar Leads placement', () => {
+  test('approval work precedes KPIs and the three header entries are present once', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, '/sales-crm/leads');
+
+    const pipeline = page.getByRole('region', { name: 'Ownership approval pipeline' });
+    const totalLeads = page.getByText('Total Leads', { exact: true });
+    await expect(pipeline).toBeVisible();
+    await expect(totalLeads).toBeVisible();
+    expect(await pipeline.evaluate((node, kpi) => Boolean(node.compareDocumentPosition(kpi as Node) & Node.DOCUMENT_POSITION_FOLLOWING), await totalLeads.elementHandle())).toBe(true);
+
+    await expect(page.getByRole('button', { name: 'Import leads' })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Add LinkedIn lead' })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Add lead', exact: true })).toHaveCount(1);
+
+    await page.getByRole('button', { name: 'Add LinkedIn lead' }).click();
+    await expect(page).toHaveURL(/\/sales-crm\/leads\?action=add-linkedin$/);
   });
 });

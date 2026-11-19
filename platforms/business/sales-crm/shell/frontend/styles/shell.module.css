@@ -580,6 +580,10 @@
 
 /* The page icon drops out on the narrowest screens; the Import shortcut stays (icon only) so it can always be reached. */
 @media (max-width: 480px) {
+  .topbar-left {
+    display: none;
+  }
+
   .topbar-page-icon {
     display: none;
   }
@@ -595,6 +599,7 @@
   .topbar-theme-toggle {
     width: 44px;
     height: 44px;
+    flex: 0 0 44px;
   }
 
   .topbar-actions button,

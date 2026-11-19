@@ -48,14 +48,15 @@ edit. Later WP-21A slices must update the gap state and tests when they implemen
 - **G4 — Search honesty (Slice 2):** Dashboard search opens Leads; Leads, Requirements, Deals, Clients, Trainers and
   Database searches update both the URL and the real page filter. Analytics, Settings and detail pages render no shell
   search until they have a real target.
+- **G3 — Leads placement (Slice 3):** Ownership Approval Pipeline appears above the figures, filters and table. The
+  evaluated `leads.create` action exposes Add LinkedIn Lead and Add Lead once in the Topbar, while `leads.import`
+  independently controls Import; the page no longer duplicates either create entry.
 
 ## Open parity gaps
 
 - **G2 — Requirement Sourcing:** restore the four familiar scoped figures and default dense table with inline entry
   points. Port the committed source formulas exactly. In particular, Delayed means no progress for three days; it is not
   merely a training start date in the past. Keep the card view and detail screen as additional views.
-- **G3 — Leads placement:** move Ownership Approval Pipeline above the lead figures, filters and table. Reconcile header
-  actions so Import, Add LinkedIn Lead and Add Lead are familiar and not duplicated.
 - **G5 — Settings familiarity:** restore the familiar searchable labels while continuing to link profile/password,
   users and access to their canonical Apex owners. Never remount the legacy browser-only stores.
 - **G6 — Template continuity:** audit the six committed-source defaults and prepare deterministic, validated WP-22

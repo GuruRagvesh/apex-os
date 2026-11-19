@@ -234,8 +234,9 @@ describe("page heading for every live page, list and detail", () => {
 });
 
 
-describe("Add Lead button path matching", () => {
+describe("familiar Leads header actions", () => {
   const addLead = () => screen.queryByRole("button", { name: "Add lead" });
+  const addLinkedInLead = () => screen.queryByRole("button", { name: "Add LinkedIn lead" });
   it.each([
     ["/sales-crm/leads", "/sales-crm/leads", true], ["/sales-crm/leads/abc", "/sales-crm/leads", true], ["/sales-crm/leads/a/b", "/sales-crm/leads", true],
     ["/sales-crm/leads-evil", "/sales-crm/leads", false], ["/sales-crm/leadsX", "/sales-crm/leads", false], ["/sales-crm/leads_old", "/sales-crm/leads", false],
@@ -246,9 +247,10 @@ describe("Add Lead button path matching", () => {
 
   it.each([["/sales-crm/leads"], ["/sales-crm/leads/abc"], ["/sales-crm/leads/abc/def"]])("shows Add Lead on %s", (path) => {
     mockPath = path;
-    entitle([]);
+    entitle(["leads.create"]);
     renderTopbar();
     expect(addLead()).toBeInTheDocument();
+    expect(addLinkedInLead()).toBeInTheDocument();
   });
 
   it.each([
@@ -256,34 +258,43 @@ describe("Add Lead button path matching", () => {
     ["/sales-crm"], ["/sales-crm/dashboard"], ["/sales-crm/deals"], ["/sales-crm/clients"], ["/sales-crm/database"], ["/other/leads"],
   ])("shows no Add Lead on %s", (path) => {
     mockPath = path;
-    entitle(["leads.import", "database.import"]);
+    entitle(["leads.create", "leads.import", "database.import"]);
     renderTopbar();
     expect(addLead()).not.toBeInTheDocument();
+    expect(addLinkedInLead()).not.toBeInTheDocument();
   });
 
-  it("Add Lead goes to the add form on a real Leads page", () => {
+  it("the two create actions open their existing secure forms", () => {
     mockPath = "/sales-crm/leads";
-    entitle([]);
+    entitle(["leads.create"]);
     renderTopbar();
     fireEvent.click(addLead() as HTMLElement);
     expect(push).toHaveBeenCalledWith("/sales-crm/leads?action=add");
+    fireEvent.click(addLinkedInLead() as HTMLElement);
+    expect(push).toHaveBeenCalledWith("/sales-crm/leads?action=add-linkedin");
   });
 
-  it("Add Lead and the lead import use the same route rule: either both appear on a Leads page, or neither on a look-alike", () => {
-    for (const [path, expected] of [["/sales-crm/leads", true], ["/sales-crm/leads/x", true], ["/sales-crm/leads-evil", false], ["/sales-crm/leadsX", false]] as const) {
-      mockPath = path;
-      entitle(["leads.import"]);
-      const view = renderTopbar();
-      expect(Boolean(addLead())).toBe(expected);
-      expect(Boolean(importButton())).toBe(expected);
-      view.unmount();
-    }
+  it("gates import and both create entries by their evaluated actions", () => {
+    mockPath = "/sales-crm/leads";
+    entitle(["leads.import"]);
+    const importOnly = renderTopbar();
+    expect(importButton()).toBeInTheDocument();
+    expect(addLead()).not.toBeInTheDocument();
+    expect(addLinkedInLead()).not.toBeInTheDocument();
+    importOnly.unmount();
+
+    entitle(["leads.create"]);
+    renderTopbar();
+    expect(importButton()).not.toBeInTheDocument();
+    expect(addLead()).toBeInTheDocument();
+    expect(addLinkedInLead()).toBeInTheDocument();
   });
 
   it("the source matches the Leads route only through the shared exact-or-child helper", () => {
     const source = readSource("components", "Topbar.tsx");
-    expect(source).toMatch(/const showAddLead = isPageOrChild\(pathname, '\/sales-crm\/leads'\)/);
-    expect(source).not.toMatch(/showAddLead = pathname\.startsWith/);
+    expect(source).toMatch(/const onLeadsPage = isPageOrChild\(pathname, '\/sales-crm\/leads'\)/);
+    expect(source).toMatch(/const showAddLead = onLeadsPage && canCreateLeads/);
+    expect(source).not.toMatch(/onLeadsPage = pathname\.startsWith/);
     expect(source).toMatch(/isPageOrChild\(pathname, '\/sales-crm\/leads'\)\) return 'leads\.import'/);
   });
 });

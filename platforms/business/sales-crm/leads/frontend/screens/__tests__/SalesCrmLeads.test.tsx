@@ -94,11 +94,12 @@ describe("Leads screen: loading and states", () => {
     expect(await screen.findByText("Company 1")).toBeInTheDocument();
   });
 
-  it("says what to do when there are no leads, and only offers Add Lead to someone who may create", async () => {
+  it("keeps the empty guidance without duplicating the Topbar create actions", async () => {
     mockApi.getAll.mockResolvedValue([]);
     mount();
     expect(await screen.findByText(/No leads yet\. Use Add Lead/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add Lead" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add Lead" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add LinkedIn Lead" })).not.toBeInTheDocument();
   });
 
   it("hides Add Lead without leads.create and refuses the add form it is asked for", async () => {
@@ -179,14 +180,14 @@ describe("Leads screen: a lead opened by its address", () => {
 });
 
 describe("Leads screen: the ownership approval pipeline (WP-11b)", () => {
-  it("is mounted below the list and asks the server for the requests this person may see", async () => {
+  it("is mounted above the figures and list, and asks the server for the requests this person may see", async () => {
     mockOwnership.list.mockResolvedValue([makeRequest()]);
     mount();
     await screen.findByText("Company 1");
     expect(await screen.findByText("1 pending")).toBeInTheDocument();
-    const list = screen.getAllByRole("table")[0];
     const pipeline = screen.getByRole("region", { name: "Ownership approval pipeline" });
-    expect(list.compareDocumentPosition(pipeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // after the list, not before it
+    const totalLeads = screen.getByText("Total Leads");
+    expect(pipeline.compareDocumentPosition(totalLeads) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(mockOwnership.list).toHaveBeenCalled();
   });
 
