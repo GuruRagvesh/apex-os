@@ -4,6 +4,7 @@ import { InsightsAvailabilityService } from '../../src/modules/platform/insights
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { SalesInsightsService } from '../../src/modules/platform/insights/sales/sales-insights.service';
 import { SalesInsightsController } from '../../src/modules/platform/insights/sales/sales-insights.controller';
+import { mayRead } from '../../src/modules/platform/insights/insights-dashboards';
 import {
   DEPARTMENT_NOTE,
   LEAD_STEPS,
@@ -121,6 +122,11 @@ describe('sales overview: switch, roles and scope', () => {
     await expect(service.overview(hr)).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.lead.findMany).not.toHaveBeenCalled();
     expect(prisma.followUp.findMany).not.toHaveBeenCalled();
+  });
+
+  it('the availability flag is true for admins only, so HR never gets the sidebar entry', () => {
+    expect([admin, superAdmin, deptAdmin].map((u) => mayRead(u, 'sales'))).toEqual([true, true, true]);
+    expect([hr, hrManager, employee, lead, manager].map((u) => mayRead(u, 'sales'))).toEqual([false, false, false, false, false]);
   });
 
   it('admin and super admin: the whole company, no filter on leads; deals are never read', async () => {
