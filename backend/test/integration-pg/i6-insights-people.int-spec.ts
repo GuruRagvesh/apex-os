@@ -26,40 +26,46 @@
  *   GAURI             B  no period, joined 2023-07-01 (profile), kind not set, probation not recorded
  *   HARI              A  no period, no joining date                 <- left out: no dates
  *   INDU              A  2024-01-01 -> 2026-09-30  exit COMPLETED, final pay released
- *   JAI               B  2024-02-01 ->         deactivated (sign-in off), period still open
+ *   JAI               B  2024-02-01 ->         deactivated (sign-in off), period still open  <- no end date: left out
  *   KAVYA             A  2023-01-01 -> 2026-06-30, rehired 2026-07-01 ->   one span (no join, no leave)
  *   LALIT             A  2022-01-01 -> 2026-05-15, rehired 2026-10-20 -> on probation
  *   MIRA              B  2025-01-01 -> 2026-10-31  exit CLEARED: all settled, final pay ready to release
  *   NIKHIL            A  2025-08-01 ->  profile last working day 2026-12-10, no exit case
  *   OM                A  2024-09-01 ->  Contract; scheduled move to B on 25 Nov
  *   PIA               A  2025-04-01 ->  " full-time " typed by hand; exit WITHDRAWN (last day was 25 Nov)
+ *   UMA               A  2023-03-01 ->         archived (sign-in off), period still open     <- no end date: left out
+ *   VED               A  2024-06-01 ->  sign-in off, period open, profile last working day 2026-08-20
+ *                                              -> counted up to 20 Aug, left in Aug
  *   SYS    system account, period open   <- never counted
  *
  * Whole company (admin, HR), 19 Nov:
- *   works here = ADM HR RAVI QUINN ASHA BINA ESHA FARID GAURI JAI KAVYA LALIT NIKHIL OM PIA = 15
- *     left out, no dates: HARI = 1; counted with sign-in off: JAI = 1
+ *   works here = ADM HR RAVI QUINN ASHA BINA ESHA FARID GAURI KAVYA LALIT NIKHIL OM PIA = 14
+ *     left out, no dates: HARI = 1; left out, sign-in off with no end date: JAI, UMA = 2
  *   joined this month = ASHA (3 Nov), BINA (19 Nov) = 2
  *   left this month   = DEV (10 Nov) = 1   (FARID's last day is today: still here)
  *   serving notice    = ESHA, FARID = 2   (PIA withdrew)
  *   on probation      = ASHA, BINA, LALIT = 3; not recorded: GAURI = 1
  *   exits not finished = DEV (clearance open), MIRA (final pay not released) = 2
  *   months (people at month end / joined / left):
- *     12 people span the whole year so far (ADM HR RAVI QUINN ESHA FARID GAURI JAI KAVYA OM PIA NIKHIL)
- *     Apr 12 + DEV INDU LALIT MIRA = 16 / 0 / 0
- *     May 16 - LALIT = 15 / 0 / 1;  Jun 15 / 0 / 0;  Jul 15 / 0 / 0 (KAVYA's rehire is not a join);  Aug 15 / 0 / 0
- *     Sep 15 (INDU's last day is 30 Sep, still counted on it) / 0 / 1
- *     Oct 15 - INDU + LALIT = 15 / 1 / 1 (MIRA, last day 31 Oct)
- *     Nov (19th) 15 - DEV - MIRA + ASHA + BINA = 15 / 2 / 1;  Dec to Mar: —
- *   departments: A = ADM HR RAVI ASHA FARID KAVYA LALIT NIKHIL OM PIA = 10; B = QUINN BINA ESHA GAURI JAI = 5
- *   kinds: Contract 1 (OM), Full-time 12, Intern 1 (BINA), not set 1 (GAURI)
+ *     11 people span the whole year so far (ADM HR RAVI QUINN ESHA FARID GAURI KAVYA OM PIA NIKHIL);
+ *     JAI and UMA are left out of every month end (no end date)
+ *     Apr 11 + DEV INDU LALIT MIRA VED = 16 / 0 / 0
+ *     May 16 - LALIT = 15 / 0 / 1;  Jun 15 / 0 / 0;  Jul 15 / 0 / 0 (KAVYA's rehire is not a join)
+ *     Aug 15 - VED = 14 / 0 / 1
+ *     Sep 14 (INDU's last day is 30 Sep, still counted on it) / 0 / 1
+ *     Oct 14 - INDU + LALIT = 14 / 1 / 1 (MIRA, last day 31 Oct)
+ *     Nov (19th) 14 - DEV - MIRA + ASHA + BINA = 14 / 2 / 1;  Dec to Mar: —
+ *   departments: A = ADM HR RAVI ASHA FARID KAVYA LALIT NIKHIL OM PIA = 10; B = QUINN BINA ESHA GAURI = 4
+ *   kinds: Contract 1 (OM), Full-time 11, Intern 1 (BINA), not set 1 (GAURI)
  *   coming (A to Z): BINA joining 19 Nov, CHETAN joining 1 Dec, ESHA leaving 5 Dec,
  *     FARID leaving 19 Nov, NIKHIL leaving 10 Dec, OM moving 25 Nov to B
  *   exits (A to Z): DEV, ESHA, FARID, MIRA
  *
  * Admin with top-bar department B (B's people plus the admin):
- *   works here = ADM BINA ESHA GAURI JAI QUINN = 6; joined 1 (BINA); left 0; serving notice 1 (ESHA);
+ *   works here = ADM BINA ESHA GAURI QUINN = 5 (JAI left out, sign-in off); joined 1 (BINA); left 0; serving notice 1 (ESHA);
  *   probation 1 (BINA); exits not finished 1 (MIRA); coming BINA, CHETAN, ESHA.
- * Earlier day 31 Oct (company): works here 15 (MIRA still here on her last day; ASHA, BINA not yet);
+ * Earlier day 31 Oct (company): works here 14 (MIRA still here on her last day; ASHA, BINA not yet;
+ *   JAI, UMA left out = 2);
  *   joined in Oct 1 (LALIT); left in Oct 0 (MIRA leaves after the 31st); right-now numbers "—".
  * Employee, team lead, manager: refused.
  */
@@ -112,6 +118,8 @@ const P: Record<string, Seed> = {
   NIKHIL: { role: 'EMPLOYEE', dept: DA, name: 'Nikhil I6', lastWorkingDate: '2026-12-10', periods: [['2025-08-01', null, 'CONFIRMED']] },
   OM: { role: 'EMPLOYEE', dept: DA, name: 'Om I6', employmentType: 'Contract', periods: [['2024-09-01', null, 'CONFIRMED']] },
   PIA: { role: 'EMPLOYEE', dept: DA, name: 'Pia I6', employmentType: ' full-time ', periods: [['2025-04-01', null, 'CONFIRMED']] },
+  UMA: { role: 'EMPLOYEE', dept: DA, name: 'Uma I6', isActive: false, employmentState: 'DEACTIVATED', periods: [['2023-03-01', null, 'CONFIRMED']] },
+  VED: { role: 'EMPLOYEE', dept: DA, name: 'Ved I6', isActive: false, employmentState: 'DEACTIVATED', lastWorkingDate: '2026-08-20', periods: [['2024-06-01', null, 'CONFIRMED']] },
   SYS: { role: 'EMPLOYEE', dept: DA, name: 'I6 System', system: true, periods: [['2024-01-01', null, null]] },
 };
 const id = (key: string) => `u-i6-${key.toLowerCase()}`;
@@ -251,9 +259,9 @@ describe('I6 insights people numbers (PostgreSQL)', () => {
     for (const key of ['ADM', 'HR']) {
       const { data, audience } = await insights.overview(viewer(key));
       expect(audience.kind).toBe('COMPANY');
-      expect(data!.numbers).toEqual({ worksHere: 15, joinedThisMonth: 2, leftThisMonth: 1, servingNotice: 2, onProbation: 3, exitsNotFinished: 2 });
+      expect(data!.numbers).toEqual({ worksHere: 14, joinedThisMonth: 2, leftThisMonth: 1, servingNotice: 2, onProbation: 3, exitsNotFinished: 2 });
       expect(data!.leftOutNoDates).toBe(1);
-      expect(data!.countedButSwitchedOff).toBe(1);
+      expect(data!.leftOutSignInOff).toBe(2);
       expect(data!.probationNotRecorded).toBe(1);
     }
   });
@@ -262,8 +270,8 @@ describe('I6 insights people numbers (PostgreSQL)', () => {
     const { data } = await insights.overview(viewer('ADM'));
     const row = (people: number, joined: number, left: number) => ({ people, joined, left });
     expect(data!.months.map((m) => (m.people === null ? null : row(m.people, m.joined!, m.left!)))).toEqual([
-      row(16, 0, 0), row(15, 0, 1), row(15, 0, 0), row(15, 0, 0), row(15, 0, 0), row(15, 0, 1),
-      row(15, 1, 1), row(15, 2, 1), null, null, null, null,
+      row(16, 0, 0), row(15, 0, 1), row(15, 0, 0), row(15, 0, 0), row(14, 0, 1), row(14, 0, 1),
+      row(14, 1, 1), row(14, 2, 1), null, null, null, null,
     ]);
     expect(data!.months[7].countedOn).toBe('2026-11-19');
     expect(data!.months[5].countedOn).toBe('2026-09-30');
@@ -273,11 +281,11 @@ describe('I6 insights people numbers (PostgreSQL)', () => {
     const { data } = await insights.overview(viewer('ADM'));
     expect(data!.departments).toEqual([
       { id: DA, name: 'I6 Alpha', people: 10 },
-      { id: DB, name: 'I6 Beta', people: 5 },
+      { id: DB, name: 'I6 Beta', people: 4 },
     ]);
     expect(data!.staffKinds).toEqual([
       { kind: 'Contract', people: 1 },
-      { kind: 'Full-time', people: 12 },
+      { kind: 'Full-time', people: 11 },
       { kind: 'Intern', people: 1 },
       { kind: null, people: 1 },
     ]);
@@ -303,17 +311,19 @@ describe('I6 insights people numbers (PostgreSQL)', () => {
   it('admin with top-bar department B: B\'s people plus the admin', async () => {
     const { data, audience } = await insights.overview(viewer('ADM', { viewDepartmentId: DB }));
     expect(audience.departmentId).toBe(DB);
-    expect(data!.numbers).toEqual({ worksHere: 6, joinedThisMonth: 1, leftThisMonth: 0, servingNotice: 1, onProbation: 1, exitsNotFinished: 1 });
+    expect(data!.numbers).toEqual({ worksHere: 5, joinedThisMonth: 1, leftThisMonth: 0, servingNotice: 1, onProbation: 1, exitsNotFinished: 1 });
     expect(names(data!.coming!.rows)).toEqual(['Bina I6', 'Chetan I6', 'Esha I6']);
     expect(names(data!.exits!)).toEqual(['Esha I6', 'Mira I6']);
     expect(data!.leftOutNoDates).toBe(0);
+    expect(data!.leftOutSignInOff).toBe(1);
   });
 
   it('an earlier day (31 Oct): counts for that day, right-now numbers are "—"', async () => {
     const { data } = await insights.overview(viewer('HR'), '2026-10-31');
     expect(data!.isToday).toBe(false);
-    expect(data!.numbers).toEqual({ worksHere: 15, joinedThisMonth: 1, leftThisMonth: 0, servingNotice: null, onProbation: null, exitsNotFinished: null });
-    expect(data!.months[6]).toEqual({ month: '2026-10', countedOn: '2026-10-31', people: 15, joined: 1, left: 0 });
+    expect(data!.leftOutSignInOff).toBe(2);
+    expect(data!.numbers).toEqual({ worksHere: 14, joinedThisMonth: 1, leftThisMonth: 0, servingNotice: null, onProbation: null, exitsNotFinished: null });
+    expect(data!.months[6]).toEqual({ month: '2026-10', countedOn: '2026-10-31', people: 14, joined: 1, left: 0 });
     expect(data!.months[7].people).toBeNull();
     expect(data!.exits).toBeNull();
   });
