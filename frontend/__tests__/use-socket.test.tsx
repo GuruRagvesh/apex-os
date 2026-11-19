@@ -123,6 +123,23 @@ describe('F-U5 socket lifecycle', () => {
     expect(onSocketReconnect).toHaveBeenCalledTimes(1);
   });
 
+  it('a live socket reconnect also tells the optional onSocketReconnected callback once; a retired one tells nobody', () => {
+    const onSocketReconnected = jest.fn();
+    signIn('u1', 'tok-1');
+    mount({ onSocketReconnected });
+    const oldReconnect = sockets[0].managerHandlers.get('reconnect')!;
+    sockets[0].managerHandlers.get('reconnect')!();
+    expect(onSocketReconnected).toHaveBeenCalledTimes(1);
+    expect(onSocketReconnected).toHaveBeenCalledWith();
+    expect(onSocketReconnect).toHaveBeenCalledTimes(1);
+    signIn('u2', 'tok-2');
+    oldReconnect();
+    expect(onSocketReconnected).toHaveBeenCalledTimes(1);
+    expect(onSocketReconnect).toHaveBeenCalledTimes(1);
+    sockets[1].managerHandlers.get('reconnect')!();
+    expect(onSocketReconnected).toHaveBeenCalledTimes(2);
+  });
+
   it('logout disconnects and opens nothing; unmount disconnects', () => {
     signIn('u1', 'tok-1');
     const { unmount } = mount();

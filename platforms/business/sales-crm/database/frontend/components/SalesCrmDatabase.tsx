@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@apex/sales-crm-shared";
-import { salesCrmImportExportApi, salesCrmMasterDataApi, type SalesCrmMasterCollectionPath, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { SALES_CRM_DATABASE_CHANGED_EVENT, salesCrmImportExportApi, salesCrmMasterDataApi, type SalesCrmMasterCollectionPath, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { CollectionType, DatabaseRecord } from "../lib/database-schema";
 import DatabaseSection from "./DatabaseSection";
 import DatabaseModal from "./DatabaseModal";
@@ -62,23 +62,39 @@ function DatabasePageContent() {
   const importOpen = importFor !== null && importFor === userId && canImport;
   const setImportOpen = useCallback((open: boolean) => setImportFor(open ? userId : null), [userId]);
 
-  const load = useCallback(async () => {
-    setLoading(true); setError(null);
+  // `background` is a realtime refresh: the table stays on screen, and a failed refresh keeps what is shown (a refusal still
+  // reaches the workspace guard through the API client).
+  const load = useCallback(async (background = false) => {
+    if (!background) { setLoading(true); setError(null); }
     try {
       const entries = await Promise.all(DATASETS.map(async ({ name }) => [name, await salesCrmMasterDataApi.listAll<DatabaseRecord>(PATHS[name])] as const));
       setRecords(Object.fromEntries(entries));
-    } catch (loadError) { setError(messageFrom(loadError)); }
-    finally { setLoading(false); }
+      if (background) setError(null);
+    } catch (loadError) { if (!background) setError(messageFrom(loadError)); }
+    finally { if (!background) setLoading(false); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  // The first read starts a microtask after the effect, so the effect body itself sets no state.
+  useEffect(() => { void Promise.resolve().then(() => load()); }, [load]);
+  // Realtime (WP-20 S5): this screen keeps its data in component state, so the workspace tells it, with no detail, that the
+  // master data may have changed; it re-reads through the same authorized calls as on open.
+  useEffect(() => {
+    const onChanged = () => { void load(true); };
+    window.addEventListener(SALES_CRM_DATABASE_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(SALES_CRM_DATABASE_CHANGED_EVENT, onChanged);
+  }, [load]);
 
   useEffect(() => {
     const section = searchParams.get("section");
-    if (section) setSelectedDataset(sectionFromQuery(section));
-    if (searchParams.get("action") !== "add") return;
-    const requested = sectionFromQuery(section);
-    if (requested === "Trainers" && canManage) { setModalCollection(requested); setModalRecord(null); }
-    else if (!canManage) setNotice("You do not have permission to add master-data records.");
+    const wantsAdd = searchParams.get("action") === "add";
+    // The screen state follows the address a microtask later, so the effect body itself sets none.
+    void Promise.resolve().then(() => {
+      if (section) setSelectedDataset(sectionFromQuery(section));
+      if (!wantsAdd) return;
+      const requested = sectionFromQuery(section);
+      if (requested === "Trainers" && canManage) { setModalCollection(requested); setModalRecord(null); }
+      else if (!canManage) setNotice("You do not have permission to add master-data records.");
+    });
+    if (!wantsAdd) return;
     const params = new URLSearchParams(searchParams.toString()); params.delete("action");
     router.replace(`${pathname}${params.size ? `?${params}` : ""}`);
   }, [canManage, pathname, router, searchParams]);

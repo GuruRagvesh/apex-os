@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { classifyCrmError } from "@apex/sales-crm-shared";
-import { salesCrmCommunicationsApi, type SalesCrmCommunicationRecord } from "@apex/sales-crm-shared/api";
+import { SALES_CRM_COMMUNICATIONS_CHANGED_EVENT, salesCrmCommunicationsApi, type SalesCrmCommunicationRecord } from "@apex/sales-crm-shared/api";
 import styles from "./MessageComposer.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -67,6 +67,13 @@ export default function CommunicationHistory({ leadId, refreshKey = 0 }: Props) 
   }, [leadId]);
 
   useEffect(() => { void load(null); }, [load, refreshKey]);
+  // Realtime (WP-20 S5): history is component state, so the workspace tells it, with no detail, that a message may have
+  // been logged; it re-reads the first page of this lead through the same authorized call.
+  useEffect(() => {
+    const onChanged = () => { void load(null); };
+    window.addEventListener(SALES_CRM_COMMUNICATIONS_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(SALES_CRM_COMMUNICATIONS_CHANGED_EVENT, onChanged);
+  }, [load]);
 
   const loadMore = () => {
     if (!cursor) return;

@@ -32,6 +32,8 @@ export interface SocketEvents {
   /** WP-20: receives the validated envelope only. Handling (query invalidation, session guard) belongs to the Sales CRM layout. */
   onSalesCrmChanged?: (envelope: SalesCrmChangedEnvelope) => void;
   onSalesCrmAccessChanged?: (envelope: SalesCrmAccessChangedEnvelope) => void;
+  /** The transport reconnected after a drop. Carries nothing; the Sales CRM layout uses it to recover missed events. */
+  onSocketReconnected?: () => void;
 }
 
 /** The only envelope version this client understands; any other value is dropped, never guessed at. */
@@ -112,7 +114,11 @@ export function useSocket(events: SocketEvents = {}): void {
     // failed (their polling is backed off). Every useSocket() on the page
     // reports to one shared coordinator, so staggered reconnects of the
     // page's sockets start a single refetch, not one each.
-    const onReconnect = () => { if (!retired) void onSocketReconnect(queryClient); };
+    const onReconnect = () => {
+      if (retired) return;
+      void onSocketReconnect(queryClient);
+      eventsRef.current.onSocketReconnected?.();
+    };
     socket.io.on('reconnect', onReconnect);
 
     return () => {

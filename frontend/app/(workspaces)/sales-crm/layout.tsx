@@ -1,14 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@apex/core-identity';
 import { SALES_CRM_FORBIDDEN_EVENT } from '@apex/shared-auth';
 import { Clock, Lock, ShieldAlert } from 'lucide-react';
-import { SalesCrmShell, canOpenRoute, firstOpenRoute, isRouteLive, routeForPath, seesUnmigratedPreview } from '@apex/sales-crm-shell';
-import { SALES_CRM_WORKSPACE_CODES, describeNoAccess, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
+import { SalesCrmShell, canOpenRoute, firstOpenRoute, isRouteLive, routeForPath, seesUnmigratedPreview, useSalesCrmSessionGuard } from '@apex/sales-crm-shell';
+import { SALES_CRM_WORKSPACE_CODES, createSalesCrmRealtime, describeNoAccess, useSalesCrmAccess, type SalesCrmRealtime } from '@apex/sales-crm-shared/api';
+import { useSocket } from '@/hooks/useSocket';
 
 // Shared shell + access gate for the whole /sales-crm route tree (Phase 0E).
 //
@@ -22,14 +24,60 @@ import { SALES_CRM_WORKSPACE_CODES, describeNoAccess, useSalesCrmAccess } from '
 // SALES_CRM_* code; the authenticated client announces it, this layout
 // re-reads the entitlement once, and if workspace access is gone it returns
 // the person to Apex Home with a notice. The Apex session is kept.
+//
+// Realtime (WP-20 S5): this layout owns the workspace's ONE socket. A `sales-crm:changed` hint refetches the screens on
+// show through their normal authorized reads; `sales-crm:access-changed` re-reads the entitlement and ends the visit when
+// access is gone; a reconnect recovers missed events at most every 30 s. The session guard purges every cached CRM query
+// when the account changes or the person leaves. Nothing is ever rendered from a socket payload.
 export default function SalesCrmLayout({ children }: { children: React.ReactNode }) {
   const { user, isAuthenticated, hasHydrated } = useAuthStore();
   const router = useRouter();
   const pathname = usePathname() ?? '/sales-crm';
   const { entitlement, state, userId, refresh } = useSalesCrmAccess();
   const hadAccess = useRef(false);
-  const leaving = useRef(false);
   const lastForbiddenRefresh = useRef(0);
+  const queryClient = useQueryClient();
+  const { leaveWorkspace } = useSalesCrmSessionGuard({
+    notify: (message) => toast(message, { icon: '🔒', duration: 6000, id: 'sales-crm-access-ended' }),
+  });
+
+  // One realtime controller per signed-in account; it is dropped (pending work and duplicate memory included) when the
+  // account changes, so an event meant for the previous account can never act on the next one.
+  const realtimeRef = useRef<SalesCrmRealtime | null>(null);
+  const realtimeUserId = hasHydrated && isAuthenticated ? user?.id ?? null : null;
+  useEffect(() => {
+    if (!realtimeUserId) return;
+    const controller = createSalesCrmRealtime({
+      queryClient,
+      userId: realtimeUserId,
+      getAuthUserId: () => useAuthStore.getState().user?.id,
+      getAccess: () => useSalesCrmAccess.getState(),
+      refreshAccess: (id) => useSalesCrmAccess.getState().refresh(id),
+      notify: () => toast('New Sales CRM notification', { id: 'sales-crm-new-notification' }),
+    });
+    realtimeRef.current = controller;
+    return () => {
+      controller.dispose();
+      if (realtimeRef.current === controller) realtimeRef.current = null;
+    };
+  }, [realtimeUserId, queryClient]);
+
+  // The workspace's single socket (the Apex TopBar is not mounted under /sales-crm).
+  useSocket({
+    onSalesCrmChanged: (envelope) => realtimeRef.current?.applySalesCrmRealtime(envelope),
+    onSalesCrmAccessChanged: () => {
+      const id = useAuthStore.getState().user?.id;
+      if (!id) return;
+      void (async () => {
+        const fresh = await useSalesCrmAccess.getState().refresh(id);
+        if (useAuthStore.getState().user?.id !== id) return; // the account changed while the answer was on its way
+        if (useSalesCrmAccess.getState().state !== 'ready') return; // check failed: stay; the server keeps refusing
+        if (!fresh?.hasWorkspaceAccess) leaveWorkspace(describeNoAccess(fresh).title + '. You are back on Apex OS Home.');
+        else void queryClient.invalidateQueries({ queryKey: ['sales-crm'], refetchType: 'active' }); // permissions may have changed: re-authorized reads
+      })();
+    },
+    onSocketReconnected: () => { realtimeRef.current?.recoverAfterReconnect(); },
+  });
 
   useEffect(() => {
     if (hasHydrated && !isAuthenticated) router.replace('/login');
@@ -48,13 +96,6 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
     lastPath.current = pathname;
     void refresh(user.id);
   }, [pathname, user?.id, refresh]);
-
-  const leaveWorkspace = useCallback((message: string) => {
-    if (leaving.current) return;
-    leaving.current = true;
-    toast(message, { icon: '🔒', duration: 6000, id: 'sales-crm-access-ended' });
-    router.replace('/dashboard');
-  }, [router]);
 
   // A CRM request refused by the backend: re-read once (throttled, so a burst
   // of failing requests cannot loop) and let the new answer decide.

@@ -129,8 +129,8 @@ function LeadsPageContent() {
     window.setTimeout(() => setNotice(null), NOTICE_MS);
   }, []);
 
-  // Account switch: drop everything that belonged to the previous person. The screen state is reset during
-  // render (the person changed), the cached server data in an effect.
+  // Account switch: drop the screen state that belonged to the previous person (reset during render). The cached server
+  // data is purged by the workspace's session guard (WP-20 S5), not here.
   const [seenUserId, setSeenUserId] = useState(userId);
   if (seenUserId !== userId) {
     setSeenUserId(userId);
@@ -139,10 +139,6 @@ function LeadsPageContent() {
     setDeleteError("");
     setShowColumnManager(false);
   }
-  useEffect(() => {
-    qc.removeQueries({ queryKey: ["sales-crm"], predicate: (query) => query.queryKey[2] !== userId });
-  }, [userId, qc]);
-
   const invalidateLeads = useCallback(() => {
     void qc.invalidateQueries({ queryKey: ["sales-crm", "leads", userId] });
     void qc.invalidateQueries({ queryKey: ["sales-crm", "lead", userId] });

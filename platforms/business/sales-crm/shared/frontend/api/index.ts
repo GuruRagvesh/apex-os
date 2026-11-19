@@ -116,3 +116,15 @@ export type {
   SalesCrmScopeLevel,
   SalesCrmFunctionId,
 } from './sales-crm-access-api';
+
+// WP-20 S5: realtime refresh. A socket envelope is a refresh hint: this turns it into a refetch of the screens on show.
+export {
+  createSalesCrmRealtime,
+  SALES_CRM_TOPIC_RESOURCES,
+  SALES_CRM_COALESCE_MS,
+  SALES_CRM_DEDUPE_SIZE,
+  SALES_CRM_RECOVERY_COOLDOWN_MS,
+  SALES_CRM_DATABASE_CHANGED_EVENT,
+  SALES_CRM_COMMUNICATIONS_CHANGED_EVENT,
+} from './sales-crm-realtime';
+export type { SalesCrmRealtime, SalesCrmRealtimeOptions, SalesCrmRealtimeEnvelope } from './sales-crm-realtime';

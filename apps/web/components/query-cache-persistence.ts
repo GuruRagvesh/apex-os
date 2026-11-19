@@ -15,6 +15,9 @@
 //     but the user signed in now. Logout and a change of user delete it.
 //   - Queries can opt out with `meta: { persist: false }` (large or sensitive
 //     payloads such as file previews).
+//   - Sales CRM queries (keys that start with "sales-crm") are NEVER written, and any that an older version already
+//     wrote are removed when the cache is restored: CRM data is business-sensitive, access can be revoked at any moment,
+//     and a cached answer from yesterday must never outlive the permission that produced it (WP-20 D10).
 //   - Storage problems (quota, private mode, corrupt JSON) are swallowed: the
 //     app then simply behaves as before, loading from the backend.
 
@@ -37,6 +40,10 @@ export interface KeyValueStorage {
   readonly length: number;
 }
 
+/** Sales CRM data is never persisted; see the rules above. */
+export const NEVER_PERSISTED_KEY_ROOT = 'sales-crm';
+const isNeverPersisted = (queryKey: readonly unknown[]) => queryKey[0] === NEVER_PERSISTED_KEY_ROOT;
+
 interface Saved {
   v: number;
   userId: string;
@@ -56,6 +63,15 @@ export function restoreQueryCache(client: QueryClient, storage: KeyValueStorage,
       storage.removeItem(cacheKeyFor(userId));
       return false;
     }
+    // Migration: drop any Sales CRM queries an earlier version saved, and rewrite the entry without them.
+    const state = saved.state as { queries?: Array<{ queryKey?: readonly unknown[] }> } | null;
+    if (state && Array.isArray(state.queries)) {
+      const kept = state.queries.filter((query) => !(Array.isArray(query?.queryKey) && isNeverPersisted(query.queryKey)));
+      if (kept.length !== state.queries.length) {
+        saved.state = { ...state, queries: kept };
+        storage.setItem(cacheKeyFor(userId), JSON.stringify(saved));
+      }
+    }
     hydrate(client, saved.state as any);
     return true;
   } catch {
@@ -68,7 +84,7 @@ export function restoreQueryCache(client: QueryClient, storage: KeyValueStorage,
 export function saveQueryCache(client: QueryClient, storage: KeyValueStorage, userId: string, now = Date.now()): boolean {
   try {
     const state = dehydrate(client, {
-      shouldDehydrateQuery: (q) => q.state.status === 'success' && q.meta?.persist !== false && q.state.dataUpdatedAt > now - MAX_AGE_MS,
+      shouldDehydrateQuery: (q) => q.state.status === 'success' && q.meta?.persist !== false && !isNeverPersisted(q.queryKey) && q.state.dataUpdatedAt > now - MAX_AGE_MS,
     });
     const body = JSON.stringify({ v: QUERY_CACHE_VERSION, userId, savedAt: now, state } satisfies Saved);
     if (body.length > MAX_BYTES) {
