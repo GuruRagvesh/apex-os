@@ -7,6 +7,8 @@ import { LeaveInsightsController } from '../../src/modules/platform/insights/lea
 import {
   LEAVE_NUMBERS,
   dayCover,
+  isApproved,
+  isApprovedAtReviewStep,
   leaveKind,
   owesProof,
   waitingFor,
@@ -16,6 +18,17 @@ const ist = (date: string, hhmm = '00:00') => new Date(`${date}T${hhmm}:00.000+0
 
 describe('leave rules', () => {
   const day = { start: ist('2026-11-19'), next: ist('2026-11-20') };
+
+  it('approved means status APPROVED at any stage; "at a review step" is approved with a stage other than COMPLETE (FU5, FU6)', () => {
+    expect(isApproved({ status: 'APPROVED', approvalStage: 'COMPLETE' })).toBe(true);
+    expect(isApproved({ status: 'APPROVED', approvalStage: 'MANAGER_REVIEW' })).toBe(true);
+    expect(isApproved({ status: 'PENDING', approvalStage: 'MANAGER_REVIEW' })).toBe(false);
+    expect(isApprovedAtReviewStep({ status: 'APPROVED', approvalStage: 'COMPLETE' })).toBe(false);
+    expect(isApprovedAtReviewStep({ status: 'APPROVED', approvalStage: 'MANAGER_REVIEW' })).toBe(true);
+    expect(isApprovedAtReviewStep({ status: 'APPROVED', approvalStage: 'HR_REVIEW' })).toBe(true);
+    expect(isApprovedAtReviewStep({ status: 'PENDING', approvalStage: 'HR_REVIEW' })).toBe(false);
+    expect(isApprovedAtReviewStep({ status: 'REJECTED', approvalStage: 'MANAGER_REVIEW' })).toBe(false);
+  });
 
   it('a request covers a company day when its instants overlap that day; a half day counts half', () => {
     expect(dayCover({ startDate: ist('2026-11-19'), endDate: ist('2026-11-19'), isHalfDay: false }, day.start, day.next)).toBe(1);
