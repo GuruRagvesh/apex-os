@@ -11,8 +11,9 @@
  * Sun 22 Nov. Tickets' 14 days: 6 to 19 Nov. Financial year 2026-2027.
  *
  * Stand-ins (the same ones the source dashboards' own tests use): processing
- * mode = OFFICIAL (and SHADOW in one test), the `company` switch = on and
- * every other switch OFF (the page must not depend on them), the company
+ * mode = OFFICIAL (and SHADOW in one test), the `insights` switches (every
+ * dashboard on, unless a test says otherwise; the real availability service
+ * reads them), the company
  * calendar = Monday to Friday, leave length = Monday-to-Friday days, comp off
  * none, shift and leave policy versions read plainly. Everything else is real.
  *
@@ -82,7 +83,7 @@ import { ProjectsInsightsService } from '../../src/modules/platform/insights/pro
 import { PeopleInsightsService } from '../../src/modules/platform/insights/people/people-insights.service';
 import { DataHealthInsightsService } from '../../src/modules/platform/insights/data-health/data-health-insights.service';
 import { CompanyInsightsService } from '../../src/modules/platform/insights/company/company-insights.service';
-import { NOT_OFFICIAL_NOTE } from '../../src/modules/platform/insights/company/company.definitions';
+import { NOT_OFFICIAL_NOTE, SWITCHED_OFF_NOTE } from '../../src/modules/platform/insights/company/company.definitions';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const NOW = new Date('2026-11-19T06:00:00.000Z');
@@ -172,12 +173,15 @@ function ticket(id: string, owner: string | null, data: Record<string, unknown>)
   };
 }
 
-function build(prisma: PrismaService, mode: 'OFFICIAL' | 'SHADOW') {
+const ALL_ON = { company: true, attendance: true, leave: true, tickets: true, projects: true, people: true, dataHealth: true };
+
+function build(prisma: PrismaService, mode: 'OFFICIAL' | 'SHADOW', switches: Record<string, boolean> = ALL_ON) {
   const tva = new TVAService({ get: () => undefined } as any);
   jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
   const scopes = new InsightsScopeService(new OperationalHierarchyScopeService(prisma));
-  // Only the company switch is on: the other dashboards' switches must not matter.
-  const availability = new InsightsAvailabilityService({ get: async () => ({ company: true }) } as any, { mode: async () => ({ mode }) } as any);
+  // The real availability service, reading an `insights` setting the test controls.
+  const settings = { get: async (key: string) => (key === 'insights' ? switches : undefined) };
+  const availability = new InsightsAvailabilityService(settings as any, { mode: async () => ({ mode }) } as any);
   const leaveBalance = {
     getLeaveBalance: async () => { throw new Error('must not be called'); },
     getDurationForRequest: async (start: Date, end: Date, isHalfDay: boolean) => {
@@ -401,6 +405,93 @@ describe('I9 insights company today (PostgreSQL)', () => {
     expect(data!.numbers.projectsBehind).toBe(1);
     expect(data!.numbers.waitingForDecision).toBe(2);
     expect(data!.departments!.map((r) => [r.inToday, r.expectedToday])).toEqual([[null, null], [null, null]]);
+  });
+
+  const spyAll = (x: ReturnType<typeof build>) => ({
+    attendance: [jest.spyOn(x.attendance, 'today'), jest.spyOn(x.attendance, 'month')],
+    leave: [jest.spyOn(x.leave, 'overview')],
+    tickets: [jest.spyOn(x.tickets, 'overview')],
+    projects: [jest.spyOn(x.projects, 'overview')],
+    people: [jest.spyOn(x.people, 'overview')],
+    dataHealth: [jest.spyOn(x.dataHealth, 'overview')],
+  });
+
+  it('only the company switch on: all six numbers null, "Not switched on yet", no source read', async () => {
+    const off = build(prisma, 'OFFICIAL', { company: true });
+    const spies = spyAll(off);
+    const res = await off.company.overview(viewer(ADM));
+    const data = res.data!;
+    expect(data.numbers).toEqual({
+      inToday: { value: null, of: null },
+      onLeaveToday: null,
+      ticketsOverdue: null,
+      projectsBehind: null,
+      joinedThisMonth: null,
+      leftThisMonth: null,
+      waitingForDecision: null,
+    });
+    expect(Object.values(data.sources).every((v) => v === 'SWITCHED_OFF')).toBe(true);
+    expect(Object.values(data.sourceNotes).every((v) => v === SWITCHED_OFF_NOTE)).toBe(true);
+    for (const spy of Object.values(spies).flat()) expect(spy).not.toHaveBeenCalled();
+    expect([data.todayStates, data.usualDay, data.departments, data.waiting, data.ticketWeeks, data.projects, data.trust, data.asOf]).toEqual(
+      [null, null, null, null, null, null, null, null],
+    );
+    // None of the seeded data is in the response: no department name either.
+    expect(JSON.stringify(res)).not.toContain('I9 ');
+  });
+
+  it('company + attendance on: only "3 of 5 people are in today" and the attendance parts', async () => {
+    const on = build(prisma, 'OFFICIAL', { company: true, attendance: true });
+    const spies = spyAll(on);
+    const { data } = await on.company.overview(viewer(ADM));
+    expect(data!.numbers).toEqual({
+      inToday: { value: 3, of: 5 },
+      onLeaveToday: null,
+      ticketsOverdue: null,
+      projectsBehind: null,
+      joinedThisMonth: null,
+      leftThisMonth: null,
+      waitingForDecision: null,
+    });
+    expect(data!.todayStates).toEqual({ in: 2, inLate: 1, leave: 1, notIn: 1, toCheck: 0, expected: 5 });
+    expect(data!.usualDay).toEqual({ value: 2, of: 3 });
+    // Attendance column only (Alpha 3 of 3, Beta 0 of 2); every other column null.
+    expect(data!.departments).toEqual([
+      { id: DA, name: 'I9 Alpha', inToday: 3, expectedToday: 3, onLeave: null, overdueTickets: null, missingDetails: null },
+      { id: DB, name: 'I9 Beta', inToday: 0, expectedToday: 2, onLeave: null, overdueTickets: null, missingDetails: null },
+    ]);
+    expect([data!.waiting, data!.ticketWeeks, data!.projects, data!.trust]).toEqual([null, null, null, null]);
+    expect(data!.sourceNotes.leave).toBe(SWITCHED_OFF_NOTE);
+    expect(data!.sourceNotes.attendance).toBeNull();
+    for (const spy of spies.attendance) expect(spy).toHaveBeenCalledTimes(1);
+    for (const spy of [...spies.leave, ...spies.tickets, ...spies.projects, ...spies.people, ...spies.dataHealth]) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('company + tickets on: only the overdue number (2), the ticket weeks and the overdue column', async () => {
+    const on = build(prisma, 'OFFICIAL', { company: true, tickets: true });
+    const spies = spyAll(on);
+    const { data } = await on.company.overview(viewer(ADM));
+    expect(data!.numbers).toEqual({
+      inToday: { value: null, of: null },
+      onLeaveToday: null,
+      ticketsOverdue: 2,
+      projectsBehind: null,
+      joinedThisMonth: null,
+      leftThisMonth: null,
+      waitingForDecision: null,
+    });
+    expect(data!.ticketWeeks).toEqual([
+      { from: '2026-11-09', to: '2026-11-15', created: 2, finished: 0, soFar: false },
+      { from: '2026-11-16', to: '2026-11-22', created: 2, finished: 1, soFar: true },
+    ]);
+    // T1 in Alpha, T2 in Beta; only departments with an overdue ticket appear.
+    expect(data!.departments).toEqual([
+      { id: DA, name: 'I9 Alpha', inToday: null, expectedToday: null, onLeave: null, overdueTickets: 1, missingDetails: null },
+      { id: DB, name: 'I9 Beta', inToday: null, expectedToday: null, onLeave: null, overdueTickets: 1, missingDetails: null },
+    ]);
+    expect([data!.todayStates, data!.usualDay, data!.waiting, data!.projects, data!.trust]).toEqual([null, null, null, null, null]);
+    expect(spies.tickets[0]).toHaveBeenCalledTimes(1);
+    for (const spy of [...spies.attendance, ...spies.leave, ...spies.projects, ...spies.people, ...spies.dataHealth]) expect(spy).not.toHaveBeenCalled();
   });
 
   it('admins only: HR and employees are refused', async () => {
