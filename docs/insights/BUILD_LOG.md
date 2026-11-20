@@ -73,6 +73,17 @@ Never called: `LeaveBalanceService.getLeaveBalance` and `PolicyVersionService.re
 | 5 | Diff against staging is new files plus the three allowed edits; nothing under `prisma/` | PASS |
 | 6 | All switches off; nothing merged | PASS. Code defaults are all `false`. The throwaway databases were set back to all off after A5. No pull request is merged. |
 
+**Owner decision, later on 20 Nov: count every approved leave (FU5)**
+- The Leave dashboard and "leave left" now count every APPROVED request, whatever its approval stage.
+- Hand-worked changes in `i2`, all caused by R4 (ADM, approved at stage HR_REVIEW, 19 Nov):
+  - on leave today goes from 1.5 to 2.5;
+  - ADM appears on Thursday in "who is off this week" (Thursday total goes from 1.5 to 2.5);
+  - planned leave goes from 5 to 6;
+  - ADM's leave left goes from "—" to 12 of 14.
+- `i2b` case 8 now matches the existing service (11 of 14).
+- Re-checked on the final branch: typecheck PASS; insights unit tests 235 of 235; all 13 insights PostgreSQL suites together 104 of 104; guard scripts identical to staging.
+- The change touches only files in the insights leave folder and its tests, so Part A is unaffected.
+
 **Not checked**
 - The frontend in a browser after B1 (the "Not switched on yet" lines).
 - B2 with the leave authority switch on **and** a real working calendar seeded.
