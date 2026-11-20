@@ -29,13 +29,11 @@
  *
  * Status: PROPOSED. Nothing here is an approved KPI.
  */
-import { addDays, businessDateOf } from '../insights-period';
+import { businessDateOf } from '../insights-period';
+import { employmentSpans, signInOffNoEndOnSpans, spanCovering, type EmploymentSpan } from '../shared/sign-in-off';
 
 /** One unbroken stretch of employment, 'yyyy-MM-dd', end inclusive (the last working day). Null end = still employed. */
-export interface Span {
-  start: string;
-  end: string | null;
-}
+export type Span = EmploymentSpan;
 
 export interface PeriodRow {
   startDate: Date;
@@ -50,6 +48,8 @@ export interface PersonDates {
 
 /**
  * The employment spans of one person, or null when there are no dates to go by.
+ * The rule lives in ../shared/sign-in-off.ts (employmentSpans), shared with
+ * Data health so both pages agree on who is left out:
  *
  *  - With employment periods: each period from its start to its end. An open
  *    period of someone whose profile carries a last working day on or after
@@ -63,33 +63,7 @@ export interface PersonDates {
  * so a rehire that closed an old open period the day before is not a leave
  * and a join.
  */
-export function spansOf(person: PersonDates): Span[] | null {
-  const lwd = person.lastWorkingDate ? businessDateOf(person.lastWorkingDate) : null;
-  let raw: Span[];
-  if (person.employmentPeriods.length > 0) {
-    raw = person.employmentPeriods.map((p) => {
-      const start = businessDateOf(p.startDate);
-      if (p.endDate) return { start, end: businessDateOf(p.endDate) };
-      return { start, end: lwd && lwd >= start ? lwd : null };
-    });
-  } else if (person.joiningDate) {
-    const start = businessDateOf(person.joiningDate);
-    raw = [{ start, end: lwd && lwd >= start ? lwd : null }];
-  } else {
-    return null;
-  }
-  raw.sort((a, b) => a.start.localeCompare(b.start));
-  const out: Span[] = [];
-  for (const span of raw) {
-    const last = out[out.length - 1];
-    if (last && (last.end === null || addDays(last.end, 1) >= span.start)) {
-      if (last.end !== null) last.end = span.end === null ? null : span.end > last.end ? span.end : last.end;
-      continue;
-    }
-    out.push({ ...span });
-  }
-  return out;
-}
+export const spansOf: (person: PersonDates) => Span[] | null = employmentSpans;
 
 /** Works here on a date: a span covers it. */
 export function worksOn(spans: Span[], date: string): boolean {
@@ -104,11 +78,7 @@ export function worksOn(spans: Span[], date: string): boolean {
  * (and counted aside), never guessed. Someone not active whose span has a
  * real end (period end or profile last working day) still counts up to it.
  */
-export function isSignInOffNoEnd(isActive: boolean, spans: Span[], date: string): boolean {
-  if (isActive) return false;
-  const span = spanOn(spans, date);
-  return span !== null && span.end === null;
-}
+export const isSignInOffNoEnd: (isActive: boolean, spans: Span[], date: string) => boolean = signInOffNoEndOnSpans;
 
 /** Works here on a date and is not a sign-in-off-with-no-end-date case. */
 export function countsOn(isActive: boolean, spans: Span[], date: string): boolean {
@@ -126,9 +96,7 @@ export function leftBetween(spans: Span[], from: string, to: string): number {
 }
 
 /** The span covering a date, or null. */
-export function spanOn(spans: Span[], date: string): Span | null {
-  return spans.find((s) => s.start <= date && (s.end === null || s.end >= date)) ?? null;
-}
+export const spanOn: (spans: Span[], date: string) => Span | null = spanCovering;
 
 /** ExitCase states that are still open (exit.service.ts:21). */
 export const OPEN_EXIT_STATES = ['NOTICE_RUNNING', 'CLEARANCE_IN_PROGRESS', 'CLEARED'] as const;
