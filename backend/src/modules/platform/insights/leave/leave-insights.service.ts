@@ -15,6 +15,7 @@ import {
   daysBetweenDates,
   isApproved,
   isPending,
+  APPROVED_WHERE,
   leaveKind,
   overlaps,
   owesProof,
@@ -137,8 +138,7 @@ export class LeaveInsightsService {
     const yearApproved = await this.prisma.leaveRequest.findMany({
       where: {
         userId,
-        status: 'APPROVED',
-        approvalStage: 'COMPLETE',
+        ...APPROVED_WHERE,
         startDate: { gte: this.tva.companyDayStart(fyBounds.start), lte: this.tva.companyDayEnd(fyBounds.end) },
       },
       select: LEAVE_SELECT,
@@ -163,7 +163,7 @@ export class LeaveInsightsService {
     const [nearby, pending, proofOwed, yearApproved, people, days] = await Promise.all([
       // Approved leave touching this week or next week (today is in this week).
       this.prisma.leaveRequest.findMany({
-        where: { ...inScope, status: 'APPROVED', approvalStage: 'COMPLETE', startDate: { lt: nextWeek.end }, endDate: { gte: week.start } },
+        where: { ...inScope, ...APPROVED_WHERE, startDate: { lt: nextWeek.end }, endDate: { gte: week.start } },
         select: LEAVE_SELECT,
       }),
       this.prisma.leaveRequest.findMany({ where: { ...inScope, ...this.notViewer(scope), status: 'PENDING' }, select: LEAVE_SELECT }),
@@ -173,7 +173,7 @@ export class LeaveInsightsService {
       }),
       // Approved leave of this year: the same window as the leave balance.
       this.prisma.leaveRequest.findMany({
-        where: { ...inScope, status: 'APPROVED', approvalStage: 'COMPLETE', startDate: { gte: yearStart, lte: yearEnd } },
+        where: { ...inScope, ...APPROVED_WHERE, startDate: { gte: yearStart, lte: yearEnd } },
         select: LEAVE_SELECT,
       }),
       this.peopleInScope(scope),
@@ -389,29 +389,14 @@ export class LeaveInsightsService {
     for (const c of credits) creditCount.set(c.employeeId, (creditCount.get(c.employeeId) ?? 0) + 1);
 
     const paidPool = (PAID_POOL_TYPES as readonly string[]);
-    // Paid leave marked APPROVED whose approval chain never reached COMPLETE
-    // (the approve path used while the two-stage chain is switched off leaves
-    // the stage at MANAGER_REVIEW). LeaveBalanceService.getLeaveBalance counts
-    // these as taken; this layer does not treat them as approved. Rather than
-    // show a leave-left figure that disagrees with the leave screens, that
-    // person's leave left is unknown ("—"). Proven against getLeaveBalance in
-    // test/integration-pg/i2b-insights-leave-left-parity.int-spec.ts.
-    const stageIncomplete = await this.prisma.leaveRequest.findMany({
-      where: {
-        userId: { in: ids },
-        status: 'APPROVED',
-        approvalStage: { not: 'COMPLETE' },
-        type: { in: [...PAID_POOL_TYPES] },
-        startDate: { gte: this.tva.companyDayStart(fyBounds.start), lte: this.tva.companyDayEnd(fyBounds.end) },
-      },
-      select: { userId: true },
-    });
-    const unclear = new Set(stageIncomplete.map((r) => r.userId));
+    // yearApproved holds every APPROVED request, whatever its approval stage
+    // (leave.definitions.ts isApproved), the same set getLeaveBalance counts.
+    // Proven against it in i2b-insights-leave-left-parity.int-spec.ts.
     return people
       .map((person) => {
         const rows = yearApproved.filter((r) => r.userId === person.id && paidPool.includes(r.type));
         const lengths = rows.map((r) => durations.get(r.id)?.paid ?? null);
-        const taken = unclear.has(person.id) || lengths.some((l) => l == null) ? null : sum(lengths as number[]);
+        const taken = lengths.some((l) => l == null) ? null : sum(lengths as number[]);
         const allocation = allocations.get(person.id) ?? null;
         const mine = days?.filter((d) => d.userId === person.id) ?? [];
         return {
