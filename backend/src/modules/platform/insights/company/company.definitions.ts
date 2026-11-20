@@ -24,12 +24,12 @@ import type { DashboardKey } from '../insights-dashboards';
 import { addDays } from '../insights-period';
 
 export const COMPANY_NUMBERS: NumberDefinition[] = [
-  { id: 'inToday', label: 'people are in today', sentence: 'From Attendance', rule: 'People who came in today, out of people expected today. The same number as the Attendance overview.' },
-  { id: 'onLeaveToday', label: 'are on leave today', sentence: 'From Leave', rule: 'People whose approved leave covers today; a half-day leave counts as half. The same number as the Leave overview.' },
-  { id: 'ticketsOverdue', label: 'tickets are overdue', sentence: 'From Tickets', rule: 'Open tickets past their due time right now; blocked tickets are paused and not counted. The same number as the Tickets overview.' },
-  { id: 'projectsBehind', label: 'projects are behind', sentence: 'From Projects', rule: 'Running projects with at least one overdue ticket, or whose planned end day has passed. The same number as the Projects overview.' },
-  { id: 'joinedLeft', label: 'joined and left this month', sentence: 'From People', rule: 'People whose work started between the 1st of this month and today, and people whose last working day was this month, before today. The same numbers as the People overview.' },
-  { id: 'waitingForDecision', label: 'things wait for a decision', sentence: 'Leave, fixes, transfers, exits', rule: 'Requests still waiting for a decision. The same number as Data health.' },
+  { id: 'inToday', label: 'Present', info: 'Punched in today, out of those expected. Same as the Attendance page.', rule: 'People who came in today, out of people expected today. The same number as the Attendance overview.' },
+  { id: 'onLeaveToday', label: 'On leave', info: 'Approved leave covering today. A half day counts as half. Same as Leave.', rule: 'People whose approved leave covers today; a half-day leave counts as half. The same number as the Leave overview.' },
+  { id: 'ticketsOverdue', label: 'Overdue tickets', info: 'Open tickets past their due time. Blocked tickets are not counted.', rule: 'Open tickets past their due time right now; blocked tickets are paused and not counted. The same number as the Tickets overview.' },
+  { id: 'projectsBehind', label: 'Delayed projects', info: 'Running projects with an overdue ticket, or past their planned end day.', rule: 'Running projects with at least one overdue ticket, or whose planned end day has passed. The same number as the Projects overview.' },
+  { id: 'joinedLeft', label: 'Joined / left', info: 'Joined this month (+), and left this month before today (−).', rule: 'People whose work started between the 1st of this month and today, and people whose last working day was this month, before today. The same numbers as the People overview.' },
+  { id: 'waitingForDecision', label: 'Pending approvals', info: 'Requests still waiting for a decision. Same as Data health.', rule: 'Requests still waiting for a decision. The same number as Data health.' },
 ];
 
 /** Shown in place of the attendance numbers when processing is not official. */
