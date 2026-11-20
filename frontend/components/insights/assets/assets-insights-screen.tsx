@@ -2,7 +2,6 @@
 
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ClipboardList, IndianRupee, Laptop, PackageCheck, UserCheck, Wrench } from 'lucide-react';
 import { formatCompanyDate } from '@/lib/company-date';
 import { useInsightsAvailability } from '../use-insights-availability';
 import type { Availability } from '../insights-types';
@@ -17,13 +16,13 @@ import { currentMonthKey, formatDate, formatDays, formatMonthLong, formatMonthSh
 import { TONE, type Tone } from '../tokens';
 import { assetsOverviewKey, getAssetsOverview } from './assets-api';
 import type { AssetsData, HolderItemRow } from './assets-types';
-import { ASSET_WORDS as W, OWNERSHIP_WORDS, WHOLE_COMPANY_ONLY } from './assets-words';
+import { ASSET_CARDS as C, ASSET_WORDS as W, OWNERSHIP_WORDS, WHOLE_COMPANY_ONLY, WHOLE_COMPANY_ONLY_INFO } from './assets-words';
 
 function LoadingTiles() {
   return (
     <TileRow>
       {Array.from({ length: 6 }, (_, i) => (
-        <NumberTile key={i} loading value="" label="" sentence="" icon={Laptop} />
+        <NumberTile key={i} loading value="" label="" />
       ))}
     </TileRow>
   );
@@ -40,7 +39,7 @@ function AvailabilityGate({ allowed, children }: { allowed: (a: Availability) =>
 /** Assets overview for HR and admins (insights dashboard 07). */
 export function AssetsInsightsScreen() {
   return (
-    <InsightsPageFrame title="Assets" description="Who has which laptop or phone, and what it is costing.">
+    <InsightsPageFrame title="Assets">
       <AvailabilityGate allowed={(a) => a.dashboards.assets === true && a.audience === 'COMPANY'}>
         <AssetsView />
       </AvailabilityGate>
@@ -94,27 +93,26 @@ function AssetsBody({ data }: { data: AssetsData | undefined }) {
   const ready = !!data;
   const n = data?.numbers;
   const dept = data?.departmentView === true;
-  const companyOnly = (sentence: string) => (dept ? WHOLE_COMPANY_ONLY : sentence);
-  const unclear = data?.unclearItems ?? 0;
-  const itemsSentence = unclear > 0 ? `${formatNumber(unclear)} need a check` : W.items.sentence;
-  const repairSentence = data?.longestRepairDays != null ? `Longest has been ${formatDays(data.longestRepairDays)}` : W.inRepair.sentence;
-  const rentSentence = data?.rentRecords
-    ? data.rentRecords.records > 0
-      ? `${formatNumber(data.rentRecords.paid)} of ${formatNumber(data.rentRecords.records)} marked paid`
-      : 'No rent recorded for this month'
-    : W.rentThisMonth.sentence;
-  const rentLabel = data && !data.month.isCurrent ? `rent in ${formatMonthLong(data.month.key)}` : W.rentThisMonth.label;
+  const companyOnly = (info: string) => (dept ? WHOLE_COMPANY_ONLY_INFO : info);
+  const monthWord = data ? formatMonthLong(data.month.key) : null;
+  const rentInfo =
+    data?.rentRecords && monthWord
+      ? data.rentRecords.records > 0
+        ? `Rent recorded for ${monthWord}: ${formatNumber(data.rentRecords.paid)} of ${formatNumber(data.rentRecords.records)} marked paid.`
+        : `No rent recorded for ${monthWord}.`
+      : W.rentThisMonth.info;
+  const rentLabel = data && !data.month.isCurrent ? `Rent in ${formatMonthShort(data.month.key)}` : W.rentThisMonth.label;
   const leftOut = data?.leftOut;
 
   return (
     <>
       <TileRow>
-        <NumberTile loading={!ready} value={formatNumber(n?.items)} {...W.items} sentence={companyOnly(itemsSentence)} icon={Laptop} tone="info" />
-        <NumberTile loading={!ready} value={formatNumber(n?.withPeople)} {...W.withPeople} icon={UserCheck} tone="success" />
-        <NumberTile loading={!ready} value={formatNumber(n?.spare)} {...W.spare} sentence={companyOnly(W.spare.sentence)} icon={PackageCheck} tone="accent" />
-        <NumberTile loading={!ready} value={formatNumber(n?.inRepair)} {...W.inRepair} sentence={companyOnly(repairSentence)} icon={Wrench} tone="warning" />
-        <NumberTile loading={!ready} value={formatNumber(n?.requestsWaiting)} {...W.requestsWaiting} icon={ClipboardList} tone="neutral" />
-        <NumberTile loading={!ready} value={formatRupees(n?.rentThisMonth)} {...W.rentThisMonth} label={rentLabel} sentence={companyOnly(rentSentence)} icon={IndianRupee} tone="info" />
+        <NumberTile loading={!ready} value={formatNumber(n?.items)} {...W.items} info={companyOnly(W.items.info)} tone="neutral" />
+        <NumberTile loading={!ready} value={formatNumber(n?.withPeople)} {...W.withPeople} tone="success" />
+        <NumberTile loading={!ready} value={formatNumber(n?.spare)} {...W.spare} info={companyOnly(W.spare.info)} tone="info" />
+        <NumberTile loading={!ready} value={formatNumber(n?.inRepair)} {...W.inRepair} info={companyOnly(W.inRepair.info)} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.requestsWaiting)} {...W.requestsWaiting} tone="warning" />
+        <NumberTile loading={!ready} value={formatRupees(n?.rentThisMonth)} {...W.rentThisMonth} label={rentLabel} info={companyOnly(rentInfo)} tone="neutral" />
       </TileRow>
 
       {dept && data?.notes.department && <p className="text-xs text-apex-muted">{data.notes.department}</p>}
@@ -122,24 +120,23 @@ function AssetsBody({ data }: { data: AssetsData | undefined }) {
       <VisualGrid>
         <GridCell span="wide">
           <InsightsCard
-            n={1}
-            title="What do we have?"
-            subtitle={dept ? 'Items held by this department\'s people, by kind' : 'Items by kind: with people, spare, in repair'}
+            {...C.kinds}
+            info={dept ? "Items of each type held by this department's employees." : C.kinds.info}
             ready={ready}
             emptyText={dept ? 'Nobody in this department holds an item' : 'No items are registered'}
           >
             {() =>
               data && data.kinds.length > 0 ? (
                 <InsightsChart
-                  ariaLabel="Items by kind"
+                  ariaLabel="Assets by type"
                   data={data.kinds.map((k) => ({ kind: k.kind ?? 'No kind set', withPeople: k.withPeople, spare: k.spare, inRepair: k.inRepair }))}
                   xKey="kind"
                   series={
                     dept
-                      ? [{ key: 'withPeople', label: 'With people', tone: 'success' }]
+                      ? [{ key: 'withPeople', label: 'Assigned', tone: 'success' }]
                       : [
-                          { key: 'withPeople', label: 'With people', tone: 'success', stackId: 'items' },
-                          { key: 'spare', label: 'Spare', tone: 'info', stackId: 'items' },
+                          { key: 'withPeople', label: 'Assigned', tone: 'success', stackId: 'items' },
+                          { key: 'spare', label: 'Available', tone: 'info', stackId: 'items' },
                           { key: 'inRepair', label: 'In repair', tone: 'warning', stackId: 'items' },
                         ]
                   }
@@ -150,7 +147,7 @@ function AssetsBody({ data }: { data: AssetsData | undefined }) {
         </GridCell>
 
         <GridCell span="narrow">
-          <InsightsCard n={2} title="What are people asking for?" subtitle="Requests waiting, oldest first" ready={ready} emptyText="No requests are waiting">
+          <InsightsCard {...C.requests} ready={ready} emptyText="No requests are waiting">
             {() =>
               data && (data.requests.length > 0 || (leftOut?.requests ?? 0) > 0) ? (
                 <div className="flex flex-col gap-3">
@@ -169,7 +166,7 @@ function AssetsBody({ data }: { data: AssetsData | undefined }) {
         </GridCell>
 
         <GridCell span="wide">
-          <InsightsCard n={3} title="Who has what?" subtitle="A to Z, by person or the name as typed" ready={ready} emptyText="Nobody holds an item">
+          <InsightsCard {...C.holders} ready={ready} emptyText="Nobody holds an item">
             {() =>
               data && (data.holders.length > 0 || (leftOut?.holders ?? 0) > 0) ? (
                 <div className="flex flex-col gap-3">
@@ -177,12 +174,12 @@ function AssetsBody({ data }: { data: AssetsData | undefined }) {
                     rows={data.holders}
                     rowKey={(row) => row.id}
                     searchText={(row) => `${row.name} ${row.department?.name ?? ''} ${row.assetCode} ${row.item} ${row.kind ?? ''}`}
-                    searchLabel="Find a person or item"
+                    searchLabel="Find an employee or item"
                     emptyText="Nothing matches"
                     columns={[
                       {
                         key: 'name',
-                        header: 'Person',
+                        header: 'Employee',
                         render: (row) => (
                           <span className="inline-flex flex-wrap items-center gap-2">
                             <span className="font-semibold">{row.name}</span>
@@ -221,7 +218,7 @@ function AssetsBody({ data }: { data: AssetsData | undefined }) {
         </GridCell>
 
         <GridCell span="narrow">
-          <InsightsCard n={4} title="What is in repair, and for how long?" subtitle="Longest first" ready={ready} emptyText={dept ? WHOLE_COMPANY_ONLY : 'Nothing is in repair'}>
+          <InsightsCard {...C.repairs} ready={ready} emptyText={dept ? WHOLE_COMPANY_ONLY : 'Nothing is in repair'}>
             {() =>
               data?.repairs && data.repairs.length > 0 ? (
                 <PersonList
@@ -250,9 +247,7 @@ function AssetsBody({ data }: { data: AssetsData | undefined }) {
 
         <GridCell span="wide">
           <InsightsCard
-            n={5}
-            title="What are we paying in rent?"
-            subtitle={data ? `Rupees per month, ${formatMonthLong(data.year.from.slice(0, 7))} to ${formatMonthLong(data.year.to.slice(0, 7))}` : 'Rupees per month'}
+            {...C.rent}
             ready={ready}
             emptyText={dept ? WHOLE_COMPANY_ONLY : 'No rent is recorded'}
           >
@@ -265,7 +260,7 @@ function AssetsBody({ data }: { data: AssetsData | undefined }) {
                     xKey="month"
                     xTick={(m) => formatMonthShort(m)}
                     yFormat={(v) => formatRupees(v)}
-                    series={[{ key: 'rupees', label: 'Rent', tone: 'info' }]}
+                    series={[{ key: 'rupees', label: 'Rent', tone: 'neutral' }]}
                   />
                   <p className="text-xs text-apex-muted">A month with no rent records, or still ahead, is left empty.</p>
                 </div>
@@ -275,7 +270,7 @@ function AssetsBody({ data }: { data: AssetsData | undefined }) {
         </GridCell>
 
         <GridCell span="narrow">
-          <InsightsCard n={6} title="What needs a check?" subtitle="Records that do not add up" ready={ready}>
+          <InsightsCard {...C.checks} ready={ready}>
             {() =>
               data ? <CountLines lines={data.checks.map((c) => ({ key: c.kind, label: c.label, value: formatNumber(c.count) }))} /> : null
             }

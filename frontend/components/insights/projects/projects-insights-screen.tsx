@@ -3,7 +3,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, CheckCircle2, CircleDot, FolderKanban, Ticket, TriangleAlert } from 'lucide-react';
 import { formatCompanyDate } from '@/lib/company-date';
 import { useInsightsAvailability } from '../use-insights-availability';
 import type { Availability } from '../insights-types';
@@ -17,13 +16,13 @@ import { formatDate, formatDays, formatNumber } from '../format';
 import { TONE } from '../tokens';
 import { getProjectsOverview, projectsOverviewKey } from './projects-api';
 import type { ProjectRef, ProjectsData } from './projects-types';
-import { PROJECT_WORDS as W, ROLE_LABELS, TEAM_VIEW_NOTE } from './projects-words';
+import { PROJECT_CARDS as C, PROJECT_WORDS as W, ROLE_LABELS, TEAM_VIEW_NOTE } from './projects-words';
 
 function LoadingTiles() {
   return (
     <TileRow>
       {Array.from({ length: 6 }, (_, i) => (
-        <NumberTile key={i} loading value="" label="" sentence="" icon={CheckCircle2} />
+        <NumberTile key={i} loading value="" label="" />
       ))}
     </TileRow>
   );
@@ -40,7 +39,7 @@ function AvailabilityGate({ allowed, children }: { allowed: (a: Availability) =>
 /** Projects overview for team leads, managers, HR and admins (insights dashboard 05). */
 export function ProjectsInsightsScreen() {
   return (
-    <InsightsPageFrame title="Projects" description="Which projects are on track, and which are stuck?">
+    <InsightsPageFrame title="Projects">
       <AvailabilityGate allowed={(a) => a.dashboards.projects === true && a.audience !== 'SELF'}>
         <ProjectsView />
       </AvailabilityGate>
@@ -59,7 +58,7 @@ function ProjectsView() {
           <>
             <AsOf time={generatedAt ? formatCompanyDate(new Date(generatedAt), 'HH:mm') : null} />
             {audience?.kind === 'TEAM' ? (
-              <span className="inline-flex h-9 items-center gap-2 rounded-control bg-[var(--accent-subtle)] px-3 text-sm font-semibold text-[var(--accent-text)]">
+              <span className="inline-flex h-9 items-center rounded-control border border-[var(--border-secondary)] bg-[var(--surface-card)] px-3 text-sm font-semibold text-apex-muted">
                 {TEAM_VIEW_NOTE}
               </span>
             ) : (
@@ -87,7 +86,7 @@ function StateWord({ behind }: { behind: boolean }) {
   const tone = TONE[behind ? 'danger' : 'success'];
   return (
     <span className="inline-flex h-6 items-center rounded-full px-2 text-xs font-semibold" style={{ background: tone.bg, color: tone.text }}>
-      {behind ? 'Behind' : 'On track'}
+      {behind ? 'Delayed' : 'On track'}
     </span>
   );
 }
@@ -99,31 +98,22 @@ function Note({ children }: { children: ReactNode }) {
 function ProjectsBody({ data }: { data: ProjectsData | undefined }) {
   const ready = !!data;
   const n = data?.numbers;
-  const yearSentence = data ? `${formatDate(data.year.from)} to ${formatDate(data.year.to)}` : W.finishedThisYear.sentence;
 
   return (
     <>
       <TileRow>
-        <NumberTile loading={!ready} value={formatNumber(n?.running)} {...W.running} icon={FolderKanban} tone="info" />
-        <NumberTile loading={!ready} value={formatNumber(n?.onTrack)} {...W.onTrack} icon={CheckCircle2} tone="success" />
-        <NumberTile loading={!ready} value={formatNumber(n?.behind)} {...W.behind} icon={TriangleAlert} tone="danger" />
-        <NumberTile loading={!ready} value={formatNumber(n?.endThisMonth)} {...W.endThisMonth} icon={CalendarClock} tone="accent" />
-        <NumberTile loading={!ready} value={formatNumber(n?.openTickets)} {...W.openTickets} icon={Ticket} tone="warning" />
-        <NumberTile
-          loading={!ready}
-          value={formatNumber(n?.finishedThisYear)}
-          {...W.finishedThisYear}
-          sentence={yearSentence}
-          rule={data?.finishedThisYearReason ?? W.finishedThisYear.rule}
-          icon={CircleDot}
-          tone="neutral"
-        />
+        <NumberTile loading={!ready} value={formatNumber(n?.running)} {...W.running} tone="neutral" />
+        <NumberTile loading={!ready} value={formatNumber(n?.onTrack)} {...W.onTrack} tone="success" />
+        <NumberTile loading={!ready} value={formatNumber(n?.behind)} {...W.behind} tone="danger" />
+        <NumberTile loading={!ready} value={formatNumber(n?.endThisMonth)} {...W.endThisMonth} tone="neutral" />
+        <NumberTile loading={!ready} value={formatNumber(n?.openTickets)} {...W.openTickets} tone="neutral" />
+        <NumberTile loading={!ready} value={formatNumber(n?.finishedThisYear)} {...W.finishedThisYear} tone="success" />
       </TileRow>
-      {data && n?.finishedThisYear == null && <Note>Finished this year shows “—”: {data.finishedThisYearReason}</Note>}
+      {data && n?.finishedThisYear == null && <Note>Completed shows “—”: {data.finishedThisYearReason}</Note>}
 
       <VisualGrid>
         <GridCell span="wide">
-          <InsightsCard n={1} title="How far along is each project?" subtitle="Tickets done, out of all tickets in the project" ready={ready} emptyText="No projects are running">
+          <InsightsCard {...C.progress} ready={ready} emptyText="No projects are active">
             {() => {
               if (!data || data.progress.length === 0) return null;
               return (
@@ -150,7 +140,7 @@ function ProjectsBody({ data }: { data: ProjectsData | undefined }) {
                       },
                       {
                         key: 'done',
-                        header: 'Tickets done',
+                        header: 'Completed',
                         align: 'right',
                         render: (row) => <span className="tabular-nums">{row.of ? `${formatNumber(row.done)} of ${formatNumber(row.of)}` : 'No tickets yet'}</span>,
                       },
@@ -173,13 +163,7 @@ function ProjectsBody({ data }: { data: ProjectsData | undefined }) {
         </GridCell>
 
         <GridCell span="narrow">
-          <InsightsCard
-            n={2}
-            title="What is due soon?"
-            subtitle={data ? `Planned end in the next 30 days, to ${formatDate(data.dueSoon.until)}` : 'Planned end in the next 30 days'}
-            ready={ready}
-            emptyText="No running project ends in the next 30 days"
-          >
+          <InsightsCard {...C.dueSoon} ready={ready} emptyText="No active project ends in the next 30 days">
             {() => {
               if (!data || data.dueSoon.rows.length === 0) return null;
               const d = data.dueSoon;
@@ -222,7 +206,7 @@ function ProjectsBody({ data }: { data: ProjectsData | undefined }) {
         </GridCell>
 
         <GridCell span="full">
-          <InsightsCard n={3} title="Which step is each project at?" subtitle="Current stage and its end date" ready={ready} emptyText="No projects are running">
+          <InsightsCard {...C.stage} ready={ready} emptyText="No projects are active">
             {() =>
               data && data.stages.length > 0 ? (
                 <PersonList
@@ -236,7 +220,7 @@ function ProjectsBody({ data }: { data: ProjectsData | undefined }) {
                     { key: 'dept', header: 'Department', render: (row) => row.department.name ?? 'No department' },
                     {
                       key: 'stage',
-                      header: 'Stage now',
+                      header: 'Stage',
                       render: (row) =>
                         row.steps === 0 ? (
                           <span className="text-apex-muted">No stages set</span>
@@ -248,7 +232,7 @@ function ProjectsBody({ data }: { data: ProjectsData | undefined }) {
                     },
                     { key: 'stageEnd', header: 'Stage ends', render: (row) => <span className="tabular-nums">{formatDate(row.stage?.endDate)}</span> },
                     { key: 'end', header: 'Project ends', render: (row) => <span className="tabular-nums">{row.endDate ? formatDate(row.endDate) : 'No end date'}</span> },
-                    { key: 'state', header: 'State', render: (row) => <StateWord behind={row.behind} /> },
+                    { key: 'state', header: 'Status', render: (row) => <StateWord behind={row.behind} /> },
                   ]}
                 />
               ) : null
@@ -257,13 +241,7 @@ function ProjectsBody({ data }: { data: ProjectsData | undefined }) {
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard
-            n={4}
-            title="Which projects have overdue work?"
-            subtitle="Overdue tickets, out of the project's open tickets"
-            ready={ready}
-            emptyText="No running project has overdue work"
-          >
+          <InsightsCard {...C.overdue} ready={ready} emptyText="No active project has overdue work">
             {() => {
               if (!data || data.overdueWork.length === 0) return null;
               const max = Math.max(1, ...data.overdueWork.map((p) => p.overdue));
@@ -285,13 +263,7 @@ function ProjectsBody({ data }: { data: ProjectsData | undefined }) {
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard
-            n={5}
-            title="Are projects taking longer than planned?"
-            subtitle="Running projects against their planned end date"
-            ready={ready}
-            emptyText="No projects are running"
-          >
+          <InsightsCard {...C.planned} ready={ready} emptyText="No projects are active">
             {() => {
               if (!data) return null;
               const l = data.late;
@@ -330,7 +302,7 @@ function ProjectsBody({ data }: { data: ProjectsData | undefined }) {
         </GridCell>
 
         <GridCell span="full">
-          <InsightsCard n={6} title="Who is on which project?" subtitle="People per running project, A to Z" ready={ready} emptyText="No projects are running">
+          <InsightsCard {...C.members} ready={ready} emptyText="No projects are active">
             {() => {
               if (!data || data.members.length === 0) return null;
               return (
@@ -338,14 +310,14 @@ function ProjectsBody({ data }: { data: ProjectsData | undefined }) {
                   <PersonList
                     rows={data.members}
                     rowKey={(row) => row.id}
-                    searchLabel="Find a project or a person"
+                    searchLabel="Find a project or an employee"
                     searchText={(row) => `${row.name} ${row.code} ${row.people.map((p) => p.name).join(' ')}`}
-                    emptyText="No project or person matches"
+                    emptyText="No project or employee matches"
                     columns={[
                       { key: 'name', header: 'Project', render: (row) => <ProjectLink project={row} /> },
                       {
                         key: 'people',
-                        header: 'People',
+                        header: 'Employees',
                         render: (row) =>
                           row.people.length === 0 ? (
                             <span className="text-apex-muted">Nobody yet</span>
@@ -353,7 +325,7 @@ function ProjectsBody({ data }: { data: ProjectsData | undefined }) {
                             row.people.map((p) => `${p.name}${ROLE_LABELS[p.role] && p.role !== 'MEMBER' ? ` (${ROLE_LABELS[p.role]})` : ''}`).join(', ')
                           ),
                       },
-                      { key: 'count', header: 'How many', align: 'right', render: (row) => <span className="tabular-nums">{formatNumber(row.people.length)}</span> },
+                      { key: 'count', header: 'Count', align: 'right', render: (row) => <span className="tabular-nums">{formatNumber(row.people.length)}</span> },
                     ]}
                   />
                   {data.membersLeftOut > 0 && <Note>{plural(data.membersLeftOut, 'member is', 'members are')} not shown: they have left the company or are system accounts.</Note>}
