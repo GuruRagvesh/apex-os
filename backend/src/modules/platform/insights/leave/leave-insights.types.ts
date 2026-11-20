@@ -47,6 +47,12 @@ export interface LeaveData {
   fy: string;
   /** True when stored day records are the official attendance record; the numbers that read them are null otherwise. */
   dayRecordsOfficial: boolean;
+  /**
+   * Approved requests still at a review step (approval stage not COMPLETE),
+   * touching this financial year, this week or next week. Counted as leave
+   * here; the attendance evaluator does not record them as leave yet (FU6).
+   */
+  approvedAtReviewStep: number;
   numbers: {
     onLeaveToday: number;
     needAnswer: WaitingLine;
