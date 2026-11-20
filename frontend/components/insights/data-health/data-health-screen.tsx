@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CalendarCheck, CheckCircle2, FileWarning, Hourglass, UserX, Wrench } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { formatCompanyDate } from '@/lib/company-date';
 import { useInsightsAvailability } from '../use-insights-availability';
 import type { Availability } from '../insights-types';
@@ -16,13 +16,13 @@ import { DASH, formatDate, formatMonthShort, formatNumber, formatOf, formatYearS
 import { Badge, MONTH_STATE } from '../attendance/attendance-bits';
 import { dataHealthKey, getDataHealth } from './data-health-api';
 import type { DataHealthData, MissingPerson } from './data-health-types';
-import { BUCKETS, DATA_HEALTH_WORDS as W, FIXER_LABEL, MISSING_LABEL, UPLOAD_STATE } from './data-health-words';
+import { BUCKETS, DATA_HEALTH_CARDS as C, DATA_HEALTH_WORDS as W, FIXER_LABEL, MISSING_LABEL, UPLOAD_STATE } from './data-health-words';
 
 function LoadingTiles() {
   return (
     <TileRow>
       {Array.from({ length: 6 }, (_, i) => (
-        <NumberTile key={i} loading value="" label="" sentence="" icon={CheckCircle2} />
+        <NumberTile key={i} loading value="" label="" />
       ))}
     </TileRow>
   );
@@ -39,7 +39,7 @@ function AvailabilityGate({ allowed, children }: { allowed: (a: Availability) =>
 /** Data health for HR and admins (insights dashboard 10). */
 export function DataHealthScreen() {
   return (
-    <InsightsPageFrame title="Data health" description="Can I trust the numbers on the other pages?">
+    <InsightsPageFrame title="Data health">
       <AvailabilityGate allowed={(a) => a.dashboards.dataHealth === true && a.audience === 'COMPANY'}>
         <DataHealthView />
       </AvailabilityGate>
@@ -74,25 +74,36 @@ function managerCell(row: MissingPerson): ReactNode {
   return fine;
 }
 
+/** Why "Days to review" cannot be counted right now (sent by the server); nothing when it can. */
+function DaysToReviewNote({ text }: { text: string | null | undefined }) {
+  if (!text) return null;
+  return (
+    <p role="note" className="inline-flex items-center gap-2 rounded-control bg-[var(--warning-bg)] px-3 py-2 text-sm font-medium text-[var(--warning-text)]">
+      <Info size={14} aria-hidden="true" />
+      {text}
+    </p>
+  );
+}
+
 function DataHealthBody({ data }: { data: DataHealthData | undefined }) {
   const ready = !!data;
   const n = data?.numbers;
-  const daysSentence = data?.daysToCheckNote ? data.daysToCheckNote : W.daysToCheck.sentence;
 
   return (
     <>
+      <DaysToReviewNote text={data?.daysToCheckNote} />
       <TileRow>
-        <NumberTile loading={!ready} value={formatNumber(n?.peopleMissing)} {...W.peopleMissing} icon={UserX} tone="warning" />
-        <NumberTile loading={!ready} value={formatNumber(n?.daysToCheck)} {...W.daysToCheck} sentence={daysSentence} icon={Hourglass} tone="warning" />
-        <NumberTile loading={!ready} value={formatNumber(n?.requestsWaiting)} {...W.requestsWaiting} icon={AlertTriangle} tone="info" />
-        <NumberTile loading={!ready} value={formatNumber(n?.uploadErrors)} {...W.uploadErrors} icon={FileWarning} tone="danger" />
-        <NumberTile loading={!ready} value={formatOf(n?.monthsOpen)} {...W.monthsOpen} icon={CalendarCheck} tone="accent" />
-        <NumberTile loading={!ready} value={formatNumber(n?.setupProblems)} {...W.setupProblems} icon={Wrench} tone="danger" />
+        <NumberTile loading={!ready} value={formatNumber(n?.peopleMissing)} {...W.peopleMissing} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.daysToCheck)} {...W.daysToCheck} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.requestsWaiting)} {...W.requestsWaiting} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.uploadErrors)} {...W.uploadErrors} tone="danger" />
+        <NumberTile loading={!ready} value={formatOf(n?.monthsOpen)} {...W.monthsOpen} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.setupProblems)} {...W.setupProblems} tone="danger" />
       </TileRow>
 
       <VisualGrid>
         <GridCell span="wide">
-          <InsightsCard n={1} title="What should we fix first?" subtitle="Problems with the most items first" ready={ready} emptyText="Nothing to fix right now">
+          <InsightsCard {...C.fixFirst} ready={ready} emptyText="Nothing to fix right now">
             {() =>
               data && data.fixFirst.length > 0 ? (
                 <PersonList
@@ -100,10 +111,10 @@ function DataHealthBody({ data }: { data: DataHealthData | undefined }) {
                   rowKey={(row) => row.key}
                   emptyText="Nothing to fix right now"
                   columns={[
-                    { key: 'problem', header: 'Problem', render: (row) => row.problem },
-                    { key: 'count', header: 'How many', align: 'right', render: (row) => formatNumber(row.count) },
-                    { key: 'fixer', header: 'Who fixes it', render: (row) => FIXER_LABEL[row.fixer] },
-                    { key: 'pages', header: 'Which pages it affects', render: (row) => row.pages.join(', ') },
+                    { key: 'problem', header: 'Issue', render: (row) => row.problem },
+                    { key: 'count', header: 'Items', align: 'right', render: (row) => formatNumber(row.count) },
+                    { key: 'fixer', header: 'Owner', render: (row) => FIXER_LABEL[row.fixer] },
+                    { key: 'pages', header: 'Affects', render: (row) => row.pages.join(', ') },
                   ]}
                 />
               ) : null
@@ -112,7 +123,7 @@ function DataHealthBody({ data }: { data: DataHealthData | undefined }) {
         </GridCell>
 
         <GridCell span="narrow">
-          <InsightsCard n={2} title="How long have things been waiting?" subtitle="Open requests, alerts and setup problems, by age" ready={ready}>
+          <InsightsCard {...C.waiting} ready={ready}>
             {() => {
               if (!data) return null;
               const b = data.waiting.buckets;
@@ -135,7 +146,7 @@ function DataHealthBody({ data }: { data: DataHealthData | undefined }) {
         </GridCell>
 
         <GridCell span="wide">
-          <InsightsCard n={3} title="Who is missing what?" subtitle="People still working here, and people with sign-in off and no end date, A to Z" ready={ready} emptyText="Nobody is missing anything">
+          <InsightsCard {...C.people} ready={ready} emptyText="Nobody is missing anything">
             {() =>
               data && data.people.length > 0 ? (
                 <PersonList
@@ -143,7 +154,7 @@ function DataHealthBody({ data }: { data: DataHealthData | undefined }) {
                   rowKey={(row) => row.userId}
                   searchText={(row) => `${row.name} ${row.department.name ?? ''}`}
                   columns={[
-                    { key: 'name', header: 'Person', render: (row) => row.name },
+                    { key: 'name', header: 'Employee', render: (row) => row.name },
                     { key: 'dept', header: 'Department', render: (row) => (row.missing.includes('DEPARTMENT') ? missingBadge : row.department.name ?? DASH) },
                     { key: 'joining', header: 'Joining date', render: (row) => (row.missing.includes('JOINING_DATE') ? missingBadge : fine) },
                     { key: 'manager', header: 'Manager', render: managerCell },
@@ -162,7 +173,7 @@ function DataHealthBody({ data }: { data: DataHealthData | undefined }) {
         </GridCell>
 
         <GridCell span="narrow">
-          <InsightsCard n={4} title="Are we fixing faster than new problems come?" subtitle="Open problems at the end of each week" ready={ready}>
+          <InsightsCard {...C.trend} ready={ready}>
             {() =>
               data ? (
                 <div className="flex min-h-[200px] flex-col items-center justify-center gap-2 text-center">
@@ -177,12 +188,7 @@ function DataHealthBody({ data }: { data: DataHealthData | undefined }) {
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard
-            n={5}
-            title="Which months are final?"
-            subtitle={data ? `Closed months never change. ${formatYearSpan(data.fy)}` : 'Closed months never change'}
-            ready={ready}
-          >
+          <InsightsCard {...C.months} aside={data ? <span className="text-xs text-apex-muted">{formatYearSpan(data.fy)}</span> : undefined} ready={ready}>
             {() =>
               data && data.months.length > 0 ? (
                 <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
@@ -202,17 +208,17 @@ function DataHealthBody({ data }: { data: DataHealthData | undefined }) {
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard n={6} title="Did the last uploads work?" subtitle="Attendance and asset files, newest first" ready={ready} emptyText="No files uploaded yet">
+          <InsightsCard {...C.uploads} ready={ready} emptyText="No files uploaded yet">
             {() =>
               data && data.uploads.length > 0 ? (
                 <PersonList
                   rows={data.uploads}
                   rowKey={(row) => `${row.kind}-${row.id}`}
                   columns={[
-                    { key: 'when', header: 'When', render: (row) => formatDate(formatCompanyDate(new Date(row.at), 'yyyy-MM-dd')) },
+                    { key: 'when', header: 'Date', render: (row) => formatDate(formatCompanyDate(new Date(row.at), 'yyyy-MM-dd')) },
                     { key: 'kind', header: 'File', render: (row) => (row.kind === 'ATTENDANCE' ? 'Attendance' : 'Assets') },
                     { key: 'ok', header: 'Rows ok', align: 'right', render: (row) => formatNumber(row.rowsOk) },
-                    { key: 'errors', header: 'Rows with errors', align: 'right', render: (row) => formatNumber(row.rowsWithErrors) },
+                    { key: 'errors', header: 'Error rows', align: 'right', render: (row) => formatNumber(row.rowsWithErrors) },
                     { key: 'state', header: 'Status', render: (row) => <Badge {...UPLOAD_STATE[row.state]} /> },
                   ]}
                 />
