@@ -11,7 +11,7 @@ import { LoadFailed, NotAvailable, ProcessingOff, YouAreSeeing } from './insight
 // ── Page frame ──────────────────────────────────────────────────────────────
 
 /** Page title only: insights pages carry no subtitle. */
-export function InsightsPageFrame({ title, children }: { title: string; /** @deprecated Not shown. */ description?: string; children: ReactNode }) {
+export function InsightsPageFrame({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 tabular-nums">
       <PageHeader title={title} />
