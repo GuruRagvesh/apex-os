@@ -1,24 +1,43 @@
-// Dashboard 06 (People): the label, sentence and rule for each number.
-// Copied from backend/src/modules/platform/insights/people/people.definitions.ts
+// Dashboard 06 (People): the label and the one-line explanation ("i") for
+// each number, and the title and explanation for each card.
+// Number words are copied from
+// backend/src/modules/platform/insights/people/people.definitions.ts
 // (the frontend never imports backend files). Status there: PROPOSED.
 import type { FinalPayState, StepState } from './people-types';
 
 export interface NumberWords {
+  /** One to three words under the number. */
   label: string;
-  sentence: string;
-  rule: string;
+  /** One line, under 90 characters, shown by the "i". */
+  info: string;
+}
+
+export interface CardWords {
+  /** A short label, not a question. */
+  title: string;
+  /** One line, under 90 characters, shown by the "i". */
+  info: string;
 }
 
 type Key = 'worksHere' | 'joinedThisMonth' | 'leftThisMonth' | 'servingNotice' | 'onProbation' | 'exitsNotFinished';
 
 export const PEOPLE_WORDS: Record<Key, NumberWords> = {
-  worksHere: { label: 'people work here today', sentence: 'Employed today', rule: 'People whose employment record covers today. People with no record are counted from their joining and last working dates; people with neither are left out. People whose sign-in is switched off and who have no end date are left out too. System accounts are never counted.' },
-  joinedThisMonth: { label: 'joined this month', sentence: 'Started work', rule: 'People whose employment started between the 1st of this month and today. Someone who came back the day after leaving is not counted again.' },
-  leftThisMonth: { label: 'left this month', sentence: 'Last working day passed', rule: 'People whose last working day was this month, before today.' },
-  servingNotice: { label: 'are serving notice', sentence: 'Resigned, still working', rule: 'Open resignations whose last working day is today or later.' },
-  onProbation: { label: 'are on probation', sentence: 'Not yet confirmed', rule: 'People working today whose employment record says they are on probation. People with no probation status recorded are not counted.' },
-  exitsNotFinished: { label: 'exits not finished', sentence: 'Clearance or final pay still open', rule: 'Open resignations whose last working day has passed and whose clearance or final pay is still open.' },
+  worksHere: { label: 'Headcount', info: 'People employed on this day. System accounts are never counted.' },
+  joinedThisMonth: { label: 'Joined', info: 'People who started work this month, up to this day.' },
+  leftThisMonth: { label: 'Left', info: 'People whose last working day was this month, before this day.' },
+  servingNotice: { label: 'On notice', info: 'Resigned, last working day is today or later.' },
+  onProbation: { label: 'On probation', info: 'People working today whose record says they are on probation.' },
+  exitsNotFinished: { label: 'Exits in progress', info: 'Last working day has passed; clearance or final pay still open.' },
 };
+
+export const PEOPLE_CARDS = {
+  trend: { title: 'Headcount trend', info: 'People at the end of each month, and who joined and left that month.' },
+  departments: { title: 'By department', info: 'People working today in each department.' },
+  coming: { title: 'Joining and leaving', info: 'Who joins, leaves or moves department in the next 30 days.' },
+  probation: { title: 'Probation ending', info: 'Probation that ends in the next 30 days.' },
+  exits: { title: 'Exits in progress', info: 'People who have resigned and whose exit is still open.' },
+  staffKinds: { title: 'By employment type', info: 'People working today, by employment type.' },
+} satisfies Record<string, CardWords>;
 
 export const STEP_WORDS: Record<StepState, string> = { DONE: 'Done', OPEN: 'Open', NONE: 'Not set up' };
 export const FINAL_PAY_WORDS: Record<FinalPayState, string> = {
