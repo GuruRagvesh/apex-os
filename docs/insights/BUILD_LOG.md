@@ -1,5 +1,58 @@
 # Insights: build log
 
+## Restyle, 20 Nov
+
+The approved cleaner look (design canvas boards 01 to 10) is applied to every insights page on the ten stacked branches. **Presentation only:** counting rules, scope rules, endpoints and response shapes are unchanged. Nothing is merged, and every switch is still off.
+
+**What changed**
+- **Shared pieces, on 01, merged up the stack:**
+  - The number tile shows the number (28px, bold), one short label with an 8px status dot, and an "i". The "i" text shows on hover, on keyboard focus and on tap, and Escape closes it. Near the left edge the text opens to the right, so it is never cut off.
+  - Cards have a short title and the same "i". There is no subtitle and no numbered badge, and cards in a row are the same height.
+  - Tiles, cards and panels have one `border-secondary` border, a 12px radius and no shadow.
+  - The page subtitle is gone. The scope note is a plain chip: "Scope: Whole company" or "Scope: My team".
+  - The old tile and card props were removed once no page used them.
+- **Per dashboard, each on its own branch:** tile labels, card titles and status words as approved. The hover text comes from each dashboard's words file, and the same `label` and `info` are now in its `*.definitions.ts`. `info` replaces the old `sentence` only where that list is never sent in a response.
+- **Colour** is used only for status. Non-status numbers and series are neutral, and no accent colour is left on any tile or chart.
+
+**Checks**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Full CI job "Typecheck, unit tests and builds", run locally in order on every branch against its PR base | **PASS** on all ten (table below) |
+| 1 | CI on GitHub for #204 to #213 | See the PR checks after the push |
+| 2 | Number, scope and database tests | **PASS.** No test file changed in the restyle (`git diff 118cb0a4 HEAD -- backend/test` is empty). PostgreSQL insights suites on the throwaway database, top branch: 15 suites, 111 of 111, the same count as before. Unit tests: 4552 to 4728 per branch, all pass. |
+| 3 | `verify-*.mjs` and the boundary check / self-test | **PASS.** Same exit codes as `staging` (527f55eb) on all ten branches. `verify-attendance-exception-queue.mjs` exits 1 on staging too. |
+| 4 | Diff against staging | **PASS.** Only the insights layer, its tests and docs, plus the three allowed edits (`app.module.ts`, sidebar, setting defaults). Nothing under `prisma/`, `frontend/components/attendance-v2/`, or the attendance console and report files. The restyle itself touched only `frontend/components/insights/**` and the ten `*.definitions.ts` files. |
+| 5 | Each page: six tiles, at most six cards, no "%", no subtitle, a working "i" on every tile and card that also opens on keyboard focus | **PASS**, checked in the browser on all 13 pages (DOM count: 6 tiles, 6 cards (5 on My attendance), 12 "i" buttons (11 on My attendance), no "%"). Keyboard focus and tap checked on Attendance. |
+| 6 | New light-theme screenshots of all 13 pages, plus one with a hover open | **PASS.** `docs/insights/screenshots/`, with the hover in `00-info-hover-open.jpg`. Taken locally against the throwaway database with synthetic data; switches were turned on there only and off again afterwards. Attendance shows the hand-worked test day (19 Nov); other pages show empty or small states. |
+| 7 | All switches off; nothing merged | **PASS** |
+
+**Local CI, per branch** (`ci-local.sh`; it now also clears `frontend/.next` before each run, because a CI checkout has no build output):
+
+| Branch | Base | Whitespace | Install | Typecheck (backend / frontend) | Unit tests | Backend build | Frontend build |
+|---|---|---|---|---|---|---|---|
+| 01 attendance | staging | PASS | PASS | PASS / PASS | 4552 PASS | PASS | PASS on retry |
+| 02 leave | 01 | PASS | PASS | PASS / PASS | 4569 PASS | PASS | PASS on retry |
+| 10 data health | 02 | PASS | PASS | PASS / PASS | 4600 PASS | PASS | PASS on retry |
+| 04 tickets | 10 | PASS | PASS | PASS / PASS | 4617 PASS | PASS | PASS on retry |
+| 06 people | 04 | PASS | PASS | PASS / PASS | 4635 PASS | PASS | PASS on retry |
+| 03 workday | 06 | PASS | PASS | PASS / PASS | 4653 PASS | PASS | PASS on retry |
+| 05 projects | 03 | PASS | PASS | PASS / PASS | 4672 PASS | PASS | PASS on retry |
+| 07 assets | 05 | PASS | PASS | PASS / PASS | 4691 PASS | PASS | PASS on retry |
+| 08 sales | 07 | PASS | PASS | PASS / PASS | 4706 PASS | PASS | PASS on retry |
+| 09 company | 08 | PASS | PASS | PASS / PASS | 4728 PASS | PASS | PASS on retry |
+
+- **"PASS on retry":** `next build` compiles and generates every page, then stops with the Next.js 16.4.3 upgrade notice. Running it again passes. No upgrade was made.
+- **01 frontend typecheck:** the first run on 01 failed on stale `.next/types` left from building a higher branch in the same scratch worktree. With `.next` cleared, as in CI, it passes.
+- **09:** run again after the docs commit.
+
+**For the owner to decide**
+1. **05 Projects, "Planned vs actual hours":** projects record no hours. The card keeps the existing comparison with the planned end date and is titled "Planned vs actual end". Keep that title, or track project hours first?
+2. **02 Leave:** the count of emergency leave past its document date used to be a tile sentence. It is no longer on screen; the server still sends it. Should it get a line in the Pending requests card?
+3. **07 Assets:** "N of M marked paid" for rent is now only in the Rent tile's "i". Rule 9 is about units and is met (the value shows ₹), but this figure has no other place on the page.
+4. **04 Tickets:** the tile says "In review" while the Open by status step says "Waiting for review", to match the ticket page. Rename one?
+5. **09 Company today:** the "Pending approvals" card is the old "What is waiting" card. It also counts alerts and setup problems by age, and its "i" says so.
+
 ## CI fix, 20 Nov: PR #204 failed "Typecheck, unit tests and builds"
 
 **Cause, from the job log:** step "Whitespace (git diff --check)" failed after 6 s with `frontend/components/insights/attendance/today-view.tsx:227: new blank line at EOF.` (exit 2). CI stops at the first failing step, so nothing after it ran. The file came in on branch 01. #205 to #213 passed, because each is compared with the branch below it, which already had the file.
