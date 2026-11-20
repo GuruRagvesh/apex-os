@@ -19,7 +19,7 @@ The approved cleaner look (design canvas boards 01 to 10) is applied to every in
 | # | Check | Result |
 |---|---|---|
 | 1 | Full CI job "Typecheck, unit tests and builds", run locally in order on every branch against its PR base | **PASS** on all ten (table below) |
-| 1 | CI on GitHub for #204 to #213 | See the PR checks after the push |
+| 1 | CI on GitHub for #204 to #213 | **PASS.** All six checks on all ten PRs. On #213 the first run of "PostgreSQL integration tests" failed one existing smoke test (`test/integration/smoke.spec.ts`, "4. workday start creates visible event", not insights code and unchanged here; the same test passed on the other nine PRs). A re-run of that job passed. |
 | 2 | Number, scope and database tests | **PASS.** No test file changed in the restyle (`git diff 118cb0a4 HEAD -- backend/test` is empty). PostgreSQL insights suites on the throwaway database, top branch: 15 suites, 111 of 111, the same count as before. Unit tests: 4552 to 4728 per branch, all pass. |
 | 3 | `verify-*.mjs` and the boundary check / self-test | **PASS.** Same exit codes as `staging` (527f55eb) on all ten branches. `verify-attendance-exception-queue.mjs` exits 1 on staging too. |
 | 4 | Diff against staging | **PASS.** Only the insights layer, its tests and docs, plus the three allowed edits (`app.module.ts`, sidebar, setting defaults). Nothing under `prisma/`, `frontend/components/attendance-v2/`, or the attendance console and report files. The restyle itself touched only `frontend/components/insights/**` and the ten `*.definitions.ts` files. |
