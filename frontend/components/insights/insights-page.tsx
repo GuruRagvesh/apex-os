@@ -10,10 +10,11 @@ import { LoadFailed, NotAvailable, ProcessingOff, YouAreSeeing } from './insight
 
 // ── Page frame ──────────────────────────────────────────────────────────────
 
-export function InsightsPageFrame({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+/** Page title only: insights pages carry no subtitle. */
+export function InsightsPageFrame({ title, children }: { title: string; /** @deprecated Not shown. */ description?: string; children: ReactNode }) {
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 tabular-nums">
-      <PageHeader title={title} description={description} />
+      <PageHeader title={title} />
       {children}
     </div>
   );
@@ -22,21 +23,21 @@ export function InsightsPageFrame({ title, description, children }: { title: str
 /** Controls on the left; who-you-are-seeing and as-of notes on the right. */
 export function InsightsToolbar({ controls, notes }: { controls?: ReactNode; notes?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <div className="flex flex-wrap items-center gap-3">{controls}</div>
+    <div className="flex flex-wrap items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">{controls}</div>
       <div className="flex-1" />
-      <div className="flex flex-wrap items-center gap-3">{notes}</div>
+      <div className="flex flex-wrap items-center gap-4">{notes}</div>
     </div>
   );
 }
 
-/** Six numbers: one row on wide screens, wrapping on small ones. */
+/** Six numbers: one row on desktop, wrapping on small screens. 16px gaps. */
 export function TileRow({ children }: { children: ReactNode }) {
   return <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">{children}</div>;
 }
 
 export function VisualGrid({ children }: { children: ReactNode }) {
-  return <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">{children}</div>;
+  return <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">{children}</div>;
 }
 
 const SPAN = {
@@ -123,7 +124,7 @@ export function SelectInput({ value, options, onChange, label }: { value: string
 
 // ── Query states ────────────────────────────────────────────────────────────
 
-/** Pill for who is counted, with the admin's top-bar department name when one is picked. */
+/** Chip for who is counted, with the admin's top-bar department name when one is picked. */
 export function AudienceNote({ audience }: { audience: Audience | null | undefined }) {
   const departmentName = useActiveViewDepartmentName();
   return <YouAreSeeing audience={audience} departmentName={departmentName} />;

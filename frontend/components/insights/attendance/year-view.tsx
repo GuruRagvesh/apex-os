@@ -2,10 +2,9 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarCheck, CheckCircle2, Plane, Timer, Wallet, XCircle } from 'lucide-react';
 import { insightsApi, insightsKeys } from '../insights-api';
 import type { YearData } from '../insights-types';
-import { currentYearKey, formatMonthLong, formatMonthShort, formatNumber, formatOf, formatYearSpan } from '../format';
+import { currentYearKey, formatMonthShort, formatNumber, formatOf, formatYearSpan } from '../format';
 import { NumberTile } from '../number-tile';
 import { InsightsCard } from '../visual-card';
 import { PersonList } from '../person-list';
@@ -14,7 +13,7 @@ import { OpenMonthBadge } from '../insights-notes';
 import { AudienceNote, GridCell, InsightsQueryView, InsightsToolbar, SelectInput, TileRow, VisualGrid } from '../insights-page';
 import { INK, TONE } from '../tokens';
 import { Badge, MONTH_STATE } from './attendance-bits';
-import { YEAR_WORDS as W } from './attendance-words';
+import { YEAR_CARDS as C, YEAR_WORDS as W } from './attendance-words';
 
 function yearOptions(): Array<{ value: string; label: string }> {
   const start = Number(currentYearKey().slice(0, 4));
@@ -50,30 +49,23 @@ export function YearView() {
   );
 }
 
-function lateSentence(change: number | null | undefined): string {
-  if (change == null) return W.late.sentence;
-  if (change === 0) return 'Same as the same part of last year';
-  return `${formatNumber(Math.abs(change))} ${change > 0 ? 'more' : 'fewer'} than the same part of last year`;
-}
-
 function YearBody({ data }: { data: YearData | undefined }) {
   const ready = !!data;
   const n = data?.numbers;
-  const span = data ? `${formatMonthLong(data.from)} to ${formatMonthLong(data.to)}` : W.monthsClosed.sentence;
   return (
     <>
       <TileRow>
-        <NumberTile loading={!ready} value={formatOf(n?.monthsClosed)} {...W.monthsClosed} sentence={span} icon={CalendarCheck} tone="accent" />
-        <NumberTile loading={!ready} value={formatOf(n?.usualDay)} {...W.usualDay} icon={CheckCircle2} tone="success" />
-        <NumberTile loading={!ready} value={formatNumber(n?.late.value)} {...W.late} sentence={lateSentence(n?.late.change)} icon={Timer} tone="warning" />
-        <NumberTile loading={!ready} value={formatNumber(n?.paidLeave)} {...W.paidLeave} icon={Plane} tone="info" />
-        <NumberTile loading={!ready} value={formatNumber(n?.unpaidLeave)} {...W.unpaidLeave} icon={Wallet} tone="warning" />
-        <NumberTile loading={!ready} value={formatNumber(n?.missed)} {...W.missed} icon={XCircle} tone="danger" />
+        <NumberTile loading={!ready} value={formatOf(n?.monthsClosed)} {...W.monthsClosed} tone="neutral" />
+        <NumberTile loading={!ready} value={formatOf(n?.usualDay)} {...W.usualDay} tone="success" />
+        <NumberTile loading={!ready} value={formatNumber(n?.late.value)} {...W.late} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.paidLeave)} {...W.paidLeave} tone="info" />
+        <NumberTile loading={!ready} value={formatNumber(n?.unpaidLeave)} {...W.unpaidLeave} tone="info" />
+        <NumberTile loading={!ready} value={formatNumber(n?.missed)} {...W.missed} tone="danger" />
       </TileRow>
 
       <VisualGrid>
         <GridCell span="full">
-          <InsightsCard n={1} title="How did each month go?" subtitle="Days in, on leave and missed, month by month. Months not reached yet stay empty" ready={ready}>
+          <InsightsCard {...C.byMonth} ready={ready}>
             {() =>
               data && data.byMonth.length > 0 ? (
                 <InsightsChart
@@ -82,9 +74,9 @@ function YearBody({ data }: { data: YearData | undefined }) {
                   xKey="month"
                   xTick={formatMonthShort}
                   series={[
-                    { key: 'in', label: 'In', tone: 'success', stackId: 'month' },
-                    { key: 'leave', label: 'On leave', tone: 'info', stackId: 'month' },
-                    { key: 'missed', label: 'Missed', tone: 'danger', stackId: 'month' },
+                    { key: 'in', label: 'Present', tone: 'success', stackId: 'month' },
+                    { key: 'leave', label: 'Leave', tone: 'info', stackId: 'month' },
+                    { key: 'missed', label: 'Absent', tone: 'danger', stackId: 'month' },
                   ]}
                 />
               ) : null
@@ -93,7 +85,7 @@ function YearBody({ data }: { data: YearData | undefined }) {
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard n={2} title="Are we later than last year?" subtitle="Late arrivals per month" ready={ready}>
+          <InsightsCard {...C.late} ready={ready}>
             {() =>
               data && data.lateByMonth.length > 0 ? (
                 <InsightsChart
@@ -112,7 +104,7 @@ function YearBody({ data }: { data: YearData | undefined }) {
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard n={3} title="When do people take leave?" subtitle="Leave days per month" ready={ready}>
+          <InsightsCard {...C.leave} ready={ready}>
             {() =>
               data && data.leaveByMonth.length > 0 ? (
                 <div className="flex flex-col gap-2">
@@ -138,13 +130,13 @@ function YearBody({ data }: { data: YearData | undefined }) {
         </GridCell>
 
         <GridCell span="full">
-          <InsightsCard n={4} title="Which department missed the most days, and when?" subtitle="Darker means more days missed" ready={ready} emptyText="No departments to show">
+          <InsightsCard {...C.heatmap} ready={ready} emptyText="No departments to show">
             {() => (data && data.missedHeatmap.length > 0 ? <MissedHeatmap data={data} /> : null)}
           </InsightsCard>
         </GridCell>
 
         <GridCell span="full">
-          <InsightsCard n={5} title="How does each department compare?" subtitle="Totals for the year" ready={ready} emptyText="No departments to show">
+          <InsightsCard {...C.departments} ready={ready} emptyText="No departments to show">
             {() =>
               data && data.departments.length > 0 ? (
                 <PersonList
@@ -153,11 +145,11 @@ function YearBody({ data }: { data: YearData | undefined }) {
                   columns={[
                     { key: 'name', header: 'Department', render: (d) => <span className="font-semibold">{d.name ?? 'No department'}</span> },
                     { key: 'people', header: 'People', align: 'right', render: (d) => formatNumber(d.people) },
-                    { key: 'in', header: 'Days in', align: 'right', render: (d) => formatNumber(d.daysIn) },
+                    { key: 'in', header: 'Present', align: 'right', render: (d) => formatNumber(d.daysIn) },
                     { key: 'late', header: 'Late', align: 'right', render: (d) => formatNumber(d.late) },
                     { key: 'leave', header: 'Leave', align: 'right', render: (d) => formatNumber(d.leave) },
                     { key: 'unpaid', header: 'Unpaid', align: 'right', render: (d) => formatNumber(d.unpaid) },
-                    { key: 'missed', header: 'Missed', align: 'right', render: (d) => formatNumber(d.missed) },
+                    { key: 'missed', header: 'Absent', align: 'right', render: (d) => formatNumber(d.missed) },
                   ]}
                 />
               ) : null
@@ -166,7 +158,7 @@ function YearBody({ data }: { data: YearData | undefined }) {
         </GridCell>
 
         <GridCell span="full">
-          <InsightsCard n={6} title="Which months are final?" subtitle="Closed months never change. Open months can." ready={ready}>
+          <InsightsCard {...C.months} ready={ready}>
             {() =>
               data && data.months.length > 0 ? (
                 <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-12">

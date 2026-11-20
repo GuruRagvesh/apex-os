@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Clock, LogIn, Plane, Timer } from 'lucide-react';
 import { insightsApi, insightsKeys } from '../insights-api';
 import type { MyData } from '../insights-types';
 import {
@@ -27,7 +26,7 @@ import { AsOf } from '../insights-notes';
 import { GridCell, InsightsQueryView, InsightsToolbar, MonthInput, TileRow, VisualGrid } from '../insights-page';
 import { TONE } from '../tokens';
 import { DAY_STATE, formatLate } from './attendance-bits';
-import { MY_WORDS as W } from './attendance-words';
+import { MY_CARDS as C, MY_WORDS as W } from './attendance-words';
 
 const LINK_BUTTON =
   'inline-flex h-8 items-center rounded-control border border-[var(--border-secondary)] bg-[var(--surface-card)] px-3 text-xs font-semibold text-apex-text hover:bg-[var(--bg-tertiary)]';
@@ -55,32 +54,26 @@ export function MyAttendanceView() {
 function MyBody({ data }: { data: MyData | undefined }) {
   const ready = !!data;
   const n = data?.numbers;
-  const shift = n?.workedToday.shiftMinutes;
   return (
     <>
       <TileRow>
-        <NumberTile loading={!ready} value={formatTime(n?.cameIn)} {...W.cameIn} icon={LogIn} tone="accent" />
+        <NumberTile loading={!ready} value={formatTime(n?.cameIn)} {...W.cameIn} tone="neutral" />
         <NumberTile
           loading={!ready}
           value={formatMinutes(n?.workedToday.minutes)}
           {...W.workedToday}
-          sentence={shift != null ? `Out of ${formatHoursShort(shift)}. ${W.workedToday.sentence}` : W.workedToday.sentence}
-          icon={Clock}
-          tone="success"
+          tone="neutral"
         />
-        <NumberTile loading={!ready} value={formatOf(n?.daysIn)} {...W.daysIn} icon={CheckCircle2} tone="success" />
-        <NumberTile loading={!ready} value={formatNumber(n?.late)} {...W.late} icon={Timer} tone="warning" />
-        <NumberTile loading={!ready} value={formatDays(n?.leaveLeft)} {...W.leaveLeft} icon={Plane} tone="info" />
-        <NumberTile loading={!ready} value={formatNumber(n?.toFix)} {...W.toFix} icon={AlertTriangle} tone="warning" />
+        <NumberTile loading={!ready} value={formatOf(n?.daysIn)} {...W.daysIn} tone="success" />
+        <NumberTile loading={!ready} value={formatNumber(n?.late)} {...W.late} tone="warning" />
+        <NumberTile loading={!ready} value={formatDays(n?.leaveLeft)} {...W.leaveLeft} tone="info" />
+        <NumberTile loading={!ready} value={formatNumber(n?.toFix)} {...W.toFix} tone="warning" />
       </TileRow>
 
       <VisualGrid>
         <GridCell span="full">
           <InsightsCard
-            n={1}
-            title="How far am I through today?"
-            subtitle="Time in the office against my shift"
-            ready={ready}
+            {...C.today} ready={ready}
             aside={<Link href="/attendance" className={LINK_BUTTON}>Ask for a fix</Link>}
           >
             {() => (data ? <TodayProgress progress={data.todayProgress} /> : null)}
@@ -88,7 +81,7 @@ function MyBody({ data }: { data: MyData | undefined }) {
         </GridCell>
 
         <GridCell span="wide">
-          <InsightsCard n={2} title="What did my month look like?" subtitle="Each day of the month, Monday first" ready={ready}>
+          <InsightsCard {...C.month} ready={ready}>
             {() => (data && data.calendar.length > 0 ? <MonthCalendar data={data} /> : null)}
           </InsightsCard>
         </GridCell>
@@ -96,10 +89,7 @@ function MyBody({ data }: { data: MyData | undefined }) {
         <GridCell span="narrow">
           <div className="flex flex-col gap-4">
             <InsightsCard
-              n={4}
-              title="How much leave do I have?"
-              subtitle="Days"
-              ready={ready}
+              {...C.leave} ready={ready}
               aside={<Link href="/leave" className={LINK_BUTTON}>Apply for leave</Link>}
             >
               {() =>
@@ -128,14 +118,14 @@ function MyBody({ data }: { data: MyData | undefined }) {
                 ) : null
               }
             </InsightsCard>
-            <InsightsCard n={5} title="What have I asked for?" subtitle="Fix requests and leave" ready={ready}>
+            <InsightsCard {...C.requests} ready={ready}>
               {() =>
                 data ? (
                   <CountLines
                     lines={[
-                      { key: 'waiting', label: 'Waiting for an answer', value: formatNumber(data.asked.waiting) },
-                      { key: 'approved', label: 'Approved this month', value: formatNumber(data.asked.approvedThisMonth) },
-                      { key: 'declined', label: 'Not approved this month', value: formatNumber(data.asked.notApprovedThisMonth) },
+                      { key: 'waiting', label: 'Waiting', value: formatNumber(data.asked.waiting) },
+                      { key: 'approved', label: 'Approved', value: formatNumber(data.asked.approvedThisMonth) },
+                      { key: 'declined', label: 'Not approved', value: formatNumber(data.asked.notApprovedThisMonth) },
                     ]}
                   />
                 ) : null
@@ -145,7 +135,7 @@ function MyBody({ data }: { data: MyData | undefined }) {
         </GridCell>
 
         <GridCell span="full">
-          <InsightsCard n={3} title="How many hours did I work each day this week?" subtitle="The line is my shift" ready={ready}>
+          <InsightsCard {...C.week} ready={ready}>
             {() =>
               data && data.week.length > 0 ? (
                 <InsightsChart
