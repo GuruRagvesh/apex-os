@@ -16,7 +16,7 @@ import { DASH, formatDate, formatMonthShort, formatNumber, formatOf, formatYearS
 import { Badge, MONTH_STATE } from '../attendance/attendance-bits';
 import { dataHealthKey, getDataHealth } from './data-health-api';
 import type { DataHealthData, MissingPerson } from './data-health-types';
-import { BUCKETS, DATA_HEALTH_WORDS as W, FIXER_LABEL, UPLOAD_STATE } from './data-health-words';
+import { BUCKETS, DATA_HEALTH_WORDS as W, FIXER_LABEL, MISSING_LABEL, UPLOAD_STATE } from './data-health-words';
 
 function LoadingTiles() {
   return (
@@ -135,7 +135,7 @@ function DataHealthBody({ data }: { data: DataHealthData | undefined }) {
         </GridCell>
 
         <GridCell span="wide">
-          <InsightsCard n={3} title="Who is missing what?" subtitle="People still working here, A to Z" ready={ready} emptyText="Nobody is missing anything">
+          <InsightsCard n={3} title="Who is missing what?" subtitle="People still working here, and people with sign-in off and no end date, A to Z" ready={ready} emptyText="Nobody is missing anything">
             {() =>
               data && data.people.length > 0 ? (
                 <PersonList
@@ -149,6 +149,11 @@ function DataHealthBody({ data }: { data: DataHealthData | undefined }) {
                     { key: 'manager', header: 'Manager', render: managerCell },
                     { key: 'shift', header: 'Shift', render: (row) => (row.missing.includes('SHIFT') ? missingBadge : fine) },
                     { key: 'setup', header: 'Attendance setup', render: (row) => (row.missing.includes('ATTENDANCE_SETUP') ? missingBadge : fine) },
+                    {
+                      key: 'signIn',
+                      header: 'End date',
+                      render: (row) => (row.missing.includes('SIGN_IN_OFF_NO_END') ? <Badge label={MISSING_LABEL.SIGN_IN_OFF_NO_END} tone="warning" /> : fine),
+                    },
                   ]}
                 />
               ) : null

@@ -36,6 +36,7 @@ import {
   type ProblemKey,
 } from './data-health.definitions';
 import type { DataHealthData, MissingPerson, UploadRow } from './data-health-insights.types';
+import { isSignInOffNoEndDate } from '../shared/sign-in-off';
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
 
@@ -96,7 +97,7 @@ export class DataHealthInsightsService {
     const windowStart = this.tva.companyInstantAt(addDays(today, -(UPLOAD_WINDOW_DAYS - 1)), '00:00') as Date;
 
     const [people, requests, setup, uploads, closes, days] = await Promise.all([
-      this.missingPeople(scope),
+      this.missingPeople(scope, today),
       this.openRequests(scope),
       this.openSetupIssues(scope),
       this.uploads(windowStart),
@@ -119,6 +120,7 @@ export class DataHealthInsightsService {
       MANAGER_NOT_FOUND: missingCount('MANAGER_NOT_FOUND'),
       SHIFT: missingCount('SHIFT'),
       ATTENDANCE_SETUP: missingCount('ATTENDANCE_SETUP'),
+      SIGN_IN_OFF_NO_END: missingCount('SIGN_IN_OFF_NO_END'),
       FIX_REQUESTS: requests.fix.length,
       LEAVE_REQUESTS: requests.leave.length,
       TRANSFERS: requests.transfers.length,
@@ -184,11 +186,16 @@ export class DataHealthInsightsService {
 
   // ── People with missing details ─────────────────────────────────────────
 
-  /** Active people in scope missing at least one detail, A to Z. */
-  private async missingPeople(scope: InsightsScope): Promise<MissingPerson[]> {
+  /**
+   * People in scope missing at least one detail, A to Z: active people
+   * missing a detail, plus people whose sign-in is off and whose employment
+   * has no end date today (shared rule, ../shared/sign-in-off.ts), whom
+   * People leaves out of its headcount.
+   */
+  private async missingPeople(scope: InsightsScope, today: string): Promise<MissingPerson[]> {
     const now = this.tva.now();
     const activeNow = { effectiveFrom: { lte: now }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] };
-    const [users, assignments, orgLines, everyone] = await Promise.all([
+    const [users, assignments, orgLines, everyone, signedOff] = await Promise.all([
       this.prisma.user.findMany({
         where: { ...this.scopes.userFilter(scope), isActive: true },
         select: {
@@ -213,6 +220,20 @@ export class DataHealthInsightsService {
       this.prisma.organizationReportingLine.findMany({ where: { supervisor: { isActive: true } }, select: { subjectUserId: true } }),
       // Whom typed manager text may name: anyone non-system, any status. Read here, never sent.
       this.prisma.user.findMany({ where: { isSystemAccount: false }, select: { employeeId: true, email: true, name: true, isActive: true } }),
+      // Sign-in off: same scope (top-bar department included), checked against the shared rule below.
+      this.prisma.user.findMany({
+        where: { ...this.scopes.userFilter(scope), isActive: false },
+        select: {
+          id: true,
+          name: true,
+          isActive: true,
+          isSystemAccount: true,
+          joiningDate: true,
+          lastWorkingDate: true,
+          department: { select: { id: true, name: true } },
+          employmentPeriods: { select: { startDate: true, endDate: true } },
+        },
+      }),
     ]);
 
     const known = new Set<string>();
@@ -242,6 +263,10 @@ export class DataHealthInsightsService {
       if (missing.length) {
         out.push({ userId: u.id, name: u.name, department: { id: u.department?.id ?? null, name: u.department?.name ?? null }, missing });
       }
+    }
+    for (const u of signedOff as any[]) {
+      if (!isSignInOffNoEndDate(u, today)) continue;
+      out.push({ userId: u.id, name: u.name, department: { id: u.department?.id ?? null, name: u.department?.name ?? null }, missing: ['SIGN_IN_OFF_NO_END'] });
     }
     return out.sort(byName);
   }
