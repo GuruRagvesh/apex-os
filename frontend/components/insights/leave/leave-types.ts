@@ -36,6 +36,8 @@ export interface LeaveData {
   month: string;
   fy: string;
   dayRecordsOfficial: boolean;
+  /** Approved requests still at a review step; Attendance may not show them as leave yet. */
+  approvedAtReviewStep: number;
   numbers: {
     onLeaveToday: number;
     needAnswer: WaitingLine;
