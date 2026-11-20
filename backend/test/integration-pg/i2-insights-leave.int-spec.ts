@@ -329,7 +329,7 @@ describe('I2 insights leave numbers (PostgreSQL)', () => {
     it('leave left per person, A to Z, never through getLeaveBalance', async () => {
       const { data } = await insights.overview(viewer(ADM));
       expect(data!.balances.map((b) => [b.name, b.left, b.taken, b.compOffLeft, b.unpaidDays])).toEqual([
-        ['Person adm', { value: 13, of: 14 }, 1, 0, 0],           // R9 paid 1; R4 not complete. Oct day record: unpaid 0
+        ['Person adm', { value: null, of: null }, null, 0, 0],    // R4 APPROVED but chain not complete: getLeaveBalance counts it, so unknown (see i2b). Oct day record: unpaid 0
         ['Person e1', { value: 12, of: 14 }, 2, 2, 0],            // R1 2; R12 comp off not in the pool; two live credits
         ['Person e2', { value: 12, of: 14 }, 2, 0, 3],            // R3 measured 2; R13 unpaid not in the pool; 14, 15 Sep + 12 Nov
         ['Person eb', { value: 19.5, of: 20 }, 0.5, 0, 0],        // assigned 20-day series; R2 0.5
