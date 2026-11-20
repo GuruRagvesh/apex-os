@@ -40,6 +40,17 @@ export function isApproved(row: Pick<LeaveRow, 'status' | 'approvalStage'>): boo
   return row.status === 'APPROVED';
 }
 
+/**
+ * Approved, but the approval stage was never marked COMPLETE (a one-step
+ * approval while the two-step chain is off, or a row stuck at HR_REVIEW).
+ * Leave counts these (FU5). The attendance evaluator does not:
+ * leave-facts.service.ts reads only status APPROVED with approvalStage
+ * COMPLETE, so these days are not recorded as leave in Attendance (FU6).
+ */
+export function isApprovedAtReviewStep(row: Pick<LeaveRow, 'status' | 'approvalStage'>): boolean {
+  return isApproved(row) && row.approvalStage !== 'COMPLETE';
+}
+
 /** Still waiting for a decision. */
 export function isPending(row: Pick<LeaveRow, 'status'>): boolean {
   return row.status === 'PENDING';
