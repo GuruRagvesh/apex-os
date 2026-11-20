@@ -94,7 +94,7 @@ function YearBody({ data }: { data: YearData | undefined }) {
                   xKey="month"
                   xTick={formatMonthShort}
                   series={[
-                    { key: 'thisYear', label: 'This year', tone: 'accent' },
+                    { key: 'thisYear', label: 'This year', tone: 'warning' },
                     { key: 'lastYear', label: 'Last year', tone: 'neutral' },
                   ]}
                 />
