@@ -39,9 +39,20 @@ export type MissingKey =
   | 'REPORTING_LINE'
   | 'MANAGER_NOT_FOUND'
   | 'SHIFT'
-  | 'ATTENDANCE_SETUP';
+  | 'ATTENDANCE_SETUP'
+  | 'SIGN_IN_OFF_NO_END';
 
-export const MISSING_ORDER: MissingKey[] = ['JOINING_DATE', 'DEPARTMENT', 'REPORTING_LINE', 'MANAGER_NOT_FOUND', 'SHIFT', 'ATTENDANCE_SETUP'];
+export const MISSING_ORDER: MissingKey[] = [
+  'JOINING_DATE', 'DEPARTMENT', 'REPORTING_LINE', 'MANAGER_NOT_FOUND', 'SHIFT', 'ATTENDANCE_SETUP', 'SIGN_IN_OFF_NO_END',
+];
+
+/*
+ * SIGN_IN_OFF_NO_END ("Sign-in off, no end date" on the page): the rule is
+ * shared with People (../shared/sign-in-off.ts). People leaves these people
+ * out of "people work here", so they are listed here instead of being dropped
+ * silently. Only this reason is given for them: the other details are
+ * checked for active people only.
+ */
 
 export interface PersonFacts {
   joiningDate: Date | null;
@@ -209,6 +220,7 @@ export const PROBLEMS: Record<ProblemKey, { problem: string; fixer: Fixer; pages
   MANAGER_NOT_FOUND: { problem: 'Manager typed on the profile is not found', fixer: 'HR', pages: ['Manager views', 'Approvals'] },
   SHIFT: { problem: 'People with no shift', fixer: 'ADMIN', pages: ['Attendance', 'Workday'] },
   ATTENDANCE_SETUP: { problem: 'People with no attendance setup', fixer: 'ADMIN', pages: ['Attendance', 'Leave'] },
+  SIGN_IN_OFF_NO_END: { problem: 'People with sign-in off and no end date', fixer: 'HR', pages: ['People', 'Company today'] },
   DAYS_NO_RESULT: { problem: 'Working days with no attendance result', fixer: 'HR', pages: ['Attendance'] },
   FORGOT_PUNCH_OUT: { problem: 'Forgot to punch out', fixer: 'MANAGER', pages: ['Attendance', 'Workday'] },
   OTHER_DAYS_TO_CHECK: { problem: 'Other days the system could not decide', fixer: 'HR', pages: ['Attendance'] },
@@ -240,7 +252,7 @@ export function fixFirst(counts: Partial<Record<ProblemKey, number | null>>) {
 // ── Numbers ─────────────────────────────────────────────────────────────────
 
 export const DATA_HEALTH_NUMBERS: NumberDefinition[] = [
-  { id: 'peopleMissing', label: 'people have missing details', sentence: 'No joining date, manager, department or shift', rule: 'Active people with at least one of: no joining date, no department, no manager, a typed manager nobody matches, no shift while attendance applies, no attendance setup.' },
+  { id: 'peopleMissing', label: 'people have missing details', sentence: 'No joining date, manager, department or shift', rule: 'Active people with at least one of: no joining date, no department, no manager, a typed manager nobody matches, no shift while attendance applies, no attendance setup. Also people whose sign-in is switched off and whose employment has no end date: they are left out of the people working here, so they are listed here instead.' },
   { id: 'daysToCheck', label: 'attendance days to check', sentence: 'The system could not decide', rule: 'Days this year waiting for review, plus past working days with no attendance result for someone attendance applies to.' },
   { id: 'requestsWaiting', label: 'requests wait for a decision', sentence: 'Leave, fixes, moves, exits', rule: 'Attendance fix requests and leave requests still open, plus department or role moves, legal holds, final settlement changes and record keeping rule changes waiting for a decision. Punch alerts are not requests and are not counted.' },
   { id: 'uploadErrors', label: 'uploads had errors', sentence: 'Attendance and asset files, last 90 days', rule: 'Attendance uploads in the last 90 days with rows that were wrong, clashed or did not apply. Asset files with errors are refused and never stored, so none can show here.' },
