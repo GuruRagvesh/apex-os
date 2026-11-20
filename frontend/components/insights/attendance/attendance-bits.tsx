@@ -4,11 +4,11 @@ import type { MonthState, MyDayState, TodayState } from '../insights-types';
 import { TONE, type Tone } from '../tokens';
 
 export const DAY_STATE: Record<MyDayState, { label: string; tone: Tone }> = {
-  IN: { label: 'In', tone: 'success' },
-  IN_LATE: { label: 'In, came late', tone: 'warning' },
-  LEAVE: { label: 'On leave', tone: 'info' },
-  NOT_IN: { label: 'Not in', tone: 'danger' },
-  TO_CHECK: { label: 'Still to check', tone: 'neutral' },
+  IN: { label: 'Present', tone: 'success' },
+  IN_LATE: { label: 'Late', tone: 'warning' },
+  LEAVE: { label: 'Leave', tone: 'info' },
+  NOT_IN: { label: 'Absent', tone: 'danger' },
+  TO_CHECK: { label: 'Needs review', tone: 'warning' },
   OFF: { label: 'Day off', tone: 'neutral' },
   NO_RESULT: { label: 'No result yet', tone: 'neutral' },
   FUTURE: { label: '', tone: 'neutral' },

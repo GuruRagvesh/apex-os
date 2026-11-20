@@ -38,7 +38,7 @@ export const APPROVED_LEAVE_REASONS = [
 /** Statuses recorded as a missed working day (once the day is settled). */
 export const MISSED_STATUSES = ['ABSENT', 'LWP'] as const;
 
-/** Exception flags behind the "What is waiting for me?" lines. */
+/** Exception flags behind the "Pending approvals" lines. */
 export const FORGOT_PUNCH_OUT_FLAG = 'MISSING_PUNCH_OUT';
 export const OUTSIDE_OFFICE_FLAG = 'LOCATION_OUTSIDE_GEOFENCE';
 
@@ -60,61 +60,61 @@ export interface WordRule {
 /** The words-and-rules table, as shown on the canvas. */
 export const ATTENDANCE_WORDS: WordRule[] = [
   { word: 'Expected', means: 'People who should be at work that day', counts: 'Employed on that day, attendance applies to them, and it is a working day for them', doesNotCount: 'People on a holiday or weekly off; system accounts' },
-  { word: 'In', means: 'Has punched in', counts: 'Any punch-in, including people who came late or are working a half day', doesNotCount: 'On leave; no punch' },
-  { word: 'Came late', means: 'Punched in after start time plus grace', counts: 'Late minutes above zero, even if the lateness is excused', doesNotCount: 'People with no shift set' },
-  { word: 'On leave', means: 'Approved leave covers the day', counts: 'Paid and unpaid leave; a half-day leave counts as half a day', doesNotCount: 'Leave still waiting for approval' },
-  { word: 'Not in, no word', means: 'Expected, no punch, no leave', counts: 'Today: nobody has heard from them. Past days: checked and recorded as missed', doesNotCount: 'Days nobody has checked yet' },
-  { word: 'Days missed', means: 'A working day with no punch and no leave, after checking', counts: 'Days recorded as absent', doesNotCount: 'Days still to check' },
-  { word: 'Days still to check', means: 'A day the system could not decide', counts: 'Missing punch, two leaves on one day, days with no result', doesNotCount: 'Days already settled' },
-  { word: 'Working days in', means: '"19 of 22 working days"', counts: 'Days in, out of working days the person was expected, shown as two numbers', doesNotCount: 'Shown as a percentage: never' },
+  { word: 'Present', means: 'Has punched in', counts: 'Any punch-in, including people who came late or are working a half day', doesNotCount: 'On leave; no punch' },
+  { word: 'Late', means: 'Punched in after start time plus grace', counts: 'Late minutes above zero, even if the lateness is excused', doesNotCount: 'People with no shift set' },
+  { word: 'Leave', means: 'Approved leave covers the day', counts: 'Paid and unpaid leave; a half-day leave counts as half a day', doesNotCount: 'Leave still waiting for approval' },
+  { word: 'Absent', means: 'Expected, no punch, no leave', counts: 'Today: nobody has heard from them. Past days: checked and recorded as missed', doesNotCount: 'Days nobody has checked yet' },
+  { word: 'Absent days', means: 'A working day with no punch and no leave, after checking', counts: 'Days recorded as absent', doesNotCount: 'Days to review' },
+  { word: 'Days to review', means: 'A day the system could not decide', counts: 'Missing punch, two leaves on one day, days with no result', doesNotCount: 'Days already settled' },
+  { word: 'Days present', means: '"19 of 22 working days"', counts: 'Days in, out of working days the person was expected, shown as two numbers', doesNotCount: 'Shown as a percentage: never' },
   { word: 'Worked', means: 'Time from punch-in to punch-out, minus breaks', counts: 'Closed days only', doesNotCount: 'Days with a missing punch-out' },
   { word: 'Month closed', means: 'HR has closed the month', counts: 'Numbers will not change again', doesNotCount: 'Open months: numbers can still change' },
 ];
 
 export interface NumberDefinition {
   id: string;
-  /** Text under the number on screen. */
+  /** One to three words under the number on screen. */
   label: string;
-  /** The sentence under the label. */
-  sentence: string;
-  /** How it is counted, in plain words. Sent to the page for the "how is this counted" tip. */
+  /** One line (under 90 characters) shown by the "i" next to the number. */
+  info: string;
+  /** How it is counted, in plain words. Not shown on screen. */
   rule: string;
 }
 
 export const TODAY_NUMBERS: NumberDefinition[] = [
-  { id: 'in', label: 'people are in', sentence: 'Anyone who has punched in today', rule: 'People with a punch-in today, out of people expected today (working day, attendance applies).' },
-  { id: 'late', label: 'came late', sentence: 'Punched in after their start time plus grace', rule: 'People in today whose late minutes are above zero, excused or not.' },
-  { id: 'leave', label: 'are on leave', sentence: 'Approved leave, paid or unpaid', rule: 'Approved leave covering today; a half-day leave counts as half. Leave waiting for approval is not counted.' },
-  { id: 'notIn', label: 'not in, no word', sentence: 'Expected today, no punch and no leave', rule: 'People expected today recorded with no punch and no leave.' },
-  { id: 'needOk', label: 'need your OK', sentence: 'Fix requests and missing punch-outs', rule: 'Fix requests still waiting for a decision, plus days this month with a missing punch-out still to check.' },
-  { id: 'workedYesterday', label: 'worked yesterday', sentence: 'Average per person who came in', rule: 'Average worked time yesterday (punch-in to punch-out, minus breaks), counting only people who came in and punched out.' },
+  { id: 'in', label: 'Present', info: 'Anyone who has punched in today.', rule: 'People with a punch-in today, out of people expected today (working day, attendance applies).' },
+  { id: 'late', label: 'Late', info: 'Punched in after start time plus grace.', rule: 'People in today whose late minutes are above zero, excused or not.' },
+  { id: 'leave', label: 'Leave', info: 'On approved leave, paid or unpaid.', rule: 'Approved leave covering today; a half-day leave counts as half. Leave waiting for approval is not counted.' },
+  { id: 'notIn', label: 'Absent', info: 'Expected today, not punched in and not on leave.', rule: 'People expected today recorded with no punch and no leave.' },
+  { id: 'needOk', label: 'Pending approvals', info: 'Requests received and not yet decided.', rule: 'Fix requests still waiting for a decision, plus days this month with a missing punch-out still to check.' },
+  { id: 'workedYesterday', label: 'Avg. hours', info: 'Average hours worked yesterday per person present.', rule: 'Average worked time yesterday (punch-in to punch-out, minus breaks), counting only people who came in and punched out.' },
 ];
 
 export const MONTH_NUMBERS: NumberDefinition[] = [
-  { id: 'workingDaysDone', label: 'working days done', sentence: 'The month so far', rule: 'Company working days up to today, out of company working days in the month (company calendar).' },
-  { id: 'usualDay', label: 'people in on a usual day', sentence: 'Average across working days', rule: 'Average people in per past working day, out of average people expected per past working day. Today is not included.' },
-  { id: 'late', label: 'late arrivals', sentence: 'Times someone came in late', rule: 'Days with a punch-in whose late minutes are above zero.' },
-  { id: 'leave', label: 'leave days taken', sentence: 'Paid and unpaid together', rule: 'Approved leave days; a half-day leave counts as half.' },
-  { id: 'missed', label: 'days missed, no leave', sentence: 'Counted only after the day is checked', rule: 'Settled working days before today recorded as absent, or unpaid because of an unreported absence. Days with no result are not counted here.' },
-  { id: 'toCheck', label: 'days still to check', sentence: 'Must be zero before the month closes', rule: 'Days waiting for review, plus past working days with no result for someone attendance applies to.' },
+  { id: 'workingDaysDone', label: 'Working days', info: 'Working days so far, out of working days in the month.', rule: 'Company working days up to today, out of company working days in the month (company calendar).' },
+  { id: 'usualDay', label: 'Avg. present', info: 'People present on an average past working day, out of people expected.', rule: 'Average people in per past working day, out of average people expected per past working day. Today is not included.' },
+  { id: 'late', label: 'Late arrivals', info: 'Times someone punched in after start time plus grace.', rule: 'Days with a punch-in whose late minutes are above zero.' },
+  { id: 'leave', label: 'Leave days', info: 'Approved leave days, paid and unpaid. A half day counts as half.', rule: 'Approved leave days; a half-day leave counts as half.' },
+  { id: 'missed', label: 'Absent days', info: 'Checked working days with no punch and no approved leave.', rule: 'Settled working days before today recorded as absent, or unpaid because of an unreported absence. Days with no result are not counted here.' },
+  { id: 'toCheck', label: 'Days to review', info: 'Days the system could not decide. Must be zero before the month closes.', rule: 'Days waiting for review, plus past working days with no result for someone attendance applies to.' },
 ];
 
 export const YEAR_NUMBERS: NumberDefinition[] = [
-  { id: 'monthsClosed', label: 'months closed', sentence: 'Months HR has closed', rule: 'Months of the year that HR has closed, including months already sent to finance.' },
-  { id: 'usualDay', label: 'people in on a usual day', sentence: 'Average across working days', rule: 'Average people in per past working day, out of average people expected per past working day.' },
-  { id: 'late', label: 'late arrivals', sentence: 'Compared with the same part of last year', rule: 'Days with a punch-in whose late minutes are above zero. The comparison uses last year from its start to the same date.' },
-  { id: 'paidLeave', label: 'leave days taken', sentence: 'Paid leave', rule: 'Approved paid leave days; a half day counts as half.' },
-  { id: 'unpaidLeave', label: 'unpaid leave days', sentence: 'Leave without pay', rule: 'Approved unpaid leave days; a half day counts as half.' },
-  { id: 'missed', label: 'days missed, no leave', sentence: 'After checking', rule: 'Settled working days before today recorded as absent, or unpaid because of an unreported absence. Days with no result are not counted here.' },
+  { id: 'monthsClosed', label: 'Months closed', info: 'Months of this year that HR has closed.', rule: 'Months of the year that HR has closed, including months already sent to finance.' },
+  { id: 'usualDay', label: 'Avg. present', info: 'People present on an average past working day, out of people expected.', rule: 'Average people in per past working day, out of average people expected per past working day.' },
+  { id: 'late', label: 'Late arrivals', info: 'Times someone punched in after start time plus grace this year.', rule: 'Days with a punch-in whose late minutes are above zero. The comparison uses last year from its start to the same date.' },
+  { id: 'paidLeave', label: 'Leave days', info: 'Approved paid leave days this year. A half day counts as half.', rule: 'Approved paid leave days; a half day counts as half.' },
+  { id: 'unpaidLeave', label: 'Unpaid leave days', info: 'Approved unpaid leave days this year. A half day counts as half.', rule: 'Approved unpaid leave days; a half day counts as half.' },
+  { id: 'missed', label: 'Absent days', info: 'Checked working days this year with no punch and no approved leave.', rule: 'Settled working days before today recorded as absent, or unpaid because of an unreported absence. Days with no result are not counted here.' },
 ];
 
 export const MY_NUMBERS: NumberDefinition[] = [
-  { id: 'cameIn', label: 'came in at', sentence: 'Today', rule: 'Your first punch-in today, as last recorded.' },
-  { id: 'workedToday', label: 'worked today', sentence: 'Breaks not counted', rule: 'Worked time on today\'s record, minus breaks, out of your shift\'s minimum working time.' },
-  { id: 'daysIn', label: 'working days in', sentence: 'This month', rule: 'Days you punched in, out of working days you were expected so far this month.' },
-  { id: 'late', label: 'times late', sentence: 'This month', rule: 'Days this month whose late minutes are above zero.' },
-  { id: 'leaveLeft', label: 'leave left', sentence: 'This year', rule: 'Paid leave allocation for this financial year, minus approved and pending leave (the Leave page\'s balance).' },
-  { id: 'toFix', label: 'days to fix', sentence: 'A punch is missing', rule: 'Your days this month waiting for review.' },
+  { id: 'cameIn', label: 'Punch in', info: 'Your first punch-in today.', rule: 'Your first punch-in today, as last recorded.' },
+  { id: 'workedToday', label: 'Worked today', info: 'Time worked today, minus breaks.', rule: 'Worked time on today\'s record, minus breaks, out of your shift\'s minimum working time.' },
+  { id: 'daysIn', label: 'Days present', info: 'Days you punched in, out of working days so far this month.', rule: 'Days you punched in, out of working days you were expected so far this month.' },
+  { id: 'late', label: 'Late', info: 'Days this month you punched in after start time plus grace.', rule: 'Days this month whose late minutes are above zero.' },
+  { id: 'leaveLeft', label: 'Leave balance', info: 'Paid leave days left this year, after approved and pending leave.', rule: 'Paid leave allocation for this financial year, minus approved and pending leave (the Leave page\'s balance).' },
+  { id: 'toFix', label: 'Days to fix', info: 'Your days this month with a missing punch, waiting for review.', rule: 'Your days this month waiting for review.' },
 ];
 
 export const ATTENDANCE_DEFINITIONS = {
