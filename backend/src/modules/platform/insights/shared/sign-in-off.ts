@@ -6,11 +6,10 @@
  * lists them so nobody is dropped silently. Both must use the same rule, so
  * it lives here as one small pure function.
  *
- * The rule is copied exactly from People
- * (feat/insights-06-people: backend/src/modules/platform/insights/people/
- * people.definitions.ts spansOf :66, spanOn :129, isSignInOffNoEnd :107),
- * plus the system-account exclusion People applies through the scope helper
- * (insights-scope.service.ts userFilter: isSystemAccount false):
+ * The rule was People's own (spansOf, spanOn, isSignInOffNoEnd); People now
+ * imports it from here (people.definitions.ts re-exports these under its old
+ * names), plus the system-account exclusion People applies through the scope
+ * helper (insights-scope.service.ts userFilter: isSystemAccount false):
  *
  *  - Employment spans come from the employment periods, each from its start
  *    to its end. An open period of someone whose profile carries a last
@@ -72,11 +71,26 @@ export function employmentSpans(person: Pick<SignInOffPerson, 'joiningDate' | 'l
   return out;
 }
 
+/** The span covering a date, or null (People's spanOn). */
+export function spanCovering(spans: EmploymentSpan[], date: string): EmploymentSpan | null {
+  return spans.find((s) => s.start <= date && (s.end === null || s.end >= date)) ?? null;
+}
+
+/**
+ * The rule on spans already worked out (People's isSignInOffNoEnd): not
+ * active, and the span covering `date` has no end. System accounts are kept
+ * out by the caller (People's scope filter, or isSignInOffNoEndDate below).
+ */
+export function signInOffNoEndOnSpans(isActive: boolean, spans: EmploymentSpan[], date: string): boolean {
+  if (isActive) return false;
+  const span = spanCovering(spans, date);
+  return span !== null && span.end === null;
+}
+
 /** True when the person's sign-in is off and the employment covering `date` has no end date. */
 export function isSignInOffNoEndDate(person: SignInOffPerson, date: string): boolean {
   if (person.isActive || person.isSystemAccount) return false;
   const spans = employmentSpans(person);
   if (!spans) return false;
-  const span = spans.find((s) => s.start <= date && (s.end === null || s.end >= date)) ?? null;
-  return span !== null && span.end === null;
+  return signInOffNoEndOnSpans(person.isActive, spans, date);
 }
