@@ -28,7 +28,7 @@
  *   R1  E1   ANNUAL  approved      Thu 19 - Fri 20 Nov, settled paid 2
  *   R2  EB   ANNUAL  approved      Thu 19 Nov half day, settled paid 0.5
  *   R3  E2   ANNUAL  approved      Tue 24 - Wed 25 Nov, not settled (length 2)
- *   R4  ADM  ANNUAL  APPROVED but stage HR_REVIEW (chain not complete) 19 Nov  <- never "approved"
+ *   R4  ADM  ANNUAL  APPROVED, stage HR_REVIEW, 19 Nov  <- counts as approved (owner decision, 20 Nov)
  *   R5  TL   pending, manager stage, sent 10 Nov                <- waited 9 days
  *   R6  E1   pending, HR stage, sent 17 Nov                     <- waited 2 days
  *   R7  E2   pending emergency, proof due 18 Nov, none sent, sent 17 Nov  <- proof, overdue
@@ -267,7 +267,7 @@ describe('I2 insights leave numbers (PostgreSQL)', () => {
       const { data, audience } = await insights.overview(viewer(ADM));
       expect(audience.kind).toBe('COMPANY');
       expect(data!.numbers).toEqual({
-        onLeaveToday: 1.5,                                // E1 (R1) 1 + EB half day (R2) 0.5; R4 chain not complete
+        onLeaveToday: 2.5,                                // E1 (R1) 1 + EB half day (R2) 0.5 + ADM (R4, approved at stage HR_REVIEW) 1
         needAnswer: { count: 4, oldestWaitDays: 9 },      // R5, R6, R7, R8; R10 is ADM's own; SYS never. Oldest R5 (10 -> 19 Nov)
         leaveDaysThisMonth: 1.5,                          // E1 10 Nov 1 + EB 11 Nov 0.5; today and SYS not counted
         unpaidDaysThisMonth: 1,                           // E2 12 Nov
@@ -295,11 +295,12 @@ describe('I2 insights leave numbers (PostgreSQL)', () => {
     it('who is off this week, A to Z, with people per day', async () => {
       const { data } = await insights.overview(viewer(ADM));
       expect(data!.whoIsOff.people.map((p) => [p.name, p.days])).toEqual([
+        ['Person adm', [null, null, null, 'FULL', null, null, null]], // R4: APPROVED at stage HR_REVIEW counts (owner, 20 Nov)
         ['Person e1', [null, null, null, 'FULL', 'FULL', null, null]],
         ['Person eb', [null, null, null, 'HALF', null, null, null]],
         ['Person left', ['FULL', null, null, null, null, null, null]],
       ]);
-      expect(data!.whoIsOff.days.map((x) => x.people)).toEqual([1, 0, 0, 1.5, 1, 0, 0]);
+      expect(data!.whoIsOff.days.map((x) => x.people)).toEqual([1, 0, 0, 2.5, 1, 0, 0]); // Thu: ADM 1 + E1 1 + EB 0.5
     });
 
     it('leave per month of the year, from day records', async () => {
@@ -317,7 +318,7 @@ describe('I2 insights leave numbers (PostgreSQL)', () => {
     it('kinds of leave this year, in days', async () => {
       const { data } = await insights.overview(viewer(ADM));
       expect(data!.kinds).toEqual({
-        planned: 5,        // R1 2 + R3 2 + R15 1
+        planned: 6,        // R1 2 + R3 2 + R15 1 + R4 1 (approved, stage HR_REVIEW; counts since 20 Nov)
         emergency: null,   // R9 1 measured, but R17 cannot be measured yet
         halfDays: 0.5,     // R2
         compOff: 1,        // R12, Mon 12 Oct
@@ -329,7 +330,7 @@ describe('I2 insights leave numbers (PostgreSQL)', () => {
     it('leave left per person, A to Z, never through getLeaveBalance', async () => {
       const { data } = await insights.overview(viewer(ADM));
       expect(data!.balances.map((b) => [b.name, b.left, b.taken, b.compOffLeft, b.unpaidDays])).toEqual([
-        ['Person adm', { value: null, of: null }, null, 0, 0],    // R4 APPROVED but chain not complete: getLeaveBalance counts it, so unknown (see i2b). Oct day record: unpaid 0
+        ['Person adm', { value: 12, of: 14 }, 2, 0, 0],           // R9 1 + R4 1 (approved at stage HR_REVIEW counts, as in getLeaveBalance). Oct day record: unpaid 0
         ['Person e1', { value: 12, of: 14 }, 2, 2, 0],            // R1 2; R12 comp off not in the pool; two live credits
         ['Person e2', { value: 12, of: 14 }, 2, 0, 3],            // R3 measured 2; R13 unpaid not in the pool; 14, 15 Sep + 12 Nov
         ['Person eb', { value: 19.5, of: 20 }, 0.5, 0, 0],        // assigned 20-day series; R2 0.5
