@@ -3,7 +3,7 @@
 // The frontend never imports backend files; keep this copy in step by hand.
 import type { DepartmentRef, MonthState, OfCount } from '../insights-types';
 
-export type MissingKey = 'JOINING_DATE' | 'DEPARTMENT' | 'REPORTING_LINE' | 'MANAGER_NOT_FOUND' | 'SHIFT' | 'ATTENDANCE_SETUP';
+export type MissingKey = 'JOINING_DATE' | 'DEPARTMENT' | 'REPORTING_LINE' | 'MANAGER_NOT_FOUND' | 'SHIFT' | 'ATTENDANCE_SETUP' | 'SIGN_IN_OFF_NO_END';
 export type Fixer = 'HR' | 'ADMIN' | 'MANAGER';
 export type AgeBucket = 'today' | 'oneToThree' | 'fourToSeven' | 'overAWeek';
 export type UploadState = 'WORKED' | 'ERRORS' | 'WAITING' | 'IN_PROGRESS' | 'CHECK_AGAIN' | 'CANCELLED';

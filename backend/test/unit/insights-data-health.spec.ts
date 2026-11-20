@@ -180,6 +180,7 @@ describe('data health: switch, roles and scope', () => {
       }
       expect(where.punchEvidenceReview[0].evidence).toEqual({ user: { isSystemAccount: false } });
       expect(where.user[0]).toEqual({ isSystemAccount: false, isActive: true });
+      expect(where.user).toContainEqual({ isSystemAccount: false, isActive: false });
     }
   });
 
@@ -192,6 +193,8 @@ describe('data health: switch, roles and scope', () => {
       expect(w.user).toEqual({ isSystemAccount: false, ...dept });
     }
     expect(where.user[0]).toEqual({ isSystemAccount: false, ...dept, isActive: true });
+    // Sign-in-off people with no end date: the same narrowing.
+    expect(where.user).toContainEqual({ isSystemAccount: false, ...dept, isActive: false });
     expect(where.userSetupIssue[0].OR).toEqual([{ userId: null }, { user: { isSystemAccount: false, ...dept } }]);
     // Company-level sources are not narrowed.
     expect(where.policyHealthIssue[0]).toEqual({ status: { in: ['OPEN', 'ACKNOWLEDGED'] } });

@@ -28,9 +28,9 @@ export interface BalanceRow {
   userId: string;
   name: string;
   department: DepartmentRef;
-  /** Paid leave left of this year's allocation; both null when leave setup is pending or a request cannot be measured. */
+  /** Paid leave left of this year's allocation; both null when leave setup is pending, a request cannot be measured, or paid leave is marked approved before its approval chain completed. */
   left: OfCount;
-  /** Approved paid leave days this year; null when a request cannot be measured. */
+  /** Approved paid leave days this year; null when a request cannot be measured or is approved before its chain completed. */
   taken: number | null;
   /** Comp off credits available today. */
   compOffLeft: number;
