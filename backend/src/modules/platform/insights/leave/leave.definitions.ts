@@ -28,12 +28,16 @@ export interface LeaveRow {
 }
 
 /**
- * Approved = the final approval is done: status APPROVED and the approval
- * chain COMPLETE. The same test the attendance evaluator uses before a leave
- * protects a day (leave-facts.service.ts resolveForDate).
+ * Approved = status APPROVED, whatever the approval stage (owner decision,
+ * 20 Nov). While the two-step approval chain is switched off (the default),
+ * leave.service.ts approve() marks a request APPROVED but leaves its stage at
+ * MANAGER_REVIEW; those are real approvals and count here, exactly as
+ * LeaveBalanceService.getLeaveBalance counts them.
  */
+export const APPROVED_WHERE = { status: 'APPROVED' } as const;
+
 export function isApproved(row: Pick<LeaveRow, 'status' | 'approvalStage'>): boolean {
-  return row.status === 'APPROVED' && row.approvalStage === 'COMPLETE';
+  return row.status === 'APPROVED';
 }
 
 /** Still waiting for a decision. */
