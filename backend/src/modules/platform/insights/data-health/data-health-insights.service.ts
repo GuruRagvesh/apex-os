@@ -16,6 +16,7 @@ import {
   LAST_UPLOADS,
   OPEN_SETUP_ISSUE_STATUSES,
   PENDING_LEAVE_STATUS,
+  LEAVE_REVIEW_NOT_FINISHED_WHERE,
   PENDING_LEGAL_HOLD_STATUS,
   PENDING_PROPOSAL_STATUS,
   PENDING_PUNCH_ALERT_STATUS,
@@ -123,6 +124,7 @@ export class DataHealthInsightsService {
       SIGN_IN_OFF_NO_END: missingCount('SIGN_IN_OFF_NO_END'),
       FIX_REQUESTS: requests.fix.length,
       LEAVE_REQUESTS: requests.leave.length,
+      LEAVE_REVIEW_NOT_FINISHED: requests.leaveReviewNotFinished.length,
       TRANSFERS: requests.transfers.length,
       LEGAL_HOLDS: requests.legalHolds.length,
       SETTLEMENT_CHANGES: requests.settlements.length,
@@ -140,7 +142,7 @@ export class DataHealthInsightsService {
     }
 
     const requestDates = [
-      ...requests.fix, ...requests.leave, ...requests.transfers, ...requests.legalHolds, ...requests.settlements, ...requests.recordRules,
+      ...requests.fix, ...requests.leave, ...requests.leaveReviewNotFinished, ...requests.transfers, ...requests.legalHolds, ...requests.settlements, ...requests.recordRules,
     ];
     const waitingDates = [...requestDates, ...requests.punchAlerts, ...setup.people, ...setup.policies];
     const buckets: Record<AgeBucket, number> = { today: 0, oneToThree: 0, fourToSeven: 0, overAWeek: 0 };
@@ -276,13 +278,18 @@ export class DataHealthInsightsService {
   /** Each open request's raised-on instant, per source. */
   private async openRequests(scope: InsightsScope) {
     const rowWhere = this.scopes.rowUserFilter(scope);
-    const [inScope, fix, leave, transfers, punchAlerts, legalHolds, settlements, recordRules] = await Promise.all([
+    const [inScope, fix, leave, leaveReviewNotFinished, transfers, punchAlerts, legalHolds, settlements, recordRules] = await Promise.all([
       this.prisma.user.findMany({ where: this.scopes.userFilter(scope), select: { id: true } }),
       this.prisma.attendanceRegularization.findMany({
         where: { ...rowWhere, status: { in: [...OPEN_FIX_REQUEST_STATUSES] as any } },
         select: { createdAt: true },
       }),
       this.prisma.leaveRequest.findMany({ where: { ...rowWhere, status: PENDING_LEAVE_STATUS as any }, select: { createdAt: true } }),
+      // Approved, but the review step was never finished: waiting since it was approved.
+      this.prisma.leaveRequest.findMany({
+        where: { ...rowWhere, ...(LEAVE_REVIEW_NOT_FINISHED_WHERE as any) },
+        select: { createdAt: true, approvedAt: true },
+      }),
       this.prisma.departmentTransfer.findMany({ where: { ...rowWhere, status: PENDING_TRANSFER_STATUS as any }, select: { createdAt: true } }),
       this.prisma.punchEvidenceReview.findMany({
         where: { status: PENDING_PUNCH_ALERT_STATUS as any, evidence: rowWhere as any },
@@ -297,6 +304,7 @@ export class DataHealthInsightsService {
     return {
       fix: fix.map((r) => r.createdAt as Date | null),
       leave: leave.map((r) => r.createdAt as Date | null),
+      leaveReviewNotFinished: leaveReviewNotFinished.map((r) => (r.approvedAt ?? r.createdAt) as Date | null),
       transfers: transfers.map((r) => r.createdAt as Date | null),
       punchAlerts: punchAlerts.map((r) => r.createdAt as Date | null),
       legalHolds: legalHolds.filter((r) => ids.has(r.userId)).map((r) => r.requestedAt as Date | null),

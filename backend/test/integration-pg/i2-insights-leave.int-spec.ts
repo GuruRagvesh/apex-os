@@ -275,6 +275,8 @@ describe('I2 insights leave numbers (PostgreSQL)', () => {
         offNextWeek: 1,                                   // E2 (R3); R5/R10 still pending
         owesProof: { count: 2, overdue: 2 },              // R7 (due 18) and R9 (due 6); R8 has a file; R14 rejected
       });
+      // R4 is approved but its stage is HR_REVIEW, so Attendance does not record it as leave yet (FU6).
+      expect(data!.approvedAtReviewStep).toBe(1);
     });
 
     it('what is waiting, split by who it waits for', async () => {
@@ -366,6 +368,7 @@ describe('I2 insights leave numbers (PostgreSQL)', () => {
       // the same department with no reporting line; HR has nothing this week.
       expect(data!.balances.map((b) => b.name)).toEqual(['Person e1', 'Person e2', 'Person hr']);
       expect(data!.whoIsOff.people.map((p) => p.name)).toEqual(['Person e1']);
+      expect(data!.approvedAtReviewStep).toBe(0);        // R4 is ADM's, outside the team
     });
   });
 

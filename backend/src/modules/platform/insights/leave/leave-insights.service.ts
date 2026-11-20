@@ -14,6 +14,7 @@ import {
   dayCover,
   daysBetweenDates,
   isApproved,
+  isApprovedAtReviewStep,
   isPending,
   APPROVED_WHERE,
   leaveKind,
@@ -204,6 +205,10 @@ export class LeaveInsightsService {
       .filter((p) => p.days.some((c) => c != null))
       .sort(byName);
 
+    const atReviewStep = new Set(
+      [...(nearby as LeaveRow[]), ...(yearApproved as LeaveRow[])].filter(isApprovedAtReviewStep).map((r) => r.id),
+    );
+
     const onLeaveToday = sum(offThisWeek.map((userId) => coverOn(approvedNearby, userId, date)));
 
     // ── What is waiting ───────────────────────────────────────────────────
@@ -244,6 +249,7 @@ export class LeaveInsightsService {
       month: date.slice(0, 7),
       fy: fy.label,
       dayRecordsOfficial: official,
+      approvedAtReviewStep: atReviewStep.size,
       numbers: {
         onLeaveToday,
         needAnswer: waitLine([...lines.MANAGER, ...lines.HR, ...lines.PROOF]),
