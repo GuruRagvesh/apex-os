@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CalendarDays, CheckCircle2, Info, Plane, Timer, XCircle } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { insightsApi, insightsKeys } from '../insights-api';
 import type { MonthCloseState, MonthData } from '../insights-types';
-import { companyToday, currentMonthKey, dayOfMonth, formatMonthLong, formatNumber, formatOf } from '../format';
+import { companyToday, currentMonthKey, dayOfMonth, formatNumber, formatOf } from '../format';
 import { NumberTile } from '../number-tile';
 import { InsightsCard } from '../visual-card';
 import { BarRows, CountLines } from '../bar-rows';
@@ -15,7 +15,7 @@ import { OpenMonthBadge } from '../insights-notes';
 import { AudienceNote, GridCell, InsightsQueryView, InsightsToolbar, MonthInput, TileRow, VisualGrid } from '../insights-page';
 import { TONE, type Tone } from '../tokens';
 import { isClosedMonth } from './attendance-bits';
-import { MONTH_WORDS as W } from './attendance-words';
+import { MONTH_CARDS as C, MONTH_WORDS as W } from './attendance-words';
 
 export function MonthView() {
   const thisMonth = currentMonthKey();
@@ -57,17 +57,17 @@ function MonthBody({ data, month }: { data: MonthData | undefined; month: string
   return (
     <>
       <TileRow>
-        <NumberTile loading={!ready} value={formatOf(n?.workingDaysDone)} {...W.workingDaysDone} sentence={`${formatMonthLong(data?.month ?? month)} so far`} icon={CalendarDays} tone="accent" />
-        <NumberTile loading={!ready} value={formatOf(n?.usualDay)} {...W.usualDay} icon={CheckCircle2} tone="success" />
-        <NumberTile loading={!ready} value={formatNumber(n?.late)} {...W.late} icon={Timer} tone="warning" />
-        <NumberTile loading={!ready} value={formatNumber(n?.leave)} {...W.leave} icon={Plane} tone="info" />
-        <NumberTile loading={!ready} value={formatNumber(n?.missed)} {...W.missed} icon={XCircle} tone="danger" />
-        <NumberTile loading={!ready} value={formatNumber(n?.toCheck)} {...W.toCheck} icon={AlertTriangle} tone="warning" />
+        <NumberTile loading={!ready} value={formatOf(n?.workingDaysDone)} {...W.workingDaysDone} tone="neutral" />
+        <NumberTile loading={!ready} value={formatOf(n?.usualDay)} {...W.usualDay} tone="success" />
+        <NumberTile loading={!ready} value={formatNumber(n?.late)} {...W.late} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.leave)} {...W.leave} tone="info" />
+        <NumberTile loading={!ready} value={formatNumber(n?.missed)} {...W.missed} tone="danger" />
+        <NumberTile loading={!ready} value={formatNumber(n?.toCheck)} {...W.toCheck} tone="warning" />
       </TileRow>
 
       <VisualGrid>
         <GridCell span="full">
-          <InsightsCard n={1} title="How did each day go?" subtitle="People in, on leave and not in, day by day" ready={ready}>
+          <InsightsCard {...C.byDay} ready={ready}>
             {() =>
               data && data.byDay.length > 0 ? (
                 <InsightsChart
@@ -77,9 +77,9 @@ function MonthBody({ data, month }: { data: MonthData | undefined; month: string
                   xTick={(d) => String(dayOfMonth(d))}
                   marker={data.byDay.some((d) => d.date === today) ? { x: today, label: 'Today' } : null}
                   series={[
-                    { key: 'in', label: 'In', tone: 'success', stackId: 'day' },
-                    { key: 'leave', label: 'On leave', tone: 'info', stackId: 'day' },
-                    { key: 'notIn', label: 'Not in', tone: 'danger', stackId: 'day' },
+                    { key: 'in', label: 'Present', tone: 'success', stackId: 'day' },
+                    { key: 'leave', label: 'Leave', tone: 'info', stackId: 'day' },
+                    { key: 'notIn', label: 'Absent', tone: 'danger', stackId: 'day' },
                   ]}
                 />
               ) : null
@@ -88,7 +88,7 @@ function MonthBody({ data, month }: { data: MonthData | undefined; month: string
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard n={2} title="Is lateness going up or down?" subtitle="Late arrivals per week, this month and last" ready={ready}>
+          <InsightsCard {...C.late} ready={ready}>
             {() =>
               data && data.lateByWeek.length > 0 ? (
                 <InsightsChart
@@ -106,7 +106,7 @@ function MonthBody({ data, month }: { data: MonthData | undefined; month: string
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard n={3} title="What kind of leave was taken?" subtitle="Days" ready={ready} emptyText="No leave taken this month">
+          <InsightsCard {...C.leaveTypes} ready={ready} emptyText="No leave taken this month">
             {() => {
               const k = data?.leaveKinds;
               if (!k) return null;
@@ -126,7 +126,7 @@ function MonthBody({ data, month }: { data: MonthData | undefined; month: string
         </GridCell>
 
         <GridCell span="full">
-          <InsightsCard n={4} title="How is each department doing?" subtitle="Days, not percentages" ready={ready} emptyText="No departments to show">
+          <InsightsCard {...C.departments} ready={ready} emptyText="No departments to show">
             {() =>
               data && data.departments.length > 0 ? (
                 <PersonList
@@ -135,10 +135,10 @@ function MonthBody({ data, month }: { data: MonthData | undefined; month: string
                   columns={[
                     { key: 'name', header: 'Department', render: (d) => <span className="font-semibold">{d.name ?? 'No department'}</span> },
                     { key: 'people', header: 'People', align: 'right', render: (d) => formatNumber(d.people) },
-                    { key: 'in', header: 'Days in', align: 'right', render: (d) => formatNumber(d.daysIn) },
+                    { key: 'in', header: 'Present', align: 'right', render: (d) => formatNumber(d.daysIn) },
                     { key: 'late', header: 'Late', align: 'right', render: (d) => formatNumber(d.late) },
                     { key: 'leave', header: 'Leave', align: 'right', render: (d) => formatNumber(d.leave) },
-                    { key: 'missed', header: 'Missed', align: 'right', render: (d) => formatNumber(d.missed) },
+                    { key: 'missed', header: 'Absent', align: 'right', render: (d) => formatNumber(d.missed) },
                   ]}
                 />
               ) : null
@@ -147,7 +147,7 @@ function MonthBody({ data, month }: { data: MonthData | undefined; month: string
         </GridCell>
 
         <GridCell span="wide">
-          <InsightsCard n={5} title="How many days was each person in?" subtitle="A to Z, not a ranking" ready={ready} emptyText="Nobody to show">
+          <InsightsCard {...C.people} ready={ready} emptyText="Nobody to show">
             {() =>
               data && data.people.length > 0 ? (
                 <PersonList
@@ -155,12 +155,12 @@ function MonthBody({ data, month }: { data: MonthData | undefined; month: string
                   rowKey={(p) => p.userId}
                   searchText={(p) => `${p.name} ${p.department.name ?? ''}`}
                   columns={[
-                    { key: 'name', header: 'Person', render: (p) => <span className="font-semibold">{p.name}</span> },
+                    { key: 'name', header: 'Employee', render: (p) => <span className="font-semibold">{p.name}</span> },
                     { key: 'department', header: 'Department', render: (p) => <span className="text-apex-muted">{p.department.name ?? '—'}</span> },
-                    { key: 'in', header: 'Days in', align: 'right', render: (p) => `${formatNumber(p.daysIn)} of ${formatNumber(p.expectedDays)} working days` },
+                    { key: 'in', header: 'Present', align: 'right', render: (p) => `${formatNumber(p.daysIn)} of ${formatNumber(p.expectedDays)} working days` },
                     { key: 'late', header: 'Late', align: 'right', render: (p) => formatNumber(p.late) },
                     { key: 'leave', header: 'Leave', align: 'right', render: (p) => formatNumber(p.leave) },
-                    { key: 'missed', header: 'Missed', align: 'right', render: (p) => formatNumber(p.missed) },
+                    { key: 'missed', header: 'Absent', align: 'right', render: (p) => formatNumber(p.missed) },
                   ]}
                 />
               ) : null
@@ -169,7 +169,7 @@ function MonthBody({ data, month }: { data: MonthData | undefined; month: string
         </GridCell>
 
         <GridCell span="narrow">
-          <InsightsCard n={6} title="Can we close the month?" subtitle="Everything here must be zero first" ready={ready}>
+          <InsightsCard {...C.close} ready={ready}>
             {() => {
               if (!data) return null;
               const c = data.close;

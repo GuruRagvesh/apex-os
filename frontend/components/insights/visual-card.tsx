@@ -2,17 +2,21 @@
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { BarChart3 } from 'lucide-react';
+import { InfoTip } from './info-tip';
 
 export type VisualCardState = 'ready' | 'loading' | 'empty' | 'error';
 
 export interface VisualCardHead {
-  /** Position on the page, shown in the small circle. */
-  n?: number;
-  /** A question. */
+  /** A short label, not a question. */
   title: string;
-  subtitle?: string;
+  /** One line from the definitions file, shown by the "i" next to the title. */
+  info?: string;
   /** Right side of the header: a link or a small control. */
   aside?: ReactNode;
+  /** @deprecated Not shown: cards have no numbered badges. */
+  n?: number;
+  /** @deprecated Not shown: cards have no subtitle line. */
+  subtitle?: string;
 }
 
 export interface VisualCardProps extends VisualCardHead {
@@ -27,28 +31,21 @@ const STATE_TEXT: Record<Exclude<VisualCardState, 'ready'>, string> = {
   error: 'This part could not be shown',
 };
 
-/** A card whose title is a question. Holds its own loading, empty and error states at normal height. */
-export function VisualCard({ n, title, subtitle, aside, state = 'ready', emptyText, children }: VisualCardProps) {
+/** A card with a short title and an "i". Holds its own loading, empty and error states at normal height. */
+export function VisualCard({ title, info, aside, state = 'ready', emptyText, children }: VisualCardProps) {
   return (
-    <section className="h-full min-w-0 rounded-card border border-[var(--section-border)] bg-[var(--surface-card)] p-5 shadow-[var(--shadow-card)]">
-      <header className="mb-4 flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h3 className="flex items-start text-md font-bold text-apex-text">
-            {n != null && (
-              <span className="mr-2 mt-px inline-grid h-5 w-5 flex-none place-items-center rounded-full bg-[var(--bg-tertiary)] text-caption font-bold text-apex-muted">
-                {n}
-              </span>
-            )}
-            <span>{title}</span>
-          </h3>
-          {subtitle && <p className={`mt-1 text-xs text-apex-muted ${n != null ? 'ml-7' : ''}`}>{subtitle}</p>}
+    <section className="flex h-full min-w-0 flex-col rounded-[12px] border border-[var(--border-secondary)] bg-[var(--surface-card)] p-4">
+      <header className="mb-4 flex min-h-5 items-start justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <h3 className="text-md font-bold text-apex-text">{title}</h3>
+          {info && <InfoTip text={info} about={title} />}
         </div>
         {aside && state === 'ready' && <div className="flex-none">{aside}</div>}
       </header>
       {state === 'ready' ? (
-        children
+        <div className="min-h-0 flex-1">{children}</div>
       ) : (
-        <div className="grid min-h-[200px] place-items-center" aria-busy={state === 'loading'}>
+        <div className="grid min-h-[200px] flex-1 place-items-center" aria-busy={state === 'loading'}>
           {state === 'loading' ? (
             <div className="w-full space-y-3" aria-label="Loading">
               <span className="apex-skeleton block h-4 w-2/3 rounded-control" />
