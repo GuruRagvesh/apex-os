@@ -17,6 +17,14 @@ export const OPEN_SETUP_ISSUE_STATUSES = ['OPEN', 'ACKNOWLEDGED'] as const;
 
 /** Pending statuses of each review-queue source (review-queue.service.ts pendingItems + item()). */
 export const PENDING_LEAVE_STATUS = 'PENDING';
+
+/**
+ * Leave approved but whose review step was never finished: status APPROVED,
+ * approval stage not COMPLETE (leave.definitions.ts isApprovedAtReviewStep).
+ * The attendance evaluator reads only APPROVED + COMPLETE
+ * (leave-facts.service.ts), so these days are not recorded as leave (FU6).
+ */
+export const LEAVE_REVIEW_NOT_FINISHED_WHERE = { status: 'APPROVED', approvalStage: { not: 'COMPLETE' } } as const;
 export const PENDING_TRANSFER_STATUS = 'REVIEW_REQUIRED';
 export const PENDING_PUNCH_ALERT_STATUS = 'PENDING';
 export const PENDING_PROPOSAL_STATUS = 'PENDING';
@@ -203,6 +211,7 @@ export type ProblemKey =
   | 'OTHER_DAYS_TO_CHECK'
   | 'FIX_REQUESTS'
   | 'LEAVE_REQUESTS'
+  | 'LEAVE_REVIEW_NOT_FINISHED'
   | 'TRANSFERS'
   | 'LEGAL_HOLDS'
   | 'SETTLEMENT_CHANGES'
@@ -226,6 +235,7 @@ export const PROBLEMS: Record<ProblemKey, { problem: string; fixer: Fixer; pages
   OTHER_DAYS_TO_CHECK: { problem: 'Other days the system could not decide', fixer: 'HR', pages: ['Attendance'] },
   FIX_REQUESTS: { problem: 'Attendance fix requests waiting', fixer: 'MANAGER', pages: ['Attendance'] },
   LEAVE_REQUESTS: { problem: 'Leave requests waiting', fixer: 'MANAGER', pages: ['Leave', 'Attendance'] },
+  LEAVE_REVIEW_NOT_FINISHED: { problem: 'Leave approved but review not finished', fixer: 'HR', pages: ['Leave', 'Attendance'] },
   TRANSFERS: { problem: 'Department or role moves waiting', fixer: 'ADMIN', pages: ['People', 'Every department view'] },
   LEGAL_HOLDS: { problem: 'Legal hold requests waiting', fixer: 'ADMIN', pages: ['People'] },
   SETTLEMENT_CHANGES: { problem: 'Final settlement changes waiting', fixer: 'ADMIN', pages: ['People'] },
@@ -254,7 +264,7 @@ export function fixFirst(counts: Partial<Record<ProblemKey, number | null>>) {
 export const DATA_HEALTH_NUMBERS: NumberDefinition[] = [
   { id: 'peopleMissing', label: 'people have missing details', sentence: 'No joining date, manager, department or shift', rule: 'Active people with at least one of: no joining date, no department, no manager, a typed manager nobody matches, no shift while attendance applies, no attendance setup. Also people whose sign-in is switched off and whose employment has no end date: they are left out of the people working here, so they are listed here instead.' },
   { id: 'daysToCheck', label: 'attendance days to check', sentence: 'The system could not decide', rule: 'Days this year waiting for review, plus past working days with no attendance result for someone attendance applies to.' },
-  { id: 'requestsWaiting', label: 'requests wait for a decision', sentence: 'Leave, fixes, moves, exits', rule: 'Attendance fix requests and leave requests still open, plus department or role moves, legal holds, final settlement changes and record keeping rule changes waiting for a decision. Punch alerts are not requests and are not counted.' },
+  { id: 'requestsWaiting', label: 'requests wait for a decision', sentence: 'Leave, fixes, moves, exits', rule: 'Attendance fix requests and leave requests still open, leave approved whose review step was never finished (Attendance does not record it as leave yet), plus department or role moves, legal holds, final settlement changes and record keeping rule changes waiting for a decision. Punch alerts are not requests and are not counted.' },
   { id: 'uploadErrors', label: 'uploads had errors', sentence: 'Attendance and asset files, last 90 days', rule: 'Attendance uploads in the last 90 days with rows that were wrong, clashed or did not apply. Asset files with errors are refused and never stored, so none can show here.' },
   { id: 'monthsOpen', label: 'months not closed', sentence: 'Their numbers can still change', rule: 'Months of this year that have ended and that HR has not closed, out of months that have ended. The current month is not counted.' },
   { id: 'setupProblems', label: 'setup problems', sentence: 'People or policies set up wrongly', rule: 'Open people setup problems plus open policy problems (two policies at once, a gap, or none at all).' },
