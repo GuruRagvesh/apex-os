@@ -76,7 +76,7 @@ function TodayBody({ data }: { data: TodayData | undefined }) {
                   ariaLabel="People who arrived in each half hour"
                   data={buckets}
                   xKey="from"
-                  series={[{ key: 'count', label: 'Arrived', tone: 'accent' }]}
+                  series={[{ key: 'count', label: 'Present', tone: 'success' }]}
                   marker={startBucket && startTime ? { x: startBucket, label: `Start time ${startTime}` } : null}
                 />
               );
