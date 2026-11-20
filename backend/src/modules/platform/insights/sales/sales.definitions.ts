@@ -88,12 +88,12 @@ export function sourceLabel(value: string | null | undefined): string | null {
 }
 
 export const SALES_NUMBERS: NumberDefinition[] = [
-  { id: 'newLeadsThisMonth', label: 'new leads this month', sentence: 'Companies added', rule: 'Leads saved in Apex this month, whatever their step now.' },
-  { id: 'followupsDueToday', label: 'follow-ups due today', sentence: 'Calls and emails to make', rule: 'Follow-ups set for today on leads saved in Apex. A follow-up cannot be marked done yet, so ones already made today still count.' },
-  { id: 'followupsMissed', label: 'follow-ups missed', sentence: 'Past their date, not done', rule: 'Not available yet: a follow-up cannot be marked done in Apex, so a past date does not show it was missed.' },
-  { id: 'dealsOpen', label: 'deals open', sentence: 'Not yet won or lost', rule: 'Not available yet: deals are not saved from any Sales screen and cannot be moved on.' },
-  { id: 'dealsWonThisMonth', label: 'deals won this month', sentence: 'Closed and won', rule: 'Not available yet: no deal stores when it was won.' },
-  { id: 'wonValueThisMonth', label: 'won this month', sentence: 'Value of deals won', rule: 'Not available yet: no deal stores when it was won.' },
+  { id: 'newLeadsThisMonth', label: 'New leads', info: 'Leads saved in Apex this month, whatever their step now.', rule: 'Leads saved in Apex this month, whatever their step now.' },
+  { id: 'followupsDueToday', label: 'Follow-ups due', info: 'Follow-ups set for today. Ones already made today still count.', rule: 'Follow-ups set for today on leads saved in Apex. A follow-up cannot be marked done yet, so ones already made today still count.' },
+  { id: 'followupsMissed', label: 'Follow-ups missed', info: 'Not available yet: a follow-up cannot be marked done in Apex.', rule: 'Not available yet: a follow-up cannot be marked done in Apex, so a past date does not show it was missed.' },
+  { id: 'dealsOpen', label: 'Open deals', info: 'Not available yet: deals are not saved from any Sales screen.', rule: 'Not available yet: deals are not saved from any Sales screen and cannot be moved on.' },
+  { id: 'dealsWonThisMonth', label: 'Deals won', info: 'Not available yet: no deal stores when it was won.', rule: 'Not available yet: no deal stores when it was won.' },
+  { id: 'wonValueThisMonth', label: 'Value won', info: 'Not available yet: no deal stores when it was won.', rule: 'Not available yet: no deal stores when it was won.' },
 ];
 
 export const NOT_AVAILABLE = {

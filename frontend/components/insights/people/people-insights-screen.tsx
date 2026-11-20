@@ -2,7 +2,6 @@
 
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BadgeCheck, CircleAlert, Hourglass, LogIn, LogOut, Users } from 'lucide-react';
 import { formatCompanyDate } from '@/lib/company-date';
 import { useInsightsAvailability } from '../use-insights-availability';
 import type { Availability } from '../insights-types';
@@ -17,13 +16,13 @@ import { companyToday, formatDate, formatMonthShort, formatNumber } from '../for
 import { TONE, type Tone } from '../tokens';
 import { getPeopleOverview, peopleOverviewKey } from './people-api';
 import type { FinalPayState, PeopleData, StepState } from './people-types';
-import { COMING_WORDS, FINAL_PAY_WORDS, NOW_ONLY, PEOPLE_WORDS as W, STEP_WORDS } from './people-words';
+import { COMING_WORDS, FINAL_PAY_WORDS, NOW_ONLY, PEOPLE_CARDS as C, PEOPLE_WORDS as W, STEP_WORDS } from './people-words';
 
 function LoadingTiles() {
   return (
     <TileRow>
       {Array.from({ length: 6 }, (_, i) => (
-        <NumberTile key={i} loading value="" label="" sentence="" icon={Users} />
+        <NumberTile key={i} loading value="" label="" />
       ))}
     </TileRow>
   );
@@ -40,7 +39,7 @@ function AvailabilityGate({ allowed, children }: { allowed: (a: Availability) =>
 /** People overview for HR and admins (insights dashboard 06). */
 export function PeopleInsightsScreen() {
   return (
-    <InsightsPageFrame title="People" description="How many people we have, who joined, and who is leaving.">
+    <InsightsPageFrame title="People">
       <AvailabilityGate allowed={(a) => a.dashboards.people === true && a.audience === 'COMPANY'}>
         <PeopleView />
       </AvailabilityGate>
@@ -90,37 +89,30 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
   const ready = !!data;
   const n = data?.numbers;
   const nowOnly = data ? !data.isToday : false;
-  const nowSentence = (sentence: string) => (nowOnly ? 'Shown for today only' : sentence);
+  const nowInfo = (info: string) => (nowOnly ? 'Shown for today only.' : info);
   const leftOut = data?.leftOutNoDates ?? 0;
   const signInOff = data?.leftOutSignInOff ?? 0;
-  // Who is left out of the headcount, e.g. "2 people left out: no dates · 3 sign-in off with no end date".
+  // Who is left out of the headcount, e.g. "Left out: 2 with no dates, 3 sign-in off with no end date".
   const leftOutParts = [
-    leftOut > 0 ? `${formatNumber(leftOut)} ${plural(leftOut, 'person', 'people')} left out: no dates` : null,
-    signInOff > 0 ? `${formatNumber(signInOff)} ${leftOut > 0 ? '' : 'left out: '}sign-in off with no end date` : null,
+    leftOut > 0 ? `${formatNumber(leftOut)} with no dates` : null,
+    signInOff > 0 ? `${formatNumber(signInOff)} sign-in off with no end date` : null,
   ].filter(Boolean);
-  const worksSentence = leftOutParts.length > 0 ? leftOutParts.join(' · ') : W.worksHere.sentence;
-  const monthSentence = (sentence: string) => (data && !data.isToday ? `${formatDate(data.month.from)} to ${formatDate(data.date)}` : sentence);
+  const headcountInfo = leftOutParts.length > 0 ? `Employed on this day. Left out: ${leftOutParts.join(', ')}.` : W.worksHere.info;
 
   return (
     <>
       <TileRow>
-        <NumberTile loading={!ready} value={formatNumber(n?.worksHere)} {...W.worksHere} label={data && !data.isToday ? 'people worked here that day' : W.worksHere.label} sentence={worksSentence} icon={Users} tone="info" />
-        <NumberTile loading={!ready} value={formatNumber(n?.joinedThisMonth)} {...W.joinedThisMonth} sentence={monthSentence(W.joinedThisMonth.sentence)} icon={LogIn} tone="success" />
-        <NumberTile loading={!ready} value={formatNumber(n?.leftThisMonth)} {...W.leftThisMonth} sentence={monthSentence(W.leftThisMonth.sentence)} icon={LogOut} tone="neutral" />
-        <NumberTile loading={!ready} value={formatNumber(n?.servingNotice)} {...W.servingNotice} sentence={nowSentence(W.servingNotice.sentence)} icon={Hourglass} tone="warning" />
-        <NumberTile loading={!ready} value={formatNumber(n?.onProbation)} {...W.onProbation} sentence={nowSentence(W.onProbation.sentence)} icon={BadgeCheck} tone="accent" />
-        <NumberTile loading={!ready} value={formatNumber(n?.exitsNotFinished)} {...W.exitsNotFinished} sentence={nowSentence(W.exitsNotFinished.sentence)} icon={CircleAlert} tone="danger" />
+        <NumberTile loading={!ready} value={formatNumber(n?.worksHere)} {...W.worksHere} info={headcountInfo} tone="neutral" />
+        <NumberTile loading={!ready} value={formatNumber(n?.joinedThisMonth)} {...W.joinedThisMonth} tone="success" />
+        <NumberTile loading={!ready} value={formatNumber(n?.leftThisMonth)} {...W.leftThisMonth} tone="neutral" />
+        <NumberTile loading={!ready} value={formatNumber(n?.servingNotice)} {...W.servingNotice} info={nowInfo(W.servingNotice.info)} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.onProbation)} {...W.onProbation} info={nowInfo(W.onProbation.info)} tone="neutral" />
+        <NumberTile loading={!ready} value={formatNumber(n?.exitsNotFinished)} {...W.exitsNotFinished} info={nowInfo(W.exitsNotFinished.info)} tone="danger" />
       </TileRow>
 
       <VisualGrid>
         <GridCell span="wide">
-          <InsightsCard
-            n={1}
-            title="Are we growing or shrinking?"
-            subtitle="People at the end of each month, and who joined and left that month"
-            ready={ready}
-            emptyText="Nobody worked here this year"
-          >
+          <InsightsCard {...C.trend} ready={ready} emptyText="Nobody worked here this year">
             {() =>
               data && data.months.some((m) => (m.people ?? 0) > 0 || (m.joined ?? 0) > 0 || (m.left ?? 0) > 0) ? (
                 <div className="flex flex-col gap-2">
@@ -130,7 +122,7 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
                     xKey="month"
                     xTick={(m) => formatMonthShort(m)}
                     series={[
-                      { key: 'people', label: 'People', tone: 'info', kind: 'line' },
+                      { key: 'people', label: 'Headcount', tone: 'neutral', kind: 'line' },
                       { key: 'joined', label: 'Joined', tone: 'success' },
                       { key: 'left', label: 'Left', tone: 'neutral' },
                     ]}
@@ -143,7 +135,7 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
         </GridCell>
 
         <GridCell span="narrow">
-          <InsightsCard n={2} title="How many people in each department?" subtitle="Today" ready={ready} emptyText={nowOnly ? NOW_ONLY : 'Nobody works here today'}>
+          <InsightsCard {...C.departments} ready={ready} emptyText={nowOnly ? NOW_ONLY : 'Nobody works here today'}>
             {() => {
               if (!data?.departments || data.departments.length === 0) return null;
               const max = Math.max(1, ...data.departments.map((d) => d.people));
@@ -157,7 +149,7 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
                       value: d.people,
                       max,
                       valueText: formatNumber(d.people),
-                      tone: 'info',
+                      tone: 'neutral',
                     }))}
                   />
                 </div>
@@ -167,13 +159,7 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
         </GridCell>
 
         <GridCell span="wide">
-          <InsightsCard
-            n={3}
-            title="Who is joining and who is leaving?"
-            subtitle={data?.coming ? `${formatDate(data.coming.from)} to ${formatDate(data.coming.to)}` : 'Next 30 days'}
-            ready={ready}
-            emptyText={nowOnly ? NOW_ONLY : 'Nobody joins, leaves or moves in the next 30 days'}
-          >
+          <InsightsCard {...C.coming} ready={ready} emptyText={nowOnly ? NOW_ONLY : 'Nobody joins, leaves or moves in the next 30 days'}>
             {() =>
               data?.coming && data.coming.rows.length > 0 ? (
                 <PersonList
@@ -182,11 +168,11 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
                   searchText={(row) => `${row.name} ${row.department.name ?? ''} ${row.toDepartment?.name ?? ''}`}
                   emptyText="Nobody matches"
                   columns={[
-                    { key: 'name', header: 'Person', render: (row) => <span className="font-semibold">{row.name}</span> },
+                    { key: 'name', header: 'Employee', render: (row) => <span className="font-semibold">{row.name}</span> },
                     { key: 'dept', header: 'Department', render: (row) => row.department.name ?? 'No department' },
                     {
                       key: 'what',
-                      header: 'What',
+                      header: 'Change',
                       render: (row) => (
                         <span className="inline-flex flex-wrap items-center gap-2">
                           <Pill text={COMING_WORDS[row.kind]} tone={COMING_TONE[row.kind]} />
@@ -203,7 +189,7 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
         </GridCell>
 
         <GridCell span="narrow">
-          <InsightsCard n={4} title="Whose probation ends soon?" subtitle="Next 30 days" ready={ready} emptyText={nowOnly ? NOW_ONLY : undefined}>
+          <InsightsCard {...C.probation} ready={ready} emptyText={nowOnly ? NOW_ONLY : undefined}>
             {() => {
               if (!data) return null;
               const notRecorded = data.probationNotRecorded ?? 0;
@@ -222,7 +208,7 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
         </GridCell>
 
         <GridCell span="wide">
-          <InsightsCard n={5} title="Where is each exit stuck?" subtitle="People who have resigned and whose exit is still open" ready={ready} emptyText={nowOnly ? NOW_ONLY : 'No open exits'}>
+          <InsightsCard {...C.exits} ready={ready} emptyText={nowOnly ? NOW_ONLY : 'No open exits'}>
             {() =>
               data?.exits && data.exits.length > 0 ? (
                 <PersonList
@@ -231,16 +217,8 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
                   searchText={(row) => `${row.name} ${row.department.name ?? ''}`}
                   emptyText="Nobody matches"
                   columns={[
-                    {
-                      key: 'name',
-                      header: 'Person',
-                      render: (row) => (
-                        <span className="flex flex-col">
-                          <span className="font-semibold">{row.name}</span>
-                          <span className="text-xs text-apex-muted">{row.department.name ?? 'No department'}</span>
-                        </span>
-                      ),
-                    },
+                    { key: 'name', header: 'Employee', render: (row) => <span className="font-semibold">{row.name}</span> },
+                    { key: 'dept', header: 'Department', render: (row) => row.department.name ?? 'No department' },
                     {
                       key: 'lwd',
                       header: 'Last day',
@@ -267,7 +245,7 @@ function PeopleBody({ data }: { data: PeopleData | undefined }) {
         </GridCell>
 
         <GridCell span="narrow">
-          <InsightsCard n={6} title="What kind of staff do we have?" subtitle="Today, by employment type" ready={ready} emptyText={nowOnly ? NOW_ONLY : 'Nobody works here today'}>
+          <InsightsCard {...C.staffKinds} ready={ready} emptyText={nowOnly ? NOW_ONLY : 'Nobody works here today'}>
             {() =>
               data?.staffKinds && data.staffKinds.length > 0 ? (
                 <CountLines lines={data.staffKinds.map((k) => ({ key: k.kind ?? 'none', label: k.kind ?? 'Not set', value: formatNumber(k.people) }))} />

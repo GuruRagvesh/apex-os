@@ -56,7 +56,7 @@ const norm = (status: string | null | undefined) => String(status ?? '').trim().
  *  - assigned and marked handed out or being returned: WITH_PERSON;
  *  - not assigned and marked available: SPARE;
  *  - anything else (status and assignment disagree, an unknown status,
- *    RESERVED, or two open assignments): UNCLEAR, listed under "needs a check".
+ *    RESERVED, or two open assignments): UNCLEAR, listed under "Needs review".
  */
 export function itemState(status: string | null | undefined, openAssignments: number): ItemState {
   const s = norm(status);
@@ -182,12 +182,12 @@ export const DEPARTMENT_CHECKS: CheckKind[] = ['HOLDER_LEFT', 'HR_TO_CONFIRM'];
 export const OWNERSHIP_WORDS: Record<OwnershipWord, string> = { OURS: 'Ours', RENTED: 'Rented', NOT_SET: 'Not set' };
 
 export const ASSET_NUMBERS: NumberDefinition[] = [
-  { id: 'items', label: 'items we have', sentence: 'Laptops, phones, monitors and more', rule: 'Every registered item that has not been returned to its vendor or scrapped.' },
-  { id: 'withPeople', label: 'are with people', sentence: 'Handed out now', rule: 'Items handed out to one person right now and marked as handed out. Items in repair are counted under repair.' },
-  { id: 'spare', label: 'are spare', sentence: 'Ready to hand out', rule: 'Items marked available that nobody holds.' },
-  { id: 'inRepair', label: 'are in repair', sentence: 'Marked in repair', rule: 'Items marked in repair. Days are counted from the repair date, or the day the repair was reported.' },
-  { id: 'requestsWaiting', label: 'requests waiting', sentence: 'People asking for an item', rule: 'Asset requests still waiting for a decision. Approved and rejected requests are not counted.' },
-  { id: 'rentThisMonth', label: 'rent this month', sentence: 'For rented items', rule: 'Rent recorded for the month, for every rented item, paid or not. A month with no rent records shows "—".' },
+  { id: 'items', label: 'Total assets', info: 'Every registered item not returned to its vendor or scrapped.', rule: 'Every registered item that has not been returned to its vendor or scrapped.' },
+  { id: 'withPeople', label: 'Assigned', info: 'Items handed out to one employee right now. Items in repair are not counted.', rule: 'Items handed out to one person right now and marked as handed out. Items in repair are counted under repair.' },
+  { id: 'spare', label: 'Available', info: 'Items marked available that nobody holds.', rule: 'Items marked available that nobody holds.' },
+  { id: 'inRepair', label: 'In repair', info: 'Items marked in repair, even if an employee still holds them.', rule: 'Items marked in repair. Days are counted from the repair date, or the day the repair was reported.' },
+  { id: 'requestsWaiting', label: 'Pending requests', info: 'Asset requests still waiting for a decision.', rule: 'Asset requests still waiting for a decision. Approved and rejected requests are not counted.' },
+  { id: 'rentThisMonth', label: 'Rent this month', info: 'Rent recorded for the month for every rented item, paid or not.', rule: 'Rent recorded for the month, for every rented item, paid or not. A month with no rent records shows "—".' },
 ];
 
 export const DEPARTMENT_NOTE = "Only items handed out to this department's people are counted. Spare items, items in repair, rent and the item total belong to no department, so they show for the whole company only.";

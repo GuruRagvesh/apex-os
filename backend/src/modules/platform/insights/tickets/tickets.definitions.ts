@@ -123,18 +123,21 @@ export const PLAN_WEEKS = SENT_BACK_WEEKS;
 
 export interface NumberDefinition {
   id: string;
+  /** One to three words under the number on screen. */
   label: string;
-  sentence: string;
+  /** One line (under 90 characters) shown by the "i" next to the number. */
+  info: string;
+  /** How it is counted, in plain words. Not shown on screen. */
   rule: string;
 }
 
 export const TICKET_NUMBERS: NumberDefinition[] = [
-  { id: 'open', label: 'tickets are open', sentence: 'Not finished yet', rule: 'Tickets not started, in progress or waiting for review. Tickets still waiting for approval to be created are not counted.' },
-  { id: 'dueToday', label: 'are due today', sentence: 'Must finish today', rule: 'Open tickets, not blocked and not yet late, whose due time is later today. Reviews due today count too.' },
-  { id: 'overdue', label: 'are overdue', sentence: 'Past their due time', rule: 'Open tickets past their due time, by the same timing rule the ticket list uses. Blocked tickets are paused and not counted.' },
-  { id: 'finishedThisWeek', label: 'finished this week', sentence: 'Monday to today', rule: 'Tickets marked done this week, Monday to Sunday. A ticket closed without being done first was cancelled and is not counted.' },
-  { id: 'waitingForReview', label: 'waiting for review', sentence: 'Done, not yet checked', rule: 'Open tickets handed in and waiting for someone to check them.' },
-  { id: 'sentBackThisWeek', label: 'sent back this week', sentence: 'Needed to be done again', rule: 'Times a reviewer sent work back to be done again this week. A ticket sent back twice counts twice. Work taken back by its own owner is not counted.' },
+  { id: 'open', label: 'Open', info: 'Tickets not started, in progress or waiting for review.', rule: 'Tickets not started, in progress or waiting for review. Tickets still waiting for approval to be created are not counted.' },
+  { id: 'dueToday', label: 'Due today', info: 'Open tickets, not blocked and not yet late, due later today.', rule: 'Open tickets, not blocked and not yet late, whose due time is later today. Reviews due today count too.' },
+  { id: 'overdue', label: 'Overdue', info: 'Open tickets past their due time. Blocked tickets are not counted.', rule: 'Open tickets past their due time, by the same timing rule the ticket list uses. Blocked tickets are paused and not counted.' },
+  { id: 'finishedThisWeek', label: 'Completed', info: 'Tickets marked done this week, Monday to Sunday.', rule: 'Tickets marked done this week, Monday to Sunday. A ticket closed without being done first was cancelled and is not counted.' },
+  { id: 'waitingForReview', label: 'In review', info: 'Open tickets handed in and waiting for someone to check them.', rule: 'Open tickets handed in and waiting for someone to check them.' },
+  { id: 'sentBackThisWeek', label: 'Sent back', info: 'Times a reviewer sent work back this week, Monday to Sunday.', rule: 'Times a reviewer sent work back to be done again this week. A ticket sent back twice counts twice. Work taken back by its own owner is not counted.' },
 ];
 
 export const STEP_LABELS: Record<Step, string> = {

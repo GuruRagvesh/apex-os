@@ -1,23 +1,42 @@
-// Dashboard 05 (Projects): the label, sentence and rule for each number.
-// Copied from backend/src/modules/platform/insights/projects/projects.definitions.ts
+// Dashboard 05 (Projects): the label and the one-line explanation ("i") for
+// each number, and the title and explanation for each card.
+// Number words are copied from
+// backend/src/modules/platform/insights/projects/projects.definitions.ts
 // (the frontend never imports backend files). Status there: PROPOSED.
 
 export interface NumberWords {
+  /** One to three words under the number. */
   label: string;
-  sentence: string;
-  rule: string;
+  /** One line, under 90 characters, shown by the "i". */
+  info: string;
+}
+
+export interface CardWords {
+  /** A short label, not a question. */
+  title: string;
+  /** One line, under 90 characters, shown by the "i". */
+  info: string;
 }
 
 type Key = 'running' | 'onTrack' | 'behind' | 'endThisMonth' | 'openTickets' | 'finishedThisYear';
 
 export const PROJECT_WORDS: Record<Key, NumberWords> = {
-  running: { label: 'projects are running', sentence: 'Started and not finished', rule: 'Active projects whose start day has come. Projects on hold, finished, cancelled or archived are not counted.' },
-  onTrack: { label: 'are on track', sentence: 'No overdue work', rule: 'Running projects with no overdue ticket whose planned end day has not passed.' },
-  behind: { label: 'are behind', sentence: 'Have overdue work or passed their end date', rule: 'Running projects with at least one overdue ticket, or whose planned end day has passed.' },
-  endThisMonth: { label: 'end this month', sentence: 'By their planned end date', rule: 'Running projects whose planned end day falls in this month, earlier days of the month included.' },
-  openTickets: { label: 'tickets still open', sentence: 'Across all running projects', rule: 'Tickets not started, in progress or waiting for review, in running projects. Tickets still waiting for approval to be created are not counted.' },
-  finishedThisYear: { label: 'finished this year', sentence: 'This company year', rule: 'Projects marked finished this year. A project does not record the day it was finished, so this cannot be counted yet.' },
+  running: { label: 'Active', info: 'Active projects that have started. On hold and finished are not counted.' },
+  onTrack: { label: 'On track', info: 'Active projects with no overdue ticket and planned end not passed.' },
+  behind: { label: 'Delayed', info: 'Active projects with an overdue ticket, or past their planned end.' },
+  endThisMonth: { label: 'Due this month', info: 'Active projects whose planned end falls in this month.' },
+  openTickets: { label: 'Open tickets', info: 'Tickets not started, in progress or in review, in active projects.' },
+  finishedThisYear: { label: 'Completed', info: 'Not counted yet: a project does not record the day it was finished.' },
 };
+
+export const PROJECT_CARDS = {
+  progress: { title: 'Progress', info: 'Tickets completed, out of all tickets in each active project.' },
+  dueSoon: { title: 'Due soon', info: 'Active projects whose planned end is in the next 30 days.' },
+  stage: { title: 'Current stage', info: 'Each active project’s current stage and its end date.' },
+  overdue: { title: 'Overdue by project', info: 'Overdue tickets, out of each project’s open tickets.' },
+  planned: { title: 'Planned vs actual end', info: 'Active projects against their planned end date.' },
+  members: { title: 'People by project', info: 'Employees in each active project, A to Z.' },
+} satisfies Record<string, CardWords>;
 
 /** Member roles as the Projects screen names them (projects.service.ts VALID_MEMBER_ROLES). */
 export const ROLE_LABELS: Record<string, string> = {
@@ -29,4 +48,4 @@ export const ROLE_LABELS: Record<string, string> = {
   MEMBER: 'Member',
 };
 
-export const TEAM_VIEW_NOTE = 'You are seeing: Projects of the departments you look after, and projects you are in';
+export const TEAM_VIEW_NOTE = 'Scope: My departments and my projects';

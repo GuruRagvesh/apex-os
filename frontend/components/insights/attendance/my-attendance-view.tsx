@@ -87,7 +87,7 @@ function MyBody({ data }: { data: MyData | undefined }) {
         </GridCell>
 
         <GridCell span="narrow">
-          <div className="flex flex-col gap-4">
+          <div className="flex h-full flex-col gap-4 [&>section]:flex-1">
             <InsightsCard
               {...C.leave} ready={ready}
               aside={<Link href="/leave" className={LINK_BUTTON}>Apply for leave</Link>}
