@@ -10,13 +10,9 @@ export interface VisualCardHead {
   /** A short label, not a question. */
   title: string;
   /** One line from the definitions file, shown by the "i" next to the title. */
-  info?: string;
+  info: string;
   /** Right side of the header: a link or a small control. */
   aside?: ReactNode;
-  /** @deprecated Not shown: cards have no numbered badges. */
-  n?: number;
-  /** @deprecated Not shown: cards have no subtitle line. */
-  subtitle?: string;
 }
 
 export interface VisualCardProps extends VisualCardHead {
