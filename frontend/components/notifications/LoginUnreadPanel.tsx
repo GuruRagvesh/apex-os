@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { notificationsApi } from '@/lib/api';
 import { formatRelativeTime } from '@apex/shared-utilities';
-import { useAuthStore } from '@/store/auth.store';
+import { useAuthStore } from '@apex/core-identity';
 
 const SHOWN_KEY = 'apex-login-unread-shown';
 
