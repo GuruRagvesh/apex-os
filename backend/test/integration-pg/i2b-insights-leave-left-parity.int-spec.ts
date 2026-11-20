@@ -268,11 +268,13 @@ describe('I2b leave left: insights read-only calculation vs LeaveBalanceService.
         expect((await listRows()).get(userId)).toEqual(expected);
       });
 
-      it('case 8, approved without a complete approval chain: the two differ, so leave left is unknown', async () => {
+      it('case 8, approved without a complete approval chain (legacy single-step approval): same answer since 20 Nov', async () => {
+        // Owner decision 20 Nov: APPROVED counts whatever the approval stage,
+        // exactly as getLeaveBalance counts it. Until then this case was "—".
         const old = await existing(P(8));
         expect(old).toEqual({ balance: 11, allocation: 14, unmeasured: 0 }); // 14 - (2 + 1)
-        expect(await insights.leaveLeftFor(P(8))).toEqual({ balance: null, allocation: null });
-        expect((await listRows()).get(P(8))).toEqual({ balance: null, allocation: null });
+        expect(await insights.leaveLeftFor(P(8))).toEqual({ balance: 11, allocation: 14 });
+        expect((await listRows()).get(P(8))).toEqual({ balance: 11, allocation: 14 });
       });
 
       it('the list shows the same leave left as leaveLeftFor for every person', async () => {
@@ -310,7 +312,7 @@ describe('I2b leave left: insights read-only calculation vs LeaveBalanceService.
         expect((await listRows()).get(P(2))).toEqual({ balance: null, allocation: null });
       });
 
-      it('case 8 stays unknown', async () => {
+      it('case 8 is unknown here for the same reason as case 2: L8a is unsettled and cannot be measured without a calendar', async () => {
         expect(await insights.leaveLeftFor(P(8))).toEqual({ balance: null, allocation: null });
       });
     });
