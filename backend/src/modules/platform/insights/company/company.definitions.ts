@@ -20,6 +20,7 @@
  * Status: PROPOSED. Nothing here is an approved measure.
  */
 import type { NumberDefinition } from '../attendance/attendance.definitions';
+import type { DashboardKey } from '../insights-dashboards';
 import { addDays } from '../insights-period';
 
 export const COMPANY_NUMBERS: NumberDefinition[] = [
@@ -37,8 +38,35 @@ export const NOT_OFFICIAL_NOTE = 'Attendance processing is not switched on, so t
 /** Shown for any source that could not be read this time. */
 export const SOURCE_FAILED_NOTE = 'This part could not be worked out just now.';
 
+/** Shown for any source whose own dashboard switch is off. */
+export const SWITCHED_OFF_NOTE = 'Not switched on yet';
+
 export type SourceKey = 'attendance' | 'attendanceMonth' | 'leave' | 'tickets' | 'projects' | 'people' | 'dataHealth';
-export type SourceState = 'OK' | 'PROCESSING_OFF' | 'FAILED';
+/** SWITCHED_OFF: the source dashboard's own switch is off, so it was not read at all. */
+export type SourceState = 'OK' | 'PROCESSING_OFF' | 'FAILED' | 'SWITCHED_OFF';
+
+/**
+ * The dashboard switch each source sits behind. A source is read only when
+ * its dashboard is switched on; otherwise its service is not called and its
+ * numbers and visual parts are null with SWITCHED_OFF_NOTE.
+ */
+export const SOURCE_SWITCH: Record<SourceKey, DashboardKey> = {
+  attendance: 'attendance',
+  attendanceMonth: 'attendance',
+  leave: 'leave',
+  tickets: 'tickets',
+  projects: 'projects',
+  people: 'people',
+  dataHealth: 'dataHealth',
+};
+
+/** Why a source has no numbers this time; null when it was read. */
+export function sourceNote(state: SourceState): string | null {
+  if (state === 'SWITCHED_OFF') return SWITCHED_OFF_NOTE;
+  if (state === 'PROCESSING_OFF') return NOT_OFFICIAL_NOTE;
+  if (state === 'FAILED') return SOURCE_FAILED_NOTE;
+  return null;
+}
 
 // ── Weeks ─────────────────────────────────────────────────────────────────
 

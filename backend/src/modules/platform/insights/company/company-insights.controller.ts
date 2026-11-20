@@ -10,9 +10,9 @@ import { CompanyInsightsService } from './company-insights.service';
  *
  * Its own controller under the same /insights path. GET only, JwtAuthGuard,
  * no-store, 404 while the `company` switch is off, 403 for anyone but admins
- * (HR included). No query parameters: the page is always "today". Only the
- * `company` switch is checked; the dashboards it reads from are called
- * through their services, so their own switches do not matter here.
+ * (HR included). No query parameters: the page is always "today". The page
+ * needs the `company` switch; each dashboard it reads from is read only when
+ * that dashboard's own switch is on (CompanyInsightsService, SOURCE_SWITCH).
  */
 @ApiTags('Insights')
 @Controller('insights')

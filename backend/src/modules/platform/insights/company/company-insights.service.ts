@@ -14,8 +14,10 @@ import type { InsightsEnvelope } from '../attendance/attendance-insights.types';
 import type { CompanyData } from './company-insights.types';
 import {
   NOT_OFFICIAL_NOTE,
+  SOURCE_SWITCH,
   departmentRows,
   leaveShare,
+  sourceNote,
   ticketWeeks,
   type SourceKey,
   type SourceState,
@@ -29,8 +31,13 @@ type Settled<T> = { state: SourceState; envelope: InsightsEnvelope<T> | null };
  * Every number is the answer another insights dashboard's own service gives
  * for the same viewer (an admin: the whole company, or the top-bar
  * department). Those services are called directly, never through their
- * controllers, so this page does not depend on the other dashboards'
- * switches. Each one is already read-only (insights-no-writes.spec.ts).
+ * controllers. Each one is already read-only (insights-no-writes.spec.ts).
+ *
+ * Each source still respects its own dashboard's switch (SOURCE_SWITCH): when
+ * that switch is off the source's service is not called at all, so none of
+ * its data enters the response; its numbers and visual parts are null and
+ * `sourceNotes` says "Not switched on yet". The page itself needs the
+ * `company` switch (checked in the controller).
  *
  * One failed source never blanks the page: it is caught, logged, and only its
  * numbers become null. Person rows that sources return (names, ids) are added
@@ -58,16 +65,18 @@ export class CompanyInsightsService {
     if (scope.audience !== 'COMPANY' || !readerKinds(viewer).includes('ADMIN')) {
       throw new ForbiddenException('This page is for admins.');
     }
-    const processing = await this.availability.processing();
+    const [processing, switches] = await Promise.all([this.availability.processing(), this.availability.switches()]);
+    const settle = <T>(key: SourceKey, call: () => Promise<InsightsEnvelope<T>>): Promise<Settled<T>> =>
+      switches[SOURCE_SWITCH[key]] ? this.settle(key, call) : Promise.resolve<Settled<T>>({ state: 'SWITCHED_OFF', envelope: null });
 
     const [today, month, leave, tickets, projects, people, health] = await Promise.all([
-      this.settle('attendance', () => this.attendance.today(viewer)),
-      this.settle('attendanceMonth', () => this.attendance.month(viewer)),
-      this.settle('leave', () => this.leave.overview(viewer)),
-      this.settle('tickets', () => this.tickets.overview(viewer)),
-      this.settle('projects', () => this.projects.overview(viewer)),
-      this.settle('people', () => this.people.overview(viewer)),
-      this.settle('dataHealth', () => this.dataHealth.overview(viewer)),
+      settle('attendance', () => this.attendance.today(viewer)),
+      settle('attendanceMonth', () => this.attendance.month(viewer)),
+      settle('leave', () => this.leave.overview(viewer)),
+      settle('tickets', () => this.tickets.overview(viewer)),
+      settle('projects', () => this.projects.overview(viewer)),
+      settle('people', () => this.people.overview(viewer)),
+      settle('dataHealth', () => this.dataHealth.overview(viewer)),
     ]);
 
     const t = today.envelope?.data ?? null;
@@ -105,6 +114,7 @@ export class CompanyInsightsService {
       today: this.tva.companyToday(),
       asOf: generated.length ? generated[generated.length - 1] : null,
       sources,
+      sourceNotes: Object.fromEntries(Object.entries(sources).map(([key, state]) => [key, sourceNote(state)])) as Record<SourceKey, string | null>,
       numbers: {
         inToday: t ? { value: t.numbers.in.value, of: t.numbers.in.of } : { value: null, of: null },
         onLeaveToday: l ? l.numbers.onLeaveToday : null,

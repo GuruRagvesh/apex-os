@@ -9,6 +9,7 @@ import {
   COMPANY_NUMBERS,
   NOT_OFFICIAL_NOTE,
   SOURCE_FAILED_NOTE,
+  SWITCHED_OFF_NOTE,
   departmentRows,
   leaveShare,
   mondayOf,
@@ -24,7 +25,7 @@ const NAMES = ['Zara Synthetic', 'Arjun Synthetic', 'Meera Synthetic', 'Owner Sy
 describe('company today rules', () => {
   it('six numbers; no banned words or percent signs in any text sent to the page', () => {
     expect(COMPANY_NUMBERS).toHaveLength(6);
-    const text = JSON.stringify([COMPANY_NUMBERS, NOT_OFFICIAL_NOTE, SOURCE_FAILED_NOTE]);
+    const text = JSON.stringify([COMPANY_NUMBERS, NOT_OFFICIAL_NOTE, SOURCE_FAILED_NOTE, SWITCHED_OFF_NOTE]);
     expect(text).not.toMatch(/%|\bLWP\b|\bFY\b|\bKPI\b|\bSLA\b|regulari[sz]ation|evaluation|finali[sz]ed|NEEDS_REVIEW|\bteam\b|salary|\btop\b|worst|rank|score/i);
   });
 
@@ -96,14 +97,16 @@ function todayData() {
   };
 }
 
-function build(opts: { official?: boolean; fail?: string[]; viewer?: any; leaveOk?: boolean } = {}) {
+const ALL_ON = { company: true, attendance: true, leave: true, tickets: true, projects: true, people: true, dataHealth: true };
+
+function build(opts: { official?: boolean; fail?: string[]; viewer?: any; leaveOk?: boolean; switches?: Record<string, boolean> } = {}) {
   const official = opts.official ?? true;
   const fail = new Set(opts.fail ?? []);
   const tva = new TVAService({ get: () => undefined } as any);
   jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
   const scopes = new InsightsScopeService({ visibleUserIds: async () => ({ userIds: [] }) } as any);
   const availability = new InsightsAvailabilityService(
-    { get: async () => ({ company: true }) } as any,
+    { get: async () => opts.switches ?? ALL_ON } as any,
     { mode: async () => ({ mode: official ? 'OFFICIAL' : 'SHADOW' }) } as any,
   );
   const source = (key: string, data: () => unknown, gated = false) => async () => {
@@ -264,6 +267,115 @@ describe('company today service', () => {
     await expect(service.overview(EMP)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.overview({ ...LEAD })).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.overview({ id: 'u-sa', role: 'SUPER_ADMIN' })).resolves.toBeDefined();
+  });
+});
+
+describe('company today respects each source dashboard switch', () => {
+  const sourceFns = (s: ReturnType<typeof build>) => ({
+    attendance: [s.attendance.today, s.attendance.month],
+    leave: [s.leave.overview],
+    tickets: [s.tickets.overview],
+    projects: [s.projects.overview],
+    people: [s.people.overview],
+    dataHealth: [s.dataHealth.overview],
+  });
+
+  it('only company on: all six numbers null with "Not switched on yet", and no source service is called', async () => {
+    const s = build({ switches: { company: true } });
+    const res = await s.service.overview(ADMIN);
+    expect(res.data!.numbers).toEqual({
+      inToday: { value: null, of: null },
+      onLeaveToday: null,
+      ticketsOverdue: null,
+      projectsBehind: null,
+      joinedThisMonth: null,
+      leftThisMonth: null,
+      waitingForDecision: null,
+    });
+    expect(Object.values(res.data!.sources).every((v) => v === 'SWITCHED_OFF')).toBe(true);
+    expect(Object.values(res.data!.sourceNotes).every((v) => v === SWITCHED_OFF_NOTE)).toBe(true);
+    for (const fn of Object.values(sourceFns(s)).flat()) expect(fn).not.toHaveBeenCalled();
+    expect(res.data!.todayStates).toBeNull();
+    expect(res.data!.usualDay).toBeNull();
+    expect(res.data!.departments).toBeNull();
+    expect(res.data!.waiting).toBeNull();
+    expect(res.data!.ticketWeeks).toBeNull();
+    expect(res.data!.projects).toBeNull();
+    expect(res.data!.trust).toBeNull();
+    expect(res.data!.attendanceNote).toBeNull();
+    expect(res.data!.asOf).toBeNull();
+  });
+
+  it('company + attendance on: only the attendance number and attendance parts are filled', async () => {
+    const s = build({ switches: { company: true, attendance: true } });
+    const res = await s.service.overview(ADMIN);
+    // "3 of 5 people are in today".
+    expect(res.data!.numbers).toEqual({
+      inToday: { value: 3, of: 5 },
+      onLeaveToday: null,
+      ticketsOverdue: null,
+      projectsBehind: null,
+      joinedThisMonth: null,
+      leftThisMonth: null,
+      waitingForDecision: null,
+    });
+    expect(res.data!.sources).toEqual({
+      attendance: 'OK', attendanceMonth: 'OK', leave: 'SWITCHED_OFF', tickets: 'SWITCHED_OFF', projects: 'SWITCHED_OFF', people: 'SWITCHED_OFF', dataHealth: 'SWITCHED_OFF',
+    });
+    expect(res.data!.sourceNotes.attendance).toBeNull();
+    expect(res.data!.sourceNotes.leave).toBe(SWITCHED_OFF_NOTE);
+    expect(res.data!.todayStates).toEqual({ in: 2, inLate: 1, leave: 1, notIn: 1, toCheck: 0, expected: 5 });
+    expect(res.data!.usualDay).toEqual({ value: 4, of: 5 });
+    // Only the attendance column is filled.
+    expect(res.data!.departments).toEqual([
+      { ...A, inToday: 2, expectedToday: 3, onLeave: null, overdueTickets: null, missingDetails: null },
+      { ...B, inToday: 1, expectedToday: 2, onLeave: null, overdueTickets: null, missingDetails: null },
+    ]);
+    expect(res.data!.waiting).toBeNull();
+    expect(res.data!.ticketWeeks).toBeNull();
+    expect(res.data!.projects).toBeNull();
+    expect(res.data!.trust).toBeNull();
+    const fns = sourceFns(s);
+    for (const fn of fns.attendance) expect(fn).toHaveBeenCalledTimes(1);
+    for (const fn of [...fns.leave, ...fns.tickets, ...fns.projects, ...fns.people, ...fns.dataHealth]) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('company + tickets on: only the tickets number, the ticket weeks and the overdue column are filled', async () => {
+    const s = build({ switches: { company: true, tickets: true } });
+    const res = await s.service.overview(ADMIN);
+    expect(res.data!.numbers).toEqual({
+      inToday: { value: null, of: null },
+      onLeaveToday: null,
+      ticketsOverdue: 2,
+      projectsBehind: null,
+      joinedThisMonth: null,
+      leftThisMonth: null,
+      waitingForDecision: null,
+    });
+    expect(res.data!.ticketWeeks).toEqual([{ from: '2026-11-16', to: '2026-11-22', created: 4, finished: 4, soFar: true }]);
+    expect(res.data!.departments).toEqual([
+      { ...B, inToday: null, expectedToday: null, onLeave: null, overdueTickets: 1, missingDetails: null },
+      { ...NONE, inToday: null, expectedToday: null, onLeave: null, overdueTickets: 1, missingDetails: null },
+    ]);
+    expect(res.data!.todayStates).toBeNull();
+    expect(res.data!.usualDay).toBeNull();
+    expect(res.data!.waiting).toBeNull();
+    expect(res.data!.projects).toBeNull();
+    expect(res.data!.trust).toBeNull();
+    expect(res.data!.sourceNotes.tickets).toBeNull();
+    expect(res.data!.sourceNotes.attendance).toBe(SWITCHED_OFF_NOTE);
+    const fns = sourceFns(s);
+    expect(s.tickets.overview).toHaveBeenCalledTimes(1);
+    for (const fn of [...fns.attendance, ...fns.leave, ...fns.projects, ...fns.people, ...fns.dataHealth]) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('a switched-off source with processing off still says "Not switched on yet", not the processing sentence', async () => {
+    const s = build({ official: false, switches: { company: true, leave: true } });
+    const res = await s.service.overview(ADMIN);
+    expect(res.data!.sources.attendance).toBe('SWITCHED_OFF');
+    expect(res.data!.attendanceNote).toBeNull();
+    expect(res.data!.sourceNotes.attendance).toBe(SWITCHED_OFF_NOTE);
+    expect(res.data!.numbers.onLeaveToday).toBe(1.5);
   });
 });
 

@@ -17,6 +17,12 @@ export interface CompanyData {
   asOf: string | null;
   /** How each source answered this time. */
   sources: Record<SourceKey, SourceState>;
+  /**
+   * Why each source has no numbers (null when it was read): "Not switched on
+   * yet" when its dashboard's switch is off, else the processing or failure
+   * sentence. Every number and visual part from that source is null.
+   */
+  sourceNotes: Record<SourceKey, string | null>;
   numbers: {
     /** 01 Attendance today: in, out of expected. */
     inToday: OfCount;
