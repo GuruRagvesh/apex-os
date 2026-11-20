@@ -145,7 +145,7 @@ function MyBody({ data }: { data: MyData | undefined }) {
                   xTick={(d) => weekdayShort(d)}
                   yFormat={formatHoursShort}
                   series={[
-                    { key: 'workedMinutes', label: 'Worked', tone: 'accent' },
+                    { key: 'workedMinutes', label: 'Worked', tone: 'success' },
                     { key: 'shiftMinutes', label: 'Shift', tone: 'neutral', kind: 'line', dashed: true },
                   ]}
                 />
