@@ -1,0 +1,163 @@
+import { BadRequestException } from '@nestjs/common';
+import { assetTicketStages, describeItem, formPurposesFor, planAssetTicket, planDecision } from './asset-ticket-rules';
+
+const TYPES = ['Laptop', 'Mouse', 'Monitor'];
+const HELD = [
+  { id: 'a1', assetCode: 'L-36', assetType: 'Laptop', brandModel: 'Lenovo' },
+  { id: 'a2', assetCode: 'M-04', assetType: 'Mouse', brandModel: 'HP' },
+];
+const TODAY = new Date('2026-11-18T10:00:00.000Z');
+const plan = (body: any) => planAssetTicket(body, TYPES, HELD, TODAY);
+const fails = (fn: () => unknown, message: RegExp) => {
+  expect(fn).toThrow(BadRequestException);
+  expect(fn).toThrow(message);
+};
+
+describe('planAssetTicket', () => {
+  it('requires a title typed by the person', () => {
+    fails(() => plan({ kind: 'NEW', items: [{ assetType: 'Laptop' }] }), /Title is required/);
+  });
+
+  it('accepts only the three kinds', () => {
+    fails(() => plan({ kind: 'REPAIR', title: 'Fix it', items: [{ assetId: 'a1' }] }), /New asset, Return or Replace/);
+  });
+
+  it('new asset: several types with a quantity each, matched to known types', () => {
+    const result = plan({ kind: 'new', title: 'Joining kit', items: [{ assetType: 'laptop' }, { assetType: 'Mouse', quantity: 2, note: ' wireless ' }] });
+    expect(result.items).toEqual([{ assetType: 'Laptop', quantity: 1, note: null }, { assetType: 'Mouse', quantity: 2, note: 'wireless' }]);
+    expect(result.description).toBeNull();
+    expect(result.priority).toBe('MEDIUM');
+  });
+
+  it('new asset: rejects unknown types, repeats and odd quantities', () => {
+    fails(() => plan({ kind: 'NEW', title: 'x', items: [{ assetType: 'Spaceship' }] }), /list of asset types/);
+    fails(() => plan({ kind: 'NEW', title: 'x', items: [{ assetType: 'Mouse' }, { assetType: 'mouse' }] }), /listed twice/);
+    fails(() => plan({ kind: 'NEW', title: 'x', items: [{ assetType: 'Mouse', quantity: 0 }] }), /Quantity/);
+  });
+
+  it('return: only assets the person holds, each with good or damaged', () => {
+    fails(() => plan({ kind: 'RETURN', title: 'x', returnReason: 'NOT_NEEDED', items: [{ assetId: 'zz', condition: 'GOOD' }] }), /assigned to you now/);
+    fails(() => plan({ kind: 'RETURN', title: 'x', returnReason: 'NOT_NEEDED', items: [{ assetId: 'a1' }] }), /good condition or damaged/);
+    const result = plan({ kind: 'RETURN', title: 'Returning', returnReason: 'vendor', items: [{ assetId: 'a1', condition: 'damaged', note: 'cracked hinge' }] });
+    expect(result.items[0]).toEqual({ assetId: 'a1', assetCode: 'L-36', assetType: 'Laptop', brandModel: 'Lenovo', condition: 'DAMAGED', note: 'cracked hinge' });
+    expect(result.returnReason).toBe('VENDOR');
+    expect(result.lastWorkingDay).toBeNull();
+  });
+
+  it('return because of leaving needs a last working day that is not in the past', () => {
+    const base = { kind: 'RETURN', title: 'Leaving', returnReason: 'LEAVING', items: [{ assetId: 'a1', condition: 'GOOD' }] };
+    fails(() => plan(base), /last working day/);
+    fails(() => plan({ ...base, lastWorkingDay: '2026-11-17' }), /cannot be in the past/);
+    expect(plan({ ...base, lastWorkingDay: '2026-11-18' }).lastWorkingDay?.toISOString()).toBe('2026-11-18T00:00:00.000Z');
+  });
+
+  it('return needs a reason; there is no "moving to another person"', () => {
+    fails(() => plan({ kind: 'RETURN', title: 'x', items: [{ assetId: 'a1', condition: 'GOOD' }] }), /why you are returning/);
+    fails(() => plan({ kind: 'RETURN', title: 'x', returnReason: 'TRANSFER', items: [{ assetId: 'a1', condition: 'GOOD' }] }), /why you are returning/);
+  });
+
+  it('replace: held assets, each with what is wrong', () => {
+    fails(() => plan({ kind: 'REPLACE', title: 'x', items: [{ assetId: 'a2' }] }), /what is wrong with M-04/);
+    const result = plan({ kind: 'REPLACE', title: 'Mouse broken', items: [{ assetId: 'a2', problem: 'Left click dead' }] });
+    expect(result.items[0]).toMatchObject({ assetCode: 'M-04', problem: 'Left click dead' });
+  });
+});
+
+describe('planDecision', () => {
+  it('approve gives everything and needs no reason', () => {
+    expect(planDecision({ decision: 'ACCEPTED' }, 2)).toEqual({ decision: 'ACCEPTED', given: [true, true], note: null });
+  });
+
+  it('reject needs a reason from the list; the note is optional except for Other', () => {
+    expect(() => planDecision({ decision: 'REJECTED' }, 2)).toThrow(/Choose a reason/);
+    expect(planDecision({ decision: 'REJECTED', reason: 'NOT_IN_STOCK' }, 2)).toEqual({ decision: 'REJECTED', given: [false, false], note: 'Not in stock' });
+    expect(planDecision({ decision: 'REJECTED', reason: 'not_eligible', note: 'Interns get a desktop' }, 1).note).toBe('Not eligible: Interns get a desktop');
+    expect(() => planDecision({ decision: 'REJECTED', reason: 'OTHER' }, 1)).toThrow(/note for "Other"/);
+    expect(planDecision({ decision: 'REJECTED', reason: 'OTHER', note: 'Budget freeze' }, 1).note).toBe('Budget freeze');
+  });
+
+  it('partial: two or more items, some ticked, with a reason', () => {
+    expect(planDecision({ decision: 'PARTIAL', given: [true, false], reason: 'NOT_IN_STOCK', note: 'Monitor' }, 2)).toEqual({ decision: 'PARTIAL', given: [true, false], note: 'Not in stock: Monitor' });
+    expect(() => planDecision({ decision: 'PARTIAL', given: [true, false] }, 2)).toThrow(/Choose a reason/);
+    expect(() => planDecision({ decision: 'PARTIAL', given: [true, true], reason: 'NOT_IN_STOCK' }, 2)).toThrow(/Use Approve/);
+    expect(() => planDecision({ decision: 'PARTIAL', given: [false, false], reason: 'NOT_IN_STOCK' }, 2)).toThrow(/Use Reject/);
+    expect(() => planDecision({ decision: 'PARTIAL', given: [true], reason: 'NOT_IN_STOCK' }, 2)).toThrow(/Tick the items/);
+    expect(() => planDecision({ decision: 'PARTIAL', given: [true], reason: 'NOT_IN_STOCK' }, 1)).toThrow(/at least two items/);
+  });
+});
+
+describe('assetTicketStages', () => {
+  const at = (iso: string) => new Date(iso);
+  const request = (over: any = {}) => ({ createdAt: at('2026-11-19T05:00:00Z'), decision: null, decidedAt: null, ...over });
+  const form = (over: any = {}) => ({ purpose: 'ASSIGN', status: 'SENT', sentAt: at('2026-11-19T07:00:00Z'), submittedAt: null, verifiedAt: null, ...over });
+  const states = (result: ReturnType<typeof assetTicketStages>) => result.stages.map((stage) => `${stage.label}:${stage.state}`);
+
+  it('a new request waits for HR', () => {
+    const result = assetTicketStages('NEW', request(), []);
+    expect(states(result)).toEqual(['Requested:done', 'Approved:current', 'Form sent:todo', 'Form filled:todo', 'Completed:todo']);
+    expect(result.stages[1].hint).toBe('Waiting for HR');
+    expect(result.completed).toBe(false);
+  });
+
+  it('moves by itself as HR approves, sends the form, and the employee fills it', () => {
+    const approved = request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') });
+    expect(states(assetTicketStages('NEW', approved, []))).toEqual(['Requested:done', 'Approved:done', 'Form sent:current', 'Form filled:todo', 'Completed:todo']);
+    expect(states(assetTicketStages('NEW', approved, [form()]))).toEqual(['Requested:done', 'Approved:done', 'Form sent:done', 'Form filled:current', 'Completed:todo']);
+    expect(states(assetTicketStages('NEW', approved, [form({ status: 'SUBMITTED', submittedAt: at('2026-11-19T08:00:00Z') })])))
+      .toEqual(['Requested:done', 'Approved:done', 'Form sent:done', 'Form filled:done', 'Completed:current']);
+    const done = assetTicketStages('NEW', approved, [form({ status: 'COMPLETED', submittedAt: at('2026-11-19T08:00:00Z'), verifiedAt: at('2026-11-19T09:00:00Z') })]);
+    expect(done.completed).toBe(true);
+    expect(done.completedAt?.toISOString()).toBe('2026-11-19T09:00:00.000Z');
+  });
+
+  it('with two forms, it completes only when both are done', () => {
+    const approved = request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') });
+    const laptop = form({ status: 'SENT', sentAt: at('2026-11-19T07:00:00Z') });
+    const phone = form({ status: 'COMPLETED', sentAt: at('2026-11-19T07:30:00Z'), submittedAt: at('2026-11-19T08:00:00Z'), verifiedAt: at('2026-11-19T08:10:00Z') });
+    const waiting = assetTicketStages('NEW', approved, [laptop, phone]);
+    expect(states(waiting)).toEqual(['Requested:done', 'Approved:done', 'Form sent:done', 'Form filled:current', 'Completed:todo']);
+    expect(waiting.completed).toBe(false);
+    const both = assetTicketStages('NEW', approved, [{ ...laptop, status: 'COMPLETED', submittedAt: at('2026-11-19T09:00:00Z'), verifiedAt: at('2026-11-19T09:30:00Z') }, phone]);
+    expect(both.completed).toBe(true);
+    expect(both.completedAt?.toISOString()).toBe('2026-11-19T09:30:00.000Z');
+  });
+
+  it('a cancelled form does not count', () => {
+    const approved = request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') });
+    expect(states(assetTicketStages('NEW', approved, [form({ status: 'CANCELLED' })]))[2]).toBe('Form sent:current');
+  });
+
+  it('a rejection ends at Rejected', () => {
+    const result = assetTicketStages('RETURN', request({ decision: 'REJECTED', decidedAt: at('2026-11-19T06:00:00Z') }), []);
+    expect(states(result)).toEqual(['Requested:done', 'Rejected:rejected']);
+    expect(result.completed).toBe(true);
+  });
+
+  it('return and replace use their own stage names', () => {
+    const approved = request({ decision: 'PARTIAL', decidedAt: at('2026-11-19T06:00:00Z') });
+    expect(assetTicketStages('RETURN', approved, []).stages.map((stage) => stage.label)).toEqual(['Requested', 'Partly approved', 'Handover form sent', 'Handed over', 'Checked in']);
+    expect(assetTicketStages('REPLACE', approved, []).stages.map((stage) => stage.label)).toEqual(['Requested', 'Partly approved', 'New asset issued', 'Old asset handed over', 'Completed']);
+  });
+
+  it('replace completes only when the new asset is issued and the old one checked in', () => {
+    const approved = request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') });
+    const issued = form({ status: 'COMPLETED', submittedAt: at('2026-11-19T08:00:00Z'), verifiedAt: at('2026-11-19T08:30:00Z') });
+    const handedOver = form({ purpose: 'HANDOVER', status: 'SUBMITTED', submittedAt: at('2026-11-19T09:00:00Z') });
+    expect(states(assetTicketStages('REPLACE', approved, [issued, handedOver]))).toEqual(['Requested:done', 'Approved:done', 'New asset issued:done', 'Old asset handed over:done', 'Completed:current']);
+    expect(assetTicketStages('REPLACE', approved, [issued, { ...handedOver, status: 'COMPLETED', verifiedAt: at('2026-11-19T10:00:00Z') }]).completed).toBe(true);
+  });
+});
+
+describe('describeItem and formPurposesFor', () => {
+  it('writes one readable line per item', () => {
+    expect(describeItem('NEW', { assetType: 'Mouse', quantity: 2, note: 'wireless' })).toBe('Mouse x2 (wireless)');
+    expect(describeItem('RETURN', { assetType: 'Laptop', assetCode: 'L-36', brandModel: 'Lenovo', condition: 'DAMAGED', note: 'hinge' })).toBe('L-36 Laptop, Lenovo: Damaged (hinge)');
+    expect(describeItem('REPLACE', { assetType: 'Mouse', assetCode: 'M-04', brandModel: null, problem: 'dead' })).toBe('M-04 Mouse: dead');
+  });
+
+  it('new issues, return takes back, replace does both', () => {
+    expect(formPurposesFor('NEW')).toEqual(['ASSIGN']);
+    expect(formPurposesFor('RETURN')).toEqual(['HANDOVER']);
+    expect(formPurposesFor('REPLACE')).toEqual(['ASSIGN', 'HANDOVER']);
+  });
+});

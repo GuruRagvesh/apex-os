@@ -34,7 +34,7 @@ describe('Default Tickets Create Ticket surface', () => {
   });
 
   it('keeps the requested responsive page margins', () => {
-    expect(page).toContain('w-full px-[10px] md:px-[50px] pb-10');
+    expect(page).toContain('max-w-5xl pb-10'); // the shared page frame sets the side margins
   });
 
   it('keeps duplicate-ticket inheritance and does not reintroduce global defaults', () => {

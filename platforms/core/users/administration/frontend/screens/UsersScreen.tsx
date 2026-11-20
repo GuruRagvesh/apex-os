@@ -318,10 +318,10 @@ export default function UsersPage() {
   }
 
   return (
-    <div className="space-y-5 max-w-7xl mx-auto">
+    <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="apex-page-title text-xl" style={{ color: 'var(--text-primary)' }}>Users</h2>
+          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Users</h2>
           <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>
             {filteredUsers.length} of {userList.length} team members
             {archivedCount > 0 && statusFilter !== 'archived' && statusFilter !== 'all' && (

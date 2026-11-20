@@ -1969,10 +1969,9 @@ export function SettingsCenter() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1600px] space-y-5 px-4 sm:px-6">
+    <div className="space-y-5">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: 'var(--accent)' }}>APEX OS</p>
-        <h1 className="text-2xl font-semibold" style={{ color: 'var(--text-primary)' }}>Settings</h1>
+        <h1 className="apex-page-title">Settings</h1>
         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Manage your account, preferences and authorized organization settings.</p>
       </header>
       <div className="flex flex-col gap-5 lg:flex-row lg:gap-7">

@@ -35,7 +35,7 @@ export default function WorkdayNotesPage() {
   const authorName = user?.name ?? 'You';
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="max-w-5xl">
       <section
         className="overflow-hidden rounded-2xl border"
         style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}

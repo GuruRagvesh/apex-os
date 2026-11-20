@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NotificationType, Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -9,6 +9,9 @@ import { nextAssetCode, typePrefix } from './asset-codes';
 import { hasLeftCompany, LEFT_COMPANY_STATUSES, leftCompanyMessage } from './asset-states';
 import { assetIssuers } from './asset-issuers';
 import { REMINDER_LIMIT, reminderDue } from './asset-form-reminders';
+import { AssetMailService } from './asset-mail.service';
+import { AssetTicketsService } from './asset-tickets.service';
+import { formPurposesFor, KIND_OF_REQUEST_TYPE } from './asset-ticket-rules';
 
 /**
  * Online asset forms (replace the paper issuance / handover forms).
@@ -69,6 +72,8 @@ export class AssetFormsService {
     private readonly email: EmailService,
     private readonly notifications: NotificationEventService,
     private readonly config: ConfigService,
+    @Optional() private readonly mail?: AssetMailService,
+    @Optional() private readonly assetTickets?: AssetTicketsService,
   ) {}
 
   // ── Access ────────────────────────────────────────────────────────────────
@@ -123,11 +128,13 @@ export class AssetFormsService {
     if (!recipient || !recipient.isActive || recipient.isSystemAccount) throw new BadRequestException('That employee is not an active Apex user.');
     if (!recipient.email) throw new BadRequestException('That employee has no email address in Apex.');
 
+    const assetRequestId = body?.assetRequestId ? await this.assetTicketFor(text(body.assetRequestId, 64)!, recipient.id, purpose) : null;
+
     const formCode = `AF-${todayUtc().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().slice(0, 6).toUpperCase()}`;
     const form = await this.prisma.$transaction(async (tx) => {
       const created = await tx.assetForm.create({
         data: {
-          formCode, purpose, scope, recipientId: recipient.id, recipientName: recipient.name.trim(), recipientEmployeeCode: recipient.employeeId,
+          assetRequestId, formCode, purpose, scope, recipientId: recipient.id, recipientName: recipient.name.trim(), recipientEmployeeCode: recipient.employeeId,
           recipientEmail: recipient.email, recipientDepartment: recipient.department?.name ?? null, recipientDesignation: recipient.designation,
           recipientManager: await this.managerName(recipient.reportingManager), sentById: actor.id, sentByName: actor.name,
         },
@@ -445,6 +452,9 @@ export class AssetFormsService {
       type: pending.length ? NotificationType.WARNING : NotificationType.SUCCESS, link: `/asset-forms/${id}`, entityId: id, entityType: 'AssetForm',
       dedupeKey: `asset-form-submitted:${id}`,
     }).catch(() => undefined);
+    if (!isAssign) await this.handoverToHr(form, id);
+    else if (!pending.length) await this.mail?.formCompleted(id).catch(() => undefined);
+    await this.syncAssetTicket(form, user);
     return this.find(id);
   }
 
@@ -507,6 +517,8 @@ export class AssetFormsService {
       title: `HR reviewed ${result.form.formCode}`, message: result.outcomes.join(', '),
       type: NotificationType.INFO, link: `/asset-forms/${id}`, entityId: id, entityType: 'AssetForm', dedupeKey: `asset-form-reviewed:${id}`,
     }).catch(() => undefined);
+    await this.mail?.formCompleted(id).catch(() => undefined);
+    await this.syncAssetTicket(result.form, user);
     return this.find(id);
   }
 
@@ -558,10 +570,41 @@ export class AssetFormsService {
       title: `Handover ${form.formCode} is complete`, message: `${actor.name} checked in the assets you returned.`,
       type: NotificationType.SUCCESS, link: `/asset-forms/${id}`, entityId: id, entityType: 'AssetForm', dedupeKey: `asset-form-verified:${id}`,
     }).catch(() => undefined);
+    await this.mail?.formCompleted(id).catch(() => undefined);
+    await this.syncAssetTicket(form, user);
     return this.find(id);
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────────
+
+  /** A form sent from an asset ticket moves the ticket's stages; the last one completes the ticket. */
+  private async syncAssetTicket(form: { assetRequestId?: string | null }, user: any) {
+    if (!form?.assetRequestId || !this.assetTickets) return;
+    await this.assetTickets.syncStage(form.assetRequestId, user).catch((error: any) => this.logger.warn(`Asset ticket stage update failed: ${error?.message}`));
+  }
+
+  /** A form sent from an asset ticket must go to the person who raised it, for the right purpose, after HR accepted it. */
+  private async assetTicketFor(requestId: string, recipientId: string, purpose: FormPurpose) {
+    const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
+    if (!request) throw new NotFoundException('Asset ticket not found.');
+    if (!['ACCEPTED', 'PARTIAL'].includes(request.decision ?? '')) throw new BadRequestException('Accept the asset ticket before sending a form for it.');
+    if (request.employeeId !== recipientId) throw new BadRequestException('Send the form to the person who raised the asset ticket.');
+    if (!formPurposesFor(KIND_OF_REQUEST_TYPE[request.requestType]).includes(purpose)) throw new BadRequestException('That form does not fit this asset ticket.');
+    return request.id;
+  }
+
+  /** Every handover reaches HR: an Apex notification to each asset ticket handler and one summary email. */
+  private async handoverToHr(form: any, id: string) {
+    if (!this.mail) return;
+    const handlers = await this.mail.handlers().catch(() => []);
+    for (const handler of handlers.filter((person) => person.id !== form.sentById)) {
+      await this.notifications.sendNotification(handler.id, 'assetForm', {
+        title: `${form.recipientName} handed over assets (${form.formCode})`, message: 'Check the returned assets in to finish the handover.',
+        type: NotificationType.INFO, link: `/asset-forms/${id}`, entityId: id, entityType: 'AssetForm', dedupeKey: `asset-form-handover-hr:${id}:${handler.id}`,
+      }).catch(() => undefined);
+    }
+    await this.mail.handoverSubmitted(id).catch(() => undefined);
+  }
 
   private purpose(value: unknown): FormPurpose {
     const purpose = String(value ?? '').toUpperCase();

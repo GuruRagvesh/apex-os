@@ -388,6 +388,20 @@ export class EmailService {
     return this.sendEmail(to, `${isAssign ? 'Asset issuance' : 'Asset handover'} form ${input.formCode}`, html);
   }
 
+  /**
+   * A short summary email: a heading, a few lines and an optional button. Lines are
+   * plain text (escaped here). Used by asset tickets so HR, team leads and managers
+   * get one summary per event instead of one email per item.
+   */
+  async sendSummary(to: string, subject: string, input: { heading: string; intro: string; lines?: string[]; button?: { text: string; url: string } }): Promise<boolean> {
+    const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+    const list = input.lines?.length
+      ? `<ul style="margin:12px 0;padding-left:20px">${input.lines.map((line) => `<li style="margin:4px 0">${esc(line)}</li>`).join('')}</ul>`
+      : '';
+    const html = this.buildHtml(input.heading, `<p>${esc(input.intro)}</p>${list}`, input.button?.text, input.button?.url);
+    return this.sendEmail(to, subject, html);
+  }
+
   /** True when an email provider is configured, so emails can actually go out. */
   get canSend(): boolean {
     return this.resendClient !== null;

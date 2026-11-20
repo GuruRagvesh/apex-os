@@ -151,7 +151,7 @@ export default function AssetFormPage() {
   });
 
   if (!hasHydrated || query.isLoading) {
-    return <div className="mx-auto max-w-4xl space-y-4">{[0, 1, 2].map((i) => <div key={i} className="h-40 animate-pulse rounded-card bg-[var(--bg-secondary)]" />)}</div>;
+    return <div className="max-w-5xl space-y-4">{[0, 1, 2].map((i) => <div key={i} className="h-40 animate-pulse rounded-card bg-[var(--bg-secondary)]" />)}</div>;
   }
   if (query.isError || !form) {
     return (
@@ -222,7 +222,7 @@ export default function AssetFormPage() {
   const showProfile = form.viewer.canManage;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
+    <div className="max-w-5xl space-y-4">
       <PageHeader
         breadcrumb={[{ label: 'Asset forms', href: form.viewer.canManage ? '/assets' : '/asset-forms' }, { label: form.formCode }]}
         title={formTitle(form.purpose, form.scope)}

@@ -1057,9 +1057,12 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 /* The native vertical rail spans the whole scroll viewport. A header-coloured
    cap sits above it, so the thumb travels behind the sticky title row and only
    becomes visible in the records area. */
+/* Inventory tables: the header row is exactly 46px (page.tsx Table); the scroll track
+   starts below it, so the handle never runs under the blue header, and the blue cap
+   beside the header is the same height. */
 .inventory-table-scroll::-webkit-scrollbar:vertical {
   width: 10px;
-  background: var(--surface-card);
+  background: transparent;
 }
 .inventory-table-scroll::-webkit-scrollbar-button:vertical {
   display: none;
@@ -1067,18 +1070,23 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
   height: 0;
 }
 .inventory-table-scroll::-webkit-scrollbar-track:vertical {
-  border-left: 1px solid var(--border-primary);
-  background: var(--surface-card);
+  margin-top: 46px;
+  margin-bottom: 6px;
+  background: transparent;
 }
 .inventory-table-scroll::-webkit-scrollbar-thumb:vertical {
   min-height: 40px;
-  border: 2px solid var(--surface-card);
+  border: 2px solid transparent;
   border-radius: 999px;
-  background: #64748b;
+  background: #94a3b8;
+  background-clip: padding-box;
 }
 .inventory-table-scroll::-webkit-scrollbar-thumb:vertical:hover {
-  background: #475569;
+  background: #64748b;
+  background-clip: padding-box;
 }
+html[data-theme="john-wick-dark"] .inventory-table-scroll::-webkit-scrollbar-thumb:vertical { background: #475569; background-clip: padding-box; }
+html[data-theme="john-wick-dark"] .inventory-table-scroll::-webkit-scrollbar-thumb:vertical:hover { background: #64748b; background-clip: padding-box; }
 .inventory-table-scroll::-webkit-scrollbar-corner {
   background: var(--surface-card);
 }
@@ -1870,3 +1878,18 @@ html[data-theme="john-wick-dark"] {
 .apex-page-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem 1rem; margin-bottom: 1.5rem; }
 .apex-page-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .apex-page-description { margin-top: 0.25rem; font-size: 0.875rem; line-height: 1.45; color: var(--text-secondary); }
+
+/* One page frame (app/(dashboard)/layout.tsx): a breadcrumb row of fixed height above every
+   page, then the title, always at the same spot and size. */
+.apex-page-breadcrumb { height: 1.5rem; margin-bottom: 0.5rem; display: flex; align-items: center; overflow: hidden; }
+.apex-page-breadcrumb nav { margin-bottom: 0; }
+.apex-page-title { margin: 0; }
+
+/* Inventory → Requests: asset tickets still waiting for HR's decision. A blue a shade
+   deeper than the page's light blue, and a light blue tint on dark. */
+.inventory-row-attention > td { background-color: #cfe1fb; }
+.inventory-row-attention:hover > td { background-color: #bcd5f8; }
+.inventory-row-attention > td:first-child { box-shadow: inset 4px 0 0 #2563eb; font-weight: 600; }
+html[data-theme="john-wick-dark"] .inventory-row-attention > td { background-color: rgba(96, 165, 250, 0.34); }
+html[data-theme="john-wick-dark"] .inventory-row-attention:hover > td { background-color: rgba(96, 165, 250, 0.44); }
+html[data-theme="john-wick-dark"] .inventory-row-attention > td:first-child { box-shadow: inset 4px 0 0 #93c5fd; }

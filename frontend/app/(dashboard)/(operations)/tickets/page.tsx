@@ -307,12 +307,12 @@ export default function TicketsPage() {
     roleName === 'TEAM_LEAD' ? 'Showing your team tickets' :
     'Showing your tickets';
   return (
-    <div ref={pageRef} className="space-y-4 max-w-7xl mx-auto">
+    <div ref={pageRef} className="space-y-4">
       {/* Header — wraps on narrow screens so the actions never fall off the edge */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="apex-page-title text-xl" style={{ color: 'var(--text-primary)' }}>Tickets</h2>
+            <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Tickets</h2>
             <span className="text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full dark:bg-slate-800 dark:text-slate-400">
               {scopeText}
             </span>

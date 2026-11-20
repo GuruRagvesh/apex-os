@@ -535,9 +535,9 @@ export default function KanbanScreen() {
   return (
     <div ref={screenRef} className="space-y-5 h-full min-w-0">
       {/* Header */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div>
-          <h2 className="apex-page-title text-xl" style={{ color: 'var(--text-primary)' }}>Kanban Board</h2>
+          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Kanban Board</h2>
           {roleDisplay === 'INTERN' && (
             <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
               You can move only tickets where you are the reporter or assignee.

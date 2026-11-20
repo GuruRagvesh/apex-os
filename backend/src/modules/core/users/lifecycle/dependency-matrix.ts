@@ -166,6 +166,7 @@ export const HANDLERS: Handler[] = [
   { key: 'AssetForm.sentById', model: 'AssetForm', field: 'sentById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Forms', note: 'Who sent the form.' },
   { key: 'AssetForm.verifiedById', model: 'AssetForm', field: 'verifiedById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Forms', note: 'Who checked the assets in.' },
   { key: 'AssetForm.cancelledById', model: 'AssetForm', field: 'cancelledById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Forms', note: 'Who cancelled the form.' },
+  { key: 'AssetRequest.decidedById', model: 'AssetRequest', field: 'decidedById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Requests', note: 'Who in HR decided the asset ticket.' },
   { key: 'AssetRequest.employeeId[user-or-employee-code]', model: 'AssetRequest', field: 'employeeId', fk: false, holds: 'id', action: 'SCRUB', where: (u) => ({ employeeId: { in: subjectIdentifiers(u) } }), history: true, sheet: 'Asset Management', note: 'The identifier may contain either a user id or employee code.' },
 
   // ── 3b. Lifecycle foundation (Phase 1): own rows, children before parents ─

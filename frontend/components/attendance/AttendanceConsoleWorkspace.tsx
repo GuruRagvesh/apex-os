@@ -27,8 +27,8 @@ export function AttendanceConsoleWorkspace() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-        <h1 className="apex-page-title apex-text text-xl">Attendance Console</h1>
+      <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
+        <h1 className="apex-page-title">Attendance Console</h1>
         <div role="tablist" aria-label="Attendance Console sections" className="flex gap-1 border-b border-[var(--border-primary)]">
           <button
             type="button"

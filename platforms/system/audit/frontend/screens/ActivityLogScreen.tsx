@@ -11,6 +11,7 @@ import {
   ExternalLink, Info, Layers3, RotateCcw, Search, ShieldAlert, Siren, Users, X,
 } from 'lucide-react';
 import { eventsApi } from '../api';
+import { InventoryActivityPanel } from './InventoryActivityPanel';
 import { getCompanyNow, getCompanyStartOfDay, getCompanyTodayStart } from '@/lib/company-date';
 
 type DateRange = 'today' | 'last7' | 'last30' | 'all' | 'custom';
@@ -177,6 +178,9 @@ export default function ActivityLogScreen() {
   const [personId, setPersonId] = useState('');
   const [page, setPage] = useState(1);
   const [selectedEvent, setSelectedEvent] = useState<AuditEvent | null>(null);
+  // Inventory (workbook imports and asset record changes) lives here, not on the Inventory page. Admins only, as before.
+  const [logView, setLogView] = useState<'all' | 'inventory'>('all');
+  const showInventory = isAdmin && logView === 'inventory';
 
   const { data: peopleData } = useQuery({
     queryKey: ['activity-log-people'],
@@ -286,14 +290,21 @@ export default function ActivityLogScreen() {
       <section className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="apex-page-title !m-0 !text-[22px]">Activity Log</h1>
+            <h1 className="apex-page-title">Activity Log</h1>
             <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-300">{scopeText}</span>
           </div>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">Review operational changes, approvals, access activity and exceptions in one place.</p>
         </div>
-        <button type="button" onClick={exportPage} disabled={!items.length} className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-[var(--border-primary)] bg-[var(--surface-card)] px-3 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40"><Download size={14} /> Export this page</button>
+        {!showInventory && <button type="button" onClick={exportPage} disabled={!items.length} className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-[var(--border-primary)] bg-[var(--surface-card)] px-3 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40"><Download size={14} /> Export this page</button>}
       </section>
 
+      {isAdmin && <nav aria-label="Activity view" className="flex gap-1 border-b border-[var(--border-primary)]">
+        {([['all', 'All activity'], ['inventory', 'Inventory']] as const).map(([value, label]) => (
+          <button type="button" key={value} aria-pressed={logView === value} onClick={() => setLogView(value)} className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold transition ${logView === value ? 'border-blue-600 text-blue-700 dark:text-blue-300' : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>{label}</button>
+        ))}
+      </nav>}
+
+      {showInventory ? <InventoryActivityPanel /> : <>
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <SummaryCard icon={Activity} label="Matching events" value={data.total ?? 0} tone="blue" />
         <SummaryCard icon={Users} label="People involved" value={data.summary?.uniqueActors ?? 0} tone="cyan" />
@@ -353,6 +364,7 @@ export default function ActivityLogScreen() {
       </section>
 
       {!isLoading && !isError && data.total > 0 && <section className="flex flex-col items-center justify-between gap-3 rounded-xl border border-[var(--border-primary)] bg-[var(--surface-card)] px-4 py-3 sm:flex-row"><p className="text-xs text-[var(--text-secondary)]">Showing <strong>{(data.page - 1) * data.pageSize + 1}–{Math.min(data.page * data.pageSize, data.total)}</strong> of <strong>{data.total}</strong> events</p><div className="flex items-center gap-2"><button type="button" aria-label="Previous page" disabled={data.page <= 1 || isFetching} onClick={() => setPage((value) => Math.max(1, value - 1))} className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-primary)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40"><ChevronLeft size={14} /> Previous</button><span className="px-2 text-xs font-semibold text-[var(--text-secondary)]">Page {data.page} of {Math.max(1, data.totalPages)}</span><button type="button" aria-label="Next page" disabled={data.page >= data.totalPages || isFetching} onClick={() => setPage((value) => value + 1)} className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-primary)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40">Next <ChevronRight size={14} /></button></div></section>}
+      </>}
       {selectedEvent && <EventDrawer event={selectedEvent} onClose={() => setSelectedEvent(null)} onOpen={() => selectedEvent.entityUrl && router.push(selectedEvent.entityUrl)} />}
     </div>
   );

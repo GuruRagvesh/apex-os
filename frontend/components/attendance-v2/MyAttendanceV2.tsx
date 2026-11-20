@@ -74,7 +74,7 @@ export function MyAttendanceV2() {
     <div className={[s.page, drawerOpen ? s.withDrawer : ''].join(' ')}>
       <header className={s.pageHeader}>
         <div>
-          <h1>My Attendance</h1>
+          <h1 className="apex-page-title">My Attendance</h1>
           <p>Your recorded attendance for each day, and why it looks the way it does.</p>
         </div>
         <div className={s.headerActions}>

@@ -1,5 +1,6 @@
 'use client';
 
+import { usePageCrumbs } from '@apex/shared-ui';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -23,7 +24,6 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
-import { Breadcrumb } from '@apex/shared-ui/components/breadcrumb';
 import { DepartmentTeamsPanel, TeamActionButtons, TEAM_MANAGE_ROLES, useDepartmentTeamMembership } from '@apex/workforce-teams/components/DepartmentTeams';
 import { teamsApi } from '@apex/workforce-teams/api';
 
@@ -238,6 +238,7 @@ export default function DepartmentDetailScreen() {
     onError: (err: any) => toast.error(err?.message || 'Failed to remove Department Head'),
   });
 
+  usePageCrumbs(dept ? [{ label: 'Departments', href: '/departments' }, { label: dept.name }] : null);
   if (!hasHydrated) {
     return (
       <div className="flex items-center justify-center h-60">
@@ -296,25 +297,11 @@ export default function DepartmentDetailScreen() {
   const color = dept.color || '#6366f1';
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      <Breadcrumb items={[
-        { label: 'Departments', href: '/departments' },
-        { label: dept.name },
-      ]} />
+    <div className="max-w-5xl space-y-6">
       {/* Back + Header: name (editable), counts and every department action */}
       <div className="flex items-start gap-3 flex-wrap">
-        <button
-          onClick={() => router.push('/departments')}
-          className="p-2 rounded-lg transition-colors mt-0.5"
-          aria-label="Back to departments"
-          onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
-        >
-          <ArrowLeft size={18} style={{ color: 'var(--text-secondary)' }} />
-        </button>
         <div className="flex-1 min-w-0 basis-64">
           <div className="flex items-center gap-3 flex-wrap">
-            <span className="w-4 h-4 rounded-full flex-shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />
             {editingName ? (
               <div className="flex items-center gap-2">
                 <input
@@ -338,6 +325,7 @@ export default function DepartmentDetailScreen() {
             ) : (
               <div className="flex items-center gap-2 min-w-0">
                 <h1 className="apex-page-title truncate">{dept.name}</h1>
+                <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
                 {isAdmin && (
                   <button
                     onClick={() => { setNameVal(dept.name); setEditingName(true); }}

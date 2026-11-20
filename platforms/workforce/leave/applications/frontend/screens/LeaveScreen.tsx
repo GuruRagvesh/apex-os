@@ -402,10 +402,10 @@ export default function LeavePage() {
   const leaveErrorView = presentLeaveError(leaveError);
 
   return (
-    <div className="space-y-5 max-w-5xl mx-auto">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="apex-page-title text-xl" style={{ color: 'var(--text-primary)' }}>Leave Management</h2>
+          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Leave Management</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {(_isAdmin || (user as any)?.isHR === true) && (

@@ -26,7 +26,6 @@ import {
   shiftMonth,
 } from './home-week';
 import s from './home-calendar.module.css';
-import { ProductivityTimelinePanel } from './ProductivityTimelinePanel';
 import { useActiveViewDepartment } from '../../layout/DefaultDepartment';
 
 type AttendanceKpiFilter = 'Total late marks' | 'Total present days' | 'Less working hours';
@@ -365,8 +364,6 @@ export function HomeCalendarPanel() {
         selectedMetric={attendanceFilter}
         onSelectMetric={selectAttendanceKpi}
       />
-
-      <ProductivityTimelinePanel />
 
       {leaveAnalysisOpen && <PersonalLeaveUsageModal
         userId={viewingAnotherPerson ? selectedPersonId : userId}
