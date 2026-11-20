@@ -1,5 +1,43 @@
 # Insights: build log
 
+## CI fix, 20 Nov: PR #204 failed "Typecheck, unit tests and builds"
+
+**Cause, from the job log:** step "Whitespace (git diff --check)" failed after 6 s with `frontend/components/insights/attendance/today-view.tsx:227: new blank line at EOF.` (exit 2). CI stops at the first failing step, so nothing after it ran. The file came in on branch 01. #205 to #213 passed, because each is compared with the branch below it, which already had the file.
+
+**Fix:** removed the one extra blank line at the end of `today-view.tsx` on `feat/insights-attendance`, then merged up the stack with ordinary merges. The workflow and config are unchanged.
+
+**Rule from now on:** a branch is reported as passing only after the **whole** CI job "Typecheck, unit tests and builds" (`.github/workflows/ci.yml`, job `checks`) has been run locally on it, every step in order, against the PR's base. The script lives in the session scratchpad (`ci-local.sh`). It runs in its own worktree at a path with no `src` folder, like CI's `/home/runner/work/apex-os/apex-os`, with `CI=true` set as GitHub Actions sets it. The steps:
+1. `git diff --check <base> HEAD`
+2. `npm ci`
+3. backend typecheck
+4. frontend typecheck
+5. backend unit tests `--runInBand`
+6. backend build
+7. frontend build
+
+The PostgreSQL job also runs locally: the insights suites on the throwaway database.
+
+**Differences from CI that remain:**
+- Local Node is 26 (CI uses 20).
+- Under an agent session, Next.js 16.4.3 sometimes ends `next build` with a "SecurityFatalError" upgrade notice **after** the build has compiled and generated every page. A second run of the same command completes. Such a run is recorded below as passing on retry, never hidden. No upgrade was made.
+- Under `C:\src\` the unit config's `**/src/**` pattern also picks up `test/integration/*` (those need a running API database), and one recovery test checks that a path contains no `\src\`. That is why the CI job runs from the scratchpad worktree.
+
+**Local CI job results (base = the PR's base):**
+
+| Branch | Whitespace | Install | Typecheck backend / frontend | Unit tests | Build backend | Build frontend |
+|---|---|---|---|---|---|---|
+| 01 before the fix | **FAIL** (same error as CI) | PASS | PASS / PASS | PASS 4552 | PASS | PASS |
+| 01 `0bcdf0e3` | PASS | PASS | PASS / PASS | PASS 229 suites, 4552 tests | PASS | PASS |
+| 02 | PASS | PASS | PASS / PASS | PASS 4569 | PASS | PASS on retry |
+| 10 | PASS | PASS | PASS / PASS | PASS 4600 | PASS | PASS |
+| 04 | PASS | PASS | PASS / PASS | PASS 4617 | PASS | PASS on retry |
+| 06 | PASS | PASS | PASS / PASS | PASS 4635 | PASS | PASS |
+| 03 | PASS | PASS | PASS / PASS | PASS 4653 | PASS | PASS on retry |
+| 05 | PASS | PASS | PASS / PASS | PASS 4672 | PASS | PASS |
+| 07 | PASS | PASS | PASS / PASS | PASS 4691 | PASS | PASS on retry |
+| 08 | PASS | PASS | PASS / PASS | PASS 4706 | PASS | PASS |
+| 09 (with this log) | see the final run below | | | | | |
+
 ## Follow-up, 20 Nov
 
 **What changed**
