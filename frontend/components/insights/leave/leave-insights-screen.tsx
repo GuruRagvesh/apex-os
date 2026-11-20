@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, CalendarDays, CheckCircle2, FileWarning, Hourglass, Info, Plane, Wallet } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { formatCompanyDate } from '@/lib/company-date';
 import { useInsightsAvailability } from '../use-insights-availability';
 import type { Availability } from '../insights-types';
@@ -13,11 +13,11 @@ import { BarRows, CountLines } from '../bar-rows';
 import { PersonList } from '../person-list';
 import { InsightsChart } from '../insights-chart';
 import { AudienceNote, DateInput, GridCell, InsightsPageFrame, InsightsQueryView, InsightsToolbar, TileRow, VisualGrid } from '../insights-page';
-import { companyToday, dayOfMonth, formatDate, formatDays, formatMonthShort, formatNumber, formatYearSpan, weekdayShort } from '../format';
+import { companyToday, dayOfMonth, formatDate, formatDays, formatMonthShort, formatNumber, weekdayShort } from '../format';
 import { Badge } from '../attendance/attendance-bits';
 import { getLeaveOverview, leaveOverviewKey } from './leave-api';
 import type { DayLeave, LeaveData, WaitingLine } from './leave-types';
-import { KIND_LABELS, LEAVE_WORDS as W } from './leave-words';
+import { KIND_LABELS, LEAVE_CARDS as C, LEAVE_WORDS as W } from './leave-words';
 
 const DAY_RECORDS_OFF = 'Attendance processing is not switched on, so day records give no leave numbers yet.';
 
@@ -25,7 +25,7 @@ function LoadingTiles() {
   return (
     <TileRow>
       {Array.from({ length: 6 }, (_, i) => (
-        <NumberTile key={i} loading value="" label="" sentence="" icon={CheckCircle2} />
+        <NumberTile key={i} loading value="" label="" />
       ))}
     </TileRow>
   );
@@ -42,7 +42,7 @@ function AvailabilityGate({ allowed, children }: { allowed: (a: Availability) =>
 /** Leave overview for team leads, managers, HR and admins (insights dashboard 02). */
 export function LeaveInsightsScreen() {
   return (
-    <InsightsPageFrame title="Leave" description="Who is off, how much leave is left, and what is waiting.">
+    <InsightsPageFrame title="Leave">
       <AvailabilityGate allowed={(a) => a.dashboards.leave === true && a.audience !== 'SELF'}>
         <LeaveView />
       </AvailabilityGate>
@@ -92,19 +92,13 @@ function ReviewStepNote({ count }: { count: number | undefined }) {
   );
 }
 
-function waitedSentence(days: number | null | undefined, count: number | undefined): string {
-  if (count === 0) return 'Nothing is waiting';
-  if (days == null) return W.needAnswer.sentence;
-  return `Oldest has waited ${formatDays(days)}`;
-}
-
 function waitLineText(line: WaitingLine): string {
   if (line.count === 0) return '0';
   return `${formatNumber(line.count)} · oldest ${formatDays(line.oldestWaitDays)}`;
 }
 
 const DAY_CELL: Record<Exclude<DayLeave, null>, { label: string; tone: 'info' | 'warning' }> = {
-  FULL: { label: 'Off', tone: 'info' },
+  FULL: { label: 'Leave', tone: 'info' },
   HALF: { label: 'Half day', tone: 'warning' },
 };
 
@@ -112,36 +106,29 @@ function LeaveBody({ data }: { data: LeaveData | undefined }) {
   const ready = !!data;
   const n = data?.numbers;
   const official = data?.dayRecordsOfficial ?? true;
-  const proofSentence = n && n.owesProof.overdue > 0 ? `${formatNumber(n.owesProof.overdue)} past the date for the document` : W.owesProof.sentence;
   const weekDays = data?.whoIsOff.days ?? [];
 
   return (
     <>
       <ReviewStepNote count={data?.approvedAtReviewStep} />
       <TileRow>
-        <NumberTile loading={!ready} value={formatNumber(n?.onLeaveToday)} {...W.onLeaveToday} icon={Plane} tone="info" />
-        <NumberTile loading={!ready} value={formatNumber(n?.needAnswer.count)} {...W.needAnswer} sentence={waitedSentence(n?.needAnswer.oldestWaitDays, n?.needAnswer.count)} icon={Hourglass} tone="warning" />
-        <NumberTile loading={!ready} value={formatNumber(n?.leaveDaysThisMonth)} {...W.leaveDaysThisMonth} icon={CalendarDays} tone="info" />
-        <NumberTile loading={!ready} value={formatNumber(n?.unpaidDaysThisMonth)} {...W.unpaidDaysThisMonth} icon={Wallet} tone="warning" />
-        <NumberTile loading={!ready} value={formatNumber(n?.offNextWeek)} {...W.offNextWeek} icon={CalendarClock} tone="accent" />
-        <NumberTile loading={!ready} value={formatNumber(n?.owesProof.count)} {...W.owesProof} sentence={proofSentence} icon={FileWarning} tone="danger" />
+        <NumberTile loading={!ready} value={formatNumber(n?.onLeaveToday)} {...W.onLeaveToday} tone="info" />
+        <NumberTile loading={!ready} value={formatNumber(n?.needAnswer.count)} {...W.needAnswer} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.leaveDaysThisMonth)} {...W.leaveDaysThisMonth} tone="info" />
+        <NumberTile loading={!ready} value={formatNumber(n?.unpaidDaysThisMonth)} {...W.unpaidDaysThisMonth} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.offNextWeek)} {...W.offNextWeek} tone="info" />
+        <NumberTile loading={!ready} value={formatNumber(n?.owesProof.count)} {...W.owesProof} tone="danger" />
       </TileRow>
 
       <VisualGrid>
         <GridCell span="wide">
-          <InsightsCard
-            n={1}
-            title="Who is off today and this week?"
-            subtitle={data ? `Approved leave, Monday ${formatDate(data.week.from)} to Sunday ${formatDate(data.week.to)}` : 'Approved leave, Monday to Sunday'}
-            ready={ready}
-            emptyText="Nobody has approved leave this week"
-          >
+          <InsightsCard {...C.week} ready={ready} emptyText="Nobody has approved leave this week">
             {() =>
               data && data.whoIsOff.people.length > 0 ? (
                 <div className="flex flex-col gap-3">
                   <ul className="grid grid-cols-7 gap-2" aria-label="People off each day">
                     {weekDays.map((d) => (
-                      <li key={d.date} className={`rounded-control px-2 py-1 text-center text-xs ${d.date === data.date ? 'bg-[var(--accent-subtle)] text-[var(--accent-text)]' : 'bg-[var(--bg-tertiary)] text-apex-muted'}`}>
+                      <li key={d.date} aria-current={d.date === data.date ? 'date' : undefined} className={`rounded-control bg-[var(--bg-tertiary)] px-2 py-1 text-center text-xs ${d.date === data.date ? 'text-apex-text ring-1 ring-[var(--text-tertiary)]' : 'text-apex-muted'}`}>
                         <span className="block font-semibold">{weekdayShort(d.date)} {dayOfMonth(d.date)}</span>
                         <b className="block text-sm tabular-nums text-apex-text">{formatNumber(d.people)}</b>
                       </li>
@@ -152,7 +139,7 @@ function LeaveBody({ data }: { data: LeaveData | undefined }) {
                     rowKey={(row) => row.userId}
                     searchText={(row) => `${row.name} ${row.department.name ?? ''}`}
                     columns={[
-                      { key: 'name', header: 'Person', render: (row) => row.name },
+                      { key: 'name', header: 'Employee', render: (row) => row.name },
                       { key: 'dept', header: 'Department', render: (row) => row.department.name ?? 'No department' },
                       ...weekDays.map((d, i) => ({
                         key: d.date,
@@ -171,7 +158,7 @@ function LeaveBody({ data }: { data: LeaveData | undefined }) {
         </GridCell>
 
         <GridCell span="narrow">
-          <InsightsCard n={2} title="What is waiting for an answer?" subtitle="Requests still waiting, with the oldest wait" ready={ready}>
+          <InsightsCard {...C.pending} ready={ready}>
             {() =>
               data ? (
                 <CountLines
@@ -187,13 +174,7 @@ function LeaveBody({ data }: { data: LeaveData | undefined }) {
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard
-            n={3}
-            title="When do people take leave?"
-            subtitle={data ? `Leave days per month, ${formatYearSpan(data.fy)}` : 'Leave days per month'}
-            ready={ready}
-            emptyText={official ? 'No leave on the day records yet' : DAY_RECORDS_OFF}
-          >
+          <InsightsCard {...C.byMonth} ready={ready} emptyText={official ? 'No leave on the day records yet' : DAY_RECORDS_OFF}>
             {() =>
               data && data.byMonth && data.byMonth.some((m) => m.paid != null || m.unpaid != null) ? (
                 <InsightsChart
@@ -212,13 +193,13 @@ function LeaveBody({ data }: { data: LeaveData | undefined }) {
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard n={4} title="What kind of leave is it?" subtitle="Approved leave this year, in days" ready={ready}>
+          <InsightsCard {...C.byType} ready={ready}>
             {() => {
               if (!data) return null;
               const k = data.kinds;
               const values = [k.planned, k.emergency, k.halfDays, k.compOff, k.unpaid];
               const max = Math.max(0, ...values.filter((v): v is number => v != null));
-              const row = (key: keyof typeof KIND_LABELS, value: number | null, tone: 'info' | 'warning' | 'accent' | 'neutral') => ({
+              const row = (key: keyof typeof KIND_LABELS, value: number | null, tone: 'info' | 'warning' | 'neutral') => ({
                 key,
                 label: KIND_LABELS[key],
                 value,
@@ -233,7 +214,7 @@ function LeaveBody({ data }: { data: LeaveData | undefined }) {
                     rows={[
                       row('planned', k.planned, 'info'),
                       row('emergency', k.emergency, 'warning'),
-                      row('halfDays', k.halfDays, 'accent'),
+                      row('halfDays', k.halfDays, 'neutral'),
                       row('compOff', k.compOff, 'neutral'),
                       row('unpaid', k.unpaid, 'warning'),
                     ]}
@@ -250,7 +231,7 @@ function LeaveBody({ data }: { data: LeaveData | undefined }) {
         </GridCell>
 
         <GridCell span="full">
-          <InsightsCard n={5} title="How much leave does each person have left?" subtitle="A to Z" ready={ready} emptyText="Nobody to show">
+          <InsightsCard {...C.balance} ready={ready} emptyText="Nobody to show">
             {() =>
               data && data.balances.length > 0 ? (
                 <PersonList
@@ -258,7 +239,7 @@ function LeaveBody({ data }: { data: LeaveData | undefined }) {
                   rowKey={(row) => row.userId}
                   searchText={(row) => `${row.name} ${row.department.name ?? ''}`}
                   columns={[
-                    { key: 'name', header: 'Person', render: (row) => row.name },
+                    { key: 'name', header: 'Employee', render: (row) => row.name },
                     { key: 'dept', header: 'Department', render: (row) => row.department.name ?? 'No department' },
                     {
                       key: 'left',
@@ -278,9 +259,8 @@ function LeaveBody({ data }: { data: LeaveData | undefined }) {
 
         <GridCell span="full">
           <InsightsCard
-            n={6}
-            title="Which department will be short next week?"
-            subtitle={data ? `People off, out of people in the department, ${formatDate(data.nextWeek.from)} to ${formatDate(data.nextWeek.to)}` : 'People off, out of people in the department'}
+            {...C.nextWeek}
+            aside={data ? <span className="text-xs text-apex-muted">{formatDate(data.nextWeek.from)} to {formatDate(data.nextWeek.to)}</span> : undefined}
             ready={ready}
             emptyText="No departments to show"
           >
