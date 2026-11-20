@@ -4,17 +4,17 @@ import type { ReactNode } from 'react';
 import { Clock, Info, Lock, PowerOff, RefreshCw } from 'lucide-react';
 import type { Audience } from './insights-types';
 
-/** Pill: who these numbers are about. */
+/** Plain bordered chip: who these numbers are about. */
 export function YouAreSeeing({ audience, departmentName }: { audience: Audience | null | undefined; departmentName?: string | null }) {
   if (!audience) return null;
-  let text: string;
-  if (audience.kind === 'TEAM') text = 'Shows your team as it is today.';
-  else if (audience.kind === 'SELF') text = 'You are seeing: Only you';
-  else if (audience.departmentId) text = `You are seeing: Department: ${departmentName ?? 'the one picked in the top bar'}`;
-  else text = 'You are seeing: Whole company';
+  let scope: string;
+  if (audience.kind === 'TEAM') scope = 'My team';
+  else if (audience.kind === 'SELF') scope = 'Only me';
+  else if (audience.departmentId) scope = departmentName ?? 'One department';
+  else scope = 'Whole company';
   return (
-    <span className="inline-flex h-9 items-center gap-2 rounded-control bg-[var(--accent-subtle)] px-3 text-sm font-semibold text-[var(--accent-text)]">
-      {text}
+    <span className="inline-flex h-9 items-center rounded-control border border-[var(--border-secondary)] bg-[var(--surface-card)] px-3 text-sm font-semibold text-apex-muted">
+      Scope: {scope}
     </span>
   );
 }
@@ -42,8 +42,8 @@ export function OpenMonthBadge() {
 
 function StatePanel({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
   return (
-    <div className="flex min-h-[240px] flex-col items-center justify-center gap-2 rounded-card border border-[var(--section-border)] bg-[var(--surface-card)] p-8 text-center shadow-[var(--shadow-card)]">
-      <span className="grid h-10 w-10 place-items-center rounded-control bg-[var(--neutral-bg)] text-[var(--neutral-text)]" aria-hidden="true">
+    <div className="flex min-h-[240px] flex-col items-center justify-center gap-2 rounded-[12px] border border-[var(--border-secondary)] bg-[var(--surface-card)] p-8 text-center">
+      <span className="text-[var(--text-tertiary)]" aria-hidden="true">
         {icon}
       </span>
       <p className="text-md font-semibold text-apex-text">{title}</p>
