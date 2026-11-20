@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { AlarmClock, CheckCircle2, CircleDot, Eye, RotateCcw, Timer } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { formatCompanyDate } from '@/lib/company-date';
 import { useInsightsAvailability } from '../use-insights-availability';
 import type { Availability } from '../insights-types';
@@ -17,13 +17,13 @@ import { AudienceNote, DateInput, GridCell, InsightsPageFrame, InsightsQueryView
 import { companyToday, dayOfMonth, formatDate, formatHoursShort, formatNumber, weekdayShort } from '../format';
 import { getTicketsOverview, ticketsOverviewKey } from './tickets-api';
 import type { TicketsData } from './tickets-types';
-import { NOW_ONLY, STEP_LABELS, TICKET_WORDS as W } from './tickets-words';
+import { NOW_ONLY, STEP_LABELS, TICKET_CARDS as C, TICKET_WORDS as W } from './tickets-words';
 
 function LoadingTiles() {
   return (
     <TileRow>
       {Array.from({ length: 6 }, (_, i) => (
-        <NumberTile key={i} loading value="" label="" sentence="" icon={CheckCircle2} />
+        <NumberTile key={i} loading value="" label="" />
       ))}
     </TileRow>
   );
@@ -40,7 +40,7 @@ function AvailabilityGate({ allowed, children }: { allowed: (a: Availability) =>
 /** Tickets overview for team leads, managers, HR and admins (insights dashboard 04). */
 export function TicketsInsightsScreen() {
   return (
-    <InsightsPageFrame title="Tickets" description="Is work getting done on time, and done right the first time?">
+    <InsightsPageFrame title="Tickets">
       <AvailabilityGate allowed={(a) => a.dashboards.tickets === true && a.audience !== 'SELF'}>
         <TicketsView />
       </AvailabilityGate>
@@ -81,43 +81,47 @@ function lateBy(minutes: number): string {
 
 const dayTick = (date: string) => `${weekdayShort(date)} ${dayOfMonth(date)}`;
 
+/** On a past day, Open, Due today, Overdue and In review are shown for today only; says so, and which week the week numbers cover. */
+function PastDayNote({ data }: { data: TicketsData | undefined }) {
+  if (!data || data.isToday) return null;
+  return (
+    <p role="note" className="inline-flex items-center gap-2 rounded-control bg-[var(--bg-tertiary)] px-3 py-2 text-sm font-medium text-apex-muted">
+      <Info size={14} aria-hidden="true" />
+      Open, Due today, Overdue and In review are shown for today only. Completed and Sent back cover {formatDate(data.week.from)} to {formatDate(data.week.to)}.
+    </p>
+  );
+}
+
 function TicketsBody({ data }: { data: TicketsData | undefined }) {
   const ready = !!data;
   const n = data?.numbers;
   const nowOnly = data ? !data.isToday : false;
-  const nowSentence = (sentence: string) => (nowOnly ? 'Shown for today only' : sentence);
-  const weekSentence = data && !data.isToday ? `${formatDate(data.week.from)} to ${formatDate(data.week.to)}` : W.finishedThisWeek.sentence;
 
   return (
     <>
+      <PastDayNote data={data} />
       <TileRow>
-        <NumberTile loading={!ready} value={formatNumber(n?.open)} {...W.open} sentence={nowSentence(W.open.sentence)} icon={CircleDot} tone="info" />
-        <NumberTile loading={!ready} value={formatNumber(n?.dueToday)} {...W.dueToday} sentence={nowSentence(W.dueToday.sentence)} icon={AlarmClock} tone="accent" />
-        <NumberTile loading={!ready} value={formatNumber(n?.overdue)} {...W.overdue} sentence={nowSentence(W.overdue.sentence)} icon={Timer} tone="danger" />
-        <NumberTile loading={!ready} value={formatNumber(n?.finishedThisWeek)} {...W.finishedThisWeek} sentence={weekSentence} icon={CheckCircle2} tone="success" />
-        <NumberTile loading={!ready} value={formatNumber(n?.waitingForReview)} {...W.waitingForReview} sentence={nowSentence(W.waitingForReview.sentence)} icon={Eye} tone="warning" />
-        <NumberTile loading={!ready} value={formatNumber(n?.sentBackThisWeek)} {...W.sentBackThisWeek} icon={RotateCcw} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.open)} {...W.open} tone="info" />
+        <NumberTile loading={!ready} value={formatNumber(n?.dueToday)} {...W.dueToday} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.overdue)} {...W.overdue} tone="danger" />
+        <NumberTile loading={!ready} value={formatNumber(n?.finishedThisWeek)} {...W.finishedThisWeek} tone="success" />
+        <NumberTile loading={!ready} value={formatNumber(n?.waitingForReview)} {...W.waitingForReview} tone="warning" />
+        <NumberTile loading={!ready} value={formatNumber(n?.sentBackThisWeek)} {...W.sentBackThisWeek} tone="warning" />
       </TileRow>
 
       <VisualGrid>
         <GridCell span="wide">
-          <InsightsCard
-            n={1}
-            title="Are we finishing work as fast as it comes in?"
-            subtitle={data ? `New and finished tickets per day, ${formatDate(data.flow[0]?.date)} to ${formatDate(data.date)}` : 'New and finished tickets per day, last 14 days'}
-            ready={ready}
-            emptyText="No tickets came in or were finished in these 14 days"
-          >
+          <InsightsCard {...C.flow} ready={ready} emptyText="No tickets came in or were completed in these 14 days">
             {() =>
               data && data.flow.some((d) => d.created > 0 || d.finished > 0) ? (
                 <InsightsChart
-                  ariaLabel="New and finished tickets per day"
+                  ariaLabel="New and completed tickets per day"
                   data={data.flow}
                   xKey="date"
                   xTick={dayTick}
                   series={[
-                    { key: 'created', label: 'New', tone: 'info' },
-                    { key: 'finished', label: 'Finished', tone: 'success' },
+                    { key: 'created', label: 'New', tone: 'neutral' },
+                    { key: 'finished', label: 'Completed', tone: 'success' },
                   ]}
                 />
               ) : null
@@ -126,7 +130,7 @@ function TicketsBody({ data }: { data: TicketsData | undefined }) {
         </GridCell>
 
         <GridCell span="narrow">
-          <InsightsCard n={2} title="Where is work stuck?" subtitle="Open tickets by step" ready={ready} emptyText={nowOnly ? NOW_ONLY : 'No open tickets'}>
+          <InsightsCard {...C.steps} ready={ready} emptyText={nowOnly ? NOW_ONLY : 'No open tickets'}>
             {() => {
               if (!data?.steps || !data.numbers.open) return null;
               const s = data.steps;
@@ -150,7 +154,7 @@ function TicketsBody({ data }: { data: TicketsData | undefined }) {
         </GridCell>
 
         <GridCell span="full">
-          <InsightsCard n={3} title="What is overdue?" subtitle="Most overdue first" ready={ready} emptyText={nowOnly ? NOW_ONLY : 'Nothing is overdue'}>
+          <InsightsCard {...C.overdue} ready={ready} emptyText={nowOnly ? NOW_ONLY : 'Nothing is overdue'}>
             {() =>
               data?.overdue && data.overdue.length > 0 ? (
                 <PersonList
@@ -169,10 +173,10 @@ function TicketsBody({ data }: { data: TicketsData | undefined }) {
                         </Link>
                       ),
                     },
-                    { key: 'title', header: 'What', render: (row) => <span className="line-clamp-1">{row.title}</span> },
+                    { key: 'title', header: 'Title', render: (row) => <span className="line-clamp-1">{row.title}</span> },
                     { key: 'owner', header: 'Owner', render: (row) => row.owner?.name ?? 'Nobody yet' },
                     { key: 'dept', header: 'Department', render: (row) => row.department.name ?? 'No department' },
-                    { key: 'late', header: 'Late by', align: 'right', render: (row) => lateBy(row.overdueMinutes) },
+                    { key: 'late', header: 'Overdue by', align: 'right', render: (row) => lateBy(row.overdueMinutes) },
                   ]}
                 />
               ) : null
@@ -181,13 +185,7 @@ function TicketsBody({ data }: { data: TicketsData | undefined }) {
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard
-            n={4}
-            title="Which department has too much on its plate?"
-            subtitle="Open tickets, and the people in the department"
-            ready={ready}
-            emptyText={nowOnly ? NOW_ONLY : 'No departments to show'}
-          >
+          <InsightsCard {...C.departments} ready={ready} emptyText={nowOnly ? NOW_ONLY : 'No departments to show'}>
             {() => {
               if (!data?.departments || data.departments.length === 0) return null;
               const max = Math.max(1, ...data.departments.map((d) => d.open));
@@ -201,7 +199,7 @@ function TicketsBody({ data }: { data: TicketsData | undefined }) {
                       value: d.open,
                       max,
                       valueText: `${formatNumber(d.open)} for ${formatNumber(d.people)}`,
-                      tone: 'info',
+                      tone: 'neutral',
                     }))}
                   />
                   <p className="text-xs text-apex-muted">Each line reads: open tickets owned by the department, for the people in it.</p>
@@ -218,11 +216,10 @@ function TicketsBody({ data }: { data: TicketsData | undefined }) {
 
         <GridCell span="half">
           <InsightsCard
-            n={5}
-            title="Does work take as long as we planned?"
-            subtitle={data ? `Planned and real hours by kind of work, tickets finished ${formatDate(data.plan.from)} to ${formatDate(data.plan.to)}` : 'Planned and real hours by kind of work'}
+            {...C.plan}
+            aside={data ? <span className="text-xs text-apex-muted">{formatDate(data.plan.from)} to {formatDate(data.plan.to)}</span> : undefined}
             ready={ready}
-            emptyText="No finished tickets with a plan in these weeks"
+            emptyText="No completed tickets with a plan in these weeks"
           >
             {() => {
               if (!data) return null;
@@ -231,7 +228,7 @@ function TicketsBody({ data }: { data: TicketsData | undefined }) {
                 <>
                   {p.withoutPlan > 0 && (
                     <p className="text-xs text-apex-muted">
-                      <b className="tabular-nums text-apex-text">{formatNumber(p.withoutPlan)}</b> finished {p.withoutPlan === 1 ? 'ticket had' : 'tickets had'} no planned time and {p.withoutPlan === 1 ? 'is' : 'are'} not shown.
+                      <b className="tabular-nums text-apex-text">{formatNumber(p.withoutPlan)}</b> completed {p.withoutPlan === 1 ? 'ticket had' : 'tickets had'} no planned time and {p.withoutPlan === 1 ? 'is' : 'are'} not shown.
                     </p>
                   )}
                   {p.unmeasured > 0 && (
@@ -246,13 +243,13 @@ function TicketsBody({ data }: { data: TicketsData | undefined }) {
               return (
                 <div className="flex flex-col gap-3">
                   <InsightsChart
-                    ariaLabel="Planned and real hours by kind of work"
+                    ariaLabel="Planned and actual hours by kind of work"
                     data={rows}
                     xKey="kind"
                     yFormat={(v) => formatHoursShort(v)}
                     series={[
                       { key: 'planned', label: 'Planned', tone: 'neutral' },
-                      { key: 'real', label: 'Real', tone: 'accent' },
+                      { key: 'real', label: 'Actual', tone: 'success' },
                     ]}
                   />
                   {notes}
@@ -263,13 +260,7 @@ function TicketsBody({ data }: { data: TicketsData | undefined }) {
         </GridCell>
 
         <GridCell span="full">
-          <InsightsCard
-            n={6}
-            title="How much work gets sent back?"
-            subtitle="Times work was sent back per week, Monday to Sunday"
-            ready={ready}
-            emptyText="Nothing was sent back in these 8 weeks"
-          >
+          <InsightsCard {...C.sentBack} ready={ready} emptyText="Nothing was sent back in these 8 weeks">
             {() =>
               data && data.sentBackByWeek.some((w) => w.count > 0) ? (
                 <InsightsChart
