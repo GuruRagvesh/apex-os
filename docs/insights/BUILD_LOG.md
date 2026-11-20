@@ -36,7 +36,9 @@ The PostgreSQL job also runs locally: the insights suites on the throwaway datab
 | 05 | PASS | PASS | PASS / PASS | PASS 4672 | PASS | PASS |
 | 07 | PASS | PASS | PASS / PASS | PASS 4691 | PASS | PASS on retry |
 | 08 | PASS | PASS | PASS / PASS | PASS 4706 | PASS | PASS |
-| 09 (with this log) | see the final run below | | | | | |
+| 09 `76471d14` (with this log) | PASS | PASS | PASS / PASS | PASS 239 suites, 4728 tests | PASS | PASS on retry |
+
+The commit that filled in the 09 row changes only this file. The whitespace step was re-run on it.
 
 ## Follow-up, 20 Nov
 
