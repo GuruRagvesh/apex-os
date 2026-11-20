@@ -224,4 +224,3 @@ function PeopleToday({ people }: { people: TodayPerson[] }) {
     />
   );
 }
-
