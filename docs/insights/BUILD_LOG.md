@@ -1,5 +1,84 @@
 # Insights: build log
 
+## Follow-up, 20 Nov
+
+**What changed**
+- **B1, #213:** Company today checks each source dashboard's switch, never calls a switched-off source, and shows "—" with "Not switched on yet". See DECISIONS FU1.
+- **B2, #205:** a parity test against the existing `LeaveBalanceService` passes for all seven cases. One extra case was found: legacy single-step approvals. For those people, leave left now shows "—" (FU2).
+- **B3, #206 and #208:**
+  - Data health counts and lists people whose sign-in is off and who have no end date.
+  - People now uses the same shared rule.
+  - A test proves both pages pick the same people (FU3).
+- All fixes were carried up the stack with ordinary merges, so nothing was force-pushed.
+
+**Part A: the two protected features are untouched**
+
+"#204" is `feat/insights-attendance`; "final" is `feat/insights-09-company`.
+
+| Check | #204 | Final | Evidence |
+|---|---|---|---|
+| A1: no file under `frontend/components/attendance-v2/`, `frontend/app/(dashboard)/attendance/`, `backend/src/modules/platform/attendance/` or `frontend/components/attendance/` | PASS | PASS | `git diff --name-only github/staging...<branch> -- <those paths>` is empty on **all ten** branches |
+| A2: sidebar adds items only; "My Attendance" (label, `/attendance`, position) unchanged | PASS | PASS | The diff is 7 added lines and 0 removed, identical on every branch. `sidebar.tsx:73` is still `{ href: '/attendance', label: 'My Attendance', icon: CalendarCheck }` |
+| A3: no route shadows or redirects `/attendance*` or `/api/attendance/*` | PASS | PASS | See the route list below this table |
+| A4: existing guards and tests | PASS | PASS | Identical to a clean staging build. See the test list below this table |
+| A5: same downloads and `/attendance/me/v2` with all switches off and all on | PASS | PASS | See the A5 notes below this table |
+| A6: no existing service that writes is called | PASS | PASS | See the A6 list below this table |
+
+**A3, every new route:**
+- Pages, all under `/insights/*`: `/insights/attendance`, `/insights/attendance/me`, `/insights/leave`, `/insights/data-health`, `/insights/tickets`, `/insights/people`, `/insights/workday`, `/insights/projects`, `/insights/assets`, `/insights/sales`, `/insights/company`.
+- Backend routes, all GET under `/api/insights/*`: `availability`, `attendance/today`, `attendance/month`, `attendance/year`, `attendance/me`, `leave`, `data-health`, `tickets`, `people`, `workday`, `projects`, `assets`, `sales`, `company`.
+- No `next.config` change, middleware or redirect.
+- The only link out is a plain "Ask for a fix" link to `/attendance` on the new My attendance overview, plus links to `/attendance/admin` from Today.
+
+**A4, files run:**
+- Verify scripts: `verify-my-attendance-v2.mjs`, `verify-attendance-register.mjs`, `verify-attendance-day-surface.mjs`, `verify-attendance-day-drawer.mjs` and `verify-attendance-import.mjs` all exit 0.
+- Unit tests (418 of 418 pass):
+  - `attendance-register-export.spec.ts`, `monthly-attendance-report.spec.ts`, `attendance-admin-export.spec.ts`, `attendance-console.spec.ts`
+  - `payroll-aggregation.spec.ts`, `payroll-month-close.spec.ts`, `attendance-historical-offday.spec.ts`
+  - `my-attendance-v2-contract.spec.ts`, `my-attendance-v2.today-route.spec.ts`, `my-attendance-corrections-and-fiscal-year.spec.ts`
+- PostgreSQL tests (12 of 12 pass): `r2-monthly-attendance-export.int-spec.ts`, `c2-self-attendance.int-spec.ts`.
+- API tests (47 of 47 pass), booting the whole app including the insights module: `p3.attendance-leave.spec.ts`, `smoke.spec.ts`.
+
+**A5, how it was checked:**
+- The backend was built and run locally on a throwaway database seeded by the `r2` test's synthetic company. August 2026 was downloaded as HR, and My Attendance v2 was loaded as a synthetic employee.
+- Parsed contents were compared, not raw bytes: every sheet and cell of the `.xlsx`, and every file inside the `.zip`. The xlsx has Daily Attendance (313 rows) and Monthly Summary (13 rows); the zip has two CSVs.
+- Each build was compared with every switch off and every switch on. The availability endpoint confirmed the switches really were on.
+- The final branch with switches on is also identical to a clean build of **staging**.
+- Raw bytes differ only because the files embed a timestamp.
+
+**A6, existing services called** (each traced to the end of its call chain):
+
+| Service | Method | Can it write? |
+|---|---|---|
+| SettingsService | `get` | No |
+| AttendanceProcessingService | `mode` | No (it only reads settings) |
+| BusinessCalendarService | `classifyMonth` | No |
+| PolicyVersionService | `listVersions` (and the pure `resolveContinuousPolicy`) | No |
+| CompOffService | `listAvailable` | No |
+| LeaveBalanceService | `getDurationForRequest` | No: it reads settings, then `LeaveWorkingDayService.countWorkingDays` → `EmployeeTimelineService.resolveEmployeeOn` and `BusinessCalendarService.resolveBusinessDay`, all reads |
+| OperationalHierarchyScopeService | `visibleUserIds` | No |
+| AccessPolicyService | `projectWhereForUser` | No |
+| TicketTimingService | `getSlaConfig`, `getTimingState` | No |
+
+Never called: `LeaveBalanceService.getLeaveBalance` and `PolicyVersionService.resolveWithHealth` / `resolvePolicyOn`, which can write a policy-health issue.
+
+**Checks**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Part A, A1–A6, on #204 and the final branch | PASS |
+| 2 | B1, B2, B3 tests | PASS |
+| 3 | Typecheck, unit tests and database tests on the final branch | PASS. Typecheck passes for backend and frontend. Insights unit tests: 235 of 235. All insights PostgreSQL suites together: 104 of 104. The full backend unit run gives the same 7 path-only failures recorded in the baseline, and those API suites pass under their own runner. |
+| 4 | `scripts/frontend/verify-*.mjs` the same as staging | PASS. Only `verify-attendance-exception-queue` exits 1, as on staging. The boundary check and self-test also pass. |
+| 5 | Diff against staging is new files plus the three allowed edits; nothing under `prisma/` | PASS |
+| 6 | All switches off; nothing merged | PASS. Code defaults are all `false`. The throwaway databases were set back to all off after A5. No pull request is merged. |
+
+**Not checked**
+- The frontend in a browser after B1 (the "Not switched on yet" lines).
+- B2 with the leave authority switch on **and** a real working calendar seeded.
+
+---
+
 ## Morning report (2026-11-19)
 
 **All ten dashboards are built, each on its own stacked branch with a draft pull request. Every switch is off, and nothing existing changed.** Outside the new insights layer, exactly three existing files were touched, all of them the allowed edits:
