@@ -84,6 +84,17 @@ Never called: `LeaveBalanceService.getLeaveBalance` and `PolicyVersionService.re
 - Re-checked on the final branch: typecheck PASS; insights unit tests 235 of 235; all 13 insights PostgreSQL suites together 104 of 104; guard scripts identical to staging.
 - The change touches only files in the insights leave folder and its tests, so Part A is unaffected.
 
+**Follow-up on FU5: Leave vs Attendance (FU6)**
+
+| Step | Result |
+|---|---|
+| 1. Which leave the attendance evaluator treats as approved | **PASS (answered).** `status APPROVED` and `approvalStage COMPLETE` (`leave-facts.service.ts:50-51`); any funding state; plus a provisional emergency leave that the Attendance dashboard does not count. **Does not match FU5.** Details in DECISIONS FU6. |
+| 2. Database test, same people and date | **PASS.** `i2c` (3 tests) runs the real evaluator. Leave names A, B, C, E; Attendance names A, E. The difference is exactly B (APPROVED, MANAGER_REVIEW) and C (APPROVED, HR_REVIEW), which is the Leave page note's count. Rules unchanged. Leave page note added; `i2` now also checks `approvedAtReviewStep` (admin 1, team lead 0). |
+| 3. Data health count and fix-first line | **PASS.** `i10c` (4 tests): requests waiting 3, "Leave approved but review not finished" 2 (HR; Leave, Attendance), waits from the approval time, department B view 1. `i10` and `i10b` unchanged. |
+| 4. Carried up the stack, checks on `feat/insights-09-company` | **PASS.** Ordinary merges 02 → 10 → 04 → 06 → 03 → 05 → 07 → 08 → 09, no conflicts, no force-push. Typecheck backend and frontend PASS; insights unit tests 236 of 236; 15 insights PostgreSQL suites 111 of 111; guard scripts identical to staging; outside the layer only the three allowed files. |
+
+Not checked for FU6: the Leave page note in a browser (typecheck only).
+
 **Not checked**
 - The frontend in a browser after B1 (the "Not switched on yet" lines).
 - B2 with the leave authority switch on **and** a real working calendar seeded.
