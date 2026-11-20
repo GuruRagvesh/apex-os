@@ -246,7 +246,7 @@ function SuperAdminCompanyView({ me }: { me: any }) {
     <div className="space-y-6">
       <div className="flex items-start justify-between">
         <div>
-          <h2 className="apex-page-title text-2xl" style={{ color: 'var(--text-primary)' }}>Company Directory</h2>
+          <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Company Directory</h2>
           <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
             {effectiveDept
               ? `${inDepartment.length} members in ${effectiveDept}`
@@ -342,7 +342,7 @@ function ManagerTeamView({ me }: { me: any }) {
     <div className="space-y-6">
       <div className="flex items-start justify-between">
         <div>
-          <h2 className="apex-page-title text-2xl" style={{ color: 'var(--text-primary)' }}>My Team</h2>
+          <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>My Team</h2>
           <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
             {allMembers.length} members across {byDept.length} department{byDept.length !== 1 ? 's' : ''} you manage
           </p>
@@ -480,7 +480,7 @@ function MyTeamView({ me }: { me: any }) {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="apex-page-title text-2xl" style={{ color: 'var(--text-primary)' }}>Team</h2>
+          <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Team</h2>
           <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>{myDeptName} — manage your team and request new members</p>
         </div>
         <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg" style={{ backgroundColor: 'var(--accent-subtle)', border: '1px solid var(--accent-border)' }}>
@@ -834,7 +834,8 @@ export default function TeamPage() {
   // Super Admin in company (admin) mode → show all departments + Live Status tab
   if (isSuperAdminCompanyMode) {
     return (
-      <div className="max-w-6xl mx-auto">
+      <div className="w-full">
+        <h1 className="apex-page-title mb-4">My team</h1>
         {canSeeStatus && (
           <div className="flex gap-1 mb-6 border-b" style={{ borderColor: 'var(--border-primary)' }}>
             <button
@@ -866,7 +867,8 @@ export default function TeamPage() {
   // Manager → show multi-dept view with Live Status tab
   if (role === 'MANAGER') {
     return (
-      <div className="max-w-6xl mx-auto">
+      <div className="w-full">
+        <h1 className="apex-page-title mb-4">My team</h1>
         {canSeeStatus && (
           <div className="flex gap-1 mb-6 border-b" style={{ borderColor: 'var(--border-primary)' }}>
             <button
@@ -897,7 +899,8 @@ export default function TeamPage() {
 
   // TL, Employee, or Super Admin in team_lead mode → show own dept + directory + live tab
   return (
-    <div className="max-w-6xl mx-auto">
+    <div className="w-full">
+      <h1 className="apex-page-title mb-4">My team</h1>
       {canSeeStatus && (
         <div className="flex gap-1 mb-6 border-b" style={{ borderColor: 'var(--border-primary)' }}>
           <button

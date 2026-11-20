@@ -3908,6 +3908,21 @@ model AssetRequest {
   employeeRemark     String?
   managerRemark      String?
   adminRemark        String?
+  /// The Help ticket this request was raised as (asset tickets go to HR).
+  ticketId           String?   @unique
+  /// Return only: LEAVING | VENDOR | NOT_NEEDED.
+  returnReason       String?
+  /// Return because of leaving: the person's last working day, HR's deadline to collect everything.
+  lastWorkingDay     DateTime? @db.Date
+  /// HR's decision: ACCEPTED | PARTIAL | REJECTED. Per-item decisions live in requestedItems.
+  decision           String?
+  decisionNote       String?
+  decidedById        String?
+  decidedByName      String?
+  decidedAt          DateTime?
+  /// Reminder emails to HR while the ticket waits for a decision (at most 3).
+  hrReminderCount    Int       @default(0)
+  hrLastReminderAt   DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -4000,6 +4015,8 @@ model AssetForm {
   cancelledByName       String?
   cancelledAt           DateTime?
   cancelReason          String?
+  /// The asset ticket (asset_requests row) this form fulfils, when it was sent from one.
+  assetRequestId        String?
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
   items                 AssetFormItem[]
@@ -4007,6 +4024,7 @@ model AssetForm {
   @@index([recipientId, status])
   @@index([status])
   @@index([sentAt])
+  @@index([assetRequestId])
   @@map("asset_forms")
 }
 

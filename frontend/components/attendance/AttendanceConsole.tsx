@@ -150,7 +150,7 @@ export function AttendanceConsole({ embedded = false }: { embedded?: boolean } =
 
   return (
     <div className="space-y-4">
-      {!embedded && <h1 className="apex-page-title apex-text text-xl">Attendance</h1>}
+      {!embedded && <h1 className="apex-page-title">Attendance</h1>}
 
       {error && (
         <div className="rounded-lg bg-amber-50 p-3 dark:bg-amber-900/20">

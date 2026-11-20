@@ -4,7 +4,7 @@ describe('AssetsService overview loading', () => {
   const prisma = {
     companyAsset: { findMany: jest.fn() },
     assetAllocation: { findMany: jest.fn() },
-    assetRequest: { findMany: jest.fn() },
+    assetRequest: { findMany: jest.fn(), count: jest.fn().mockResolvedValue(0) },
     assetRentalPayment: { findMany: jest.fn() },
     assetMobileSubscription: { findMany: jest.fn() },
     assetRepair: { findMany: jest.fn() },
@@ -182,7 +182,7 @@ describe('AssetsService allocation lifecycle', () => {
 describe('AssetsService main list and History', () => {
   it('asks for the main list and History with complementary rules', async () => {
     const findMany = jest.fn((q: any) => Promise.resolve(q?.where?.workflowStatus === 'CHECK_WITH_HR' ? [] : [{ id: 'a', returned: true, fromDate: new Date('2026-01-10'), toDate: new Date('2026-02-01'), employeeId: 'u' }]));
-    const service = new AssetsService({ assetAllocation: { findMany } } as any);
+    const service = new AssetsService({ assetAllocation: { findMany }, assetRequest: { count: jest.fn().mockResolvedValue(0) } } as any);
 
     await service.overview('allocations');
     const calls = () => findMany.mock.calls.filter((c: any[]) => c[0]?.where?.workflowStatus !== 'CHECK_WITH_HR');
@@ -228,5 +228,74 @@ describe('AssetsService registering new stock', () => {
     const row: any = await service.createAsset({ id: 'hr-1', name: 'Shubham' }, { assetTypeId: 'type-laptop', brandModel: 'Lenovo E14', ownership: 'OWNED' });
     expect(row.assetCode).toBe('L-58');
     expect(prisma.companyAsset.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ assetCode: 'L-58', status: 'AVAILABLE' }) }));
+  });
+});
+
+describe('AssetsService editing a record from its row', () => {
+  const P2002 = () => { const { Prisma } = require('@prisma/client'); return new Prisma.PrismaClientKnownRequestError('taken', { code: 'P2002', clientVersion: 'test' }); };
+  const prisma = {
+    companyAsset: { findUnique: jest.fn(), update: jest.fn() },
+    assetRentalPayment: { findUnique: jest.fn(), update: jest.fn() },
+    assetRepair: { findUnique: jest.fn(), update: jest.fn() },
+    assetMobileSubscription: { findUnique: jest.fn(), update: jest.fn() },
+    assetAuditEvent: { create: jest.fn() },
+  } as any;
+  const service = new AssetsService(prisma);
+  const admin = { id: 'admin-1', name: 'Admin', role: { name: 'ADMIN' } };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    for (const model of Object.values(prisma) as any[]) for (const fn of Object.values(model) as any[]) fn.mockResolvedValue({ id: 'row-1' });
+  });
+
+  it('saves only the asset fields that were sent', async () => {
+    prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'AVAILABLE' });
+    await service.updateAsset(admin, 'a1', { assetCode: ' l-58 ', vendorName: '', purchaseCost: '1200' });
+    expect(prisma.companyAsset.update.mock.calls[0][0].data).toEqual({ assetCode: 'L-58', vendorName: null, purchaseCost: 1200 });
+  });
+
+  it('refuses a typed status on an asset somebody holds', async () => {
+    prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'ALLOCATED' });
+    await expect(service.updateAsset(admin, 'a1', { status: 'AVAILABLE' })).rejects.toThrow('follows the asset’s assignment');
+    prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'AVAILABLE' });
+    await expect(service.updateAsset(admin, 'a1', { status: 'ALLOCATED' })).rejects.toThrow('follows the asset’s assignment');
+    expect(prisma.companyAsset.update).not.toHaveBeenCalled();
+  });
+
+  it('allows the same held status to be sent back unchanged', async () => {
+    prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'ALLOCATED' });
+    await service.updateAsset(admin, 'a1', { status: 'ALLOCATED', notes: 'x' });
+    expect(prisma.companyAsset.update).toHaveBeenCalled();
+  });
+
+  it('says so when the Asset ID is already used', async () => {
+    prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'AVAILABLE' });
+    prisma.companyAsset.update.mockRejectedValue(P2002());
+    await expect(service.updateAsset(admin, 'a1', { assetCode: 'L-1' })).rejects.toThrow('already used');
+  });
+
+  it('edits every rental column and moves the month to its first day', async () => {
+    prisma.assetRentalPayment.findUnique.mockResolvedValue({ id: 'r1' });
+    await service.updateRental(admin, 'r1', { periodMonth: '2026-10-01', employeeName: 'Shama', monthlyRent: '950', paid: 'true' });
+    const data = prisma.assetRentalPayment.update.mock.calls[0][0].data;
+    expect(data.periodMonth.toISOString().slice(0, 10)).toBe('2026-10-01');
+    expect(data).toMatchObject({ employeeName: 'Shama', monthlyRent: 950, paid: true });
+    await expect(service.updateRental(admin, 'r1', { monthlyRent: '' })).rejects.toThrow('Monthly rent');
+  });
+
+  it('edits repair details and refuses an empty issue or unknown status', async () => {
+    prisma.assetRepair.findUnique.mockResolvedValue({ id: 'p1', reportedDate: new Date('2026-11-01'), completedDate: null });
+    await service.updateRepair(admin, 'p1', { issues: 'Hinge broken', estimatedCost: '500', remarks: '' });
+    expect(prisma.assetRepair.update.mock.calls[0][0].data).toEqual({ issues: 'Hinge broken', estimatedCost: 500, remarks: null });
+    await expect(service.updateRepair(admin, 'p1', { issues: ' ' })).rejects.toThrow('Issues');
+    await expect(service.updateRepair(admin, 'p1', { status: 'LOST' })).rejects.toThrow('repair status');
+  });
+
+  it('edits a Mobile & SIM record and reports a number already in use', async () => {
+    prisma.assetMobileSubscription.findUnique.mockResolvedValue({ id: 'm1' });
+    await service.updateMobile(admin, 'm1', { simProvider: 'Jio', amount: '299', status: 'inactive' });
+    expect(prisma.assetMobileSubscription.update.mock.calls[0][0].data).toEqual({ simProvider: 'Jio', amount: 299, status: 'INACTIVE' });
+    prisma.assetMobileSubscription.update.mockRejectedValue(P2002());
+    await expect(service.updateMobile(admin, 'm1', { phoneNumber: '999' })).rejects.toThrow('already on another');
   });
 });

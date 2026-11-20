@@ -197,9 +197,11 @@ describe('boundaries', () => {
     // company directory here (narrowed by their default department, if on).
     // Reviewed 2026-11-07: the directory's department filter locks to the
     // top-bar department filter while one is selected (global filter).
+    // Reviewed 2026-11-19: one 'My team' page title for every view, at the shared
+    // page frame's width (same title spot on every page); section headings demoted.
     // Line endings are normalised so Windows checkouts (CRLF) and CI (LF) agree.
     const page = read('frontend/app/(dashboard)/(operations)/team/page.tsx').replace(/\r\n/g, '\n');
-    expect(createHash('sha256').update(page).digest('hex')).toBe('9fd19cf0475dc3bd6fdf62e749b5ef9c71f4b3e13474c812ff3d4431e7e37740');
+    expect(createHash('sha256').update(page).digest('hex')).toBe('d9222ec1dadfce57a1d8ab762104c847d6c4902371a82c208004124a3720e3e1');
   });
 
   it('department responses read users through the safe select, never a full-row include', () => {

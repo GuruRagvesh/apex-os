@@ -36,6 +36,8 @@ import {
 } from '@apex/operations-tickets-lifecycle/shared/ticket-recurrence';
 import { draftRowFrom } from '@apex/operations-tickets-lifecycle/shared/ticket-nav-state';
 import { useTicketNavState } from '@apex/operations-tickets-lifecycle/components/use-ticket-nav-state';
+import { AssetTicketFields, assetDraftErrors, assetDraftPayload, emptyAssetDraft, useAssetTicketOptions, type AssetDraft } from './asset-ticket-fields';
+import { api, unwrap } from '@apex/shared-auth';
 import { QuickTicketTags, type QuickTicketTagsHandle, type QuickTicketTemplate } from '@apex/operations-tickets-lifecycle/components/quick-ticket-tags';
 
 // ─── Request Types ──────────────────────────────────────────────────────────
@@ -101,6 +103,8 @@ interface TicketRow {
   recurrence: RecurrenceChoice;
   showAdvanced: boolean;
   errors: string[];
+  /** Help only: an asset request to HR instead of general help. */
+  asset: AssetDraft | null;
   aiReason?: string;
   aiBusy?: boolean;
 }
@@ -155,6 +159,7 @@ export default function CreateTicketsPage() {
     recurrence: NO_RECURRENCE,
     showAdvanced: false,
     errors: [],
+    asset: null,
   });
 
   const [rows, setRows] = useState<TicketRow[]>([makeRow()]);
@@ -201,6 +206,8 @@ export default function CreateTicketsPage() {
   }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
   // Creation needs an active workday. The backend enforces it; this mirrors
   // its answer so the page says why instead of failing on submit.
+  const isAssetRow = (row: TicketRow) => row.type === 'HELP' && Boolean(row.asset);
+  const assetOptions = useAssetTicketOptions(rows.some((row) => row.type === 'HELP'));
   const creationGate = useTicketCreationGate();
   const canCreate = creationGate.allowed;
 
@@ -355,6 +362,7 @@ export default function CreateTicketsPage() {
     setRows((rs) => rs.map((row) => (row.key === key ? {
       ...row,
       type,
+      asset: null,
       targetDepartmentId: '',
       outputTargetMinutes: type === 'TASK' ? row.outputTargetMinutes : '',
       assigneeIds: ((isEmployee || (ticketDefaults.autoAssign && row.departmentId === myDeptId)) && type === 'TASK' && user?.id) ? [user.id] : [],
@@ -463,6 +471,8 @@ export default function CreateTicketsPage() {
   const validateRow = (row: TicketRow): string[] => {
     const e: string[] = [];
     if (!row.title.trim()) e.push('Title is required');
+    // An asset request needs only a title and its asset details; HR receives it.
+    if (isAssetRow(row)) return [...e, ...assetDraftErrors(row.asset!)];
     if (!row.departmentId) e.push('Department is required');
     if (!row.taskTypeId) e.push('Task Type is required');
     if (row.type !== 'TASK' && !row.targetDepartmentId) e.push('Target Department is required');
@@ -573,8 +583,26 @@ export default function CreateTicketsPage() {
 
     setSubmitting(true);
     try {
-      const payloads = rows.map(rowToPayload);
-      const created = await ticketsApi.createBulk(payloads) as any[];
+      // Asset requests go to HR through their own endpoint; the rest are created together as before.
+      const created: any[] = [];
+      for (const row of rows.filter(isAssetRow)) {
+        try {
+          const result = await unwrap<{ ticketId: string; ticketCode: string }>(api.post('/asset-tickets', {
+            title: row.title.trim(), description: row.description.trim() || undefined, priority: row.priority, ...assetDraftPayload(row.asset!),
+          }));
+          created.push({ id: result.ticketId, ticketId: result.ticketCode });
+          setRows((rs) => rs.filter((r) => r.key !== row.key || rows.length === 1));
+        } catch (err: any) {
+          // Not punched in: the outer handler explains it, as for every other ticket.
+          if (isActiveWorkdayRequiredError(err)) throw err;
+          setRows((rs) => rs.map((r) => (r.key === row.key ? { ...r, errors: [err?.message || 'Could not raise the asset request'] } : r)));
+          toast.error(err?.message || 'Could not raise the asset request');
+          if (created.length) toast.success(`Created ${created.map((t) => t.ticketId).join(', ')}`);
+          return;
+        }
+      }
+      const others = rows.filter((row) => !isAssetRow(row));
+      if (others.length) created.push(...(await ticketsApi.createBulk(others.map(rowToPayload)) as any[]));
       onSuccess(created);
     } catch (err: any) {
       if (handleActiveWorkdayRequired(err)) return;
@@ -636,16 +664,11 @@ export default function CreateTicketsPage() {
   const labelCls = 'apex-label';
 
   return (
-    <div className="w-full px-[10px] md:px-[50px] pb-10">
+    <div className="max-w-5xl pb-10">
       {/* ── Header ──────────────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center gap-3 mb-6">
-        <button onClick={handleBack} className="p-2 rounded-lg transition-colors"
-          onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}>
-          <ArrowLeft size={18} style={{ color: 'var(--text-secondary)' }} />
-        </button>
+      <div className="flex flex-wrap items-start gap-3 mb-6">
         <div className="flex-1">
-          <h2 className="apex-page-title text-xl" style={{ color: 'var(--text-primary)' }}>Create Tickets</h2>
+          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Create Tickets</h2>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button type="button" onClick={() => setShowTicketDefaults((value) => !value)} className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium" style={{ borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }} aria-expanded={showTicketDefaults}><Settings2 size={14} /> My ticket defaults</button>
@@ -745,6 +768,21 @@ export default function CreateTicketsPage() {
                 ))}
                 <span className="self-center text-xs" style={{ color: 'var(--text-tertiary)' }}>{TYPE_META[row.type].hint}</span>
               </div>
+              {row.type === 'HELP' && (
+                <div className="flex flex-wrap gap-2 mb-4" role="radiogroup" aria-label="Help type">
+                  {([['general', 'General help'], ['asset', 'Asset request']] as const).map(([value, label]) => {
+                    const active = value === 'asset' ? Boolean(row.asset) : !row.asset;
+                    return (
+                      <button key={value} type="button" role="radio" aria-checked={active}
+                        onClick={() => patchRow(row.key, { asset: value === 'asset' ? (row.asset ?? emptyAssetDraft()) : null, errors: [] })}
+                        className={cn('px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors', active ? 'border-indigo-400 text-indigo-600 bg-indigo-50' : '')}
+                        style={active ? undefined : { borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }}>
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Title + Description */}
               <div className="space-y-3">
@@ -758,6 +796,17 @@ export default function CreateTicketsPage() {
                   <textarea id={fid('description')} name={fid('description')} value={row.description} onChange={(e) => setRowField(row.key, 'description', e.target.value)} className={`${inputCls} resize-none`} rows={2} placeholder="More detail (optional)…" />
                 </div>
 
+                {isAssetRow(row) ? (
+                  <>
+                    <AssetTicketFields id={fid} draft={row.asset!} onChange={(asset) => patchRow(row.key, { asset, errors: [] })} options={assetOptions.data} loading={assetOptions.isLoading} />
+                    <div className="md:w-1/2">
+                      <label htmlFor={fid('priority')} className={labelCls}>Priority *</label>
+                      <select id={fid('priority')} name={fid('priority')} value={row.priority} onChange={(e) => setRowField(row.key, 'priority', e.target.value)} className={cn(inputCls, 'font-medium', PRIORITY_COLORS[row.priority])}>
+                        {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+                      </select>
+                    </div>
+                  </>
+                ) : (<>
                 {/* Department / Task Type / Subtype */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div>
@@ -984,6 +1033,7 @@ export default function CreateTicketsPage() {
                     </div>
                   )}
                 </div>
+                </>)}
 
                 {/* Row errors */}
                 {row.errors.length > 0 && (

@@ -248,10 +248,10 @@ export default function ProjectsPage() {
   const deptOptions: any[] = Array.isArray(departments) ? departments : [];
 
   return (
-    <div className="space-y-5 max-w-7xl mx-auto">
+    <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="apex-page-title text-xl" style={{ color: 'var(--text-primary)' }}>Projects</h2>
+          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Projects</h2>
         </div>
         {canCreate && (
           <button onClick={() => setShowNew(true)} className="apex-btn-new-ticket">

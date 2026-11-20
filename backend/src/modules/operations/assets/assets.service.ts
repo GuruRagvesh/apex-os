@@ -7,14 +7,46 @@ import { CHECK_WITH_HR, hasLeftCompany, leftCompanyMessage } from './asset-state
 import { assetIssuers, saveAssetIssuers } from './asset-issuers';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { matchAllocationUser } from './asset-allocation-user-match';
+import { loadStock } from './asset-stock';
 import { viewDepartmentOf } from '../../../common/services/view-scope';
 
 /** Off: Inventory shows the whole company whatever top-bar department is chosen (as on staging). */
 const INVENTORY_FOLLOWS_DEPARTMENT_FILTER = false;
 
 const clean = (value: unknown) => typeof value === 'string' ? value.trim() || null : value ?? null;
-const date = (value: unknown) => value ? new Date(String(value)) : null;
+const date = (value: unknown) => {
+  if (!value) return null;
+  const parsed = new Date(String(value));
+  if (Number.isNaN(parsed.getTime())) throw new BadRequestException(`"${String(value)}" is not a valid date.`);
+  return parsed;
+};
 const bool = (value: unknown) => value === true || ['yes', 'true', '1', 'returned', 'paid'].includes(String(value).toLowerCase());
+/** Statuses that come from an assignment or an open asset form, never typed by hand. */
+const HELD_STATUSES = ['ALLOCATED', 'RESERVED', 'RETURN_PENDING'];
+/** Statuses HR can set on an asset nobody holds. */
+export const MANUAL_ASSET_STATUSES = ['AVAILABLE', 'IN_REPAIR', 'RETURNED_TO_VENDOR', 'SCRAPPED'];
+const REPAIR_STATUSES = ['REPORTED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'];
+/** A unique value (Asset ID, phone number, rental month) already used by another record. */
+const rethrowTaken = (error: unknown, message: string): never => {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException(message);
+  throw error;
+};
+/** Only the fields a request sends: undefined is "not sent", empty text clears it. */
+const pick = <T extends Record<string, unknown>>(body: any, fields: { [K in keyof T]: (value: unknown) => T[K] }) =>
+  Object.fromEntries(Object.entries(fields).filter(([key]) => body[key] !== undefined).map(([key, read]) => [key, (read as (v: unknown) => unknown)(body[key])])) as Partial<T>;
+const text = (value: unknown) => clean(value) as string | null;
+const money = (value: unknown) => {
+  const v = clean(value);
+  if (v === null) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) throw new BadRequestException('Amounts must be a number of 0 or more.');
+  return n as any;
+};
+const required = (label: string) => (value: unknown) => {
+  const v = String(value ?? '').trim();
+  if (!v) throw new BadRequestException(`${label} can’t be empty.`);
+  return v;
+};
 
 @Injectable()
 export class AssetsService {
@@ -27,7 +59,7 @@ export class AssetsService {
    * the link is the assigned employee (`employeeId` → User.departmentId).
    */
   async overview(section = 'registry', user?: any) {
-    const result: Record<string, any[]> = {
+    const result: Record<string, any> = {
       assets: [], allocations: [], requests: [], rentals: [], mobile: [], repairs: [], types: [], imports: [], audit: [], needsCheck: [],
     };
     const scope = await this.departmentScope(user);
@@ -42,6 +74,8 @@ export class AssetsService {
       },
       orderBy: { fromDate: 'asc' },
     }) ?? [];
+    // Badge on the Requests tab: asset tickets still waiting for HR's decision.
+    result.pendingAssetTickets = await this.prisma.assetRequest.count({ where: { ticketId: { not: null }, decision: null, status: 'SUBMITTED' } }).catch(() => 0);
 
     switch (section) {
       case 'allocations':
@@ -98,6 +132,8 @@ export class AssetsService {
         ]);
         result.assets = assets;
         result.types = types;
+        // What the company holds of each kind, for the summary above the Registry (company-wide).
+        result.stock = await loadStock(this.prisma, types).catch(() => []);
       }
     }
     return result;
@@ -259,8 +295,17 @@ export class AssetsService {
   async updateAsset(user: any, id: string, body: any) {
     const before = await this.prisma.companyAsset.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Asset not found.');
+    if (body.assetCode !== undefined && !String(body.assetCode).trim()) throw new BadRequestException('Asset ID can’t be empty.');
+    if (body.brandModel !== undefined && !String(body.brandModel).trim()) throw new BadRequestException('Brand / model can’t be empty.');
+    if (body.ownership !== undefined && !['OWNED', 'RENTED'].includes(String(body.ownership).toUpperCase())) throw new BadRequestException('Choose Owned or Rented.');
+    if (body.status !== undefined && String(body.status).toUpperCase() !== before.status) {
+      // Who holds an asset is set by Assign, Return and asset forms; a typed status would contradict them.
+      const next = String(body.status).toUpperCase();
+      if (HELD_STATUSES.includes(before.status) || HELD_STATUSES.includes(next)) throw new BadRequestException('This status follows the asset’s assignment. Use Assign, Return or an asset form to change it.');
+      if (!MANUAL_ASSET_STATUSES.includes(next)) throw new BadRequestException('Choose a valid status.');
+    }
     const row = await this.prisma.companyAsset.update({ where: { id }, data: {
-      ...(body.assetCode !== undefined && { assetCode: String(body.assetCode).trim() }),
+      ...(body.assetCode !== undefined && { assetCode: String(body.assetCode).trim().toUpperCase() }),
       ...(body.brandModel !== undefined && { brandModel: String(body.brandModel).trim() }),
       ...(body.assetTypeId !== undefined && { assetTypeId: clean(body.assetTypeId) as string | null }),
       ...(body.specification !== undefined && { specification: clean(body.specification) as string | null }),
@@ -269,12 +314,12 @@ export class AssetsService {
       ...(body.vendorName !== undefined && { vendorName: clean(body.vendorName) as string | null }),
       ...(body.acquisitionDate !== undefined && { acquisitionDate: date(body.acquisitionDate) }),
       ...(body.vendorReturnDate !== undefined && { vendorReturnDate: date(body.vendorReturnDate) }),
-      ...(body.purchaseCost !== undefined && { purchaseCost: clean(body.purchaseCost) as any }),
-      ...(body.monthlyRent !== undefined && { monthlyRent: clean(body.monthlyRent) as any }),
+      ...(body.purchaseCost !== undefined && { purchaseCost: money(body.purchaseCost) }),
+      ...(body.monthlyRent !== undefined && { monthlyRent: money(body.monthlyRent) }),
       ...(body.status !== undefined && { status: String(body.status).toUpperCase() }),
       ...(body.chargerIncluded !== undefined && { chargerIncluded: bool(body.chargerIncluded) }),
       ...(body.notes !== undefined && { notes: clean(body.notes) as string | null }),
-    }, include: { assetType: true } });
+    }, include: { assetType: true } }).catch(error => rethrowTaken(error, 'That Asset ID is already used by another asset.'));
     await this.audit(user, 'ASSET', id, 'UPDATED', before, row);
     return row;
   }
@@ -415,6 +460,7 @@ export class AssetsService {
   async updateRequest(user: any, id: string, body: any) {
     const before = await this.prisma.assetRequest.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Request not found.');
+    if (before.ticketId && body.status !== undefined) throw new BadRequestException('Approve or reject asset tickets on the ticket, so the reason is recorded and the employee is told.');
     const row = await this.prisma.assetRequest.update({ where: { id }, data: {
       ...(body.status !== undefined && { status: String(body.status).toUpperCase() }),
       ...(body.adminOwner !== undefined && { adminOwner: clean(body.adminOwner) as string | null }),
@@ -428,10 +474,14 @@ export class AssetsService {
   async updateRental(user: any, id: string, body: any) {
     const before = await this.prisma.assetRentalPayment.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Rental record not found.');
-    const row = await this.prisma.assetRentalPayment.update({ where: { id }, data: {
-      ...(body.paid !== undefined && { paid: bool(body.paid) }),
-      ...(body.approvedBy !== undefined && { approvedBy: clean(body.approvedBy) as string | null }),
-    }, include: { asset: true } });
+    const fields = pick(body, {
+      periodMonth: (v) => { const d = date(v); if (!d || Number.isNaN(d.getTime())) throw new BadRequestException('Choose the month.'); d.setUTCDate(1); return d; },
+      employeeName: text, branch: text, vendorName: text, specification: text, modelName: text,
+      monthlyRent: (v) => { const n = money(v); if (n === null) throw new BadRequestException('Monthly rent can’t be empty.'); return n; },
+      approvedBy: text, paid: bool,
+    });
+    const row = await this.prisma.assetRentalPayment.update({ where: { id }, data: fields, include: { asset: true } })
+      .catch(error => rethrowTaken(error, 'This asset already has a rental record for that month.'));
     await this.audit(user, 'RENTAL_PAYMENT', id, 'UPDATED', before, row);
     return row;
   }
@@ -440,12 +490,15 @@ export class AssetsService {
     const before = await this.prisma.assetRepair.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Repair record not found.');
     const status = body.status !== undefined ? String(body.status).toUpperCase() : undefined;
+    if (status && !REPAIR_STATUSES.includes(status)) throw new BadRequestException('Choose a valid repair status.');
+    const fields = pick(body, {
+      brand: required('Company / brand'), specification: text, issues: required('Issues'),
+      reportedDate: (v) => date(v) ?? before.reportedDate, repairingDate: date, expectedCompletionDate: date, completedDate: date,
+      estimatedCost: money, finalCost: money, repairVendor: text, outcome: text, responsibility: text, remarks: text,
+    });
     const row = await this.prisma.assetRepair.update({ where: { id }, data: {
-      ...(status && { status }), ...(body.repairVendor !== undefined && { repairVendor: clean(body.repairVendor) as string | null }),
-      ...(body.finalCost !== undefined && { finalCost: clean(body.finalCost) as any }),
-      ...(body.outcome !== undefined && { outcome: clean(body.outcome) as string | null }),
-      ...(body.responsibility !== undefined && { responsibility: clean(body.responsibility) as string | null }),
-      ...(status === 'COMPLETED' && { completedDate: date(body.completedDate) ?? new Date() }),
+      ...fields, ...(status && { status }),
+      ...(status === 'COMPLETED' && !before.completedDate && { completedDate: date(body.completedDate) ?? new Date() }),
     }, include: { asset: true } });
     if (row.assetId && status === 'COMPLETED') await this.prisma.companyAsset.update({ where: { id: row.assetId }, data: { status: 'AVAILABLE' } });
     await this.audit(user, 'REPAIR', id, 'UPDATED', before, row);
@@ -455,12 +508,13 @@ export class AssetsService {
   async updateMobile(user: any, id: string, body: any) {
     const before = await this.prisma.assetMobileSubscription.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Mobile/SIM record not found.');
-    const row = await this.prisma.assetMobileSubscription.update({ where: { id }, data: {
-      ...(body.status !== undefined && { status: String(body.status).toUpperCase() }),
-      ...(body.employeeName !== undefined && { employeeName: String(body.employeeName).trim() }),
-      ...(body.plan !== undefined && { plan: clean(body.plan) as string | null }),
-      ...(body.dueDate !== undefined && { dueDate: date(body.dueDate) }),
-    } });
+    const fields = pick(body, {
+      employeeName: required('Employee'), branch: text, model: text, simProvider: required('SIM provider'), phoneNumber: required('Assigned number'),
+      plan: text, amount: money, frequency: (v) => String(v ?? '').trim().toUpperCase() || 'MONTHLY', lastRechargeDate: date, dueDate: date,
+      status: (v) => { const s = String(v ?? '').toUpperCase(); if (!['ACTIVE', 'INACTIVE'].includes(s)) throw new BadRequestException('Choose Active or Inactive.'); return s; },
+    });
+    const row = await this.prisma.assetMobileSubscription.update({ where: { id }, data: fields })
+      .catch(error => rethrowTaken(error, 'That number is already on another Mobile & SIM record.'));
     await this.audit(user, 'MOBILE_SUBSCRIPTION', id, 'UPDATED', before, row);
     return row;
   }

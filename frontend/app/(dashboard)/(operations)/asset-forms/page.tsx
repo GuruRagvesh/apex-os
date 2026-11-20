@@ -16,7 +16,7 @@ export default function MyAssetFormsPage() {
   const waiting = forms.filter((form) => form.status === 'SENT').length;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
+    <div className="max-w-5xl space-y-4">
       <PageHeader title="Asset forms" description={waiting ? `${waiting} waiting for you to fill in` : 'Forms HR sent you when assets were issued or handed back.'} />
       {query.isLoading ? (
         <div className="space-y-2">{[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-card bg-[var(--bg-secondary)]" />)}</div>

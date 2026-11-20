@@ -231,7 +231,7 @@ export default function ProfileScreen() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-5xl space-y-6">
       {/* Top profile card */}
       <div className="apex-section-border bg-white rounded-xl border p-6">
         <div className="flex items-start justify-between mb-6">

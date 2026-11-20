@@ -35,6 +35,12 @@ export class AssetRegistryController {
     return this.assets.createAsset(actor, body);
   }
 
+  /** Correct an asset's details from its row in the Registry. */
+  @Patch(':id') async update(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
+    const actor = await this.assets.assertCanRegister(user, 'edit assets');
+    return this.assets.updateAsset(actor, id, body);
+  }
+
   /** Who can be named as "Issued by" on asset forms (and who could be added). HR and admins can see it. */
   @Get('issuers') async issuers(@CurrentUser() user: any) {
     await this.assets.assertCanRegister(user, 'see who issues assets');

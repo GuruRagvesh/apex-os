@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Menu, Bell, CheckCheck, Search, Loader2 } from 'lucide-react';
+import { Menu, Bell, CheckCheck, Search, Loader2, Plus } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { notificationsApi, workdayApi } from '@/lib/api';
@@ -15,6 +15,7 @@ import { PersonalHighlightsTopbar } from '@apex/intelligence-dashboard';
 import toast from 'react-hot-toast';
 import { pollWhileHealthy } from '@apex/shared-auth';
 import { DepartmentFilter } from '@/components/layout/DefaultDepartment';
+import { CreateTicketLink } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
 
 // /hrms and /sales-crm are standalone workspace pages (frontend/app/(workspaces)) —
 // they no longer render inside the dashboard shell, so TopBar never mounts for them.
@@ -194,6 +195,14 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
         >
           <Search size={16} />
         </button>
+        <CreateTicketLink
+          href="/tickets/new"
+          className="hidden h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 sm:inline-flex"
+        >
+          <Plus size={16} />
+          {/* Icon only on narrower screens, so the search bar keeps its room. */}
+          <span className="sr-only xl:not-sr-only">New ticket</span>
+        </CreateTicketLink>
         <DepartmentFilter />
         {user && <PersonalHighlightsTopbar role={typeof user.role === 'string' ? user.role : (user.role as any)?.name ?? ''} />}
         {/* Keep the compact workday state in the header; detailed attendance remains on Home. */}

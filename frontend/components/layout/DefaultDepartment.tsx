@@ -30,14 +30,8 @@ const COMPANY_WIDE_PAGES: Record<string, string> = {
 const VIEW_SCOPE_CHANNEL = 'apex-view-scope';
 
 function refetchForNewDepartment(queryClient: ReturnType<typeof useQueryClient>) {
-  // Every list and figure depends on it, so refetch everything except a
-  // single person's productivity timeline: it does not depend on the
-  // department, and refetching it before the new people list arrives would
-  // ask for a person outside the new department (403). It reloads when the
-  // panel moves to the new department's first person.
-  return queryClient.invalidateQueries({
-    predicate: (query) => query.queryKey[0] !== 'productivity-timeline',
-  });
+  // Every list and figure depends on it, so refetch everything.
+  return queryClient.invalidateQueries();
 }
 
 /** Refetch when another tab switches the department filter. */
