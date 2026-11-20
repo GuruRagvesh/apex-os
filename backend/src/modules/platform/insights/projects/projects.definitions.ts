@@ -121,18 +121,21 @@ export function daysFrom(from: string, to: string): number {
 
 export interface NumberDefinition {
   id: string;
+  /** One to three words under the number on screen. */
   label: string;
-  sentence: string;
+  /** One line (under 90 characters) shown by the "i" next to the number. */
+  info: string;
+  /** How it is counted, in plain words. Not shown on screen. */
   rule: string;
 }
 
 export const PROJECT_NUMBERS: NumberDefinition[] = [
-  { id: 'running', label: 'projects are running', sentence: 'Started and not finished', rule: 'Active projects whose start day has come. Projects on hold, finished, cancelled or archived are not counted.' },
-  { id: 'onTrack', label: 'are on track', sentence: 'No overdue work', rule: 'Running projects with no overdue ticket whose planned end day has not passed.' },
-  { id: 'behind', label: 'are behind', sentence: 'Have overdue work or passed their end date', rule: 'Running projects with at least one overdue ticket, or whose planned end day has passed.' },
-  { id: 'endThisMonth', label: 'end this month', sentence: 'By their planned end date', rule: 'Running projects whose planned end day falls in this month, earlier days of the month included.' },
-  { id: 'openTickets', label: 'tickets still open', sentence: 'Across all running projects', rule: 'Tickets not started, in progress or waiting for review, in running projects. Tickets still waiting for approval to be created are not counted.' },
-  { id: 'finishedThisYear', label: 'finished this year', sentence: 'This company year', rule: 'Projects marked finished this year. A project does not record the day it was finished, so this cannot be counted yet.' },
+  { id: 'running', label: 'Active', info: 'Active projects that have started. On hold and finished are not counted.', rule: 'Active projects whose start day has come. Projects on hold, finished, cancelled or archived are not counted.' },
+  { id: 'onTrack', label: 'On track', info: 'Active projects with no overdue ticket and planned end not passed.', rule: 'Running projects with no overdue ticket whose planned end day has not passed.' },
+  { id: 'behind', label: 'Delayed', info: 'Active projects with an overdue ticket, or past their planned end.', rule: 'Running projects with at least one overdue ticket, or whose planned end day has passed.' },
+  { id: 'endThisMonth', label: 'Due this month', info: 'Active projects whose planned end falls in this month.', rule: 'Running projects whose planned end day falls in this month, earlier days of the month included.' },
+  { id: 'openTickets', label: 'Open tickets', info: 'Tickets not started, in progress or in review, in active projects.', rule: 'Tickets not started, in progress or waiting for review, in running projects. Tickets still waiting for approval to be created are not counted.' },
+  { id: 'finishedThisYear', label: 'Completed', info: 'Not counted yet: a project does not record the day it was finished.', rule: 'Projects marked finished this year. A project does not record the day it was finished, so this cannot be counted yet.' },
 ];
 
 export const FINISHED_THIS_YEAR_REASON = 'A project does not record the day it was finished, so finished projects cannot be placed in a year.';

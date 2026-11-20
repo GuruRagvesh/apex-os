@@ -212,7 +212,7 @@ function MissedHeatmap({ data }: { data: YearData }) {
                     className="relative grid h-8 place-items-center overflow-hidden rounded-control text-xs font-semibold tabular-nums"
                     style={{ background: INK.sunken, color: l >= 3 ? 'var(--text-inverse)' : INK.primary }}
                   >
-                    {l >= 0 && <span aria-hidden="true" className="absolute inset-0" style={{ background: TONE.info.fill, opacity: SHADES[l] }} />}
+                    {l >= 0 && <span aria-hidden="true" className="absolute inset-0" style={{ background: TONE.danger.fill, opacity: SHADES[l] }} />}
                     <span className="relative">{formatNumber(v)}</span>
                   </span>
                 );
@@ -225,7 +225,7 @@ function MissedHeatmap({ data }: { data: YearData }) {
         Fewer
         {SHADES.map((o) => (
           <i key={o} className="relative inline-block h-3 w-6 overflow-hidden rounded-[2px]" style={{ background: INK.sunken }}>
-            <i className="absolute inset-0" style={{ background: TONE.info.fill, opacity: o }} />
+            <i className="absolute inset-0" style={{ background: TONE.danger.fill, opacity: o }} />
           </i>
         ))}
         More

@@ -33,10 +33,10 @@ export const PENDING_LEGAL_HOLD_STATUS = 'REQUESTED';
 /** Attendance import statuses that mean the upload hit errors. REVIEW_REQUIRED is not a failure (schema comment). */
 export const ERROR_IMPORT_STATUSES = ['HAS_ERRORS', 'FAILED', 'PARTIALLY_APPLIED'] as const;
 
-/** Days back that "uploads had errors" looks at, today included. */
+/** Days back that "Failed uploads" looks at, today included. */
 export const UPLOAD_WINDOW_DAYS = 90;
 
-/** How many uploads "Did the last uploads work?" lists. */
+/** How many uploads "Recent uploads" lists. */
 export const LAST_UPLOADS = 10;
 
 // ── Missing details ─────────────────────────────────────────────────────────
@@ -200,7 +200,7 @@ export function assetBatchRows(sheets: unknown): number | null {
   return total;
 }
 
-// ── "What should we fix first?" ─────────────────────────────────────────────
+// ── "Open issues" ───────────────────────────────────────────────────────────
 
 export type Fixer = 'HR' | 'ADMIN' | 'MANAGER';
 
@@ -262,12 +262,12 @@ export function fixFirst(counts: Partial<Record<ProblemKey, number | null>>) {
 // ── Numbers ─────────────────────────────────────────────────────────────────
 
 export const DATA_HEALTH_NUMBERS: NumberDefinition[] = [
-  { id: 'peopleMissing', label: 'people have missing details', sentence: 'No joining date, manager, department or shift', rule: 'Active people with at least one of: no joining date, no department, no manager, a typed manager nobody matches, no shift while attendance applies, no attendance setup. Also people whose sign-in is switched off and whose employment has no end date: they are left out of the people working here, so they are listed here instead.' },
-  { id: 'daysToCheck', label: 'attendance days to check', sentence: 'The system could not decide', rule: 'Days this year waiting for review, plus past working days with no attendance result for someone attendance applies to.' },
-  { id: 'requestsWaiting', label: 'requests wait for a decision', sentence: 'Leave, fixes, moves, exits', rule: 'Attendance fix requests and leave requests still open, leave approved whose review step was never finished (Attendance does not record it as leave yet), plus department or role moves, legal holds, final settlement changes and record keeping rule changes waiting for a decision. Punch alerts are not requests and are not counted.' },
-  { id: 'uploadErrors', label: 'uploads had errors', sentence: 'Attendance and asset files, last 90 days', rule: 'Attendance uploads in the last 90 days with rows that were wrong, clashed or did not apply. Asset files with errors are refused and never stored, so none can show here.' },
-  { id: 'monthsOpen', label: 'months not closed', sentence: 'Their numbers can still change', rule: 'Months of this year that have ended and that HR has not closed, out of months that have ended. The current month is not counted.' },
-  { id: 'setupProblems', label: 'setup problems', sentence: 'People or policies set up wrongly', rule: 'Open people setup problems plus open policy problems (two policies at once, a gap, or none at all).' },
+  { id: 'peopleMissing', label: 'Incomplete profiles', info: 'Active employees missing a joining date, department, manager, shift or setup.', rule: 'Active people with at least one of: no joining date, no department, no manager, a typed manager nobody matches, no shift while attendance applies, no attendance setup. Also people whose sign-in is switched off and whose employment has no end date: they are left out of the people working here, so they are listed here instead.' },
+  { id: 'daysToCheck', label: 'Days to review', info: 'Attendance days this year the system could not decide.', rule: 'Days this year waiting for review, plus past working days with no attendance result for someone attendance applies to.' },
+  { id: 'requestsWaiting', label: 'Pending approvals', info: 'Leave, fix, move and exit requests waiting for a decision.', rule: 'Attendance fix requests and leave requests still open, leave approved whose review step was never finished (Attendance does not record it as leave yet), plus department or role moves, legal holds, final settlement changes and record keeping rule changes waiting for a decision. Punch alerts are not requests and are not counted.' },
+  { id: 'uploadErrors', label: 'Failed uploads', info: 'Attendance uploads in the last 90 days with rows that had errors.', rule: 'Attendance uploads in the last 90 days with rows that were wrong, clashed or did not apply. Asset files with errors are refused and never stored, so none can show here.' },
+  { id: 'monthsOpen', label: 'Open months', info: 'Ended months this year that HR has not closed, out of ended months.', rule: 'Months of this year that have ended and that HR has not closed, out of months that have ended. The current month is not counted.' },
+  { id: 'setupProblems', label: 'Setup issues', info: 'Open people and policy setup problems.', rule: 'Open people setup problems plus open policy problems (two policies at once, a gap, or none at all).' },
 ];
 
 export const DATA_HEALTH_DEFINITIONS = {

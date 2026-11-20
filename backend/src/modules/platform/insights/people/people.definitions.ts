@@ -25,7 +25,7 @@
  *  - DepartmentTransfer.status SCHEDULED with effectiveOn: a planned move.
  *
  * There is no probation end date anywhere (User.probationPeriod is free text
- * such as "6 months"), so "Whose probation ends soon?" cannot be worked out.
+ * such as "6 months"), so "Probation ending" cannot be worked out.
  *
  * Status: PROPOSED. Nothing here is an approved KPI.
  */
@@ -186,18 +186,21 @@ export function isExitNotFinished(row: ExitRow, today: string): boolean {
 
 export interface NumberDefinition {
   id: string;
+  /** One to three words under the number on screen. */
   label: string;
-  sentence: string;
+  /** One line (under 90 characters) shown by the "i" next to the number. */
+  info: string;
+  /** How it is counted, in plain words. Not shown on screen. */
   rule: string;
 }
 
 export const PEOPLE_NUMBERS: NumberDefinition[] = [
-  { id: 'worksHere', label: 'people work here today', sentence: 'Employed today', rule: 'People whose employment record covers today. People with no record are counted from their joining and last working dates; people with neither are left out. People whose sign-in is switched off and who have no end date are left out too. System accounts are never counted.' },
-  { id: 'joinedThisMonth', label: 'joined this month', sentence: 'Started work', rule: 'People whose employment started between the 1st of this month and today. Someone who came back the day after leaving is not counted again.' },
-  { id: 'leftThisMonth', label: 'left this month', sentence: 'Last working day passed', rule: 'People whose last working day was this month, before today.' },
-  { id: 'servingNotice', label: 'are serving notice', sentence: 'Resigned, still working', rule: 'Open resignations whose last working day is today or later.' },
-  { id: 'onProbation', label: 'are on probation', sentence: 'Not yet confirmed', rule: 'People working today whose employment record says they are on probation. People with no probation status recorded are not counted.' },
-  { id: 'exitsNotFinished', label: 'exits not finished', sentence: 'Clearance or final pay still open', rule: 'Open resignations whose last working day has passed and whose clearance or final pay is still open.' },
+  { id: 'worksHere', label: 'Headcount', info: 'People employed on this day. System accounts are never counted.', rule: 'People whose employment record covers today. People with no record are counted from their joining and last working dates; people with neither are left out. People whose sign-in is switched off and who have no end date are left out too. System accounts are never counted.' },
+  { id: 'joinedThisMonth', label: 'Joined', info: 'People who started work this month, up to this day.', rule: 'People whose employment started between the 1st of this month and today. Someone who came back the day after leaving is not counted again.' },
+  { id: 'leftThisMonth', label: 'Left', info: 'People whose last working day was this month, before this day.', rule: 'People whose last working day was this month, before today.' },
+  { id: 'servingNotice', label: 'On notice', info: 'Resigned, last working day is today or later.', rule: 'Open resignations whose last working day is today or later.' },
+  { id: 'onProbation', label: 'On probation', info: 'People working today whose record says they are on probation.', rule: 'People working today whose employment record says they are on probation. People with no probation status recorded are not counted.' },
+  { id: 'exitsNotFinished', label: 'Exits in progress', info: 'Last working day has passed; clearance or final pay still open.', rule: 'Open resignations whose last working day has passed and whose clearance or final pay is still open.' },
 ];
 
 export const STEP_WORDS: Record<StepState, string> = { DONE: 'Done', OPEN: 'Open', NONE: 'Not set up' };

@@ -175,18 +175,21 @@ export function nowStateOf(sessions: SessionRow[]): NowState | null {
 
 export interface NumberDefinition {
   id: 'workingNow' | 'onBreakNow' | 'workedAverage' | 'breakAverage' | 'forgotThisWeek' | 'meetingsThisWeek';
+  /** One to three words under the number on screen. */
   label: string;
-  sentence: string;
+  /** One line (under 90 characters) shown by the "i" next to the number. */
+  info: string;
+  /** How it is counted, in plain words. Not shown on screen. */
   rule: string;
 }
 
 export const WORKDAY_NUMBERS: NumberDefinition[] = [
-  { id: 'workingNow', label: 'are working now', sentence: 'Started work and not on a break', rule: 'People whose workday is running and who are not on a break, in a meeting or away.' },
-  { id: 'onBreakNow', label: 'are on a break', sentence: 'Right now', rule: 'People on a break right now. Meetings are not breaks.' },
-  { id: 'workedAverage', label: 'worked yesterday', sentence: 'Average per person, includes meetings', rule: 'Work time per person whose day ended normally. Includes meetings and idle time, not breaks.' },
-  { id: 'breakAverage', label: 'break time yesterday', sentence: 'Average per person', rule: 'Break time per person whose day ended normally. Meetings are not counted as breaks.' },
-  { id: 'forgotThisWeek', label: 'forgot to end their day', sentence: 'The system closed it for them this week', rule: 'Days, Monday to today, that ended because the system closed the workday. A person archived is not counted.' },
-  { id: 'meetingsThisWeek', label: 'in meetings this week', sentence: 'Everyone together', rule: 'Finished meetings, Monday to today. Cancelled meetings and days the system closed are not counted.' },
+  { id: 'workingNow', label: 'Working now', info: 'Workday running, not on a break, in a meeting or away.', rule: 'People whose workday is running and who are not on a break, in a meeting or away.' },
+  { id: 'onBreakNow', label: 'On break', info: 'On a break right now. Meetings are not breaks.', rule: 'People on a break right now. Meetings are not breaks.' },
+  { id: 'workedAverage', label: 'Avg. hours', info: 'Average work time per person yesterday, meetings included.', rule: 'Work time per person whose day ended normally. Includes meetings and idle time, not breaks.' },
+  { id: 'breakAverage', label: 'Avg. break', info: 'Average break time per person yesterday.', rule: 'Break time per person whose day ended normally. Meetings are not counted as breaks.' },
+  { id: 'forgotThisWeek', label: 'Auto-closed days', info: 'Days this week the system ended because nobody ended them.', rule: 'Days, Monday to today, that ended because the system closed the workday. A person archived is not counted.' },
+  { id: 'meetingsThisWeek', label: 'Meeting hours', info: 'Time in finished meetings this week, everyone together.', rule: 'Finished meetings, Monday to today. Cancelled meetings and days the system closed are not counted.' },
 ];
 
 export const NOW_LABELS: Record<NowState, string> = {
