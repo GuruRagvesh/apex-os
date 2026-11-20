@@ -21,7 +21,7 @@ export function BarRows({ rows, labelWidth = 120 }: { rows: BarRow[]; labelWidth
     <ul className="flex flex-col gap-2">
       {rows.map((row) => {
         const share = row.value != null && row.max ? Math.max(0, Math.min(1, row.value / row.max)) : 0;
-        const fill = TONE[row.tone ?? 'accent'].fill;
+        const fill = TONE[row.tone ?? 'neutral'].fill;
         return (
           <li
             key={row.key}
