@@ -2,7 +2,6 @@
 
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlarmClockOff, Briefcase, Coffee, PlayCircle, Users } from 'lucide-react';
 import { formatCompanyDate } from '@/lib/company-date';
 import { useInsightsAvailability } from '../use-insights-availability';
 import type { Availability } from '../insights-types';
@@ -16,13 +15,13 @@ import { AudienceNote, DateInput, GridCell, InsightsPageFrame, InsightsQueryView
 import { companyToday, dayOfMonth, formatDate, formatDateWithDay, formatHoursShort, formatMinutes, formatNumber, formatTime, weekdayShort } from '../format';
 import { getWorkdayOverview, workdayOverviewKey } from './workday-api';
 import type { WorkdayData } from './workday-types';
-import { FORGOT_HOW, NOW_ONLY, PERSON_NOTE, WORKDAY_WORDS as W } from './workday-words';
+import { FORGOT_HOW, NOW_ONLY, PERSON_NOTE, WORKDAY_CARDS as C, WORKDAY_WORDS as W } from './workday-words';
 
 function LoadingTiles() {
   return (
     <TileRow>
       {Array.from({ length: 6 }, (_, i) => (
-        <NumberTile key={i} loading value="" label="" sentence="" icon={Briefcase} />
+        <NumberTile key={i} loading value="" label="" />
       ))}
     </TileRow>
   );
@@ -39,7 +38,7 @@ function AvailabilityGate({ allowed, children }: { allowed: (a: Availability) =>
 /** Workday overview for team leads, managers, HR and admins (insights dashboard 03). */
 export function WorkdayInsightsScreen() {
   return (
-    <InsightsPageFrame title="Workday" description="How did the working day go?">
+    <InsightsPageFrame title="Workday">
       <AvailabilityGate allowed={(a) => a.dashboards.workday === true && a.audience !== 'SELF'}>
         <WorkdayView />
       </AvailabilityGate>
@@ -88,28 +87,27 @@ function WorkdayBody({ data }: { data: WorkdayData | undefined }) {
   const ready = !!data;
   const n = data?.numbers;
   const nowOnly = data ? !data.isToday : false;
-  const nowSentence = (sentence: string) => (nowOnly ? 'Shown for today only' : sentence);
+  const nowInfo = (info: string) => (nowOnly ? 'Shown for today only.' : info);
   const isYesterday = data ? data.isToday && data.day === dayBefore(data.today) : true;
   const dayWords = data ? (isYesterday ? 'yesterday' : `on ${formatDate(data.day)}`) : 'yesterday';
-  const dayTitle = data ? (isYesterday ? 'yesterday' : formatDateWithDay(data.day)) : 'yesterday';
-  const weekSentence = (sentence: string) => (data && !data.isToday ? `${formatDate(data.week.from)} to ${formatDate(data.date)}` : sentence);
+  const weekWords = data && !data.isToday ? `${formatDate(data.week.from)} to ${formatDate(data.date)}` : 'this week';
   const leftOut = n?.workedAverage.leftOut ?? 0;
-  const workedSentence = `${W.workedAverage.sentence}${leftOut > 0 ? ` · ${formatNumber(leftOut)} left out` : ''}`;
+  const workedInfo = `Average work time per person ${dayWords}, meetings included.${leftOut > 0 ? ` ${formatNumber(leftOut)} left out.` : ''}`;
 
   return (
     <>
       <TileRow>
-        <NumberTile loading={!ready} value={formatNumber(n?.workingNow)} {...W.workingNow} sentence={nowSentence(W.workingNow.sentence)} icon={PlayCircle} tone="success" />
-        <NumberTile loading={!ready} value={formatNumber(n?.onBreakNow)} {...W.onBreakNow} sentence={nowSentence(W.onBreakNow.sentence)} icon={Coffee} tone="warning" />
-        <NumberTile loading={!ready} value={formatMinutes(n?.workedAverage.minutes)} {...W.workedAverage} label={`worked ${dayWords}`} sentence={workedSentence} icon={Briefcase} tone="info" />
-        <NumberTile loading={!ready} value={formatMinutes(n?.breakAverage.minutes)} {...W.breakAverage} label={`break time ${dayWords}`} icon={Coffee} tone="neutral" />
-        <NumberTile loading={!ready} value={formatNumber(n?.forgotThisWeek)} {...W.forgotThisWeek} sentence={weekSentence(W.forgotThisWeek.sentence)} icon={AlarmClockOff} tone="danger" />
-        <NumberTile loading={!ready} value={formatHoursShort(n?.meetingMinutesThisWeek)} {...W.meetingsThisWeek} sentence={weekSentence(W.meetingsThisWeek.sentence)} icon={Users} tone="accent" />
+        <NumberTile loading={!ready} value={formatNumber(n?.workingNow)} {...W.workingNow} info={nowInfo(W.workingNow.info)} tone="success" />
+        <NumberTile loading={!ready} value={formatNumber(n?.onBreakNow)} {...W.onBreakNow} info={nowInfo(W.onBreakNow.info)} tone="warning" />
+        <NumberTile loading={!ready} value={formatMinutes(n?.workedAverage.minutes)} {...W.workedAverage} info={workedInfo} tone="neutral" />
+        <NumberTile loading={!ready} value={formatMinutes(n?.breakAverage.minutes)} {...W.breakAverage} info={`Average break time per person ${dayWords}.`} tone="neutral" />
+        <NumberTile loading={!ready} value={formatNumber(n?.forgotThisWeek)} {...W.forgotThisWeek} info={`Days ${weekWords} the system ended because nobody ended them.`} tone="warning" />
+        <NumberTile loading={!ready} value={formatHoursShort(n?.meetingMinutesThisWeek)} {...W.meetingsThisWeek} info={`Time in finished meetings ${weekWords}, everyone together.`} tone="neutral" />
       </TileRow>
 
       <VisualGrid>
         <GridCell span="narrow">
-          <InsightsCard n={1} title="What is everyone doing right now?" subtitle="Everyone who started work today" ready={ready} emptyText={nowOnly ? NOW_ONLY : 'Nobody has started work yet today'}>
+          <InsightsCard {...C.now} ready={ready} emptyText={nowOnly ? NOW_ONLY : 'Nobody has started work yet today'}>
             {() => {
               const now = data?.now;
               if (!now || now.started === 0) return null;
@@ -141,13 +139,7 @@ function WorkdayBody({ data }: { data: WorkdayData | undefined }) {
         </GridCell>
 
         <GridCell span="wide">
-          <InsightsCard
-            n={2}
-            title="When do people start and stop?"
-            subtitle={`People per half hour, ${dayTitle}`}
-            ready={ready}
-            emptyText="Nobody started work on this day"
-          >
+          <InsightsCard {...C.startStop} info={`People who started and stopped work per half hour ${dayWords}.`} ready={ready} emptyText="Nobody started work on this day">
             {() => {
               if (!data || data.startStop.buckets.length === 0) return null;
               return (
@@ -158,7 +150,7 @@ function WorkdayBody({ data }: { data: WorkdayData | undefined }) {
                     xKey="from"
                     series={[
                       { key: 'started', label: 'Started', tone: 'success' },
-                      { key: 'stopped', label: 'Stopped', tone: 'info' },
+                      { key: 'stopped', label: 'Stopped', tone: 'neutral' },
                     ]}
                   />
                   {data.startStop.stopsLeftOut > 0 && (
@@ -173,13 +165,7 @@ function WorkdayBody({ data }: { data: WorkdayData | undefined }) {
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard
-            n={3}
-            title="Where does the day go?"
-            subtitle={data ? `Average hours per person, ${formatDate(data.week.from)} to ${formatDate(data.week.to)}` : 'Average hours per person, this week'}
-            ready={ready}
-            emptyText="No finished workdays this week yet"
-          >
+          <InsightsCard {...C.split} ready={ready} emptyText="No finished workdays this week yet">
             {() => {
               if (!data || !data.weekDays.some((d) => (d.people ?? 0) > 0)) return null;
               const leftOutWeek = data.weekDays.reduce((s, d) => s + d.leftOut, 0);
@@ -192,8 +178,8 @@ function WorkdayBody({ data }: { data: WorkdayData | undefined }) {
                     xTick={dayTick}
                     yFormat={(v) => formatHoursShort(v)}
                     series={[
-                      { key: 'workMinutes', label: 'Work', tone: 'info', stackId: 'day' },
-                      { key: 'meetingMinutes', label: 'Meetings', tone: 'accent', stackId: 'day' },
+                      { key: 'workMinutes', label: 'Work', tone: 'success', stackId: 'day' },
+                      { key: 'meetingMinutes', label: 'Meetings', tone: 'info', stackId: 'day' },
                       { key: 'breakMinutes', label: 'Breaks', tone: 'warning', stackId: 'day' },
                     ]}
                   />
@@ -210,13 +196,7 @@ function WorkdayBody({ data }: { data: WorkdayData | undefined }) {
         </GridCell>
 
         <GridCell span="half">
-          <InsightsCard
-            n={4}
-            title="Which breaks run over?"
-            subtitle="Planned and real minutes by kind of break, this week"
-            ready={ready}
-            emptyText="No finished breaks with a planned length this week"
-          >
+          <InsightsCard {...C.breaks} info={`Planned and actual break minutes by kind of break, ${weekWords}.`} ready={ready} emptyText="No finished breaks with a planned length this week">
             {() => {
               if (!data) return null;
               const b = data.breaks;
@@ -243,13 +223,13 @@ function WorkdayBody({ data }: { data: WorkdayData | undefined }) {
               return (
                 <div className="flex flex-col gap-3">
                   <InsightsChart
-                    ariaLabel="Planned and real break minutes by kind of break"
+                    ariaLabel="Planned and actual break minutes by kind of break"
                     data={b.rows.map((r) => ({ kind: r.label, planned: r.plannedMinutes, real: r.realMinutes }))}
                     xKey="kind"
                     yFormat={(v) => formatHoursShort(v)}
                     series={[
                       { key: 'planned', label: 'Planned', tone: 'neutral' },
-                      { key: 'real', label: 'Real', tone: 'warning' },
+                      { key: 'real', label: 'Actual', tone: 'warning' },
                     ]}
                   />
                   <div className="flex flex-col gap-1">{notes}</div>
@@ -260,7 +240,7 @@ function WorkdayBody({ data }: { data: WorkdayData | undefined }) {
         </GridCell>
 
         <GridCell span="full">
-          <InsightsCard n={5} title="How long was each person’s day?" subtitle={`${dayTitle.charAt(0).toUpperCase()}${dayTitle.slice(1)}, A to Z. Worked includes meetings.`} ready={ready} emptyText="Nobody started work on this day">
+          <InsightsCard {...C.people} info={`Each employee’s day ${dayWords}, A to Z. Worked includes meetings.`} ready={ready} emptyText="Nobody started work on this day">
             {() =>
               data && data.people.length > 0 ? (
                 <PersonList
@@ -268,10 +248,10 @@ function WorkdayBody({ data }: { data: WorkdayData | undefined }) {
                   rowKey={(row) => row.userId}
                   searchText={(row) => `${row.name} ${row.department.name ?? ''}`}
                   columns={[
-                    { key: 'name', header: 'Person', render: (row) => <span className="font-semibold">{row.name}</span> },
+                    { key: 'name', header: 'Employee', render: (row) => <span className="font-semibold">{row.name}</span> },
                     { key: 'dept', header: 'Department', render: (row) => row.department.name ?? 'No department' },
-                    { key: 'started', header: 'Started', align: 'right', render: (row) => <span className="tabular-nums">{formatTime(row.started)}</span> },
-                    { key: 'stopped', header: 'Stopped', align: 'right', render: (row) => <span className="tabular-nums">{formatTime(row.stopped)}</span> },
+                    { key: 'started', header: 'Start', align: 'right', render: (row) => <span className="tabular-nums">{formatTime(row.started)}</span> },
+                    { key: 'stopped', header: 'End', align: 'right', render: (row) => <span className="tabular-nums">{formatTime(row.stopped)}</span> },
                     { key: 'worked', header: 'Worked', align: 'right', render: (row) => <span className="tabular-nums">{formatMinutes(row.workedMinutes)}</span> },
                     { key: 'breaks', header: 'Breaks', align: 'right', render: (row) => <span className="tabular-nums">{formatMinutes(row.breakMinutes)}</span> },
                     { key: 'meetings', header: 'Meetings', align: 'right', render: (row) => <span className="tabular-nums">{formatMinutes(row.meetingMinutes)}</span> },
@@ -284,13 +264,7 @@ function WorkdayBody({ data }: { data: WorkdayData | undefined }) {
         </GridCell>
 
         <GridCell span="full">
-          <InsightsCard
-            n={6}
-            title="Who forgot to end their day?"
-            subtitle={data ? `${formatDate(data.week.from)} to ${formatDate(data.date)}, A to Z. Their hours need a check.` : 'This week, A to Z'}
-            ready={ready}
-            emptyText="Everyone ended their own day this week"
-          >
+          <InsightsCard {...C.forgot} info={`Days the system ended ${weekWords}, A to Z. Their hours need a check.`} ready={ready} emptyText="Everyone ended their own day this week">
             {() =>
               data && data.forgot.length > 0 ? (
                 <PersonList
@@ -298,7 +272,7 @@ function WorkdayBody({ data }: { data: WorkdayData | undefined }) {
                   rowKey={(row) => `${row.userId}-${row.date}`}
                   searchText={(row) => `${row.name} ${row.department.name ?? ''}`}
                   columns={[
-                    { key: 'name', header: 'Person', render: (row) => <span className="font-semibold">{row.name}</span> },
+                    { key: 'name', header: 'Employee', render: (row) => <span className="font-semibold">{row.name}</span> },
                     { key: 'dept', header: 'Department', render: (row) => row.department.name ?? 'No department' },
                     { key: 'date', header: 'Day', render: (row) => formatDateWithDay(row.date) },
                     { key: 'closed', header: 'Closed at', align: 'right', render: (row) => <span className="tabular-nums">{formatTime(row.closedAt)}</span> },
