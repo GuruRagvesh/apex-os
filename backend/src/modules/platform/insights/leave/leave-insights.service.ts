@@ -389,11 +389,29 @@ export class LeaveInsightsService {
     for (const c of credits) creditCount.set(c.employeeId, (creditCount.get(c.employeeId) ?? 0) + 1);
 
     const paidPool = (PAID_POOL_TYPES as readonly string[]);
+    // Paid leave marked APPROVED whose approval chain never reached COMPLETE
+    // (the approve path used while the two-stage chain is switched off leaves
+    // the stage at MANAGER_REVIEW). LeaveBalanceService.getLeaveBalance counts
+    // these as taken; this layer does not treat them as approved. Rather than
+    // show a leave-left figure that disagrees with the leave screens, that
+    // person's leave left is unknown ("—"). Proven against getLeaveBalance in
+    // test/integration-pg/i2b-insights-leave-left-parity.int-spec.ts.
+    const stageIncomplete = await this.prisma.leaveRequest.findMany({
+      where: {
+        userId: { in: ids },
+        status: 'APPROVED',
+        approvalStage: { not: 'COMPLETE' },
+        type: { in: [...PAID_POOL_TYPES] },
+        startDate: { gte: this.tva.companyDayStart(fyBounds.start), lte: this.tva.companyDayEnd(fyBounds.end) },
+      },
+      select: { userId: true },
+    });
+    const unclear = new Set(stageIncomplete.map((r) => r.userId));
     return people
       .map((person) => {
         const rows = yearApproved.filter((r) => r.userId === person.id && paidPool.includes(r.type));
         const lengths = rows.map((r) => durations.get(r.id)?.paid ?? null);
-        const taken = lengths.some((l) => l == null) ? null : sum(lengths as number[]);
+        const taken = unclear.has(person.id) || lengths.some((l) => l == null) ? null : sum(lengths as number[]);
         const allocation = allocations.get(person.id) ?? null;
         const mine = days?.filter((d) => d.userId === person.id) ?? [];
         return {
