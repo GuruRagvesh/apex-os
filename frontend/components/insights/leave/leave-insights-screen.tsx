@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, CalendarDays, CheckCircle2, FileWarning, Hourglass, Plane, Wallet } from 'lucide-react';
+import { CalendarClock, CalendarDays, CheckCircle2, FileWarning, Hourglass, Info, Plane, Wallet } from 'lucide-react';
 import { formatCompanyDate } from '@/lib/company-date';
 import { useInsightsAvailability } from '../use-insights-availability';
 import type { Availability } from '../insights-types';
@@ -73,6 +73,25 @@ function LeaveView() {
   );
 }
 
+/**
+ * Leave counts every approved request; the attendance record counts a day as
+ * leave only once the approval step is finished (FU6). Shown only when some
+ * approved requests are still at a review step.
+ */
+function ReviewStepNote({ count }: { count: number | undefined }) {
+  if (!count) return null;
+  const text =
+    count === 1
+      ? '1 approved request is still at a review step and may not show in Attendance yet'
+      : `${formatNumber(count)} approved requests are still at a review step and may not show in Attendance yet`;
+  return (
+    <p role="note" className="inline-flex items-center gap-2 rounded-control bg-[var(--warning-bg)] px-3 py-2 text-sm font-medium text-[var(--warning-text)]">
+      <Info size={14} aria-hidden="true" />
+      {text}
+    </p>
+  );
+}
+
 function waitedSentence(days: number | null | undefined, count: number | undefined): string {
   if (count === 0) return 'Nothing is waiting';
   if (days == null) return W.needAnswer.sentence;
@@ -98,6 +117,7 @@ function LeaveBody({ data }: { data: LeaveData | undefined }) {
 
   return (
     <>
+      <ReviewStepNote count={data?.approvedAtReviewStep} />
       <TileRow>
         <NumberTile loading={!ready} value={formatNumber(n?.onLeaveToday)} {...W.onLeaveToday} icon={Plane} tone="info" />
         <NumberTile loading={!ready} value={formatNumber(n?.needAnswer.count)} {...W.needAnswer} sentence={waitedSentence(n?.needAnswer.oldestWaitDays, n?.needAnswer.count)} icon={Hourglass} tone="warning" />
