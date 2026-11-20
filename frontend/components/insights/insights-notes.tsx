@@ -62,6 +62,22 @@ export function ProcessingOff() {
   return <StatePanel icon={<PowerOff size={18} />} title="Attendance processing is not switched on, so there are no numbers yet." />;
 }
 
+/** The line shown for a number or card whose source dashboard is switched off. */
+export const NOT_SWITCHED_ON = 'Not switched on yet';
+
+/**
+ * Card body for a part that comes from a dashboard whose switch is off. The
+ * server sends no data for it; this says so in one line, at normal card height.
+ */
+export function NotSwitchedOn() {
+  return (
+    <div className="flex min-h-[160px] flex-col items-center justify-center gap-2 rounded-[12px] bg-[var(--bg-tertiary)] p-4 text-center">
+      <PowerOff size={16} className="text-apex-muted" aria-hidden="true" />
+      <span className="text-sm font-semibold text-apex-text">{NOT_SWITCHED_ON}</span>
+    </div>
+  );
+}
+
 export function LoadFailed({ onRetry }: { onRetry: () => void }) {
   return (
     <StatePanel icon={<Info size={18} />} title="The numbers could not be loaded.">

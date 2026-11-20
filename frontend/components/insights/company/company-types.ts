@@ -4,7 +4,8 @@
 import type { OfCount } from '../insights-types';
 
 export type SourceKey = 'attendance' | 'attendanceMonth' | 'leave' | 'tickets' | 'projects' | 'people' | 'dataHealth';
-export type SourceState = 'OK' | 'PROCESSING_OFF' | 'FAILED';
+/** SWITCHED_OFF: that dashboard's own switch is off, so the server did not read it. */
+export type SourceState = 'OK' | 'PROCESSING_OFF' | 'FAILED' | 'SWITCHED_OFF';
 export type AgeBucket = 'today' | 'oneToThree' | 'fourToSeven' | 'overAWeek';
 
 export interface CompanyDepartmentRow {
@@ -29,6 +30,8 @@ export interface CompanyData {
   today: string;
   asOf: string | null;
   sources: Record<SourceKey, SourceState>;
+  /** Why each source has no numbers; null when it was read. */
+  sourceNotes: Record<SourceKey, string | null>;
   numbers: {
     inToday: OfCount;
     onLeaveToday: number | null;

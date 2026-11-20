@@ -7,7 +7,7 @@ import { AlarmClock, CalendarOff, FolderKanban, Inbox, UserCheck, Users } from '
 import { formatCompanyDate } from '@/lib/company-date';
 import { useInsightsAvailability } from '../use-insights-availability';
 import type { Availability } from '../insights-types';
-import { AsOf, LoadFailed, NotAvailable, OpenMonthBadge } from '../insights-notes';
+import { AsOf, LoadFailed, NOT_SWITCHED_ON, NotAvailable, NotSwitchedOn, OpenMonthBadge } from '../insights-notes';
 import { NumberTile } from '../number-tile';
 import { InsightsCard } from '../visual-card';
 import { BarRows, CountLines } from '../bar-rows';
@@ -117,19 +117,27 @@ function TodayBar({ states }: { states: NonNullable<CompanyData['todayStates']> 
 function CompanyBody({ data }: { data: CompanyData | undefined }) {
   const ready = !!data;
   const n = data?.numbers;
-  const failed = (key: SourceKey) => data?.sources[key] === 'FAILED';
+  const switchedOff = (key: SourceKey) => data?.sources[key] === 'SWITCHED_OFF';
+  /** A tile's small line: "Not switched on yet", the failure sentence, or where the number comes from. */
+  const sentence = (key: SourceKey, from: string) =>
+    switchedOff(key) ? NOT_SWITCHED_ON : data?.sources[key] === 'FAILED' ? SOURCE_FAILED : from;
+  /** A tile's value: just the dash when its dashboard is switched off. */
+  const value = (key: SourceKey, text: string) => (switchedOff(key) ? DASH : text);
+  /** Card body for a source that sent nothing. */
+  const missing = (key: SourceKey, text = SOURCE_FAILED) => (switchedOff(key) ? <NotSwitchedOn /> : <Missing text={text} />);
+  const departmentSources: SourceKey[] = ['attendance', 'leave', 'tickets', 'dataHealth'];
   const attendanceOff = data?.sources.attendance === 'PROCESSING_OFF';
   const attendanceSentence = data?.attendanceNote ?? SOURCE_FAILED;
 
   return (
     <>
       <TileRow>
-        <NumberTile loading={!ready} value={formatOf(n?.inToday)} {...W.inToday} sentence={failed('attendance') ? SOURCE_FAILED : W.inToday.sentence} icon={UserCheck} tone="success" />
-        <NumberTile loading={!ready} value={formatNumber(n?.onLeaveToday)} {...W.onLeaveToday} sentence={failed('leave') ? SOURCE_FAILED : W.onLeaveToday.sentence} icon={CalendarOff} tone="info" />
-        <NumberTile loading={!ready} value={formatNumber(n?.ticketsOverdue)} {...W.ticketsOverdue} sentence={failed('tickets') ? SOURCE_FAILED : W.ticketsOverdue.sentence} icon={AlarmClock} tone="danger" />
-        <NumberTile loading={!ready} value={formatNumber(n?.projectsBehind)} {...W.projectsBehind} sentence={failed('projects') ? SOURCE_FAILED : W.projectsBehind.sentence} icon={FolderKanban} tone="warning" />
-        <NumberTile loading={!ready} value={joinedLeft(n?.joinedThisMonth ?? null, n?.leftThisMonth ?? null)} {...W.joinedLeft} sentence={failed('people') ? SOURCE_FAILED : W.joinedLeft.sentence} icon={Users} tone="accent" />
-        <NumberTile loading={!ready} value={formatNumber(n?.waitingForDecision)} {...W.waitingForDecision} sentence={failed('dataHealth') ? SOURCE_FAILED : W.waitingForDecision.sentence} icon={Inbox} tone="neutral" />
+        <NumberTile loading={!ready} value={value('attendance', formatOf(n?.inToday))} {...W.inToday} sentence={sentence('attendance', W.inToday.sentence)} icon={UserCheck} tone="success" />
+        <NumberTile loading={!ready} value={value('leave', formatNumber(n?.onLeaveToday))} {...W.onLeaveToday} sentence={sentence('leave', W.onLeaveToday.sentence)} icon={CalendarOff} tone="info" />
+        <NumberTile loading={!ready} value={value('tickets', formatNumber(n?.ticketsOverdue))} {...W.ticketsOverdue} sentence={sentence('tickets', W.ticketsOverdue.sentence)} icon={AlarmClock} tone="danger" />
+        <NumberTile loading={!ready} value={value('projects', formatNumber(n?.projectsBehind))} {...W.projectsBehind} sentence={sentence('projects', W.projectsBehind.sentence)} icon={FolderKanban} tone="warning" />
+        <NumberTile loading={!ready} value={value('people', joinedLeft(n?.joinedThisMonth ?? null, n?.leftThisMonth ?? null))} {...W.joinedLeft} sentence={sentence('people', W.joinedLeft.sentence)} icon={Users} tone="accent" />
+        <NumberTile loading={!ready} value={value('dataHealth', formatNumber(n?.waitingForDecision))} {...W.waitingForDecision} sentence={sentence('dataHealth', W.waitingForDecision.sentence)} icon={Inbox} tone="neutral" />
       </TileRow>
 
       {attendanceOff && <p className="text-xs text-apex-muted">{data?.attendanceNote}</p>}
@@ -160,7 +168,7 @@ function CompanyBody({ data }: { data: CompanyData | undefined }) {
                   <Missing text="Nobody is expected today." />
                 )
               ) : (
-                <Missing text={attendanceSentence} />
+                missing('attendance', attendanceSentence)
               )
             }
           </InsightsCard>
@@ -170,9 +178,9 @@ function CompanyBody({ data }: { data: CompanyData | undefined }) {
           <InsightsCard n={2} title="Which department needs help?" subtitle="One row per department, A to Z" ready={ready} emptyText="No department has anything to show today">
             {() => {
               if (!data) return null;
-              if (!data.departments) return <Missing text={SOURCE_FAILED} />;
+              if (!data.departments) return departmentSources.every(switchedOff) ? <NotSwitchedOn /> : <Missing text={SOURCE_FAILED} />;
               if (data.departments.length === 0) return null;
-              return <DepartmentTable rows={data.departments} attendanceText={attendanceOff ? DASH : null} />;
+              return <DepartmentTable rows={data.departments} attendanceText={attendanceOff ? DASH : null} off={departmentSources.filter(switchedOff)} />;
             }}
           </InsightsCard>
         </GridCell>
@@ -181,7 +189,7 @@ function CompanyBody({ data }: { data: CompanyData | undefined }) {
           <InsightsCard n={3} title="What is waiting, and for how long?" subtitle="Open requests, alerts and setup problems, by age. From Data health" ready={ready}>
             {() => {
               if (!data) return null;
-              if (!data.waiting) return <Missing text={SOURCE_FAILED} />;
+              if (!data.waiting) return missing('dataHealth');
               const b = data.waiting.buckets;
               const max = Math.max(0, ...BUCKETS.map((x) => b[x.key]));
               return (
@@ -205,7 +213,7 @@ function CompanyBody({ data }: { data: CompanyData | undefined }) {
           <InsightsCard n={4} title="Is work keeping up?" subtitle="New and finished tickets per week, Monday to Sunday" ready={ready} emptyText="No whole week of tickets to show yet">
             {() => {
               if (!data) return null;
-              if (!data.ticketWeeks) return <Missing text={SOURCE_FAILED} />;
+              if (!data.ticketWeeks) return missing('tickets');
               if (data.ticketWeeks.length === 0) return null;
               return (
                 <div className="flex flex-col gap-2">
@@ -233,7 +241,7 @@ function CompanyBody({ data }: { data: CompanyData | undefined }) {
           <InsightsCard n={5} title="How are the projects doing?" subtitle="Running projects. From Projects" ready={ready} emptyText="No project is running">
             {() => {
               if (!data) return null;
-              if (!data.projects) return <Missing text={SOURCE_FAILED} />;
+              if (!data.projects) return missing('projects');
               const p = data.projects;
               const notCounted = p.onHold + p.notStartedYet;
               if (p.running === 0 && notCounted === 0) return null;
@@ -273,7 +281,7 @@ function CompanyBody({ data }: { data: CompanyData | undefined }) {
           >
             {() => {
               if (!data) return null;
-              if (!data.trust) return <Missing text={SOURCE_FAILED} />;
+              if (!data.trust) return missing('dataHealth');
               return (
                 <div className="flex flex-col gap-3">
                   <CountLines
@@ -294,7 +302,9 @@ function CompanyBody({ data }: { data: CompanyData | undefined }) {
   );
 }
 
-function DepartmentTable({ rows, attendanceText }: { rows: NonNullable<CompanyData['departments']>; attendanceText: string | null }) {
+const COLUMN_OF: Partial<Record<SourceKey, string>> = { attendance: 'In today', leave: 'On leave', tickets: 'Overdue tickets', dataHealth: 'Missing details' };
+
+function DepartmentTable({ rows, attendanceText, off }: { rows: NonNullable<CompanyData['departments']>; attendanceText: string | null; off: SourceKey[] }) {
   const cell = 'px-3 py-2 text-right tabular-nums';
   return (
     <div className="overflow-x-auto">
@@ -323,6 +333,11 @@ function DepartmentTable({ rows, attendanceText }: { rows: NonNullable<CompanyDa
       <p className="mt-3 text-xs text-apex-muted">
         In today: Attendance, by each person&apos;s department. On leave: approved leave covering today. Overdue tickets: by the ticket&apos;s department. Missing details: Data health.
       </p>
+      {off.length > 0 && (
+        <p className="mt-1 text-xs text-apex-muted">
+          {NOT_SWITCHED_ON}: {off.map((key) => COLUMN_OF[key]).join(', ')}.
+        </p>
+      )}
     </div>
   );
 }
