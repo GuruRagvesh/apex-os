@@ -96,7 +96,7 @@ function MonthBody({ data, month }: { data: MonthData | undefined; month: string
                   data={data.lateByWeek.map((w) => ({ ...w, label: `Week ${w.week}` }))}
                   xKey="label"
                   series={[
-                    { key: 'thisMonth', label: 'This month', tone: 'accent' },
+                    { key: 'thisMonth', label: 'This month', tone: 'warning' },
                     { key: 'lastMonth', label: 'Last month', tone: 'neutral' },
                   ]}
                 />
