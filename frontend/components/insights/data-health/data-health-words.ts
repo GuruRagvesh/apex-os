@@ -14,7 +14,7 @@ export interface NumberWords {
 type Key = 'peopleMissing' | 'daysToCheck' | 'requestsWaiting' | 'uploadErrors' | 'monthsOpen' | 'setupProblems';
 
 export const DATA_HEALTH_WORDS: Record<Key, NumberWords> = {
-  peopleMissing: { label: 'people have missing details', sentence: 'No joining date, manager, department or shift', rule: 'Active people with at least one of: no joining date, no department, no manager, a typed manager nobody matches, no shift while attendance applies, no attendance setup.' },
+  peopleMissing: { label: 'people have missing details', sentence: 'No joining date, manager, department or shift', rule: 'Active people with at least one of: no joining date, no department, no manager, a typed manager nobody matches, no shift while attendance applies, no attendance setup. Also people whose sign-in is switched off and whose employment has no end date: they are left out of the people working here, so they are listed here instead.' },
   daysToCheck: { label: 'attendance days to check', sentence: 'The system could not decide', rule: 'Days this year waiting for review, plus past working days with no attendance result for someone attendance applies to.' },
   requestsWaiting: { label: 'requests wait for a decision', sentence: 'Leave, fixes, moves, exits', rule: 'Attendance fix requests and leave requests still open, plus department or role moves, legal holds, final settlement changes and record keeping rule changes waiting for a decision. Punch alerts are not requests and are not counted.' },
   uploadErrors: { label: 'uploads had errors', sentence: 'Attendance and asset files, last 90 days', rule: 'Attendance uploads in the last 90 days with rows that were wrong, clashed or did not apply. Asset files with errors are refused and never stored, so none can show here.' },
@@ -38,6 +38,7 @@ export const MISSING_LABEL: Record<MissingKey, string> = {
   MANAGER_NOT_FOUND: 'Manager not found',
   SHIFT: 'Shift',
   ATTENDANCE_SETUP: 'Attendance setup',
+  SIGN_IN_OFF_NO_END: 'Sign-in off, no end date',
 };
 
 export const UPLOAD_STATE: Record<UploadState, { label: string; tone: Tone }> = {
