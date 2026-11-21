@@ -194,3 +194,143 @@ export const DEPARTMENT_NOTE = "Only items handed out to this department's peopl
 export const UNLINKED_NOTE = 'Items held by a typed name, or by an ID Apex cannot find, cannot be placed in a department. They are left out of this view and counted here.';
 
 export const ASSETS_DEFINITIONS = { numbers: ASSET_NUMBERS, checks: CHECK_WORDS, requestKinds: REQUEST_KIND_WORDS, status: 'PROPOSED' as const };
+
+// ── Night Blue dashboard (one layout, six KPIs, six charts) ──────────────────
+
+/** KPI keys of the Night Blue assets dashboard, in hero order. */
+export const ASSETS_KPI_KEYS = ['totalAssets', 'assigned', 'spare', 'inRepair', 'pendingRequests', 'monthlyRent'] as const;
+export type AssetsKpiKey = (typeof ASSETS_KPI_KEYS)[number];
+
+/** Chart keys of the Night Blue assets dashboard, in slot order 1-6. */
+export const ASSETS_CHART_KEYS = ['rentByMonth', 'assetsByStatus', 'byDepartmentAndType', 'assetsVsHeadcount', 'requestsTrend', 'repairByDepartment'] as const;
+export type AssetsChartKey = (typeof ASSETS_CHART_KEYS)[number];
+
+/**
+ * Group labels on the dashboard. A holder with no department is the shared
+ * "No department" group and an item with no kind the shared "No type" group
+ * (EMPTY_GROUP_LABEL in insights-shared.definitions.ts). Two more groups
+ * that are not a department at all, never dropped:
+ *  - an item nobody holds (spare, or in repair / unclear with no open hand-out);
+ *  - an item handed out to a typed name or an ID Apex cannot find (S3): its
+ *    department cannot be read, so it is not guessed.
+ */
+export const ASSET_GROUP_LABEL = {
+  unassigned: 'Unassigned',
+  notLinked: 'Holder not in Apex',
+  otherTypes: 'Other types',
+} as const;
+
+/** Chart 3 shows at most this many item kinds; the rest fold into "Other types" ("No type" is never folded). */
+export const MAX_TYPE_SERIES = 6;
+
+/** Words of chart 2. Every counted item has exactly one, so the slices add up to Total Assets. */
+export const STATUS_SLICE_WORDS: Record<Exclude<ItemState, 'GONE'>, string> = {
+  WITH_PERSON: 'Assigned',
+  SPARE: 'Spare',
+  IN_REPAIR: 'In repair',
+  UNCLEAR: 'Needs review',
+};
+
+/**
+ * Which items the dashboard counts (PROPOSED, new Night Blue rule).
+ *  - Whole company (HR or admin, no top-bar department, no Department or
+ *    Person filter): every item not returned to its vendor or scrapped.
+ *  - Any narrower view (top-bar department, Department or Person filter, or
+ *    a team or self scope): only items with an open hand-out to a linked
+ *    person inside that view. Spare items and rent belong to no person, so
+ *    Spare and Monthly Rent show "—" and the rent chart says "whole company
+ *    only". In Repair counts the in-repair items those people still hold.
+ * An item with two open hand-outs is placed with its earliest one (fromDate, then id).
+ */
+export const DASHBOARD_NUMBERS: NumberDefinition[] = [
+  { id: 'totalAssets', label: 'Total Assets', info: 'Items not returned to the vendor or scrapped.', rule: 'Every registered item that has not been returned to its vendor or scrapped. In a narrower view: items handed out to people in it.' },
+  { id: 'assigned', label: 'Assigned', info: 'Items handed out to one person right now.', rule: 'Items with one open hand-out, marked handed out or being returned. Items in repair are counted under In Repair (the old "With people" rule).' },
+  { id: 'spare', label: 'Spare', info: 'Items marked available that nobody holds.', rule: 'Items marked AVAILABLE with no open hand-out (the old "Available" rule). Whole company only.' },
+  { id: 'inRepair', label: 'In Repair', info: 'Items marked in repair, even if someone still holds them.', rule: 'Items marked IN_REPAIR. In a narrower view: those still handed out to people in it.' },
+  { id: 'pendingRequests', label: 'Pending Requests', info: 'Asset requests still waiting for a decision.', rule: 'AssetRequest rows with status SUBMITTED whose requester is in the view (whole company: all of them).' },
+  { id: 'monthlyRent', label: 'Monthly Rent', info: 'Rent recorded for the chosen month, paid or not.', rule: 'Sum of AssetRentalPayment.monthlyRent for the chosen month, paid or not (S5). Whole company only; no records = "—".' },
+];
+
+export const DASHBOARD_CHARTS: Array<{ id: AssetsChartKey; title: string; rule: string }> = [
+  { id: 'rentByMonth', title: 'Rent by Month', rule: 'Rent recorded per month of the financial year (April to March) holding the chosen month (S6). Months ahead or with no records are gaps. Whole company only.' },
+  { id: 'assetsByStatus', title: 'Assets by Status', rule: 'Counted items by state: Assigned, Spare, In repair, Needs review. The slices add up to Total Assets.' },
+  { id: 'byDepartmentAndType', title: 'Assets by Department and Type', rule: "Counted items by the holder's department, stacked by item kind. Groups: each department, No department, Holder not in Apex, Unassigned; kinds include No type. The bars add up to Total Assets." },
+  { id: 'assetsVsHeadcount', title: 'Assets vs Headcount by Department', rule: 'One dot per department (No department included): active people in the view against counted items they hold. Unassigned items and holders not in Apex are not departments and are not dots.' },
+  { id: 'requestsTrend', title: 'Asset Requests Trend', rule: 'Asset requests raised per month (company time) of the financial year holding the chosen month, any status, requester in the view. Months ahead are gaps.' },
+  { id: 'repairByDepartment', title: 'Assets in Repair by Department', rule: "In-repair items by the holder's department; items nobody holds are Unassigned." },
+];
+
+/** The "No department" Department-filter choice (a GET value, not an id). It only narrows. */
+export const NO_DEPARTMENT_FILTER = 'none';
+
+/**
+ * "Needs attention" rules. The server decides every flag from these; the page
+ * only draws what it is sent.
+ *
+ * Status: PROPOSED, awaiting owner approval. The thresholds are a first proposal.
+ */
+export const ASSETS_FLAG_RULES = {
+  /** Assigned is flagged when more than this many counted items are still with people who have left. */
+  heldByLeaversAbove: 0,
+  /** In Repair is flagged when any counted item has been in repair more than this many days. */
+  repairDaysAbove: 30,
+  /** Pending Requests is flagged when any waiting request was raised more than this many days ago. */
+  requestWaitingDaysAbove: 7,
+  /** Monthly Rent (shown month) and Rent by Month (shown year) are flagged when a month before this one has more than this many rent records not marked paid. */
+  unpaidPastRecordsAbove: 0,
+  /** Assets by Status is flagged when more than this many items need review. */
+  needsReviewAbove: 0,
+  /** Assets in Repair by Department is flagged when any group has more than this many items in repair. */
+  departmentRepairAbove: 3,
+} as const;
+
+export const ASSETS_FLAG_TEXT: Partial<Record<AssetsKpiKey | AssetsChartKey, string>> = {
+  assigned: 'Items are still with people who have left.',
+  inRepair: 'An item has been in repair more than 30 days.',
+  pendingRequests: 'A request has waited more than 7 days.',
+  monthlyRent: 'Rent for this past month is not all marked paid.',
+  rentByMonth: 'A past month of this year has rent not marked paid.',
+  assetsByStatus: 'Items need review: status and hand-out do not agree.',
+  repairByDepartment: 'A group has more than 3 items in repair.',
+};
+
+export interface AssetsFlagInput {
+  heldByLeavers: number;
+  /** Days in repair of each counted in-repair item whose start is known. */
+  repairDays: number[];
+  /** Days each waiting request in the view has waited. */
+  requestWaitDays: number[];
+  /** Unpaid records of the shown month when it is before this month; null otherwise or when rent is not shown. */
+  unpaidShownPastMonth: number | null;
+  /** Unpaid records in months before this one within the shown year; null when rent is not shown. */
+  unpaidPastInYear: number | null;
+  needsReview: number;
+  repairByGroup: number[];
+}
+
+/** Applies ASSETS_FLAG_RULES. A number that is not known is never flagged. */
+export function assetsFlags(input: AssetsFlagInput): Record<AssetsKpiKey | AssetsChartKey, boolean> {
+  const r = ASSETS_FLAG_RULES;
+  return {
+    totalAssets: false,
+    assigned: input.heldByLeavers > r.heldByLeaversAbove,
+    spare: false,
+    inRepair: input.repairDays.some((d) => d > r.repairDaysAbove),
+    pendingRequests: input.requestWaitDays.some((d) => d > r.requestWaitingDaysAbove),
+    monthlyRent: input.unpaidShownPastMonth != null && input.unpaidShownPastMonth > r.unpaidPastRecordsAbove,
+    rentByMonth: input.unpaidPastInYear != null && input.unpaidPastInYear > r.unpaidPastRecordsAbove,
+    assetsByStatus: input.needsReview > r.needsReviewAbove,
+    byDepartmentAndType: false,
+    assetsVsHeadcount: false,
+    requestsTrend: false,
+    repairByDepartment: input.repairByGroup.some((n) => n > r.departmentRepairAbove),
+  };
+}
+
+export const ASSETS_DASHBOARD_DEFINITIONS = {
+  numbers: DASHBOARD_NUMBERS,
+  charts: DASHBOARD_CHARTS,
+  flagRules: ASSETS_FLAG_RULES,
+  groups: ASSET_GROUP_LABEL,
+  status: 'PROPOSED' as const,
+};

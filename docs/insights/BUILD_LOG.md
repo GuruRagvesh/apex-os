@@ -342,3 +342,25 @@ Cut from `feat/insights-05-projects`. Question the page answers: "Who has which 
 | `git diff --check 0c42ecbd HEAD` | clean |
 | My Attendance, Attendance Console, monthly report, prisma, app module, sidebar, settings | untouched by this change |
 | Screenshot | `docs/insights/screenshots/night-blue/01-attendance.png`. It was taken at 1440px from the local build, on a throwaway database, with synthetic people and records. |
+
+## Night Blue: 07 Assets (`feat/insights-07-assets`, 21 Nov 2026)
+
+**Built**
+- Backend:
+  - `GET /insights/assets/dashboard` (`month`, `departmentId` incl. `none` = No department, `personId`): six KPIs, six chart series, server-side flags, filter choices. Own controller, GET only, `assertAvailable('assets')` (HR and admins).
+  - Counting in `assets/assets-dashboard.ts` (pure), reusing `itemState`, `holderLink`, `holderHasLeft`, `repairIsOpen`, `toPaise`. Population through `InsightsScopeService` (`resolve`, `narrow`, `userFilter`).
+  - Definitions, chart rules and flag rules in `assets.definitions.ts` (`DASHBOARD_NUMBERS`, `DASHBOARD_CHARTS`, `ASSET_GROUP_LABEL`, `ASSETS_FLAG_RULES`, all proposed). Decisions AN1 to AN8.
+  - The older `GET /insights/assets` is unchanged but no longer used by any page.
+- Frontend: `assets/assets-dashboard-screen.tsx` on `NightBlueDashboard`; the old screen and words file are removed; types and API call now cover the dashboard only. `insights-nav.ts` already had the entry (unchanged).
+- Not available: nothing (rent is stored in `AssetRentalPayment.monthlyRent`).
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Backend typecheck | PASS |
+| Frontend typecheck | No errors in assets. Errors remain only in the old screens of dashboards not yet redesigned on this branch (leave, people, projects, tickets, workday, data-health). |
+| Unit `test/unit/insights*` | PASS, 235 of 235. New: `insights-assets-dashboard.spec.ts` (payload, empty groups, type folding, narrowing, every flag boundary). |
+| PostgreSQL `i7` + `i7n` | PASS, 18 of 18. `i7n` compares every KPI with a count-only SQL query (whole company, top-bar department, Department filter, No department filter, manager, employee), checks the empty groups, flags, and scope. |
+| `verify-insights-night-blue.mjs` | Assets: 6 KPI, 6 charts, flags from payload, page registered: PASS. One unrelated FAIL ("no green or amber status colours") from the old leave and data-health screens. |
+| Lint (assets files) | 0 errors (backend: 6 existing-style warnings on constructor parameter properties). |

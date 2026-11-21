@@ -33,7 +33,7 @@ Items on the Night Blue dashboards that cannot be computed from stored data. Eac
 
 ## 07 Assets
 
-- (none yet)
+- None: every KPI and chart comes from stored asset records. Monthly Rent and Rent by Month use the stored `AssetRentalPayment.monthlyRent`.
 
 ## 08 Sales
 
