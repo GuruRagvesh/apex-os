@@ -20,7 +20,11 @@ type Detail = AssetForm & {
   acknowledgementPreview: string; viewer: { isRecipient: boolean; canManage: boolean };
   /** What Apex already knows about the employee; null values are left for them to type. */
   prefill: { [K in keyof Details]: string | null } | null;
+  /** The employee may ask HR for one more asset on the same ticket. */
+  canAskMore?: boolean;
 };
+/** The employee's answer for an asset HR picked: correct, or what is wrong with it. */
+type Answer = { ok: boolean; remark: string };
 const DETAIL_KEYS: Array<keyof Details> = ['name', 'employeeCode', 'department', 'designation', 'manager'];
 type Block = {
   key: string; type: string; asset: RegistryAsset | null; brandModel: string; serialNumber: string;
@@ -96,7 +100,15 @@ export default function AssetFormPage() {
     return edits[key] === undefined || edits[key] === known ? 'From your Apex profile. Change it if it’s wrong.' : undefined;
   };
   const [blocks, setBlocks] = useState<Block[]>([]);
-  const [issuedById, setIssuedById] = useState('');
+  const [answers, setAnswers] = useState<Record<string, Answer>>({});
+  const [askMore, setAskMore] = useState(false);
+  // HR already picked the assets: they arrive filled in, and the employee confirms each one.
+  const picked = canFill && form ? form.items.filter((item) => item.outcome !== 'CANCELLED') : [];
+  const hasPicked = picked.length > 0;
+  const answerOf = (itemId: string): Answer => answers[itemId] ?? { ok: true, remark: '' };
+  const [chosenIssuer, setIssuedById] = useState('');
+  // The HR person who sent the form is the usual issuer; the employee can change it.
+  const issuedById = chosenIssuer || (form && (issuersQuery.data ?? []).some((person) => person.id === form.sentById) ? form.sentById : '');
   const [acknowledged, setAcknowledged] = useState(false);
   const [formError, setFormError] = useState('');
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
@@ -110,7 +122,10 @@ export default function AssetFormPage() {
     await qc.invalidateQueries({ queryKey: ['asset-management'] });
   };
   const submit = useMutation({
-    mutationFn: () => r<AssetForm>(api.post(`/asset-forms/${id}/submit`, {
+    mutationFn: () => r<AssetForm>(api.post(`/asset-forms/${id}/submit`, hasPicked ? {
+      acknowledged, details, issuedById,
+      confirm: picked.map((item) => ({ itemId: item.id, ok: answerOf(item.id).ok, remark: answerOf(item.id).ok ? undefined : answerOf(item.id).remark })),
+    } : {
       acknowledged, details, issuedById,
       items: blocks.map((block) => ({
         ...(block.unlisted
@@ -124,7 +139,7 @@ export default function AssetFormPage() {
     onSuccess: async (saved) => {
       const waiting = saved.status === 'SUBMITTED';
       toast.success(saved.purpose === 'HANDOVER' ? 'Handover submitted. HR will check the assets in.'
-        : waiting ? 'Form submitted. Some assets need an HR check before they are assigned to you.' : 'Form submitted. The assets are now assigned to you.');
+        : waiting ? (hasPicked ? 'Form submitted. HR will look at the assets you flagged.' : 'Form submitted. Some assets need an HR check before they are assigned to you.') : 'Form submitted. The assets are now assigned to you.');
       await refresh();
     },
     onError: (error) => setFormError(errorText(error, 'The form could not be submitted. Try again.')),
@@ -195,8 +210,10 @@ export default function AssetFormPage() {
     const labels: Record<keyof Details, string> = { name: 'your name', employeeCode: 'your employee ID', department: 'your department', designation: 'your designation', manager: 'your reporting manager' };
     const missingDetail = (Object.keys(labels) as Array<keyof Details>).find((key) => !details[key].trim());
     if (missingDetail) return setFormError(`Enter ${labels[missingDetail]}.`);
-    if (!blocks.length) return setFormError(single ? 'Tick the type of asset.' : 'Tick every type of asset on this form.');
-    for (const [index, block] of blocks.entries()) {
+    const flaggedWithoutReason = picked.find((item) => !answerOf(item.id).ok && !answerOf(item.id).remark.trim());
+    if (flaggedWithoutReason) return setFormError(`Say what is wrong with ${flaggedWithoutReason.assetCode}.`);
+    if (!hasPicked && !blocks.length) return setFormError(single ? 'Tick the type of asset.' : 'Tick every type of asset on this form.');
+    for (const [index, block] of (hasPicked ? [] : blocks).entries()) {
       const label = `${typeLabel(block.type)}${blocks.length > 1 ? ` (${index + 1})` : ''}`;
       if (!block.asset && !block.unlisted) return setFormError(`Pick the Asset ID for ${label}, or choose “My asset isn’t in this list”.`);
       if (block.unlisted && !block.serialNumber.trim()) return setFormError(`Enter the serial number of ${label}. It’s on the label underneath, so HR can find it.`);
@@ -212,7 +229,9 @@ export default function AssetFormPage() {
   };
 
   const statusLine = {
-    SENT: form.viewer.isRecipient ? 'Fill in every section, tick the confirmation box and submit.' : `Waiting for ${form.recipientName} to fill it in.`,
+    SENT: form.viewer.isRecipient
+      ? (hasPicked ? 'HR filled in your assets. Check them, tick the confirmation box and submit.' : 'Fill in every section, tick the confirmation box and submit.')
+      : `Waiting for ${form.recipientName} to fill it in.`,
     SUBMITTED: isAssign
       ? (form.viewer.canManage ? 'Some assets need your review before they are assigned.' : 'Submitted. HR is checking some of the assets.')
       : (form.viewer.canManage ? 'The employee handed these assets over. Check them in below.' : 'You handed these assets over. HR will check them in.'),
@@ -279,6 +298,20 @@ export default function AssetFormPage() {
           </Section>
 
           <Section number={3} title={isAssign ? 'Asset details' : 'Assets you are handing over'}>
+            {hasPicked ? (
+              <div className="space-y-3">
+                {picked.map((item) => (
+                  <PickedItem key={item.id} item={item} answer={answerOf(item.id)}
+                    onChange={(patch) => { setFormError(''); setAnswers((current) => ({ ...current, [item.id]: { ...answerOf(item.id), ...patch } })); }} />
+                ))}
+                {form.canAskMore && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-dashed border-[var(--border-primary)] px-4 py-3">
+                    <span className="text-sm text-[var(--text-secondary)]">Need something else?</span>
+                    <button type="button" onClick={() => setAskMore(true)} className="apex-btn apex-btn-primary inline-flex items-center gap-2 rounded-control"><Plus size={14} /> Ask for one more asset</button>
+                  </div>
+                )}
+              </div>
+            ) : (<>
             <p className="mb-3 text-sm text-[var(--text-secondary)]">
               {canFill ? (single ? 'Tick the type of asset, then find it by the Asset ID on its sticker.' : 'Tick every type of asset, then find each one by the Asset ID on its sticker.') : 'Asset types on this form:'}
             </p>
@@ -395,6 +428,7 @@ export default function AssetFormPage() {
                 {items.map((item) => <SubmittedItem key={item.id} item={item} isAssign={isAssign} showHolder={form.viewer.canManage} />)}
               </div>
             )}
+            </>)}
           </Section>
 
           <Section number={4} title={isAssign ? 'Issued by admin' : 'Handed over to admin'}>
@@ -465,10 +499,10 @@ export default function AssetFormPage() {
               <div key={item.id} className="grid items-end gap-3 rounded-control bg-[var(--bg-secondary)] p-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-[var(--text-primary)]">{item.assetCode} · {item.brandModel}</p>
-                  <p className="text-xs text-[var(--warning-text)]">{item.heldByName ? `Apex shows ${item.heldByName} has it` : `Apex status was ${item.priorAssetStatus.replaceAll('_', ' ').toLowerCase()}`}</p>
+                  <p className="text-xs text-[var(--warning-text)]">{item.response === 'PROBLEM' ? `${form.recipientName} says: ${item.employeeRemark}` : item.heldByName ? `Apex shows ${item.heldByName} has it` : `Apex status was ${item.priorAssetStatus.replaceAll('_', ' ').toLowerCase()}`}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {([['ASSIGN', `Assign to ${form.recipientName}`], ['REJECT', 'Reject']] as const).map(([value, label]) => (
+                  {([['ASSIGN', item.response === 'PROBLEM' ? `Assign anyway` : `Assign to ${form.recipientName}`], ['REJECT', item.response === 'PROBLEM' ? 'Take back to stock' : 'Reject']] as const).map(([value, label]) => (
                     <label key={value} className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-control border px-3 text-sm ${decisions[item.id]?.decision === value ? 'border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--accent-text)]' : 'border-[var(--border-primary)] bg-[var(--surface-card)]'}`}>
                       <input type="radio" name={`decision-${item.id}`} checked={decisions[item.id]?.decision === value} onChange={() => setDecisions((current) => ({ ...current, [item.id]: { note: current[item.id]?.note ?? '', decision: value } }))} className="accent-[var(--accent)]" /> {label}
                     </label>
@@ -576,6 +610,8 @@ export default function AssetFormPage() {
         </Section>
       )}
 
+      {askMore && <AskMoreDialog formId={form.id} types={typesQuery.data ?? []} onClose={() => setAskMore(false)} />}
+
       {confirmCancel && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,23,42,0.4)] p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmCancel(false); }}>
           <div role="alertdialog" aria-modal="true" aria-labelledby="cancel-form-title" className="apex-modal w-full max-w-[400px] rounded-panel p-6">
@@ -588,6 +624,96 @@ export default function AssetFormPage() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** An asset HR picked for the employee: read-only details, and "correct" or "something is wrong". */
+function PickedItem({ item, answer, onChange }: { item: AssetFormItem; answer: Answer; onChange: (patch: Partial<Answer>) => void }) {
+  const choice = (ok: boolean, label: string) => (
+    <button type="button" aria-pressed={answer.ok === ok} onClick={() => onChange({ ok })}
+      className={`rounded-control px-3 text-sm font-medium ${answer.ok === ok ? 'bg-[var(--accent)] text-white' : 'text-[var(--accent-text)]'}`}>
+      {label}
+    </button>
+  );
+  return (
+    <div className={`space-y-3 rounded-control border p-4 ${answer.ok ? 'border-[var(--border-primary)] bg-[var(--bg-secondary)]' : 'border-[var(--warning-text)] bg-[var(--warning-bg)]'}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">{typeLabel(item.assetTypeName)} · {item.assetCode}</h3>
+        <div className="inline-flex h-9 rounded-control border border-[var(--accent)] p-0.5" role="group" aria-label={`Is ${item.assetCode} correct?`}>
+          {choice(true, 'Correct')}
+          {choice(false, 'Something is wrong')}
+        </div>
+      </div>
+      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <ReadField label="Brand / model" value={item.brandModel} />
+        <ReadField label="Specification" value={item.specification} />
+        <ReadField label="Serial number" value={item.serialNumber} />
+        <ReadField label="Ownership" value={item.ownership === 'RENTED' ? `Rental · ${item.entityName ?? '—'}` : 'Company'} />
+        <ReadField label="Issue date" value={formatDay(item.issueDate)} />
+        <ReadField label="Condition" value={item.conditionAtIssue} />
+        {isLaptopType(item.assetTypeName) && <ReadField label="Charger" value={item.chargerIncluded === null ? '—' : item.chargerIncluded ? 'Yes' : 'No'} />}
+      </dl>
+      {!answer.ok && (
+        <label className="grid gap-1.5">
+          <span className="apex-label">What is wrong? <span className="text-[var(--danger-text)]">*</span></span>
+          <textarea value={answer.remark} maxLength={500} rows={2} onChange={(event) => onChange({ remark: event.target.value })}
+            placeholder="Different serial number, not received, damaged…" className="apex-input rounded-control px-3 py-2 text-sm" />
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** "Ask for one more asset": goes to HR on the same asset ticket. */
+function AskMoreDialog({ formId, types, onClose }: { formId: string; types: string[]; onClose: () => void }) {
+  const [assetType, setAssetType] = useState('');
+  const [quantity, setQuantity] = useState(1);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const ask = useMutation({
+    mutationFn: () => r<{ line: string }>(api.post(`/asset-tickets/from-form/${formId}/extra`, { assetType, quantity, reason })),
+    onSuccess: (result) => { toast.success(`Sent to HR: ${result.line}`); onClose(); },
+    onError: (failure) => setError(errorText(failure, 'Could not send the request.')),
+  });
+  const submit = () => {
+    if (!assetType) return setError('Choose the asset type.');
+    if (!reason.trim()) return setError('Say why you need it.');
+    setError('');
+    ask.mutate();
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="ask-more-title" className="apex-modal w-full max-w-[440px] rounded-panel">
+        <div className="border-b border-[var(--border-subtle)] px-6 py-4">
+          <h2 id="ask-more-title" className="text-base font-semibold text-[var(--text-primary)]">Ask for one more asset</h2>
+        </div>
+        <div className="space-y-4 px-6 py-5">
+          <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
+            <label className="grid gap-1.5">
+              <span className="apex-label">Asset type <span className="text-[var(--danger-text)]">*</span></span>
+              <select autoFocus value={assetType} onChange={(event) => setAssetType(event.target.value)} className="apex-input h-9 rounded-control px-3 text-sm">
+                <option value="">Choose…</option>
+                {types.map((type) => <option key={type} value={type}>{typeLabel(type)}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-1.5">
+              <span className="apex-label">Quantity</span>
+              <input type="number" min={1} max={5} value={quantity} onChange={(event) => setQuantity(Math.max(1, Math.min(5, Number(event.target.value) || 1)))} className="apex-input h-9 rounded-control px-3 text-sm tabular-nums" />
+            </label>
+          </div>
+          <label className="grid gap-1.5">
+            <span className="apex-label">Why do you need it? <span className="text-[var(--danger-text)]">*</span></span>
+            <textarea value={reason} maxLength={300} rows={3} onChange={(event) => setReason(event.target.value)} className="apex-input rounded-control px-3 py-2 text-sm" />
+          </label>
+          {error && <p role="alert" className="flex items-start gap-2 text-sm text-[var(--danger-text)]"><AlertCircle size={16} className="mt-0.5 shrink-0" />{error}</p>}
+        </div>
+        <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
+          <button type="button" onClick={onClose} className="apex-btn rounded-control border border-[var(--accent)] bg-transparent text-[var(--accent-text)] hover:bg-[var(--accent-subtle)]">Cancel</button>
+          <button type="button" disabled={ask.isPending} onClick={submit} className="apex-btn apex-btn-primary rounded-control disabled:opacity-50">{ask.isPending ? 'Sending…' : 'Send to HR'}</button>
+        </div>
+      </div>
     </div>
   );
 }
