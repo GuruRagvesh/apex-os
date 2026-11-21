@@ -233,3 +233,21 @@ Cut from `feat/insights-04-tickets`. Question the page answers: "How many people
 | `git diff --check 0c42ecbd HEAD` | clean |
 | My Attendance, Attendance Console, monthly report, prisma, app module, sidebar, settings | untouched by this change |
 | Screenshot | `docs/insights/screenshots/night-blue/01-attendance.png`. It was taken at 1440px from the local build, on a throwaway database, with synthetic people and records. |
+
+## Night Blue: 06 People (`feat/insights-06-people`, 21 Nov 2026)
+
+**Built**
+- Backend: `GET /insights/people/dashboard` (own controller). Counting in `people/people-dashboard.ts` (pure), reusing the P1 to P12 rules; flag rules and the new labels in `people.definitions.ts` (`PEOPLE_DASHBOARD_WORDS`, `PEOPLE_FLAG_RULES`, proposed). The older `GET /insights/people` is unchanged but no longer used by the page.
+- Frontend: `components/insights/people/people-dashboard-screen.tsx` on `NightBlueDashboard` (six KPIs, six charts); old screen and words file removed; `people-api.ts` / `people-types.ts` now describe the dashboard. Route `/insights/people` and switch key `people` unchanged; the switcher entry already existed.
+- Not available: People on 3+ Accounts, Accounts vs Hours by Person, Probation Ending by Department (`NOT_AVAILABLE.md`).
+- Decisions NP1 to NP8 and two open questions in `DECISIONS.md`.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Backend typecheck | PASS |
+| Frontend typecheck | errors only in `insights/data-health`, `insights/leave`, `insights/tickets` (not yet redesigned on this branch) |
+| Unit `test/unit/insights` | PASS, 12 suites, 180 tests (new: `insights-people-dashboard.spec.ts`) |
+| PostgreSQL `i6`, `i6b`, `i6n` (throwaway DB, port 55475) | PASS, 3 suites, 66 tests. `i6n` compares every numeric KPI with a count-only SQL query for 8 scope/period cases, proves the "No department" / "No type" groups, and the refusals for manager, team lead and employee. |
+| `verify-insights-night-blue.mjs` | People: 6 KPIs, 6 charts, flags from the payload: PASS. One failure outside People: `--success-`/`--warning-` colours in the not-yet-redesigned data-health and leave screens. |

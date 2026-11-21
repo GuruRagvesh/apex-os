@@ -7,7 +7,7 @@
  *  - Person lists are A to Z by name.
  */
 import type { DepartmentRef } from '../attendance/attendance-insights.types';
-import type { FinalPayState, StepState } from './people.definitions';
+import type { FinalPayState, PeopleChartKey, PeopleKpiKey, StepState } from './people.definitions';
 
 export interface MonthPoint {
   /** 'yyyy-MM'. */
@@ -89,4 +89,67 @@ export interface PeopleData {
   exits: ExitRowView[] | null;
   /** People working today by employment type; null for an earlier day. */
   staffKinds: StaffKind[] | null;
+}
+
+// ── Night Blue dashboard: GET /api/insights/people/dashboard ────────────────
+//
+// Percentages are allowed on this layout (owner, 21 Nov 2026); the page works
+// them out from the counts below. Group labels come from the server, the empty
+// group included ("No department", "No type").
+
+export type PeopleDashboardPeriodKind = 'today' | 'week' | 'month' | 'year';
+
+export interface PeopleGroupRef {
+  /** Department id, or NO_DEPARTMENT_FILTER for the "No department" group. */
+  id: string;
+  label: string;
+}
+
+export interface PeopleDashboardData {
+  period: {
+    kind: PeopleDashboardPeriodKind;
+    from: string;
+    to: string;
+    /** The last day counted: the period end, or today for a period still running. */
+    until: string;
+    /** 'yyyy-MM-dd', 'yyyy-MM' or 'yyyy-yyyy'. */
+    key: string;
+  };
+  today: string;
+  /** True when `until` is today: the "today only" items are counted. */
+  reachesToday: boolean;
+  kpis: {
+    headcount: { value: number; leftOutNoDates: number; leftOutSignInOff: number };
+    joined: number;
+    left: number;
+    /** Null when the period does not reach today. */
+    onProbation: { value: number; notRecorded: number } | null;
+    servingNotice: number | null;
+    /** Always null: no client account is stored. */
+    peopleOnThreePlusAccounts: null;
+  };
+  charts: {
+    /** One row per month of the financial year of `until`; months after it are null. */
+    joinersLeaversByMonth: { year: { label: string; from: string; to: string }; rows: Array<{ month: string; joined: number | null; left: number | null }> };
+    /** Null when the period does not reach today (department history is not stored). */
+    headcountByDepartment: { total: number; rows: Array<PeopleGroupRef & { people: number }> } | null;
+    staffTypeByDepartment: {
+      /** Staff types, A to Z, "No type" last. */
+      types: Array<{ key: string; label: string; people: number }>;
+      rows: Array<PeopleGroupRef & { total: number; byType: Record<string, number> }>;
+    } | null;
+    accountsVsHoursByPerson: null;
+    headcountTrend: { rows: Array<{ month: string; countedOn: string | null; people: number | null }> };
+    probationEndingByDepartment: null;
+  };
+  notAvailable: Record<'peopleOnThreePlusAccounts' | 'accountsVsHoursByPerson' | 'probationEndingByDepartment', string>;
+  flags: Record<PeopleKpiKey | PeopleChartKey, boolean>;
+  filters: {
+    departmentId: string | null;
+    personId: string | null;
+    /** Departments of the people offered, A to Z, "No department" last when anyone has none. */
+    departments: PeopleGroupRef[];
+    /** People employed today in the reader's whole scope, A to Z. */
+    people: Array<{ id: string; name: string; departmentId: string }>;
+  };
 }

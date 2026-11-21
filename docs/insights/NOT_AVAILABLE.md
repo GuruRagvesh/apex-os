@@ -21,7 +21,10 @@ Items on the Night Blue dashboards that cannot be computed from stored data. Eac
 
 ## 06 People
 
-- (none yet)
+- People on 3+ Accounts (KPI): needs a client `Account` model and a link from `User` to accounts; neither exists.
+- Accounts vs Hours by Person (chart 4): needs a client `Account` model linked to `User` and to ticket hours (`ticket_time_logs`); neither exists.
+- Probation Ending by Department (chart 6): needs a probation end date; `EmploymentPeriod` stores only `probationStatus`, and `User.probationPeriod` is free text ("6 months").
+- Business and Account filters: rendered disabled with the single option "All" (no `Business` or `Account` model).
 
 ## 03 Workday
 
