@@ -196,3 +196,28 @@ Cut from `feat/insights-10-data-health`. Question the page answers: "Is work get
 | `git diff --check 0c42ecbd HEAD` | clean |
 | My Attendance, Attendance Console, monthly report, prisma, app module, sidebar, settings | untouched by this change |
 | Screenshot | `docs/insights/screenshots/night-blue/01-attendance.png`. It was taken at 1440px from the local build, on a throwaway database, with synthetic people and records. |
+
+## Night Blue: Work and Output (`feat/insights-04-tickets`, 21 Nov 2026)
+
+Dashboard 04 is renamed on screen from "Tickets" to "Work and Output" (hero title, switcher entry and sidebar item). The route `/insights/tickets` and the switch key `tickets` are unchanged.
+
+**Built**
+- Backend:
+  - `GET /insights/tickets/dashboard` returns six KPIs, six chart series, server-side flags, the not-available list and the filter choices. The counting is in `tickets/tickets-dashboard.ts`; the rules, flags and words are in `tickets.definitions.ts`. Decisions W1 to W12 are in `DECISIONS.md`.
+  - The older `GET /insights/tickets` is unchanged and still tested. No page calls it now.
+- Frontend:
+  - `tickets/tickets-dashboard-screen.tsx` uses `NightBlueDashboard`.
+  - The old screen and its word list are removed (`tickets-insights-screen.tsx`, `tickets-words.ts`). No old kit import remains in this folder.
+- Not available: 3 KPIs and the outputs part of 4 charts (`NOT_AVAILABLE.md`, section 04).
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Backend typecheck | PASS |
+| Frontend typecheck | Errors only in `leave/` and `data-health/`, which other branches have not redesigned yet. None in `tickets/`. |
+| Unit `test/unit/insights*` | PASS, 164 of 164. New: `insights-tickets-dashboard.spec.ts`, 20 tests: payload, empty groups, the 10-hour boundary, every flag boundary, and scope. |
+| PostgreSQL `i4` + `i4n` (throwaway DB, port 55474) | PASS, 54 of 54. `i4n` has 46 tests: every number KPI against a count-only SQL query (company month, week and year; the "No department" and Beta filters; manager; employee), hand-worked numbers, the long-running timer, empty groups, scope, and a check that nothing is written. |
+| `verify-insights-night-blue.mjs` | Every tickets check passes: 6 KPIs, 6 charts, flags from the payload, route, NOT_AVAILABLE order. The one FAIL ("no green or amber status colours") comes from `leave/` and `data-health/`, which are not redesigned yet. |
+| ESLint (changed files) | 0 errors |
+| `git diff --check` | clean |

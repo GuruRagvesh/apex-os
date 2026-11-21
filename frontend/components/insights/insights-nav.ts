@@ -4,7 +4,7 @@
 // list inside the insights layout). A new dashboard adds ONE entry here, in
 // stack order by its number; the switcher and the sidebar need no other edit.
 // Stack order: 01, 02, 10, 04, 06, 03, 05, 07, 08, 09 (each branch appends its own).
-import { CalendarCheck, CalendarOff, CalendarRange, ShieldCheck, Ticket, type LucideIcon } from 'lucide-react';
+import { BriefcaseBusiness, CalendarCheck, CalendarOff, CalendarRange, ShieldCheck, type LucideIcon } from 'lucide-react';
 import type { Availability, AudienceKind, DashboardKeyName } from './insights-types';
 
 export interface InsightsDashboardEntry {
@@ -23,7 +23,7 @@ export const INSIGHTS_DASHBOARDS: InsightsDashboardEntry[] = [
   { key: 'attendance', number: '01', label: 'Attendance', href: '/insights/attendance', icon: CalendarCheck },
   { key: 'leave', number: '02', label: 'Leave', href: '/insights/leave', icon: CalendarOff },
   { key: 'dataHealth', number: '10', label: 'Data health', href: '/insights/data-health', icon: ShieldCheck },
-  { key: 'tickets', number: '04', label: 'Tickets', href: '/insights/tickets', icon: Ticket },
+  { key: 'tickets', number: '04', label: 'Work and Output', href: '/insights/tickets', icon: BriefcaseBusiness },
 ];
 
 /** Switcher entries this user may open: the switch is on and the role may read it. */
@@ -57,7 +57,7 @@ const ENTRIES: InsightsNavEntry[] = [
   { dashboard: 'attendance', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/attendance', label: 'Attendance overview', icon: CalendarRange },
   { dashboard: 'attendance', section: 'main', audiences: ['SELF'], href: '/insights/attendance/me', label: 'My attendance overview', icon: CalendarRange },
   { dashboard: 'leave', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/leave', label: 'Leave overview', icon: CalendarOff },
-  { dashboard: 'tickets', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/tickets', label: 'Tickets overview', icon: Ticket },
+  { dashboard: 'tickets', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/tickets', label: 'Work and Output', icon: BriefcaseBusiness },
   { dashboard: 'dataHealth', section: 'analytics', audiences: ['COMPANY'], href: '/insights/data-health', label: 'Data health', icon: ShieldCheck },
 ];
 
