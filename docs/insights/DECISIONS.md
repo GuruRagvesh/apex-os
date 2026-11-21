@@ -38,6 +38,24 @@ Status: every number definition here is **proposed**. None has been approved yet
 | A13 | **"What have I asked for?"** counts requests decided this month (company time). For fix requests it uses `decidedAt`, then the HR decision time, then the manager decision time, then `updatedAt`. For leave it uses the HR approval time, then `approvedAt`, then `updatedAt`, and `rejectedAt` for rejections. | Older rows may not carry `decidedAt`. | `schema.prisma` `AttendanceRegularization`, `LeaveRequest` |
 | A14 | **"As of HH:MM"** on Today is the newest `evaluatedAt` among the day's records. | It is the freshest moment the numbers reflect. | `DailyAttendance.evaluatedAt` |
 
+## 01 Attendance, Night Blue redesign (21 Nov 2026)
+
+These follow the owner's Night Blue spec. Percentages and comparisons between people are now allowed (owner approved); the counting rules above (A1 to A14) are unchanged. Every new rule is **proposed**.
+
+| # | Decision | Reason | Relied on |
+|---|---|---|---|
+| N1 | **One new read-only endpoint**, `GET /insights/attendance/dashboard`. It returns six KPIs, six chart series, the flags and the filter choices. The older `today`, `month`, `year` and `me` endpoints stay unchanged and tested, but the page no longer calls them. Removing them is left to the owner. | Additive; nothing that existed changes shape. | `insights.controller.ts`, `attendance-dashboard.ts` |
+| N2 | **The Period filter** (Today, This week, This month, Last month, This year) folds the old Today / This month / This year pages into one layout. On **Today** the four people KPIs count people on that day, as the old Today page did. On longer periods they count person-days. "Absent" on a longer period is the settled "Absent days" rule (A4), as on the old month and year pages. | One layout for every period; the counting is unchanged. | `attendance-dashboard.ts` `buildAttendanceDashboard` |
+| N3 | **Avg Hours Worked**: on Today it is yesterday's closed days, the old "Avg. hours" rule. On longer periods it is every closed day in the period. | Today is still open. | same |
+| N4 | **Today by Status** (chart 2) is the last counted day of the period: today, or the period's last day once it has passed. | The title is fixed by the spec; the card's subtitle names the date. | same |
+| N5 | **Avg Hours vs Late Arrivals by Department** (chart 4): on Today it covers the reporting week up to today, because a single open day has no closed hours. Otherwise it covers the period. | Gives the chart enough closed days to mean something. | same |
+| N6 | **Pending Approvals** is the old "Pending approvals" rule (A7), always as it stands now. It counts open fix requests (a company reader's own are excluded) plus missing punch-outs still to check in the month of the period's last counted day. | Approvals are a backlog, not a period total. | `attendance-insights.service.ts` `buildDashboard` |
+| N7 | **Who can open it.** Everyone with the attendance switch on. Employees and interns get only themselves, the same scope as My attendance. `/insights/attendance/me` (`view=me`) shows any reader their own numbers in the same layout. | The spec's scope test: an employee sees only themself. | `insights-scope.service.ts` `resolve` |
+| N8 | **The Department and Person filters** are GET parameters (`departmentId`, `personId`). `InsightsScopeService.narrow` applies them on top of the reader's scope and never widens it: a person outside the scope matches nobody. The choices offered are the active people in the reader's unfiltered scope and their departments. | One scope helper for everything. | `insights-scope.service.ts` `narrow`, `rowUserFilter`, `userFilter` |
+| N9 | **Needs attention**, decided on the server (`ATTENDANCE_FLAG_RULES`, **proposed thresholds**): Present under 80% of expected; Late over 10% of present; Absent over 5% of expected; Pending Approvals over 10; a department present under 80% of expected (chart 3); a department with more than 5 approvals waiting (chart 6). An unknown number is never flagged. No other KPI or chart has a rule. | The spec says the flag comes from the definitions file. | `attendance.definitions.ts` `ATTENDANCE_FLAG_RULES`, `attendanceFlags` |
+| N10 | **Business and Account filters** render disabled with "All". | The schema has neither; see `NOT_AVAILABLE.md`. | n/a |
+| N11 | **What My attendance gave up.** The old My attendance page showed a punch-in time, a month calendar, comp-off credits and requests asked. It now shows the six dashboard KPIs and charts about the reader. Those four items are not on the new layout. | One layout on every insights page (spec). | n/a |
+
 ## Open questions for the owner
 
 1. Is the company default calendar acceptable for "working days" when a person has their own holiday calendar assigned?
