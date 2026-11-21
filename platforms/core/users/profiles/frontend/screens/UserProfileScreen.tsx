@@ -67,12 +67,6 @@ const inputCls = 'apex-profile-value w-full px-4 py-3 rounded-xl border border-[
 const labelCls = 'apex-profile-label block text-sm font-bold mb-2';
 const readCls = 'apex-profile-value w-full px-4 py-3 rounded-xl border border-[var(--border-primary)] bg-[var(--surface-sunken)] text-sm';
 const sectionCls = 'apex-section-border bg-[var(--surface-sunken)] rounded-xl p-6 border';
-/** One asset ticket on the profile's Asset Management tab. */
-type RequestedAsset = {
-  id: string; ticketId: string | null; code: string; kindLabel: string; createdAt: string;
-  items: Array<{ text: string; given: boolean | null; extra: boolean }>;
-  status: { state: 'OPEN' | 'COMPLETED' | 'REJECTED'; label: string };
-};
 const neutralButtonCls = 'border border-[var(--border-secondary)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]';
 const selectCls = 'apex-profile-value w-full px-4 py-3 rounded-xl border border-[var(--border-secondary)] bg-[var(--surface-card)] text-sm';
 const sectionHeadingCls = 'apex-profile-heading text-xl font-black';
@@ -242,13 +236,6 @@ export default function UserProfileScreen() {
   const { data: assignedAssets = [], isLoading: assetsLoading } = useQuery({
     queryKey: ['user-assets', userId],
     queryFn: () => r<any[]>(api.get(`/assets/users/${userId}/allocations`)),
-    enabled: canSeeAssets && !!userId,
-    retry: false,
-  });
-  // Asset tickets the person raised, with where each one is (Requested assets).
-  const { data: requestedAssets = [] } = useQuery({
-    queryKey: ['user-asset-requests', userId],
-    queryFn: () => r<RequestedAsset[]>(api.get(`/asset-tickets/users/${userId}`)),
     enabled: canSeeAssets && !!userId,
     retry: false,
   });
@@ -677,46 +664,6 @@ export default function UserProfileScreen() {
           {/* Asset Management */}
           {activeTab === 'assets' && canSeeAssets && (
             <div>
-              {requestedAssets.length > 0 && (
-                <div className="mb-8">
-                  <div className="mb-4 flex items-start justify-between gap-4">
-                    <h2 className={sectionHeadingCls}>Requested Assets</h2>
-                    <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">{requestedAssets.filter((request) => request.status.state === 'OPEN').length} open</span>
-                  </div>
-                  <div className="apex-section-border overflow-x-auto rounded-xl border">
-                    <table className="w-full min-w-[640px] text-sm">
-                      <thead className="bg-[var(--surface-sunken)] text-left text-xs text-[var(--text-tertiary)]">
-                        <tr>
-                          <th scope="col" className="px-4 py-2.5 font-medium">Ticket</th>
-                          <th scope="col" className="px-4 py-2.5 font-medium">Request</th>
-                          <th scope="col" className="px-4 py-2.5 font-medium">Assets</th>
-                          <th scope="col" className="px-4 py-2.5 font-medium">Raised</th>
-                          <th scope="col" className="px-4 py-2.5 font-medium">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border-primary)]">
-                        {requestedAssets.map((request) => (
-                          <tr key={request.id} className="hover:bg-[var(--surface-sunken)]">
-                            <td className="px-4 py-2.5 font-medium tabular-nums">
-                              {request.ticketId ? <Link href={`/tickets/${request.ticketId}`} className="text-[var(--accent-text)] hover:underline">{request.code}</Link> : request.code}
-                            </td>
-                            <td className="px-4 py-2.5 text-[var(--text-primary)]">{request.kindLabel}</td>
-                            <td className="px-4 py-2.5 text-[var(--text-secondary)]">
-                              {request.items.map((item, index) => (
-                                <span key={index} className={`block ${item.given === false ? 'line-through opacity-60' : ''}`}>{item.text}{item.extra ? ' · added later' : ''}</span>
-                              ))}
-                            </td>
-                            <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-secondary)]">{fmtAssetDate(request.createdAt)}</td>
-                            <td className="px-4 py-2.5">
-                              <span className={`${request.status.state === 'COMPLETED' ? 'apex-badge-success' : request.status.state === 'REJECTED' ? 'apex-badge-danger' : 'apex-badge-info'} whitespace-nowrap px-2 py-0.5 text-xs font-semibold`}>{request.status.label}</span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
               <div className="mb-6 flex items-start justify-between gap-4">
                 <div>
                   <h2 className={sectionHeadingCls}>Assigned Assets</h2>

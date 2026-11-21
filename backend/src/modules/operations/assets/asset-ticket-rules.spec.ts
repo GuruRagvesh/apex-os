@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { assetTicketStages, describeItem, extraWaiting, formPurposesFor, issueNeeds, planAssetTicket, planDecision } from './asset-ticket-rules';
+import { assetTicketStages, describeItem, formPurposesFor, planAssetTicket, planDecision } from './asset-ticket-rules';
 
 const TYPES = ['Laptop', 'Mouse', 'Monitor'];
 const HELD = [
@@ -159,61 +159,5 @@ describe('describeItem and formPurposesFor', () => {
     expect(formPurposesFor('NEW')).toEqual(['ASSIGN']);
     expect(formPurposesFor('RETURN')).toEqual(['HANDOVER']);
     expect(formPurposesFor('REPLACE')).toEqual(['ASSIGN', 'HANDOVER']);
-  });
-});
-
-describe('issueNeeds: what HR still has to pick', () => {
-  it('counts approved quantities per type, minus what is already on forms', () => {
-    const items = [
-      { assetType: 'Laptop', quantity: 1, given: true },
-      { assetType: 'Mouse', quantity: 2, given: true },
-      { assetType: 'Monitor', quantity: 1, given: false },
-      { assetType: 'mouse', quantity: 1, given: true, extra: true },
-    ];
-    const needs = issueNeeds('NEW', items, new Map([['MOUSE', 1]]));
-    expect(needs).toEqual([
-      { key: 'LAPTOP', label: 'Laptop', approved: 1, picked: 0, remaining: 1 },
-      { key: 'MOUSE', label: 'Mouse', approved: 3, picked: 1, remaining: 2 },
-    ]);
-  });
-
-  it('replace needs one of each approved type; return needs nothing', () => {
-    const items = [{ assetType: 'Laptop', assetCode: 'L-1', given: true }, { assetType: 'Laptop', assetCode: 'L-2', given: true }];
-    expect(issueNeeds('REPLACE', items, new Map())).toEqual([{ key: 'LAPTOP', label: 'Laptop', approved: 2, picked: 0, remaining: 2 }]);
-    expect(issueNeeds('RETURN', items, new Map())).toEqual([]);
-  });
-
-  it('an undecided extra request is not picked yet', () => {
-    expect(issueNeeds('NEW', [{ assetType: 'Mouse', quantity: 1, extra: true }], new Map())).toEqual([]);
-  });
-});
-
-describe('extraWaiting: an extra asset keeps the ticket open', () => {
-  const sent = (iso: string, status = 'COMPLETED') => ({ purpose: 'ASSIGN', status, sentAt: new Date(iso) });
-  const approved = { assetType: 'Laptop', given: true };
-
-  it('while HR has not decided it', () => {
-    expect(extraWaiting([approved, { assetType: 'Mouse', extra: true }], [sent('2026-11-20T05:00:00Z')])).toBe(true);
-  });
-
-  it('after HR approves it, until a form is sent for it', () => {
-    const extra = { assetType: 'Mouse', extra: true, given: true, decidedAt: '2026-11-20T06:00:00Z' };
-    expect(extraWaiting([approved, extra], [sent('2026-11-20T05:00:00Z')])).toBe(true);
-    expect(extraWaiting([approved, extra], [sent('2026-11-20T05:00:00Z'), sent('2026-11-20T07:00:00Z', 'SENT')])).toBe(false);
-    expect(extraWaiting([approved, extra], [sent('2026-11-20T05:00:00Z'), sent('2026-11-20T07:00:00Z', 'CANCELLED')])).toBe(true);
-  });
-
-  it('not when HR rejected it, or when there is none', () => {
-    expect(extraWaiting([approved, { assetType: 'Mouse', extra: true, given: false, decidedAt: '2026-11-20T06:00:00Z' }], [])).toBe(false);
-    expect(extraWaiting([approved], [])).toBe(false);
-  });
-
-  it('holds the Completed step open with a hint', () => {
-    const request = { createdAt: new Date('2026-11-20T04:00:00Z'), decision: 'ACCEPTED', decidedAt: new Date('2026-11-20T04:30:00Z') };
-    const done = { purpose: 'ASSIGN', status: 'COMPLETED', sentAt: new Date('2026-11-20T05:00:00Z'), submittedAt: new Date('2026-11-20T05:30:00Z'), verifiedAt: null };
-    expect(assetTicketStages('NEW', request, [done]).completed).toBe(true);
-    const held = assetTicketStages('NEW', request, [done], true);
-    expect(held.completed).toBe(false);
-    expect(held.stages[held.stages.length - 1]).toMatchObject({ key: 'COMPLETED', state: 'current', hint: 'Extra asset request with HR' });
   });
 });

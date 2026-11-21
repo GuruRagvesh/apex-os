@@ -12,7 +12,6 @@ import { REMINDER_LIMIT, reminderDue } from './asset-form-reminders';
 import { AssetMailService } from './asset-mail.service';
 import { AssetTicketsService } from './asset-tickets.service';
 import { formPurposesFor, KIND_OF_REQUEST_TYPE } from './asset-ticket-rules';
-import { loadFreeAssets, loadIssueNeeds } from './asset-ticket-picks';
 
 /**
  * Online asset forms (replace the paper issuance / handover forms).
@@ -131,36 +130,19 @@ export class AssetFormsService {
 
     const assetRequestId = body?.assetRequestId ? await this.assetTicketFor(text(body.assetRequestId, 64)!, recipient.id, purpose) : null;
 
-    // From an approved ticket HR may pick the exact assets: they are held (Reserved) for
-    // this employee and reach them already filled in, to check and confirm.
-    const assetIds: string[] = Array.isArray(body?.assetIds) ? body.assetIds.map((value: unknown) => text(value, 64)).filter(Boolean) : [];
-    if (assetIds.length) {
-      if (purpose !== 'ASSIGN' || !assetRequestId) throw new BadRequestException('Assets can be picked only for an issuance form sent from an asset ticket.');
-      if (new Set(assetIds).size !== assetIds.length) throw new BadRequestException('The same asset is picked twice.');
-      if (assetIds.length > MAX_ITEMS) throw new BadRequestException(`A form can hold at most ${MAX_ITEMS} assets.`);
-    }
-    const formScope: FormScope = assetIds.length ? (assetIds.length > 1 ? 'MULTIPLE' : 'SINGLE') : scope;
-
     const formCode = `AF-${todayUtc().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().slice(0, 6).toUpperCase()}`;
-    let form: any;
-    try {
-      form = await this.prisma.$transaction(async (tx) => {
-        const created = await tx.assetForm.create({
-          data: {
-            assetRequestId, formCode, purpose, scope: formScope, recipientId: recipient.id, recipientName: recipient.name.trim(), recipientEmployeeCode: recipient.employeeId,
-            recipientEmail: recipient.email, recipientDepartment: recipient.department?.name ?? null, recipientDesignation: recipient.designation,
-            recipientManager: await this.managerName(recipient.reportingManager), sentById: actor.id, sentByName: actor.name,
-          },
-          include: { items: true },
-        });
-        const picked = assetIds.length ? await this.holdPicked(tx, created, assetRequestId!, assetIds) : [];
-        await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: created.id, action: 'SENT', after: { formCode, purpose, scope: formScope, recipientId: recipient.id, ...(picked.length && { picked }) } } });
-        return created;
+    const form = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.assetForm.create({
+        data: {
+          assetRequestId, formCode, purpose, scope, recipientId: recipient.id, recipientName: recipient.name.trim(), recipientEmployeeCode: recipient.employeeId,
+          recipientEmail: recipient.email, recipientDepartment: recipient.department?.name ?? null, recipientDesignation: recipient.designation,
+          recipientManager: await this.managerName(recipient.reportingManager), sentById: actor.id, sentByName: actor.name,
+        },
+        include: { items: true },
       });
-    } catch (error) {
-      if (uniqueViolation(error)) throw new ConflictException('One of these assets was just put on another form. Refresh and pick again.');
-      throw error;
-    }
+      await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: created.id, action: 'SENT', after: { formCode, purpose, scope, recipientId: recipient.id } } });
+      return created;
+    });
     await this.deliver(form);
     return this.find(form.id);
   }
@@ -269,13 +251,8 @@ export class AssetFormsService {
   async detail(user: any, id: string) {
     const { actor, form } = await this.viewer(user, id);
     const isRecipient = form.recipientId === actor.id;
-    // "Ask for one more asset": an issuance form from the employee's own new-asset ticket, still open.
-    const ticket = isRecipient && form.status === 'SENT' && form.purpose === 'ASSIGN' && form.assetRequestId
-      ? await this.prisma.assetRequest.findUnique({ where: { id: form.assetRequestId }, select: { requestType: true, status: true, decision: true } })
-      : null;
     return {
       ...form,
-      canAskMore: Boolean(ticket && KIND_OF_REQUEST_TYPE[ticket.requestType] === 'NEW' && ticket.status !== 'COMPLETED' && ['ACCEPTED', 'PARTIAL'].includes(ticket.decision ?? '')),
       acknowledgementPreview: ACKNOWLEDGEMENT[form.purpose as FormPurpose]('___'),
       viewer: { isRecipient, canManage: actor.isManager },
       // Only the person filling the form needs their profile; read it fresh, not from the send-time snapshot.
@@ -372,75 +349,22 @@ export class AssetFormsService {
     const issuedDate = todayUtc();
     const issuedById = text(body?.issuedById, 64);
     const entries = Array.isArray(body?.items) ? body.items : [];
+    if (!entries.length) throw new BadRequestException('Tick at least one asset type and fill in the asset.');
     if (entries.length > MAX_ITEMS) throw new BadRequestException(`A form can hold at most ${MAX_ITEMS} assets.`);
 
     let outcome: { form: any; pending: string[]; assigned: string[] };
     try {
       outcome = await this.prisma.$transaction(async (tx) => {
-        const form = await tx.assetForm.findUnique({ where: { id }, include: { items: { where: { active: true }, orderBy: { position: 'asc' } } } });
+        const form = await tx.assetForm.findUnique({ where: { id } });
         if (!form) throw new NotFoundException('Asset form not found.');
         if (form.recipientId !== user.id) throw new ForbiddenException('Only the employee this form was sent to can submit it.');
         if (form.status !== 'SENT') throw new BadRequestException(form.status === 'CANCELLED' ? 'HR withdrew this form.' : 'You already submitted this form.');
         const purpose = form.purpose as FormPurpose;
+        if (form.scope === 'SINGLE' && entries.length !== 1) throw new BadRequestException('This is a single-asset form: fill in exactly one asset.');
         if (!issuedById) throw new BadRequestException(purpose === 'ASSIGN' ? 'Choose the admin who issued the asset.' : 'Choose the admin you handed the asset to.');
         const issuer = (await assetIssuers(tx)).find((person) => person.id === issuedById);
         if (!issuer) throw new BadRequestException(purpose === 'ASSIGN' ? 'Choose who issued the asset from the list.' : 'Choose who took the asset back from the list.');
 
-        const now = new Date();
-        const acknowledgementText = ACKNOWLEDGEMENT[purpose](details.name);
-        const finish = async (pending: string[], assigned: string[]) => {
-          const claimed = await tx.assetForm.updateMany({
-            where: { id, status: 'SENT' },
-            data: {
-              status: pending.length ? 'SUBMITTED' : 'COMPLETED', submittedAt: now, acknowledgedAt: now, acknowledgementText,
-              enteredName: details.name, enteredEmployeeCode: details.employeeCode, enteredDepartment: details.department,
-              enteredDesignation: details.designation, enteredManager: details.manager,
-              issuedById: issuer.id, issuedByName: issuer.name.trim(), issuedDate,
-            },
-          });
-          if (!claimed.count) throw new ConflictException('This form changed while you were submitting it. Refresh and check it.');
-          await tx.assetAuditEvent.create({ data: { actorId: user.id, actorName: form.recipientName, entityType: 'ASSET_FORM', entityId: id, action: 'SUBMITTED', metadata: { assigned, pending, acknowledgementText } } });
-          return { form, pending, assigned };
-        };
-
-        // HR already picked the assets: the employee confirms each one, or says what is wrong.
-        const picked = form.items ?? [];
-        if (picked.length) {
-          if (entries.length) throw new BadRequestException('HR filled in the assets on this form. Use "Ask for one more asset" for anything else.');
-          const answers = new Map((Array.isArray(body?.confirm) ? body.confirm : []).map((answer: any) => [answer?.itemId, answer]));
-          const pending: string[] = [];
-          const assigned: string[] = [];
-          for (const item of picked) {
-            const answer: any = answers.get(item.id);
-            if (!answer || typeof answer.ok !== 'boolean') throw new BadRequestException(`Confirm ${item.assetCode}, or say what is wrong with it.`);
-            if (!answer.ok) {
-              const remark = text(answer.remark, 500);
-              if (!remark) throw new BadRequestException(`Say what is wrong with ${item.assetCode}.`);
-              // It stays held for this employee until HR decides.
-              await tx.assetFormItem.update({ where: { id: item.id }, data: { response: 'PROBLEM', employeeRemark: remark, employeeCondition: item.conditionAtIssue, outcome: 'PENDING_REVIEW' } });
-              pending.push(item.assetCode ?? 'asset');
-              continue;
-            }
-            const asset = item.assetId ? await tx.companyAsset.findUnique({ where: { id: item.assetId }, include: { allocations: { where: { returned: false }, take: 1 } } }) : null;
-            const open = asset?.allocations[0] ?? null;
-            if (!asset || asset.status !== 'RESERVED' || open) {
-              // Something moved it since HR picked it: HR decides.
-              await tx.assetFormItem.update({ where: { id: item.id }, data: { response: 'RECEIVED', employeeCondition: item.conditionAtIssue, heldByName: open && open.employeeId !== form.recipientId ? open.employeeName : null, conflictAllocationId: open?.id ?? null, outcome: 'PENDING_REVIEW' } });
-              pending.push(item.assetCode ?? 'asset');
-              continue;
-            }
-            const allocation = await tx.assetAllocation.create({ data: this.allocationData({ ...form, enteredManager: details.manager }, asset.id, {
-              date: item.issueDate ?? issuedDate, condition: item.conditionAtIssue, chargerIncluded: item.chargerIncluded, remark: null,
-            }, issuer.name, now) });
-            await tx.companyAsset.update({ where: { id: asset.id }, data: { status: 'ALLOCATED' } });
-            await tx.assetFormItem.update({ where: { id: item.id }, data: { response: 'RECEIVED', employeeCondition: item.conditionAtIssue, active: false, allocationId: allocation.id, outcome: 'ASSIGNED' } });
-            assigned.push(asset.assetCode);
-          }
-          return finish(pending, assigned);
-        }
-
-        if (!entries.length) throw new BadRequestException('Tick at least one asset type and fill in the asset.');
-        if (form.scope === 'SINGLE' && entries.length !== 1) throw new BadRequestException('This is a single-asset form: fill in exactly one asset.');
         const items = entries.map((entry: any, index: number) => this.item(entry, index, purpose));
         const assetIds = items.filter((item: any) => !item.unregistered).map((item: any) => item.assetId as string);
         if (new Set(assetIds).size !== assetIds.length) throw new BadRequestException('The same asset is on the form twice.');
@@ -450,6 +374,8 @@ export class AssetFormsService {
         });
         const byId = new Map(assets.map((asset) => [asset.id, asset]));
 
+        const now = new Date();
+        const acknowledgementText = ACKNOWLEDGEMENT[purpose](details.name);
         const pending: string[] = [];
         const assigned: string[] = [];
         for (const [index, item] of items.entries()) {
@@ -498,7 +424,18 @@ export class AssetFormsService {
           }
         }
 
-        return finish(pending, assigned);
+        const claimed = await tx.assetForm.updateMany({
+          where: { id, status: 'SENT' },
+          data: {
+            status: pending.length ? 'SUBMITTED' : 'COMPLETED', submittedAt: now, acknowledgedAt: now, acknowledgementText,
+            enteredName: details.name, enteredEmployeeCode: details.employeeCode, enteredDepartment: details.department,
+            enteredDesignation: details.designation, enteredManager: details.manager,
+            issuedById: issuer.id, issuedByName: issuer.name.trim(), issuedDate,
+          },
+        });
+        if (!claimed.count) throw new ConflictException('This form changed while you were submitting it. Refresh and check it.');
+        await tx.assetAuditEvent.create({ data: { actorId: user.id, actorName: form.recipientName, entityType: 'ASSET_FORM', entityId: id, action: 'SUBMITTED', metadata: { assigned, pending, acknowledgementText } } });
+        return { form, pending, assigned };
       });
     } catch (error) {
       if (uniqueViolation(error)) throw new ConflictException('One of these assets was just put on another form. Refresh and try again.');
@@ -545,9 +482,7 @@ export class AssetFormsService {
         const decision: any = byItem.get(item.id);
         if (decision.decision === 'REJECT') {
           await tx.assetFormItem.update({ where: { id: item.id }, data: { active: false, outcome: 'REJECTED', verifiedCondition: text(decision.note, 200) } });
-          // An asset HR picked and held for this form goes back to stock.
-          if (item.assetId) await tx.companyAsset.updateMany({ where: { id: item.assetId, status: 'RESERVED' }, data: { status: item.priorAssetStatus === 'RESERVED' ? 'AVAILABLE' : item.priorAssetStatus } });
-          outcomes.push(`${this.itemLabel(item)} ${item.response === 'PROBLEM' ? 'taken back to stock' : 'rejected'}`);
+          outcomes.push(`${this.itemLabel(item)} rejected`);
           continue;
         }
         // An asset the employee could not find: HR links it to Apex or registers it first.
@@ -641,44 +576,6 @@ export class AssetFormsService {
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────────
-
-  /**
-   * HR's picks for an issuance form sent from a ticket: each must be free now and of a type
-   * the ticket still needs. Each becomes a form item (waiting for the employee) and the
-   * asset is Reserved; cancelling the form, or HR taking a flagged one back, frees it again.
-   */
-  private async holdPicked(tx: Prisma.TransactionClient, form: { id: string }, requestId: string, assetIds: string[]) {
-    const request = await tx.assetRequest.findUnique({ where: { id: requestId } });
-    if (!request) throw new NotFoundException('Asset ticket not found.');
-    const needs = await loadIssueNeeds(tx, request);
-    const free = await loadFreeAssets(tx, [], assetIds);
-    const freeById = new Map(free.map((asset) => [asset.id, asset]));
-    const gone = assetIds.filter((assetId) => !freeById.has(assetId));
-    if (gone.length) {
-      const codes = (await tx.companyAsset.findMany({ where: { id: { in: gone } }, select: { assetCode: true } })).map((asset) => asset.assetCode);
-      throw new ConflictException(`${codes.join(', ') || 'An asset you picked'} ${codes.length > 1 ? 'are' : 'is'} no longer free. Refresh and pick again.`);
-    }
-    const counts = new Map<string, number>();
-    for (const asset of free) counts.set(asset.typeKey, (counts.get(asset.typeKey) ?? 0) + 1);
-    for (const [key, count] of counts) {
-      const need = needs.find((entry) => entry.key === key);
-      if (!need) throw new BadRequestException(`This ticket has no approved ${key.toLowerCase()} to issue.`);
-      if (count > need.remaining) throw new BadRequestException(`Pick at most ${need.remaining} ${need.label.toLowerCase()} for this ticket.`);
-    }
-    const issueDate = todayUtc();
-    for (const [index, assetId] of assetIds.entries()) {
-      const asset = freeById.get(assetId)!;
-      const held = await tx.companyAsset.updateMany({ where: { id: asset.id, status: 'AVAILABLE' }, data: { status: 'RESERVED' } });
-      if (!held.count) throw new ConflictException(`${asset.assetCode} is no longer free. Refresh and pick again.`);
-      await tx.assetFormItem.create({ data: {
-        formId: form.id, assetId: asset.id, position: index + 1, active: true, assetTypeName: asset.typeKey, assetCode: asset.assetCode,
-        brandModel: asset.brandModel, specification: asset.specification, serialNumber: asset.serialNumber, ownership: asset.ownership,
-        entityName: asset.entityName, chargerIncluded: /LAPTOP/.test(asset.typeKey) ? asset.chargerIncluded : null,
-        priorAssetStatus: 'AVAILABLE', issueDate, conditionAtIssue: 'Good',
-      } });
-    }
-    return free.map((asset) => asset.assetCode);
-  }
 
   /** A form sent from an asset ticket moves the ticket's stages; the last one completes the ticket. */
   private async syncAssetTicket(form: { assetRequestId?: string | null }, user: any) {
