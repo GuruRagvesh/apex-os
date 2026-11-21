@@ -29,7 +29,12 @@ Items on the Night Blue dashboards that cannot be computed from stored data. Eac
 
 ## 05 Accounts and Projects
 
-- (none yet)
+- Active Accounts (KPI, "—"): needs an `Account` model (no account table, no `tickets.accountId` / `projects.accountId`).
+- Outputs Delivered (KPI, "—"): needs a `Deliverable` model or an output quantity on `Ticket`.
+- Hours by Account (chart 2, "Not available yet"): needs an `Account` model and an account on `Ticket` or `Project`.
+- Hours vs Outputs by Account (chart 4, "Not available yet"): needs an `Account` model and a `Deliverable` model / output quantity.
+- Account split of "Hours by Month and Account" (chart 1) and "Hours by Department and Account" (chart 3): needs an `Account` model; both charts show the hours split into "In a project" and "No project" instead.
+- Business and Account filters: rendered disabled with "All" (no `Business` / `Account` model).
 
 ## 07 Assets
 

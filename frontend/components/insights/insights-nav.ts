@@ -26,7 +26,7 @@ export const INSIGHTS_DASHBOARDS: InsightsDashboardEntry[] = [
   { key: 'tickets', number: '04', label: 'Tickets', href: '/insights/tickets', icon: Ticket },
   { key: 'people', number: '06', label: 'People', href: '/insights/people', icon: Users },
   { key: 'workday', number: '03', label: 'Workday', href: '/insights/workday', icon: Clock },
-  { key: 'projects', number: '05', label: 'Projects', href: '/insights/projects', icon: FolderKanban },
+  { key: 'projects', number: '05', label: 'Accounts and Projects', href: '/insights/projects', icon: FolderKanban },
 ];
 
 /** Switcher entries this user may open: the switch is on and the role may read it. */

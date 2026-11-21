@@ -306,3 +306,21 @@ Cut from `feat/insights-03-workday`. Question the page answers: "Which projects 
 | `git diff --check 0c42ecbd HEAD` | clean |
 | My Attendance, Attendance Console, monthly report, prisma, app module, sidebar, settings | untouched by this change |
 | Screenshot | `docs/insights/screenshots/night-blue/01-attendance.png`. It was taken at 1440px from the local build, on a throwaway database, with synthetic people and records. |
+
+## Night Blue: 05 Accounts and Projects (`feat/insights-05-projects`, 21 Nov 2026)
+
+**Built**
+- Backend: `GET /insights/projects/dashboard` (own controller, GET only, no-store, 404 while `projects` is off). Counting in `projects/projects-dashboard.ts`; reads, scope and filters in `projects-insights.service.ts` (`dashboard`); words, flag rules and not-available reasons in `projects.definitions.ts`. The older `GET /insights/projects` is unchanged and no longer called by a page.
+- Frontend: `components/insights/projects/projects-dashboard-screen.tsx` on `NightBlueDashboard` (six KPIs, six charts). Old `projects-insights-screen.tsx` and `projects-words.ts` removed. Switcher label "Accounts and Projects" (route and key unchanged).
+- Decisions P1 to P12; `NOT_AVAILABLE.md` section 05.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Backend typecheck | PASS |
+| Frontend typecheck | PASS for 05. Errors remain only in other dashboards not yet redesigned (data-health, leave, people, tickets, workday). |
+| Unit `test/unit/insights` | PASS, 14 suites, 220 tests (new `insights-projects-dashboard.spec.ts`). |
+| PostgreSQL `i5` + `i5n` | PASS, 58 of 58 (throwaway DB on port 55477). `i5n` compares every numeric KPI with count-only SQL for company, team lead, manager and employee across Today, week, month and year; seeds a 15.5 h running timer, "No project" and "No department" rows; scope and never-writes. |
+| `verify-insights-night-blue.mjs` | 05 checks PASS. One failure outside 05: "no green or amber status colours" (data-health and leave screens, not yet redesigned). |
+| ESLint (changed files) | 0 errors (backend: existing constructor-parameter warnings only). |
