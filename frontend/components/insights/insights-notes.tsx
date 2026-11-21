@@ -1,65 +1,37 @@
 'use client';
 
+// Whole-page states for an insights page, in the Night Blue card style:
+//   NotAvailable    switch off (404) or not for this role (403)
+//   ProcessingOff   attendance processing is not official, so the server sent no numbers
+//   LoadFailed      any other error, with a retry button
+// and InsightsQueryView, which picks one of them for a dashboard's one query.
 import type { ReactNode } from 'react';
-import { Clock, Info, Lock, PowerOff, RefreshCw } from 'lucide-react';
-import type { Audience } from './insights-types';
+import type { UseQueryResult } from '@tanstack/react-query';
+import { Info, Lock, PowerOff, RefreshCw } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { isNotAvailableError } from './insights-api';
+import type { InsightsEnvelope } from './insights-types';
+import { cardBoxStyle, IconSquare } from './kit-parts';
+import { NB, NB_TEXT } from './tokens';
 
-/** Plain bordered chip: who these numbers are about. */
-export function YouAreSeeing({ audience, departmentName }: { audience: Audience | null | undefined; departmentName?: string | null }) {
-  if (!audience) return null;
-  let scope: string;
-  if (audience.kind === 'TEAM') scope = 'My team';
-  else if (audience.kind === 'SELF') scope = 'Only me';
-  else if (audience.departmentId) scope = departmentName ?? 'One department';
-  else scope = 'Whole company';
+function StatePanel({ icon, title, children }: { icon: LucideIcon; title: string; children?: ReactNode }) {
   return (
-    <span className="inline-flex h-9 items-center rounded-control border border-[var(--border-secondary)] bg-[var(--surface-card)] px-3 text-sm font-semibold text-apex-muted">
-      Scope: {scope}
-    </span>
-  );
-}
-
-/** "As of 10:42": when the numbers were last worked out. */
-export function AsOf({ time }: { time: string | null | undefined }) {
-  if (!time) return null;
-  return (
-    <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums text-apex-muted">
-      <Clock size={12} aria-hidden="true" />
-      As of {time}
-    </span>
-  );
-}
-
-/** Badge for a month that is not closed. */
-export function OpenMonthBadge() {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--warning-bg)] px-3 py-1 text-xs font-semibold text-[var(--warning-text)]">
-      <Info size={12} aria-hidden="true" />
-      Numbers can still change
-    </span>
-  );
-}
-
-function StatePanel({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
-  return (
-    <div className="flex min-h-[240px] flex-col items-center justify-center gap-2 rounded-[12px] border border-[var(--border-secondary)] bg-[var(--surface-card)] p-8 text-center">
-      <span className="text-[var(--text-tertiary)]" aria-hidden="true">
-        {icon}
-      </span>
-      <p className="text-md font-semibold text-apex-text">{title}</p>
+    <div className="flex min-h-[240px] flex-col items-center justify-center gap-3 p-8 text-center" style={cardBoxStyle(false)}>
+      <IconSquare icon={icon} size={40} />
+      <p className="font-semibold" style={{ fontSize: NB_TEXT.chartTitle, color: NB.text }}>
+        {title}
+      </p>
       {children}
     </div>
   );
 }
 
-/** The dashboard's switch is off for this user, or the role may not open it. */
 export function NotAvailable() {
-  return <StatePanel icon={<Lock size={18} />} title="Not available yet" />;
+  return <StatePanel icon={Lock} title="Not available yet" />;
 }
 
-/** Processing is not official, so the server sent no numbers. Exactly one sentence. */
 export function ProcessingOff() {
-  return <StatePanel icon={<PowerOff size={18} />} title="Attendance processing is not switched on, so there are no numbers yet." />;
+  return <StatePanel icon={PowerOff} title="Attendance processing is not switched on, so there are no numbers yet." />;
 }
 
 /** The line shown for a number or card whose source dashboard is switched off. */
@@ -80,15 +52,39 @@ export function NotSwitchedOn() {
 
 export function LoadFailed({ onRetry }: { onRetry: () => void }) {
   return (
-    <StatePanel icon={<Info size={18} />} title="The numbers could not be loaded.">
+    <StatePanel icon={Info} title="The numbers could not be loaded.">
       <button
         type="button"
         onClick={onRetry}
-        className="mt-2 inline-flex h-9 items-center gap-2 rounded-control border border-[var(--border-secondary)] bg-[var(--surface-card)] px-4 text-sm font-semibold text-apex-text hover:bg-[var(--bg-tertiary)]"
+        className="inline-flex h-9 items-center gap-2 rounded-full px-4 font-semibold"
+        style={{ fontSize: NB_TEXT.body, background: NB.brand, color: NB.onBrand }}
       >
         <RefreshCw size={14} aria-hidden="true" />
         Try again
       </button>
     </StatePanel>
   );
+}
+
+/**
+ * Turns a dashboard's one query into what to show:
+ *  - 404 / 403 → "Not available yet";
+ *  - any other failure → a retry panel;
+ *  - data null (processing not official) → one sentence;
+ *  - otherwise children, with data undefined while loading (cards show placeholders).
+ */
+export function InsightsQueryView<T>({
+  query,
+  children,
+}: {
+  query: UseQueryResult<InsightsEnvelope<T>>;
+  children: (data: T | undefined, envelope: InsightsEnvelope<T> | undefined) => ReactNode;
+}) {
+  if (query.isError) {
+    if (isNotAvailableError(query.error)) return <NotAvailable />;
+    return <LoadFailed onRetry={() => void query.refetch()} />;
+  }
+  const envelope = query.data;
+  if (envelope && envelope.data == null) return <ProcessingOff />;
+  return <>{children(envelope?.data ?? undefined, envelope)}</>;
 }
