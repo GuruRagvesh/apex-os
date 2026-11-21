@@ -116,6 +116,21 @@ describe('attendance dashboard (Night Blue) payload', () => {
     ]);
   });
 
+  it('people with no department form their own group, never dropped; groups add up to the KPI', () => {
+    const days = [...DAYS, row('n1', '2026-11-19', inDay(null)), row('n1', '2026-11-18', inDay(300, 5))];
+    const out = buildAttendanceDashboard(input({ days, forgotPunchOut: [{ userId: 'n1' }] }));
+    expect(out.charts.presentVsExpected).toEqual([
+      { id: 'da', name: 'Alpha', present: 2, expected: 2 },
+      { id: 'db', name: 'Beta', present: 0, expected: 1 },
+      { id: null, name: null, present: 1, expected: 1 },
+    ]);
+    const kpi = out.kpis.present as { value: number; of: number };
+    expect(out.charts.presentVsExpected.reduce((n, g) => n + g.present, 0)).toBe(kpi.value);
+    expect(out.charts.presentVsExpected.reduce((n, g) => n + g.expected, 0)).toBe(kpi.of);
+    expect(out.charts.hoursVsLate.rows).toContainEqual(expect.objectContaining({ id: null, name: null, people: 1 }));
+    expect(out.charts.pendingByDepartment).toContainEqual({ id: null, name: null, fixRequests: 0, forgotPunchOut: 1 });
+  });
+
   it('a longer period counts person-days, and Absent is settled past days only', () => {
     const out = buildAttendanceDashboard(
       input({ kind: 'week', key: '2026-11-16', from: '2026-11-16', to: '2026-11-22', hoursSpan: { from: '2026-11-16', to: '2026-11-19' } }),
