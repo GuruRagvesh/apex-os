@@ -18,15 +18,20 @@ import {
   weeksOfMonth,
 } from '../insights-period';
 import { classifyDay, type DayFacts } from './attendance-day';
+import { buildAttendanceDashboard, todayHoursSpan } from './attendance-dashboard';
 import {
   APPROVED_FIX_REQUEST_STATUSES,
   CLOSED_MONTH_STATUSES,
+  FORGOT_PUNCH_OUT_FLAG,
   NEEDS_REVIEW_STATE,
   OPEN_FIX_REQUEST_STATUSES,
   REJECTED_FIX_REQUEST_STATUSES,
 } from './attendance.definitions';
 import type {
+  AttendanceDashboardData,
   Audience,
+  DashboardPeriodKind,
+  DashboardSpan,
   DepartmentRef,
   InsightsEnvelope,
   MonthData,
@@ -34,8 +39,34 @@ import type {
   MyData,
   MyDayState,
   TodayData,
+  SeriesBucket,
   YearData,
 } from './attendance-insights.types';
+
+/** Query of GET /insights/attendance/dashboard. Every field only narrows or picks a period. */
+export interface DashboardQuery {
+  period?: DashboardPeriodKind;
+  date?: string;
+  month?: string;
+  fy?: string;
+  departmentId?: string;
+  personId?: string;
+  /** 'me': the reader's own numbers only (My attendance), whatever their role. */
+  view?: 'me';
+}
+
+interface DashboardPeriod {
+  kind: DashboardPeriodKind;
+  key: string;
+  from: string;
+  to: string;
+  until: string;
+  series: { bucket: SeriesBucket; keys: string[] };
+  hoursSpan: DashboardSpan;
+  scatterSpan: DashboardSpan;
+  /** Days of stored records to read. */
+  load: DashboardSpan;
+}
 
 /** Stored-row fields this service reads. Never anything else from daily_attendance. */
 const DAY_SELECT = {
@@ -143,6 +174,20 @@ export class AttendanceInsightsService {
     const period = monthPeriod(this.tva, month);
     if (period.isFuture) throw new BadRequestException('month cannot be in the future');
     return this.envelope(scope, () => this.buildMe(viewer.id, period.month));
+  }
+
+  /**
+   * The Night Blue dashboard: six KPIs and six charts for one period.
+   * Everyone with the switch on may open it; employees see only themselves.
+   * The Department and Person filters narrow the reader's scope, never widen it.
+   */
+  async dashboard(viewer: any, query: DashboardQuery = {}): Promise<InsightsEnvelope<AttendanceDashboardData>> {
+    if (!viewer?.id) throw new BadRequestException();
+    const base: InsightsScope =
+      query.view === 'me' ? { audience: 'SELF', viewerId: viewer.id, userIds: [viewer.id] } : await this.scopes.resolve(viewer);
+    const scope = this.scopes.narrow(base, { departmentId: query.departmentId, personId: query.personId });
+    const period = this.dashboardPeriod(query);
+    return this.envelope(scope, () => this.buildDashboard(base, scope, period));
   }
 
   // ── Envelope and processing guard ───────────────────────────────────────
@@ -434,6 +479,96 @@ export class AttendanceInsightsService {
         month,
         state: (reached(month) ? closeByMonth.get(month) ?? 'OPEN' : 'NOT_REACHED') as MonthState,
       })),
+    };
+  }
+
+  // ── Night Blue dashboard ────────────────────────────────────────────────
+
+  private dashboardPeriod(query: DashboardQuery): DashboardPeriod {
+    const today = this.tva.companyToday();
+    const kind = query.period ?? 'today';
+    const pickDate = () => {
+      const date = query.date ? assertBusinessDate(query.date) : today;
+      if (date > today) throw new BadRequestException('date cannot be in the future');
+      return date;
+    };
+    if (kind === 'today') {
+      const date = pickDate();
+      const week = reportingWeek(this.tva, date);
+      const hoursSpan = todayHoursSpan(date);
+      return {
+        kind, key: date, from: date, to: date, until: date,
+        series: { bucket: 'day', keys: this.weekDays(week.from) },
+        hoursSpan,
+        scatterSpan: { from: week.from, to: date },
+        load: { from: hoursSpan.from < week.from ? hoursSpan.from : week.from, to: date },
+      };
+    }
+    if (kind === 'week') {
+      const week = reportingWeek(this.tva, pickDate());
+      const until = week.to < today ? week.to : today;
+      const span = { from: week.from, to: until };
+      return { kind, key: week.from, from: week.from, to: week.to, until, series: { bucket: 'day', keys: this.weekDays(week.from) }, hoursSpan: span, scatterSpan: span, load: span };
+    }
+    if (kind === 'month') {
+      const period = monthPeriod(this.tva, query.month);
+      if (period.isFuture) throw new BadRequestException('month cannot be in the future');
+      const until = period.isCurrent ? period.today : period.to;
+      const span = { from: period.from, to: until };
+      return { kind, key: period.month, from: period.from, to: period.to, until, series: { bucket: 'day', keys: period.days }, hoursSpan: span, scatterSpan: span, load: span };
+    }
+    const period = financialYearPeriod(this.tva, query.fy);
+    if (period.from > period.today) throw new BadRequestException('fy cannot be in the future');
+    const span = { from: period.from, to: period.soFar };
+    return { kind: 'year', key: period.label, from: period.from, to: period.to, until: period.soFar, series: { bucket: 'month', keys: period.months }, hoursSpan: span, scatterSpan: span, load: span };
+  }
+
+  private async buildDashboard(base: InsightsScope, scope: InsightsScope, period: DashboardPeriod): Promise<AttendanceDashboardData> {
+    const monthStart = `${period.until.slice(0, 7)}-01`;
+    const [days, fixRequests, forgotPunchOut, options] = await Promise.all([
+      this.loadDays(scope, period.load.from, period.load.to),
+      this.prisma.attendanceRegularization.findMany({
+        where: { ...this.scopes.rowUserFilter(scope), ...this.notViewer(scope), status: { in: [...OPEN_FIX_REQUEST_STATUSES] as any } },
+        select: { userId: true },
+      }),
+      // Same rule as Today's "Pending approvals": this month's missing punch-outs still to check.
+      this.prisma.dailyAttendance.findMany({
+        where: {
+          ...this.scopes.rowUserFilter(scope),
+          date: { gte: dateOnly(monthStart), lte: dateOnly(period.until) },
+          evaluationState: NEEDS_REVIEW_STATE as any,
+          exceptionFlags: { has: FORGOT_PUNCH_OUT_FLAG },
+        },
+        select: { userId: true },
+      }),
+      this.filterOptions(base),
+    ]);
+    const people = await this.people([...new Set([...days, ...fixRequests, ...forgotPunchOut].map((row) => row.userId))]);
+    const built = buildAttendanceDashboard({
+      ...period,
+      days,
+      departmentOf: (userId) => people.get(userId)?.department ?? { id: null, name: null },
+      fixRequests,
+      forgotPunchOut,
+      clock: (at) => this.clock(at),
+    });
+    return {
+      ...built,
+      filters: { departmentId: scope.filter?.departmentId ?? null, personId: scope.filter?.personId ?? null, ...options },
+    };
+  }
+
+  /** Filter choices: active people in the reader's whole (unfiltered) scope, and their departments. */
+  private async filterOptions(base: InsightsScope): Promise<Pick<AttendanceDashboardData['filters'], 'departments' | 'people'>> {
+    const users = (await this.prisma.user.findMany({
+      where: { ...this.scopes.userFilter(base), isActive: true },
+      select: { id: true, name: true, department: { select: { id: true, name: true } } },
+    })) as Array<{ id: string; name: string; department: { id: string; name: string } | null }>;
+    const departments = new Map<string, DepartmentRef>();
+    for (const u of users) if (u.department) departments.set(u.department.id, { id: u.department.id, name: u.department.name });
+    return {
+      departments: [...departments.values()].sort(byDepartmentName),
+      people: users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department?.id ?? null })).sort(byName),
     };
   }
 
