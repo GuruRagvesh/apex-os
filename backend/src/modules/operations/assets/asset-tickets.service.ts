@@ -6,10 +6,9 @@ import { TicketsService } from '../tickets/tickets.service';
 import { AssetMailService } from './asset-mail.service';
 import { hasLeftCompany } from './asset-states';
 import {
-  assetTicketStages, AssetTicketItem, AssetTicketKind, DECISION_REASONS, describeItem, extraWaiting, formPurposesFor, HeldAsset, KIND_LABEL, KIND_OF_REQUEST_TYPE,
-  planAssetTicket, planDecision, REQUEST_TYPE_OF, RETURN_REASON_LABEL, Stage,
+  assetTicketStages, AssetTicketItem, AssetTicketKind, DECISION_REASONS, describeItem, formPurposesFor, HeldAsset, KIND_LABEL, KIND_OF_REQUEST_TYPE,
+  planAssetTicket, planDecision, REQUEST_TYPE_OF, RETURN_REASON_LABEL,
 } from './asset-ticket-rules';
-import { loadFreeAssets, loadIssueNeeds } from './asset-ticket-picks';
 import { AssetsService } from './assets.service';
 import { loadStock } from './asset-stock';
 import { HR_REMINDER_LIMIT, hrReminderDue } from './asset-ticket-reminders';
@@ -19,22 +18,6 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 const roleOf = (user: any) => user?.role?.name ?? user?.role ?? '';
 const dayText = (date: Date | null | undefined) => date ? new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(date) : '';
 const STATUS_OF_DECISION: Record<string, string> = { ACCEPTED: 'ACCEPTED', PARTIAL: 'PARTIALLY_ACCEPTED', REJECTED: 'REJECTED' };
-const MAX_EXTRA_WAITING = 5;
-const cleanText = (value: unknown, max: number) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
-const EXTRA_HINT = 'Extra asset request with HR';
-
-/** The profile's "Requested assets" status: where the ticket is, in the employee's words. */
-const PROFILE_STATUS: Record<string, string> = {
-  DECISION: 'Waiting for HR approval', FORM_SENT: 'Approved · HR is preparing your assets', NEW_ISSUED: 'Approved · HR is preparing your new asset',
-  FORM_FILLED: 'Asset form waiting to be filled', OLD_RETURNED: 'Old asset to be handed over', COMPLETED: 'HR is checking',
-};
-export function profileStatus(stages: Stage[], completed: boolean) {
-  if (stages.some((stage) => stage.state === 'rejected')) return { state: 'REJECTED' as const, label: 'Rejected' };
-  if (completed) return { state: 'COMPLETED' as const, label: 'Completed' };
-  const current = stages.find((stage) => stage.state === 'current');
-  const label = current?.hint === EXTRA_HINT ? EXTRA_HINT : PROFILE_STATUS[current?.key ?? ''] ?? current?.label ?? 'Open';
-  return { state: 'OPEN' as const, label };
-}
 
 /**
  * Asset tickets: raised under Help, routed to HR (the asset ticket handlers), decided
@@ -111,22 +94,18 @@ export class AssetTicketsService {
       select: { id: true, formCode: true, purpose: true, status: true, sentAt: true, submittedAt: true, verifiedAt: true },
     });
     const canDecide = await this.canDecide(user);
-    const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
-    const { stages, completed } = assetTicketStages(kind, request, forms, extraWaiting(items, forms));
-    const canSendForms = canDecide && ['ACCEPTED', 'PARTIAL'].includes(request.decision ?? '') && !completed;
+    const { stages, completed } = assetTicketStages(kind, request, forms);
     // For HR deciding a new asset or a replacement: how many of each requested kind are free now.
     const stock = canDecide && kind !== 'RETURN' ? await loadStock(this.prisma).catch(() => []) : [];
     return {
       id: request.id, kind, kindLabel: KIND_LABEL[kind], status: request.status, createdAt: request.createdAt,
-      items,
+      items: (request.requestedItems ?? []) as unknown as AssetTicketItem[],
       returnReason: request.returnReason, lastWorkingDay: request.lastWorkingDay, handlerName: request.adminOwner,
       requester: { id: request.employeeId, name: request.employeeName, department: request.department },
       decision: request.decision, decisionNote: request.decisionNote, decidedByName: request.decidedByName, decidedAt: request.decidedAt,
       stages, completed, forms, reasons: DECISION_REASONS,
       canDecide: canDecide && !request.decision,
-      canSendForms,
-      // What HR still has to pick from stock and send pre-filled on an issuance form.
-      needs: canSendForms && kind !== 'RETURN' ? await loadIssueNeeds(this.prisma, request) : [],
+      canSendForms: canDecide && ['ACCEPTED', 'PARTIAL'].includes(request.decision ?? '') && !completed,
       formPurposes: formPurposesFor(kind),
       stock: stock.map(({ key, label, available, total }) => ({ key, label, available, total })),
     };
@@ -180,8 +159,7 @@ export class AssetTicketsService {
     const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
     if (!request?.ticketId || !['ACCEPTED', 'PARTIAL'].includes(request.decision ?? '') || request.status === 'COMPLETED') return;
     const forms = await this.prisma.assetForm.findMany({ where: { assetRequestId: request.id }, select: { purpose: true, status: true, sentAt: true, submittedAt: true, verifiedAt: true } });
-    const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
-    const { completed } = assetTicketStages(KIND_OF_REQUEST_TYPE[request.requestType], request, forms, extraWaiting(items, forms));
+    const { completed } = assetTicketStages(KIND_OF_REQUEST_TYPE[request.requestType], request, forms);
     if (!completed) return;
     const claimed = await this.prisma.assetRequest.updateMany({ where: { id: request.id, status: { not: 'COMPLETED' } }, data: { status: 'COMPLETED' } });
     if (!claimed.count) return;
@@ -190,119 +168,6 @@ export class AssetTicketsService {
       title: `Your asset ticket ${request.requestCode} is complete`, message: 'Every asset on it has been issued or checked in.',
       type: NotificationType.SUCCESS, link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket', dedupeKey: `asset-ticket-completed:${request.id}`,
     }).catch(() => undefined);
-  }
-
-  /**
-   * HR, after approving: the free assets of each approved type, to pick the exact ones
-   * for the issuance form. `remaining` is how many are still to pick per type.
-   */
-  async freeAssets(user: any, requestId: string) {
-    if (!(await this.canDecide(user))) throw new ForbiddenException('Only HR can pick assets for an asset ticket.');
-    const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
-    if (!request?.ticketId) throw new NotFoundException('Asset ticket not found.');
-    if (!['ACCEPTED', 'PARTIAL'].includes(request.decision ?? '')) throw new BadRequestException('Approve the asset ticket first.');
-    const needs = await loadIssueNeeds(this.prisma, request);
-    const free = await loadFreeAssets(this.prisma, needs.map((need) => need.key));
-    return needs.map((need) => ({ ...need, assets: free.filter((asset) => asset.typeKey === need.key) }));
-  }
-
-  /**
-   * The employee, while filling in an issuance form from their ticket: "Ask for one more
-   * asset". It is added to the same ticket as its own line and HR is told; HR approves or
-   * rejects it on the ticket, then picks it and sends a second pre-filled form.
-   */
-  async requestExtra(user: any, formId: string, body: any) {
-    const form = await this.prisma.assetForm.findUnique({ where: { id: formId }, select: { id: true, recipientId: true, recipientName: true, purpose: true, status: true, assetRequestId: true } });
-    if (!form) throw new NotFoundException('Asset form not found.');
-    if (form.recipientId !== user?.id) throw new ForbiddenException('Only the employee this form was sent to can ask for more.');
-    if (form.purpose !== 'ASSIGN' || form.status !== 'SENT' || !form.assetRequestId) throw new BadRequestException('You can ask for one more asset only while filling in an issuance form from your asset ticket.');
-    const request = await this.prisma.assetRequest.findUnique({ where: { id: form.assetRequestId } });
-    if (!request?.ticketId || KIND_OF_REQUEST_TYPE[request.requestType] !== 'NEW' || request.status === 'COMPLETED' || !['ACCEPTED', 'PARTIAL'].includes(request.decision ?? '')) {
-      throw new BadRequestException('This asset ticket can no longer take more requests. Raise a new asset ticket under Help.');
-    }
-    const typeName = (await this.typeNames()).find((name) => name.toUpperCase() === String(body?.assetType ?? '').trim().toUpperCase());
-    if (!typeName) throw new BadRequestException('Choose the asset type from the list.');
-    const quantity = Number(body?.quantity ?? 1);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 5) throw new BadRequestException('Quantity must be a whole number from 1 to 5.');
-    const reason = cleanText(body?.reason, 300);
-    if (!reason) throw new BadRequestException('Say why you need it.');
-    const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
-    if (items.filter((item) => item.extra && (item.given === undefined || item.given === null)).length >= MAX_EXTRA_WAITING) {
-      throw new BadRequestException('HR has not answered your earlier requests yet. Wait for them first.');
-    }
-    const extra: AssetTicketItem = { assetType: typeName, quantity, note: reason, extra: true, requestedAt: new Date().toISOString() };
-    // Written only if nobody changed the ticket meanwhile.
-    const saved = await this.prisma.assetRequest.updateMany({ where: { id: request.id, updatedAt: request.updatedAt }, data: { requestedItems: [...items, extra] as any } });
-    if (!saved.count) throw new ConflictException('Your asset ticket just changed. Try again.');
-
-    const line = describeItem('NEW', extra);
-    const ticket = await this.prisma.ticket.findUnique({ where: { id: request.ticketId }, select: { assignedToId: true } });
-    const people = new Set([ticket?.assignedToId, ...(await this.mail.handlers()).map((handler) => handler.id)].filter(Boolean) as string[]);
-    for (const personId of people) {
-      await this.notifications.sendNotification(personId, 'assetForm', {
-        title: `${form.recipientName} asked for one more asset (${request.requestCode})`, message: line,
-        type: NotificationType.WARNING, link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket',
-        dedupeKey: `asset-ticket-extra:${request.id}:${extra.requestedAt}:${personId}`,
-      }).catch(() => undefined);
-    }
-    return { ok: true, line };
-  }
-
-  /** HR approves or rejects one extra asset the employee asked for later. */
-  async decideExtra(user: any, requestId: string, body: any) {
-    if (!(await this.canDecide(user))) throw new ForbiddenException('Only HR can decide asset tickets.');
-    const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
-    if (!request?.ticketId) throw new NotFoundException('Asset ticket not found.');
-    if (request.status === 'COMPLETED') throw new BadRequestException('This asset ticket is already complete.');
-    const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
-    const index = Number(body?.index);
-    const item = Number.isInteger(index) ? items[index] : undefined;
-    if (!item?.extra) throw new BadRequestException('That is not an extra asset request.');
-    if (item.given === true || item.given === false) throw new ConflictException('This request was already decided. Refresh to see it.');
-    const give = body?.give === true;
-    let note: string | null = null;
-    if (!give) {
-      const reason = String(body?.reason ?? '').toUpperCase();
-      const free = cleanText(body?.note, 500);
-      if (!DECISION_REASONS[reason]) throw new BadRequestException('Choose a reason.');
-      if (reason === 'OTHER' && !free) throw new BadRequestException('Add a note for "Other".');
-      note = reason === 'OTHER' ? free : `${DECISION_REASONS[reason]}${free ? `: ${free}` : ''}`;
-    }
-    const next = items.map((entry, i) => (i === index ? { ...entry, given: give, decidedAt: new Date().toISOString(), decisionNote: note } : entry));
-    const saved = await this.prisma.assetRequest.updateMany({ where: { id: request.id, updatedAt: request.updatedAt }, data: { requestedItems: next as any } });
-    if (!saved.count) throw new ConflictException('This asset ticket just changed. Refresh and try again.');
-    const line = describeItem('NEW', item);
-    await this.notifications.sendNotification(request.employeeId!, 'assetForm', {
-      title: give ? `HR approved your extra asset (${request.requestCode})` : `HR did not approve your extra asset (${request.requestCode})`,
-      message: give ? `${line}. HR will send you a form for it.` : `${line}. ${note}`,
-      type: give ? NotificationType.SUCCESS : NotificationType.WARNING, link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket',
-      dedupeKey: `asset-ticket-extra-decided:${request.id}:${index}`,
-    }).catch(() => undefined);
-    // A rejection can be the last thing holding the ticket open.
-    await this.syncStage(request.id, user);
-    return this.forTicket(user, request.ticketId);
-  }
-
-  /** The profile's "Requested assets": a person's asset tickets and where each one is. Admins, or the person. */
-  async forUser(user: any, userId: string) {
-    if (!ADMIN_ROLES.includes(roleOf(user)) && user?.id !== userId) throw new ForbiddenException('You can only view your own asset requests.');
-    const requests = await this.prisma.assetRequest.findMany({ where: { employeeId: userId, ticketId: { not: null } }, orderBy: { createdAt: 'desc' }, take: 50 });
-    if (!requests.length) return [];
-    const forms = await this.prisma.assetForm.findMany({
-      where: { assetRequestId: { in: requests.map((request) => request.id) } },
-      select: { assetRequestId: true, purpose: true, status: true, sentAt: true, submittedAt: true, verifiedAt: true },
-    });
-    return requests.map((request) => {
-      const kind = KIND_OF_REQUEST_TYPE[request.requestType];
-      const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
-      const own = forms.filter((form) => form.assetRequestId === request.id);
-      const { stages, completed } = assetTicketStages(kind, request, own, extraWaiting(items, own));
-      return {
-        id: request.id, ticketId: request.ticketId, code: request.requestCode, kind, kindLabel: KIND_LABEL[kind], createdAt: request.createdAt,
-        items: items.map((item) => ({ text: describeItem(kind, item), given: item.given ?? null, extra: Boolean(item.extra) })),
-        status: profileStatus(stages, completed),
-      };
-    });
   }
 
   /**

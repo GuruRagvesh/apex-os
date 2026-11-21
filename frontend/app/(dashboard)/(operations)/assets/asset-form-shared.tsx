@@ -26,8 +26,6 @@ export type AssetForm = {
   sentById: string; sentByName: string; sentAt: string; emailSentAt: string | null; reminderCount?: number; lastReminderAt?: string | null; submittedAt: string | null;
   acknowledgementText: string | null; acknowledgedAt: string | null; verifiedByName: string | null; verifiedAt: string | null;
   adminRemark: string | null; cancelledByName: string | null; cancelledAt: string | null; cancelReason: string | null;
-  /** The asset ticket this form was sent from, if any. */
-  assetRequestId?: string | null;
   items: AssetFormItem[];
 };
 

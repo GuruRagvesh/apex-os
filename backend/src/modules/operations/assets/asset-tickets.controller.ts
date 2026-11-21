@@ -19,8 +19,4 @@ export class AssetTicketsController {
   @Post() create(@CurrentUser() user: any, @Body() body: any) { return this.assetTickets.create(user, body); }
   @Get('by-ticket/:ticketId') forTicket(@CurrentUser() user: any, @Param('ticketId') ticketId: string) { return this.assetTickets.forTicket(user, ticketId); }
   @Post(':id/decide') decide(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) { return this.assetTickets.decide(user, id, body); }
-  @Get('users/:userId') forUser(@CurrentUser() user: any, @Param('userId') userId: string) { return this.assetTickets.forUser(user, userId); }
-  @Get(':id/free-assets') freeAssets(@CurrentUser() user: any, @Param('id') id: string) { return this.assetTickets.freeAssets(user, id); }
-  @Post(':id/extra-decision') decideExtra(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) { return this.assetTickets.decideExtra(user, id, body); }
-  @Post('from-form/:formId/extra') requestExtra(@CurrentUser() user: any, @Param('formId') formId: string, @Body() body: any) { return this.assetTickets.requestExtra(user, formId, body); }
 }
