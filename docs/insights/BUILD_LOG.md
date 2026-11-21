@@ -124,3 +124,20 @@ Cut from `feat/insights-attendance`. Question the page answers: "Who is off, how
 | `git diff --check 0c42ecbd HEAD` | clean |
 | My Attendance, Attendance Console, monthly report, prisma, app module, sidebar, settings | untouched by this change |
 | Screenshot | `docs/insights/screenshots/night-blue/01-attendance.png`. It was taken at 1440px from the local build, on a throwaway database, with synthetic people and records. |
+
+## Night Blue: 02 Leave (`feat/insights-02-leave`, 21 Nov 2026)
+
+**Built**
+- Backend: `GET /insights/leave/dashboard` (`period` week/month/year, `date`, `month`, `fy`, `departmentId` incl. `no-department`, `personId`) in `leave/leave-insights.controller.ts`. Counting in `leave/leave-dashboard.ts` (pure); reads in `LeaveInsightsService.dashboard`, all through `InsightsScopeService` (`resolve`, `narrow`, `rowUserFilter`, `userFilter`). Flag rules `LEAVE_FLAG_RULES` and the new Avg Approval Time definition in `leave.definitions.ts` (proposed). Empty department group from `insights-shared.definitions.ts`. Older `GET /insights/leave` unchanged; no page calls it now.
+- Frontend: `components/insights/leave/leave-dashboard-screen.tsx` on `NightBlueDashboard` (six KPIs, six charts). Old `leave-insights-screen.tsx` and `leave-words.ts` removed; `leave-types.ts` and `leave-api.ts` rewritten. Route page is a thin adapter.
+- Docs: decisions LN1 to LN12, `NOT_AVAILABLE.md` 02 section.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Backend / frontend typecheck | PASS / PASS |
+| Unit `test/unit/insights*` | PASS, 120 of 120. New: `insights-leave-dashboard.spec.ts` (payload, every flag boundary, empty group, scope and filters). |
+| PostgreSQL `i2`, `i2b`, `i2c`, `i2n` (throwaway port 55472) | PASS, 71 of 71. `i2n` compares all six KPIs with count-only SQL for company, HR, team lead and manager views across week, month, last month and year; proves the "No department" group and its filter; scope (manager sees only reports; employee refused; filters never widen); no writes. |
+| `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 35 of 35 (leave screen discovered). |
+| ESLint on changed files | 0 errors (backend: the repo's usual `no-unused-vars` warnings on constructor parameters and type signatures). |
