@@ -310,3 +310,35 @@ Cut from `feat/insights-05-projects`. Question the page answers: "Who has which 
 **Skipped / notes**
 - Mobile SIM subscriptions and recharges are not read (recharge amounts are not to be shown; phones as items come from `CompanyAsset`).
 - Seen in existing code (report only, not changed): logging a repair sets the item IN_REPAIR without closing its hand-out, and marking the repair COMPLETED sets the item AVAILABLE while the hand-out stays open, so the item reads "available" yet held (`assets.service.ts:374`, `:450`); imported repairs get the import day as their report date (`asset-workbook.service.ts:425`); requests store an employee code or a user id in the same field (`assets.service.ts:395`); Inventory and profiles link holders by fuzzy name match (`asset-allocation-user-match.ts`), which can attach an item to the wrong person when names are close; rent records have no paid date or due date.
+---
+
+## Night Blue redesign: kit + 01 Attendance (`feat/insights-attendance`, 21 Nov 2026)
+
+**Built**
+- Backend:
+  - `GET /insights/attendance/dashboard` (`period`, `date`, `month`, `fy`, `departmentId`, `personId`, `view=me`). It returns six KPIs, six chart series, server-side flags and the filter choices.
+  - The counting is in `attendance/attendance-dashboard.ts` and reuses `classifyDay`.
+  - Flag rules are in `attendance.definitions.ts` (`ATTENDANCE_FLAG_RULES`, proposed).
+  - `InsightsScopeService.narrow` applies the Department and Person filters and never widens the scope.
+  - The older endpoints are unchanged.
+- Frontend:
+  - The old kit is replaced by the Night Blue kit (`docs/insights/NIGHT_BLUE_KIT.md`).
+  - New `app/(dashboard)/insights/layout.tsx` with the insights-only dashboard switcher.
+  - Attendance is on the six-and-six layout. The Today, month and year pages are folded into the Period filter, and My attendance uses the same layout about the reader.
+- Docs: `NOT_AVAILABLE.md` (ten sections, stack order), `NIGHT_BLUE_KIT.md`, decisions N1 to N11.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Backend / frontend typecheck | PASS / PASS |
+| Unit `test/unit/insights*` | PASS, 76 of 76. New: `insights-attendance-dashboard.spec.ts` (payload, flag rules, scope narrowing). |
+| PostgreSQL `i1` + `i1n` | PASS, 68 of 68. `i1n` compares every KPI with a count-only SQL query: company, team lead, manager and employee views, across Today, week, month and year. It also checks scope (a manager sees only reports, an employee only self, filters never widen) and that nothing is written. |
+| Six KPI cards and six chart cards per dashboard | PASS by `scripts/frontend/verify-insights-night-blue.mjs`, 31 of 31 (there is no frontend test runner). |
+| Other `scripts/frontend/verify-*.mjs` | Same as the baseline: all 0 except `verify-attendance-exception-queue.mjs` = 1, which already fails on staging. |
+| Architecture boundaries + self-test | PASS |
+| Lint (insights files) | PASS. The full `npm run lint` fails with 67 errors and 20 warnings in files outside insights, none in insights files. |
+| `next build` | PASS on the retry. The first run stops on a Next.js upgrade notice. |
+| `git diff --check 0c42ecbd HEAD` | clean |
+| My Attendance, Attendance Console, monthly report, prisma, app module, sidebar, settings | untouched by this change |
+| Screenshot | `docs/insights/screenshots/night-blue/01-attendance.png`. It was taken at 1440px from the local build, on a throwaway database, with synthetic people and records. |
