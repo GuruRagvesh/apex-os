@@ -117,11 +117,100 @@ export const MY_NUMBERS: NumberDefinition[] = [
   { id: 'toFix', label: 'Days to fix', info: 'Your days this month with a missing punch, waiting for review.', rule: 'Your days this month waiting for review.' },
 ];
 
+// ── Night Blue dashboard (one layout, six KPIs, six charts) ──────────────────
+
+/** KPI keys of the Night Blue attendance dashboard, in hero order. */
+export const ATTENDANCE_KPI_KEYS = ['present', 'late', 'onLeave', 'absent', 'pendingApprovals', 'avgHours'] as const;
+export type AttendanceKpiKey = (typeof ATTENDANCE_KPI_KEYS)[number];
+
+/** Chart keys of the Night Blue attendance dashboard, in slot order 1-6. */
+export const ATTENDANCE_CHART_KEYS = ['byDay', 'todayByStatus', 'presentVsExpected', 'hoursVsLate', 'lateTrend', 'pendingByDepartment'] as const;
+export type AttendanceChartKey = (typeof ATTENDANCE_CHART_KEYS)[number];
+
+/**
+ * The words on the Night Blue dashboard. The counting is the same as above:
+ * on the Today period the four people numbers count people on that day; on a
+ * week, month or year they count person-days. "Absent" on a longer period is
+ * the settled "Absent days" rule (past days only), exactly as on the old
+ * month and year pages.
+ */
+export const DASHBOARD_NUMBERS: NumberDefinition[] = [
+  { id: 'present', label: 'Present', info: 'Punched in, out of expected.', rule: 'Today: people with a punch-in out of people expected. Longer periods: days in out of expected days.' },
+  { id: 'late', label: 'Late', info: 'Punched in after start time plus grace.', rule: 'Days with a punch-in whose late minutes are above zero, excused or not.' },
+  { id: 'onLeave', label: 'On Leave', info: 'Approved leave, paid or unpaid. A half day counts as half.', rule: 'Approved leave covering the day; a half-day leave counts as half. Leave waiting for approval is not counted.' },
+  { id: 'absent', label: 'Absent', info: 'Expected, no punch and no approved leave.', rule: 'Today: recorded with no punch and no leave. Longer periods: settled past working days recorded as absent or unreported-absence unpaid.' },
+  { id: 'pendingApprovals', label: 'Pending Approvals', info: 'Fix requests waiting, plus missing punch-outs to check.', rule: 'Fix requests still waiting for a decision, plus days this month with a missing punch-out still to check.' },
+  { id: 'avgHours', label: 'Avg Hours Worked', info: 'Average worked time per closed day.', rule: 'Today: average worked time yesterday per person who came in and punched out. Longer periods: average worked time per closed day.' },
+];
+
+/**
+ * "Needs attention" rules. The server decides every flag from these; the page
+ * only draws what it is sent.
+ *
+ * Status: PROPOSED, awaiting owner approval. The thresholds are a first
+ * proposal; changing a number here changes the flag everywhere.
+ */
+export const ATTENDANCE_FLAG_RULES = {
+  /** Present is flagged when it is under this share of expected. */
+  presentBelowShare: 0.8,
+  /** Late is flagged when it is over this share of present. */
+  lateAboveShare: 0.1,
+  /** Absent is flagged when it is over this share of expected. */
+  absentAboveShare: 0.05,
+  /** Pending Approvals is flagged when more than this many wait. */
+  pendingAbove: 10,
+  /** "Present vs Expected by Department" is flagged when any department is under this share of expected. */
+  departmentPresentBelowShare: 0.8,
+  /** "Pending Approvals by Department" is flagged when any department has more than this many waiting. */
+  departmentPendingAbove: 5,
+} as const;
+
+export const ATTENDANCE_FLAG_TEXT: Partial<Record<AttendanceKpiKey | AttendanceChartKey, string>> = {
+  present: 'Present is under 80% of expected.',
+  late: 'More than 10% of people present came late.',
+  absent: 'Absent is over 5% of expected.',
+  pendingApprovals: 'More than 10 approvals are waiting.',
+  presentVsExpected: 'A department is present under 80% of expected.',
+  pendingByDepartment: 'A department has more than 5 approvals waiting.',
+};
+
+export interface FlagInput {
+  present: { value: number | null; of: number | null };
+  late: number | null;
+  absent: number | null;
+  pendingApprovals: number | null;
+  departments: Array<{ present: number; expected: number }>;
+  pendingByDepartment: Array<{ fixRequests: number; forgotPunchOut: number }>;
+}
+
+/** Applies ATTENDANCE_FLAG_RULES. A number that is not known is never flagged. */
+export function attendanceFlags(input: FlagInput): Record<AttendanceKpiKey | AttendanceChartKey, boolean> {
+  const r = ATTENDANCE_FLAG_RULES;
+  const { value: present, of: expected } = input.present;
+  const known = (n: number | null): n is number => n != null;
+  return {
+    present: known(present) && known(expected) && expected > 0 && present < expected * r.presentBelowShare,
+    late: known(input.late) && known(present) && present > 0 && input.late > present * r.lateAboveShare,
+    onLeave: false,
+    absent: known(input.absent) && known(expected) && expected > 0 && input.absent > expected * r.absentAboveShare,
+    pendingApprovals: known(input.pendingApprovals) && input.pendingApprovals > r.pendingAbove,
+    avgHours: false,
+    byDay: false,
+    todayByStatus: false,
+    presentVsExpected: input.departments.some((d) => d.expected > 0 && d.present < d.expected * r.departmentPresentBelowShare),
+    hoursVsLate: false,
+    lateTrend: false,
+    pendingByDepartment: input.pendingByDepartment.some((d) => d.fixRequests + d.forgotPunchOut > r.departmentPendingAbove),
+  };
+}
+
 export const ATTENDANCE_DEFINITIONS = {
   words: ATTENDANCE_WORDS,
   today: TODAY_NUMBERS,
   month: MONTH_NUMBERS,
   year: YEAR_NUMBERS,
   me: MY_NUMBERS,
+  dashboard: DASHBOARD_NUMBERS,
+  flagRules: ATTENDANCE_FLAG_RULES,
   status: 'PROPOSED' as const,
 };

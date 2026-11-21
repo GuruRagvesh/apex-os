@@ -5,7 +5,7 @@
  *
  * Rules every field follows:
  *  - A number that cannot be worked out is null, never 0.
- *  - No percentages, scores or rankings of people. "X of Y" is two numbers.
+ *  - The server sends counts; the page may show a share of them as a percentage.
  *  - Person lists are sorted A to Z by name (by the server).
  */
 
@@ -41,132 +41,55 @@ export interface DepartmentRef {
   name: string | null;
 }
 
-// ── Today ─────────────────────────────────────────────────────────────────
+// ── 01 Attendance (Night Blue): GET /insights/attendance/dashboard ───────
 
-export type TodayState = 'IN' | 'IN_LATE' | 'LEAVE' | 'NOT_IN' | 'TO_CHECK';
+export type DashboardPeriodKind = 'today' | 'week' | 'month' | 'year';
+export type SeriesBucket = 'day' | 'month';
 
-export interface TodayPerson {
-  userId: string;
-  name: string;
-  department: DepartmentRef;
-  state: TodayState;
-  forgotPunchOut: boolean;
-  cameIn: string | null;
-  left: string | null;
-  workedMinutes: number | null;
-}
-
-export interface TodayData {
-  date: string;
-  asOf: string | null;
-  numbers: {
-    in: OfCount;
-    late: number | null;
-    leave: number | null;
-    notIn: number | null;
-    needOk: number | null;
-    workedYesterday: { minutes: number | null; people: number };
-  };
-  whereNow: { in: number; inLate: number; leave: number; notIn: number; toCheck: number; expected: number } | null;
-  arrivals: {
-    buckets: Array<{ from: string; count: number }>;
-    startTime: string | null;
-  };
-  departments: Array<DepartmentRef & { in: number; expected: number }>;
-  week: Array<{ date: string; in: number | null; leave: number | null; notIn: number | null }>;
-  people: TodayPerson[];
-  waiting: { fixRequests: number; forgotPunchOut: number; outsideOffice: number; noShift: number };
-}
-
-// ── Month ─────────────────────────────────────────────────────────────────
-
-export interface MonthPersonRow {
-  userId: string;
-  name: string;
-  department: DepartmentRef;
-  daysIn: number;
-  expectedDays: number;
-  late: number;
-  leave: number;
-  missed: number;
-}
-
-export type MonthCloseState = 'OPEN' | 'REVIEWING' | 'FINALIZED' | 'SENT';
-
-export interface MonthData {
-  month: string;
-  numbers: {
-    workingDaysDone: OfCount;
-    usualDay: OfCount;
-    late: number | null;
-    leave: number | null;
-    missed: number | null;
-    toCheck: number | null;
-  };
-  byDay: Array<{ date: string; in: number | null; leave: number | null; notIn: number | null }>;
-  lateByWeek: Array<{ week: number; thisMonth: number | null; lastMonth: number | null }>;
-  leaveKinds: { paid: number; unpaid: number; unsettled: number; halfDays: number; total: number } | null;
-  departments: Array<DepartmentRef & { people: number; daysIn: number; late: number; leave: number; missed: number }>;
-  people: MonthPersonRow[];
-  close: {
-    daysNobodyChecked: number | null;
-    daysNeedDecision: number;
-    fixRequestsUnanswered: number;
-    peopleWithNoJoiningDate: number;
-    monthState: MonthCloseState;
-  };
-  calendar: { resolved: boolean; workingDays: number | null };
-}
-
-// ── Year ──────────────────────────────────────────────────────────────────
-
-export type MonthState = MonthCloseState | 'NOT_REACHED';
-
-export interface YearData {
-  fy: string;
+export interface DashboardSpan {
   from: string;
   to: string;
-  numbers: {
-    monthsClosed: OfCount;
-    usualDay: OfCount;
-    late: { value: number | null; lastYearSameSpan: number | null; change: number | null };
-    paidLeave: number | null;
-    unpaidLeave: number | null;
-    unsettledLeave: number | null;
-    missed: number | null;
-  };
-  byMonth: Array<{ month: string; in: number | null; leave: number | null; missed: number | null }>;
-  lateByMonth: Array<{ month: string; thisYear: number | null; lastYear: number | null }>;
-  leaveByMonth: Array<{ month: string; paid: number | null; unpaid: number | null }>;
-  missedHeatmap: Array<DepartmentRef & { months: Array<number | null> }>;
-  departments: Array<DepartmentRef & { people: number; daysIn: number; late: number; leave: number; unpaid: number; missed: number }>;
-  months: Array<{ month: string; state: MonthState }>;
 }
 
-// ── Me ────────────────────────────────────────────────────────────────────
+export type AttendanceKpiKey = 'present' | 'late' | 'onLeave' | 'absent' | 'pendingApprovals' | 'avgHours';
+export type AttendanceChartKey = 'byDay' | 'todayByStatus' | 'presentVsExpected' | 'hoursVsLate' | 'lateTrend' | 'pendingByDepartment';
 
-export type MyDayState = 'IN' | 'IN_LATE' | 'LEAVE' | 'NOT_IN' | 'TO_CHECK' | 'OFF' | 'NO_RESULT' | 'FUTURE';
-
-export interface MyData {
-  month: string;
-  today: string;
+export interface AttendanceDashboardData {
+  period: { kind: DashboardPeriodKind; from: string; to: string; until: string; key: string };
   asOf: string | null;
-  numbers: {
-    cameIn: string | null;
-    workedToday: { minutes: number | null; shiftMinutes: number | null };
-    daysIn: OfCount;
+  kpis: {
+    present: OfCount;
     late: number | null;
-    leaveLeft: number | null;
-    toFix: number | null;
+    onLeave: number | null;
+    absent: number | null;
+    pendingApprovals: { value: number | null; fixRequests: number; forgotPunchOut: number };
+    avgHours: { minutes: number | null; days: number; span: DashboardSpan };
   };
-  todayProgress: { cameIn: string | null; shiftStart: string | null; shiftEnd: string | null; workedMinutes: number | null; shiftMinutes: number | null };
-  calendar: Array<{ date: string; state: MyDayState; lateMinutes: number | null }>;
-  leave: {
-    annual: { balance: number | null; allocation: number | null };
-    compOff: { available: number | null };
+  charts: {
+    byDay: { bucket: SeriesBucket; rows: Array<{ key: string; present: number | null; leave: number | null; absent: number | null }> };
+    todayByStatus: { date: string; status: { in: number; inLate: number; leave: number; notIn: number; toCheck: number; expected: number } | null };
+    presentVsExpected: Array<DepartmentRef & { present: number; expected: number }>;
+    hoursVsLate: { span: DashboardSpan; rows: Array<DepartmentRef & { avgMinutes: number | null; late: number; people: number }> };
+    lateTrend: { bucket: SeriesBucket; rows: Array<{ key: string; late: number | null }> };
+    pendingByDepartment: Array<DepartmentRef & { fixRequests: number; forgotPunchOut: number }>;
   };
-  asked: { waiting: number; approvedThisMonth: number; notApprovedThisMonth: number };
-  week: Array<{ date: string; workedMinutes: number | null; shiftMinutes: number | null }>;
+  flags: Record<AttendanceKpiKey | AttendanceChartKey, boolean>;
+  filters: {
+    departmentId: string | null;
+    personId: string | null;
+    departments: DepartmentRef[];
+    people: Array<{ id: string; name: string; departmentId: string | null }>;
+  };
+}
+
+export interface AttendanceDashboardQuery {
+  period?: DashboardPeriodKind;
+  date?: string;
+  month?: string;
+  fy?: string;
+  departmentId?: string;
+  personId?: string;
+  view?: 'me';
 }
 
 // ── Availability ──────────────────────────────────────────────────────────
