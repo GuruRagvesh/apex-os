@@ -4,32 +4,21 @@
 // No X-View-Scope header is sent: /insights is not a company-wide path, so an
 // admin's top-bar department filter narrows these numbers like other pages.
 import { api, unwrap as r } from '@apex/shared-auth';
-import type {
-  Availability,
-  InsightsEnvelope,
-  MonthData,
-  MyData,
-  TodayData,
-  YearData,
-} from './insights-types';
+import type { AttendanceDashboardData, AttendanceDashboardQuery, Availability, InsightsEnvelope } from './insights-types';
 
-function withParam(key: string, value?: string | null) {
-  return value ? { params: { [key]: value } } : undefined;
+/** Only the parameters that are set; never an empty one. */
+function params(query: object): { params: Record<string, string> } | undefined {
+  const entries = Object.entries(query).filter(([, v]) => typeof v === 'string' && v !== '');
+  return entries.length ? { params: Object.fromEntries(entries) } : undefined;
 }
 
 export const insightsApi = {
   getAvailability: () => r<Availability>(api.get('/insights/availability')),
-  getAttendanceToday: (date?: string | null) =>
-    r<InsightsEnvelope<TodayData>>(api.get('/insights/attendance/today', withParam('date', date))),
-  getAttendanceMonth: (month?: string | null) =>
-    r<InsightsEnvelope<MonthData>>(api.get('/insights/attendance/month', withParam('month', month))),
-  getAttendanceYear: (fy?: string | null) =>
-    r<InsightsEnvelope<YearData>>(api.get('/insights/attendance/year', withParam('fy', fy))),
-  getMyAttendance: (month?: string | null) =>
-    r<InsightsEnvelope<MyData>>(api.get('/insights/attendance/me', withParam('month', month))),
+  getAttendanceDashboard: (query: AttendanceDashboardQuery) =>
+    r<InsightsEnvelope<AttendanceDashboardData>>(api.get('/insights/attendance/dashboard', params(query))),
 };
 
-export const { getAvailability, getAttendanceToday, getAttendanceMonth, getAttendanceYear, getMyAttendance } = insightsApi;
+export const { getAvailability, getAttendanceDashboard } = insightsApi;
 
 /** 404 (switch off) and 403 (not for this role) both mean "Not available yet" on screen. */
 export function isNotAvailableError(error: unknown): boolean {
@@ -39,8 +28,5 @@ export function isNotAvailableError(error: unknown): boolean {
 
 export const insightsKeys = {
   availability: ['insights', 'availability'] as const,
-  attendanceToday: (date: string | null) => ['insights', 'attendance', 'today', date ?? 'current'] as const,
-  attendanceMonth: (month: string | null) => ['insights', 'attendance', 'month', month ?? 'current'] as const,
-  attendanceYear: (fy: string | null) => ['insights', 'attendance', 'year', fy ?? 'current'] as const,
-  myAttendance: (month: string | null) => ['insights', 'attendance', 'me', month ?? 'current'] as const,
+  attendanceDashboard: (query: AttendanceDashboardQuery) => ['insights', 'attendance', 'dashboard', query] as const,
 };

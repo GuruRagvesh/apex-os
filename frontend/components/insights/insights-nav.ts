@@ -1,7 +1,46 @@
-// Sidebar items for the insights dashboards. The sidebar maps over this, so a
-// new dashboard only needs a line here, never another sidebar edit.
-import { CalendarOff, CalendarRange, Clock, ShieldCheck, Ticket, Users, type LucideIcon } from 'lucide-react';
+// The insights dashboard registry, and the app-sidebar items built from it.
+//
+// INSIGHTS_DASHBOARDS feeds the insights-only dashboard switcher (the side
+// list inside the insights layout). A new dashboard adds ONE entry here, in
+// stack order by its number; the switcher and the sidebar need no other edit.
+// Stack order: 01, 02, 10, 04, 06, 03, 05, 07, 08, 09 (each branch appends its own).
+import { CalendarCheck, CalendarOff, CalendarRange, Clock, ShieldCheck, Ticket, Users, type LucideIcon } from 'lucide-react';
 import type { Availability, AudienceKind, DashboardKeyName } from './insights-types';
+
+export interface InsightsDashboardEntry {
+  /** The dashboard's switch key. */
+  key: DashboardKeyName;
+  /** "01" … "10". */
+  number: string;
+  /** Short name shown in the switcher and the hero. */
+  label: string;
+  href: string;
+  /** Flat icon, drawn white on a brand square. */
+  icon: LucideIcon;
+}
+
+export const INSIGHTS_DASHBOARDS: InsightsDashboardEntry[] = [
+  { key: 'attendance', number: '01', label: 'Attendance', href: '/insights/attendance', icon: CalendarCheck },
+  { key: 'leave', number: '02', label: 'Leave', href: '/insights/leave', icon: CalendarOff },
+  { key: 'dataHealth', number: '10', label: 'Data health', href: '/insights/data-health', icon: ShieldCheck },
+  { key: 'tickets', number: '04', label: 'Tickets', href: '/insights/tickets', icon: Ticket },
+  { key: 'people', number: '06', label: 'People', href: '/insights/people', icon: Users },
+  { key: 'workday', number: '03', label: 'Workday', href: '/insights/workday', icon: Clock },
+];
+
+/** Switcher entries this user may open: the switch is on and the role may read it. */
+export function switcherEntries(availability: Availability | null | undefined): InsightsDashboardEntry[] {
+  if (!availability) return [];
+  return INSIGHTS_DASHBOARDS.filter((entry) => availability.dashboards?.[entry.key] === true);
+}
+
+export function entryFor(key: DashboardKeyName): InsightsDashboardEntry {
+  const entry = INSIGHTS_DASHBOARDS.find((e) => e.key === key);
+  if (!entry) throw new Error(`No insights dashboard registered for ${key}`);
+  return entry;
+}
+
+// ── App sidebar (unchanged behaviour) ───────────────────────────────────────
 
 export interface InsightsNavItem {
   href: string;

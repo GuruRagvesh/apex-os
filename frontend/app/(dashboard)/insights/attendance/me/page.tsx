@@ -1,6 +1,6 @@
-// Thin route adapter for My attendance overview (insights dashboard 01, any role).
-import { MyAttendanceInsightsScreen } from '@/components/insights/attendance/attendance-insights-screen';
+// Thin route adapter for My attendance: dashboard 01 about the reader only (any role).
+import { MyAttendanceDashboardScreen } from '@/components/insights/attendance/attendance-dashboard-screen';
 
 export default function MyAttendanceInsightsPage() {
-  return <MyAttendanceInsightsScreen />;
+  return <MyAttendanceDashboardScreen />;
 }
