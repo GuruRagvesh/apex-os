@@ -36,7 +36,7 @@ export function KpiCard({ icon, label, value, subLabel, info, flagged, loading }
       className="flex min-w-0 flex-col gap-2 p-4"
       style={cardBoxStyle(flagged)}
     >
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <IconSquare icon={icon} size={34} />
         {flagged && <NeedsAttention />}
       </div>

@@ -58,6 +58,8 @@ function periodQuery(preset: PeriodPreset): AttendanceDashboardQuery {
 const pct = (part: number | null | undefined, whole: number | null | undefined) =>
   part == null || whole == null || whole === 0 ? null : Math.round((part / whole) * 100);
 
+const plural = (n: number, word: string) => `${formatNumber(n)} ${n === 1 ? word : `${word}s`}`;
+
 const departmentName = (name: string | null) => name ?? 'No department';
 
 function bucketLabel(key: string, bucket: SeriesBucket, kind: AttendanceDashboardData['period']['kind']): string {
@@ -135,7 +137,7 @@ function kpisOf(data: AttendanceDashboardData | undefined, loading: boolean): Si
       icon: ClipboardCheck,
       label: 'Pending Approvals',
       value: k?.pendingApprovals.value == null ? null : formatNumber(k.pendingApprovals.value),
-      subLabel: k ? `${formatNumber(k.pendingApprovals.fixRequests)} requests · ${formatNumber(k.pendingApprovals.forgotPunchOut)} punch-outs` : undefined,
+      subLabel: k ? `${plural(k.pendingApprovals.fixRequests, 'request')} · ${plural(k.pendingApprovals.forgotPunchOut, 'punch-out')}` : undefined,
       info: 'Fix requests waiting, plus missing punch-outs to check.',
       flagged: flags?.pendingApprovals,
       loading,

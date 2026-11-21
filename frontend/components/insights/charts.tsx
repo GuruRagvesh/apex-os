@@ -159,8 +159,8 @@ export function DonutChart({ slices, centreValue, centreLabel, ariaLabel, valueF
   const total = slices.reduce((t, s) => t + s.value, 0);
   const pct = (v: number) => (total > 0 ? `${Math.round((v / total) * 100)}%` : DASH);
   return (
-    <figure className="flex h-full min-h-0 items-center gap-4">
-      <div role="img" aria-label={ariaLabel} className="relative h-full min-h-0 w-[46%] min-w-[120px] max-w-[190px]">
+    <figure className="flex h-full min-h-0 flex-col gap-3">
+      <div role="img" aria-label={ariaLabel} className="relative min-h-0 flex-1">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie data={slices} dataKey="value" nameKey="label" innerRadius="62%" outerRadius="92%" paddingAngle={1} stroke={NB.card} isAnimationActive={false}>
@@ -178,13 +178,13 @@ export function DonutChart({ slices, centreValue, centreLabel, ariaLabel, valueF
           <span style={{ fontSize: NB_TEXT.min, color: NB.muted }}>{centreLabel}</span>
         </div>
       </div>
-      <ul className="flex min-w-0 flex-1 flex-col gap-2" aria-hidden="true">
+      <ul className="flex flex-col gap-1" aria-hidden="true">
         {slices.map((s, i) => (
-          <li key={s.label} className="flex items-center gap-2" style={{ fontSize: NB_TEXT.body, color: NB.text }}>
+          <li key={s.label} className="flex min-w-0 items-center gap-1.5" style={{ fontSize: NB_TEXT.axis, color: NB.text }}>
             <i className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: seriesColour(i) }} />
             <span className="min-w-0 flex-1 truncate">{s.label}</span>
             <span className="font-bold tabular-nums">{fmt(valueFormat, s.value)}</span>
-            <span className="w-10 text-right tabular-nums" style={{ color: NB.muted }}>
+            <span className="w-9 text-right tabular-nums" style={{ color: NB.muted }}>
               {pct(s.value)}
             </span>
           </li>
@@ -227,6 +227,17 @@ function ScatterTip({ active, payload, xLabel, yLabel, xFormat, yFormat }: any) 
   );
 }
 
+/** One line of text above a dot (recharts would wrap "Dept Name" onto two lines). */
+function PointLabel(props: any) {
+  const { x, y, width, value } = props;
+  if (x == null || y == null) return null;
+  return (
+    <text x={Number(x) + Number(width ?? 0) / 2} y={Number(y) - 6} textAnchor="middle" fill={NB.text} fontSize={NB_TEXT.min}>
+      {String(value ?? '')}
+    </text>
+  );
+}
+
 export function ScatterChart({ points, xLabel, yLabel, xFormat, yFormat, ariaLabel }: ScatterChartProps) {
   return (
     <ChartBox
@@ -242,7 +253,7 @@ export function ScatterChart({ points, xLabel, yLabel, xFormat, yFormat, ariaLab
           <ZAxis range={[90, 90]} />
           <Tooltip cursor={{ stroke: NB.silver }} content={<ScatterTip xLabel={xLabel} yLabel={yLabel} xFormat={xFormat} yFormat={yFormat} />} />
           <Scatter data={points} fill={seriesColour(0)} isAnimationActive={false}>
-            <LabelList dataKey="label" position="top" offset={8} style={{ fill: NB.text, fontSize: NB_TEXT.min }} />
+            <LabelList dataKey="label" content={PointLabel} />
           </Scatter>
         </ReScatterChart>
       </ResponsiveContainer>

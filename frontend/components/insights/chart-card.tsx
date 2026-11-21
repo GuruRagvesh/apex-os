@@ -54,9 +54,9 @@ export function ChartCard({ title, subtitle, flagged, notAvailable, empty, loadi
     >
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="flex items-center gap-2 font-bold leading-tight" style={{ fontSize: NB_TEXT.chartTitle, color: NB.text }}>
-            <span aria-hidden="true" className="inline-block shrink-0" style={{ width: 5, height: 16, borderRadius: 2, background: NB.brand }} />
-            <span className="truncate">{title}</span>
+          <h2 className="flex items-start gap-2 font-bold leading-tight" style={{ fontSize: NB_TEXT.chartTitle, color: NB.text }}>
+            <span aria-hidden="true" className="mt-[1px] inline-block shrink-0" style={{ width: 5, height: 16, borderRadius: 2, background: NB.brand }} />
+            <span className="line-clamp-2">{title}</span>
           </h2>
           {subtitle && (
             <p className="mt-1 truncate pl-[13px]" style={{ fontSize: NB_TEXT.min, color: NB.muted }}>
