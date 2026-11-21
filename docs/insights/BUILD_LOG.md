@@ -378,3 +378,13 @@ Cut from `feat/insights-07-assets`. Question the page answers: "How many leads, 
 | `git diff --check 0c42ecbd HEAD` | clean |
 | My Attendance, Attendance Console, monthly report, prisma, app module, sidebar, settings | untouched by this change |
 | Screenshot | `docs/insights/screenshots/night-blue/01-attendance.png`. It was taken at 1440px from the local build, on a throwaway database, with synthetic people and records. |
+
+## Night Blue: 08 Sales (`feat/insights-08-sales`, 21 Nov 2026)
+
+- **Data source checked first.** The sales backend reads only stored rows: `prisma.lead.findMany` and `prisma.followUp.findMany` (`sales-insights.service.ts:109-121`, overview `:215-228`). No sample data is read; the sample leads/deals of the Sales screens are never imported. The `deal` table is never read (unit tests assert it). Stored leads exist only when the Leads screen runs with `NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED=true` (DECISIONS 08 C1); otherwise the page shows 0, never sample numbers.
+- **New endpoint** `GET /insights/sales/dashboard` (`sales-insights.controller.ts`): period (today, week, month, year; default month), Department and Person filters that narrow through `InsightsScopeService.narrow`/`userFilter`. Admins only, like the overview. The old `GET /insights/sales` is kept; no screen calls it any more.
+- **Pure builder** `sales/sales-dashboard.ts`: six KPIs, six chart payloads, `flags` from `salesFlags` in `sales.definitions.ts`.
+- **Shown from stored rows**: New Leads, Follow-ups Due, Leads by Month (April to March), Leads by Source ("No source" kept), Leads and Deals Won by Owner (Leads series only; "No owner" kept in code).
+- **"—" / Not available yet**: Follow-ups Missed, Open Deals, Deals Won, Value Won; chart 3's Deals Won series; charts 4, 5, 6. Listed in `NOT_AVAILABLE.md`.
+- **Frontend**: `sales/sales-dashboard-screen.tsx` on `NightBlueDashboard`; old `sales-insights-screen.tsx` and `sales-words.ts` removed (they used the old kit).
+- **Tests**: `test/unit/insights-sales-dashboard.spec.ts`, `test/integration-pg/i8n-insights-sales-dashboard.int-spec.ts` (throwaway Postgres, port 55479).

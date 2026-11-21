@@ -105,4 +105,111 @@ export const DEPARTMENT_NOTE = "Only leads looked after by this department's peo
 export const LEFT_OUT_DATES_NOTE = 'Follow-ups whose date is not written as a plain date are left out of today\'s calls and counted here.';
 export const OTHER_STEP_NOTE = 'Other: steps that are not on the Sales step list.';
 
-export const SALES_DEFINITIONS = { numbers: SALES_NUMBERS, steps: LEAD_STEPS, notAvailable: NOT_AVAILABLE, status: 'PROPOSED' as const };
+// ── Night Blue dashboard (GET /insights/sales/dashboard) ───────────────────
+
+export type SalesKpiKey = 'newLeads' | 'followupsDue' | 'followupsMissed' | 'openDeals' | 'dealsWon' | 'valueWon';
+export type SalesChartKey =
+  | 'leadsByMonth'
+  | 'leadsBySource'
+  | 'leadsAndWonByOwner'
+  | 'followupsVsWonByOwner'
+  | 'valueWonTrend'
+  | 'openDealsByStage';
+
+/**
+ * The six KPIs and six charts, in SPEC slot order. Labels are the SPEC's
+ * short dashboard labels. Every word keeps the meaning of SALES_NUMBERS above;
+ * "New Leads" now counts the chosen period (it was always "this month").
+ *
+ * Status: PROPOSED, awaiting owner approval.
+ */
+export const SALES_DASHBOARD_KPIS: Array<NumberDefinition & { id: SalesKpiKey }> = [
+  { id: 'newLeads', label: 'New Leads', info: 'Leads saved in Apex in the period, whatever their step now.', rule: 'Leads whose stored createdAt falls in the period (company time), whatever their step now.' },
+  { id: 'followupsDue', label: 'Follow-ups Due', info: 'Follow-ups set for today. Ones already made today still count.', rule: SALES_NUMBERS[1].rule },
+  { id: 'followupsMissed', label: 'Follow-ups Missed', info: SALES_NUMBERS[2].info, rule: SALES_NUMBERS[2].rule },
+  { id: 'openDeals', label: 'Open Deals', info: SALES_NUMBERS[3].info, rule: SALES_NUMBERS[3].rule },
+  { id: 'dealsWon', label: 'Deals Won', info: SALES_NUMBERS[4].info, rule: SALES_NUMBERS[4].rule },
+  { id: 'valueWon', label: 'Value Won', info: SALES_NUMBERS[5].info, rule: SALES_NUMBERS[5].rule },
+];
+
+export const SALES_DASHBOARD_CHARTS: Array<{ id: SalesChartKey; title: string; info: string }> = [
+  { id: 'leadsByMonth', title: 'Leads by Month', info: 'Leads saved in Apex per month of the year (April to March) that holds the period.' },
+  { id: 'leadsBySource', title: 'Leads by Source', info: 'New leads in the period by source as typed. An empty source is "No source".' },
+  { id: 'leadsAndWonByOwner', title: 'Leads and Deals Won by Owner', info: 'New leads in the period per owner, A to Z. Deals won: not available yet.' },
+  { id: 'followupsVsWonByOwner', title: 'Follow-ups vs Deals Won by Owner', info: 'Not available yet: no deal stores when it was won.' },
+  { id: 'valueWonTrend', title: 'Value Won Trend', info: 'Not available yet: no deal stores when it was won.' },
+  { id: 'openDealsByStage', title: 'Open Deals by Stage', info: 'Not available yet: no stored deal stage says a deal is open, won or lost.' },
+];
+
+/** Why each part that is not shown cannot be worked out from stored rows. */
+export const DASHBOARD_NOT_AVAILABLE = {
+  followupsMissed: NOT_AVAILABLE.followupsMissed,
+  openDeals: 'A deal stage is free text with no list saying which stages are open, won or lost, and no Sales screen saves deals.',
+  dealsWon: 'No deal stores when, or whether, it was won.',
+  valueWon: 'No deal stores when, or whether, it was won.',
+  dealsWonByOwner: 'No deal stores when, or whether, it was won.',
+  followupsVsWonByOwner: 'No deal stores when, or whether, it was won.',
+  valueWonTrend: 'No deal stores when, or whether, it was won.',
+  openDealsByStage: 'A deal stage is free text with no list saying which stages are open, won or lost, and no Sales screen saves deals.',
+} as const;
+
+/** The donut keeps at most this many slices; smaller named sources are added up as "Other sources". */
+export const SOURCE_SLICES_MAX = 6;
+export const OTHER_SOURCES_LABEL = 'Other sources';
+
+/**
+ * "Needs attention" rules. The server decides every flag from these; the page
+ * only draws what it is sent. A number that is not known is never flagged.
+ *
+ * Status: PROPOSED, awaiting owner approval. The thresholds are a first proposal.
+ */
+export const SALES_FLAG_RULES = {
+  /** Follow-ups Due is flagged when one owner has MORE than this many follow-ups set for today. */
+  followupsDuePerOwnerAbove: 15,
+  /** Leads by Source is flagged when MORE than this share of the period's new leads has no source. */
+  noSourceShareAbove: 0.25,
+  /** Leads and Deals Won by Owner is flagged when MORE than this many of the period's new leads belong to someone who has left. */
+  leadsWithLeaverAbove: 0,
+} as const;
+
+export const SALES_FLAG_TEXT: Partial<Record<SalesKpiKey | SalesChartKey, string>> = {
+  followupsDue: 'One person has more than 15 follow-ups set for today.',
+  leadsBySource: 'More than 25% of new leads have no source.',
+  leadsAndWonByOwner: 'New leads belong to someone who has left.',
+};
+
+export interface SalesFlagInput {
+  /** Follow-ups set for today, per owner. */
+  followupsDueByOwner: number[];
+  newLeads: number;
+  noSourceLeads: number;
+  /** New leads in the period whose owner has left. */
+  leadsWithLeaver: number;
+}
+
+/** Applies SALES_FLAG_RULES. Parts that are not available are never flagged. */
+export function salesFlags(input: SalesFlagInput): Record<SalesKpiKey | SalesChartKey, boolean> {
+  const r = SALES_FLAG_RULES;
+  return {
+    newLeads: false,
+    followupsDue: input.followupsDueByOwner.some((n) => n > r.followupsDuePerOwnerAbove),
+    followupsMissed: false,
+    openDeals: false,
+    dealsWon: false,
+    valueWon: false,
+    leadsByMonth: false,
+    leadsBySource: input.newLeads > 0 && input.noSourceLeads > input.newLeads * r.noSourceShareAbove,
+    leadsAndWonByOwner: input.leadsWithLeaver > r.leadsWithLeaverAbove,
+    followupsVsWonByOwner: false,
+    valueWonTrend: false,
+    openDealsByStage: false,
+  };
+}
+
+export const SALES_DEFINITIONS = {
+  numbers: SALES_NUMBERS,
+  steps: LEAD_STEPS,
+  notAvailable: NOT_AVAILABLE,
+  dashboard: { kpis: SALES_DASHBOARD_KPIS, charts: SALES_DASHBOARD_CHARTS, notAvailable: DASHBOARD_NOT_AVAILABLE, flagRules: SALES_FLAG_RULES },
+  status: 'PROPOSED' as const,
+};
