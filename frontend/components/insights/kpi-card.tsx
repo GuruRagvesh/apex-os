@@ -12,7 +12,9 @@
 //   loading    draws a placeholder instead of the number
 //
 // The number is ~29px bold with tabular figures; every KPI number has the same colour.
+// A number too wide for a narrow card is drawn smaller (kpiValueFontSize), never cut.
 import type { LucideIcon } from 'lucide-react';
+import { kpiValueFontSize } from './chart-layout';
 import { DASH } from './format';
 import { cardBoxStyle, IconSquare, NeedsAttention } from './kit-parts';
 import { NB, NB_TEXT } from './tokens';
@@ -34,7 +36,7 @@ export function KpiCard({ icon, label, value, subLabel, info, flagged, loading }
       data-flagged={flagged ? 'true' : undefined}
       title={info}
       className="flex min-w-0 flex-col gap-2 p-4"
-      style={cardBoxStyle(flagged)}
+      style={{ ...cardBoxStyle(flagged), containerType: 'inline-size' }}
     >
       <div className="flex flex-wrap items-center gap-2">
         <IconSquare icon={icon} size={34} />
@@ -43,15 +45,18 @@ export function KpiCard({ icon, label, value, subLabel, info, flagged, loading }
       {loading ? (
         <span aria-hidden="true" className="block h-[34px] w-20 animate-pulse rounded-md" style={{ background: NB.track }} />
       ) : (
-        <span className="font-bold leading-tight tabular-nums" style={{ fontSize: NB_TEXT.kpiNumber, color: NB.text }}>
+        <span
+          className="whitespace-nowrap font-bold leading-tight tabular-nums"
+          style={{ fontSize: kpiValueFontSize(value ?? DASH, NB_TEXT.kpiNumber), color: NB.text }}
+        >
           {value ?? DASH}
         </span>
       )}
-      <span className="font-bold leading-snug" style={{ fontSize: NB_TEXT.kpiLabel, color: NB.text }}>
+      <span data-nb="kpi-label" className="break-words font-bold leading-snug" style={{ fontSize: NB_TEXT.kpiLabel, color: NB.text }}>
         {label}
       </span>
       {subLabel && !loading && (
-        <span className="leading-snug" style={{ fontSize: NB_TEXT.kpiSub, color: NB.muted }}>
+        <span className="break-words leading-snug" style={{ fontSize: NB_TEXT.kpiSub, color: NB.muted }}>
           {subLabel}
         </span>
       )}

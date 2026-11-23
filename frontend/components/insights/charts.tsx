@@ -9,19 +9,19 @@
 // Slot → component
 //   1 wide    ColumnChart            totals by day or month (grouped, or `stacked`)
 //   2 narrow  DonutChart             split by category; total in the centre; legend with value and %
-//   3 wide    DepartmentColumnChart  by department (= ColumnChart; `stacked` when parts add to a whole)
+//   3 wide    DepartmentColumnChart  by department (ColumnChart keeping every label; `stacked` when parts add to a whole)
 //   4 narrow  ScatterChart           two measures, one labelled dot per department or person
 //   5 wide    LineChart              a rate or level over time
 //   6 narrow  HorizontalBarChart     a second comparison by department
 //
 // Shared row shape: { label: string, [seriesKey]: number | null }. null is a gap, never 0.
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
-  LabelList,
+  Customized,
   Line,
   LineChart as ReLineChart,
   Pie,
@@ -34,6 +34,7 @@ import {
   YAxis,
   ZAxis,
 } from 'recharts';
+import { placeScatterLabels, textWidth, valueAxisWidth, wrapCategoryLabel } from './chart-layout';
 import { DASH, formatNumber } from './format';
 import { HiddenTable } from './kit-parts';
 import { NB, NB_TEXT, seriesColour } from './tokens';
@@ -66,9 +67,9 @@ function Legend({ items }: { items: Array<{ label: string; colour: string }> }) 
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-hidden="true">
       {items.map((item) => (
-        <li key={item.label} className="inline-flex items-center gap-1.5" style={{ fontSize: NB_TEXT.axis, color: NB.muted }}>
-          <i className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: item.colour }} />
-          {item.label}
+        <li key={item.label} className="flex min-w-0 items-start gap-1.5" style={{ fontSize: NB_TEXT.axis, color: NB.muted }}>
+          <i className="mt-[3px] inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: item.colour }} />
+          <span className="min-w-0 break-words">{item.label}</span>
         </li>
       ))}
     </ul>
@@ -76,9 +77,20 @@ function Legend({ items }: { items: Array<{ label: string; colour: string }> }) 
 }
 
 /** Legend on top, the drawing filling the rest of the card body, and the hidden table. */
-function ChartBox({ ariaLabel, legend, table, children }: { ariaLabel: string; legend?: ReactNode; table: ReactNode; children: ReactNode }) {
+function ChartBox({ ariaLabel, legend, table, children, categoryAxis }: {
+  ariaLabel: string;
+  legend?: ReactNode;
+  table: ReactNode;
+  children: ReactNode;
+  /** The axis that lists categories, and how many: every one must show a label (checked by verify-insights-layout). */
+  categoryAxis?: { axis: 'x' | 'y'; count: number };
+}) {
   return (
-    <figure className="flex h-full min-h-0 flex-col gap-2">
+    <figure
+      className="flex h-full min-h-0 flex-col gap-2"
+      data-nb-category-axis={categoryAxis?.axis}
+      data-nb-categories={categoryAxis?.count}
+    >
       {legend}
       <div role="img" aria-label={ariaLabel} className="min-h-0 flex-1">
         {children}
@@ -107,18 +119,56 @@ export interface ColumnChartProps extends CommonProps {
   stacked?: boolean;
 }
 
-export function ColumnChart({ rows, series, stacked, ariaLabel, valueFormat }: ColumnChartProps) {
+const TICK_LINE_HEIGHT = 14;
+
+/** Every value a value axis must fit: each number, and each row's total when stacked. */
+function axisValues(rows: ChartRow[], series: ChartSeries[], stacked: boolean | undefined): number[] {
+  return rows.flatMap((r) => {
+    const values = series.map((s) => r[s.key]).filter((v): v is number => typeof v === 'number');
+    return stacked ? [values.reduce((t, v) => t + v, 0)] : values;
+  });
+}
+
+/** A category tick drawn as one or more lines (worked out by wrapCategoryLabel). */
+function WrappedTick({ x, y, index, lines, axis }: { x?: number; y?: number; index?: number; lines: string[][]; axis: 'x' | 'y' }) {
+  const own = lines[index ?? 0] ?? [];
+  if (x == null || y == null || !own.length) return null;
+  const firstDy = axis === 'x' ? '0.71em' : `${0.32 * NB_TEXT.axis - ((own.length - 1) * TICK_LINE_HEIGHT) / 2}px`;
+  return (
+    <text x={x} y={y} textAnchor={axis === 'x' ? 'middle' : 'end'} fill={AXIS_TICK.fill} fontSize={AXIS_TICK.fontSize}>
+      {own.map((line, i) => (
+        <tspan key={i} x={x} dy={i === 0 ? firstDy : TICK_LINE_HEIGHT}>
+          {line}
+        </tspan>
+      ))}
+    </text>
+  );
+}
+
+function ColumnChartBase({ rows, series, stacked, ariaLabel, valueFormat, categories }: ColumnChartProps & { categories?: boolean }) {
+  const [boxWidth, setBoxWidth] = useState(0);
+  const yWidth = valueAxisWidth(axisValues(rows, series, stacked), (v) => fmt(valueFormat, v), NB_TEXT.axis);
+  const margin = { top: 4, right: 4, bottom: 0, left: 0 };
+  // Category axis: every label is shown, wrapped to the width of its column.
+  const band = rows.length ? (boxWidth - yWidth - margin.left - margin.right) / rows.length : 0;
+  const lines = categories && band > 0 ? rows.map((r) => wrapCategoryLabel(r.label, band - 6, NB_TEXT.axis)) : [];
+  const xHeight = lines.length ? Math.max(...lines.map((l) => l.length)) * TICK_LINE_HEIGHT + 10 : 30;
   return (
     <ChartBox
       ariaLabel={ariaLabel}
       legend={<Legend items={series.map((s, i) => ({ label: s.label, colour: seriesColour(i) }))} />}
       table={seriesTable(ariaLabel, rows, series, valueFormat)}
+      categoryAxis={categories ? { axis: 'x', count: rows.length } : undefined}
     >
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: -12 }} barCategoryGap="18%">
+      <ResponsiveContainer width="100%" height="100%" onResize={categories ? (w: number) => setBoxWidth(w) : undefined}>
+        <BarChart data={rows} margin={margin} barCategoryGap="18%">
           <CartesianGrid vertical={false} stroke={NB.track} />
-          <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: NB.track }} interval="preserveStartEnd" minTickGap={6} />
-          <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} tickFormatter={(v: number) => fmt(valueFormat, v)} />
+          {categories ? (
+            <XAxis dataKey="label" tick={<WrappedTick lines={lines} axis="x" />} tickLine={false} axisLine={{ stroke: NB.track }} interval={0} height={xHeight} />
+          ) : (
+            <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: NB.track }} interval="preserveStartEnd" minTickGap={6} />
+          )}
+          <YAxis width={yWidth} tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} tickFormatter={(v: number) => fmt(valueFormat, v)} />
           <Tooltip {...TOOLTIP_STYLE} cursor={{ fill: NB.track }} formatter={(v: unknown) => fmt(valueFormat, v)} />
           {series.map((s, i) => (
             <Bar
@@ -138,8 +188,15 @@ export function ColumnChart({ rows, series, stacked, ariaLabel, valueFormat }: C
   );
 }
 
-/** Slot 3: the same column chart, with departments on the x axis. */
-export const DepartmentColumnChart = ColumnChart;
+/** Slot 1: totals by day or month. Dates are thinned when they would collide. */
+export function ColumnChart(props: ColumnChartProps) {
+  return <ColumnChartBase {...props} />;
+}
+
+/** Slot 3: the same column chart with departments on the x axis. Every department keeps its label, wrapped to its column. */
+export function DepartmentColumnChart(props: ColumnChartProps) {
+  return <ColumnChartBase {...props} categories />;
+}
 
 // ── 2: DonutChart ───────────────────────────────────────────────────────────
 
@@ -182,7 +239,7 @@ export function DonutChart({ slices, centreValue, centreLabel, ariaLabel, valueF
         {slices.map((s, i) => (
           <li key={s.label} className="flex min-w-0 items-center gap-1.5" style={{ fontSize: NB_TEXT.axis, color: NB.text }}>
             <i className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: seriesColour(i) }} />
-            <span className="min-w-0 flex-1 truncate">{s.label}</span>
+            <span className="min-w-0 flex-1 break-words">{s.label}</span>
             <span className="font-bold tabular-nums">{fmt(valueFormat, s.value)}</span>
             <span className="w-9 text-right tabular-nums" style={{ color: NB.muted }}>
               {pct(s.value)}
@@ -227,18 +284,41 @@ function ScatterTip({ active, payload, xLabel, yLabel, xFormat, yFormat }: any) 
   );
 }
 
-/** One line of text above a dot (recharts would wrap "Dept Name" onto two lines). */
-function PointLabel(props: any) {
-  const { x, y, width, value } = props;
-  if (x == null || y == null) return null;
+/** Dot area (ZAxis range) and the radius it gives. */
+const DOT_AREA = 90;
+const DOT_RADIUS = Math.sqrt(DOT_AREA / Math.PI);
+
+/**
+ * The dots' names, drawn after every dot is placed (recharts <Customized> receives the
+ * chart's state). Each name sits where it touches no other name, no dot and no edge;
+ * a dot with no free spot keeps its name in the tooltip and the hidden table.
+ */
+function ScatterLabels(props: any) {
+  const dots: Array<{ cx: number; cy: number; payload: ScatterPoint }> = props.formattedGraphicalItems?.[0]?.props?.points ?? [];
+  const offset = props.offset;
+  if (!dots.length || !offset || !props.width) return null;
+  const bounds = { left: offset.left + 1, top: 1, right: props.width - 1, bottom: offset.top + offset.height - 1 };
+  const placed = placeScatterLabels(
+    dots.map((d) => ({ cx: d.cx, cy: d.cy, label: d.payload.label })),
+    bounds,
+    NB_TEXT.min,
+    DOT_RADIUS,
+  );
   return (
-    <text x={Number(x) + Number(width ?? 0) / 2} y={Number(y) - 6} textAnchor="middle" fill={NB.text} fontSize={NB_TEXT.min}>
-      {String(value ?? '')}
-    </text>
+    <g aria-hidden="true">
+      {placed.map((at, i) =>
+        at ? (
+          <text key={i} x={at.x} y={at.y} textAnchor={at.anchor} fill={NB.text} fontSize={NB_TEXT.min} pointerEvents="none">
+            {dots[i].payload.label}
+          </text>
+        ) : null,
+      )}
+    </g>
   );
 }
 
 export function ScatterChart({ points, xLabel, yLabel, xFormat, yFormat, ariaLabel }: ScatterChartProps) {
+  const yWidth = valueAxisWidth(points.map((p) => p.y), (v) => fmt(yFormat, v), NB_TEXT.axis);
   return (
     <ChartBox
       ariaLabel={ariaLabel}
@@ -246,15 +326,15 @@ export function ScatterChart({ points, xLabel, yLabel, xFormat, yFormat, ariaLab
       table={<HiddenTable caption={ariaLabel} columns={['', xLabel, yLabel]} rows={points.map((p) => [p.label, fmt(xFormat, p.x), fmt(yFormat, p.y)])} />}
     >
       <ResponsiveContainer width="100%" height="100%">
-        <ReScatterChart margin={{ top: 16, right: 16, bottom: 0, left: -12 }}>
+        <ReScatterChart margin={{ top: 16, right: 16, bottom: 0, left: 0 }}>
           <CartesianGrid stroke={NB.track} />
-          <XAxis type="number" dataKey="x" name={xLabel} tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: NB.track }} tickFormatter={(v: number) => fmt(xFormat, v)} domain={['auto', 'auto']} />
-          <YAxis type="number" dataKey="y" name={yLabel} tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} tickFormatter={(v: number) => fmt(yFormat, v)} />
-          <ZAxis range={[90, 90]} />
+          {/* The axis padding keeps the outer dots, and so their names, off the chart's edges. */}
+          <XAxis type="number" dataKey="x" name={xLabel} tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: NB.track }} tickFormatter={(v: number) => fmt(xFormat, v)} domain={['auto', 'auto']} padding={{ left: 16, right: 16 }} />
+          <YAxis type="number" dataKey="y" name={yLabel} width={yWidth} tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} tickFormatter={(v: number) => fmt(yFormat, v)} padding={{ top: 18, bottom: 10 }} />
+          <ZAxis range={[DOT_AREA, DOT_AREA]} />
           <Tooltip cursor={{ stroke: NB.silver }} content={<ScatterTip xLabel={xLabel} yLabel={yLabel} xFormat={xFormat} yFormat={yFormat} />} />
-          <Scatter data={points} fill={seriesColour(0)} isAnimationActive={false}>
-            <LabelList dataKey="label" content={PointLabel} />
-          </Scatter>
+          <Scatter data={points} fill={seriesColour(0)} isAnimationActive={false} />
+          <Customized component={ScatterLabels} />
         </ReScatterChart>
       </ResponsiveContainer>
     </ChartBox>
@@ -269,6 +349,7 @@ export interface LineChartProps extends CommonProps {
 }
 
 export function LineChart({ rows, series, ariaLabel, valueFormat }: LineChartProps) {
+  const yWidth = valueAxisWidth(axisValues(rows, series, false), (v) => fmt(valueFormat, v), NB_TEXT.axis);
   return (
     <ChartBox
       ariaLabel={ariaLabel}
@@ -276,10 +357,11 @@ export function LineChart({ rows, series, ariaLabel, valueFormat }: LineChartPro
       table={seriesTable(ariaLabel, rows, series, valueFormat)}
     >
       <ResponsiveContainer width="100%" height="100%">
-        <ReLineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
+        <ReLineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke={NB.track} />
-          <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: NB.track }} interval="preserveStartEnd" minTickGap={6} />
-          <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} tickFormatter={(v: number) => fmt(valueFormat, v)} />
+          {/* The padding keeps the first date clear of the value axis's lowest number. */}
+          <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: NB.track }} interval="preserveStartEnd" minTickGap={6} padding={{ left: 16, right: 16 }} />
+          <YAxis width={yWidth} tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} tickFormatter={(v: number) => fmt(valueFormat, v)} />
           <Tooltip {...TOOLTIP_STYLE} formatter={(v: unknown) => fmt(valueFormat, v)} />
           {series.map((s, i) => (
             <Line
@@ -309,17 +391,23 @@ export interface HorizontalBarChartProps extends CommonProps {
 }
 
 export function HorizontalBarChart({ rows, series, stacked, ariaLabel, valueFormat }: HorizontalBarChartProps) {
+  const [boxWidth, setBoxWidth] = useState(0);
+  // The label column: as wide as the longest label, at most 40% of the chart; longer labels wrap.
+  const longest = Math.max(0, ...rows.map((r) => textWidth(r.label, NB_TEXT.axis)));
+  const yWidth = Math.ceil(Math.max(48, Math.min(longest + 10, boxWidth ? boxWidth * 0.4 : 112)));
+  const lines = rows.map((r) => wrapCategoryLabel(r.label, yWidth - 8, NB_TEXT.axis));
   return (
     <ChartBox
       ariaLabel={ariaLabel}
       legend={<Legend items={series.map((s, i) => ({ label: s.label, colour: seriesColour(i) }))} />}
       table={seriesTable(ariaLabel, rows, series, valueFormat)}
+      categoryAxis={{ axis: 'y', count: rows.length }}
     >
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={rows} layout="vertical" margin={{ top: 0, right: 12, bottom: 0, left: 0 }} barCategoryGap="22%">
+      <ResponsiveContainer width="100%" height="100%" onResize={(w: number) => setBoxWidth(w)}>
+        <BarChart data={rows} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 0 }} barCategoryGap="22%">
           <CartesianGrid horizontal={false} stroke={NB.track} />
           <XAxis type="number" tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} tickFormatter={(v: number) => fmt(valueFormat, v)} />
-          <YAxis type="category" dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} width={96} />
+          <YAxis type="category" dataKey="label" tick={<WrappedTick lines={lines} axis="y" />} tickLine={false} axisLine={false} width={yWidth} interval={0} />
           <Tooltip {...TOOLTIP_STYLE} cursor={{ fill: NB.track }} formatter={(v: unknown) => fmt(valueFormat, v)} />
           {series.map((s, i) => (
             <Bar
