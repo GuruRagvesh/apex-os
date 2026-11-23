@@ -111,7 +111,8 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
     };
     const compOff = { listAvailable: async () => [{ id: 'c-1' }] };
     const policies = { listVersions: (_kind: string, where: any) => prisma.shiftPolicy.findMany({ where }) };
-    insights = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, compOff as any, policies as any);
+    const leaveInsights = { leaveLeftFor: async () => ({ balance: 10, allocation: 12 }) };
+    insights = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, compOff as any, policies as any, leaveInsights as any);
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
