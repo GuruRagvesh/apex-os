@@ -152,9 +152,10 @@ export class CompanyInsightsService {
 
   /**
    * ACTIVE projects for Active Projects: dashboard 05's own selection
-   * (ProjectsInsightsService.activeProjectsWhere: the Projects screens' access
-   * rule on the reader's unfiltered scope, narrowed by the Department filter,
-   * "No department" and the Person filter). buildCompanyDashboard then counts
+   * (ProjectsInsightsService.activeProjectsWhere: projects with a member among
+   * the people in view, plus for a company reader the whole company or the
+   * chosen department's projects; "No department" only narrows; DECISIONS
+   * NB9-10). buildCompanyDashboard then counts
    * the running ones with 05's isRunning, as 05 does.
    */
   private async activeProjects(viewer: any, base: InsightsScope, scope: InsightsScope, noDepartment: boolean) {

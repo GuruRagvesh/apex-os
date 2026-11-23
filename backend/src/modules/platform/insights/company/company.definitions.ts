@@ -28,7 +28,7 @@ export const DASHBOARD_NUMBERS: NumberDefinition[] = [
     id: 'activeProjects',
     label: 'Active Projects',
     info: 'Projects with status Active that have started.',
-    rule: "Dashboard 05's Active Projects, for the same reader and filters: running projects (isRunning: status ACTIVE, start day today or earlier, or no start day) in view by the Projects screens' access rule (ProjectsInsightsService.projectWhere: admins and HR every project, or with the top-bar department that department's projects and their own; managers and team leads their departments' projects and their own; anyone else their own). The Department filter narrows by the project's department (\"No department\": projects with none); the Person filter to projects that person is a member of.",
+    rule: "Dashboard 05's Active Projects, for the same reader and filters (ProjectsInsightsService.activeProjectsWhere): running projects (isRunning: status ACTIVE, start day today or earlier, or no start day) with a member among the people in view (team leads and managers: the people below them). Admins and HR with nothing chosen: every project; with a top-bar department or Department filter and no person, also that department's projects. The Person filter: projects that person is a member of. \"No department\": only projects with no department.",
   },
   {
     id: 'totalHours',
