@@ -17,6 +17,10 @@
  * 11:30 IST) plus OLGA, who has no department. Names are invented;
  * addresses use @integration.invalid.
  *
+ * OLGA also has manager access to Alpha (manager_dept_access), so an admin
+ * whose top-bar department is Alpha sees her; with top-bar Beta she is
+ * outside the view. Nobody's company numbers change.
+ *
  * Hand-worked (company, today): headcount 15 (the I6 14 plus OLGA), joined
  * this month 2, left 1, serving notice 2, on probation 3 (1 not recorded:
  * GAURI); departments Alpha 10, Beta 4, No department 1; staff types
@@ -29,7 +33,8 @@ import { OperationalHierarchyScopeService } from '../../src/common/services/oper
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
 import { PeopleInsightsService } from '../../src/modules/platform/insights/people/people-insights.service';
-import { NO_DEPARTMENT_FILTER, OPEN_EXIT_STATES } from '../../src/modules/platform/insights/people/people.definitions';
+import { OPEN_EXIT_STATES } from '../../src/modules/platform/insights/people/people.definitions';
+import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const NOW = new Date('2026-11-19T06:00:00.000Z');
@@ -170,6 +175,8 @@ describe('I6N insights people Night Blue dashboard (PostgreSQL)', () => {
         exitCase('PIA', 'WITHDRAWN', '2026-11-25', { withdrawnAt: ist('2026-10-10'), withdrawnById: id('PIA') }),
       ] as any,
     });
+    // OLGA (no department) heads Alpha: inside a top-bar Alpha view, outside a top-bar Beta one.
+    await prisma.managerDeptAccess.create({ data: { managerId: id('OLGA'), departmentId: DA } as any });
   });
 
   afterAll(async () => {
@@ -211,6 +218,9 @@ describe('I6N insights people Night Blue dashboard (PostgreSQL)', () => {
     company: `u."isSystemAccount" = false`,
     // Admin top-bar department B: B's people, the managers heading B (none seeded) and the admin.
     adminB: `u."isSystemAccount" = false AND (u."departmentId" = '${DB}' OR u.id = '${id('ADM')}')`,
+    // Admin top-bar department A: A's people, the managers heading A (OLGA) and the admin.
+    adminA: `u."isSystemAccount" = false AND (u."departmentId" = '${DA}' OR u.id = '${id('ADM')}'
+      OR EXISTS (SELECT 1 FROM manager_dept_access m WHERE m."managerId" = u.id AND m."departmentId" = '${DA}'))`,
     deptA: `u."isSystemAccount" = false AND u."departmentId" = '${DA}'`,
     noDepartment: `u."isSystemAccount" = false AND u."departmentId" IS NULL`,
     asha: `u."isSystemAccount" = false AND u.id = '${id('ASHA')}'`,
@@ -232,6 +242,11 @@ describe('I6N insights people Night Blue dashboard (PostgreSQL)', () => {
     { name: 'company, Last month', viewer: viewer('ADM'), scope: SCOPE.company, query: { period: 'month', month: '2026-10' }, from: '2026-10-01', until: '2026-10-31', leftTo: '2026-10-31' },
     { name: 'company, This year', viewer: viewer('ADM'), scope: SCOPE.company, query: { period: 'year' }, from: '2026-04-01', until: TODAY, leftTo: '2026-11-18' },
     { name: 'admin top-bar department B, This month', viewer: viewer('ADM', { viewDepartmentId: DB }), scope: SCOPE.adminB, query: { period: 'month' }, from: '2026-11-01', until: TODAY, leftTo: '2026-11-18' },
+    // Top-bar department plus a page filter: the filter only narrows the top-bar view.
+    { name: 'admin top-bar B + Department filter A (outside it), Today', viewer: viewer('ADM', { viewDepartmentId: DB }), scope: `${SCOPE.adminB} AND u."departmentId" = '${DA}'`, query: { period: 'today', departmentId: DA }, from: TODAY, until: TODAY, leftTo: '2026-11-18' },
+    { name: 'admin top-bar B + Person filter OM (outside it), Today', viewer: viewer('ADM', { viewDepartmentId: DB }), scope: `${SCOPE.adminB} AND u.id = '${id('OM')}'`, query: { period: 'today', personId: id('OM') }, from: TODAY, until: TODAY, leftTo: '2026-11-18' },
+    { name: 'admin top-bar B + "No department", Today', viewer: viewer('ADM', { viewDepartmentId: DB }), scope: `${SCOPE.adminB} AND u."departmentId" IS NULL`, query: { period: 'today', departmentId: NO_DEPARTMENT_FILTER }, from: TODAY, until: TODAY, leftTo: '2026-11-18' },
+    { name: 'admin top-bar A + "No department", Today', viewer: viewer('ADM', { viewDepartmentId: DA }), scope: `${SCOPE.adminA} AND u."departmentId" IS NULL`, query: { period: 'today', departmentId: NO_DEPARTMENT_FILTER }, from: TODAY, until: TODAY, leftTo: '2026-11-18' },
     { name: 'Department filter A, This year', viewer: viewer('HR'), scope: SCOPE.deptA, query: { period: 'year', departmentId: DA }, from: '2026-04-01', until: TODAY, leftTo: '2026-11-18' },
     { name: 'Department filter "No department", This month', viewer: viewer('HR'), scope: SCOPE.noDepartment, query: { period: 'month', departmentId: NO_DEPARTMENT_FILTER }, from: '2026-11-01', until: TODAY, leftTo: '2026-11-18' },
     { name: 'Person filter, This month', viewer: viewer('ADM'), scope: SCOPE.asha, query: { period: 'month', personId: id('ASHA') }, from: '2026-11-01', until: TODAY, leftTo: '2026-11-18' },
@@ -283,6 +298,7 @@ describe('I6N insights people Night Blue dashboard (PostgreSQL)', () => {
         left: 0,
         onProbation: { value: 3, notRecorded: 1 },
         servingNotice: 2,
+        servingNoticePercent: 13.3, // 2 of 15, from the server
         peopleOnThreePlusAccounts: null,
       });
       expect(data!.flags).toEqual({
@@ -364,6 +380,24 @@ describe('I6N insights people Night Blue dashboard (PostgreSQL)', () => {
       expect(data!.kpis.headcount.value).toBe(0);
       // Choices come from the unfiltered scope: B's people and the admin only.
       expect(data!.filters.people.map((p) => p.name).sort()).toEqual(['Bina I6n', 'Esha I6n', 'Gauri I6n', 'I6n Admin', 'Quinn I6n']);
+    });
+
+    it('top-bar B + Department A: only the admin (inside the view by being the viewer); nobody else from A', async () => {
+      const { data } = await insights.dashboard(viewer('ADM', { viewDepartmentId: DB }), { period: 'today', departmentId: DA });
+      expect(data!.kpis.headcount.value).toBe(1);
+      expect(data!.charts.headcountByDepartment!.rows).toEqual([{ id: DA, label: 'I6n Alpha', people: 1 }]);
+      expect(data!.kpis.servingNotice).toBe(0); // FARID (A) is outside the view
+    });
+
+    it('top-bar department + "No department": only people with no department inside the top-bar view', async () => {
+      // OLGA heads Alpha: inside a top-bar Alpha view, outside a top-bar Beta one.
+      const inA = await insights.dashboard(viewer('ADM', { viewDepartmentId: DA }), { period: 'today', departmentId: NO_DEPARTMENT_FILTER });
+      expect(inA.data!.kpis.headcount.value).toBe(1);
+      expect(inA.data!.charts.headcountByDepartment!.rows).toEqual([{ id: NO_DEPARTMENT_FILTER, label: 'No department', people: 1 }]);
+      const inB = await insights.dashboard(viewer('ADM', { viewDepartmentId: DB }), { period: 'today', departmentId: NO_DEPARTMENT_FILTER });
+      expect(inB.data!.kpis.headcount.value).toBe(0);
+      // Top-bar Beta: nobody without a department is offered either.
+      expect(inB.data!.filters.departments.map((d) => d.id)).not.toContain(NO_DEPARTMENT_FILTER);
     });
 
     it('never writes', async () => {

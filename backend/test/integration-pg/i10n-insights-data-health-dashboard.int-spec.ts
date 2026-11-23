@@ -46,6 +46,7 @@ import { OperationalHierarchyScopeService } from '../../src/common/services/oper
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
 import { DataHealthInsightsService } from '../../src/modules/platform/insights/data-health/data-health-insights.service';
+import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const NOW = new Date('2026-11-19T06:00:00.000Z');
@@ -151,12 +152,13 @@ describe('I10N insights data health dashboard (PostgreSQL)', () => {
       { get: async () => ({ dataHealth: true }) } as any,
       { mode: async () => ({ mode: 'OFFICIAL' }) } as any,
     );
-    insights = new DataHealthInsightsService(prisma, tva, scopes, availability, { classifyMonth: async () => { throw new Error('not used'); } } as any);
+    insights = new DataHealthInsightsService(prisma, tva, scopes, availability);
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
         ticket_time_logs, review_cycle_logs, ticket_assignees, tickets, task_types, attendance_month_closes,
-        hierarchy_assignments, employee_attendance_profiles, organization_reporting_lines, users, roles, departments
+        hierarchy_assignments, employee_attendance_profiles, organization_reporting_lines, manager_dept_access, employment_periods,
+        users, roles, departments
       RESTART IDENTITY CASCADE
     `);
     await prisma.department.createMany({ data: [{ id: DA, name: 'I10N Alpha' }, { id: DB, name: 'I10N Beta' }] as any });
@@ -296,7 +298,7 @@ describe('I10N insights data health dashboard (PostgreSQL)', () => {
     ]);
     // "No department" is a filter choice, and it narrows to exactly that group.
     expect(data!.filters.departments).toContainEqual({ id: null, name: null });
-    const only = await insights.dashboard(viewer(ADM), { departmentId: 'none' });
+    const only = await insights.dashboard(viewer(ADM), { departmentId: NO_DEPARTMENT_FILTER });
     expect(only.data!.kpis).toMatchObject({ ticketsMissingFields: { value: 1, of: 1 }, selfApprovals: 1, longTimers: 0, slowReviews: 0, peopleMissing: 1 });
     const { monthsNotClosed: _m, ...rest } = only.data!.kpis;
     expect(rest).toEqual(await sqlKpis('u."departmentId" IS NULL'));
@@ -345,5 +347,120 @@ describe('I10N insights data health dashboard (PostgreSQL)', () => {
     const outside = await insights.dashboard(narrowed, { personId: E1 });
     expect(outside.data!.kpis).toMatchObject({ ticketsMissingFields: { value: 0, of: 0 }, selfApprovals: 0, longTimers: 0, slowReviews: 0, peopleMissing: 0 });
     expect(outside.data!.filters.people.map((p) => p.id)).not.toContain(E1);
+  });
+
+  /*
+   * Added after the checks above (they keep their own numbers). Extra rows:
+   *   E5   active, NO DEPARTMENT, heads Beta (manager_dept_access), so inside a Beta
+   *        top-bar view; owns T15 (OPEN, no department -> missing).
+   *   OFF1 Alpha, sign-in off, open employment period         -> People Missing Details
+   *   OFF2 Beta,  sign-in off, no period, joined 1 Apr 2025    -> People Missing Details
+   *   OFF3 Alpha, sign-in off, period ended 31 Oct 2026        <- not counted
+   * Last year (2025-2026), across the end of March (1 Apr 2026 00:00 IST):
+   *   E1 ASSIGNEE timer on T5 from 31 Mar 10:00 to 2 Apr 10:00 IST (14 h by then) -> long-running at the March point
+   *   T5 review cycle (reviewer MGR) from 28 Mar 09:00 to 3 Apr IST (over 2 days by then) -> slow at the March point
+   */
+  describe('with people outside the main seed', () => {
+    const E5 = 'u-i10n-e5';
+    const OFF1 = 'u-i10n-off1';
+    const OFF2 = 'u-i10n-off2';
+    const OFF3 = 'u-i10n-off3';
+    /** People in an admin's Beta top-bar view (view-scope.ts): Beta members, managers heading Beta, the viewer. */
+    const BETA_VIEW = `(u."departmentId" = '${DB}' OR u.id = '${ADM}' OR EXISTS (SELECT 1 FROM manager_dept_access m WHERE m."managerId" = u.id AND m."departmentId" = '${DB}'))`;
+    const betaAdmin = () => viewer(ADM, { viewDepartmentId: DB });
+
+    beforeAll(async () => {
+      const employee = await prisma.role.findFirstOrThrow({ where: { name: 'EMPLOYEE' } });
+      const person = (id: string, data: Record<string, unknown>) => ({
+        id, roleId: employee.id, name: id.replace('u-i10n-', 'Person '), email: `${id}@integration.invalid`, password: 'x',
+        joiningDate: ist('2025-04-01', '00:00'), ...data,
+      });
+      await prisma.user.createMany({
+        data: [
+          person(E5, { departmentId: null, isActive: true }),
+          person(OFF1, { departmentId: DA, isActive: false }),
+          person(OFF2, { departmentId: DB, isActive: false }),
+          person(OFF3, { departmentId: DA, isActive: false }),
+        ] as any,
+      });
+      await prisma.employeeAttendanceProfile.create({
+        data: { userId: E5, category: 'REGULAR_EMPLOYEE', attendanceRequired: false, effectiveFrom: ist('2026-01-01', '00:00') } as any,
+      });
+      await prisma.managerDeptAccess.create({ data: { managerId: E5, departmentId: DB } });
+      await prisma.employmentPeriod.createMany({
+        data: [
+          { id: 'ep-i10n-off1', userId: OFF1, startDate: new Date('2025-04-01T00:00:00Z'), endDate: null, startReason: 'NEW_HIRE' },
+          { id: 'ep-i10n-off3', userId: OFF3, startDate: new Date('2025-04-01T00:00:00Z'), endDate: new Date('2026-10-31T00:00:00Z'), startReason: 'NEW_HIRE', endReason: 'RESIGNATION' },
+        ] as any,
+      });
+      await prisma.ticket.create({
+        data: {
+          id: 'T15', ticketId: 'I10N-T15', title: 'Ticket T15', category: 'IT', createdById: ADM, createdAt: ist('2026-11-05'),
+          assignedToId: E5, status: 'OPEN', taskTypeId: 'tt-i10n', estimatedMinutes: 60,
+        } as any,
+      });
+      await prisma.ticketTimeLog.create({
+        data: {
+          ticketId: 'T5', userId: E1, stage: 'EXECUTION', ownerType: 'ASSIGNEE', source: 'TIMER', countsAsWork: true,
+          startedAt: ist('2026-03-31', '10:00'), endedAt: ist('2026-04-02', '10:00'), durationSeconds: 48 * 3600,
+        } as any,
+      });
+      await prisma.reviewCycleLog.create({
+        data: { ticketId: 'T5', cycleNo: 1, assigneeId: E1, reviewerId: MGR, decision: 'APPROVED', reviewStartedAt: ist('2026-03-28'), reviewEndedAt: ist('2026-04-03') } as any,
+      });
+    });
+
+    it('a past year: the March point is measured at 1 April 00:00 company time, matching SQL at that instant', async () => {
+      const marchEnd = utc(ist('2026-04-01', '00:00'));
+      const before = await rowCounts();
+      const { data } = await insights.dashboard(viewer(ADM), { fy: '2025-2026' });
+      expect(data!.period).toEqual({ fy: '2025-2026', from: '2025-04-01', to: '2026-03-31', until: '2026-03-31' });
+      const trend = data!.charts.openIssuesTrend;
+      expect(trend).toHaveLength(12);
+      expect(trend.find((p) => p.month === '2026-03')).toEqual({ month: '2026-03', longTimers: 1, slowReviews: 1 });
+      expect(trend.find((p) => p.month === '2026-02')).toEqual({ month: '2026-02', longTimers: 0, slowReviews: 0 });
+      const timersAt = await count(prisma, `
+        SELECT count(*) AS n FROM ticket_time_logs l JOIN users u ON u.id = l."userId" AND u."isSystemAccount" = false
+        WHERE l."ownerType" = 'ASSIGNEE' AND l."countsAsWork" = true
+          AND l."startedAt" <= $1::timestamp AND (l."endedAt" IS NULL OR l."endedAt" > $1::timestamp)
+          AND l."startedAt" < $1::timestamp - interval '10 hours'`, marchEnd);
+      const reviewsAt = await count(prisma, `
+        SELECT count(*) AS n FROM review_cycle_logs c JOIN tickets t ON t.id = c."ticketId" ${OWNER_JOIN}
+        WHERE c."reviewStartedAt" <= $1::timestamp AND (c."reviewEndedAt" IS NULL OR c."reviewEndedAt" > $1::timestamp)
+          AND c."reviewStartedAt" < $1::timestamp - interval '2 days'`, marchEnd);
+      expect([timersAt, reviewsAt]).toEqual([1, 1]);
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it('sign-in off with no end date counts under People Missing Details (ported from the old overview suite), narrowed by the top bar', async () => {
+      // E2, E3, E5 (active, missing a detail) + OFF1, OFF2 (sign-in off, no end date); OFF3 has ended.
+      expect((await insights.dashboard(viewer(ADM), {})).data!.kpis.peopleMissing).toBe(5);
+      // Beta view: E5 (heads Beta, no department) + OFF2.
+      expect((await insights.dashboard(betaAdmin(), {})).data!.kpis.peopleMissing).toBe(2);
+    });
+
+    it('top-bar department Beta plus a Department or Person outside it: nobody from outside is counted', async () => {
+      // (a) Department Alpha under Beta: only the admin themself (always in their own view) is in both.
+      const alpha = await insights.dashboard(betaAdmin(), { departmentId: DA });
+      expect(alpha.data!.kpis).toMatchObject({ ticketsMissingFields: { value: 0, of: 1 }, selfApprovals: 0, longTimers: 0, slowReviews: 0, peopleMissing: 0 });
+      const { monthsNotClosed: _a, ...alphaRest } = alpha.data!.kpis;
+      expect(alphaRest).toEqual(await sqlKpis(`${BETA_VIEW} AND u."departmentId" = '${DA}'`));
+      // (b) A person outside Beta, alone or with a department: nothing.
+      for (const query of [{ personId: E1 }, { personId: E1, departmentId: DA }, { personId: E3, departmentId: NO_DEPARTMENT_FILTER }]) {
+        const { data } = await insights.dashboard(betaAdmin(), query);
+        expect(data!.kpis).toMatchObject({ ticketsMissingFields: { value: 0, of: 0 }, selfApprovals: 0, longTimers: 0, slowReviews: 0, peopleMissing: 0 });
+      }
+    });
+
+    it('"No department" under top-bar Beta: only people with no department inside the Beta view (E5, not E3)', async () => {
+      const { data } = await insights.dashboard(betaAdmin(), { departmentId: NO_DEPARTMENT_FILTER });
+      expect(data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
+      expect(data!.kpis).toMatchObject({ ticketsMissingFields: { value: 1, of: 1 }, selfApprovals: 0, longTimers: 0, slowReviews: 0, peopleMissing: 1 });
+      const { monthsNotClosed: _n, ...rest } = data!.kpis;
+      expect(rest).toEqual(await sqlKpis(`${BETA_VIEW} AND u."departmentId" IS NULL`));
+      expect(data!.percents).toEqual({ ticketsMissingFields: 100 });
+      // The choice is offered: someone in the Beta view has no department.
+      expect(data!.filters.departments).toContainEqual({ id: null, name: null });
+    });
   });
 });

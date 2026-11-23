@@ -5,8 +5,8 @@ import { InsightsScopeService } from '../../src/modules/platform/insights/insigh
 import { PeopleInsightsService } from '../../src/modules/platform/insights/people/people-insights.service';
 import { PeopleInsightsController } from '../../src/modules/platform/insights/people/people-insights.controller';
 import { buildPeopleDashboard, leftUpTo, type DashboardPerson, type PeopleDashboardInput } from '../../src/modules/platform/insights/people/people-dashboard';
+import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import {
-  NO_DEPARTMENT_FILTER,
   PEOPLE_DASHBOARD_WORDS,
   PEOPLE_FLAG_RULES,
   peopleFlags,
@@ -60,6 +60,7 @@ describe('people dashboard: the six KPIs', () => {
       left: 1,
       onProbation: { value: 1, notRecorded: 1 },
       servingNotice: 1,
+      servingNoticePercent: 25, // 1 of 4, worked out on the server
       peopleOnThreePlusAccounts: null,
     });
     expect(out.charts.accountsVsHoursByPerson).toBeNull();
@@ -72,12 +73,19 @@ describe('people dashboard: the six KPIs', () => {
       key: '2026-10', from: '2026-10-01', to: '2026-10-31', until: '2026-10-31',
     }));
     expect(october.reachesToday).toBe(false);
-    expect(october.kpis).toEqual({ headcount: { value: 2, leftOutNoDates: 0, leftOutSignInOff: 0 }, joined: 1, left: 1, onProbation: null, servingNotice: null, peopleOnThreePlusAccounts: null });
+    expect(october.kpis).toEqual({ headcount: { value: 2, leftOutNoDates: 0, leftOutSignInOff: 0 }, joined: 1, left: 1, onProbation: null, servingNotice: null, servingNoticePercent: null, peopleOnThreePlusAccounts: null });
     expect(october.charts.headcountByDepartment).toBeNull();
     expect(october.charts.staffTypeByDepartment).toBeNull();
     // November is after the last day counted: empty, never 0.
     expect(october.charts.headcountTrend.rows[7]).toEqual({ month: '2026-11', countedOn: null, people: null });
     expect(october.charts.joinersLeaversByMonth.rows[6]).toEqual({ month: '2026-10', joined: 1, left: 1 });
+  });
+
+  it('Serving Notice percent: one decimal, the same share the flag rule reads (201 of 2,000 is 10.1)', () => {
+    const many = Array.from({ length: 3 }, (_, i) => person(`p${i}`));
+    const out = buildPeopleDashboard(input(many, { exits: [{ userId: 'p0', state: 'NOTICE_RUNNING', lastWorkingDay: d('2026-12-01') }] }));
+    expect(out.kpis.servingNoticePercent).toBe(33.3);
+    expect(buildPeopleDashboard(input([])).kpis.servingNoticePercent).toBeNull(); // nobody counted
   });
 
   it('"left" stops the day before today, and includes a past last day', () => {
@@ -207,6 +215,7 @@ function build(opts: { enabled?: boolean } = {}) {
 }
 
 const admin = { id: 'a-1', role: { name: 'ADMIN' }, isHR: false };
+const deptAdmin = { id: 'a-2', role: { name: 'ADMIN' }, isHR: false, viewDepartmentId: 'd-1' };
 const hr = { id: 'h-1', role: { name: 'EMPLOYEE' }, isHR: true };
 const employee = { id: 'e-1', role: { name: 'EMPLOYEE' }, isHR: false };
 const lead = { id: 'tl-1', role: { name: 'TEAM_LEAD' }, isHR: false };
@@ -240,7 +249,18 @@ describe('people dashboard endpoint: switch, roles, filters', () => {
     expect(where.exitCase[0].user).toEqual(where.user[0]);
     const none = build({ enabled: true });
     await none.controller.dashboard(admin, { departmentId: NO_DEPARTMENT_FILTER });
-    expect(none.where.user[0]).toEqual({ isSystemAccount: false, departmentId: null });
+    expect(none.where.user[0]).toEqual({ AND: [{ isSystemAccount: false }, { departmentId: null }] });
+    expect(NO_DEPARTMENT_FILTER).toBe('none');
+  });
+
+  it('"No department" under a top-bar department is added with AND, so the top-bar view is kept whole', async () => {
+    const { controller, where } = build({ enabled: true });
+    await controller.dashboard(deptAdmin, { departmentId: NO_DEPARTMENT_FILTER });
+    const view = { isSystemAccount: false, OR: [{ departmentId: 'd-1' }, { managedDepts: { some: { departmentId: 'd-1' } } }, { id: 'a-2' }] };
+    expect(where.user[0]).toEqual({ AND: [view, { departmentId: null }] });
+    expect(where.exitCase[0].user).toEqual(where.user[0]);
+    // The filter choices still come from the whole top-bar view.
+    expect(where.user[1]).toEqual(view);
   });
 
   it('periods: last month counts to its last day and reads no exit cases; the future is refused', async () => {

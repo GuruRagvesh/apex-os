@@ -16,18 +16,16 @@ import type { FilterOption } from '../filter-bar';
 import { formatDate, formatMonthShort, formatNumber } from '../format';
 import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
 import { entryFor } from '../insights-nav';
-import type { Audience } from '../insights-types';
+import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { NB, NB_TEXT } from '../tokens';
 import { useInsightsAvailability } from '../use-insights-availability';
 import { dataHealthDashboardKey, getDataHealthDashboard } from './data-health-api';
-import { NO_DEPARTMENT_FILTER, type DataHealthDashboardData, type DataHealthDashboardQuery } from './data-health-types';
+import type { DataHealthDashboardData, DataHealthDashboardQuery } from './data-health-types';
 
 const departmentName = (name: string | null) => name ?? 'No department';
 
 const plural = (n: number, word: string) => `${formatNumber(n)} ${n === 1 ? word : `${word}s`}`;
-
-const pct = (part: number, whole: number) => (whole === 0 ? null : Math.round((part / whole) * 100));
 
 const ISSUE_SERIES = [
   { key: 'ticketsMissingFields', label: 'Tickets missing fields' },
@@ -59,13 +57,13 @@ function Chip({ children }: { children: ReactNode }) {
 function kpisOf(data: DataHealthDashboardData | undefined, loading: boolean): Six<KpiCardProps> {
   const k = data?.kpis;
   const flags = data?.flags;
-  const missingPct = k ? pct(k.ticketsMissingFields.value, k.ticketsMissingFields.of) : null;
+  const missingPct = data?.percents.ticketsMissingFields ?? null;
   return [
     {
       icon: FileWarning,
       label: 'Tickets Missing Fields',
       value: k ? formatNumber(k.ticketsMissingFields.value) : null,
-      subLabel: k ? `${missingPct ?? '—'}% of ${plural(k.ticketsMissingFields.of, 'open ticket')}` : undefined,
+      subLabel: k ? `${missingPct == null ? '—' : `${formatNumber(missingPct)}%`} of ${plural(k.ticketsMissingFields.of, 'open ticket')}` : undefined,
       info: 'Open tickets with no assignee, department, work type or estimate.',
       flagged: flags?.ticketsMissingFields,
       loading,

@@ -1,7 +1,6 @@
-import { EMPTY_GROUP_LABEL } from '../insights-shared.definitions';
+import { EMPTY_GROUP_LABEL, NO_DEPARTMENT_FILTER, percentOf } from '../insights-shared.definitions';
 import { addDays, businessDateOf } from '../insights-period';
 import {
-  NO_DEPARTMENT_FILTER,
   PEOPLE_NOT_AVAILABLE,
   PROBATION,
   countsOn,
@@ -16,8 +15,8 @@ import type { PeopleDashboardData, PeopleDashboardPeriodKind, PeopleGroupRef } f
 
 /**
  * Dashboard 06 in the Night Blue layout: six KPIs and six charts. Pure: the
- * service loads the rows, this file only counts them, with the same rules
- * (people.definitions.ts) the older overview uses.
+ * service loads the rows, this file only counts them, with the rules in
+ * people.definitions.ts.
  */
 
 export interface DashboardPerson {
@@ -169,6 +168,7 @@ export function buildPeopleDashboard(input: PeopleDashboardInput): Omit<PeopleDa
       left,
       onProbation,
       servingNotice,
+      servingNoticePercent: servingNotice == null ? null : percentOf(servingNotice, counted.length),
       peopleOnThreePlusAccounts: null,
     },
     charts: {

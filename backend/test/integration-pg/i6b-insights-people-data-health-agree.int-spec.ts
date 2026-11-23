@@ -2,8 +2,8 @@
  * Insights dashboards 06 (People) and 10 (Data health) agree on who is left
  * out for "sign-in off, no end date" (decision P3), against real PostgreSQL.
  *
- * People leaves these people out of "people work here" and counts them in
- * leftOutSignInOff; Data health lists them in "Who is missing what?" with the
+ * People's dashboard (GET /insights/people/dashboard, Today) leaves these
+ * people out of Headcount and counts them in kpis.headcount.leftOutSignInOff; Data health lists them in "Who is missing what?" with the
  * reason SIGN_IN_OFF_NO_END. Both use one rule
  * (backend/src/modules/platform/insights/shared/sign-in-off.ts), so the count
  * and the set of people must be the same: nobody left out of People is
@@ -175,7 +175,7 @@ describe('I6b insights People and Data health agree on sign-in off, no end date 
     for (const r of rows) expect(r.missing).toEqual(['SIGN_IN_OFF_NO_END']);
     return rows.map((r) => r.userId).sort();
   };
-  const peopleLeftOut = async (viewer: any) => (await people.overview(viewer)).data!.leftOutSignInOff;
+  const peopleLeftOut = async (viewer: any) => (await people.dashboard(viewer, { period: 'today' })).data!.kpis.headcount.leftOutSignInOff;
 
   /** Who People leaves out, learnt one top-bar department at a time. */
   const peopleLeftOutIds = async () => {
