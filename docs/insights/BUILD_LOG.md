@@ -724,3 +724,11 @@ Cut from `feat/insights-08-sales`. Question the page answers: "Is the company he
 | `git diff --check 0c42ecbd HEAD` | clean |
 | My Attendance, Attendance Console, monthly report, prisma, app module, sidebar, settings | untouched by this change |
 | Screenshot | `docs/insights/screenshots/night-blue/01-attendance.png`. It was taken at 1440px from the local build, on a throwaway database, with synthetic people and records. |
+
+## Night Blue: 09 Business Overview (`feat/insights-09-company`, 21 Nov 2026)
+
+- New `GET /insights/company/dashboard` (`company/company-insights.service.ts` `dashboard`, pure counting in `company/company-dashboard.ts`, words and flag rules appended to `company/company.definitions.ts`). The older `GET /insights/company` is kept and is now unused by any page.
+- Page `components/insights/company/company-dashboard-screen.tsx` on `NightBlueDashboard`; `company-today-screen.tsx` and `company-words.ts` removed; `company-types.ts` / `company-api.ts` rewritten for the new payload. Route `/insights/company` and switch key `company` unchanged; switcher label "Business Overview".
+- `insights-notes.tsx`: `NotSwitchedOn` restyled with kit tokens (no page uses it after this change).
+- Computable: Active Projects, Total Hours (with the long-running-timer rule), Pending Approval, Pending Approval by Department. Not available: Businesses, Active Accounts, Outputs Delivered, charts 1 to 5.
+- Tests: `test/unit/insights-company-dashboard.spec.ts`, `test/integration-pg/i9n-insights-company-dashboard.int-spec.ts` (throwaway Postgres on 127.0.0.1:55480).

@@ -160,7 +160,7 @@ function build(opts: { official?: boolean; fail?: string[]; viewer?: any; leaveO
       people: [{ userId: 'u-1', name: NAMES[0], department: A, missing: ['SHIFT'] }],
     }))),
   };
-  const service = new CompanyInsightsService(tva, scopes, availability, attendance as any, leave as any, tickets as any, projects as any, people as any, dataHealth as any);
+  const service = new CompanyInsightsService(tva, scopes, availability, attendance as any, leave as any, tickets as any, projects as any, people as any, dataHealth as any, {} as any);
   return { service, availability, attendance, leave, tickets, projects, people, dataHealth };
 }
 

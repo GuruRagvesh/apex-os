@@ -207,7 +207,7 @@ function build(prisma: PrismaService, mode: 'OFFICIAL' | 'SHADOW', switches: Rec
   const projects = new ProjectsInsightsService(prisma, tva, scopes, availability, new TicketTimingService(prisma, tva), new AccessPolicyService(prisma));
   const people = new PeopleInsightsService(prisma, tva, scopes, availability);
   const dataHealth = new DataHealthInsightsService(prisma, tva, scopes, availability, calendar as any);
-  const company = new CompanyInsightsService(tva, scopes, availability, attendance, leave, tickets, projects, people, dataHealth);
+  const company = new CompanyInsightsService(tva, scopes, availability, attendance, leave, tickets, projects, people, dataHealth, prisma);
   return { company, attendance, leave, tickets, projects, people, dataHealth };
 }
 

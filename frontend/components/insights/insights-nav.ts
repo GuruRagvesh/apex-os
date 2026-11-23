@@ -29,7 +29,7 @@ export const INSIGHTS_DASHBOARDS: InsightsDashboardEntry[] = [
   { key: 'projects', number: '05', label: 'Projects', href: '/insights/projects', icon: FolderKanban },
   { key: 'assets', number: '07', label: 'Assets', href: '/insights/assets', icon: Laptop },
   { key: 'sales', number: '08', label: 'Sales', href: '/insights/sales', icon: TrendingUp },
-  { key: 'company', number: '09', label: 'Company', href: '/insights/company', icon: Building2 },
+  { key: 'company', number: '09', label: 'Business Overview', href: '/insights/company', icon: Building2 },
 ];
 
 /** Switcher entries this user may open: the switch is on and the role may read it. */
@@ -71,7 +71,7 @@ const ENTRIES: InsightsNavEntry[] = [
   // Admins only: the availability flag for `sales` is false for HR (readers: ADMIN), so HR never sees it.
   { dashboard: 'sales', section: 'analytics', audiences: ['COMPANY'], href: '/insights/sales', label: 'Sales overview', icon: TrendingUp },
   // Admins only: the availability flag for `company` is false for HR (readers: ADMIN), so HR never sees it.
-  { dashboard: 'company', section: 'analytics', audiences: ['COMPANY'], href: '/insights/company', label: 'Company today', icon: Building2 },
+  { dashboard: 'company', section: 'analytics', audiences: ['COMPANY'], href: '/insights/company', label: 'Business overview', icon: Building2 },
   { dashboard: 'dataHealth', section: 'analytics', audiences: ['COMPANY'], href: '/insights/data-health', label: 'Data health', icon: ShieldCheck },
 ];
 

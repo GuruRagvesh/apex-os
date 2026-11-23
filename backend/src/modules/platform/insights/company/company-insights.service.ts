@@ -1,19 +1,25 @@
-import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
-import { InsightsScopeService } from '../insights-scope.service';
+import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
 import { InsightsAvailabilityService } from '../insights-availability.service';
 import { readerKinds } from '../insights-dashboards';
-import { addDays } from '../insights-period';
+import { addDays, assertBusinessDate, financialYearPeriod, monthPeriod, reportingWeek } from '../insights-period';
 import { AttendanceInsightsService } from '../attendance/attendance-insights.service';
 import { LeaveInsightsService } from '../leave/leave-insights.service';
 import { TicketsInsightsService } from '../tickets/tickets-insights.service';
 import { ProjectsInsightsService } from '../projects/projects-insights.service';
 import { PeopleInsightsService } from '../people/people-insights.service';
 import { DataHealthInsightsService } from '../data-health/data-health-insights.service';
-import type { InsightsEnvelope } from '../attendance/attendance-insights.types';
-import type { CompanyData } from './company-insights.types';
+import type { Audience, DashboardPeriodKind, DepartmentRef, InsightsEnvelope } from '../attendance/attendance-insights.types';
+import { WORKER_OWNER_TYPE } from '../tickets/tickets.definitions';
+import { RUNNING_STATUS } from '../projects/projects.definitions';
+import type { CompanyDashboardData, CompanyData } from './company-insights.types';
+import { buildCompanyDashboard } from './company-dashboard';
 import {
+  NO_DEPARTMENT_ID,
   NOT_OFFICIAL_NOTE,
+  latestCycles,
   SOURCE_SWITCH,
   departmentRows,
   leaveShare,
@@ -24,6 +30,37 @@ import {
 } from './company.definitions';
 
 type Settled<T> = { state: SourceState; envelope: InsightsEnvelope<T> | null };
+
+/** Query of GET /insights/company/dashboard. Every field only narrows or picks a period. */
+export interface CompanyDashboardQuery {
+  period?: DashboardPeriodKind;
+  date?: string;
+  month?: string;
+  fy?: string;
+  /** A department id, or NO_DEPARTMENT_ID for "No department". */
+  departmentId?: string;
+  personId?: string;
+}
+
+const byDepartmentName = (a: DepartmentRef, b: DepartmentRef) =>
+  (a.name ?? '￿').localeCompare(b.name ?? '￿', 'en', { sensitivity: 'base' });
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
+
+/**
+ * The shared scope helper narrows by a department id. "No department" travels
+ * through it as NO_DEPARTMENT_ID and is turned into "department is empty"
+ * (departmentId: null) here, in every clause it produced. Never widens: the
+ * clause keeps every other condition the helper wrote.
+ */
+export function withEmptyDepartment<T>(where: T): T {
+  if (Array.isArray(where)) return where.map((w) => withEmptyDepartment(w)) as T;
+  if (!where || typeof where !== 'object' || where instanceof Date) return where;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(where as Record<string, unknown>)) {
+    out[key] = key === 'departmentId' && value === NO_DEPARTMENT_ID ? null : withEmptyDepartment(value);
+  }
+  return out as T;
+}
 
 /**
  * Dashboard 09 (Company today). Read-only, and counts nothing itself.
@@ -57,7 +94,181 @@ export class CompanyInsightsService {
     private readonly projects: ProjectsInsightsService,
     private readonly people: PeopleInsightsService,
     private readonly dataHealth: DataHealthInsightsService,
+    private readonly prisma: PrismaService,
   ) {}
+
+  // ── Night Blue: 09 Business Overview ───────────────────────────────────
+
+  /**
+   * GET /insights/company/dashboard. Counts its own numbers from stored rows,
+   * all through the shared scope helper: Total Hours from ticket_time_logs of
+   * the people in view, Pending Approval from tickets they own (plus, for a
+   * company reader, tickets nobody owns), Active Projects from projects they
+   * are members of (the whole company: every project). Read-only.
+   */
+  async dashboard(viewer: any, query: CompanyDashboardQuery = {}): Promise<InsightsEnvelope<CompanyDashboardData>> {
+    const base = await this.scopes.resolve(viewer);
+    const scope = this.scopes.narrow(base, { departmentId: query.departmentId, personId: query.personId });
+    const period = this.dashboardPeriod(query);
+    const processing = await this.availability.processing();
+    const audience: Audience = {
+      kind: scope.audience,
+      departmentId: scope.audience === 'COMPANY' ? scope.departmentId : null,
+      currentReportsOnly: scope.audience === 'TEAM',
+    };
+    const now = this.tva.now();
+    const start = this.tva.companyInstantAt(period.from, '00:00') as Date;
+    const end = this.tva.companyInstantAt(addDays(period.until, 1), '00:00') as Date;
+    const people = withEmptyDepartment(this.scopes.userFilter(scope));
+
+    const [logs, projects, reviewTickets, options] = await Promise.all([
+      this.prisma.ticketTimeLog.findMany({
+        where: {
+          ...withEmptyDepartment(this.scopes.rowUserFilter(scope)),
+          ownerType: WORKER_OWNER_TYPE,
+          countsAsWork: true,
+          startedAt: { gte: start, lt: end },
+        },
+        select: { startedAt: true, endedAt: true, durationSeconds: true, ticket: { select: { project: { select: { id: true, name: true } } } } },
+      }),
+      this.prisma.project.findMany({
+        where: { status: RUNNING_STATUS as any, ...this.projectWhere(scope, people) },
+        select: { status: true, startDate: true, endDate: true },
+      }),
+      this.prisma.ticket.findMany({
+        where: { status: 'REVIEW' as any, ...this.reviewTicketWhere(scope, people) },
+        select: {
+          id: true,
+          status: true,
+          reviewStartedAt: true,
+          submittedAt: true,
+          assignedToId: true,
+          department: { select: { id: true, name: true } },
+          assignedTo: { select: { department: { select: { id: true, name: true } } } },
+        },
+      }),
+      this.filterOptions(base),
+    ]);
+    const cycles = reviewTickets.length
+      ? await this.prisma.reviewCycleLog.findMany({
+          where: { ticketId: { in: reviewTickets.map((t) => t.id) } },
+          select: { ticketId: true, cycleNo: true, decision: true, reviewStartedAt: true },
+        })
+      : [];
+    const latest = latestCycles(cycles);
+
+    const built = buildCompanyDashboard({
+      period,
+      now,
+      today: this.tva.companyToday(),
+      elapsedSeconds: (from) => this.tva.elapsedSeconds(from, now),
+      projects: projects.map((p) => ({ status: String(p.status), startDate: p.startDate, endDate: p.endDate })),
+      logs: logs.map((l) => ({ startedAt: l.startedAt, endedAt: l.endedAt, durationSeconds: l.durationSeconds, project: l.ticket?.project ?? null })),
+      reviewTickets: reviewTickets.map((t) => {
+        // The owner's department; a ticket nobody owns falls back to its own department.
+        const department = t.assignedToId ? t.assignedTo?.department ?? null : t.department;
+        return {
+          status: String(t.status),
+          reviewStartedAt: t.reviewStartedAt,
+          submittedAt: t.submittedAt,
+          latestCycle: latest.get(t.id) ?? null,
+          department: { id: department?.id ?? null, name: department?.name ?? null },
+        };
+      }),
+    });
+
+    return {
+      processing,
+      audience,
+      generatedAt: now.toISOString(),
+      // Tickets and projects do not depend on attendance processing: data is always sent.
+      data: {
+        ...built,
+        filters: { departmentId: scope.filter?.departmentId ?? null, personId: scope.filter?.personId ?? null, ...options },
+      },
+    };
+  }
+
+  /** The department a company reader narrowed to (top bar and/or Department filter), as Ticket/Project clauses. */
+  private departmentClauses(scope: InsightsScope): Array<{ departmentId: string | null }> {
+    if (scope.audience !== 'COMPANY') return [];
+    const out: Array<{ departmentId: string | null }> = [];
+    if (scope.departmentId) out.push({ departmentId: scope.departmentId });
+    const chosen = scope.filter?.departmentId;
+    if (chosen) out.push({ departmentId: chosen === NO_DEPARTMENT_ID ? null : chosen });
+    return out;
+  }
+
+  /**
+   * Tickets in view for Pending Approval: owned by a person in view (dashboard
+   * 04's rule, Ticket.assignedToId). A company reader with no person chosen
+   * also sees tickets nobody owns, narrowed to the chosen department by the
+   * ticket's own department.
+   */
+  private reviewTicketWhere(scope: InsightsScope, people: Record<string, unknown>): Record<string, unknown> {
+    const owned = { assignedTo: people };
+    if (scope.audience !== 'COMPANY' || scope.filter?.personId) return owned;
+    const departments = this.departmentClauses(scope);
+    const unowned = departments.length ? { assignedToId: null, AND: departments } : { assignedToId: null };
+    return { OR: [owned, unowned] };
+  }
+
+  /**
+   * Projects in view for Active Projects. The whole company with nothing
+   * chosen: every project. Otherwise projects with a member among the people
+   * in view, plus, for a company reader with a department and no person
+   * chosen, that department's projects.
+   */
+  private projectWhere(scope: InsightsScope, people: Record<string, unknown>): Record<string, unknown> {
+    if (scope.audience === 'COMPANY' && !scope.departmentId && !scope.filter?.departmentId && !scope.filter?.personId) return {};
+    const members = { members: { some: { user: people } } };
+    const departments = this.departmentClauses(scope);
+    if (scope.audience !== 'COMPANY' || scope.filter?.personId || !departments.length) return members;
+    return { OR: [members, { AND: departments }] };
+  }
+
+  /** Filter choices: active people in the reader's whole (unfiltered) scope, and their departments ("No department" included). */
+  private async filterOptions(base: InsightsScope): Promise<Pick<CompanyDashboardData['filters'], 'departments' | 'people'>> {
+    const users = (await this.prisma.user.findMany({
+      where: { ...this.scopes.userFilter(base), isActive: true },
+      select: { id: true, name: true, department: { select: { id: true, name: true } } },
+    })) as Array<{ id: string; name: string; department: { id: string; name: string } | null }>;
+    const departments = new Map<string, DepartmentRef>();
+    for (const u of users) departments.set(u.department?.id ?? '', { id: u.department?.id ?? null, name: u.department?.name ?? null });
+    return {
+      departments: [...departments.values()].sort(byDepartmentName),
+      people: users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department?.id ?? null })).sort(byName),
+    };
+  }
+
+  /** The period picked on the page (default This month). Weeks Monday to Sunday, years April to March (insights-period.ts). */
+  private dashboardPeriod(query: CompanyDashboardQuery): CompanyDashboardData['period'] {
+    const today = this.tva.companyToday();
+    const kind = query.period ?? 'month';
+    const pickDate = () => {
+      const date = query.date ? assertBusinessDate(query.date) : today;
+      if (date > today) throw new BadRequestException('date cannot be in the future');
+      return date;
+    };
+    if (kind === 'today') {
+      const date = pickDate();
+      return { kind, key: date, from: date, to: date, until: date };
+    }
+    if (kind === 'week') {
+      const week = reportingWeek(this.tva, pickDate());
+      return { kind, key: week.from, from: week.from, to: week.to, until: week.to < today ? week.to : today };
+    }
+    if (kind === 'month') {
+      const month = monthPeriod(this.tva, query.month);
+      if (month.isFuture) throw new BadRequestException('month cannot be in the future');
+      return { kind, key: month.month, from: month.from, to: month.to, until: month.isCurrent ? month.today : month.to };
+    }
+    const fy = financialYearPeriod(this.tva, query.fy);
+    if (fy.from > fy.today) throw new BadRequestException('fy cannot be in the future');
+    return { kind: 'year', key: fy.label, from: fy.from, to: fy.to, until: fy.soFar };
+  }
+
+  // ── Company today (the older page, GET /insights/company) ───────────────
 
   async overview(viewer: any): Promise<InsightsEnvelope<CompanyData>> {
     const scope = await this.scopes.resolve(viewer);

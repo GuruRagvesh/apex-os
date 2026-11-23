@@ -43,9 +43,14 @@ export const NOT_SWITCHED_ON = 'Not switched on yet';
  */
 export function NotSwitchedOn() {
   return (
-    <div className="flex min-h-[160px] flex-col items-center justify-center gap-2 rounded-[12px] bg-[var(--bg-tertiary)] p-4 text-center">
-      <PowerOff size={16} className="text-apex-muted" aria-hidden="true" />
-      <span className="text-sm font-semibold text-apex-text">{NOT_SWITCHED_ON}</span>
+    <div
+      className="flex min-h-[160px] flex-col items-center justify-center gap-2 rounded-xl p-4 text-center"
+      style={{ border: `1px dashed ${NB.silver}`, background: NB.card }}
+    >
+      <PowerOff size={16} aria-hidden="true" style={{ color: NB.muted }} />
+      <span className="font-semibold" style={{ fontSize: NB_TEXT.body, color: NB.text }}>
+        {NOT_SWITCHED_ON}
+      </span>
     </div>
   );
 }

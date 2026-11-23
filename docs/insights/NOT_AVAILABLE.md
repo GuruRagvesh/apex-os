@@ -41,4 +41,12 @@ Items on the Night Blue dashboards that cannot be computed from stored data. Eac
 
 ## 09 Business Overview
 
-- (none yet)
+- Businesses (KPI): needs a `Business` model (none in `schema.prisma`).
+- Active Accounts (KPI): needs an `Account` (client account) model (none in `schema.prisma`).
+- Outputs Delivered (KPI): needs a `Deliverable` model or an output-quantity field on `Ticket`.
+- Hours by Month and Business (chart 1): needs a `Business` model and a business link on `Ticket` or `Project`.
+- Hours by Business (chart 2): needs a `Business` model and a business link on `Ticket` or `Project`.
+- Hours by Department and Business (chart 3): needs a `Business` model and a business link on `Ticket` or `Project`.
+- Hours vs Outputs by Department (chart 4): needs a `Deliverable` model or an output-quantity field on `Ticket` (hours alone are not shown in its place).
+- Outputs Trend by Business (chart 5): needs a `Deliverable` model or output quantity, and a `Business` model.
+- Business and Account filters: rendered disabled with the single option "All" (no `Business` or `Account` model).
