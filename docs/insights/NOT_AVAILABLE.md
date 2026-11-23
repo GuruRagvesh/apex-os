@@ -9,11 +9,14 @@ Items on the Night Blue dashboards that cannot be computed from stored data. Eac
 
 ## 02 Leave
 
-- (none yet)
+- Business filter (rendered disabled, "All"): needs a `Business` model and a business field on `User`.
+- Account filter (rendered disabled, "All"): needs an `Account` (client account) model and an account field on `User`.
 
 ## 10 Data Health
 
-- (none yet)
+- Business filter: rendered disabled with the single option "All". needs a `Business` model (none in the schema; `User` has no business field).
+- Account filter: rendered disabled with the single option "All". needs an `Account` (client account) model (none in the schema).
+- Open Issues Trend, past month ends for Tickets Missing Fields, People Missing Details and Months Not Closed: needs a history of past values (no audit of `Ticket` field changes, `User` profile changes or `AttendanceMonthClose` status changes). The trend draws only Timers Over 10 Hours (`ticket_time_logs`) and Reviews Over 2 Days (`review_cycle_logs`), which keep start and end times.
 
 ## 04 Work and Output
 

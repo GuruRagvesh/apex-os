@@ -1,66 +1,69 @@
 /**
- * Response shape of GET /api/insights/leave, mirrored from the backend
+ * Response shape of GET /api/insights/leave/dashboard (dashboard 02, Night
+ * Blue), mirrored from the backend
  * (backend/src/modules/platform/insights/leave/leave-insights.types.ts).
  * The frontend never imports backend files; keep this copy in step by hand.
+ *
+ * A number that cannot be worked out is null ("—"), never 0.
  */
-import type { DepartmentRef, OfCount } from '../insights-types';
 
-export type DayLeave = 'FULL' | 'HALF' | null;
+export type LeavePeriodKind = 'week' | 'month' | 'year';
 
-export interface WhoIsOffPerson {
-  userId: string;
-  name: string;
-  department: DepartmentRef;
-  days: DayLeave[];
+export type LeaveKpiKey = 'onLeaveToday' | 'pendingRequests' | 'leaveDays' | 'unpaidDays' | 'offNextWeek' | 'avgApprovalTime';
+export type LeaveChartKey =
+  | 'byMonth'
+  | 'byType'
+  | 'paidVsUnpaidByDepartment'
+  | 'leaveVsHeadcount'
+  | 'approvalTimeTrend'
+  | 'pendingByDepartment';
+
+/** Department filter value for people with no department (backend leave.definitions.ts NO_DEPARTMENT_FILTER). */
+export const NO_DEPARTMENT_FILTER = 'no-department';
+
+/** A department group; the empty group has id null and the server's "No department" label. */
+export interface DepartmentGroup {
+  id: string | null;
+  label: string;
 }
 
-export interface WaitingLine {
-  count: number;
-  oldestWaitDays: number | null;
-}
-
-export interface BalanceRow {
-  userId: string;
-  name: string;
-  department: DepartmentRef;
-  left: OfCount;
-  taken: number | null;
-  compOffLeft: number;
-  unpaidDays: number | null;
-}
-
-export interface LeaveData {
-  date: string;
-  week: { from: string; to: string };
+export interface LeaveDashboardData {
+  period: { kind: LeavePeriodKind; key: string; from: string; to: string; until: string };
+  today: string;
   nextWeek: { from: string; to: string };
-  month: string;
-  fy: string;
+  fy: { label: string; from: string; to: string };
   dayRecordsOfficial: boolean;
-  /** Approved requests still at a review step; Attendance may not show them as leave yet. */
-  approvedAtReviewStep: number;
-  numbers: {
-    onLeaveToday: number;
-    needAnswer: WaitingLine;
-    leaveDaysThisMonth: number | null;
-    unpaidDaysThisMonth: number | null;
-    unsettledDaysThisMonth: number | null;
-    offNextWeek: number;
-    owesProof: { count: number; overdue: number };
+  kpis: {
+    onLeaveToday: { value: number; headcount: number };
+    pendingRequests: { value: number; oldestWaitDays: number | null; manager: number; hr: number; proof: number };
+    leaveDays: number | null;
+    unpaidDays: number | null;
+    offNextWeek: { value: number; headcount: number };
+    avgApprovalTime: { hours: number | null; approvals: number };
   };
-  whoIsOff: {
-    days: Array<{ date: string; people: number }>;
-    people: WhoIsOffPerson[];
+  charts: {
+    byMonth: Array<{ month: string; paid: number | null; unpaid: number | null }> | null;
+    byType: { slices: Array<{ kind: string; label: string; days: number }>; unmeasured: number };
+    paidVsUnpaidByDepartment: Array<DepartmentGroup & { paid: number; unpaid: number }> | null;
+    leaveVsHeadcount: Array<DepartmentGroup & { leaveDays: number | null; headcount: number }>;
+    approvalTimeTrend: Array<{ month: string; avgHours: number | null; approvals: number }>;
+    pendingByDepartment: Array<DepartmentGroup & { manager: number; hr: number; proof: number; oldestWaitDays: number | null }>;
   };
-  waiting: { manager: WaitingLine; hr: WaitingLine; proof: WaitingLine };
-  byMonth: Array<{ month: string; paid: number | null; unpaid: number | null }> | null;
-  kinds: {
-    planned: number | null;
-    emergency: number | null;
-    halfDays: number | null;
-    compOff: number | null;
-    unpaid: number | null;
-    unmeasured: number;
+  /** "Needs attention", decided on the server. */
+  flags: Record<LeaveKpiKey | LeaveChartKey, boolean>;
+  filters: {
+    departmentId: string | null;
+    personId: string | null;
+    departments: Array<{ value: string; label: string }>;
+    people: Array<{ id: string; name: string; departmentId: string | null }>;
   };
-  balances: BalanceRow[];
-  departmentsNextWeek: Array<DepartmentRef & { off: number; people: number }>;
+}
+
+export interface LeaveDashboardQuery {
+  period?: LeavePeriodKind;
+  month?: string;
+  fy?: string;
+  date?: string;
+  departmentId?: string;
+  personId?: string;
 }
