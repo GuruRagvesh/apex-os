@@ -202,3 +202,24 @@ Fixes for review findings #2, #5, #6, #8, #9 and #10 (`claude/night-blue/REVIEW.
 | #8 top-bar department tests | `i10n`: admin with top-bar Beta plus Department Alpha / a Person outside / "No department" (count-only SQL using the view-scope rule). | `i10n` "with people outside the main seed". |
 | #9 old overview | Removed `GET /insights/data-health`, `overview()` and everything only it used (requests, setup, uploads, attendance-day sources; `DataHealthData`, `FixFirstRow`, `UploadRow`; the old six numbers, problem list, statuses, age buckets, upload rules; the calendar dependency) and the suites `i10`, `i10b`, `i10c` and the old unit cases. The sign-in-off check of `i10b` is ported to `i10n`. | `git grep` finds no reference left. |
 | #10 "No department" | Uses the shared `NO_DEPARTMENT_FILTER` (backend `insights-shared.definitions.ts`, frontend `insights-types.ts`); the local copies are gone. Still added with `AND` on top of the scope; the choice is offered when someone in scope has no department. | Unit `"No department" (the shared NO_DEPARTMENT_FILTER)`; `i10n` cases above. |
+## Review fixes: Leave (`feat/insights-02-leave`, 23 Nov 2026)
+
+Findings 5, 6, 8, 9 and 10 of the 23 Nov code review.
+
+- **#6 slower than needed.** Day records: only rows that carry leave are loaded (an approved-leave `calculationReason` on a non-off status, the only rows where `classifyDay` gives paid or unpaid leave). The other expected days only decide 0 versus "—", so they are counted per date in the database (`groupBy` on `date`) and never loaded. Unsettled requests: each distinct (person, start, end, half day) is measured once through `LeaveBalanceService.getDurationForRequest`, at most 4 at a time (`MEASURE_AT_ONCE`). The leave services have no batched measure, and settings are still read inside that call (reading them once would need a new constructor argument or a change in the leave module). Results unchanged: the count-vs-SQL cases in `i2n` pass as they were.
+- **#5 percentages.** The payload now has `percents.onLeaveToday` and `percents.unpaidOfLeaveDays` (`percentOf`, one decimal). The screen shows them and no longer works out percentages.
+- **#10 "No department".** The shared `NO_DEPARTMENT_FILTER` (`'none'`) replaces the local `'no-department'` on both sides; it is added with `AND` on top of the reader's scope instead of being spread into it.
+- **#8 tests.** `i2n`: an admin with a top-bar department (Beta) who also picks Department Alpha, a Person outside the view, or "No department".
+- **#9 old endpoint removed.** `GET /insights/leave` (the pre-Night Blue overview), its service methods (`overview`, `build`, `peopleInScope`, `kinds`, `balances`), its response types, `LEAVE_NUMBERS`, `isApprovedAtReviewStep`, and the unused `LEAVE_FLAG_TEXT` and `LEAVE_DEFINITIONS` are gone. `leaveLeftFor` (read by My attendance on dashboard 01) stays, still proven against `getLeaveBalance` in `i2b`. `i2-insights-leave.int-spec.ts` (overview only) is deleted. The Leave-vs-Attendance parity check in `i2c` now reads the dashboard's On Leave Today. DECISIONS LN12's last sentence ("still computed by `GET /insights/leave`") no longer holds.
+## Review fixes: 01 Attendance (`feat/insights-attendance`, 23 Nov 2026)
+
+Fixes for review findings 3, 5, 6, 8, 9 and 10 (`claude/night-blue/REVIEW.md`).
+
+- #3 Expected now includes past working days with no stored record (DECISIONS N14): Present "of", the department totals and the day's donut ("To review"). The KPI carries `noResultDays`; the card sub-label adds "N with no record".
+- #5 Present and Late percentages are sent by the server (`percentOf`); the page no longer computes them (N15).
+- #6 Day records are read without holiday and weekly-off rows (`status notIn OFF_STATUSES`). A stored off on a company working day is looked up only for the people attendance applies to, so no-record counting is unchanged.
+- #8 New tests: an admin with a top-bar department plus a Department outside it, a Person outside it, and "No department"; a unit test that the top-bar `OR` survives every page filter.
+- #9 Removed the old `today`, `month`, `year` and `me` routes, their builders, types and the `i1` suite (its parity checks for days with no record and the top-bar view moved into `i1n`); removed `ATTENDANCE_DEFINITIONS`, `ATTENDANCE_FLAG_TEXT`, the four old number lists and the approved/rejected fix-request lists. `CLOSED_MONTH_STATUSES`, `NumberDefinition` and `DateQuery` stay: later dashboards import them.
+- #10 "No department" in the Department filter (`NO_DEPARTMENT_FILTER`), joined with AND (N17).
+
+The Present count test in `i1n` changed with #3: its SQL now adds the days with no record. The other count tests are unchanged.
