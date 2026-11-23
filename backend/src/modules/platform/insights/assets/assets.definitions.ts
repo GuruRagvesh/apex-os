@@ -179,7 +179,7 @@ export const DASHBOARD_NUMBERS: NumberDefinition[] = [
 ];
 
 export const DASHBOARD_CHARTS: Array<{ id: AssetsChartKey; title: string; rule: string }> = [
-  { id: 'rentByMonth', title: 'Rent by Month', rule: 'Rent recorded per month of the financial year (April to March) holding the chosen month (S6). Months ahead or with no records are gaps. Whole company only.' },
+  { id: 'rentByMonth', title: 'Rent by Month', rule: 'Rent recorded per month of the financial year holding the chosen month (S6; the page shows the span the server sends). Months ahead or with no records are gaps. Whole company only.' },
   { id: 'assetsByStatus', title: 'Assets by Status', rule: 'Counted items by state: Assigned, Spare, In repair, Needs review. The slices add up to Total Assets.' },
   { id: 'byDepartmentAndType', title: 'Assets by Department and Type', rule: "Counted items by the holder's department, stacked by item kind. Groups: each department, No department, Holder not in Apex, Unassigned; kinds include No type. The bars add up to Total Assets." },
   { id: 'assetsVsHeadcount', title: 'Assets vs Headcount by Department', rule: 'One dot per department (No department included): active people in the view against counted items they hold. Unassigned items and holders not in Apex are not departments and are not dots.' },

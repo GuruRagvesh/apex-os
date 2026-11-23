@@ -11,6 +11,7 @@ The one UI kit for all ten insights dashboards. It lives in `frontend/components
 | `kpi-card.tsx` | `KpiCard`. |
 | `chart-card.tsx` | `ChartCard`. |
 | `charts.tsx` | The six chart components (recharts). |
+| `chart-layout.ts` | Text fitting, no React: `textWidth`, `kpiValueFontSize`, `valueAxisWidth`, `wrapCategoryLabel`, `placeScatterLabels`. |
 | `filter-bar.tsx` | `FilterBar`: Business, Department, Account, Period, Person. |
 | `dashboard-layout.tsx` | `NightBlueDashboard` (hero + 3 rows of charts), `HeroBanner`, the `Six<T>` tuple type, `ChartSlot`. |
 | `insights-nav.ts` | `INSIGHTS_DASHBOARDS`, the registry that drives the switcher; also the app-sidebar items. |
@@ -29,6 +30,18 @@ thin silver line
 [ slot 3, wide ][ slot 4, narrow ]      gap 12px
 [ slot 5, wide ][ slot 6, narrow ]
 ```
+
+Columns follow the dashboard's own width (a CSS container on `[data-nb="dashboard"]`), not the window's, because the app sidebar and the dashboard list take a varying share of the window: six KPIs in a row from 840px of dashboard width (three from 600px, two from 420px); charts wide-plus-narrow from 760px, otherwise one per row.
+
+## Text never cut
+
+- **KPI number**: drawn on one line; a number too wide for its card is drawn smaller (`kpiValueFontSize`, down to 16px), never clipped.
+- **Needs attention** label: wraps onto two lines in a narrow card.
+- **Chart title and subtitle**: wrap; no ellipsis or line clamp anywhere in the kit (the static check fails on `truncate`, `line-clamp` or `text-ellipsis`).
+- **Department axes** (`DepartmentColumnChart` x axis, `HorizontalBarChart` y axis): every category keeps its label (`interval={0}`), wrapped to its column or label width; a word too long for a line is split with a hyphen.
+- **Date axes** (`ColumnChart` slot 1, `LineChart` slot 5): recharts thins the dates when they would collide; the first date is padded clear of the value axis.
+- **Value axes**: as wide as their longest tick (`valueAxisWidth`), so "₹16,000" is not cut at the card edge.
+- **Scatter names**: each dot's name sits above, below, right or left of it where it touches no other name, dot or edge (`placeScatterLabels`); a dot with no free spot shows no name on the chart but keeps it in the tooltip and the hidden table. The axes are padded so outer dots stay inside.
 
 `NightBlueDashboard` takes `kpis: Six<KpiCardProps>` and `charts: Six<ChartSlot>`. `Six<T>` is a six-element tuple type, so five or seven does not compile. `scripts/frontend/verify-insights-night-blue.mjs` also checks each dashboard's lists from the source.
 
@@ -57,8 +70,8 @@ thin silver line
 |---|---|---|---|
 | 1 | wide | `ColumnChart` (`stacked` when parts add up to a whole) | totals by day or by month |
 | 2 | narrow | `DonutChart` (`slices`, `centreValue`, `centreLabel`) | a split by category. The legend shows each value and its percentage |
-| 3 | wide | `DepartmentColumnChart` (the same component as `ColumnChart`) | by department, side by side or stacked |
-| 4 | narrow | `ScatterChart` (`points: {label, x, y}`, `xLabel`, `yLabel`, `xFormat`, `yFormat`) | two measures. Each dot is labelled and has a tooltip |
+| 3 | wide | `DepartmentColumnChart` (`ColumnChart` keeping every department label) | by department, side by side or stacked |
+| 4 | narrow | `ScatterChart` (`points: {label, x, y}`, `xLabel`, `yLabel`, `xFormat`, `yFormat`) | two measures. Each dot has a tooltip and is labelled where the name fits |
 | 5 | wide | `LineChart` | a rate or level over time |
 | 6 | narrow | `HorizontalBarChart` (`stacked?`) | a second comparison by department |
 
@@ -85,3 +98,26 @@ Every chart:
    - `<NightBlueDashboard …/>`.
 3. Make the route's `page.tsx` a thin adapter.
 4. Run `node scripts/frontend/verify-insights-night-blue.mjs` from the repo root.
+5. Run the rendered layout check (below) at the four widths.
+
+## Rendered layout check
+
+`scripts/frontend/verify-insights-layout.mjs` opens every dashboard in headless Chrome (DevTools protocol over a websocket from Node; no npm dependency) at 1440, 1100, 900 and 390px wide, and fails on:
+
+- (a) a visible text element whose content is wider or taller than its box (`scrollWidth`/`scrollHeight` over `clientWidth`/`clientHeight`), including text cut by an ellipsis or a line clamp;
+- (b) text, or a chart's SVG, reaching outside its card's content box (the card minus border and padding);
+- (c) chart text (SVG `<text>`: ticks, dot names) overlapping other chart text, or outside its SVG;
+- (d) a department axis showing fewer tick labels than categories (the chart marks itself with `data-nb-category-axis` and `data-nb-categories`);
+- (e) horizontal scrolling of the window or of any box around the dashboard.
+
+It prints every violation as `<dashboard> @<width>px  <kind>  <where>: <text>` and exits 1 on any (2 when it cannot run).
+
+Not checked, on purpose: the visually hidden chart tables (`.sr-only`, for screen readers), inactive chart tooltips (hidden until hovered), the date axes of slots 1 and 5 for dropped labels (they thin on purpose; (c) still checks them for collisions), and the text inside native `<select>` boxes.
+
+It needs a running local stack: the backend and `next start` (built with `NEXT_PUBLIC_API_URL` pointing at that backend), the insights switches on, attendance processing official (otherwise Attendance shows no numbers and is reported as not loaded), and a user who can open every dashboard. Use a throwaway database with invented data only.
+
+```
+INSIGHTS_WEB=http://localhost:3117 INSIGHTS_API=http://localhost:3011/api INSIGHTS_EMAIL=<admin email> INSIGHTS_PASSWORD_FILE=<file holding the password> node scripts/frontend/verify-insights-layout.mjs [--widths=1440,1100,900,390] [assets workday ...]
+```
+
+`CHROME_PATH` overrides the Chrome binary; `CHROME_DEBUG_PORT` the debugging port (default 9351).
