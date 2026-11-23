@@ -20,7 +20,7 @@ import { UserAvatar } from '@apex/shared-ui/components/user-avatar';
 import { motion } from 'motion/react';
 import { markDeliberateSignOut } from '@/lib/return-path';
 import { useInsightsAvailability } from '@/components/insights/use-insights-availability';
-import { insightsNavItems } from '@/components/insights/insights-nav';
+import { INSIGHTS_SWITCHES_NAV_ITEM, insightsNavItems } from '@/components/insights/insights-nav';
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -483,6 +483,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
           <>
             <SectionLabel>Admin</SectionLabel>
             {ADMIN_NAV.map((item) => <NavItem key={item.href} {...item} />)}
+            {isSuperAdmin && <NavItem {...INSIGHTS_SWITCHES_NAV_ITEM} />}
           </>
         )}
 

@@ -18,6 +18,7 @@ The one UI kit for all ten insights dashboards. It lives in `frontend/components
 | `dashboard-switcher.tsx`, `insights-shell.tsx` | The insights-only side list of dashboards, mounted by `app/(dashboard)/insights/layout.tsx`. |
 | `insights-notes.tsx` | Page states (`NotAvailable`, `ProcessingOff`, `LoadFailed`) and `InsightsQueryView`. |
 | `format.ts` | Text formatting only (`DASH`, numbers, minutes, dates). |
+| `switches/` | The Super Admin switches screen at `/insights/switches` (not a dashboard; see `docs/insights/SWITCHES.md`). Uses the kit's tokens, `cardBoxStyle`, `IconSquare` and `NotAvailable`. |
 
 ## Layout
 
@@ -122,3 +123,5 @@ INSIGHTS_WEB=http://localhost:3117 INSIGHTS_API=http://localhost:3011/api INSIGH
 ```
 
 `CHROME_PATH` overrides the Chrome binary; `CHROME_DEBUG_PORT` the debugging port (default 9351).
+
+The name `switches` adds the switches screen (`/insights/switches`) to the run; sign in as a Super Admin. It passes with every switch off.

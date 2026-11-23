@@ -4,7 +4,7 @@
 // list inside the insights layout). A new dashboard adds ONE entry here, in
 // stack order by its number; the switcher and the sidebar need no other edit.
 // Stack order: 01, 02, 10, 04, 06, 03, 05, 07, 08, 09 (each branch appends its own).
-import { BriefcaseBusiness, Building2, CalendarCheck, CalendarOff, CalendarRange, Clock, FolderKanban, Laptop, ShieldCheck, TrendingUp, Users, type LucideIcon } from 'lucide-react';
+import { BriefcaseBusiness, Building2, CalendarCheck, CalendarOff, CalendarRange, Clock, FolderKanban, Laptop, ShieldCheck, ToggleRight, TrendingUp, Users, type LucideIcon } from 'lucide-react';
 import type { Availability, AudienceKind, DashboardKeyName } from './insights-types';
 
 export interface InsightsDashboardEntry {
@@ -51,6 +51,9 @@ export interface InsightsNavItem {
   label: string;
   icon: LucideIcon;
 }
+
+/** The switches screen (/insights/switches), in the sidebar's Admin section. Super Admin only: the sidebar shows it only to them. */
+export const INSIGHTS_SWITCHES_NAV_ITEM: InsightsNavItem = { href: '/insights/switches', label: 'Insights switches', icon: ToggleRight };
 
 interface InsightsNavEntry extends InsightsNavItem {
   dashboard: DashboardKeyName;

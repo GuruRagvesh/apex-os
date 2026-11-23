@@ -33,6 +33,7 @@
 //   node scripts/frontend/verify-insights-layout.mjs [--widths=1440,1100,900,390] [name ...]
 //
 // CHROME_PATH overrides the Chrome binary. Names filter the dashboards ("assets", "07").
+// "switches" adds the switches screen (/insights/switches; needs a Super Admin).
 // Prints every violation (dashboard, width, kind, text) and exits 1 on any.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -64,7 +65,10 @@ const DASHBOARDS = [
   ['08-sales', '/insights/sales'],
   ['09-business-overview', '/insights/company'],
   ['10-data-health', '/insights/data-health'],
-].filter(([name]) => !only.length || only.some((o) => name.includes(o)));
+].filter(([name]) => !only.length || only.some((o) => name.includes(o)))
+  // Not a dashboard: the Super Admin switches screen. Checked only when named
+  // ("switches"), signed in as a Super Admin; it also passes with every switch off.
+  .concat([['11-switches', '/insights/switches']].filter(([name]) => only.some((o) => name.includes(o))));
 
 if (!EMAIL || !PASSWORD) {
   console.error('Set INSIGHTS_EMAIL and INSIGHTS_PASSWORD_FILE (or INSIGHTS_PASSWORD) for a user who can open every dashboard.');

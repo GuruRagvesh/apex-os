@@ -412,3 +412,16 @@ The counting rules L1 to L14 are unchanged. Every new rule is **proposed**, awai
 | LN10 | **Who can open it** stays F3: team leads and above. An employee gets 403, whatever filter they send; the scope test proves that instead of "employee sees only themself". | F3 and `insights-dashboards.ts` give employees no Leave dashboard. | `insights-dashboards.ts` |
 | LN11 | **Long-running timers** do not apply: Leave shows no ticket hours. | N13. | n/a |
 | LN12 | **What the page gave up**: the old page's week grid of who is off, the waiting lines with a link to Leave, proof pending and the per-person leave-left list are not on the six-and-six layout. Their numbers are still computed by `GET /insights/leave`. **Superseded 23 Nov 2026 (review fix 9): `GET /insights/leave` is removed; these numbers are no longer computed anywhere.** | One layout on every insights page (spec). | n/a |
+
+## Switches screen (owner-approved, 23 Nov 2026)
+
+Design: `claude/night-blue/SWITCH_DESIGN.md`. The owner's choices below override the design where they differ. Details: `docs/insights/SWITCHES.md`.
+
+| # | Decision | Reason | Relied on |
+|---|---|---|---|
+| SW1 | **Option B: a separate page** at `/insights/switches`, with one sidebar item in the Admin section. Backend in its own `InsightsSwitchesModule` (`insights/switches/`); `InsightsModule` stays read-only. | Owner's choice (D2). Keeps every new file in the insights folders; outside them only `app.module.ts` and `sidebar.tsx` change. | `app.module.ts`, `sidebar.tsx` |
+| SW2 | **Super Admin only, for viewing AND changing.** `GET` and `PATCH` both carry `@Roles(SUPER_ADMIN)` behind `JwtAuthGuard` + `RolesGuard`, the service checks the role again, the sidebar item and the page are shown only to a Super Admin (anyone else: "Not available yet", no request). The HR flag changes nothing. | Owner's choice (D1), stricter than the design's "Admin may view". | `insights-switches.controller.ts`, `.service.ts` `assertSuperAdmin` |
+| SW3 | **A reason on every change**, trimmed, 3–500 characters; stored in the audit entry's `metadata.reason`. | Owner's choice (D3). | `insights-switches.dto.ts` |
+| SW4 | **Nothing is turned on by this work.** Defaults stay all false; no seed, no migration. Switches were turned on only inside throwaway test databases, and off again. | Owner's choice (D4: each first switch-on is a separate decision). | `settings.service.ts` DEFAULTS (unchanged) |
+| SW5 | **Change and audit entry in one Serializable transaction** (`tx.operationalEvent.create`, the existing table); actor from `req.user.id`. Conflicts retried up to three times with a short random pause, then 409; changes inside one server are queued. The existing `req.user?.sub` audit bug in `settings.controller.ts` is NOT fixed here. | Design sections 4–5; owner: fix the bug separately. | `users.service.ts:1726-1744` pattern |
+| SW6 | **The insights side column hides itself when it is empty** (`empty:hidden` on the shell's `<aside>`), so the switches page, where every dashboard may be off, has no blank 208px column. Shared kit file, styling only. | The switcher renders nothing when no dashboard is on. | `insights-shell.tsx` |

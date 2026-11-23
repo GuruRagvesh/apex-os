@@ -948,3 +948,13 @@ Fixes for review findings 3, 5, 6, 8, 9 and 10 (`claude/night-blue/REVIEW.md`).
 - #10 "No department" in the Department filter (`NO_DEPARTMENT_FILTER`), joined with AND (N17).
 
 The Present count test in `i1n` changed with #3: its SQL now adds the days with no record. The other count tests are unchanged.
+
+## Switches screen (`feat/insights-11-switches`, 23 Nov 2026)
+
+Owner-approved admin screen to turn each insights dashboard on or off (DECISIONS SW1–SW6, `docs/insights/SWITCHES.md`). Tier 3; built test-first.
+
+- **Backend:** `insights/switches/` — `InsightsSwitchesModule`, controller (`GET /api/insights/switches`, `PATCH /api/insights/switches/:dashboard`, both `@Roles(SUPER_ADMIN)`), service (role check, one Serializable transaction for the setting upsert and the `INSIGHTS_SWITCH_CHANGED` audit entry, retry then 409, in-process queue), DTOs. Registered in `app.module.ts`.
+- **Frontend:** `/insights/switches` page and `components/insights/switches/` (screen, API client); "Insights switches" in the sidebar's Admin section for Super Admin only (`INSIGHTS_SWITCHES_NAV_ITEM`). Ten rows, On/Off, switch, last change or "Never changed (default Off)", confirmation dialog with a required reason that names who will see data when turning on. The shell's side column hides itself when empty (SW6).
+- **Tests:** unit `insights-switches.spec.ts`; `insights-no-writes.spec.ts` now skips `switches/` and checks it separately (only the upsert and the audit insert, no raw SQL, not imported by `InsightsModule`); HTTP `test/integration/insights-switches.spec.ts` (whole AppModule, main.ts pipe options); PostgreSQL `i11-insights-switches.int-spec.ts` (audit content, atomic rollback, next-read effect, concurrency). Rendered: `verify-insights-switches-ui.mjs` (new) and `verify-insights-layout.mjs ... switches`.
+- **Found while testing:** two servers changing switches at the same moment retried in lockstep and ran out of attempts (409) with the plain three-try loop; a short random pause before each retry and a fourth try fixed it (i11 "two separate connections").
+- **Not changed:** settings module, roles guard, event logger, Prisma schema, migrations, seeds. No switch turned on anywhere outside throwaway test databases.
