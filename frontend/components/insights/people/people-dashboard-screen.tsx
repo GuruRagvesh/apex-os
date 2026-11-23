@@ -142,7 +142,7 @@ function kpisOf(data: PeopleDashboardData | undefined, loading: boolean): Six<Kp
 function chartsOf(data: PeopleDashboardData | undefined, loading: boolean): Six<ChartSlot> {
   const c = data?.charts;
   const flags = data?.flags;
-  const yearSpan = c ? formatYearSpan(c.joinersLeaversByMonth.year.label) : undefined;
+  const yearSpan = c ? formatYearSpan(c.joinersLeaversByMonth.year) : undefined;
   const todaySpan = data ? formatDateWithDay(data.today) : undefined;
 
   const monthRows = (c?.joinersLeaversByMonth.rows ?? []).map((r) => ({ label: formatMonthShort(r.month), joined: r.joined, left: r.left }));
