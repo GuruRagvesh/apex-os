@@ -102,3 +102,6 @@ export interface Availability {
   audience: AudienceKind;
   dashboards: Record<DashboardKeyName, boolean>;
 }
+
+/** The one "No department" Department-filter value; must match NO_DEPARTMENT_FILTER in insights-shared.definitions.ts. */
+export const NO_DEPARTMENT_FILTER = 'none';
