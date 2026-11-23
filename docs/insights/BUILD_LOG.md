@@ -291,3 +291,20 @@ Dashboard 04 is renamed on screen from "Tickets" to "Work and Output" (hero titl
 | PostgreSQL `i2`, `i2b`, `i2c`, `i2n` (throwaway port 55472) | PASS, 71 of 71. `i2n` compares all six KPIs with count-only SQL for company, HR, team lead and manager views across week, month, last month and year; proves the "No department" group and its filter; scope (manager sees only reports; employee refused; filters never widen); no writes. |
 | `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 35 of 35 (leave screen discovered). |
 | ESLint on changed files | 0 errors (backend: the repo's usual `no-unused-vars` warnings on constructor parameters and type signatures). |
+
+## Review fixes: 06 People (`feat/insights-06-people`, 23 Nov 2026)
+
+Owner-approved findings from the 23 Nov code review: #5, #8, #9, #10.
+
+- #5 Percentages from the server: `kpis.servingNoticePercent` (`percentOf(servingNotice, headcount)`, one decimal, null when not known) is sent in the payload; the page's own `pct()` is gone and the Serving Notice sub-label shows the server's number. The donut legend's share of its own total stays in the kit.
+- #8 Tests: `i6n` now covers an admin with a top-bar department who also picks a Department outside it (only the admin, who is in their own view), a Person outside it (nobody), and "No department" under a top-bar department (only no-department people inside that view: OLGA, given manager access to Alpha, is counted under top-bar Alpha and not under top-bar Beta). Each also runs through the count-only SQL comparison.
+- #9 Dead code removed: the old `GET /insights/people` route, `PeopleInsightsService.overview` / `build`, the `PeopleData` family of types, and definitions only it used (exit steps, final pay, the 30-day "coming" list, `PEOPLE_NUMBERS`, word tables, unreferenced `PEOPLE_FLAG_TEXT` / `PEOPLE_DEFINITIONS` / `spanOn`). Deleted `i6-insights-people.int-spec.ts` (overview only) and the overview/exit-step parts of `insights-people.spec.ts`; the employment-span and serving-notice rule tests stay. `i6b` (People and Data Health agree on "sign-in off, no end date") now reads People's dashboard (`kpis.headcount.leftOutSignInOff`, Today). NP1 in DECISIONS.md ("the older endpoint stays") is superseded by this removal.
+- #10 "No department": the local `'no-department'` value is replaced by the shared `NO_DEPARTMENT_FILTER` (`'none'`), and it is added to the scope with `AND: [scope, { departmentId: null }]` instead of a spread. The Department filter already offered "No department" when someone in scope has none.
+
+| Check | Result |
+|---|---|
+| Backend / frontend typecheck | PASS / PASS |
+| Unit `test/unit/insights` | PASS, 241 of 241 |
+| PostgreSQL `i6b`, `i6n` (throwaway port 55495) | PASS, 86 of 86 |
+| `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 47 of 47 |
+| ESLint on changed files | 0 errors (the usual `no-unused-vars` warnings on type signatures) |
