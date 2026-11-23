@@ -387,3 +387,15 @@ Dashboard 04 is renamed on screen from "Tickets" to "Work and Output" (hero titl
 | PostgreSQL `i2`, `i2b`, `i2c`, `i2n` (throwaway port 55472) | PASS, 71 of 71. `i2n` compares all six KPIs with count-only SQL for company, HR, team lead and manager views across week, month, last month and year; proves the "No department" group and its filter; scope (manager sees only reports; employee refused; filters never widen); no writes. |
 | `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 35 of 35 (leave screen discovered). |
 | ESLint on changed files | 0 errors (backend: the repo's usual `no-unused-vars` warnings on constructor parameters and type signatures). |
+
+## Review fixes: 05 Accounts and Projects (`feat/insights-05-projects`, 23 Nov 2026)
+
+Review findings 4, 5, 6, 8, 9, 10 and the shared long-running timer count. Read-only, GET only; nothing written.
+
+- **Long-running timers:** Total Hours counts them with the shared `countLongRunningTimers`, over the period's rows only (the timer rows now carry `endedAt`).
+- **#6 slow queries:** the overdue-ticket read asks only for open tickets (`status in OPEN_STATUSES`, the list `isOpen` checks), so finished and cancelled tickets are never loaded. Chart 1's month buckets append rows instead of copying the list each time. Results unchanged.
+- **#4 one Active Projects selection:** `ProjectsInsightsService.activeProjectsWhere(viewer, base, scope, noDepartment?)` returns the Project where clause (reader's project view, ACTIVE, Department/Person filters), or null when the Person filter is outside the reader's scope. Active Projects = the selected projects running today (`isRunning`). Business Overview (09) can call it so both dashboards give the same number.
+- **#5 percentages from the server:** `kpis.projectsBehind.percent` and `kpis.unassignedHours.percent` (`percentOf`, one decimal, null when nothing to divide by). The page no longer computes a percentage.
+- **#10 "No department":** the Department filter offers `NO_DEPARTMENT_FILTER` ('none', last) when someone in scope has no department. Hours: people with no department, added with AND on top of the scope. Projects: projects with no department, on top of the reader's project view.
+- **#9 removed:** `GET /insights/projects` (the old overview), `overview()`/`build()`, `ProjectsData` and its row types, and definitions only it used (`PROJECT_NUMBERS`, finished/due-soon/stage words and rules, `countsForProgress`, `isTicketDone`, `PROJECT_DEFINITIONS`). The old `i5` integration suite is deleted; what still holds for the dashboard (top-bar admin's projects, 404 while off, employees refused) is ported to `i5n` and the role clauses to `test/unit/insights-projects.spec.ts`. DECISIONS J7-J17 and P1 describe the removed overview and are left as history.
+- **#8 tests:** `i5n` adds count-only SQL cases for an admin with top-bar department B alone, plus Department A, plus a Person in A, plus "No department", and the company "No department"; and hand-worked checks that nobody from outside the top-bar view is counted.

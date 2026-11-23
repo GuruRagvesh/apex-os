@@ -12,14 +12,19 @@
  *  - long-running timers: a seeded timer running for 15.5 hours flags
  *    Total Hours and is still counted in it;
  *  - scope: a manager sees only the people below them, an employee only
- *    themself, and the Department / Person filters only ever narrow.
+ *    themself, and the Department / Person filters only ever narrow; an admin
+ *    with a top-bar department who also picks a Department or Person outside
+ *    it gets nobody from outside; "No department" only narrows;
+ *  - the switch: 404 while off, employees refused (ported from the removed
+ *    GET /insights/projects overview tests).
  *
  * "Now" is Thursday 2026-11-19 11:30 IST (06:00Z). Year April 2026 to March
  * 2027. Names are invented; addresses use @integration.invalid.
  *
  * People: ADM admin (A), HR employee with the HR flag (B), MGR manager (A),
  * TL team lead (B), E1 (A, reports to MGR), E2 (B), ND employee with no
- * department, LEFT inactive (A), SYS system account (A).
+ * department, LEFT inactive (A), SYS system account (A), NDM manager with no
+ * department who heads B (manager_dept_access), so inside a top-bar view of B.
  *
  * Projects: the I5 projects P1..P8 (P1 behind: overdue K1; P2 behind: end
  * passed; P3 starts today; P4 starts 1 Dec; P5 on hold; P6 completed; P7
@@ -39,6 +44,8 @@
  *   L10 E1  K1 countsAsWork = false          777 s    never counted
  *   L11 E1  N1 10 Nov 2025                   4000 s   last year
  *   L12 LEFT K2 (P1) 3 Nov                   600 s    has left: counted in the company view
+ *   L13 NDM N3 (none) 10 Feb 2026            3000 s   last year; no department, inside top-bar B
+ *   L14 ND  N3 (none) 11 Feb 2026            2000 s   last year; no department, outside top-bar B
  */
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { TVAService } from '../../src/common/services/tva.service';
@@ -48,6 +55,9 @@ import { OperationalHierarchyScopeService } from '../../src/common/services/oper
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
 import { ProjectsInsightsService } from '../../src/modules/platform/insights/projects/projects-insights.service';
+import { ProjectsInsightsController } from '../../src/modules/platform/insights/projects/projects-insights.controller';
+import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const NOW = new Date('2026-11-19T06:00:00.000Z');
@@ -63,14 +73,16 @@ const E2 = 'u-i5n-e2';
 const ND = 'u-i5n-nd';
 const LEFT = 'u-i5n-left';
 const SYS = 'u-i5n-sys';
+const NDM = 'u-i5n-ndm';
 
 const ROLE_OF: Record<string, string> = {
   [ADM]: 'ADMIN', [HR]: 'EMPLOYEE', [MGR]: 'MANAGER', [TL]: 'TEAM_LEAD', [E1]: 'EMPLOYEE', [E2]: 'EMPLOYEE',
-  [ND]: 'EMPLOYEE', [LEFT]: 'EMPLOYEE', [SYS]: 'EMPLOYEE',
+  [ND]: 'EMPLOYEE', [LEFT]: 'EMPLOYEE', [SYS]: 'EMPLOYEE', [NDM]: 'MANAGER',
 };
 const DEPT_OF: Record<string, string | null> = {
-  [ADM]: DA, [HR]: DB, [MGR]: DA, [TL]: DB, [E1]: DA, [E2]: DB, [ND]: null, [LEFT]: DA, [SYS]: DA,
+  [ADM]: DA, [HR]: DB, [MGR]: DA, [TL]: DB, [E1]: DA, [E2]: DB, [ND]: null, [LEFT]: DA, [SYS]: DA, [NDM]: null,
 };
+const TOP_B = { viewDepartmentId: DB };
 const viewer = (id: string, extra: Record<string, unknown> = {}) => ({ id, role: { name: ROLE_OF[id] }, departmentId: DEPT_OF[id], isHR: id === HR, ...extra });
 
 const ist = (date: string, hhmm = '09:00') => new Date(`${date}T${hhmm}:00.000+05:30`);
@@ -117,6 +129,8 @@ function timer(id: string, userId: string, ticketId: string, startedAt: Date, se
 describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)', () => {
   let prisma: PrismaService;
   let insights: ProjectsInsightsService;
+  let controllerOn: ProjectsInsightsController;
+  let controllerOff: ProjectsInsightsController;
 
   beforeAll(async () => {
     assertIsolatedDatabase();
@@ -132,6 +146,11 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
       { mode: async () => ({ mode: 'OFFICIAL' }) } as any,
     );
     insights = new ProjectsInsightsService(prisma, tva, scopes, availability, new TicketTimingService(prisma, tva), new AccessPolicyService(prisma));
+    controllerOn = new ProjectsInsightsController(insights, availability);
+    controllerOff = new ProjectsInsightsController(
+      insights,
+      new InsightsAvailabilityService({ get: async () => ({ projects: false }) } as any, { mode: async () => ({ mode: 'OFFICIAL' }) } as any),
+    );
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
@@ -162,6 +181,7 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     await prisma.organizationReportingLine.createMany({
       data: [{ id: 'orl-i5n-e1', subjectUserId: E1, supervisorId: MGR, departmentId: DA }] as any,
     });
+    await prisma.managerDeptAccess.create({ data: { id: 'mda-i5n-ndm', managerId: NDM, departmentId: DB } as any });
 
     await prisma.project.createMany({
       data: [
@@ -217,6 +237,8 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
         timer('L10', E1, 'K1', ist('2026-11-17', '14:00'), 777, { countsAsWork: false }),
         timer('L11', E1, 'N1', ist('2025-11-10', '10:00'), 4000),
         timer('L12', LEFT, 'K2', ist('2026-11-03', '10:00'), 600),
+        timer('L13', NDM, 'N3', ist('2026-02-10', '10:00'), 3000),
+        timer('L14', ND, 'N3', ist('2026-02-11', '10:00'), 2000),
       ] as any,
     });
   });
@@ -227,6 +249,9 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
 
   // ── Count-only SQL, written from the definitions, not from the code ─────
 
+  const TOP_BAR = `u."isSystemAccount" = false AND (u."departmentId" = '${DB}'
+    OR u.id IN (SELECT "managerId" FROM manager_dept_access WHERE "departmentId" = '${DB}') OR u.id = '${ADM}')`;
+  const TOP_BAR_PROJECTS = `(p."departmentId" = '${DB}' OR p.id IN (SELECT "projectId" FROM project_members WHERE "userId" = '${ADM}'))`;
   const SCOPE = {
     company: `u."isSystemAccount" = false`,
     // A team lead sees the active employees and interns of their home department, plus their reporting tree.
@@ -235,6 +260,12 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
       OR u.id IN (SELECT "subjectUserId" FROM organization_reporting_lines WHERE "supervisorId" = '${TL}'))`,
     manager: `u.id IN (SELECT "subjectUserId" FROM organization_reporting_lines WHERE "supervisorId" = '${MGR}')`,
     self: `u.id = '${E1}'`,
+    // Admin with top-bar department B: its members, the managers heading it, and the admin.
+    topBar: TOP_BAR,
+    topBarDeptA: `${TOP_BAR} AND u."departmentId" = '${DA}'`,
+    topBarPersonE1: `${TOP_BAR} AND u.id = '${E1}'`,
+    topBarNone: `${TOP_BAR} AND u."departmentId" IS NULL`,
+    none: `u."isSystemAccount" = false AND u."departmentId" IS NULL`,
   };
   /** Projects in view (AccessPolicyService.projectWhereForUser; HR and admins: every project). */
   const PROJECTS = {
@@ -242,6 +273,11 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     team: `(p."departmentId" = '${DB}' OR p.id IN (SELECT "projectId" FROM project_members WHERE "userId" = '${TL}'))`,
     manager: `(p."departmentId" = '${DA}' OR p.id IN (SELECT "projectId" FROM project_members WHERE "userId" = '${MGR}'))`,
     self: `p.id IN (SELECT "projectId" FROM project_members WHERE "userId" = '${E1}')`,
+    topBar: TOP_BAR_PROJECTS,
+    topBarDeptA: `${TOP_BAR_PROJECTS} AND p."departmentId" = '${DA}'`,
+    topBarPersonE1: 'FALSE', // E1 is outside the top-bar view: nothing
+    topBarNone: `${TOP_BAR_PROJECTS} AND p."departmentId" IS NULL`,
+    none: `p."departmentId" IS NULL`,
   };
 
   async function n(sql: string): Promise<number> {
@@ -283,6 +319,11 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     { name: 'team lead, This year', viewer: viewer(TL), scope: 'team', query: { period: 'year' }, from: '2026-04-01', until: '2026-11-19' },
     { name: 'manager, This month', viewer: viewer(MGR), scope: 'manager', query: { period: 'month' }, from: '2026-11-01', until: '2026-11-19' },
     { name: 'employee (self), This year', viewer: viewer(E1), scope: 'self', query: { period: 'year' }, from: '2026-04-01', until: '2026-11-19' },
+    { name: 'admin with top-bar B, This year', viewer: viewer(ADM, TOP_B), scope: 'topBar', query: { period: 'year' }, from: '2026-04-01', until: '2026-11-19' },
+    { name: 'admin with top-bar B picks Department A', viewer: viewer(ADM, TOP_B), scope: 'topBarDeptA', query: { period: 'year', departmentId: DA }, from: '2026-04-01', until: '2026-11-19' },
+    { name: 'admin with top-bar B picks Person E1 (in A)', viewer: viewer(ADM, TOP_B), scope: 'topBarPersonE1', query: { period: 'year', personId: E1 }, from: '2026-04-01', until: '2026-11-19' },
+    { name: 'admin with top-bar B picks No department, last year', viewer: viewer(ADM, TOP_B), scope: 'topBarNone', query: { period: 'year', fy: '2025-2026', departmentId: NO_DEPARTMENT_FILTER }, from: '2025-04-01', until: '2026-03-31' },
+    { name: 'company, No department, last year', viewer: viewer(ADM), scope: 'none', query: { period: 'year', fy: '2025-2026', departmentId: NO_DEPARTMENT_FILTER }, from: '2025-04-01', until: '2026-03-31' },
   ];
 
   describe.each(CASES)('every KPI that shows a number equals a count-only SQL query: $name', (c) => {
@@ -301,7 +342,7 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     });
 
     it('Projects Behind', async () => {
-      expect(data.kpis.projectsBehind).toEqual({
+      expect(data.kpis.projectsBehind).toMatchObject({
         value: await n(`SELECT count(*) n ${running(PROJECTS[c.scope])} ${behind}`),
         of: await n(`SELECT count(*) n ${running(PROJECTS[c.scope])}`),
       });
@@ -317,7 +358,7 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     });
 
     it('Unassigned Hours (tickets with no project)', async () => {
-      expect(data.kpis.unassignedHours).toEqual({
+      expect(data.kpis.unassignedHours).toMatchObject({
         seconds: await n(`SELECT COALESCE(SUM(${seconds}), 0) n ${hoursRows(SCOPE[c.scope], c.from, c.until)} AND t."projectId" IS NULL`),
         ofSeconds: data.kpis.totalHours.seconds,
       });
@@ -345,8 +386,8 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
         activeProjects: 4, // P1 P2 P3 P8
         totalHours: { seconds: 92400, longRunningTimers: 1, subLabel: 'includes 1 long-running timer' },
         outputsDelivered: null,
-        projectsBehind: { value: 2, of: 4 }, // P1 (K1 overdue), P2 (end passed)
-        unassignedHours: { seconds: 79200, ofSeconds: 92400 }, // L2 L3 L5 L6
+        projectsBehind: { value: 2, of: 4, percent: 50 }, // P1 (K1 overdue), P2 (end passed)
+        unassignedHours: { seconds: 79200, ofSeconds: 92400, percent: 85.7 }, // L2 L3 L5 L6
       });
       expect(data!.flags).toMatchObject({ totalHours: true, unassignedHours: true, projectsBehind: true, hoursByDepartment: true, projectsBehindByDepartment: true });
     });
@@ -428,6 +469,65 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
       const person = await insights.dashboard(viewer(ADM), { period: 'year', personId: E2 });
       expect(person.data!.kpis.totalHours.seconds).toBe(3600 + 9000);
       expect(person.data!.kpis.activeProjects).toBe(1); // P2, the only running project E2 is in
+    });
+  });
+
+  describe('top-bar department plus page filters (admin with top-bar B)', () => {
+    it('no filter: B\'s people and projects plus the ones the admin is in (ported from the old overview)', async () => {
+      const { data, audience } = await insights.dashboard(viewer(ADM, TOP_B), { period: 'year' });
+      expect(audience.departmentId).toBe(DB);
+      expect(data!.kpis.activeProjects).toBe(2); // P2 (B) and P3 (the admin is a member)
+      expect(data!.filters.people.map((p) => p.id).sort()).toEqual([ADM, E2, HR, NDM, TL].sort());
+    });
+
+    it('a Department outside the top-bar view: nobody from outside', async () => {
+      const { data } = await insights.dashboard(viewer(ADM, TOP_B), { period: 'year', departmentId: DA });
+      expect(data!.kpis.totalHours.seconds).toBe(0); // E1, MGR, LEFT (all A) are outside B
+      expect(data!.charts.hoursByDepartment).toEqual([]);
+      expect(data!.kpis.activeProjects).toBe(1); // only P3, which the admin is in; P1 (A) is not in view
+    });
+
+    it('a Person outside the top-bar view: nothing', async () => {
+      const { data } = await insights.dashboard(viewer(ADM, TOP_B), { period: 'year', personId: E1 });
+      expect(data!.kpis.totalHours.seconds).toBe(0);
+      expect(data!.kpis.activeProjects).toBe(0);
+      expect(data!.charts.hoursByDepartment).toEqual([]);
+      expect(data!.charts.projectsBehindByDepartment).toEqual([]);
+    });
+
+    it('"No department" only narrows: people with no department inside the top-bar view', async () => {
+      const q = { period: 'year' as const, fy: '2025-2026', departmentId: NO_DEPARTMENT_FILTER };
+      const whole = await insights.dashboard(viewer(ADM), q);
+      expect(whole.data!.kpis.totalHours.seconds).toBe(3000 + 2000); // NDM and ND
+      expect(whole.data!.kpis.activeProjects).toBe(1); // P8, no department
+      const top = await insights.dashboard(viewer(ADM, TOP_B), q);
+      expect(top.data!.kpis.totalHours.seconds).toBe(3000); // NDM only: ND is outside B
+      expect(top.data!.charts.hoursByDepartment).toEqual([{ id: null, name: null, label: 'No department', projectSeconds: 0, noProjectSeconds: 3000 }]);
+      expect(top.data!.kpis.activeProjects).toBe(0); // P8 is neither B's nor the admin's
+      expect(top.data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
+    });
+
+    it('"No department" is offered when someone in scope has none', async () => {
+      const { data } = await insights.dashboard(viewer(ADM), { period: 'year' });
+      expect(data!.filters.departments).toEqual([
+        { id: DA, name: 'I5N Alpha' },
+        { id: DB, name: 'I5N Beta' },
+        { id: NO_DEPARTMENT_FILTER, name: 'No department' },
+      ]);
+      const mgr = await insights.dashboard(viewer(MGR), { period: 'year' });
+      expect(mgr.data!.filters.departments).toEqual([{ id: DA, name: 'I5N Alpha' }]);
+    });
+  });
+
+  describe('the switch (ported from the removed overview tests)', () => {
+    it('404 while the projects switch is off, for every role', async () => {
+      for (const id of [ADM, HR, MGR, TL, E1]) {
+        await expect(controllerOff.dashboard(viewer(id), {} as any)).rejects.toBeInstanceOf(NotFoundException);
+      }
+    });
+
+    it('an employee is refused when it is on', async () => {
+      await expect(controllerOn.dashboard(viewer(E1), {} as any)).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
 

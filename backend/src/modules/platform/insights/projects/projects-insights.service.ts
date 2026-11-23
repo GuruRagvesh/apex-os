@@ -1,5 +1,4 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { TicketTimingService } from '../../../../common/services/ticket-timing.service';
@@ -7,29 +6,11 @@ import { AccessPolicyService } from '../../../../common/services/access-policy.s
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
 import { InsightsAvailabilityService } from '../insights-availability.service';
 import { addDays, assertBusinessDate, daysBetween, financialYearPeriod, monthPeriod, reportingWeek } from '../insights-period';
-import type { Audience, DashboardPeriodKind, DepartmentRef, InsightsEnvelope, SeriesBucket } from '../attendance/attendance-insights.types';
-import { isOpen, type TicketRow } from '../tickets/tickets.definitions';
-import {
-  DUE_SOON_DAYS,
-  FINISHED_LATE_REASON,
-  FINISHED_STATUS,
-  FINISHED_THIS_YEAR_REASON,
-  HOURS_OWNER_TYPE,
-  ON_HOLD_STATUS,
-  RUNNING_STATUS,
-  countsForProgress,
-  currentStage,
-  daysFrom,
-  endPassed,
-  isBehind,
-  isOverdueOpen,
-  isRunning,
-  isTicketDone,
-  logSeconds,
-  plannedDay,
-  stagesDone,
-} from './projects.definitions';
-import type { ProjectsDashboardData, ProjectsData } from './projects-insights.types';
+import type { DashboardPeriodKind, DepartmentRef, InsightsEnvelope, SeriesBucket } from '../attendance/attendance-insights.types';
+import { EMPTY_GROUP_LABEL, NO_DEPARTMENT_FILTER } from '../insights-shared.definitions';
+import { OPEN_STATUSES, type TicketRow } from '../tickets/tickets.definitions';
+import { HOURS_OWNER_TYPE, RUNNING_STATUS, isBehind, isOverdueOpen, isRunning, logSeconds, plannedDay } from './projects.definitions';
+import type { ProjectsDashboardData } from './projects-insights.types';
 import { buildProjectsDashboard, type HoursLog } from './projects-dashboard';
 
 /** Query of GET /insights/projects/dashboard. Every field only narrows or picks a period. */
@@ -38,6 +19,7 @@ export interface ProjectsDashboardQuery {
   date?: string;
   month?: string;
   fy?: string;
+  /** A department id, or NO_DEPARTMENT_FILTER for people (and projects) with no department. */
   departmentId?: string;
   personId?: string;
 }
@@ -82,21 +64,6 @@ const TICKET_SELECT = {
   blockedAt: true,
 } as const;
 
-const PROJECT_SELECT = {
-  id: true,
-  projectId: true,
-  name: true,
-  status: true,
-  startDate: true,
-  endDate: true,
-  department: { select: { id: true, name: true } },
-  stages: {
-    select: { id: true, name: true, order: true, status: true, endDate: true },
-    orderBy: [{ order: 'asc' as const }, { createdAt: 'asc' as const }],
-  },
-  members: { select: { role: true, user: { select: { id: true, name: true, isActive: true, isSystemAccount: true } } } },
-} satisfies Prisma.ProjectSelect;
-
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 
 const byText = (a: string | null | undefined, b: string | null | undefined) =>
@@ -130,24 +97,6 @@ export class ProjectsInsightsService {
     private readonly access: AccessPolicyService,
   ) {}
 
-  async overview(viewer: any): Promise<InsightsEnvelope<ProjectsData>> {
-    const scope = this.scopes.assertTeamOrCompany(await this.scopes.resolve(viewer));
-    const processing = await this.availability.processing();
-    const audience: Audience = {
-      kind: scope.audience,
-      departmentId: scope.audience === 'COMPANY' ? scope.departmentId : null,
-      currentReportsOnly: false,
-    };
-    const now = this.tva.now();
-    return {
-      processing,
-      audience,
-      generatedAt: now.toISOString(),
-      // Projects do not depend on attendance processing: data is always sent.
-      data: await this.build(viewer, scope, now),
-    };
-  }
-
   /** Projects in view, as a Project where clause. */
   async projectWhere(viewer: any, scope: InsightsScope): Promise<Record<string, unknown>> {
     const role = typeof viewer?.role === 'string' ? viewer.role : viewer?.role?.name ?? '';
@@ -165,7 +114,8 @@ export class ProjectsInsightsService {
   async dashboard(viewer: any, query: ProjectsDashboardQuery = {}): Promise<InsightsEnvelope<ProjectsDashboardData>> {
     if (!viewer?.id) throw new BadRequestException();
     const base = await this.scopes.resolve(viewer);
-    const scope = this.scopes.narrow(base, { departmentId: query.departmentId, personId: query.personId });
+    const noDepartment = query.departmentId === NO_DEPARTMENT_FILTER;
+    const scope = this.scopes.narrow(base, { departmentId: noDepartment ? null : query.departmentId, personId: query.personId });
     const period = this.dashboardPeriod(query);
     const processing = await this.availability.processing();
     const now = this.tva.now();
@@ -178,7 +128,7 @@ export class ProjectsInsightsService {
       },
       generatedAt: now.toISOString(),
       // Ticket timers and projects do not depend on attendance processing: data is always sent.
-      data: await this.buildDashboard(viewer, base, scope, period, now),
+      data: await this.buildDashboard(viewer, base, scope, noDepartment, period, now),
     };
   }
 
@@ -222,13 +172,14 @@ export class ProjectsInsightsService {
     viewer: any,
     base: InsightsScope,
     scope: InsightsScope,
+    noDepartment: boolean,
     period: DashboardPeriod,
     now: Date,
   ): Promise<ProjectsDashboardData> {
     const today = this.tva.companyToday();
     const [logs, projects, options] = await Promise.all([
-      this.hoursLogs(scope, period.loadFrom, period.until, now),
-      this.activeProjects(viewer, base, scope, today, now),
+      this.hoursLogs(scope, noDepartment, period.loadFrom, period.until, now),
+      this.activeProjects(viewer, base, scope, noDepartment, today, now),
       this.filterOptions(base),
     ]);
     const departments = await this.departmentsOf([...new Set(logs.map((l) => l.userId))]);
@@ -242,7 +193,11 @@ export class ProjectsInsightsService {
     });
     return {
       ...built,
-      filters: { departmentId: scope.filter?.departmentId ?? null, personId: scope.filter?.personId ?? null, ...options },
+      filters: {
+        departmentId: noDepartment ? NO_DEPARTMENT_FILTER : scope.filter?.departmentId ?? null,
+        personId: scope.filter?.personId ?? null,
+        ...options,
+      },
     };
   }
 
@@ -250,14 +205,20 @@ export class ProjectsInsightsService {
    * Elapsed Hours timer rows of the people in scope that started between
    * `from` and `until` (company days): ASSIGNEE, countsAsWork = true, a
    * running row counted to now (ticket-ledger.service.ts:478-493).
+   * "No department" adds "person has no department" on top of the scope (AND).
    */
-  private async hoursLogs(scope: InsightsScope, from: string, until: string, now: Date): Promise<HoursLog[]> {
+  private async hoursLogs(scope: InsightsScope, noDepartment: boolean, from: string, until: string, now: Date): Promise<HoursLog[]> {
     const rows = (await this.prisma.ticketTimeLog.findMany({
       where: {
-        ...this.scopes.rowUserFilter(scope),
-        ownerType: HOURS_OWNER_TYPE,
-        countsAsWork: true,
-        startedAt: { gte: this.tva.companyInstantAt(from, '00:00') as Date, lt: this.tva.companyInstantAt(addDays(until, 1), '00:00') as Date },
+        AND: [
+          this.scopes.rowUserFilter(scope),
+          ...(noDepartment ? [{ user: { departmentId: null } }] : []),
+          {
+            ownerType: HOURS_OWNER_TYPE,
+            countsAsWork: true,
+            startedAt: { gte: this.tva.companyInstantAt(from, '00:00') as Date, lt: this.tva.companyInstantAt(addDays(until, 1), '00:00') as Date },
+          },
+        ],
       },
       select: { userId: true, startedAt: true, endedAt: true, durationSeconds: true, ticket: { select: { projectId: true } } },
     })) as Array<{ userId: string; startedAt: Date; endedAt: Date | null; durationSeconds: number | null; ticket: { projectId: string | null } | null }>;
@@ -266,28 +227,47 @@ export class ProjectsInsightsService {
       projectId: r.ticket?.projectId ?? null,
       businessDate: this.tva.companyBusinessDate(r.startedAt),
       seconds: logSeconds(r, now),
-      running: r.endedAt == null,
       startedAt: r.startedAt,
+      endedAt: r.endedAt,
     }));
   }
 
   /**
-   * ACTIVE projects in view (the Projects screens' rule, projectWhere),
-   * narrowed by the Department filter (the project's department) and the
-   * Person filter (projects the person is a member of; a person outside the
-   * reader's scope matches nothing).
+   * The Active Projects selection: ACTIVE projects in view (the Projects
+   * screens' rule, projectWhere), narrowed by the Department filter (the
+   * project's department; "No department" = projects with none) and the
+   * Person filter (projects the person is a member of). Null when the Person
+   * filter names someone outside the reader's scope (nothing matches).
+   *
+   * Active Projects = the projects this selects that are running today
+   * (isRunning: no start day, or a start day today or earlier). The one
+   * selection for every dashboard that shows Active Projects (05, and
+   * Business Overview 09), so both give the same number.
    */
-  private async activeProjects(viewer: any, base: InsightsScope, scope: InsightsScope, today: string, now: Date) {
+  async activeProjectsWhere(
+    viewer: any,
+    base: InsightsScope,
+    scope: InsightsScope,
+    noDepartment = false,
+  ): Promise<{ AND: Record<string, unknown>[] } | null> {
     const where: Record<string, unknown>[] = [await this.projectWhere(viewer, base), { status: RUNNING_STATUS }];
     const filter = scope.filter;
-    if (filter?.departmentId) where.push({ departmentId: filter.departmentId });
+    if (noDepartment) where.push({ departmentId: null });
+    else if (filter?.departmentId) where.push({ departmentId: filter.departmentId });
     if (filter?.personId) {
       const inScope = await this.prisma.user.count({ where: { AND: [this.scopes.userFilter(base), { id: filter.personId }] } });
-      if (!inScope) return [];
+      if (!inScope) return null;
       where.push({ members: { some: { userId: filter.personId } } });
     }
+    return { AND: where };
+  }
+
+  /** The projects activeProjectsWhere selects, with what the dashboard counts about each. */
+  private async activeProjects(viewer: any, base: InsightsScope, scope: InsightsScope, noDepartment: boolean, today: string, now: Date) {
+    const where = await this.activeProjectsWhere(viewer, base, scope, noDepartment);
+    if (!where) return [];
     const projects = (await this.prisma.project.findMany({
-      where: { AND: where },
+      where,
       select: { id: true, status: true, startDate: true, endDate: true, createdAt: true, department: { select: { id: true, name: true } } },
     })) as Array<{
       id: string;
@@ -308,17 +288,24 @@ export class ProjectsInsightsService {
     }));
   }
 
-  /** Overdue open tickets per project: the overview's test (isOverdueOpen); tickets of system accounts left out. */
+  /**
+   * Overdue open tickets per project (isOverdueOpen); tickets of system
+   * accounts left out. Only open tickets are read (OPEN_STATUSES, the list
+   * isOpen checks): finished and cancelled work is never loaded.
+   */
   private async overdueByProject(projectIds: string[], now: Date): Promise<Map<string, number>> {
     const out = new Map<string, number>();
     if (!projectIds.length) return out;
     const tickets = await this.prisma.ticket.findMany({
-      where: { projectId: { in: projectIds }, OR: [{ assignedToId: null }, { assignedTo: { isSystemAccount: false } }] },
+      where: {
+        projectId: { in: projectIds },
+        status: { in: [...OPEN_STATUSES] },
+        OR: [{ assignedToId: null }, { assignedTo: { isSystemAccount: false } }],
+      },
       select: TICKET_SELECT,
     });
     const config = await this.timing.getSlaConfig();
     for (const t of tickets as Array<TicketRow & { projectId: string }>) {
-      if (!countsForProgress(t) || !isOpen(t)) continue;
       if (isOverdueOpen(t, this.timing.getTimingState(t, config, now))) out.set(t.projectId, (out.get(t.projectId) ?? 0) + 1);
     }
     return out;
@@ -334,7 +321,7 @@ export class ProjectsInsightsService {
     return new Map(users.map((u) => [u.id, { id: u.department?.id ?? null, name: u.department?.name ?? null }]));
   }
 
-  /** Filter choices: active people in the reader's whole (unfiltered) scope, and their departments. */
+  /** Filter choices: active people in the reader's whole (unfiltered) scope, their departments, and "No department" when someone has none. */
   private async filterOptions(base: InsightsScope): Promise<Pick<ProjectsDashboardData['filters'], 'departments' | 'people'>> {
     const users = (await this.prisma.user.findMany({
       where: { ...this.scopes.userFilter(base), isActive: true },
@@ -342,144 +329,11 @@ export class ProjectsInsightsService {
     })) as Array<{ id: string; name: string; department: { id: string; name: string } | null }>;
     const departments = new Map<string, DepartmentRef>();
     for (const u of users) if (u.department) departments.set(u.department.id, { id: u.department.id, name: u.department.name });
+    const list = [...departments.values()].sort((a, b) => byText(a.name, b.name));
+    if (users.some((u) => !u.department)) list.push({ id: NO_DEPARTMENT_FILTER, name: EMPTY_GROUP_LABEL.department });
     return {
-      departments: [...departments.values()].sort((a, b) => byText(a.name, b.name)),
+      departments: list,
       people: users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department?.id ?? null })).sort(byName),
-    };
-  }
-
-  private async build(viewer: any, scope: Exclude<InsightsScope, { audience: 'SELF' }>, now: Date): Promise<ProjectsData> {
-    const today = this.tva.companyToday();
-    const month = monthPeriod(this.tva);
-    const fy = financialYearPeriod(this.tva);
-    const week = reportingWeek(this.tva, today);
-    const inView = await this.projectWhere(viewer, scope);
-
-    const [projects, finishedCount] = await Promise.all([
-      this.prisma.project.findMany({
-        where: { AND: [inView, { status: { in: [RUNNING_STATUS, ON_HOLD_STATUS] } }] },
-        select: PROJECT_SELECT,
-      }),
-      this.prisma.project.count({ where: { AND: [inView, { status: FINISHED_STATUS }] } }),
-    ]);
-
-    const running = (projects as any[]).filter((p) => isRunning(p, today)).sort(byName);
-    const onHold = (projects as any[]).filter((p) => p.status === ON_HOLD_STATUS).length;
-    const notStartedYet = (projects as any[]).filter((p) => p.status === RUNNING_STATUS && !isRunning(p, today)).length;
-
-    const tickets = running.length
-      ? await this.prisma.ticket.findMany({
-          where: {
-            projectId: { in: running.map((p) => p.id) },
-            OR: [{ assignedToId: null }, { assignedTo: { isSystemAccount: false } }],
-          },
-          select: TICKET_SELECT,
-        })
-      : [];
-
-    // ── Per project: done, counted, open, overdue ─────────────────────────
-    const config = await this.timing.getSlaConfig();
-    const per = new Map<string, { done: number; of: number; open: number; overdue: number }>();
-    for (const p of running) per.set(p.id, { done: 0, of: 0, open: 0, overdue: 0 });
-    let ticketsLeftOut = 0;
-    for (const t of tickets as Array<TicketRow & { projectId: string }>) {
-      const row = per.get(t.projectId);
-      if (!row) continue;
-      if (!countsForProgress(t)) {
-        ticketsLeftOut += 1;
-        continue;
-      }
-      row.of += 1;
-      if (isTicketDone(t)) row.done += 1;
-      if (isOpen(t)) {
-        row.open += 1;
-        if (isOverdueOpen(t, this.timing.getTimingState(t, config, now))) row.overdue += 1;
-      }
-    }
-
-    const ref = (p: any) => ({ id: p.id, code: p.projectId, name: p.name });
-    const behind = (p: any) => isBehind(p, per.get(p.id)?.overdue ?? 0, today);
-    const behindCount = running.filter(behind).length;
-
-    // ── Due soon ──────────────────────────────────────────────────────────
-    const until = addDays(today, DUE_SOON_DAYS - 1);
-    const dueSoon = running
-      .map((p) => ({ p, end: plannedDay(p.endDate) }))
-      .filter((x): x is { p: any; end: string } => x.end != null && x.end >= today && x.end <= until)
-      .sort((a, b) => a.end.localeCompare(b.end) || byName(a.p, b.p))
-      .map(({ p, end }) => ({ ...ref(p), endDate: end, behind: behind(p) }));
-
-    // ── Taking longer than planned ────────────────────────────────────────
-    const pastEnd = running
-      .filter((p) => endPassed(p, today))
-      .map((p) => {
-        const end = plannedDay(p.endDate) as string;
-        return { ...ref(p), endDate: end, daysPast: daysFrom(end, today) };
-      })
-      .sort((a, b) => b.daysPast - a.daysPast || byName(a, b));
-    const withEnd = running.filter((p) => plannedDay(p.endDate) != null).length;
-
-    // ── People ────────────────────────────────────────────────────────────
-    let membersLeftOut = 0;
-    const members = running.map((p) => {
-      const people: Array<{ id: string; name: string; role: string }> = [];
-      for (const m of p.members as any[]) {
-        if (!m.user || !m.user.isActive || m.user.isSystemAccount) {
-          membersLeftOut += 1;
-          continue;
-        }
-        people.push({ id: m.user.id, name: m.user.name, role: m.role });
-      }
-      return { ...ref(p), people: people.sort(byName) };
-    });
-
-    const endThisMonth = running.filter((p) => {
-      const end = plannedDay(p.endDate);
-      return end != null && end >= month.from && end <= month.to;
-    }).length;
-
-    return {
-      today,
-      month: { from: month.from, to: month.to },
-      year: { label: fy.label, from: fy.from, to: fy.to },
-      numbers: {
-        running: running.length,
-        onTrack: running.length - behindCount,
-        behind: behindCount,
-        endThisMonth,
-        openTickets: [...per.values()].reduce((sum, r) => sum + r.open, 0),
-        finishedThisYear: null,
-      },
-      finishedThisYearReason: FINISHED_THIS_YEAR_REASON,
-      notRunning: { onHold, notStartedYet },
-      progress: running.map((p) => ({ ...ref(p), done: per.get(p.id)!.done, of: per.get(p.id)!.of })),
-      ticketsLeftOut,
-      dueSoon: { until, weekTo: week.to, nextWeekTo: addDays(week.to, 7), rows: dueSoon },
-      stages: running.map((p) => {
-        const step = currentStage(p.stages as any[]);
-        return {
-          ...ref(p),
-          department: { id: p.department?.id ?? null, name: p.department?.name ?? null },
-          stage: step ? { name: step.name, endDate: plannedDay(step.endDate) } : null,
-          stepsDone: stagesDone(p.stages),
-          steps: p.stages.length,
-          endDate: plannedDay(p.endDate),
-          behind: behind(p),
-        };
-      }),
-      overdueWork: running
-        .filter((p) => per.get(p.id)!.overdue > 0)
-        .map((p) => ({ ...ref(p), overdue: per.get(p.id)!.overdue, open: per.get(p.id)!.open }))
-        .sort((a, b) => b.overdue - a.overdue || byName(a, b)),
-      late: {
-        pastEnd,
-        notPast: withEnd - pastEnd.length,
-        noEndDate: running.length - withEnd,
-        finished: finishedCount,
-        finishedReason: FINISHED_LATE_REASON,
-      },
-      members,
-      membersLeftOut,
     };
   }
 }
