@@ -8,7 +8,6 @@ import { addDays, assertBusinessDate, financialYearPeriod, monthPeriod, reportin
 import { ProjectsInsightsService } from '../projects/projects-insights.service';
 import type { Audience, DashboardPeriodKind, DepartmentRef, InsightsEnvelope } from '../attendance/attendance-insights.types';
 import { WORKER_OWNER_TYPE } from '../tickets/tickets.definitions';
-import { RUNNING_STATUS } from '../projects/projects.definitions';
 import type { CompanyDashboardData } from './company-insights.types';
 import { buildCompanyDashboard } from './company-dashboard';
 import { latestCycles } from './company.definitions';
@@ -152,25 +151,16 @@ export class CompanyInsightsService {
   }
 
   /**
-   * ACTIVE projects for Active Projects: dashboard 05's selection
-   * (ProjectsInsightsService.activeProjects). Projects in view come from 05's
-   * own projectWhere (the Projects screens' access rule, on the reader's
-   * unfiltered scope); the Department filter narrows by the project's
-   * department ("No department": projects with none), the Person filter to
-   * projects that person is a member of (a person outside the reader's scope
-   * matches nothing). Replace with 05's shared function once it exists.
+   * ACTIVE projects for Active Projects: dashboard 05's own selection
+   * (ProjectsInsightsService.activeProjectsWhere: the Projects screens' access
+   * rule on the reader's unfiltered scope, narrowed by the Department filter,
+   * "No department" and the Person filter). buildCompanyDashboard then counts
+   * the running ones with 05's isRunning, as 05 does.
    */
   private async activeProjects(viewer: any, base: InsightsScope, scope: InsightsScope, noDepartment: boolean) {
-    const where: Array<Record<string, unknown>> = [await this.projects.projectWhere(viewer, base), { status: RUNNING_STATUS }];
-    if (noDepartment) where.push({ departmentId: null });
-    else if (scope.filter?.departmentId) where.push({ departmentId: scope.filter.departmentId });
-    const personId = scope.filter?.personId;
-    if (personId) {
-      const inScope = await this.prisma.user.count({ where: { AND: [this.scopes.userFilter(base), { id: personId }] } });
-      if (!inScope) return [];
-      where.push({ members: { some: { userId: personId } } });
-    }
-    return this.prisma.project.findMany({ where: { AND: where } as any, select: { status: true, startDate: true, endDate: true } });
+    const where = await this.projects.activeProjectsWhere(viewer, base, scope, noDepartment);
+    if (!where) return [];
+    return this.prisma.project.findMany({ where: where as any, select: { status: true, startDate: true, endDate: true } });
   }
 
   /** Filter choices: active people in the reader's whole (unfiltered) scope, and their departments ("No department" included). */

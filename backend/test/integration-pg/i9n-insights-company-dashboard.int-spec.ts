@@ -122,7 +122,7 @@ describe('I9N insights Business Overview Night Blue dashboard (PostgreSQL)', () 
       { mode: async () => ({ mode: 'OFFICIAL' }) } as any,
     );
     projects = new ProjectsInsightsService(prisma, tva, scopes, availability, new TicketTimingService(prisma, tva), new AccessPolicyService(prisma));
-    tickets = new TicketsInsightsService(prisma, tva, scopes, availability, new TicketTimingService(prisma, tva));
+    tickets = new TicketsInsightsService(prisma, tva, scopes, availability);
     company = new CompanyInsightsService(tva, scopes, availability, projects, prisma);
 
     await prisma.$executeRawUnsafe(`
@@ -420,6 +420,8 @@ describe('I9N insights Business Overview Night Blue dashboard (PostgreSQL)', () 
       { name: 'admin, Department Alpha (P6: a Beta project with an Alpha member)', viewer: () => viewer(ADM), query: { departmentId: DA } },
       { name: 'admin, Department Beta', viewer: () => viewer(ADM), query: { departmentId: DB } },
       { name: 'admin, Person E1', viewer: () => viewer(ADM), query: { personId: E1 } },
+      { name: 'admin, No department', viewer: () => viewer(ADM), query: { departmentId: NO_DEPARTMENT_FILTER } },
+      { name: 'admin, top bar Alpha, No department', viewer: () => viewer(ADM, { viewDepartmentId: DA }), query: { departmentId: NO_DEPARTMENT_FILTER } },
       { name: 'admin, top bar Alpha', viewer: () => viewer(ADM, { viewDepartmentId: DA }), query: {} },
       { name: 'admin, top bar Alpha, Department Alpha', viewer: () => viewer(ADM, { viewDepartmentId: DA }), query: { departmentId: DA } },
       { name: 'admin, top bar Beta, Department Alpha', viewer: () => viewer(ADM, { viewDepartmentId: DB }), query: { departmentId: DA } },
