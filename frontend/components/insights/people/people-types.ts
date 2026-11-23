@@ -16,7 +16,7 @@ export type PeopleChartKey =
   | 'headcountTrend'
   | 'probationEndingByDepartment';
 
-/** A department group: id, or "no-department" for the empty group, and its label. */
+/** A department group: id, or NO_DEPARTMENT_FILTER ('none', insights-types.ts) for the empty group, and its label. */
 export interface PeopleGroupRef {
   id: string;
   label: string;
@@ -32,6 +32,8 @@ export interface PeopleDashboardData {
     left: number;
     onProbation: { value: number; notRecorded: number } | null;
     servingNotice: number | null;
+    /** Serving Notice as a share of Headcount, one decimal, worked out on the server. */
+    servingNoticePercent: number | null;
     peopleOnThreePlusAccounts: null;
   };
   charts: {

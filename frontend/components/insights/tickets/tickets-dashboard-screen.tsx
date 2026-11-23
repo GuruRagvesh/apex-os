@@ -21,7 +21,7 @@ import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, formatDate, formatDateWithDay, formatMonthShort, formatNumber } from '../format';
 import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
 import { entryFor } from '../insights-nav';
-import type { Audience } from '../insights-types';
+import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { NB, NB_TEXT } from '../tokens';
 import { useInsightsAvailability } from '../use-insights-availability';
@@ -240,7 +240,7 @@ function WorkDashboard() {
         const self = envelope?.audience.kind === 'SELF';
         const departments = data?.filters.departments ?? [];
         const people = (data?.filters.people ?? []).filter(
-          (p) => !departmentId || (departmentId === 'none' ? p.departmentId == null : p.departmentId === departmentId),
+          (p) => !departmentId || (departmentId === NO_DEPARTMENT_FILTER ? p.departmentId == null : p.departmentId === departmentId),
         );
         const scope = scopeText(envelope?.audience, topBarDepartment);
         const entry = entryFor('tickets');

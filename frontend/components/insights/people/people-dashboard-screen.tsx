@@ -3,9 +3,10 @@
 // Dashboard 06, People, in the Night Blue layout.
 //
 // One GET (/insights/people/dashboard) per filter choice. Every number, every
-// group label (the empty "No department" / "No type" groups included) and
-// every "Needs attention" flag comes from the server; this file only formats
-// them and maps them onto the kit's six KPI cards and six chart cards.
+// percentage, every group label (the empty "No department" / "No type" groups
+// included) and every "Needs attention" flag comes from the server; this file
+// only formats them and maps them onto the kit's six KPI cards and six chart
+// cards. (The donut legend's share of its own total is the kit's.)
 //
 // HR and admins only (the server answers 403/404 to anyone else).
 import { useMemo, useState, type ReactNode } from 'react';
@@ -48,9 +49,6 @@ function periodQuery(preset: PeriodPreset): PeopleDashboardQuery {
   return { period: preset };
 }
 
-const pct = (part: number | null | undefined, whole: number | null | undefined) =>
-  part == null || whole == null || whole === 0 ? null : Math.round((part / whole) * 100);
-
 function spanText(from: string, to: string): string {
   return from === to ? formatDateWithDay(from) : `${formatDate(from)} – ${formatDate(to)}`;
 }
@@ -83,7 +81,6 @@ function kpisOf(data: PeopleDashboardData | undefined, loading: boolean): Six<Kp
   const k = data?.kpis;
   const flags = data?.flags;
   const span = data ? spanText(data.period.from, data.period.until) : undefined;
-  const noticePct = pct(k?.servingNotice, k?.headcount.value);
   return [
     {
       icon: Users,
@@ -125,7 +122,7 @@ function kpisOf(data: PeopleDashboardData | undefined, loading: boolean): Six<Kp
       icon: BadgeCheck,
       label: 'Serving Notice',
       value: k?.servingNotice == null ? null : formatNumber(k.servingNotice),
-      subLabel: data ? (k?.servingNotice == null ? 'Today only' : `${noticePct ?? '—'}% of headcount`) : undefined,
+      subLabel: data ? (k?.servingNotice == null ? 'Today only' : k.servingNoticePercent == null ? '— of headcount' : `${formatNumber(k.servingNoticePercent)}% of headcount`) : undefined,
       info: 'Open resignations, last working day today or later. Today only.',
       flagged: flags?.servingNotice,
       loading,

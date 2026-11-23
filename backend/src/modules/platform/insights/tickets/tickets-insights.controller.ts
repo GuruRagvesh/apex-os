@@ -3,13 +3,13 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
 import { InsightsAvailabilityService } from '../insights-availability.service';
-import { DashboardQueryDto, DateQuery } from '../insights.controller';
+import { DashboardQueryDto } from '../insights.controller';
 import { TicketsInsightsService } from './tickets-insights.service';
 
 /**
- * Dashboard 04 (Work and Output; was Tickets):
- *  - GET /api/insights/tickets/dashboard (Night Blue: six KPIs, six charts, flags);
- *  - GET /api/insights/tickets?date=yyyy-MM-dd (the older overview; kept, no page uses it now).
+ * Dashboard 04 (Work and Output; was Tickets): GET /api/insights/tickets/dashboard
+ * (Night Blue: six KPIs, six charts, flags). The older GET /api/insights/tickets
+ * overview was removed (review fix 9, 23 Nov 2026): no page called it.
  *
  * Its own controller under the same /insights path, so the shared
  * InsightsController's constructor (and the tests that build it) stay as
@@ -40,12 +40,5 @@ export class TicketsInsightsController {
       departmentId: query.departmentId,
       personId: query.personId,
     });
-  }
-
-  @Get('tickets')
-  @Header('Cache-Control', 'no-store')
-  async overview(@CurrentUser() user: any, @Query() query: DateQuery) {
-    await this.availability.assertAvailable('tickets', user);
-    return this.tickets.overview(user, query.date);
   }
 }

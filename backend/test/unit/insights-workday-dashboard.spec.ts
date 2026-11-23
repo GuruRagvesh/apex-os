@@ -2,14 +2,13 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { TVAService } from '../../src/common/services/tva.service';
 import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
-import { LONG_RUNNING_TIMER_HOURS, isLongRunningTimer, longRunningTimersSubLabel } from '../../src/modules/platform/insights/insights-shared.definitions';
+import { LONG_RUNNING_TIMER_HOURS, NO_DEPARTMENT_FILTER, isLongRunningTimer, longRunningTimersSubLabel } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { WorkdayInsightsService } from '../../src/modules/platform/insights/workday/workday-insights.service';
 import { WorkdayInsightsController } from '../../src/modules/platform/insights/workday/workday-insights.controller';
 import { buildWorkdayDashboard, type WorkdayDashboardInput, type WorkdayPersonDay } from '../../src/modules/platform/insights/workday/workday-dashboard';
 import {
   DASHBOARD_CHARTS,
   DASHBOARD_NUMBERS,
-  NO_DEPARTMENT_FILTER,
   WORKDAY_CHART_KEYS,
   WORKDAY_FLAG_RULES,
   WORKDAY_KPI_KEYS,
@@ -74,7 +73,8 @@ function input(over: Partial<WorkdayDashboardInput> = {}): WorkdayDashboardInput
     days: DAYS,
     trackedSeconds: TRACKED,
     now: { working: 2, inMeeting: 0, onBreak: 1, away: 0, done: 0, started: 3 },
-    longRunningTimers: 0,
+    trackedRows: [],
+    at: NOW,
     ...over,
   };
 }
@@ -90,7 +90,7 @@ describe('workday Night Blue dashboard: payload', () => {
       startedToday: 3,
       avgHoursPresent: { minutes: 433, days: 3, span: { from: '2026-11-16', to: '2026-11-19' } }, // 1300/3
       avgHoursTracked: { minutes: 293, days: 3, span: { from: '2026-11-16', to: '2026-11-19' }, longRunningTimers: 0, subLabel: null }, // 880/3
-      untrackedHours: { minutes: 480, presentMinutes: 1300, days: 3, span: { from: '2026-11-16', to: '2026-11-19' } }, // 180 + 0 + 300
+      untrackedHours: { minutes: 480, presentMinutes: 1300, percentOfPresent: 36.9, days: 3, span: { from: '2026-11-16', to: '2026-11-19' } }, // 180 + 0 + 300; 480/1300
       sessionsNotClosed: { value: 1, daysStarted: 4, span: { from: '2026-11-16', to: '2026-11-19' } },
     });
   });
@@ -226,34 +226,66 @@ describe('workday Night Blue dashboard: long-running timers (shared rule)', () =
     expect(isLongRunningTimer(new Date(NOW.getTime() - tenHours - 1), NOW)).toBe(true);
   });
 
+  const running = (key: string, msAgo: number) => ({ key, startedAt: new Date(NOW.getTime() - msAgo), endedAt: null });
+
   it('the Avg Hours Tracked KPI: flag and sub-label, singular and plural', () => {
-    const one = buildWorkdayDashboard(input({ longRunningTimers: 1 }));
+    const one = buildWorkdayDashboard(input({ trackedRows: [running('a1|2026-11-17', tenHours + 1)] }));
+    expect(one.kpis.avgHoursTracked.longRunningTimers).toBe(1);
     expect(one.flags.avgHoursTracked).toBe(true);
     expect(one.kpis.avgHoursTracked.subLabel).toBe('includes 1 long-running timer');
-    const two = buildWorkdayDashboard(input({ longRunningTimers: 2 }));
+    const two = buildWorkdayDashboard(input({ trackedRows: [running('a1|2026-11-17', tenHours + 1), running('n1|2026-11-18', tenHours + 1)] }));
     expect(two.kpis.avgHoursTracked.subLabel).toBe('includes 2 long-running timers');
     expect(longRunningTimersSubLabel(0)).toBeNull();
     expect(buildWorkdayDashboard(input()).flags.avgHoursTracked).toBe(false);
   });
 
-  it('the service counts running ASSIGNEE work timers started MORE than 10 hours ago (boundary on the query)', async () => {
-    const timers = [
-      { startedAt: new Date(NOW.getTime() - tenHours) }, // exactly 10h: not counted
-      { startedAt: new Date(NOW.getTime() - tenHours - 1000) }, // just over
-    ];
+  it('counts only running rows of the counted days shown: not exactly 10h, not a closed row, not a day outside the hours', () => {
+    const result = buildWorkdayDashboard(
+      input({
+        trackedRows: [
+          running('a1|2026-11-18', tenHours), // exactly 10 hours: not long-running
+          { key: 'a1|2026-11-18', startedAt: new Date(NOW.getTime() - 2 * tenHours), endedAt: NOW }, // closed
+          running('n1|2026-11-17', tenHours + 1), // a day the system closed: not a counted day
+          running('a1|2026-11-10', tenHours + 1), // before the period's hours
+          running('x9|2026-11-18', tenHours + 1), // nobody's counted day (outside scope or filters)
+        ],
+      }),
+    );
+    expect(result.kpis.avgHoursTracked).toMatchObject({ longRunningTimers: 0, subLabel: null });
+    expect(result.flags.avgHoursTracked).toBe(false);
+  });
+
+  it('a timer started today does not flag Last month', () => {
+    const lastMonth = buildWorkdayDashboard(
+      input({
+        kind: 'month',
+        key: '2026-10',
+        from: '2026-10-01',
+        to: '2026-10-31',
+        until: '2026-10-31',
+        hoursSpan: { from: '2026-10-01', to: '2026-10-31' },
+        closedSpan: { from: '2026-10-01', to: '2026-10-31' },
+        now: null,
+        trackedRows: [running('a1|2026-11-19', tenHours + 3_600_000)],
+      }),
+    );
+    expect(lastMonth.kpis.avgHoursTracked.longRunningTimers).toBe(0);
+    expect(lastMonth.flags.avgHoursTracked).toBe(false);
+  });
+
+  it('the service hands the builder its tracked rows: a timer started today on Last month is not flagged', async () => {
+    const timers = [{ userId: 'e-1', startedAt: new Date(NOW.getTime() - tenHours - 3_600_000), endedAt: null, durationSeconds: null, countsAsWork: true }];
     const { service, prisma } = build({ enabled: true, timers });
-    const result = await service.dashboard(admin, { period: 'today' });
-    expect(result.data!.kpis.avgHoursTracked.longRunningTimers).toBe(1);
-    expect(result.data!.kpis.avgHoursTracked.subLabel).toBe('includes 1 long-running timer');
-    expect(result.data!.flags.avgHoursTracked).toBe(true);
-    const countWhere = prisma.ticketTimeLog.count.mock.calls[0][0].where.AND[2];
-    expect(countWhere).toEqual({ ownerType: 'ASSIGNEE', countsAsWork: true, endedAt: null, startedAt: { lt: new Date(NOW.getTime() - tenHours) } });
+    const result = await service.dashboard(admin, { period: 'month', month: '2026-10' });
+    expect(result.data!.kpis.avgHoursTracked.longRunningTimers).toBe(0);
+    expect(result.data!.flags.avgHoursTracked).toBe(false);
+    expect(prisma.ticketTimeLog.findMany).toHaveBeenCalled();
   });
 });
 
 // ── Service and controller with a stand-in database ────────────────────────
 
-function build(opts: { enabled?: boolean; timers?: Array<{ startedAt: Date }>; users?: any[] } = {}) {
+function build(opts: { enabled?: boolean; timers?: any[]; users?: any[] } = {}) {
   const settings = { get: jest.fn().mockResolvedValue({ workday: opts.enabled ?? false }) };
   const processing = { mode: jest.fn().mockResolvedValue({ mode: 'OFFICIAL' }) };
   const availability = new InsightsAvailabilityService(settings as any, processing as any);
@@ -268,12 +300,7 @@ function build(opts: { enabled?: boolean; timers?: Array<{ startedAt: Date }>; u
       findFirst: jest.fn(async (args: any) => (where.push(args?.where), null)),
     },
     ticketTimeLog: {
-      findMany: jest.fn(async (args: any) => (where.push(args?.where), [])),
-      count: jest.fn(async (args: any) => {
-        where.push(args?.where);
-        const lt: Date = args.where.AND[2].startedAt.lt;
-        return (opts.timers ?? []).filter((t) => t.startedAt < lt).length;
-      }),
+      findMany: jest.fn(async (args: any) => (where.push(args?.where), opts.timers ?? [])),
     },
     user: { findMany: jest.fn(async () => opts.users ?? []) },
   };

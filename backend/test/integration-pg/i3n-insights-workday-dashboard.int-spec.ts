@@ -6,18 +6,23 @@
  *    seeded rows for the same scope and period (the SQL is written from the
  *    rules in workday.definitions.ts, not from the code under test);
  *  - the long-running timer rule (a running ASSIGNEE work timer open more
- *    than 10 hours flags Avg Hours Tracked; exactly 10 hours does not);
+ *    than 10 hours flags Avg Hours Tracked; exactly 10 hours does not), counted
+ *    only among the timers that make up the hours shown (started on a counted
+ *    day of the period), so a timer outside the period never flags it;
  *  - empty groups: a person with no department forms "No department" in the
  *    charts and the Department filter, and the groups add up to the totals;
  *  - scope: a manager sees only the people below them, a team lead only
- *    theirs, an employee is refused whatever filter they send.
+ *    theirs, an employee is refused whatever filter they send; an admin with a
+ *    top-bar department cannot reach anyone outside it through the page
+ *    filters, and "No department" there keeps only people inside the view.
  *
  * "Now" is Thursday 2026-11-19 11:30 IST (06:00Z). This week: Mon 16 to Sun 22.
  * Names and ids are synthetic.
  *
  * People: ADM admin (A), HR employee with the HR flag (A), MGR manager (A),
  * E1, E2 (A) and ND (no department) reporting to MGR, TL team lead (B),
- * E3 (B) reporting to TL, SYS system account (A).
+ * E3 (B) reporting to TL, SYS system account (A), NDB (no department) who
+ * manages department B (so inside an admin's top-bar view of B).
  *
  * Sessions (W = work minutes, B = break minutes; normal = ended by the person):
  *   Mon 16  E1 normal W 480 B 60, meeting 60     E3 normal W 420 B 30
@@ -26,18 +31,20 @@
  *           ND closed by the system at day end    SYS normal W 999 (never counted)
  *   Thu 19  E1 open working   E2 open on a lunch break   ND open working
  *           E3 open away      TL 08:00-10:00 normal W 120
+ *   Thu 15 Oct  NDB normal W 300 B 10 (the only row outside November)
  *
  * Ticket timers (ASSIGNEE, count as work unless said):
  *   E1 16 10:00 3h; E1 16 not work 999s and a REVIEWER row (never counted);
  *   E1 18 2h; E3 16 7h; ND 17 1h; E2 18 5h; SYS 18 1h.
  *   Running: E2 since Wed 18 19:00 (16.5h, long-running, on a counted day);
  *            E3 since Tue 17 08:00 (long-running); E1 since 09:00 today (2.5h);
- *            ND since exactly 10 hours ago (NOT long-running); SYS since Tue 17 (system).
+ *            ND since exactly 10 hours ago (NOT long-running); SYS since Tue 17 (system);
+ *            ADM since 00:30 today (11h, long-running, but on no counted day).
  *
  * Company, This week, by hand: counted days E1 16, E3 16, ND 17, E1 18, E2 18,
  * E3 18, TL 19 = 7; present 2530 -> avg 361; tracked 124200 s -> avg 296;
  * untracked 300 + 0 + 340 + 330 + 0 + 360 + 120 = 1450; not closed 2 of 13
- * started days; long-running timers 2 (E2, E3).
+ * started days; long-running timers 1 (E2: E3's and ADM's are on no counted day).
  */
 import { ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -46,6 +53,7 @@ import { OperationalHierarchyScopeService } from '../../src/common/services/oper
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
 import { WorkdayInsightsService } from '../../src/modules/platform/insights/workday/workday-insights.service';
+import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const NOW = new Date('2026-11-19T06:00:00.000Z');
@@ -61,12 +69,13 @@ const E2 = 'u-i3n-e2';
 const E3 = 'u-i3n-e3';
 const ND = 'u-i3n-nd';
 const SYS = 'u-i3n-sys';
+const NDB = 'u-i3n-ndb';
 
 const ROLE_OF: Record<string, string> = {
-  [ADM]: 'ADMIN', [HR]: 'EMPLOYEE', [MGR]: 'MANAGER', [TL]: 'TEAM_LEAD', [E1]: 'EMPLOYEE', [E2]: 'EMPLOYEE', [E3]: 'EMPLOYEE', [ND]: 'EMPLOYEE', [SYS]: 'EMPLOYEE',
+  [ADM]: 'ADMIN', [HR]: 'EMPLOYEE', [MGR]: 'MANAGER', [TL]: 'TEAM_LEAD', [E1]: 'EMPLOYEE', [E2]: 'EMPLOYEE', [E3]: 'EMPLOYEE', [ND]: 'EMPLOYEE', [SYS]: 'EMPLOYEE', [NDB]: 'EMPLOYEE',
 };
 const DEPT_OF: Record<string, string | null> = {
-  [ADM]: DA, [HR]: DA, [MGR]: DA, [TL]: DB, [E1]: DA, [E2]: DA, [E3]: DB, [ND]: null, [SYS]: DA,
+  [ADM]: DA, [HR]: DA, [MGR]: DA, [TL]: DB, [E1]: DA, [E2]: DA, [E3]: DB, [ND]: null, [SYS]: DA, [NDB]: null,
 };
 const viewer = (id: string, extra: Record<string, unknown> = {}) => ({ id, role: { name: ROLE_OF[id] }, departmentId: DEPT_OF[id], isHR: id === HR, ...extra });
 const ist = (date: string, hhmm = '09:00') => new Date(`${date}T${hhmm}:00.000+05:30`);
@@ -88,6 +97,7 @@ const SESSIONS: Sess[] = [
   { id: 's19-nd', user: ND, date: '2026-11-19', start: '09:00', end: null, status: 'WORKING' },
   { id: 's19-e3', user: E3, date: '2026-11-19', start: '09:00', end: null, status: 'IDLE' },
   { id: 's19-tl', user: TL, date: '2026-11-19', start: '08:00', end: '10:00', work: 120 },
+  { id: 's1015-ndb', user: NDB, date: '2026-10-15', start: '09:00', end: '15:00', work: 300, breakTotal: 10 },
 ];
 
 const log = (id: string, userId: string, startedAt: Date, seconds: number | null, data: Record<string, unknown> = {}) => ({
@@ -118,6 +128,7 @@ const LOGS = [
   log('l-e1-run', E1, ist('2026-11-19', '09:00'), null),
   log('l-nd-run', ND, new Date(NOW.getTime() - 10 * 3_600_000), null),
   log('l-sys-run', SYS, ist('2026-11-17', '08:00'), null),
+  log('l-adm-run', ADM, ist('2026-11-19', '00:30'), null),
 ];
 
 describe('I3N insights workday Night Blue dashboard (PostgreSQL)', () => {
@@ -165,6 +176,7 @@ describe('I3N insights workday Night Blue dashboard (PostgreSQL)', () => {
         } as any,
       });
     }
+    await prisma.managerDeptAccess.create({ data: { id: 'mda-i3n-ndb', managerId: NDB, departmentId: DB } as any });
     await prisma.organizationReportingLine.createMany({
       data: [
         { id: 'orl-i3n-e1', subjectUserId: E1, supervisorId: MGR, departmentId: DA },
@@ -210,7 +222,7 @@ describe('I3N insights workday Night Blue dashboard (PostgreSQL)', () => {
     }
 
     await prisma.ticket.createMany({
-      data: [E1, E2, E3, ND, SYS].map((owner, i) => ({
+      data: [E1, E2, E3, ND, SYS, ADM].map((owner, i) => ({
         id: `t-i3n-${owner.replace('u-i3n-', '')}`,
         ticketId: `I3N-${String(i + 1).padStart(3, '0')}`,
         title: `Synthetic ticket ${i + 1}`,
@@ -288,7 +300,7 @@ describe('I3N insights workday Night Blue dashboard (PostgreSQL)', () => {
     { name: 'company, This month', viewer: viewer(ADM), scope: SCOPE.company, query: { period: 'month' }, hours: ['2026-11-01', '2026-11-19'], closed: ['2026-11-01', '2026-11-19'], today: true },
     { name: 'company, Last month', viewer: viewer(ADM), scope: SCOPE.company, query: { period: 'month', month: '2026-10' }, hours: ['2026-10-01', '2026-10-31'], closed: ['2026-10-01', '2026-10-31'], today: false },
     { name: 'company, This year', viewer: viewer(ADM), scope: SCOPE.company, query: { period: 'year' }, hours: ['2026-04-01', '2026-11-19'], closed: ['2026-04-01', '2026-11-19'], today: true },
-    { name: 'company, No department, This month', viewer: viewer(ADM), scope: SCOPE.noDepartment, query: { period: 'month', departmentId: '__none__' }, hours: ['2026-11-01', '2026-11-19'], closed: ['2026-11-01', '2026-11-19'], today: true },
+    { name: 'company, No department, This month', viewer: viewer(ADM), scope: SCOPE.noDepartment, query: { period: 'month', departmentId: NO_DEPARTMENT_FILTER }, hours: ['2026-11-01', '2026-11-19'], closed: ['2026-11-01', '2026-11-19'], today: true },
     { name: 'manager, This week', viewer: viewer(MGR), scope: SCOPE.manager, query: { period: 'week' }, hours: ['2026-11-16', '2026-11-19'], closed: ['2026-11-16', '2026-11-19'], today: true },
     { name: 'manager, Today', viewer: viewer(MGR), scope: SCOPE.manager, query: { period: 'today' }, hours: ['2026-11-18', '2026-11-18'], closed: ['2026-11-16', '2026-11-19'], today: true },
     { name: 'team lead, This week', viewer: viewer(TL), scope: SCOPE.team, query: { period: 'week' }, hours: ['2026-11-16', '2026-11-19'], closed: ['2026-11-16', '2026-11-19'], today: true },
@@ -320,6 +332,8 @@ describe('I3N insights workday Night Blue dashboard (PostgreSQL)', () => {
       expect(data.kpis.avgHoursTracked.days).toBe(days);
       expect(data.kpis.untrackedHours.minutes).toBe(days ? untracked : null);
       expect(data.kpis.untrackedHours.presentMinutes).toBe(days ? await n(`${counted(c.scope, f, t)} SELECT SUM(w) n FROM t`) : null);
+      const share = await n(`${counted(c.scope, f, t)} SELECT CASE WHEN SUM(w) > 0 THEN ROUND(ROUND(SUM(GREATEST(0, w * 60 - s)) / 60) * 100.0 / SUM(w), 1) END n FROM t`);
+      expect(data.kpis.untrackedHours.percentOfPresent).toBe(share);
     });
 
     it('Sessions Not Closed (the day\'s last started session closed by the system, archive excluded)', async () => {
@@ -333,10 +347,12 @@ describe('I3N insights workday Night Blue dashboard (PostgreSQL)', () => {
       expect(data.kpis.sessionsNotClosed).toEqual({ value, daysStarted: started, span: { from: f, to: t } });
     });
 
-    it('long-running timers: running ASSIGNEE work timers in scope open more than 10 hours', async () => {
-      const timers = await n(`SELECT count(*) n FROM ticket_time_logs l JOIN users u ON u.id = l."userId"
-        WHERE ${c.scope} AND l."ownerType" = 'ASSIGNEE' AND l."countsAsWork" = true AND l."endedAt" IS NULL
-          AND l."startedAt" < ${NOW_SQL} - interval '10 hours'`);
+    it('long-running timers: running ASSIGNEE work timers open more than 10 hours, among the timers of the counted days shown', async () => {
+      const [f, t] = c.hours;
+      const timers = await n(`${counted(c.scope, f, t)} SELECT count(*) n FROM t JOIN ticket_time_logs l ON l."userId" = t."userId"
+        AND l."ownerType" = 'ASSIGNEE' AND l."countsAsWork" = true AND l."endedAt" IS NULL
+        AND (l."startedAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = t.date
+        AND l."startedAt" < ${NOW_SQL} - interval '10 hours'`);
       expect(data.kpis.avgHoursTracked.longRunningTimers).toBe(timers);
       expect(data.flags.avgHoursTracked).toBe((timers as number) > 0);
       expect(data.kpis.avgHoursTracked.subLabel).toBe(timers ? `includes ${timers} long-running ${timers === 1 ? 'timer' : 'timers'}` : null);
@@ -351,8 +367,8 @@ describe('I3N insights workday Night Blue dashboard (PostgreSQL)', () => {
         onBreak: 1,
         startedToday: 5,
         avgHoursPresent: { minutes: 361, days: 7, span: { from: '2026-11-16', to: '2026-11-19' } },
-        avgHoursTracked: { minutes: 296, days: 7, span: { from: '2026-11-16', to: '2026-11-19' }, longRunningTimers: 2, subLabel: 'includes 2 long-running timers' },
-        untrackedHours: { minutes: 1450, presentMinutes: 2530, days: 7, span: { from: '2026-11-16', to: '2026-11-19' } },
+        avgHoursTracked: { minutes: 296, days: 7, span: { from: '2026-11-16', to: '2026-11-19' }, longRunningTimers: 1, subLabel: 'includes 1 long-running timer' },
+        untrackedHours: { minutes: 1450, presentMinutes: 2530, percentOfPresent: 57.3, days: 7, span: { from: '2026-11-16', to: '2026-11-19' } },
         sessionsNotClosed: { value: 2, daysStarted: 13, span: { from: '2026-11-16', to: '2026-11-19' } },
       });
       expect(data!.flags).toMatchObject({ avgHoursTracked: true, untrackedHours: true, sessionsNotClosed: true });
@@ -366,6 +382,18 @@ describe('I3N insights workday Night Blue dashboard (PostgreSQL)', () => {
       const e2 = await insights.dashboard(viewer(ADM), { period: 'week', personId: E2 });
       expect(e2.data!.kpis.avgHoursTracked).toMatchObject({ longRunningTimers: 1, subLabel: 'includes 1 long-running timer' });
       expect(e2.data!.flags.avgHoursTracked).toBe(true);
+    });
+
+    it("a timer outside the period's hours never flags: ADM's timer started today, period Last month", async () => {
+      const lastMonth = await insights.dashboard(viewer(ADM), { period: 'month', month: '2026-10' });
+      expect(lastMonth.data!.kpis.avgHoursTracked).toMatchObject({ longRunningTimers: 0, subLabel: null });
+      expect(lastMonth.data!.flags.avgHoursTracked).toBe(false);
+      // Today's hours are the last full day (18th): only E2's timer is in them; ADM's and E3's are not.
+      const today = await insights.dashboard(viewer(ADM), { period: 'today' });
+      expect(today.data!.kpis.avgHoursTracked.longRunningTimers).toBe(1);
+      const adm = await insights.dashboard(viewer(ADM), { period: 'week', personId: ADM });
+      expect(adm.data!.kpis.avgHoursTracked).toMatchObject({ longRunningTimers: 0, subLabel: null });
+      expect(adm.data!.flags.avgHoursTracked).toBe(false);
     });
 
     it('empty groups: "No department" appears with the right counts and the groups add up to the totals', async () => {
@@ -386,8 +414,8 @@ describe('I3N insights workday Night Blue dashboard (PostgreSQL)', () => {
     });
 
     it('the "No department" filter: only ND', async () => {
-      const { data } = await insights.dashboard(viewer(ADM), { period: 'month', departmentId: '__none__' });
-      expect(data!.filters.departmentId).toBe('__none__');
+      const { data } = await insights.dashboard(viewer(ADM), { period: 'month', departmentId: NO_DEPARTMENT_FILTER });
+      expect(data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
       expect(data!.charts.hoursByPerson.rows.map((p) => p.userId)).toEqual([ND]);
       expect(data!.kpis.avgHoursPresent).toMatchObject({ minutes: 400, days: 1 });
       expect(data!.kpis.untrackedHours.minutes).toBe(340);
@@ -418,11 +446,12 @@ describe('I3N insights workday Night Blue dashboard (PostgreSQL)', () => {
     it('a team lead sees only E3 (their report and the employees of their home department)', async () => {
       const { data } = await insights.dashboard(viewer(TL), { period: 'week' });
       expect(data!.charts.hoursByPerson.rows.map((p) => p.userId)).toEqual([E3]);
-      expect(data!.kpis.avgHoursTracked.longRunningTimers).toBe(1);
+      // E3's running timer started on Tue 17, a day E3 has no counted workday: not in the hours shown.
+      expect(data!.kpis.avgHoursTracked.longRunningTimers).toBe(0);
     });
 
     it('an employee is refused, whatever filter they send', async () => {
-      for (const q of [{}, { personId: E1 }, { departmentId: DA }, { departmentId: '__none__' }]) {
+      for (const q of [{}, { personId: E1 }, { departmentId: DA }, { departmentId: NO_DEPARTMENT_FILTER }]) {
         await expect(insights.dashboard(viewer(E1), { period: 'week', ...q })).rejects.toBeInstanceOf(ForbiddenException);
       }
     });
@@ -433,6 +462,51 @@ describe('I3N insights workday Night Blue dashboard (PostgreSQL)', () => {
       const person = await insights.dashboard(viewer(ADM), { period: 'week', personId: E1 });
       expect(person.data!.charts.hoursByPerson.rows.map((p) => p.userId)).toEqual([E1]);
       expect(person.data!.kpis.avgHoursPresent).toMatchObject({ minutes: 465, days: 2 });
+    });
+  });
+
+  describe('admin with a top-bar department (Beta) plus page filters', () => {
+    const adminB = () => viewer(ADM, { viewDepartmentId: DB });
+
+    it("no page filter: Beta's people only", async () => {
+      const { data } = await insights.dashboard(adminB(), { period: 'week' });
+      expect(data!.charts.hoursByPerson.rows.map((p) => p.userId)).toEqual([E3, TL]);
+    });
+
+    it('(a) a Department outside it matches nobody from outside', async () => {
+      const { data } = await insights.dashboard(adminB(), { period: 'week', departmentId: DA });
+      expect(data!.charts.hoursByPerson.rows).toEqual([]);
+      expect(data!.kpis.workingNow).toBe(0);
+      expect(data!.kpis.onBreak).toBe(0);
+      expect(data!.kpis.avgHoursPresent).toMatchObject({ minutes: null, days: 0 });
+      expect(data!.kpis.sessionsNotClosed).toMatchObject({ value: 0, daysStarted: 0 });
+      expect(data!.kpis.avgHoursTracked.longRunningTimers).toBe(0);
+      for (const id of [E1, E2, ND, MGR]) expect(JSON.stringify(data!.charts)).not.toContain(id);
+    });
+
+    it('(b) a Person outside it matches nobody', async () => {
+      for (const personId of [E1, ND]) {
+        const { data } = await insights.dashboard(adminB(), { period: 'week', personId });
+        expect(data!.charts.hoursByPerson.rows).toEqual([]);
+        expect(data!.kpis.workingNow).toBe(0);
+        expect(data!.kpis.avgHoursPresent.days).toBe(0);
+        expect(data!.kpis.sessionsNotClosed.daysStarted).toBe(0);
+        expect(data!.kpis.avgHoursTracked.longRunningTimers).toBe(0);
+      }
+    });
+
+    it('"No department" under it: only people with no department inside the view (NDB), never ND', async () => {
+      const october = await insights.dashboard(adminB(), { period: 'month', month: '2026-10', departmentId: NO_DEPARTMENT_FILTER });
+      expect(october.data!.charts.hoursByPerson.rows.map((p) => p.userId)).toEqual([NDB]);
+      expect(october.data!.kpis.avgHoursPresent).toMatchObject({ minutes: 300, days: 1 });
+      const november = await insights.dashboard(adminB(), { period: 'month', departmentId: NO_DEPARTMENT_FILTER });
+      expect(november.data!.charts.hoursByPerson.rows).toEqual([]);
+      expect(november.data!.kpis.workingNow).toBe(0);
+      expect(november.data!.kpis.sessionsNotClosed.daysStarted).toBe(0);
+      // The choices are those of the top-bar view: NDB is offered, ND is not.
+      expect(november.data!.filters.people.map((p) => p.id)).toContain(NDB);
+      expect(november.data!.filters.people.map((p) => p.id)).not.toContain(ND);
+      expect(november.data!.filters.departments).toContainEqual({ id: NO_DEPARTMENT_FILTER, name: 'No department' });
     });
   });
 

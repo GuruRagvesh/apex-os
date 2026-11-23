@@ -10,35 +10,6 @@
  */
 import type { NumberDefinition } from '../attendance/attendance.definitions';
 
-// ── Statuses read from the existing tables (confirmed in schema.prisma) ─────
-
-/** UserSetupIssue / PolicyHealthIssue statuses that are still open (user-setup-issues.service.ts uses the same pair). */
-export const OPEN_SETUP_ISSUE_STATUSES = ['OPEN', 'ACKNOWLEDGED'] as const;
-
-/** Pending statuses of each review-queue source (review-queue.service.ts pendingItems + item()). */
-export const PENDING_LEAVE_STATUS = 'PENDING';
-
-/**
- * Leave approved but whose review step was never finished: status APPROVED,
- * approval stage not COMPLETE (leave.definitions.ts isApprovedAtReviewStep).
- * The attendance evaluator reads only APPROVED + COMPLETE
- * (leave-facts.service.ts), so these days are not recorded as leave (FU6).
- */
-export const LEAVE_REVIEW_NOT_FINISHED_WHERE = { status: 'APPROVED', approvalStage: { not: 'COMPLETE' } } as const;
-export const PENDING_TRANSFER_STATUS = 'REVIEW_REQUIRED';
-export const PENDING_PUNCH_ALERT_STATUS = 'PENDING';
-export const PENDING_PROPOSAL_STATUS = 'PENDING';
-export const PENDING_LEGAL_HOLD_STATUS = 'REQUESTED';
-
-/** Attendance import statuses that mean the upload hit errors. REVIEW_REQUIRED is not a failure (schema comment). */
-export const ERROR_IMPORT_STATUSES = ['HAS_ERRORS', 'FAILED', 'PARTIALLY_APPLIED'] as const;
-
-/** Days back that "Failed uploads" looks at, today included. */
-export const UPLOAD_WINDOW_DAYS = 90;
-
-/** How many uploads "Recent uploads" lists. */
-export const LAST_UPLOADS = 10;
-
 // ── Missing details ─────────────────────────────────────────────────────────
 
 export type MissingKey =
@@ -49,10 +20,6 @@ export type MissingKey =
   | 'SHIFT'
   | 'ATTENDANCE_SETUP'
   | 'SIGN_IN_OFF_NO_END';
-
-export const MISSING_ORDER: MissingKey[] = [
-  'JOINING_DATE', 'DEPARTMENT', 'REPORTING_LINE', 'MANAGER_NOT_FOUND', 'SHIFT', 'ATTENDANCE_SETUP', 'SIGN_IN_OFF_NO_END',
-];
 
 /*
  * SIGN_IN_OFF_NO_END ("Sign-in off, no end date" on the page): the rule is
@@ -142,144 +109,12 @@ export function hasReportingLine(
   });
 }
 
-// ── Waiting time ────────────────────────────────────────────────────────────
-
-export type AgeBucket = 'today' | 'oneToThree' | 'fourToSeven' | 'overAWeek';
-
-/** Whole company days between the day an item was raised and today: 0 today, 1-3, 4-7, more than 7. */
-export function ageBucket(raisedOn: string, today: string): AgeBucket {
-  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${raisedOn}T00:00:00Z`)) / 86_400_000);
-  if (days <= 0) return 'today';
-  if (days <= 3) return 'oneToThree';
-  if (days <= 7) return 'fourToSeven';
-  return 'overAWeek';
-}
-
-// ── Uploads ─────────────────────────────────────────────────────────────────
-
-export type UploadState = 'WORKED' | 'ERRORS' | 'WAITING' | 'IN_PROGRESS' | 'CHECK_AGAIN' | 'CANCELLED';
-
-export interface AttendanceBatchRow {
-  status: string;
-  totalRows: number;
-  invalidRows: number;
-  conflictRows: number;
-  failedRows: number;
-}
-
-/** An attendance upload "had errors" when any row was invalid, clashed or failed to apply, or its status says so. */
-export function attendanceBatchHadErrors(b: AttendanceBatchRow): boolean {
-  return b.invalidRows > 0 || b.conflictRows > 0 || b.failedRows > 0 || (ERROR_IMPORT_STATUSES as readonly string[]).includes(b.status);
-}
-
-export function attendanceBatchState(b: AttendanceBatchRow): UploadState {
-  if (b.status === 'CANCELLED') return 'CANCELLED';
-  if (b.status === 'REVIEW_REQUIRED') return 'CHECK_AGAIN';
-  if (['UPLOADING', 'VALIDATING', 'APPLYING'].includes(b.status)) return 'IN_PROGRESS';
-  if (attendanceBatchHadErrors(b)) return 'ERRORS';
-  if (['READY_FOR_REVIEW', 'APPROVED'].includes(b.status)) return 'WAITING';
-  return 'WORKED';
-}
-
-/** Rows with errors = invalid + clashing + failed to apply; rows ok = the rest. Null while the file is still being read. */
-export function attendanceBatchRows(b: AttendanceBatchRow): { ok: number | null; errors: number | null } {
-  if (['UPLOADING', 'VALIDATING'].includes(b.status)) return { ok: null, errors: null };
-  const errors = b.invalidRows + b.conflictRows + b.failedRows;
-  return { ok: Math.max(0, b.totalRows - errors), errors };
-}
-
-/** Rows read from an asset workbook: the sum of its sheets' row counts. Null when the stored shape is not a list of { rows }. */
-export function assetBatchRows(sheets: unknown): number | null {
-  if (!Array.isArray(sheets)) return null;
-  let total = 0;
-  for (const s of sheets) {
-    const rows = (s as any)?.rows;
-    if (typeof rows !== 'number' || !Number.isFinite(rows)) return null;
-    total += rows;
-  }
-  return total;
-}
-
-// ── "Open issues" ───────────────────────────────────────────────────────────
-
-export type Fixer = 'HR' | 'ADMIN' | 'MANAGER';
-
-export type ProblemKey =
-  | MissingKey
-  | 'DAYS_NO_RESULT'
-  | 'FORGOT_PUNCH_OUT'
-  | 'OTHER_DAYS_TO_CHECK'
-  | 'FIX_REQUESTS'
-  | 'LEAVE_REQUESTS'
-  | 'LEAVE_REVIEW_NOT_FINISHED'
-  | 'TRANSFERS'
-  | 'LEGAL_HOLDS'
-  | 'SETTLEMENT_CHANGES'
-  | 'RECORD_RULES'
-  | 'PUNCH_ALERTS'
-  | 'UPLOAD_ERRORS'
-  | 'MONTHS_OPEN'
-  | 'PEOPLE_SETUP'
-  | 'POLICY_SETUP';
-
-export const PROBLEMS: Record<ProblemKey, { problem: string; fixer: Fixer; pages: string[] }> = {
-  JOINING_DATE: { problem: 'People with no joining date', fixer: 'HR', pages: ['Attendance', 'People', 'Leave'] },
-  DEPARTMENT: { problem: 'People with no department', fixer: 'HR', pages: ['Every department view'] },
-  REPORTING_LINE: { problem: 'People with no manager', fixer: 'HR', pages: ['Manager views', 'Approvals'] },
-  MANAGER_NOT_FOUND: { problem: 'Manager typed on the profile is not found', fixer: 'HR', pages: ['Manager views', 'Approvals'] },
-  SHIFT: { problem: 'People with no shift', fixer: 'ADMIN', pages: ['Attendance', 'Workday'] },
-  ATTENDANCE_SETUP: { problem: 'People with no attendance setup', fixer: 'ADMIN', pages: ['Attendance', 'Leave'] },
-  SIGN_IN_OFF_NO_END: { problem: 'People with sign-in off and no end date', fixer: 'HR', pages: ['People', 'Company today'] },
-  DAYS_NO_RESULT: { problem: 'Working days with no attendance result', fixer: 'HR', pages: ['Attendance'] },
-  FORGOT_PUNCH_OUT: { problem: 'Forgot to punch out', fixer: 'MANAGER', pages: ['Attendance', 'Workday'] },
-  OTHER_DAYS_TO_CHECK: { problem: 'Other days the system could not decide', fixer: 'HR', pages: ['Attendance'] },
-  FIX_REQUESTS: { problem: 'Attendance fix requests waiting', fixer: 'MANAGER', pages: ['Attendance'] },
-  LEAVE_REQUESTS: { problem: 'Leave requests waiting', fixer: 'MANAGER', pages: ['Leave', 'Attendance'] },
-  LEAVE_REVIEW_NOT_FINISHED: { problem: 'Leave approved but review not finished', fixer: 'HR', pages: ['Leave', 'Attendance'] },
-  TRANSFERS: { problem: 'Department or role moves waiting', fixer: 'ADMIN', pages: ['People', 'Every department view'] },
-  LEGAL_HOLDS: { problem: 'Legal hold requests waiting', fixer: 'ADMIN', pages: ['People'] },
-  SETTLEMENT_CHANGES: { problem: 'Final settlement changes waiting', fixer: 'ADMIN', pages: ['People'] },
-  RECORD_RULES: { problem: 'Record keeping rule changes waiting', fixer: 'ADMIN', pages: ['People'] },
-  PUNCH_ALERTS: { problem: 'Punch alerts nobody has looked at', fixer: 'HR', pages: ['Attendance'] },
-  UPLOAD_ERRORS: { problem: 'Uploads with errors', fixer: 'HR', pages: ['Attendance', 'Assets'] },
-  MONTHS_OPEN: { problem: 'Past months not closed', fixer: 'HR', pages: ['Attendance', 'Payroll'] },
-  PEOPLE_SETUP: { problem: 'People setup problems', fixer: 'ADMIN', pages: ['People', 'Attendance', 'Leave'] },
-  POLICY_SETUP: { problem: 'Policies that clash or are missing', fixer: 'ADMIN', pages: ['Attendance', 'Leave'] },
-};
-
-/** Problems with something to fix, biggest count first; unknown counts last; ties keep the PROBLEMS order. */
-export function fixFirst(counts: Partial<Record<ProblemKey, number | null>>) {
-  const order = Object.keys(PROBLEMS) as ProblemKey[];
-  return order
-    .filter((key) => key in counts && counts[key] !== 0)
-    .map((key) => ({ key, ...PROBLEMS[key], count: counts[key] ?? null }))
-    .sort((a, b) => {
-      if (a.count == null || b.count == null) return a.count == null ? (b.count == null ? 0 : 1) : -1;
-      return b.count - a.count;
-    });
-}
-
-// ── Numbers ─────────────────────────────────────────────────────────────────
-
-export const DATA_HEALTH_NUMBERS: NumberDefinition[] = [
-  { id: 'peopleMissing', label: 'Incomplete profiles', info: 'Active employees missing a joining date, department, manager, shift or setup.', rule: 'Active people with at least one of: no joining date, no department, no manager, a typed manager nobody matches, no shift while attendance applies, no attendance setup. Also people whose sign-in is switched off and whose employment has no end date: they are left out of the people working here, so they are listed here instead.' },
-  { id: 'daysToCheck', label: 'Days to review', info: 'Attendance days this year the system could not decide.', rule: 'Days this year waiting for review, plus past working days with no attendance result for someone attendance applies to.' },
-  { id: 'requestsWaiting', label: 'Pending approvals', info: 'Leave, fix, move and exit requests waiting for a decision.', rule: 'Attendance fix requests and leave requests still open, leave approved whose review step was never finished (Attendance does not record it as leave yet), plus department or role moves, legal holds, final settlement changes and record keeping rule changes waiting for a decision. Punch alerts are not requests and are not counted.' },
-  { id: 'uploadErrors', label: 'Failed uploads', info: 'Attendance uploads in the last 90 days with rows that had errors.', rule: 'Attendance uploads in the last 90 days with rows that were wrong, clashed or did not apply. Asset files with errors are refused and never stored, so none can show here.' },
-  { id: 'monthsOpen', label: 'Open months', info: 'Ended months this year that HR has not closed, out of ended months.', rule: 'Months of this year that have ended and that HR has not closed, out of months that have ended. The current month is not counted.' },
-  { id: 'setupProblems', label: 'Setup issues', info: 'Open people and policy setup problems.', rule: 'Open people setup problems plus open policy problems (two policies at once, a gap, or none at all).' },
-];
-
-export const DATA_HEALTH_DEFINITIONS = {
-  numbers: DATA_HEALTH_NUMBERS,
-  status: 'PROPOSED' as const,
-};
-
 // ── Night Blue dashboard (one layout, six KPIs, six charts) ──────────────────
 //
 // Status: PROPOSED, awaiting owner approval (new definitions, 21 Nov 2026).
-// "People Missing Details" and "Months Not Closed" keep the rules above
-// (missingDetails; H10). The other four counts and every flag rule are new.
+// "People Missing Details" keeps the rule above (missingDetails) and "Months
+// Not Closed" the month-close rule (H10). The other four counts and every
+// flag rule are new.
 
 /** KPI keys of the Night Blue data health dashboard, in hero order. */
 export const DATA_HEALTH_KPI_KEYS = [
@@ -316,9 +151,6 @@ export const OPEN_TICKET_STATUSES = ['PENDING_APPROVAL', 'OPEN', 'IN_PROGRESS', 
  * ticket-ledger.service.ts:478-493).
  */
 export const TIMER_OWNER_TYPE = 'ASSIGNEE';
-
-/** Department filter value meaning "people with no department" (the "No department" option). */
-export const NO_DEPARTMENT_FILTER = 'none';
 
 /** "Pending Approval" (owner definition): status REVIEW with no finished review (latest cycle has no decision). */
 export const PENDING_APPROVAL_STATUS = 'REVIEW';
@@ -406,13 +238,13 @@ export const DATA_HEALTH_DASHBOARD_NUMBERS: NumberDefinition[] = [
     id: 'peopleMissing',
     label: 'People Missing Details',
     info: 'Active people missing a joining date, department, manager, shift or setup.',
-    rule: 'The same rule as "Incomplete profiles" above (missingDetails), plus people whose sign-in is off and whose employment has no end date.',
+    rule: 'Active people with at least one of: no joining date, no department, no manager, a typed manager nobody matches, no shift while attendance applies, no attendance setup (missingDetails). Also people whose sign-in is switched off and whose employment has no end date.',
   },
   {
     id: 'monthsNotClosed',
     label: 'Months Not Closed',
     info: 'Ended months of the year that HR has not closed.',
-    rule: 'The same rule as "Open months" above: ended months of the chosen year whose month close is not final, out of ended months.',
+    rule: 'Ended months of the chosen year whose month close is not final (CLOSED_MONTH_STATUSES), out of ended months. The current month is not counted.',
   },
 ];
 
