@@ -158,7 +158,7 @@ export const WORK_DASHBOARD_NUMBERS: NumberDefinition[] = [
 ];
 
 export const WORK_DASHBOARD_CHARTS: Array<{ id: WorkChartKey; title: string; info: string }> = [
-  { id: 'hoursByMonth', title: 'Hours by Month', info: 'Total Hours per month of the financial year (April to March).' },
+  { id: 'hoursByMonth', title: 'Hours by Month', info: 'Total Hours per month of the financial year (the year shown above the chart).' },
   { id: 'hoursByWorkType', title: 'Hours by Work Type', info: 'Total Hours in the period by the ticket task type; none is "No type".' },
   { id: 'hoursByDepartment', title: 'Hours and Outputs by Department', info: 'Total Hours by the department of the person on the timer; outputs not available yet.' },
   { id: 'hoursVsOutputsByPerson', title: 'Hours vs Outputs by Person', info: 'Not available yet: outputs are not recorded.' },
