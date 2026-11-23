@@ -79,6 +79,8 @@ Dashboard 04, renamed on screen from "Tickets" to "Work and Output". The route `
 
 **Conflict with the brief.** The brief says that "rework count" does not exist in the schema. In fact `Ticket.reworkCount` exists and is written (`tickets.service.ts:2088`), so Rework Rate is computed from it (W6) and marked as proposed. If the owner prefers it shown as "—", set the KPI to null in `buildWorkDashboard`.
 
+**Review fixes (23 Nov 2026).** W6 changed: Rework Rate is now sent with one decimal (shared `percentOf`; 201 of 2,000 shows 10.1%, not 10%), so the card never contradicts its flag. W1 changed: the older `GET /insights/tickets` overview, its service code, types and tests were removed (no page called it). W8: the "No department" value is the shared `NO_DEPARTMENT_FILTER` (`none`). W4 and W9 are unchanged in meaning; the long-running count now uses the shared `countLongRunningTimers` on the period's rows, and Hours by Month is read as per-month database totals plus the running rows, instead of a year of timer rows.
+
 ## Open questions for the owner
 
 1. Is the company default calendar acceptable for "working days" when a person has their own holiday calendar assigned?

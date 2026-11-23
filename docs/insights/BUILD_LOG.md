@@ -243,3 +243,12 @@ Dashboard 04 is renamed on screen from "Tickets" to "Work and Output" (hero titl
 | PostgreSQL `i2`, `i2b`, `i2c`, `i2n` (throwaway port 55472) | PASS, 71 of 71. `i2n` compares all six KPIs with count-only SQL for company, HR, team lead and manager views across week, month, last month and year; proves the "No department" group and its filter; scope (manager sees only reports; employee refused; filters never widen); no writes. |
 | `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 35 of 35 (leave screen discovered). |
 | ESLint on changed files | 0 errors (backend: the repo's usual `no-unused-vars` warnings on constructor parameters and type signatures). |
+
+## Review fixes: Work and Output (`feat/insights-04-tickets`, 23 Nov 2026)
+
+- #6 queries: the timer rows (with the ticket and task type joins) are read for the chosen period only. Hours by Month uses one database total per month reached (closed rows, `durationSeconds`) plus the year's running rows, so Today no longer loads a year of rows. The `i4n` count-vs-SQL tests pass unchanged.
+- Long-running timers: the shared `countLongRunningTimers` on the period's rows replaces the local count.
+- #5: Rework Rate `percent` comes from the shared `percentOf` (one decimal). The page shows the server value.
+- #8: `i4n` covers an admin with a top-bar department who also picks a Department or a Person outside it (nobody), and "No department" under a top-bar department (only people with no department inside that view).
+- #9: removed `GET /insights/tickets`, `TicketsInsightsService.overview` and its helpers, the old types, the old rules only it used, `WORK_FLAG_TEXT`, `TICKET_DEFINITIONS`, and the tests that existed only for it (`insights-tickets.spec.ts`, `i4-insights-tickets.int-spec.ts`). The switch and role checks (404 off, 403 employee) and the `finishedAt` rule tests moved to `insights-tickets-dashboard.spec.ts`. `TicketTimingService` is no longer injected.
+- #10: the shared `NO_DEPARTMENT_FILTER` on both sides; the filter-choices query combines scope and `isActive` with `AND`.
