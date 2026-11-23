@@ -303,7 +303,7 @@ function build(opts: { enabled?: boolean; leaveRows?: any[]; getDurationForReque
     dailyAttendance: model('dailyAttendance'),
   };
   const leaveBalance = { getLeaveBalance: jest.fn(), getDurationForRequest: opts.getDurationForRequest ?? jest.fn() };
-  const service = new LeaveInsightsService(prisma as any, tva, scopes, availability, leaveBalance as any, { listVersions: jest.fn() } as any);
+  const service = new LeaveInsightsService(prisma as any, tva, scopes, availability, leaveBalance as any);
   const controller = new LeaveInsightsController(service, availability);
   return { controller, prisma, where, leaveBalance };
 }

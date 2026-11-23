@@ -2,8 +2,6 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { LeaveBalanceService } from '../../../operations/leave/leave-balance.service';
-import { PolicyVersionService } from '../../attendance/policy/policy-version.service';
-import { GOVERNING_POLICY_STATUSES, resolveContinuousPolicy } from '../../attendance/policy/policy-continuity';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
 import { InsightsAvailabilityService } from '../insights-availability.service';
 import {
@@ -21,7 +19,6 @@ import { APPROVED_LEAVE_REASONS, OFF_STATUSES } from '../attendance/attendance.d
 import type { Audience, DepartmentRef, InsightsEnvelope } from '../attendance/attendance-insights.types';
 import { NO_DEPARTMENT_FILTER } from '../insights-shared.definitions';
 import {
-  PAID_POOL_TYPES,
   dayCover,
   daysBetweenDates,
   isApproved,
@@ -102,7 +99,6 @@ interface StoredLeaveDay {
 const MEASURE_AT_ONCE = 4;
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
-const sum = (values: number[]) => values.reduce((total, v) => total + v, 0);
 const NO_DEPARTMENT: DepartmentRef = { id: null, name: null };
 
 /**
@@ -111,13 +107,6 @@ const NO_DEPARTMENT: DepartmentRef = { id: null, name: null };
  * Request facts (who is off, what is waiting, what kind, proof) come from
  * LeaveRequest rows. Leave and unpaid days already taken come from the stored
  * DailyAttendance rows, read exactly as dashboard 01 reads them (classifyDay).
- *
- * Leave left is worked out here, read-only, the same way
- * LeaveBalanceService.getLeaveBalance works it out (leaveLeftFor, used by
- * My attendance). getLeaveBalance itself is not called: its policy lookup goes through PolicyVersionService
- * .resolveWithHealth, which records a policy-health issue (a write) when the
- * leave policy has a gap. Here the same continuity rule (resolveContinuousPolicy,
- * a pure function) runs over versions read with listVersions (a plain read).
  */
 @Injectable()
 export class LeaveInsightsService {
@@ -129,7 +118,6 @@ export class LeaveInsightsService {
     private readonly scopes: InsightsScopeService,
     private readonly availability: InsightsAvailabilityService,
     private readonly leaveBalance: LeaveBalanceService,
-    private readonly policies: PolicyVersionService,
   ) {}
 
   /**
@@ -271,7 +259,7 @@ export class LeaveInsightsService {
         const hours = approvalHours(row);
         return hours == null ? [] : [{ userId: row.userId, approvedOn: this.tva.companyBusinessDate(row.approvedAt), hours }];
       }),
-      requests: (periodApproved as LeaveRow[]).map((row) => ({ kind: leaveKind(row), days: durations.get(row.id)?.total ?? null })),
+      requests: (periodApproved as LeaveRow[]).map((row) => ({ kind: leaveKind(row), days: durations.get(row.id) ?? null })),
     });
     return { ...built, dayRecordsOfficial: official, filters: options };
   }
@@ -299,37 +287,6 @@ export class LeaveInsightsService {
   private userWhere(scope: InsightsScope, noDepartment: boolean): Record<string, unknown> {
     const where = this.scopes.userFilter(scope);
     return noDepartment ? { AND: [where, { departmentId: null }] } : where;
-  }
-
-  // ── Leave left (My attendance) ──────────────────────────────────────────
-
-  /**
-   * Paid leave left this financial year for one person, read-only, by the
-   * same rule as LeaveBalanceService.getLeaveBalance (proven against it in
-   * i2b-insights-leave-left-parity.int-spec.ts). Used by My attendance
-   * (dashboard 01). Null parts mean it cannot be worked out.
-   */
-  async leaveLeftFor(userId: string): Promise<{ balance: number | null; allocation: number | null }> {
-    const fyBounds = this.tva.financialYearBounds(this.tva.now());
-    const yearApproved = await this.prisma.leaveRequest.findMany({
-      where: {
-        userId,
-        ...APPROVED_WHERE,
-        startDate: { gte: this.tva.companyDayStart(fyBounds.start), lte: this.tva.companyDayEnd(fyBounds.end) },
-      },
-      select: LEAVE_SELECT,
-    });
-    const person = (await this.peopleById([userId], [])).get(userId);
-    if (!person) return { balance: null, allocation: null };
-    const durations = await this.durations(yearApproved as LeaveRow[]);
-    // Every APPROVED request, whatever its approval stage (leave.definitions.ts
-    // isApproved): the same set getLeaveBalance counts.
-    const paidPool = PAID_POOL_TYPES as readonly string[];
-    const lengths = (yearApproved as LeaveRow[]).filter((r) => paidPool.includes(r.type)).map((r) => durations.get(r.id)?.paid ?? null);
-    const taken = lengths.some((l) => l == null) ? null : sum(lengths as number[]);
-    const allocation = (await this.allocations([userId], fyBounds)).get(userId) ?? null;
-    if (allocation == null || taken == null) return { balance: null, allocation: null };
-    return { balance: Math.max(0, allocation - taken), allocation };
   }
 
   // ── Reads ───────────────────────────────────────────────────────────────
@@ -386,7 +343,7 @@ export class LeaveInsightsService {
     return scope.audience === 'COMPANY' ? { NOT: { userId: scope.viewerId } } : {};
   }
 
-  // ── Durations and allocations ───────────────────────────────────────────
+  // ── Durations ───────────────────────────────────────────────────────────
 
   /**
    * Days per approved request, measured as the leave balance measures it:
@@ -398,7 +355,7 @@ export class LeaveInsightsService {
    * and half-day flag are measured once, and at most MEASURE_AT_ONCE
    * measurements run at the same time.
    */
-  private async durations(rows: LeaveRow[]): Promise<Map<string, { total: number | null; paid: number | null }>> {
+  private async durations(rows: LeaveRow[]): Promise<Map<string, number | null>> {
     const keyOf = (row: LeaveRow) => `${row.userId}|${row.startDate.toISOString()}|${row.endDate.toISOString()}|${row.isHalfDay}`;
     const unsettled = new Map<string, LeaveRow>();
     for (const row of rows) if (typeof row.paidDays !== 'number' && !unsettled.has(keyOf(row))) unsettled.set(keyOf(row), row);
@@ -418,95 +375,12 @@ export class LeaveInsightsService {
     };
     await Promise.all(Array.from({ length: Math.min(MEASURE_AT_ONCE, queue.length) }, worker));
 
-    const out = new Map<string, { total: number | null; paid: number | null }>();
-    for (const row of rows) {
-      if (typeof row.paidDays === 'number') out.set(row.id, { total: row.paidDays + (row.unpaidDays ?? 0), paid: row.paidDays });
-      else {
-        const length = lengths.get(keyOf(row)) ?? null;
-        out.set(row.id, { total: length, paid: length });
-      }
-    }
-    return out;
-  }
-
-  /**
-   * This year's paid-leave allocation per person (LeavePolicy.totalPaidLeaves
-   * of the policy governing the person on the probe day), or null when no
-   * policy applies (leave setup pending). Mirrors LeaveBalanceService
-   * .getYearlyAllocation / resolveLeavePolicy without recording anything:
-   *  - probe day: today when it falls in the year, else the nearer year end;
-   *  - the policy assigned on the person's attendance profile in force that
-   *    day, followed along its series; otherwise the company's governing one.
-   */
-  private async allocations(ids: string[], fyBounds: { start: Date; end: Date }): Promise<Map<string, number | null>> {
-    const today = this.tva.companyToday();
-    const from = businessDateOf(fyBounds.start);
-    const to = businessDateOf(fyBounds.end);
-    const probe = today >= from && today <= to ? today : today < from ? from : to;
-    const probeDay = dateOnly(probe);
-
-    const [profiles, governing] = await Promise.all([
-      this.prisma.employeeAttendanceProfile.findMany({
-        where: {
-          userId: { in: ids },
-          effectiveFrom: { lte: this.tva.companyDayEnd(probeDay) },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gte: this.tva.companyDayStart(probeDay) } }],
-        },
-        orderBy: { effectiveFrom: 'desc' },
-        select: { userId: true, assignedLeavePolicyId: true },
-      }),
-      this.policies.listVersions('LEAVE_POLICY', { status: { in: [...GOVERNING_POLICY_STATUSES] } }),
-    ]);
-    const profileOf = new Map<string, string | null>();
-    for (const p of profiles) if (!profileOf.has(p.userId)) profileOf.set(p.userId, p.assignedLeavePolicyId ?? null);
-
-    const assignedIds = [...new Set([...profileOf.values()].filter((v): v is string => !!v))];
-    const assignedRows = assignedIds.length ? await this.policies.listVersions('LEAVE_POLICY', { id: { in: assignedIds } }) : [];
-    const keyOf = new Map<string, string | null>(assignedRows.map((r: any) => [r.id, r.policyKey ?? null]));
-
-    const candidates = (governing as any[]).map((r) => ({
-      id: r.id as string,
-      version: (r.version ?? null) as number | null,
-      policyKey: (r.policyKey ?? null) as string | null,
-      effectiveFrom: this.tva.companyBusinessDate(r.effectiveFrom),
-      effectiveTo: r.effectiveTo ? this.tva.companyBusinessDate(r.effectiveTo) : null,
-      totalPaidLeaves: r.totalPaidLeaves as number,
-    }));
-    const covers = (c: (typeof candidates)[number]) => c.effectiveFrom <= probe && (c.effectiveTo === null || c.effectiveTo >= probe);
-    const companyPolicy = this.newestGoverning(candidates, probe);
-
     const out = new Map<string, number | null>();
-    for (const id of ids) {
-      const assigned = profileOf.get(id) ?? null;
-      let policy: (typeof candidates)[number] | null = null;
-      if (assigned) {
-        const own = candidates.find((c) => c.id === assigned && covers(c));
-        if (own) policy = own;
-        else {
-          const key = keyOf.get(assigned);
-          policy = key ? resolveContinuousPolicy(candidates.filter((c) => c.policyKey === key), probe).policy : null;
-        }
-      }
-      policy = policy ?? companyPolicy;
-      out.set(id, policy ? policy.totalPaidLeaves : null);
+    for (const row of rows) {
+      if (typeof row.paidDays === 'number') out.set(row.id, row.paidDays + (row.unpaidDays ?? 0));
+      else out.set(row.id, lengths.get(keyOf(row)) ?? null);
     }
     return out;
-  }
-
-  /**
-   * The policy for someone with no assignment: the newest version covering
-   * the day (the existing resolver's `findFirst` ordered by effectiveFrom and
-   * version, newest first), else the continuity answer. Two versions tied on
-   * both date and version have no defined order there, so the answer is null
-   * rather than an arbitrary pick.
-   */
-  private newestGoverning<T extends { id: string; version: number | null; effectiveFrom: string; effectiveTo: string | null }>(candidates: T[], probe: string): T | null {
-    const covering = candidates
-      .filter((c) => c.effectiveFrom <= probe && (c.effectiveTo === null || c.effectiveTo >= probe))
-      .sort((a, b) => (a.effectiveFrom === b.effectiveFrom ? (b.version ?? 0) - (a.version ?? 0) : a.effectiveFrom < b.effectiveFrom ? 1 : -1));
-    if (covering.length > 1 && covering[0].effectiveFrom === covering[1].effectiveFrom && (covering[0].version ?? 0) === (covering[1].version ?? 0)) return null;
-    if (covering.length) return covering[0];
-    return resolveContinuousPolicy(candidates, probe).policy;
   }
 
   // ── Small helpers ───────────────────────────────────────────────────────
