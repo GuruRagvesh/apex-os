@@ -17,12 +17,6 @@
  *  - User.joiningDate / lastWorkingDate: used only for people with no period.
  *  - ExitCase.state: NOTICE_RUNNING, CLEARANCE_IN_PROGRESS, CLEARED are open
  *    (exit.service.ts:21); WITHDRAWN and COMPLETED are closed.
- *  - ExitClearanceItem.status: DONE, WAIVED, NOT_APPLICABLE are settled
- *    (clearance-defaults.ts SETTLED_CLEARANCE); CANCELLED appears only on a
- *    withdrawn case.
- *  - FnfSettlement.state: NOT_STARTED, ON_HOLD_REVIEW_REQUIRED,
- *    READY_FOR_RELEASE, RELEASED, CANCELLED (fnf-rules.ts).
- *  - DepartmentTransfer.status SCHEDULED with effectiveOn: a planned move.
  *
  * There is no probation end date anywhere (User.probationPeriod is free text
  * such as "6 months"), so "Probation ending" cannot be worked out.
@@ -30,7 +24,7 @@
  * Status: PROPOSED. Nothing here is an approved KPI.
  */
 import { businessDateOf } from '../insights-period';
-import { employmentSpans, signInOffNoEndOnSpans, spanCovering, type EmploymentSpan } from '../shared/sign-in-off';
+import { employmentSpans, signInOffNoEndOnSpans, type EmploymentSpan } from '../shared/sign-in-off';
 
 /** One unbroken stretch of employment, 'yyyy-MM-dd', end inclusive (the last working day). Null end = still employed. */
 export type Span = EmploymentSpan;
@@ -95,126 +89,19 @@ export function leftBetween(spans: Span[], from: string, to: string): number {
   return spans.filter((s) => s.end !== null && s.end >= from && s.end <= to).length;
 }
 
-/** The span covering a date, or null. */
-export const spanOn: (spans: Span[], date: string) => Span | null = spanCovering;
-
 /** ExitCase states that are still open (exit.service.ts:21). */
 export const OPEN_EXIT_STATES = ['NOTICE_RUNNING', 'CLEARANCE_IN_PROGRESS', 'CLEARED'] as const;
-/** Clearance statuses that count as settled (clearance-defaults.ts SETTLED_CLEARANCE). */
-export const SETTLED_CLEARANCE = ['DONE', 'WAIVED', 'NOT_APPLICABLE'] as const;
-/** Present only on a withdrawn case; ignored. */
-export const IGNORED_CLEARANCE = ['CANCELLED'] as const;
-
-/** The handover step: work handover and knowledge transfer. */
-export const HANDOVER_CATEGORIES = ['HANDOVER', 'KNOWLEDGE_TRANSFER'] as const;
-/** The assets step. */
-export const ASSET_CATEGORIES = ['ASSETS'] as const;
-
-/** The planned-move transfer status. */
-export const SCHEDULED_TRANSFER = 'SCHEDULED';
 
 export const PROBATION = 'PROBATION';
 
-/** Joining and leaving list: today and the next 30 days. */
-export const AHEAD_DAYS = 30;
-
-export type StepState = 'DONE' | 'OPEN' | 'NONE';
-export type FinalPayState = 'NOT_STARTED' | 'ON_HOLD' | 'READY' | 'RELEASED' | 'CANCELLED' | 'NONE';
-
-export interface ClearanceRow {
-  category: string;
-  status: string;
-}
-
-export interface ExitRow {
-  state: string;
-  lastWorkingDay: Date;
-  clearanceItems: ClearanceRow[];
-  settlement: { state: string } | null;
-}
-
-const settled = (status: string) => (SETTLED_CLEARANCE as readonly string[]).includes(status);
-const ignored = (status: string) => (IGNORED_CLEARANCE as readonly string[]).includes(status);
-
-export function isOpenExit(row: Pick<ExitRow, 'state'>): boolean {
+export function isOpenExit(row: { state: string }): boolean {
   return (OPEN_EXIT_STATES as readonly string[]).includes(row.state);
 }
 
 /** Serving notice: an open exit case whose last working day is today or later. */
-export function isServingNotice(row: Pick<ExitRow, 'state' | 'lastWorkingDay'>, today: string): boolean {
+export function isServingNotice(row: { state: string; lastWorkingDay: Date }, today: string): boolean {
   return isOpenExit(row) && businessDateOf(row.lastWorkingDay) >= today;
 }
-
-/** One step over a set of clearance categories: DONE when every item is settled, OPEN when one is not, NONE when the case has no such item. */
-export function stepState(items: ClearanceRow[], categories: readonly string[]): StepState {
-  const mine = items.filter((i) => categories.includes(i.category) && !ignored(i.status));
-  if (mine.length === 0) return 'NONE';
-  return mine.every((i) => settled(i.status)) ? 'DONE' : 'OPEN';
-}
-
-/** The other clearance checks (documents, department, access, financial, final documents, archive readiness): settled of all. */
-export function otherChecks(items: ClearanceRow[]): { done: number; of: number } {
-  const mine = items.filter((i) => ![...HANDOVER_CATEGORIES, ...ASSET_CATEGORIES].includes(i.category as never) && !ignored(i.status));
-  return { done: mine.filter((i) => settled(i.status)).length, of: mine.length };
-}
-
-export function finalPayState(settlement: { state: string } | null): FinalPayState {
-  switch (settlement?.state) {
-    case 'NOT_STARTED': return 'NOT_STARTED';
-    case 'ON_HOLD_REVIEW_REQUIRED': return 'ON_HOLD';
-    case 'READY_FOR_RELEASE': return 'READY';
-    case 'RELEASED': return 'RELEASED';
-    case 'CANCELLED': return 'CANCELLED';
-    default: return 'NONE';
-  }
-}
-
-/**
- * Exit not finished: an open exit case whose last working day has passed and
- * whose clearance or final pay is still open. Clearance is open when any item
- * is not settled (or the case has no item at all); final pay is open unless
- * it was released. In practice every open case past its last day qualifies:
- * release moves the case to COMPLETED (fnf.service.ts:159).
- */
-export function isExitNotFinished(row: ExitRow, today: string): boolean {
-  if (!isOpenExit(row) || businessDateOf(row.lastWorkingDay) >= today) return false;
-  const items = row.clearanceItems.filter((i) => !ignored(i.status));
-  const clearanceOpen = items.length === 0 || items.some((i) => !settled(i.status));
-  const payOpen = finalPayState(row.settlement) !== 'RELEASED';
-  return clearanceOpen || payOpen;
-}
-
-export interface NumberDefinition {
-  id: string;
-  /** One to three words under the number on screen. */
-  label: string;
-  /** One line (under 90 characters) shown by the "i" next to the number. */
-  info: string;
-  /** How it is counted, in plain words. Not shown on screen. */
-  rule: string;
-}
-
-export const PEOPLE_NUMBERS: NumberDefinition[] = [
-  { id: 'worksHere', label: 'Headcount', info: 'People employed on this day. System accounts are never counted.', rule: 'People whose employment record covers today. People with no record are counted from their joining and last working dates; people with neither are left out. People whose sign-in is switched off and who have no end date are left out too. System accounts are never counted.' },
-  { id: 'joinedThisMonth', label: 'Joined', info: 'People who started work this month, up to this day.', rule: 'People whose employment started between the 1st of this month and today. Someone who came back the day after leaving is not counted again.' },
-  { id: 'leftThisMonth', label: 'Left', info: 'People whose last working day was this month, before this day.', rule: 'People whose last working day was this month, before today.' },
-  { id: 'servingNotice', label: 'On notice', info: 'Resigned, last working day is today or later.', rule: 'Open resignations whose last working day is today or later.' },
-  { id: 'onProbation', label: 'On probation', info: 'People working today whose record says they are on probation.', rule: 'People working today whose employment record says they are on probation. People with no probation status recorded are not counted.' },
-  { id: 'exitsNotFinished', label: 'Exits in progress', info: 'Last working day has passed; clearance or final pay still open.', rule: 'Open resignations whose last working day has passed and whose clearance or final pay is still open.' },
-];
-
-export const STEP_WORDS: Record<StepState, string> = { DONE: 'Done', OPEN: 'Open', NONE: 'Not set up' };
-export const FINAL_PAY_WORDS: Record<FinalPayState, string> = {
-  NOT_STARTED: 'Not started',
-  ON_HOLD: 'On hold',
-  READY: 'Ready to release',
-  RELEASED: 'Released',
-  CANCELLED: 'Cancelled',
-  NONE: 'Not set up',
-};
-
-export const NO_PROBATION_END_NOTE = 'No probation end date is stored for anyone, so when probation ends cannot be worked out.';
-export const NOW_ONLY_NOTE = 'This shows things as they are right now, so it is shown for today only.';
 
 // ── Night Blue dashboard (21 Nov 2026) ──────────────────────────────────────
 //
@@ -230,13 +117,6 @@ export type PeopleChartKey =
   | 'accountsVsHoursByPerson'
   | 'headcountTrend'
   | 'probationEndingByDepartment';
-
-/**
- * The Department filter's value for "No department" (empty groups, owner
- * decision 21 Nov 2026). It matches the controller's id pattern, and no real
- * department id looks like it.
- */
-export const NO_DEPARTMENT_FILTER = 'no-department';
 
 /** Label, "i" line and counting rule per KPI and chart, as the page shows them. */
 export const PEOPLE_DASHBOARD_WORDS: Record<PeopleKpiKey | PeopleChartKey, { label: string; info: string; rule: string }> = {
@@ -275,16 +155,6 @@ export const PEOPLE_FLAG_RULES = {
   headcountDropAboveShare: 0.05,
 } as const;
 
-export const PEOPLE_FLAG_TEXT: Partial<Record<PeopleKpiKey | PeopleChartKey, string>> = {
-  headcount: 'Someone is left out of the headcount: no dates, or sign-in off with no end date.',
-  left: 'More people left than joined in the period.',
-  onProbation: 'Someone working today has no probation status recorded.',
-  servingNotice: 'People serving notice are more than 5% of headcount.',
-  headcountByDepartment: 'Someone counted has no department.',
-  staffTypeByDepartment: 'Someone counted has no employment type.',
-  headcountTrend: 'Headcount fell by more than 5% from one month end to the next.',
-};
-
 export interface PeopleFlagInput {
   headcount: number;
   /** People left out of the headcount: no dates, or sign-in off with no end date. */
@@ -321,12 +191,3 @@ export function peopleFlags(input: PeopleFlagInput): Record<PeopleKpiKey | Peopl
     probationEndingByDepartment: false,
   };
 }
-
-export const PEOPLE_DEFINITIONS = {
-  numbers: PEOPLE_NUMBERS,
-  steps: STEP_WORDS,
-  finalPay: FINAL_PAY_WORDS,
-  dashboard: PEOPLE_DASHBOARD_WORDS,
-  flagRules: PEOPLE_FLAG_RULES,
-  status: 'PROPOSED' as const,
-};

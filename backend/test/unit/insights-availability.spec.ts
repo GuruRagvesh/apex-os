@@ -1,4 +1,4 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { TVAService } from '../../src/common/services/tva.service';
 import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
@@ -15,7 +15,7 @@ function build(opts: { enabled?: boolean | undefined; mode?: string } = {}) {
   jest.spyOn(tva, 'now').mockImplementation(() => new Date('2026-11-19T06:00:00.000Z'));
   // Any database read would throw: these tests prove which paths never reach it.
   const prisma = new Proxy({}, { get: () => { throw new Error('unexpected database read'); } });
-  const service = new AttendanceInsightsService(prisma as any, tva, scopes, availability, {} as any, {} as any, {} as any, {} as any);
+  const service = new AttendanceInsightsService(prisma as any, tva, scopes, availability, {} as any, {} as any, {} as any);
   const controller = new InsightsController(service, availability);
   return { settings, processing, availability, service, controller };
 }
@@ -31,10 +31,8 @@ describe('insights switch and processing guard', () => {
     expect(Object.values(off.dashboards).every((on) => on === false)).toBe(true);
     expect(Object.keys(off.dashboards)).toHaveLength(10);
     expect(settings.get).toHaveBeenCalledWith('insights');
-    await expect(controller.today(admin, {})).rejects.toBeInstanceOf(NotFoundException);
-    await expect(controller.month(admin, {})).rejects.toBeInstanceOf(NotFoundException);
-    await expect(controller.year(admin, {})).rejects.toBeInstanceOf(NotFoundException);
-    await expect(controller.me(employee, {})).rejects.toBeInstanceOf(NotFoundException);
+    await expect(controller.dashboard(admin, {})).rejects.toBeInstanceOf(NotFoundException);
+    await expect(controller.dashboard(employee, { view: 'me' })).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('an empty or unrelated setting row counts as off', async () => {
@@ -67,32 +65,28 @@ describe('insights switch and processing guard', () => {
 
   it.each(['DISABLED', 'SHADOW', 'CONFIGURATION_ERROR'])('returns no numbers at all while processing is %s', async (mode) => {
     const { controller } = build({ enabled: true, mode });
-    for (const call of [controller.today(admin, {}), controller.month(admin, {}), controller.year(admin, {}), controller.me(employee, {})]) {
+    for (const call of [
+      controller.dashboard(admin, { period: 'today' }),
+      controller.dashboard(admin, { period: 'year' }),
+      controller.dashboard(employee, {}),
+      controller.dashboard(employee, { view: 'me' }),
+    ]) {
       const result = await call;
       expect(result.processing).toEqual({ mode, official: false });
       expect(result.data).toBeNull();
     }
   });
 
-  it('employees and interns cannot open Today, This month or This year', async () => {
-    const { controller } = build({ enabled: true, mode: 'SHADOW' });
-    for (const viewer of [employee, { ...employee, role: { name: 'INTERN' } }]) {
-      await expect(controller.today(viewer, {})).rejects.toBeInstanceOf(ForbiddenException);
-      await expect(controller.month(viewer, {})).rejects.toBeInstanceOf(ForbiddenException);
-      await expect(controller.year(viewer, {})).rejects.toBeInstanceOf(ForbiddenException);
-    }
-  });
-
   it('refuses future periods', async () => {
     const { controller } = build({ enabled: true, mode: 'SHADOW' });
-    await expect(controller.today(admin, { date: '2026-11-20' })).rejects.toThrow('future');
-    await expect(controller.month(admin, { month: '2026-12' })).rejects.toThrow('future');
-    await expect(controller.year(admin, { fy: '2027-2028' })).rejects.toThrow('future');
+    await expect(controller.dashboard(admin, { period: 'today', date: '2026-11-20' })).rejects.toThrow('future');
+    await expect(controller.dashboard(admin, { period: 'month', month: '2026-12' })).rejects.toThrow('future');
+    await expect(controller.dashboard(admin, { period: 'year', fy: '2027-2028' })).rejects.toThrow('future');
   });
 
   it('marks team views as current reports only', async () => {
     const { controller } = build({ enabled: true, mode: 'SHADOW' });
-    const result = await controller.today(lead, {});
+    const result = await controller.dashboard(lead, {});
     expect(result.audience).toEqual({ kind: 'TEAM', departmentId: null, currentReportsOnly: true });
   });
 });

@@ -1,4 +1,4 @@
-import { EMPTY_GROUP_LABEL } from '../insights-shared.definitions';
+import { EMPTY_GROUP_LABEL, percentOf } from '../insights-shared.definitions';
 import type { DepartmentRef } from '../attendance/attendance-insights.types';
 import { LEAVE_KIND_LABELS, leaveFlags, type LeaveKind, type WaitingFor } from './leave.definitions';
 import type { DepartmentGroup, LeaveDashboardData, LeavePeriodKind } from './leave-insights.types';
@@ -26,8 +26,10 @@ export interface LeaveDashboardInput {
   today: string;
   nextWeek: { from: string; to: string };
   fy: { label: string; from: string; to: string; months: string[] };
-  /** Expected-day records (classifyDay), up to yesterday at the latest; null when day records are not official. */
+  /** Expected-day records (classifyDay) that carry leave, up to yesterday at the latest; null when day records are not official. */
   days: LeaveDashboardDay[] | null;
+  /** Company dates with at least one expected-day record in scope (leave or not), over the same days. */
+  recordedDays: string[];
   /** Active people in scope now: the headcount. */
   people: Array<{ id: string; department: DepartmentRef }>;
   /** Department of anyone in the rows below, including people who have left. */
@@ -81,8 +83,9 @@ export function buildLeaveDashboard(input: LeaveDashboardInput): Omit<LeaveDashb
   const userDepartment = <T extends { userId: string }>(row: T) => input.departmentOf(row.userId);
 
   // ── KPIs ──────────────────────────────────────────────────────────────
-  const inPeriod = input.days?.filter((d) => d.businessDate >= period.from && d.businessDate <= period.until) ?? null;
-  const hasDays = !!inPeriod && inPeriod.length > 0;
+  const inRange = (date: string) => date >= period.from && date <= period.until;
+  const inPeriod = input.days?.filter((d) => inRange(d.businessDate)) ?? null;
+  const hasDays = !!inPeriod && input.recordedDays.some(inRange);
   const leaveDays = hasDays ? sum(inPeriod!.map((d) => d.paidLeave)) : null;
   const unpaidDays = hasDays ? sum(inPeriod!.map((d) => d.unpaidLeave)) : null;
   const onLeaveToday = sum(input.onLeaveToday.map((p) => p.cover));
@@ -94,8 +97,8 @@ export function buildLeaveDashboard(input: LeaveDashboardInput): Omit<LeaveDashb
   // ── Chart 1: leave days by month of the year ─────────────────────────
   const byMonth = input.days
     ? input.fy.months.map((month) => {
+        if (!input.recordedDays.some((date) => date.startsWith(month))) return { month, paid: null, unpaid: null };
         const rows = input.days!.filter((d) => d.businessDate.startsWith(month));
-        if (rows.length === 0) return { month, paid: null, unpaid: null };
         return { month, paid: sum(rows.map((d) => d.paidLeave)), unpaid: sum(rows.map((d) => d.unpaidLeave)) };
       })
     : null;
@@ -167,6 +170,10 @@ export function buildLeaveDashboard(input: LeaveDashboardInput): Omit<LeaveDashb
       unpaidDays,
       offNextWeek: { value: input.offNextWeek.length, headcount },
       avgApprovalTime: { hours: avgApprovalHours, approvals: periodApprovals.length },
+    },
+    percents: {
+      onLeaveToday: percentOf(onLeaveToday, headcount),
+      unpaidOfLeaveDays: leaveDays != null && unpaidDays != null ? percentOf(unpaidDays, leaveDays + unpaidDays) : null,
     },
     charts: { byMonth, byType, paidVsUnpaidByDepartment, leaveVsHeadcount, approvalTimeTrend, pendingByDepartment },
     flags: leaveFlags({

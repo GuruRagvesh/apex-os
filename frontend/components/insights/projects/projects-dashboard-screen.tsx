@@ -19,7 +19,7 @@ import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layou
 import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, dayOfMonth, formatDate, formatDateWithDay, formatHoursShort, formatMonthShort, formatNumber, weekdayShort } from '../format';
 import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
-import type { Audience, SeriesBucket } from '../insights-types';
+import { NO_DEPARTMENT_FILTER, type Audience, type SeriesBucket } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { entryFor } from '../insights-nav';
 import { NB, NB_TEXT } from '../tokens';
@@ -50,7 +50,8 @@ function periodQuery(preset: PeriodPreset): ProjectsDashboardQuery {
   return { period: preset };
 }
 
-const pct = (part: number, whole: number) => (whole === 0 ? null : Math.round((part / whole) * 100));
+/** A server percentage (percentOf, one decimal) as text; "—" when there is nothing to divide by. */
+const percentText = (percent: number | null) => (percent == null ? '—' : `${percent.toLocaleString('en-IN', { maximumFractionDigits: 1 })}%`);
 /** Seconds → hours with one decimal, for chart values. */
 const hours = (seconds: number | null) => (seconds == null ? null : Math.round((seconds / 3600) * 10) / 10);
 const hoursText = (value: number) => `${value.toLocaleString('en-IN', { maximumFractionDigits: 1 })}h`;
@@ -87,8 +88,6 @@ function kpisOf(data: ProjectsDashboardData | undefined, loading: boolean): Six<
   const k = data?.kpis;
   const flags = data?.flags;
   const periodText = data ? spanText(data.period.from, data.period.until) : undefined;
-  const unassignedPct = k ? pct(k.unassignedHours.seconds, k.unassignedHours.ofSeconds) : null;
-  const behindPct = k ? pct(k.projectsBehind.value, k.projectsBehind.of) : null;
   return [
     {
       icon: Building2,
@@ -130,7 +129,7 @@ function kpisOf(data: ProjectsDashboardData | undefined, loading: boolean): Six<
       icon: Hourglass,
       label: 'Projects Behind',
       value: k ? formatNumber(k.projectsBehind.value) : null,
-      subLabel: k ? `${behindPct ?? '—'}% of ${formatNumber(k.projectsBehind.of)} active` : undefined,
+      subLabel: k ? `${percentText(k.projectsBehind.percent)} of ${formatNumber(k.projectsBehind.of)} active` : undefined,
       info: 'Active projects with an overdue ticket, or past their planned end.',
       flagged: flags?.projectsBehind,
       loading,
@@ -139,7 +138,7 @@ function kpisOf(data: ProjectsDashboardData | undefined, loading: boolean): Six<
       icon: FolderX,
       label: 'Unassigned Hours',
       value: k ? secondsText(k.unassignedHours.seconds) : null,
-      subLabel: k ? `${unassignedPct ?? '—'}% of total hours` : undefined,
+      subLabel: k ? `${percentText(k.unassignedHours.percent)} of total hours` : undefined,
       info: 'Total Hours on tickets that have no project ("No project").',
       flagged: flags?.unassignedHours,
       loading,
@@ -273,7 +272,9 @@ function ProjectsDashboard() {
         const loading = !data;
         const self = envelope?.audience.kind === 'SELF';
         const departments = data?.filters.departments ?? [];
-        const people = (data?.filters.people ?? []).filter((p) => !departmentId || p.departmentId === departmentId);
+        const people = (data?.filters.people ?? []).filter(
+          (p) => !departmentId || (departmentId === NO_DEPARTMENT_FILTER ? p.departmentId == null : p.departmentId === departmentId),
+        );
         const scope = scopeText(envelope?.audience, topBarDepartment);
         const entry = entryFor('projects');
         return (
@@ -285,7 +286,7 @@ function ProjectsDashboard() {
               department: {
                 value: departmentId,
                 disabled: self,
-                options: [{ value: '', label: 'All' }, ...departments.map((d) => ({ value: d.id ?? '', label: d.name ?? 'No department' }))],
+                options: [{ value: '', label: 'All' }, ...departments.map((d) => ({ value: d.id ?? NO_DEPARTMENT_FILTER, label: d.name ?? 'No department' }))],
                 onChange: (value) => {
                   setDepartmentId(value);
                   setPersonId('');

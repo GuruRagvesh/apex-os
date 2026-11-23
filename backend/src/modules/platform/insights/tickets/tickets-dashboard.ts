@@ -15,15 +15,18 @@ export interface WorkLog {
   /** Company date the row started on, 'yyyy-MM-dd'. */
   startDate: string;
   seconds: number;
-  /** Running (endedAt null) for more than LONG_RUNNING_TIMER_HOURS. */
-  longRunning: boolean;
 }
 
 export interface WorkDashboardInput {
   period: { kind: WorkPeriodKind; key: string; from: string; to: string; until: string };
   /** The financial year holding the period, and the last day counted in it. */
   fy: { label: string; from: string; to: string; months: string[]; until: string };
+  /** The period's rows only (started from period.from to period.until). */
   logs: WorkLog[];
+  /** Long-running timers among those rows (countLongRunningTimers). */
+  longRunningTimers: number;
+  /** Seconds per month of the financial year reached so far ('yyyy-MM'); a missing month is 0. */
+  monthSeconds: Record<string, number>;
   /** The ticket's kind of work (TaskType), or null when the ticket has none. */
   workTypeOf: (ticketId: string) => { id: string; name: string } | null;
   /** The department of the person on the timer, or null when they have none. */
@@ -67,15 +70,14 @@ function foldSmallTypes(groups: Array<{ id: string | null; name: string; seconds
 
 export function buildWorkDashboard(input: WorkDashboardInput): WorkDashboardData {
   const { period, fy } = input;
-  const inPeriod = input.logs.filter((l) => l.startDate >= period.from && l.startDate <= period.until);
-  const longRunningTimers = inPeriod.filter((l) => l.longRunning).length;
+  const inPeriod = input.logs;
+  const longRunningTimers = input.longRunningTimers;
   const totalSeconds = sum(inPeriod.map((l) => l.seconds));
   const rate = reworkRate(input.completed);
 
-  const fyLogs = input.logs.filter((l) => l.startDate >= fy.from && l.startDate <= fy.until);
   const hoursByMonth = fy.months.map((key) => ({
     key,
-    seconds: `${key}-01` <= fy.until ? sum(fyLogs.filter((l) => l.startDate.startsWith(key)).map((l) => l.seconds)) : null,
+    seconds: `${key}-01` <= fy.until ? input.monthSeconds[key] ?? 0 : null,
   }));
 
   const hoursByWorkType = foldSmallTypes(

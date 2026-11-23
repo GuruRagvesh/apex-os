@@ -4,7 +4,6 @@ import { JwtAuthGuard } from '../../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
 import { IsIn, IsOptional, Matches } from 'class-validator';
 import { InsightsAvailabilityService } from '../insights-availability.service';
-import { DateQuery } from '../insights.controller';
 import { LeaveInsightsService } from './leave-insights.service';
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -27,7 +26,7 @@ export class LeaveDashboardQueryDto {
   @Matches(/^\d{4}(-\d{4})?$/, { message: 'fy must be written yyyy-yyyy' })
   fy?: string;
 
-  /** A department id, or "no-department" for people with no department. */
+  /** A department id, or NO_DEPARTMENT_FILTER ('none') for people with no department. */
   @IsOptional()
   @Matches(ID, { message: 'departmentId is not an id' })
   departmentId?: string;
@@ -38,9 +37,7 @@ export class LeaveDashboardQueryDto {
 }
 
 /**
- * Dashboard 02 (Leave): GET /api/insights/leave/dashboard (Night Blue page)
- * and the older GET /api/insights/leave?date=yyyy-MM-dd (no page reads it
- * any more; kept, not deleted).
+ * Dashboard 02 (Leave): GET /api/insights/leave/dashboard (Night Blue page).
  *
  * Its own controller under the same /insights path, so the shared
  * InsightsController's constructor (and the tests that build it) stay as
@@ -64,12 +61,5 @@ export class LeaveInsightsController {
   async dashboard(@CurrentUser() user: any, @Query() query: LeaveDashboardQueryDto) {
     await this.availability.assertAvailable('leave', user);
     return this.leave.dashboard(user, query);
-  }
-
-  @Get('leave')
-  @Header('Cache-Control', 'no-store')
-  async overview(@CurrentUser() user: any, @Query() query: DateQuery) {
-    await this.availability.assertAvailable('leave', user);
-    return this.leave.overview(user, query.date);
   }
 }

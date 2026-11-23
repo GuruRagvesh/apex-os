@@ -1,4 +1,4 @@
-import { EMPTY_GROUP_LABEL, longRunningTimersSubLabel } from '../insights-shared.definitions';
+import { EMPTY_GROUP_LABEL, countLongRunningTimers, longRunningTimersSubLabel, percentOf } from '../insights-shared.definitions';
 import type { DashboardPeriodKind, DashboardSpan, DepartmentRef, SeriesBucket } from '../attendance/attendance-insights.types';
 import { splitCountedDay, workdayFlags, type CountedDaySplit, type DaySummary } from './workday.definitions';
 import type { NowCounts, WorkdayDashboardData } from './workday-insights.types';
@@ -37,8 +37,14 @@ export interface WorkdayDashboardInput {
   trackedSeconds: Map<string, number>;
   /** Right now; null when the period does not include today. */
   now: NowCounts | null;
-  /** Running ASSIGNEE work timers in scope open for more than LONG_RUNNING_TIMER_HOURS. */
-  longRunningTimers: number;
+  /**
+   * The tracked rows behind `trackedSeconds` (same key). Long-running timers
+   * are counted only among the rows of the counted days shown under Avg Hours
+   * Tracked, so a timer outside the period never flags it.
+   */
+  trackedRows: Array<{ key: string; startedAt: Date; endedAt: Date | null }>;
+  /** The instant running timers are measured to. */
+  at: Date;
 }
 
 type Counted = WorkdayPersonDay & { split: CountedDaySplit; meetingMinutes: number };
@@ -79,6 +85,8 @@ export function buildWorkdayDashboard(input: WorkdayDashboardInput): Omit<Workda
       ),
     }));
   const hours = counted.filter(within(input.hoursSpan));
+  const hourKeys = new Set(hours.map((d) => `${d.userId}|${d.businessDate}`));
+  const longRunningTimers = countLongRunningTimers(input.trackedRows.filter((r) => hourKeys.has(r.key)), input.at);
 
   // ── KPIs ──────────────────────────────────────────────────────────────
   const presentSeconds = sum(hours.map((d) => d.split.presentSeconds));
@@ -149,10 +157,16 @@ export function buildWorkdayDashboard(input: WorkdayDashboardInput): Omit<Workda
         minutes: avgMinutes(hours.map((d) => d.split.trackedSeconds)),
         days: hours.length,
         span: input.hoursSpan,
-        longRunningTimers: input.longRunningTimers,
-        subLabel: longRunningTimersSubLabel(input.longRunningTimers),
+        longRunningTimers,
+        subLabel: longRunningTimersSubLabel(longRunningTimers),
       },
-      untrackedHours: { minutes: untrackedMinutes, presentMinutes: hours.length ? toMinutes(presentSeconds) : null, days: hours.length, span: input.hoursSpan },
+      untrackedHours: {
+        minutes: untrackedMinutes,
+        presentMinutes: hours.length ? toMinutes(presentSeconds) : null,
+        percentOfPresent: untrackedMinutes == null ? null : percentOf(untrackedMinutes, toMinutes(presentSeconds)),
+        days: hours.length,
+        span: input.hoursSpan,
+      },
       sessionsNotClosed: { value: notClosed.length, daysStarted: started.length, span: input.closedSpan },
     },
     charts: {
@@ -175,7 +189,7 @@ export function buildWorkdayDashboard(input: WorkdayDashboardInput): Omit<Workda
       notClosedByDepartment: { span: input.closedSpan, rows: notClosedByDepartment },
     },
     flags: workdayFlags({
-      longRunningTimers: input.longRunningTimers,
+      longRunningTimers,
       presentMinutes: toMinutes(presentSeconds),
       untrackedMinutes,
       sessionsNotClosed: notClosed.length,

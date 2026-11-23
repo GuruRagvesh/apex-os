@@ -1,6 +1,6 @@
 /**
- * FU6: does the Leave dashboard's "on leave today" name the same people as
- * the Attendance dashboard's "on leave"?
+ * FU6: does the Leave dashboard's "On Leave Today" (GET /insights/leave/dashboard)
+ * count the same people as the Attendance dashboard's "on leave"?
  *
  * The two read different things:
  *  - Leave (02) reads leave requests: status APPROVED at any approval stage
@@ -15,9 +15,8 @@
  * at a review stage (MANAGER_REVIEW after a one-step approval while the
  * two-step chain is off, or HR_REVIEW). This test does not change either
  * rule. It proves the two dashboards agree on everyone else, and that the
- * people they disagree on are exactly the ones the Leave page's note counts
- * ("N approved requests are still at a review step and may not show in
- * Attendance yet").
+ * people they disagree on are exactly the approved requests still at a
+ * review step.
  *
  * Everything on the attendance side is real: the harness builds the real
  * evaluator with a complete synthetic company, and the day records the
@@ -105,7 +104,7 @@ describe('I2c Leave "on leave today" vs Attendance "on leave" (PostgreSQL, real 
     leave = new LeaveInsightsService(prisma, tva, scopes, availability, leaveBalance as any, policies as any);
     const calendar = { classifyMonth: async () => ({ days: [] }) };
     const compOff = { listAvailable: async () => [] };
-    attendance = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, compOff as any, policies as any, leave);
+    attendance = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, compOff as any, policies as any);
 
     admin = { id: seed.actors.admin.id, role: { name: 'ADMIN' }, departmentId: null, isHR: false };
   });
@@ -114,24 +113,24 @@ describe('I2c Leave "on leave today" vs Attendance "on leave" (PostgreSQL, real 
     await h?.close();
   });
 
-  /** People the Leave dashboard shows as off today (any cover). */
-  async function leavePeople(): Promise<{ ids: string[]; total: number; atReviewStep: number }> {
-    const { data } = await leave.overview(admin, DATE);
-    const index = data!.whoIsOff.days.findIndex((d) => d.date === DATE);
-    return {
-      ids: data!.whoIsOff.people.filter((p) => p.days[index] != null).map((p) => p.userId).sort(),
-      total: data!.numbers.onLeaveToday,
-      atReviewStep: data!.approvedAtReviewStep,
-    };
+  /** People the Leave dashboard counts as on leave today (any cover): its On Leave Today, person by person. */
+  async function leavePeople(): Promise<{ ids: string[]; total: number }> {
+    const { data } = await leave.dashboard(admin, {});
+    const ids: string[] = [];
+    for (const user of [seed.actors.operator, seed.actors.hr, seed.actors.admin, ...Object.values(seed.employees)]) {
+      const one = await leave.dashboard(admin, { personId: user.id });
+      if (one.data!.kpis.onLeaveToday.value > 0) ids.push(user.id);
+    }
+    return { ids: ids.sort(), total: data!.kpis.onLeaveToday.value };
   }
 
-  /** People the Attendance dashboard counts as on leave today, by its own day rule. */
+  /** People the Attendance dashboard counts as on leave today (its "On leave" KPI for the Today period), by its own day rule. */
   async function attendancePeople(): Promise<{ ids: string[]; total: number | null }> {
-    const { data } = await attendance.today(admin, DATE);
+    const { data } = await attendance.dashboard(admin, { period: 'today', date: DATE });
     const rows = await h.prisma.dailyAttendance.findMany({ where: { date: new Date(`${DATE}T00:00:00.000Z`) } });
     return {
       ids: rows.filter((r) => classifyDay(r as any).leaveDays > 0).map((r) => r.userId).sort(),
-      total: data!.numbers.leave,
+      total: data!.kpis.onLeave,
     };
   }
 
@@ -158,7 +157,7 @@ describe('I2c Leave "on leave today" vs Attendance "on leave" (PostgreSQL, real 
     expect(a.ids.every((x) => l.ids.includes(x))).toBe(true);
 
     // The only people Leave counts and Attendance does not are exactly the
-    // approved-at-a-review-step requests, which the Leave page note counts.
+    // approved-at-a-review-step requests.
     const onlyInLeave = l.ids.filter((x) => !a.ids.includes(x));
     expect(onlyInLeave).toEqual([id('B'), id('C')].sort());
     const atReview = await h.prisma.leaveRequest.findMany({
@@ -166,7 +165,6 @@ describe('I2c Leave "on leave today" vs Attendance "on leave" (PostgreSQL, real 
       select: { userId: true },
     });
     expect(atReview.map((r) => r.userId).sort()).toEqual(onlyInLeave);
-    expect(l.atReviewStep).toBe(onlyInLeave.length);
   });
 
   it('a provisional emergency leave is counted by neither dashboard', async () => {

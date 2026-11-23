@@ -1,14 +1,12 @@
 // Response of GET /api/insights/workday/dashboard (insights dashboard 03,
 // Night Blue). Mirrors backend/src/modules/platform/insights/workday/workday-insights.types.ts
-// (the frontend never imports backend files). Counts and minutes only; a
-// number that cannot be worked out is null ("—"), never 0.
+// (the frontend never imports backend files). Counts and minutes, plus the
+// one percentage the page shows (sent by the server); a number that cannot be
+// worked out is null ("—"), never 0.
 import type { DashboardPeriodKind, DashboardSpan, DepartmentRef, SeriesBucket } from '../insights-types';
 
 export type WorkdayKpiKey = 'workingNow' | 'onBreak' | 'avgHoursPresent' | 'avgHoursTracked' | 'untrackedHours' | 'sessionsNotClosed';
 export type WorkdayChartKey = 'hoursByDay' | 'whereTheDayGoes' | 'hoursByDepartment' | 'hoursByPerson' | 'untrackedTrend' | 'notClosedByDepartment';
-
-/** The Department filter's value for people with no department. */
-export const NO_DEPARTMENT_FILTER = '__none__';
 
 export interface WorkdayDashboardData {
   period: { kind: DashboardPeriodKind; from: string; to: string; until: string; key: string };
@@ -19,7 +17,7 @@ export interface WorkdayDashboardData {
     startedToday: number | null;
     avgHoursPresent: { minutes: number | null; days: number; span: DashboardSpan };
     avgHoursTracked: { minutes: number | null; days: number; span: DashboardSpan; longRunningTimers: number; subLabel: string | null };
-    untrackedHours: { minutes: number | null; presentMinutes: number | null; days: number; span: DashboardSpan };
+    untrackedHours: { minutes: number | null; presentMinutes: number | null; percentOfPresent: number | null; days: number; span: DashboardSpan };
     sessionsNotClosed: { value: number; daysStarted: number; span: DashboardSpan };
   };
   charts: {
