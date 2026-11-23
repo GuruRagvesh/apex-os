@@ -836,3 +836,24 @@ Dashboard 04 is renamed on screen from "Tickets" to "Work and Output" (hero titl
 | PostgreSQL `i2`, `i2b`, `i2c`, `i2n` (throwaway port 55472) | PASS, 71 of 71. `i2n` compares all six KPIs with count-only SQL for company, HR, team lead and manager views across week, month, last month and year; proves the "No department" group and its filter; scope (manager sees only reports; employee refused; filters never widen); no writes. |
 | `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 35 of 35 (leave screen discovered). |
 | ESLint on changed files | 0 errors (backend: the repo's usual `no-unused-vars` warnings on constructor parameters and type signatures). |
+
+## Review fixes: 09 Business Overview
+
+Review findings 4, 5, 8, 9 and 10 (`feat/insights-09-company`, 23 Nov 2026).
+
+| Finding | Change | Proof |
+|---|---|---|
+| 4 Active Projects | 09 now uses 05's selection: `ProjectsInsightsService.projectWhere` plus 05's Department, "No department" and Person rules (`company-insights.service.ts` `activeProjects`). DECISIONS NB9-10. | `i9n`: 33 parity cases (11 readers x Today, This month, This year) 09 = 05, including "a project in Beta with a member from Alpha" under Department Alpha. |
+| 8 parity and top bar | Tests only. | `i9n`: Total Hours 09 = 04 = 05 and Pending Approval 09 = 04 in the same 33 cases; admin with top-bar Alpha: Department Beta and Person EB show nobody; "No department" under Alpha is only Alpha's no-department manager. |
+| shared timers | `company-dashboard.ts` counts with the shared `countLongRunningTimers` over the period's rows. | Existing unit boundary tests and `i9n` count-vs-SQL. |
+| 5 percentages | Nothing to change: 09 shows no percentage. | n/a |
+| 9 dead code | Deleted `GET /insights/company`, `overview()`, its fan-out to six other services, `CompanyData`, the old definitions, `insights-company.spec.ts`, `i9-insights-company.int-spec.ts`, and the kit's unused `NotSwitchedOn` / `NOT_SWITCHED_ON`. The admins-only controller check moved to the dashboard route. | `insights-company-dashboard.spec.ts` controller test. |
+| 10 "No department" | Shared `NO_DEPARTMENT_FILTER`, added with `AND` (as 04); `withEmptyDepartment` and `NO_DEPARTMENT_ID` deleted, backend and frontend. DECISIONS NB9-11. | `i9n` "No department" tests. |
+
+| Check | Result |
+|---|---|
+| Backend / frontend typecheck | PASS / PASS |
+| Unit `test/unit/insights*` | PASS, 412 of 412 (24 suites) |
+| PostgreSQL `i9n` (throwaway port 55490) | PASS, 67 of 67 |
+| `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 67 of 67 |
+| ESLint on changed files | 0 errors (the repo's usual `no-unused-vars` warnings on constructor parameters) |

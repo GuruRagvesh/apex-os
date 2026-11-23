@@ -15,9 +15,6 @@ export type CompanyChartKey =
   | 'outputsTrendByBusiness'
   | 'pendingByDepartment';
 
-/** Department filter value for "No department" (backend NO_DEPARTMENT_ID). */
-export const NO_DEPARTMENT_ID = 'none';
-
 export interface CompanyDashboardData {
   period: { kind: DashboardPeriodKind; from: string; to: string; until: string; key: string };
   kpis: {

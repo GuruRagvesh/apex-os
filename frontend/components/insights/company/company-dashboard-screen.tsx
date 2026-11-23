@@ -20,12 +20,12 @@ import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, formatDate, formatDateWithDay, formatHoursShort, formatMinutes, formatNumber } from '../format';
 import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
 import { entryFor } from '../insights-nav';
-import type { Audience } from '../insights-types';
+import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { NB, NB_TEXT } from '../tokens';
 import { useInsightsAvailability } from '../use-insights-availability';
 import { companyDashboardKey, getCompanyDashboard } from './company-api';
-import { NO_DEPARTMENT_ID, type CompanyDashboardData, type CompanyDashboardQuery } from './company-types';
+import type { CompanyDashboardData, CompanyDashboardQuery } from './company-types';
 
 type PeriodPreset = 'today' | 'week' | 'month' | 'lastMonth' | 'year';
 
@@ -234,7 +234,7 @@ function BusinessOverviewDashboard() {
         const self = envelope?.audience.kind === 'SELF';
         const departments = data?.filters.departments ?? [];
         const people = (data?.filters.people ?? []).filter((p) =>
-          !departmentId ? true : departmentId === NO_DEPARTMENT_ID ? p.departmentId == null : p.departmentId === departmentId,
+          !departmentId ? true : departmentId === NO_DEPARTMENT_FILTER ? p.departmentId == null : p.departmentId === departmentId,
         );
         const scope = scopeText(envelope?.audience, topBarDepartment);
         const entry = entryFor('company');
@@ -249,7 +249,7 @@ function BusinessOverviewDashboard() {
                 disabled: self,
                 options: [
                   { value: '', label: 'All' },
-                  ...departments.map((d) => ({ value: d.id ?? NO_DEPARTMENT_ID, label: departmentName(d.name) })),
+                  ...departments.map((d) => ({ value: d.id ?? NO_DEPARTMENT_FILTER, label: departmentName(d.name) })),
                 ],
                 onChange: (value) => {
                   setDepartmentId(value);

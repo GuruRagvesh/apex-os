@@ -34,27 +34,6 @@ export function ProcessingOff() {
   return <StatePanel icon={PowerOff} title="Attendance processing is not switched on, so there are no numbers yet." />;
 }
 
-/** The line shown for a number or card whose source dashboard is switched off. */
-export const NOT_SWITCHED_ON = 'Not switched on yet';
-
-/**
- * Card body for a part that comes from a dashboard whose switch is off. The
- * server sends no data for it; this says so in one line, at normal card height.
- */
-export function NotSwitchedOn() {
-  return (
-    <div
-      className="flex min-h-[160px] flex-col items-center justify-center gap-2 rounded-xl p-4 text-center"
-      style={{ border: `1px dashed ${NB.silver}`, background: NB.card }}
-    >
-      <PowerOff size={16} aria-hidden="true" style={{ color: NB.muted }} />
-      <span className="font-semibold" style={{ fontSize: NB_TEXT.body, color: NB.text }}>
-        {NOT_SWITCHED_ON}
-      </span>
-    </div>
-  );
-}
-
 export function LoadFailed({ onRetry }: { onRetry: () => void }) {
   return (
     <StatePanel icon={Info} title="The numbers could not be loaded.">

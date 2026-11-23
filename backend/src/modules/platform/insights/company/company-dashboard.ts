@@ -1,4 +1,4 @@
-import { isLongRunningTimer, longRunningTimersSubLabel } from '../insights-shared.definitions';
+import { countLongRunningTimers, longRunningTimersSubLabel } from '../insights-shared.definitions';
 import { isRunning, type ProjectRow } from '../projects/projects.definitions';
 import type { DepartmentRef } from '../attendance/attendance-insights.types';
 import type { CompanyDashboardData } from './company-insights.types';
@@ -60,11 +60,11 @@ export function buildCompanyDashboard(input: CompanyDashboardInput): Omit<Compan
   // ── Total Hours, and its split by project ("No project" included) ───────
   const byProject = new Map<string, { id: string | null; name: string | null; seconds: number }>();
   let seconds = 0;
-  let longRunningTimers = 0;
+  // The period's rows only: the same rows that make up Total Hours.
+  const longRunningTimers = countLongRunningTimers(input.logs, input.now);
   for (const log of input.logs) {
     const s = logSeconds(log, input.elapsedSeconds);
     seconds += s;
-    if (!log.endedAt && isLongRunningTimer(log.startedAt, input.now)) longRunningTimers += 1;
     const key = log.project?.id ?? '';
     const row = byProject.get(key) ?? { id: log.project?.id ?? null, name: log.project?.name ?? null, seconds: 0 };
     row.seconds += s;

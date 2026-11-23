@@ -4,7 +4,10 @@
  * the "No department" filter value. Names are invented.
  */
 import { buildCompanyDashboard, type CompanyDashboardInput, type HoursLog, type ReviewTicket } from '../../src/modules/platform/insights/company/company-dashboard';
-import { withEmptyDepartment } from '../../src/modules/platform/insights/company/company-insights.service';
+import { NotFoundException, ForbiddenException } from '@nestjs/common';
+import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { mayRead } from '../../src/modules/platform/insights/insights-dashboards';
+import { CompanyInsightsController } from '../../src/modules/platform/insights/company/company-insights.controller';
 import {
   COMPANY_CHART_KEYS,
   COMPANY_FLAG_RULES,
@@ -12,7 +15,6 @@ import {
   DASHBOARD_CHARTS,
   DASHBOARD_NUMBERS,
   NOT_AVAILABLE,
-  NO_DEPARTMENT_ID,
   companyFlags,
   isOverWait,
   isPendingApproval,
@@ -203,12 +205,28 @@ describe('flag rules (proposed thresholds)', () => {
   });
 });
 
-describe('"No department" filter value', () => {
-  it('becomes "department is empty" in every clause the scope helper wrote, other conditions kept', () => {
-    expect(withEmptyDepartment({ isSystemAccount: false, departmentId: NO_DEPARTMENT_ID })).toEqual({ isSystemAccount: false, departmentId: null });
-    expect(withEmptyDepartment({ userId: { in: ['u1'] }, user: { departmentId: NO_DEPARTMENT_ID } })).toEqual({ userId: { in: ['u1'] }, user: { departmentId: null } });
-    expect(withEmptyDepartment({ OR: [{ departmentId: 'da' }, { departmentId: NO_DEPARTMENT_ID }] })).toEqual({ OR: [{ departmentId: 'da' }, { departmentId: null }] });
-    const at = new Date();
-    expect(withEmptyDepartment({ startedAt: { gte: at } })).toEqual({ startedAt: { gte: at } });
+describe('Business Overview controller (ported from the old overview route)', () => {
+  const ADMIN = { id: 'u-adm', role: { name: 'ADMIN' }, departmentId: null };
+  const HR = { id: 'u-hr', role: { name: 'EMPLOYEE' }, isHR: true };
+  const LEAD = { id: 'u-lead', role: { name: 'TEAM_LEAD' } };
+  const availability = (switches: Record<string, boolean>) =>
+    new InsightsAvailabilityService({ get: async () => switches } as any, { mode: async () => ({ mode: 'OFFICIAL' }) } as any);
+  const service = { dashboard: async () => ({ data: {} }) } as any;
+
+  it('404 while the switch is off, 403 for HR and team leads, answers admins', async () => {
+    expect(mayRead(ADMIN, 'company')).toBe(true);
+    expect(mayRead({ role: 'SUPER_ADMIN' }, 'company')).toBe(true);
+    expect(mayRead(HR, 'company')).toBe(false);
+    expect(mayRead(LEAD, 'company')).toBe(false);
+    await expect(new CompanyInsightsController(service, availability({})).dashboard(ADMIN, {} as any)).rejects.toBeInstanceOf(NotFoundException);
+    // Other dashboards' switches on, company off: still 404.
+    await expect(new CompanyInsightsController(service, availability({ attendance: true, leave: true })).dashboard(ADMIN, {} as any)).rejects.toBeInstanceOf(NotFoundException);
+    const on = new CompanyInsightsController(service, availability({ company: true }));
+    await expect(on.dashboard(HR, {} as any)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(on.dashboard(ADMIN, {} as any)).resolves.toHaveProperty('data');
+  });
+
+  it('the old overview route is gone', () => {
+    expect((CompanyInsightsController.prototype as any).overview).toBeUndefined();
   });
 });

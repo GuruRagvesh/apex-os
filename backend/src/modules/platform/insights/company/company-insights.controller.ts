@@ -7,15 +7,12 @@ import { DashboardQueryDto } from '../insights.controller';
 import { CompanyInsightsService } from './company-insights.service';
 
 /**
- * Dashboard 09 (Business Overview, was Company today): GET /api/insights/company
- * (the older page) and GET /api/insights/company/dashboard (Night Blue).
+ * Dashboard 09 (Business Overview, was Company today):
+ * GET /api/insights/company/dashboard (Night Blue).
  *
  * Its own controller under the same /insights path. GET only, JwtAuthGuard,
  * no-store, 404 while the `company` switch is off, 403 for anyone but admins
- * (HR included). The older page takes no query parameters (always "today"); the
- * dashboard takes a period and the Department / Person filters. The older page
- * needs the `company` switch; each dashboard it reads from is read only when
- * that dashboard's own switch is on (CompanyInsightsService, SOURCE_SWITCH).
+ * (HR included). Takes a period and the Department / Person filters.
  */
 @ApiTags('Insights')
 @Controller('insights')
@@ -27,16 +24,9 @@ export class CompanyInsightsController {
     private readonly availability: InsightsAvailabilityService,
   ) {}
 
-  @Get('company')
-  @Header('Cache-Control', 'no-store')
-  async overview(@CurrentUser() user: any) {
-    await this.availability.assertAvailable('company', user);
-    return this.company.overview(user);
-  }
-
   /**
    * Dashboard 09 in the Night Blue layout (Business Overview): six KPIs, six
-   * charts, flags and filter choices. Same switch and readers as above.
+   * charts, flags and filter choices.
    * Department and Person only narrow the reader's scope; `view` is ignored.
    */
   @Get('company/dashboard')
