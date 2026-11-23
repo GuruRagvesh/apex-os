@@ -8,8 +8,8 @@ import { InsightsAvailabilityService } from '../insights-availability.service';
 import { addDays, assertBusinessDate, daysBetween, financialYearPeriod, monthPeriod, reportingWeek } from '../insights-period';
 import type { DashboardPeriodKind, DepartmentRef, InsightsEnvelope, SeriesBucket } from '../attendance/attendance-insights.types';
 import { EMPTY_GROUP_LABEL, NO_DEPARTMENT_FILTER } from '../insights-shared.definitions';
-import { OPEN_STATUSES, type TicketRow } from '../tickets/tickets.definitions';
-import { HOURS_OWNER_TYPE, RUNNING_STATUS, isBehind, isOverdueOpen, isRunning, logSeconds, plannedDay } from './projects.definitions';
+import type { TicketRow } from '../tickets/tickets.definitions';
+import { HOURS_OWNER_TYPE, OPEN_STATUSES, RUNNING_STATUS, isBehind, isOverdueOpen, isRunning, logSeconds, plannedDay } from './projects.definitions';
 import type { ProjectsDashboardData } from './projects-insights.types';
 import { buildProjectsDashboard, type HoursLog } from './projects-dashboard';
 

@@ -7,8 +7,7 @@ import { InsightsScopeService } from '../../src/modules/platform/insights/insigh
 import { ProjectsInsightsService } from '../../src/modules/platform/insights/projects/projects-insights.service';
 import { ProjectsInsightsController } from '../../src/modules/platform/insights/projects/projects-insights.controller';
 import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
-import { OPEN_STATUSES } from '../../src/modules/platform/insights/tickets/tickets.definitions';
-import { endPassed, isBehind, isOverdueOpen, isRunning, plannedDay } from '../../src/modules/platform/insights/projects/projects.definitions';
+import { OPEN_STATUSES, endPassed, isBehind, isOverdueOpen, isRunning, plannedDay } from '../../src/modules/platform/insights/projects/projects.definitions';
 
 const NOW = new Date('2026-11-19T06:00:00.000Z'); // Thu 19 Nov 2026 11:30 IST
 const TODAY = '2026-11-19';
