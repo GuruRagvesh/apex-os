@@ -7,6 +7,7 @@
  *  - The overdue list is a list of tickets (most overdue first), not of people.
  */
 import type { DepartmentRef } from '../attendance/attendance-insights.types';
+import type { WorkChartKey, WorkKpiKey } from './tickets.definitions';
 
 export interface OverdueTicket {
   id: string;
@@ -81,4 +82,46 @@ export interface TicketsData {
   };
   /** Times work was sent back, per reporting week, the 8 weeks ending with this week. */
   sentBackByWeek: Array<{ from: string; to: string; count: number }>;
+}
+
+// ── Night Blue: 04 Work and Output, GET /api/insights/tickets/dashboard ─────
+//
+// Hours are sent as whole SECONDS so every total equals the sum of its groups
+// exactly; the page turns them into hours. A group whose field is empty keeps
+// id null and is named "No department" / "No type" (never dropped).
+
+export type WorkPeriodKind = 'today' | 'week' | 'month' | 'year';
+
+export interface WorkDashboardData {
+  period: { kind: WorkPeriodKind; key: string; from: string; to: string; until: string };
+  kpis: {
+    totalHours: { seconds: number; longRunningTimers: number; subLabel: string | null };
+    /** Not available yet (WORK_NOT_AVAILABLE): always null. */
+    outputsDelivered: null;
+    avgHoursPerOutput: null;
+    pendingApproval: number;
+    automatableHours: null;
+    reworkRate: { percent: number | null; reworked: number; completed: number };
+  };
+  charts: {
+    /** Months of the financial year holding the period; a month not reached yet is null. */
+    hoursByMonth: { fy: string; from: string; to: string; rows: Array<{ key: string; seconds: number | null }> };
+    hoursByWorkType: Array<{ id: string | null; name: string; seconds: number }>;
+    /** outputs: not available yet, always null. */
+    hoursByDepartment: Array<{ id: string | null; name: string; seconds: number; outputs: null }>;
+    hoursVsOutputsByPerson: null;
+    hoursPerOutputTrend: null;
+    hoursByAutomationRating: null;
+  };
+  /** Items the stored data cannot give, with the missing field. */
+  notAvailable: Partial<Record<WorkKpiKey | WorkChartKey, string>>;
+  /** "Needs attention", decided on the server from WORK_FLAG_RULES. */
+  flags: Record<WorkKpiKey | WorkChartKey, boolean>;
+  filters: {
+    departmentId: string | null;
+    personId: string | null;
+    /** "No department" has id NO_DEPARTMENT_FILTER ('none'). */
+    departments: Array<{ id: string; name: string }>;
+    people: Array<{ id: string; name: string; departmentId: string | null }>;
+  };
 }

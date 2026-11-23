@@ -1,65 +1,65 @@
-/**
- * Response shape of GET /api/insights/sales, mirrored from the backend
- * (backend/src/modules/platform/insights/sales/sales-insights.types.ts).
- * The frontend never imports backend files; keep this copy in step by hand.
- */
-import type { DepartmentRef } from '../insights-types';
+// Response shape of GET /api/insights/sales/dashboard (insights dashboard 08).
+// Mirrors SalesDashboardData in
+// backend/src/modules/platform/insights/sales/sales-insights.types.ts
+// (the frontend never imports backend files).
 
-export interface StepRow {
-  step: string;
-  leads: number;
-}
+export type SalesPeriodKind = 'today' | 'week' | 'month' | 'year';
 
-export interface CallRow {
-  followupId: string;
-  leadId: string;
-  company: string;
-  owner: { id: string; name: string };
-  time: string | null;
-  type: string;
-}
+export type SalesKpiKey = 'newLeads' | 'followupsDue' | 'followupsMissed' | 'openDeals' | 'dealsWon' | 'valueWon';
+export type SalesChartKey =
+  | 'leadsByMonth'
+  | 'leadsBySource'
+  | 'leadsAndWonByOwner'
+  | 'followupsVsWonByOwner'
+  | 'valueWonTrend'
+  | 'openDealsByStage';
 
-export interface SourceRow {
-  source: string | null;
-  leads: number;
-}
-
-export interface WeekRow {
-  from: string;
-  to: string;
-  leads: number;
-  isCurrent: boolean;
-}
-
-export interface OwnerRow {
-  userId: string;
-  name: string;
-  department: DepartmentRef | null;
-  hasLeft: boolean;
-  leads: number;
-}
-
-export interface SalesData {
+export interface SalesDashboardData {
+  period: { kind: SalesPeriodKind; key: string; from: string; to: string; until: string };
   today: string;
-  month: { key: string; from: string; to: string };
-  departmentView: boolean;
-  numbers: {
-    newLeadsThisMonth: number;
-    followupsDueToday: number;
+  kpis: {
+    newLeads: number;
+    followupsDue: number;
+    /** Not available yet: always null ("—"). */
     followupsMissed: null;
-    dealsOpen: null;
-    dealsWonThisMonth: null;
-    wonValueThisMonth: null;
+    openDeals: null;
+    dealsWon: null;
+    valueWon: null;
   };
-  notAvailable: { followupsMissed: string; deals: string };
-  totalLeads: number;
+  /** Waiting follow-ups whose date is not a plain date: left out of Follow-ups Due. */
   leftOutFollowups: number;
-  steps: StepRow[];
-  otherStageTexts: number;
-  callsToday: CallRow[];
-  sources: SourceRow[];
-  weeks: WeekRow[];
-  deals: null;
-  owners: OwnerRow[];
-  notes: { department: string | null; leftOutDates: string; otherStep: string };
+  charts: {
+    /** Months after this one are null (a gap, never 0). */
+    leadsByMonth: { fy: string; rows: Array<{ key: string; leads: number | null }> };
+    /** "No source" is its own slice; sums to kpis.newLeads. */
+    leadsBySource: Array<{ source: string | null; label: string; leads: number }>;
+    /** A to Z, "No owner" last; sums to kpis.newLeads. Deals won not available. */
+    leadsAndWonByOwner: Array<{
+      userId: string | null;
+      name: string;
+      department: { id: string | null; name: string | null };
+      hasLeft: boolean;
+      leads: number;
+      dealsWon: null;
+    }>;
+    followupsVsWonByOwner: null;
+    valueWonTrend: null;
+    openDealsByStage: null;
+  };
+  notAvailable: Record<string, string>;
+  flags: Record<SalesKpiKey | SalesChartKey, boolean>;
+  filters: {
+    departmentId: string | null;
+    personId: string | null;
+    departments: Array<{ id: string; name: string }>;
+    people: Array<{ id: string; name: string; departmentId: string | null }>;
+  };
+}
+
+/** Query of GET /insights/sales/dashboard. Every field only narrows or picks a period. */
+export interface SalesDashboardQuery {
+  period: SalesPeriodKind;
+  month?: string;
+  departmentId?: string;
+  personId?: string;
 }

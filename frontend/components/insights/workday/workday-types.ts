@@ -1,107 +1,52 @@
-/**
- * Response shape of GET /api/insights/workday, mirrored from the backend
- * (backend/src/modules/platform/insights/workday/workday-insights.types.ts).
- * The frontend never imports backend files; keep this copy in step by hand.
- */
-import type { DepartmentRef } from '../insights-types';
+// Response of GET /api/insights/workday/dashboard (insights dashboard 03,
+// Night Blue). Mirrors backend/src/modules/platform/insights/workday/workday-insights.types.ts
+// (the frontend never imports backend files). Counts and minutes only; a
+// number that cannot be worked out is null ("—"), never 0.
+import type { DashboardPeriodKind, DashboardSpan, DepartmentRef, SeriesBucket } from '../insights-types';
 
-export interface NowCounts {
-  working: number;
-  inMeeting: number;
-  onBreak: number;
-  away: number;
-  done: number;
-  /** Everyone who started work today: the five above added up. */
-  started: number;
-}
+export type WorkdayKpiKey = 'workingNow' | 'onBreak' | 'avgHoursPresent' | 'avgHoursTracked' | 'untrackedHours' | 'sessionsNotClosed';
+export type WorkdayChartKey = 'hoursByDay' | 'whereTheDayGoes' | 'hoursByDepartment' | 'hoursByPerson' | 'untrackedTrend' | 'notClosedByDepartment';
 
-export interface StartStopBucket {
-  /** Half-hour start, 'HH:mm' company time. */
-  from: string;
-  started: number;
-  stopped: number;
-}
+/** The Department filter's value for people with no department. */
+export const NO_DEPARTMENT_FILTER = '__none__';
 
-export interface WeekDay {
-  date: string;
-  /** People whose day ended normally that day; null for a day still ahead. */
-  people: number | null;
-  /** Average per person: work without meetings, meetings, breaks. Null when nobody is counted. */
-  workMinutes: number | null;
-  meetingMinutes: number | null;
-  breakMinutes: number | null;
-  /** People who started work that day but are not counted (day still open, or closed by the system). */
-  leftOut: number;
-}
-
-export interface BreakTypeRow {
-  type: string;
-  label: string;
-  /** Finished breaks of this kind with a planned length. */
-  breaks: number;
-  plannedMinutes: number;
-  realMinutes: number;
-  /** Of `breaks`, how many lasted longer than planned. */
-  ranOver: number;
-}
-
-export interface PersonDay {
-  userId: string;
-  name: string;
-  department: DepartmentRef;
-  started: string;
-  stopped: string | null;
-  workedMinutes: number | null;
-  breakMinutes: number | null;
-  meetingMinutes: number | null;
-  /** Why worked/breaks are "—": still open, or closed by the system. */
-  note: 'OPEN' | 'CLOSED_BY_SYSTEM' | null;
-}
-
-export interface ForgotRow {
-  userId: string;
-  name: string;
-  department: DepartmentRef;
-  date: string;
-  /** When the system closed it, 'HH:mm' company time. */
-  closedAt: string | null;
-  /** DAY_END = closed at the company day boundary; STOP_TIME = closed at the company stop time; OTHER = no reason stored. */
-  how: 'DAY_END' | 'STOP_TIME' | 'OTHER';
-}
-
-export interface WorkdayData {
-  /** The day the page is about ('yyyy-MM-dd', company time). */
-  date: string;
+export interface WorkdayDashboardData {
+  period: { kind: DashboardPeriodKind; from: string; to: string; until: string; key: string };
   today: string;
-  /** False for an earlier day: what people are doing right now is only known for today. */
-  isToday: boolean;
-  /** The full day the "yesterday" numbers, the start/stop chart and the person list use. */
-  day: string;
-  /** Monday to Sunday holding `date`. Counted up to `date`. */
-  week: { from: string; to: string };
-  numbers: {
+  kpis: {
     workingNow: number | null;
-    onBreakNow: number | null;
-    workedAverage: { minutes: number | null; people: number; leftOut: number };
-    breakAverage: { minutes: number | null; people: number };
-    forgotThisWeek: number;
-    meetingMinutesThisWeek: number;
+    onBreak: number | null;
+    startedToday: number | null;
+    avgHoursPresent: { minutes: number | null; days: number; span: DashboardSpan };
+    avgHoursTracked: { minutes: number | null; days: number; span: DashboardSpan; longRunningTimers: number; subLabel: string | null };
+    untrackedHours: { minutes: number | null; presentMinutes: number | null; days: number; span: DashboardSpan };
+    sessionsNotClosed: { value: number; daysStarted: number; span: DashboardSpan };
   };
-  /** Null for an earlier day. */
-  now: NowCounts | null;
-  startStop: {
-    buckets: StartStopBucket[];
-    /** People who started on `day` whose stop time is not shown (still open, or closed by the system). */
-    stopsLeftOut: number;
+  charts: {
+    hoursByDay: { bucket: SeriesBucket; rows: Array<{ key: string; presentMinutes: number | null; trackedMinutes: number | null; days: number }> };
+    whereTheDayGoes: {
+      span: DashboardSpan;
+      days: number;
+      split: { trackedMinutes: number; meetingMinutes: number; otherUntrackedMinutes: number; breakMinutes: number } | null;
+    };
+    hoursByDepartment: { span: DashboardSpan; rows: Array<DepartmentRef & { presentMinutes: number | null; trackedMinutes: number | null; days: number }> };
+    hoursByPerson: { span: DashboardSpan; rows: Array<{ userId: string; name: string; department: DepartmentRef; presentMinutes: number; trackedMinutes: number; days: number }> };
+    untrackedTrend: { bucket: SeriesBucket; rows: Array<{ key: string; untrackedMinutes: number | null; days: number }> };
+    notClosedByDepartment: { span: DashboardSpan; rows: Array<DepartmentRef & { dayEnd: number; stopTime: number; other: number }> };
   };
-  weekDays: WeekDay[];
-  breaks: {
-    rows: BreakTypeRow[];
-    /** Finished breaks this week with no planned length. */
-    withoutPlan: number;
-    /** Breaks still running, or in a day the system closed. */
-    leftOut: number;
+  /** "Needs attention", decided on the server. */
+  flags: Record<WorkdayKpiKey | WorkdayChartKey, boolean>;
+  filters: {
+    departmentId: string | null;
+    personId: string | null;
+    departments: Array<{ id: string; name: string }>;
+    people: Array<{ id: string; name: string; departmentId: string | null }>;
   };
-  people: PersonDay[];
-  forgot: ForgotRow[];
+}
+
+export interface WorkdayDashboardQuery {
+  period?: DashboardPeriodKind;
+  month?: string;
+  departmentId?: string;
+  personId?: string;
 }

@@ -1,6 +1,6 @@
-// Thin route adapter for the tickets overview (insights dashboard 04).
-import { TicketsInsightsScreen } from '@/components/insights/tickets/tickets-insights-screen';
+// Thin route adapter for dashboard 04, Work and Output (was Tickets; route and switch key unchanged).
+import { WorkDashboardScreen } from '@/components/insights/tickets/tickets-dashboard-screen';
 
 export default function TicketsInsightsPage() {
-  return <TicketsInsightsScreen />;
+  return <WorkDashboardScreen />;
 }

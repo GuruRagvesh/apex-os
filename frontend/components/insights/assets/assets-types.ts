@@ -1,96 +1,55 @@
-/**
- * Response shape of GET /api/insights/assets, mirrored from the backend
- * (backend/src/modules/platform/insights/assets/assets-insights.types.ts).
- * The frontend never imports backend files; keep this copy in step by hand.
- */
-import type { DepartmentRef } from '../insights-types';
+// Response shape of GET /api/insights/assets/dashboard (insights dashboard 07,
+// Night Blue). Mirrors backend/src/modules/platform/insights/assets/assets-insights.types.ts
+// (AssetsDashboardData); the frontend never imports backend files.
 
-export type OwnershipWord = 'OURS' | 'RENTED' | 'NOT_SET';
-export type RequestKind = 'NEW_ITEM' | 'REPLACEMENT' | 'SEVERAL_ITEMS' | 'REPAIR' | 'DAMAGE' | 'RETURN' | 'OTHER';
-export type CheckKind =
-  | 'TYPED_NAME'
-  | 'LINK_NOT_FOUND'
-  | 'HOLDER_LEFT'
-  | 'HR_TO_CONFIRM'
-  | 'UNCLEAR_RECORD'
-  | 'REPAIR_STILL_OPEN'
-  | 'REPAIR_NO_ITEM'
-  | 'RENT_NOT_PAID';
+export type AssetsKpiKey = 'totalAssets' | 'assigned' | 'spare' | 'inRepair' | 'pendingRequests' | 'monthlyRent';
+export type AssetsChartKey = 'rentByMonth' | 'assetsByStatus' | 'byDepartmentAndType' | 'assetsVsHeadcount' | 'requestsTrend' | 'repairByDepartment';
 
-export interface KindRow {
-  kind: string | null;
-  withPeople: number;
-  spare: number | null;
-  inRepair: number | null;
-}
-
-export interface RequestRow {
-  kind: RequestKind;
+export interface AssetsGroupRow {
+  key: string;
+  /** A department, "No department", "Holder not in Apex" or "Unassigned" (named by the server). */
   label: string;
-  requests: number;
-  oldest: string;
+  total: number;
+  counts: Record<string, number>;
 }
 
-export interface HolderItemRow {
-  id: string;
-  userId: string | null;
-  name: string;
-  link: 'LINKED' | 'TYPED_NAME' | 'LINK_NOT_FOUND';
-  department: DepartmentRef | null;
-  hasLeft: boolean | null;
-  assetCode: string;
-  kind: string | null;
-  item: string;
-  since: string;
-  ownership: OwnershipWord;
-  inRepair: boolean;
-}
-
-export interface RepairRow {
-  assetId: string;
-  assetCode: string;
-  kind: string | null;
-  item: string;
-  since: string | null;
-  days: number | null;
-}
-
-export interface RentMonth {
-  month: string;
-  rupees: number | null;
-  records: number;
-  paid: number;
-}
-
-export interface CheckRow {
-  kind: CheckKind;
-  label: string;
-  rule: string;
-  count: number;
-}
-
-export interface AssetsData {
+export interface AssetsDashboardData {
   today: string;
   month: { key: string; from: string; to: string; isCurrent: boolean };
   year: { label: string; from: string; to: string };
-  departmentView: boolean;
-  numbers: {
-    items: number | null;
-    withPeople: number;
+  /** False when anything narrows the view: Spare and rent are then null. */
+  wholeCompany: boolean;
+  kpis: {
+    totalAssets: number;
+    assigned: number;
     spare: number | null;
-    inRepair: number | null;
-    requestsWaiting: number;
-    rentThisMonth: number | null;
+    inRepair: number;
+    pendingRequests: { value: number; oldest: string | null };
+    monthlyRent: { rupees: number | null; records: number; paid: number } | null;
+    heldByLeavers: number;
+    longestRepairDays: number | null;
   };
-  rentRecords: { records: number; paid: number } | null;
-  longestRepairDays: number | null;
-  unclearItems: number | null;
-  leftOut: { holders: number; requests: number } | null;
-  kinds: KindRow[];
-  requests: RequestRow[];
-  holders: HolderItemRow[];
-  repairs: RepairRow[] | null;
-  rent: RentMonth[] | null;
-  checks: CheckRow[];
-  notes: { department: string | null; unlinked: string | null };
+  charts: {
+    rentByMonth: Array<{ month: string; rupees: number | null }> | null;
+    assetsByStatus: Array<{ state: string; label: string; count: number }>;
+    byDepartmentAndType: { types: Array<{ key: string; label: string }>; rows: AssetsGroupRow[] };
+    assetsVsHeadcount: Array<{ key: string; label: string; headcount: number; assets: number }>;
+    requestsTrend: Array<{ month: string; raised: number | null }>;
+    repairByDepartment: Array<{ key: string; label: string; inRepair: number }>;
+  };
+  /** "Needs attention", decided on the server. */
+  flags: Record<AssetsKpiKey | AssetsChartKey, boolean>;
+  filters: {
+    departmentId: string | null;
+    personId: string | null;
+    /** value 'none' = No department. */
+    departments: Array<{ value: string; label: string }>;
+    people: Array<{ id: string; name: string; departmentId: string | null }>;
+  };
+}
+
+export interface AssetsDashboardQuery {
+  month?: string;
+  departmentId?: string;
+  personId?: string;
 }
