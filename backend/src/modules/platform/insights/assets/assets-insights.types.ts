@@ -8,7 +8,7 @@
  *  - Person lists are A to Z by name.
  */
 import type { DepartmentRef } from '../attendance/attendance-insights.types';
-import type { CheckKind, OwnershipWord, RequestKind } from './assets.definitions';
+import type { AssetsChartKey, AssetsKpiKey, CheckKind, ItemState, OwnershipWord, RequestKind } from './assets.definitions';
 
 export interface KindRow {
   /** Item kind as named in Apex, e.g. "Laptop"; null = no kind set. */
@@ -106,4 +106,52 @@ export interface AssetsData {
   rent: RentMonth[] | null;
   checks: CheckRow[];
   notes: { department: string | null; unlinked: string | null };
+}
+
+// ── GET /api/insights/assets/dashboard (Night Blue) ─────────────────────────
+
+/** One group of chart 3: a department, "No department", "Holder not in Apex" or "Unassigned". */
+export interface AssetsGroupRow {
+  key: string;
+  label: string;
+  /** Items in the group; the groups add up to Total Assets. */
+  total: number;
+  /** Items per type key (see `types`). */
+  counts: Record<string, number>;
+}
+
+export interface AssetsDashboardData {
+  today: string;
+  month: { key: string; from: string; to: string; isCurrent: boolean };
+  year: { label: string; from: string; to: string };
+  /** False when anything narrows the view: then Spare and rent are null. */
+  wholeCompany: boolean;
+  kpis: {
+    totalAssets: number;
+    assigned: number;
+    spare: number | null;
+    inRepair: number;
+    pendingRequests: { value: number; oldest: string | null };
+    /** Null outside the whole-company view; rupees null when the month has no rent records. */
+    monthlyRent: { rupees: number | null; records: number; paid: number } | null;
+    heldByLeavers: number;
+    longestRepairDays: number | null;
+  };
+  charts: {
+    rentByMonth: Array<{ month: string; rupees: number | null }> | null;
+    assetsByStatus: Array<{ state: Exclude<ItemState, 'GONE'>; label: string; count: number }>;
+    byDepartmentAndType: { types: Array<{ key: string; label: string }>; rows: AssetsGroupRow[] };
+    assetsVsHeadcount: Array<{ key: string; label: string; headcount: number; assets: number }>;
+    requestsTrend: Array<{ month: string; raised: number | null }>;
+    repairByDepartment: Array<{ key: string; label: string; inRepair: number }>;
+  };
+  /** "Needs attention", decided on the server from ASSETS_FLAG_RULES. */
+  flags: Record<AssetsKpiKey | AssetsChartKey, boolean>;
+  filters: {
+    departmentId: string | null;
+    personId: string | null;
+    /** Department choices (value 'none' = No department), A to Z. */
+    departments: Array<{ value: string; label: string }>;
+    people: Array<{ id: string; name: string; departmentId: string | null }>;
+  };
 }

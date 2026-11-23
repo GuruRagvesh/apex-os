@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
 import { InsightsAvailabilityService } from '../insights-availability.service';
-import { MonthQuery } from '../insights.controller';
+import { DashboardQueryDto, MonthQuery } from '../insights.controller';
 import { AssetsInsightsService } from './assets-insights.service';
 
 /**
@@ -31,5 +31,17 @@ export class AssetsInsightsController {
   async overview(@CurrentUser() user: any, @Query() query: MonthQuery) {
     await this.availability.assertAvailable('assets', user);
     return this.assets.overview(user, query.month);
+  }
+
+  /**
+   * Dashboard 07 in the Night Blue layout: six KPIs, six charts, flags and
+   * filter choices. `month` picks the rent month and the year of charts 1
+   * and 5; `departmentId` ('none' = No department) and `personId` only narrow.
+   */
+  @Get('assets/dashboard')
+  @Header('Cache-Control', 'no-store')
+  async dashboard(@CurrentUser() user: any, @Query() query: DashboardQueryDto) {
+    await this.availability.assertAvailable('assets', user);
+    return this.assets.dashboard(user, { month: query.month, departmentId: query.departmentId, personId: query.personId });
   }
 }

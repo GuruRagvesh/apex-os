@@ -1,74 +1,63 @@
 /**
- * Response shape of GET /api/insights/people, mirrored from the backend
- * (backend/src/modules/platform/insights/people/people-insights.types.ts).
- * The frontend never imports backend files; keep this copy in step by hand.
+ * Response shape of GET /api/insights/people/dashboard, mirrored from the
+ * backend (backend/src/modules/platform/insights/people/people-insights.types.ts,
+ * PeopleDashboardData). The frontend never imports backend files; keep this
+ * copy in step by hand.
  */
-import type { DepartmentRef } from '../insights-types';
 
-export type StepState = 'DONE' | 'OPEN' | 'NONE';
-export type FinalPayState = 'NOT_STARTED' | 'ON_HOLD' | 'READY' | 'RELEASED' | 'CANCELLED' | 'NONE';
+export type PeopleDashboardPeriodKind = 'today' | 'week' | 'month' | 'year';
 
-export interface MonthPoint {
-  month: string;
-  countedOn: string | null;
-  people: number | null;
-  joined: number | null;
-  left: number | null;
+export type PeopleKpiKey = 'headcount' | 'joined' | 'left' | 'onProbation' | 'servingNotice' | 'peopleOnThreePlusAccounts';
+export type PeopleChartKey =
+  | 'joinersLeaversByMonth'
+  | 'headcountByDepartment'
+  | 'staffTypeByDepartment'
+  | 'accountsVsHoursByPerson'
+  | 'headcountTrend'
+  | 'probationEndingByDepartment';
+
+/** A department group: id, or "no-department" for the empty group, and its label. */
+export interface PeopleGroupRef {
+  id: string;
+  label: string;
 }
 
-export interface DepartmentCount extends DepartmentRef {
-  people: number;
-}
-
-export interface ComingRow {
-  userId: string;
-  name: string;
-  department: DepartmentRef;
-  kind: 'JOINING' | 'LEAVING' | 'MOVING';
-  date: string;
-  toDepartment: DepartmentRef | null;
-}
-
-export interface ExitRowView {
-  exitCaseId: string;
-  userId: string;
-  name: string;
-  department: DepartmentRef;
-  lastWorkingDay: string;
-  servingNotice: boolean;
-  handover: StepState;
-  assetsReturned: StepState;
-  otherChecks: { done: number; of: number };
-  finalPay: FinalPayState;
-}
-
-export interface StaffKind {
-  kind: string | null;
-  people: number;
-}
-
-export interface PeopleData {
-  date: string;
+export interface PeopleDashboardData {
+  period: { kind: PeopleDashboardPeriodKind; from: string; to: string; until: string; key: string };
   today: string;
-  isToday: boolean;
-  month: { from: string; to: string };
-  year: { label: string; from: string; to: string };
-  numbers: {
-    worksHere: number;
-    joinedThisMonth: number;
-    leftThisMonth: number;
+  reachesToday: boolean;
+  kpis: {
+    headcount: { value: number; leftOutNoDates: number; leftOutSignInOff: number };
+    joined: number;
+    left: number;
+    onProbation: { value: number; notRecorded: number } | null;
     servingNotice: number | null;
-    onProbation: number | null;
-    exitsNotFinished: number | null;
+    peopleOnThreePlusAccounts: null;
   };
-  leftOutNoDates: number;
-  leftOutSignInOff: number;
-  probationNotRecorded: number | null;
-  months: MonthPoint[];
-  departments: DepartmentCount[] | null;
-  coming: { from: string; to: string; rows: ComingRow[] } | null;
-  probationEnding: null;
-  probationEndingNote: string;
-  exits: ExitRowView[] | null;
-  staffKinds: StaffKind[] | null;
+  charts: {
+    joinersLeaversByMonth: { year: { label: string; from: string; to: string }; rows: Array<{ month: string; joined: number | null; left: number | null }> };
+    headcountByDepartment: { total: number; rows: Array<PeopleGroupRef & { people: number }> } | null;
+    staffTypeByDepartment: {
+      types: Array<{ key: string; label: string; people: number }>;
+      rows: Array<PeopleGroupRef & { total: number; byType: Record<string, number> }>;
+    } | null;
+    accountsVsHoursByPerson: null;
+    headcountTrend: { rows: Array<{ month: string; countedOn: string | null; people: number | null }> };
+    probationEndingByDepartment: null;
+  };
+  notAvailable: Record<'peopleOnThreePlusAccounts' | 'accountsVsHoursByPerson' | 'probationEndingByDepartment', string>;
+  flags: Record<PeopleKpiKey | PeopleChartKey, boolean>;
+  filters: {
+    departmentId: string | null;
+    personId: string | null;
+    departments: PeopleGroupRef[];
+    people: Array<{ id: string; name: string; departmentId: string }>;
+  };
+}
+
+export interface PeopleDashboardQuery {
+  period?: PeopleDashboardPeriodKind;
+  month?: string;
+  departmentId?: string;
+  personId?: string;
 }

@@ -1,6 +1,6 @@
-// Thin route adapter for the leave overview (insights dashboard 02).
-import { LeaveInsightsScreen } from '@/components/insights/leave/leave-insights-screen';
+// Thin route adapter for insights dashboard 02, Leave (Night Blue layout).
+import { LeaveDashboardScreen } from '@/components/insights/leave/leave-dashboard-screen';
 
 export default function LeaveInsightsPage() {
-  return <LeaveInsightsScreen />;
+  return <LeaveDashboardScreen />;
 }

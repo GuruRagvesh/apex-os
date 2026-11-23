@@ -201,3 +201,166 @@ export const NOW_LABELS: Record<NowState, string> = {
 };
 
 export const WORKDAY_DEFINITIONS = { numbers: WORKDAY_NUMBERS, now: NOW_LABELS, breaks: BREAK_LABELS, status: 'PROPOSED' as const };
+
+// ── Night Blue dashboard (one layout, six KPIs, six charts) ──────────────────
+//
+// Present, breaks, meetings and "sessions not closed" keep the rules above
+// (summarizeDay, nowStateOf). "Tracked" is new for this dashboard: ticket
+// hours, the same "Elapsed Hours" the ticket export prints (SPEC C1).
+//
+// Status: PROPOSED, awaiting owner approval. Every label, rule and threshold
+// below is a first proposal.
+
+/** KPI keys of the Night Blue workday dashboard, in hero order. */
+export const WORKDAY_KPI_KEYS = ['workingNow', 'onBreak', 'avgHoursPresent', 'avgHoursTracked', 'untrackedHours', 'sessionsNotClosed'] as const;
+export type WorkdayKpiKey = (typeof WORKDAY_KPI_KEYS)[number];
+
+/** Chart keys of the Night Blue workday dashboard, in slot order 1-6. */
+export const WORKDAY_CHART_KEYS = ['hoursByDay', 'whereTheDayGoes', 'hoursByDepartment', 'hoursByPerson', 'untrackedTrend', 'notClosedByDepartment'] as const;
+export type WorkdayChartKey = (typeof WORKDAY_CHART_KEYS)[number];
+
+/**
+ * Tracked time ("Hours Tracked", ticket hours). Same rows and arithmetic as
+ * TicketLedgerService.getEmployeeWorkSecondsMany (ticket-ledger.service.ts:478-493):
+ * ticket_time_logs rows with ownerType ASSIGNEE and countsAsWork = true; a
+ * closed row counts its durationSeconds, a running row (endedAt null) counts
+ * to now. Never derived from ticket start or submit times.
+ *
+ * NEW for this dashboard (awaiting approval): a row belongs to the person
+ * (ticket_time_logs.userId) and to the company day its timer STARTED on, the
+ * same start-time rule the ledger uses for its windows (ticket-ledger.service.ts:237-242).
+ */
+export const TRACKED_OWNER_TYPE = 'ASSIGNEE';
+
+export interface TrackedLog {
+  startedAt: Date;
+  endedAt: Date | null;
+  durationSeconds: number | null;
+  countsAsWork: boolean;
+}
+
+/** Seconds a ticket time log adds to tracked time at `now`. */
+export function trackedSecondsOf(log: TrackedLog, now: Date): number {
+  if (log.countsAsWork !== true) return 0;
+  if (log.endedAt) return log.durationSeconds ?? 0;
+  return Math.max(0, Math.floor((now.getTime() - log.startedAt.getTime()) / 1000));
+}
+
+/**
+ * Counted days. A person's day whose stored totals can be trusted
+ * (summarizeDay(...).measured: every session closed by the person). Present,
+ * tracked and untracked are all worked out on the same counted days, so they
+ * compare like for like. Days still open or closed by the system are left
+ * out (never guessed), exactly as "Avg. hours" always did.
+ *
+ * Untracked = present minus tracked, never below zero. For "Where the Day
+ * Goes" the untracked part is split into meetings first, then the rest, so
+ * the slices add up to present time plus breaks.
+ */
+export interface CountedDaySplit {
+  presentSeconds: number;
+  trackedSeconds: number;
+  untrackedSeconds: number;
+  /** Tracked, capped at present time (a timer left running can pass it). */
+  trackedInDaySeconds: number;
+  meetingUntrackedSeconds: number;
+  otherUntrackedSeconds: number;
+  breakSeconds: number;
+}
+
+export function splitCountedDay(day: { workedMinutes: number; breakMinutes: number; meetingMinutes: number }, trackedSeconds: number): CountedDaySplit {
+  const present = day.workedMinutes * 60;
+  const trackedInDay = Math.min(Math.max(0, trackedSeconds), present);
+  const untracked = present - trackedInDay;
+  const meeting = Math.min(day.meetingMinutes * 60, untracked);
+  return {
+    presentSeconds: present,
+    trackedSeconds,
+    untrackedSeconds: untracked,
+    trackedInDaySeconds: trackedInDay,
+    meetingUntrackedSeconds: meeting,
+    otherUntrackedSeconds: untracked - meeting,
+    breakSeconds: day.breakMinutes * 60,
+  };
+}
+
+/** The Department filter's choice for people with no department (owner rule: empty groups are never dropped). */
+export const NO_DEPARTMENT_FILTER = '__none__';
+
+/** The words on the Night Blue dashboard (labels exactly as SPEC). */
+export const DASHBOARD_NUMBERS: Array<{ id: WorkdayKpiKey; label: string; info: string; rule: string }> = [
+  { id: 'workingNow', label: 'Working Now', info: 'Workday running, not on a break, in a meeting or away.', rule: 'Right now: people whose workday is running and who are not on a break, in a meeting or away (nowStateOf). Shown only while the period includes today.' },
+  { id: 'onBreak', label: 'On Break', info: 'On a break right now. Meetings are not breaks.', rule: 'Right now: people on a break (nowStateOf). Shown only while the period includes today.' },
+  { id: 'avgHoursPresent', label: 'Avg Hours Present', info: 'Average work time per counted day, meetings included.', rule: 'Today: the last full day. Longer periods: every counted day. Work time includes meetings and idle time, not breaks.' },
+  { id: 'avgHoursTracked', label: 'Avg Hours Tracked', info: 'Average ticket timer time per counted day.', rule: 'Ticket hours (ASSIGNEE time logs that count as work, a running timer to now) started on counted days, averaged per counted day.' },
+  { id: 'untrackedHours', label: 'Untracked Hours', info: 'Work time with no ticket timer, all counted days added up.', rule: 'Per counted day: work time minus ticket hours, never below zero; added up over the period.' },
+  { id: 'sessionsNotClosed', label: 'Sessions Not Closed', info: 'Days the system ended because nobody ended them.', rule: 'Days that ended because the system closed the workday (the "Auto-closed days" rule). Today: Monday to today. A person archived is not counted.' },
+];
+
+export const DASHBOARD_CHARTS: Record<WorkdayChartKey, { title: string; info: string }> = {
+  hoursByDay: { title: 'Present vs Tracked Hours by Day', info: 'Average present and tracked hours per counted day.' },
+  whereTheDayGoes: { title: 'Where the Day Goes', info: 'Counted days split into tracked, meetings, other untracked time and breaks.' },
+  hoursByDepartment: { title: 'Present vs Tracked Hours by Department', info: 'Average present and tracked hours per counted day, by department.' },
+  hoursByPerson: { title: 'Hours Present vs Tracked by Person', info: 'One dot per person: average present and tracked hours per counted day.' },
+  untrackedTrend: { title: 'Untracked Hours Trend', info: 'Average untracked hours per counted day.' },
+  notClosedByDepartment: { title: 'Sessions Not Closed by Department', info: 'Days the system closed, by department and how.' },
+};
+
+/**
+ * "Needs attention" rules. The server decides every flag from these; the
+ * page only draws what it is sent. Avg Hours Tracked (this dashboard's
+ * "Total Hours" for ticket hours) follows the shared long-running timer rule
+ * (insights-shared.definitions.ts, LONG_RUNNING_TIMER_HOURS).
+ *
+ * Status: PROPOSED, awaiting owner approval.
+ */
+export const WORKDAY_FLAG_RULES = {
+  /** Untracked Hours is flagged when it is over this share of present hours on the same counted days. */
+  untrackedAboveShare: 0.4,
+  /** Sessions Not Closed is flagged when it is over this share of the days people started work in the same span. */
+  notClosedAboveShare: 0.1,
+  /** "Present vs Tracked Hours by Department" is flagged when a department tracks under this share of its present hours. */
+  departmentTrackedBelowShare: 0.5,
+  /** "Sessions Not Closed by Department" is flagged when a department has more than this many. */
+  departmentNotClosedAbove: 3,
+} as const;
+
+export const WORKDAY_FLAG_TEXT: Partial<Record<WorkdayKpiKey | WorkdayChartKey, string>> = {
+  avgHoursTracked: 'A ticket timer in scope has been running for more than 10 hours.',
+  untrackedHours: 'Untracked hours are over 40% of present hours.',
+  sessionsNotClosed: 'More than 10% of started days were closed by the system.',
+  hoursByDepartment: 'A department tracks under 50% of its present hours.',
+  notClosedByDepartment: 'A department has more than 3 sessions not closed.',
+};
+
+export interface WorkdayFlagInput {
+  /** Long-running timers in scope (isLongRunningTimer, insights-shared.definitions.ts). */
+  longRunningTimers: number;
+  presentMinutes: number;
+  untrackedMinutes: number | null;
+  sessionsNotClosed: number;
+  daysStarted: number;
+  departments: Array<{ presentMinutes: number | null; trackedMinutes: number | null }>;
+  notClosedByDepartment: Array<{ dayEnd: number; stopTime: number; other: number }>;
+}
+
+/** Applies WORKDAY_FLAG_RULES and the long-running timer rule. A number that is not known is never flagged. */
+export function workdayFlags(input: WorkdayFlagInput): Record<WorkdayKpiKey | WorkdayChartKey, boolean> {
+  const r = WORKDAY_FLAG_RULES;
+  return {
+    workingNow: false,
+    onBreak: false,
+    avgHoursPresent: false,
+    avgHoursTracked: input.longRunningTimers > 0,
+    untrackedHours: input.untrackedMinutes != null && input.presentMinutes > 0 && input.untrackedMinutes > input.presentMinutes * r.untrackedAboveShare,
+    sessionsNotClosed: input.daysStarted > 0 && input.sessionsNotClosed > input.daysStarted * r.notClosedAboveShare,
+    hoursByDay: false,
+    whereTheDayGoes: false,
+    hoursByDepartment: input.departments.some(
+      (d) => d.presentMinutes != null && d.trackedMinutes != null && d.presentMinutes > 0 && d.trackedMinutes < d.presentMinutes * r.departmentTrackedBelowShare,
+    ),
+    hoursByPerson: false,
+    untrackedTrend: false,
+    notClosedByDepartment: input.notClosedByDepartment.some((d) => d.dayEnd + d.stopTime + d.other > r.departmentNotClosedAbove),
+  };
+}
