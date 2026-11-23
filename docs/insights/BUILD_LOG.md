@@ -270,3 +270,22 @@ Cut from `feat/insights-06-people`. Question the page answers: "How did the work
 | `git diff --check 0c42ecbd HEAD` | clean |
 | My Attendance, Attendance Console, monthly report, prisma, app module, sidebar, settings | untouched by this change |
 | Screenshot | `docs/insights/screenshots/night-blue/01-attendance.png`. It was taken at 1440px from the local build, on a throwaway database, with synthetic people and records. |
+
+## Night Blue: Workday (`feat/insights-03-workday`, 23 Nov 2026)
+
+**Built**
+- Backend: `GET /insights/workday/dashboard` (`period`, `date`, `month`, `fy`, `departmentId` incl. `__none__` = "No department", `personId`). Six KPIs, six chart series, server-side flags, filter choices. Counting in `workday/workday-dashboard.ts`; rules, labels and flag rules in `workday.definitions.ts` (decisions WN1 to WN11, proposed). Tracked = ticket hours (ASSIGNEE, countsAsWork, running to now); the shared long-running timer rule flags Avg Hours Tracked. The older `GET /insights/workday` is kept (tested) but no longer called by the page.
+- Frontend: `components/insights/workday/workday-dashboard-screen.tsx` on `NightBlueDashboard`; the old screen and words file are removed; the route page is a thin adapter.
+- Docs: `NOT_AVAILABLE.md` (03: Business, Account filters), `DECISIONS.md` (Night Blue: Workday).
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Backend typecheck | PASS |
+| Frontend typecheck | errors only in not-yet-redesigned folders (data-health, leave, people, tickets); none in workday |
+| Unit `test/unit/insights*` | PASS, 199 of 199 (new `insights-workday-dashboard.spec.ts`: payload, flag boundaries, 10-hour boundary, "No department", scope and filters) |
+| PostgreSQL `i3` + `i3n` (throwaway, port 55476) | PASS, 54 of 54. `i3n` compares every number KPI with count-only SQL across nine scope/period cases, the 10-hour boundary, "No department", manager/team lead/employee scope, and no writes |
+| `verify-insights-night-blue.mjs` | workday checks PASS (6 KPI, 6 charts, flags from payload, page). One overall FAIL, "no green or amber status colours", comes from `leave/` and `data-health/` old screens, not workday |
+| ESLint (changed files) | 0 errors; backend warnings are the existing constructor-parameter `no-unused-vars` false positives |
+| `git diff --check 753c0952 HEAD` | clean |

@@ -7,7 +7,53 @@
  *  - Person lists are sorted A to Z by name.
  *  - Times are 'HH:mm' in company time; minutes are whole minutes.
  */
-import type { DepartmentRef } from '../attendance/attendance-insights.types';
+import type { DashboardPeriodKind, DashboardSpan, DepartmentRef, SeriesBucket } from '../attendance/attendance-insights.types';
+import type { WorkdayChartKey, WorkdayKpiKey } from './workday.definitions';
+
+// ── Night Blue dashboard: GET /api/insights/workday/dashboard ──────────────
+// Counts and minutes only; the page may show percentages. A department or
+// person group with an empty field is sent as its own group ("No department",
+// id null), never dropped.
+
+export interface WorkdayDashboardData {
+  period: { kind: DashboardPeriodKind; from: string; to: string; until: string; key: string };
+  today: string;
+  kpis: {
+    /** Right now; null when the period does not include today. */
+    workingNow: number | null;
+    onBreak: number | null;
+    /** Everyone who started work today (for the sub-label); null like the two above. */
+    startedToday: number | null;
+    /** Average per counted day over `span`. */
+    avgHoursPresent: { minutes: number | null; days: number; span: DashboardSpan };
+    /** This dashboard's "Total Hours" for ticket hours: the long-running timer rule applies here. */
+    avgHoursTracked: { minutes: number | null; days: number; span: DashboardSpan; longRunningTimers: number; subLabel: string | null };
+    /** Added up over the counted days of `span`. */
+    untrackedHours: { minutes: number | null; presentMinutes: number | null; days: number; span: DashboardSpan };
+    sessionsNotClosed: { value: number; daysStarted: number; span: DashboardSpan };
+  };
+  charts: {
+    hoursByDay: { bucket: SeriesBucket; rows: Array<{ key: string; presentMinutes: number | null; trackedMinutes: number | null; days: number }> };
+    whereTheDayGoes: {
+      span: DashboardSpan;
+      days: number;
+      split: { trackedMinutes: number; meetingMinutes: number; otherUntrackedMinutes: number; breakMinutes: number } | null;
+    };
+    hoursByDepartment: { span: DashboardSpan; rows: Array<DepartmentRef & { presentMinutes: number | null; trackedMinutes: number | null; days: number }> };
+    hoursByPerson: { span: DashboardSpan; rows: Array<{ userId: string; name: string; department: DepartmentRef; presentMinutes: number; trackedMinutes: number; days: number }> };
+    untrackedTrend: { bucket: SeriesBucket; rows: Array<{ key: string; untrackedMinutes: number | null; days: number }> };
+    notClosedByDepartment: { span: DashboardSpan; rows: Array<DepartmentRef & { dayEnd: number; stopTime: number; other: number }> };
+  };
+  /** "Needs attention", decided on the server from WORKDAY_FLAG_RULES and the long-running timer rule. */
+  flags: Record<WorkdayKpiKey | WorkdayChartKey, boolean>;
+  filters: {
+    /** The applied filters; '__none__' is the "No department" choice. */
+    departmentId: string | null;
+    personId: string | null;
+    departments: Array<{ id: string; name: string }>;
+    people: Array<{ id: string; name: string; departmentId: string | null }>;
+  };
+}
 
 export interface NowCounts {
   working: number;

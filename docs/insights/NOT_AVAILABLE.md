@@ -25,7 +25,8 @@ Items on the Night Blue dashboards that cannot be computed from stored data. Eac
 
 ## 03 Workday
 
-- (none yet)
+- Business filter: rendered disabled with the single option "All". The schema has no `Business` model and `User` has no business field.
+- Account filter: rendered disabled with the single option "All". The schema has no `Account` (client account) model and `User` has no account field.
 
 ## 05 Accounts and Projects
 
