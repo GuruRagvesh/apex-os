@@ -8,7 +8,8 @@
 //   kpiValueFontSize     CSS font-size that keeps a KPI number on one line inside its card
 //   fitFontSize          the same for any text and room (the donut's centre number)
 //   valueAxisWidth       width of a numeric axis that fits its longest tick
-//   wrapCategoryLabel    a category label broken into lines that fit a width (never dropped)
+//   wrapCategoryLabel    a category label broken between words to fit a width, shrunk to 10px
+//                        before any word is split (never dropped)
 //   placeScatterLabels   one label per dot where it fits without touching another label,
 //                        a dot or the edge; dots without room keep their tooltip
 
@@ -25,6 +26,20 @@ export function textWidth(text: string, fontSize: number): number {
   let em = 0;
   for (const ch of text) em += charEm(ch);
   return em * fontSize;
+}
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * Width of a line of regular-weight text in the page's font, measured with a canvas
+ * (3% spare); the estimate (textWidth) where there is no document (server render).
+ */
+export function measuredTextWidth(text: string, fontSize: number): number {
+  if (typeof document === 'undefined') return textWidth(text, fontSize);
+  if (measureCtx === undefined) measureCtx = document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return textWidth(text, fontSize);
+  measureCtx.font = `400 ${fontSize}px ${getComputedStyle(document.body).fontFamily}`;
+  return measureCtx.measureText(text).width * 1.03;
 }
 
 /**
@@ -63,30 +78,47 @@ function niceCeil(v: number): number {
   return Math.ceil(v / p) * p;
 }
 
+export interface WrappedLabel {
+  lines: string[];
+  fontSize: number;
+}
+
 /**
- * Break a category label into lines no wider than `maxWidth`: by words first; a word
- * wider than the line is split with a hyphen. Every label is kept (nothing is dropped).
+ * Lay a category label out in lines no wider than `maxWidth`, keeping every label:
+ *   1. break only between words, at `fontSize`;
+ *   2. if one word is still too wide, shrink THIS label in 0.5px steps down to
+ *      `floor` (10px), still breaking only between words;
+ *   3. only if a word does not fit even at `floor`, split it with a hyphen (at `floor`).
  */
-export function wrapCategoryLabel(label: string, maxWidth: number, fontSize: number): string[] {
+export function wrapCategoryLabel(label: string, maxWidth: number, fontSize: number, floor: number): WrappedLabel {
+  const words = label.split(/\s+/).filter(Boolean);
+  for (let size = fontSize; size >= floor; size -= 0.5) {
+    if (words.every((w) => measuredTextWidth(w, size) <= maxWidth)) return { lines: breakLines(label, maxWidth, size), fontSize: size };
+  }
+  return { lines: breakLines(label, maxWidth, floor), fontSize: floor };
+}
+
+/** Greedy line breaking between words; a word longer than a line is split with a hyphen. */
+function breakLines(label: string, maxWidth: number, fontSize: number): string[] {
   const width = Math.max(maxWidth, fontSize * 2);
   const lines: string[] = [];
   let line = '';
   const push = (word: string) => {
     const joined = line ? `${line} ${word}` : word;
-    if (textWidth(joined, fontSize) <= width) {
+    if (measuredTextWidth(joined, fontSize) <= width) {
       line = joined;
       return;
     }
     if (line) lines.push(line);
     line = '';
-    if (textWidth(word, fontSize) <= width) {
+    if (measuredTextWidth(word, fontSize) <= width) {
       line = word;
       return;
     }
     // A word longer than the line: split it, keeping a hyphen at each break.
     let part = '';
     for (const ch of word) {
-      if (part && textWidth(`${part}${ch}-`, fontSize) > width) {
+      if (part && measuredTextWidth(`${part}${ch}-`, fontSize) > width) {
         lines.push(`${part}-`);
         part = '';
       }

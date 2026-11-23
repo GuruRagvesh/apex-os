@@ -12,7 +12,9 @@
 //       falling outside its SVG;
 //   (d) a category axis (departments: DepartmentColumnChart x axis,
 //       HorizontalBarChart y axis) showing fewer tick labels than it has categories;
-//   (e) horizontal scrolling of the page or of any box around the dashboard.
+//   (e) horizontal scrolling of the page or of any box around the dashboard;
+//   (f) a department axis label split inside a word (hyphen) at more than 10px: the
+//       kit must first shrink that label, down to 10px, breaking only between words.
 //
 // Explicitly not checked:
 //   - the visually hidden chart tables (`.sr-only`): hidden on purpose, for screen readers;
@@ -163,6 +165,16 @@ function inspectPage() {
     const want = Number(fig.dataset.nbCategories);
     const shown = [...fig.querySelectorAll(`.recharts-${axis}Axis .recharts-cartesian-axis-tick text`)].filter((t) => t.textContent.trim() && visible(t)).length;
     if (shown < want) out.push({ kind: 'category axis drops labels', where: where(fig), text: `${shown} of ${want} labels on the ${axis} axis` });
+  }
+
+  // (f) a department axis label split inside a word while it could still shrink: the kit
+  // shrinks a label to 10px before any hyphenated break (marked data-nb-axis-tick).
+  for (const t of root.querySelectorAll('text[data-nb-axis-tick]')) {
+    if (!visible(t)) continue;
+    const size = parseFloat(t.getAttribute('font-size') ?? '0');
+    if ([...t.querySelectorAll('tspan')].some((s) => s.textContent.endsWith('-')) && size > 10) {
+      out.push({ kind: 'axis label split inside a word above 10px', where: where(t), text: `${short([...t.querySelectorAll('tspan')].map((s) => s.textContent).join(' '))} at ${size}px` });
+    }
   }
 
   // (e) horizontal scroll: the page, and every box from the dashboard up.

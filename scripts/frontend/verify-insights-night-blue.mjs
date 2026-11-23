@@ -91,7 +91,7 @@ check('layout: charts typed Six<ChartSlot>', layout.includes('charts: Six<ChartS
 check('layout: every KPI renders a KpiCard', /kpis\.map\([^)]*\)\s*=>\s*\(\s*<KpiCard/.test(layout));
 check('layout: every chart renders a ChartCard', /charts\.map\(/.test(layout) && layout.includes('<ChartCard {...card}>'));
 check('layout: wide-narrow rows on a 3-column grid, 12px gap', layout.includes(':grid-cols-3') && layout.includes(":col-span-2'") && read(path.join(kitDir, 'tokens.ts')).includes('NB_GAP = 12'));
-check('layout: columns follow the dashboard width (container queries), not the window', layout.includes('[container-type:inline-size]') && !/(sm|md|lg|xl):grid-cols/.test(layout));
+check('layout: columns follow the dashboard width (container queries), not the window', layout.includes('[container-type:inline-size]') && !/\b(sm|md|lg|xl):grid-cols/.test(layout));
 
 // ── Every dashboard passes exactly 6 KPIs and 6 charts ─────────────────────
 const files = walk(kitDir);
@@ -133,6 +133,14 @@ for (const f of files) {
 check('no text under 11.5px', small.length === 0, small.join(', '));
 const tokens = read(path.join(kitDir, 'tokens.ts'));
 check('tokens: min text 11.5', tokens.includes('min: 11.5'));
+// The one exception to 11.5px (owner's instruction): a department axis tick label may
+// shrink to 10px before a word is split. Only NB_TEXT.axisFloor may be under 11.5, and
+// only the axis-label layout may read it.
+const textBlock = tokens.slice(tokens.indexOf('export const NB_TEXT'), tokens.indexOf('} as const', tokens.indexOf('export const NB_TEXT')));
+const under = [...textBlock.matchAll(/^\s*(\w+):\s*([\d.]+)/gm)].filter((m) => Number(m[2]) < 11.5).map((m) => `${m[1]}: ${m[2]}`);
+check('only axisFloor (10px, axis tick labels) is under 11.5px', under.length === 1 && under[0] === 'axisFloor: 10', under.join(', '));
+const floorUsers = files.filter((f) => !f.endsWith('tokens.ts') && read(f).includes('axisFloor')).map(rel);
+check('axisFloor is used only for department axis tick labels (wrapCategoryLabel in charts.tsx)', floorUsers.length === 1 && floorUsers[0].endsWith('components/insights/charts.tsx') && (read(path.join(kitDir, 'charts.tsx')).match(/axisFloor/g) ?? []).length === (read(path.join(kitDir, 'charts.tsx')).match(/wrapCategoryLabel\([^)]*NB_TEXT\.axisFloor\)/g) ?? []).length, floorUsers.join(', '));
 check('tokens: series colours in order', tokens.includes("['#0A1F5C', '#2447B8', '#22C3B6', '#7FA3F0', '#A7E8E1', '#D5D9E2']"));
 check('tokens: alert shadow as approved', tokens.includes("'0 0 0 4px rgba(229,72,77,.22), 0 0 26px 2px rgba(229,72,77,.7)'"));
 check('no green or amber status colours', !files.some((f) => /--(success|warning)-/.test(read(f))));
@@ -146,7 +154,7 @@ for (const name of ['ColumnChartBase', 'DonutChart', 'ScatterChart', 'LineChart'
 check('ColumnChart and DepartmentColumnChart are the one column chart', charts.includes('return <ColumnChartBase {...props} />;') && charts.includes('return <ColumnChartBase {...props} categories />;'));
 check('category axes keep every label (interval 0, wrapped ticks)', (charts.match(/interval=\{0\}/g) ?? []).length >= 2 && charts.includes('wrapCategoryLabel'));
 check('scatter names placed clear of each other and the edges', charts.includes('placeScatterLabels') && !charts.includes('LabelList'));
-check('no truncated text in the kit (ellipsis or line clamp)', !files.some((f) => /truncate|line-clamp|text-ellipsis/.test(read(f))), files.filter((f) => /truncate|line-clamp|text-ellipsis/.test(read(f))).map(rel).join(', '));
+check('no truncated text in the kit (ellipsis or line clamp)', !files.some((f) => /\btruncate\b|line-clamp|text-ellipsis/.test(read(f))), files.filter((f) => /\btruncate\b|line-clamp|text-ellipsis/.test(read(f))).map(rel).join(', '));
 const filterBar = read(path.join(kitDir, 'filter-bar.tsx'));
 check('filters: Business, Department, Account, Period, Person in order', /Business[\s\S]*Department[\s\S]*Account[\s\S]*Period[\s\S]*Person/.test(filterBar.slice(filterBar.indexOf('export function FilterBar'))));
 check('filters: Business and Account disabled with "All"', filterBar.includes("options: [{ value: 'all', label: 'All' }], disabled: true") && (filterBar.match(/select=\{ALL_ONLY\}/g) ?? []).length === 2);
@@ -172,6 +180,28 @@ check('chart card: 5x16 brand marker and fixed height', read(path.join(kitDir, '
     check(`formatYearSpan(${JSON.stringify(span)}) is "${expected}"`, got === expected, `got "${got}"`);
   }
   check('formatYearSpan hard-codes no month name', !/April|March/.test(block(formatTs, formatTs.indexOf('{', formatTs.indexOf(')', formatTs.indexOf('export function formatYearSpan('))))));
+}
+
+// ── wrapCategoryLabel: break between words, shrink to 10px, hyphen last ─────
+// chart-layout.ts has no imports; with no document (here) it measures with its
+// built-in estimate (textWidth), so the widths below are worked out the same way.
+{
+  const source = stripTypeScriptTypes(read(path.join(kitDir, 'chart-layout.ts'))).replace(/^export /gm, '');
+  const { wrapCategoryLabel, textWidth } = new Function(`${source}\nreturn { wrapCategoryLabel, textWidth };`)();
+  const w = (s, size) => textWidth(s, size);
+  const hyphenated = (r) => r.lines.some((l) => l.endsWith('-'));
+  // 1. Two words that do not fit on one line: broken between them, size kept.
+  let r = wrapCategoryLabel('Gamma Desk', w('Gamma', 12) + 1, 12, 10);
+  check('axis label: two words break between words at full size', r.fontSize === 12 && r.lines.join('|') === 'Gamma|Desk' && !hyphenated(r), JSON.stringify(r));
+  // 2. One word too wide at 12px but fitting at 10px: shrunk, not split.
+  r = wrapCategoryLabel('Unassigned', (w('Unassigned', 12) + w('Unassigned', 10)) / 2, 12, 10);
+  check('axis label: a long word shrinks (10–12px) before it is split', r.fontSize < 12 && r.fontSize >= 10 && r.lines.length === 1 && !hyphenated(r), JSON.stringify(r));
+  // 3. A word that does not fit even at 10px: split with a hyphen, at 10px.
+  r = wrapCategoryLabel('Unassigned', w('Unassigned', 10) * 0.6, 12, 10);
+  check('axis label: a word too wide at 10px is split with a hyphen, at 10px', r.fontSize === 10 && hyphenated(r), JSON.stringify(r));
+  // 4. Never dropped: every label keeps all its letters.
+  r = wrapCategoryLabel('No department', w('No', 10), 12, 10);
+  check('axis label: never dropped (all letters kept)', r.lines.join('').replace(/-/g, '').replace(/\s/g, '') === 'Nodepartment', JSON.stringify(r));
 }
 
 // ── Not-available register ─────────────────────────────────────────────────
