@@ -34,7 +34,7 @@ import {
   YAxis,
   ZAxis,
 } from 'recharts';
-import { placeScatterLabels, textWidth, valueAxisWidth, wrapCategoryLabel } from './chart-layout';
+import { fitFontSize, placeScatterLabels, textWidth, valueAxisWidth, wrapCategoryLabel } from './chart-layout';
 import { DASH, formatNumber } from './format';
 import { HiddenTable } from './kit-parts';
 import { NB, NB_TEXT, seriesColour } from './tokens';
@@ -217,7 +217,10 @@ export function DonutChart({ slices, centreValue, centreLabel, ariaLabel, valueF
   const pct = (v: number) => (total > 0 ? `${Math.round((v / total) * 100)}%` : DASH);
   return (
     <figure className="flex h-full min-h-0 flex-col gap-3">
-      <div role="img" aria-label={ariaLabel} className="relative min-h-0 flex-1">
+      {/* A size container: the centre number is sized to the hole (about 57% of the
+          drawing's shorter side; 48cqmin leaves a margin) and its small label is left out
+          when the hole is too small for it (the legend and the table still say it). */}
+      <div role="img" aria-label={ariaLabel} className="relative min-h-0 flex-1 [container-type:size]">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie data={slices} dataKey="value" nameKey="label" innerRadius="62%" outerRadius="92%" paddingAngle={1} stroke={NB.card} isAnimationActive={false}>
@@ -229,10 +232,12 @@ export function DonutChart({ slices, centreValue, centreLabel, ariaLabel, valueF
           </PieChart>
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center" aria-hidden="true">
-          <span className="font-bold tabular-nums" style={{ fontSize: NB_TEXT.title, color: NB.text }}>
+          <span className="font-bold tabular-nums" style={{ fontSize: fitFontSize(centreValue, '48cqmin', NB_TEXT.title, NB_TEXT.min), color: NB.text }}>
             {centreValue}
           </span>
-          <span style={{ fontSize: NB_TEXT.min, color: NB.muted }}>{centreLabel}</span>
+          <span className="[@container(max-height:120px)]:hidden [@container(max-width:120px)]:hidden" style={{ fontSize: NB_TEXT.min, color: NB.muted }}>
+            {centreLabel}
+          </span>
         </div>
       </div>
       <ul className="flex flex-col gap-1" aria-hidden="true">
