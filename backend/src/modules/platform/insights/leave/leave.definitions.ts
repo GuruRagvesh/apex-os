@@ -161,4 +161,149 @@ export const LEAVE_KIND_LABELS: Record<LeaveKind, string> = {
   UNPAID: 'Unpaid leave',
 };
 
-export const LEAVE_DEFINITIONS = { numbers: LEAVE_NUMBERS, kinds: LEAVE_KIND_LABELS, status: 'PROPOSED' as const };
+// ── Night Blue dashboard (one layout, six KPIs, six charts) ──────────────────
+
+/** KPI keys of the Night Blue leave dashboard, in hero order. */
+export const LEAVE_KPI_KEYS = ['onLeaveToday', 'pendingRequests', 'leaveDays', 'unpaidDays', 'offNextWeek', 'avgApprovalTime'] as const;
+export type LeaveKpiKey = (typeof LEAVE_KPI_KEYS)[number];
+
+/** Chart keys of the Night Blue leave dashboard, in slot order 1-6. */
+export const LEAVE_CHART_KEYS = [
+  'byMonth',
+  'byType',
+  'paidVsUnpaidByDepartment',
+  'leaveVsHeadcount',
+  'approvalTimeTrend',
+  'pendingByDepartment',
+] as const;
+export type LeaveChartKey = (typeof LEAVE_CHART_KEYS)[number];
+
+/**
+ * Department filter value for people with no department (the empty-group
+ * rule, insights-shared.definitions.ts EMPTY_GROUP_LABEL). It only narrows.
+ */
+export const NO_DEPARTMENT_FILTER = 'no-department';
+
+/**
+ * Approval time of one request, in hours: from the moment it was sent
+ * (createdAt) to its final approval (approvedAt). approvedAt carries the
+ * final approval on every approval path (leave.service.ts approve(),
+ * leave-settlement.service.ts). Null when the request is not approved or has
+ * no approval time stored.
+ *
+ * Status: NEW definition, PROPOSED, awaiting owner approval.
+ */
+export function approvalHours(row: { status: string; createdAt: Date; approvedAt: Date | null }): number | null {
+  if (row.status !== 'APPROVED' || row.approvedAt == null) return null;
+  return Math.max(0, row.approvedAt.getTime() - row.createdAt.getTime()) / 3_600_000;
+}
+
+/**
+ * The words on the Night Blue dashboard. Status: PROPOSED.
+ *
+ * "Now" numbers (On Leave Today, Pending Requests, Off Next Week) are as of
+ * company today whatever period is picked. The period numbers (Leave Days,
+ * Unpaid Days, Avg Approval Time) and the charts follow the Period filter.
+ */
+export const LEAVE_DASHBOARD_NUMBERS: NumberDefinition[] = [
+  { id: 'onLeaveToday', label: 'On Leave Today', info: 'People on approved leave today, paid or unpaid. A half day counts as half.', rule: 'As L1: approved requests covering company today, at most 1 a person, a half day 0.5. Not the period.' },
+  { id: 'pendingRequests', label: 'Pending Requests', info: 'Leave requests waiting for a decision now.', rule: "As L4: PENDING requests of people in scope; in the company view the reader's own are left out. Not the period." },
+  { id: 'leaveDays', label: 'Leave Days', info: 'Paid leave days in the period, past days only. A half day counts as half.', rule: 'As L7: paidLeave of stored day records from the period start to the earlier of its end and yesterday.' },
+  { id: 'unpaidDays', label: 'Unpaid Days', info: 'Unpaid leave days in the period, past days only. A half day counts as half.', rule: 'As L7: unpaidLeave of stored day records over the same days as Leave Days.' },
+  { id: 'offNextWeek', label: 'Off Next Week', info: 'People with approved leave on any day next week, Monday to Sunday.', rule: 'As L9: distinct people with approved leave touching next week (the week after company today).' },
+  { id: 'avgApprovalTime', label: 'Avg Approval Time', info: 'Average time from sending a request to its final approval.', rule: 'NEW, proposed: approved requests whose approvedAt falls in the period; average of approvedAt minus createdAt.' },
+];
+
+export const LEAVE_DASHBOARD_CHARTS: Record<LeaveChartKey, { title: string; info: string }> = {
+  byMonth: { title: 'Leave Days by Month', info: 'Paid and unpaid leave days per month of the year that holds the period, from day records.' },
+  byType: { title: 'Leave Days by Type', info: 'Approved leave starting in the period, in days, by kind (L8).' },
+  paidVsUnpaidByDepartment: { title: 'Paid vs Unpaid Leave Days by Department', info: 'The Leave Days and Unpaid Days of the period, split by department.' },
+  leaveVsHeadcount: { title: 'Leave Days vs Headcount by Department', info: 'Paid plus unpaid leave days in the period against active people now, per department.' },
+  approvalTimeTrend: { title: 'Approval Time Trend', info: 'Average approval time of requests approved in each month of the year.' },
+  pendingByDepartment: { title: 'Pending Requests by Department', info: 'Requests waiting now, by who they wait for (L5), per department.' },
+};
+
+/**
+ * "Needs attention" rules. The server decides every flag from these; the page
+ * only draws what it is sent. A number that is not known is never flagged.
+ *
+ * Status: PROPOSED, awaiting owner approval. The thresholds are a first
+ * proposal; changing a number here changes the flag everywhere.
+ */
+export const LEAVE_FLAG_RULES = {
+  /** On Leave Today is flagged when it is over this share of active headcount in scope. */
+  onLeaveTodayAboveShare: 0.2,
+  /** Pending Requests is flagged when the oldest request has waited more than this many company days. */
+  pendingOldestAboveDays: 3,
+  /** Unpaid Days is flagged when it is over this share of paid plus unpaid leave days. */
+  unpaidAboveShare: 0.25,
+  /** Off Next Week is flagged when it is over this share of active headcount in scope. */
+  offNextWeekAboveShare: 0.2,
+  /** Avg Approval Time is flagged when it is over this many hours. */
+  avgApprovalAboveHours: 48,
+  /** "Paid vs Unpaid … by Department" is flagged when any department's unpaid days are over this share of its leave days. */
+  departmentUnpaidAboveShare: 0.25,
+  /** "Approval Time Trend" is flagged when the latest month with approvals averages over this many hours. */
+  trendLatestAboveHours: 48,
+  /** "Pending Requests by Department" is flagged when any department has a request waiting more than this many days. */
+  departmentPendingOldestAboveDays: 3,
+} as const;
+
+export const LEAVE_FLAG_TEXT: Partial<Record<LeaveKpiKey | LeaveChartKey, string>> = {
+  onLeaveToday: 'More than 20% of people are on leave today.',
+  pendingRequests: 'A request has waited more than 3 days.',
+  unpaidDays: 'Unpaid days are over 25% of leave days.',
+  offNextWeek: 'More than 20% of people are off next week.',
+  avgApprovalTime: 'Approval takes more than 48 hours on average.',
+  paidVsUnpaidByDepartment: "A department's unpaid days are over 25% of its leave days.",
+  approvalTimeTrend: 'The latest month averages more than 48 hours to approve.',
+  pendingByDepartment: 'A department has a request waiting more than 3 days.',
+};
+
+export interface LeaveFlagInput {
+  onLeaveToday: number;
+  offNextWeek: number;
+  headcount: number;
+  pendingOldestWaitDays: number | null;
+  leaveDays: number | null;
+  unpaidDays: number | null;
+  avgApprovalHours: number | null;
+  departments: Array<{ paid: number; unpaid: number }> | null;
+  /** In month order; null where a month has no approvals. */
+  trendHours: Array<number | null>;
+  pendingByDepartment: Array<{ oldestWaitDays: number | null }>;
+}
+
+const over = (value: number | null | undefined, limit: number) => value != null && value > limit;
+const shareOver = (part: number | null, whole: number | null, share: number) =>
+  part != null && whole != null && whole > 0 && part > whole * share;
+
+/** Applies LEAVE_FLAG_RULES. */
+export function leaveFlags(input: LeaveFlagInput): Record<LeaveKpiKey | LeaveChartKey, boolean> {
+  const r = LEAVE_FLAG_RULES;
+  const settled = input.leaveDays != null && input.unpaidDays != null ? input.leaveDays + input.unpaidDays : null;
+  const latest = [...input.trendHours].reverse().find((h) => h != null) ?? null;
+  return {
+    onLeaveToday: shareOver(input.onLeaveToday, input.headcount, r.onLeaveTodayAboveShare),
+    pendingRequests: over(input.pendingOldestWaitDays, r.pendingOldestAboveDays),
+    leaveDays: false,
+    unpaidDays: shareOver(input.unpaidDays, settled, r.unpaidAboveShare),
+    offNextWeek: shareOver(input.offNextWeek, input.headcount, r.offNextWeekAboveShare),
+    avgApprovalTime: over(input.avgApprovalHours, r.avgApprovalAboveHours),
+    byMonth: false,
+    byType: false,
+    paidVsUnpaidByDepartment: (input.departments ?? []).some((d) => shareOver(d.unpaid, d.paid + d.unpaid, r.departmentUnpaidAboveShare)),
+    leaveVsHeadcount: false,
+    approvalTimeTrend: over(latest, r.trendLatestAboveHours),
+    pendingByDepartment: input.pendingByDepartment.some((d) => over(d.oldestWaitDays, r.departmentPendingOldestAboveDays)),
+  };
+}
+
+export const LEAVE_DEFINITIONS = {
+  numbers: LEAVE_NUMBERS,
+  kinds: LEAVE_KIND_LABELS,
+  dashboard: LEAVE_DASHBOARD_NUMBERS,
+  dashboardCharts: LEAVE_DASHBOARD_CHARTS,
+  flagRules: LEAVE_FLAG_RULES,
+  status: 'PROPOSED' as const,
+};

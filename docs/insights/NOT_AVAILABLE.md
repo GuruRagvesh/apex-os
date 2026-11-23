@@ -9,15 +9,25 @@ Items on the Night Blue dashboards that cannot be computed from stored data. Eac
 
 ## 02 Leave
 
-- (none yet)
+- Business filter (rendered disabled, "All"): needs a `Business` model and a business field on `User`.
+- Account filter (rendered disabled, "All"): needs an `Account` (client account) model and an account field on `User`.
 
 ## 10 Data Health
 
-- (none yet)
+- Business filter: rendered disabled with the single option "All". needs a `Business` model (none in the schema; `User` has no business field).
+- Account filter: rendered disabled with the single option "All". needs an `Account` (client account) model (none in the schema).
+- Open Issues Trend, past month ends for Tickets Missing Fields, People Missing Details and Months Not Closed: needs a history of past values (no audit of `Ticket` field changes, `User` profile changes or `AttendanceMonthClose` status changes). The trend draws only Timers Over 10 Hours (`ticket_time_logs`) and Reviews Over 2 Days (`review_cycle_logs`), which keep start and end times.
 
 ## 04 Work and Output
 
-- (none yet)
+- Outputs Delivered (KPI): needs a `Deliverable` model or an output quantity field on `Ticket`.
+- Avg Hours per Output (KPI): needs Outputs Delivered (a `Deliverable` model or an output quantity on `Ticket`).
+- Automatable Hours (KPI): needs an automation rating field on `Ticket` or `TaskType`.
+- Hours and Outputs by Department (chart 3), outputs series: needs a `Deliverable` model or an output quantity on `Ticket` (the hours series is shown).
+- Hours vs Outputs by Person (chart 4): needs a `Deliverable` model or an output quantity on `Ticket`.
+- Avg Hours per Output Trend (chart 5): needs a `Deliverable` model or an output quantity on `Ticket`.
+- Hours by Automation Rating (chart 6): needs an automation rating field on `Ticket` or `TaskType`.
+- Business and Account filters: need a `Business` model and an `Account` model (rendered disabled with "All").
 
 ## 06 People
 

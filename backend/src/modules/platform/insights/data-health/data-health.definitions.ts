@@ -274,3 +274,238 @@ export const DATA_HEALTH_DEFINITIONS = {
   numbers: DATA_HEALTH_NUMBERS,
   status: 'PROPOSED' as const,
 };
+
+// ── Night Blue dashboard (one layout, six KPIs, six charts) ──────────────────
+//
+// Status: PROPOSED, awaiting owner approval (new definitions, 21 Nov 2026).
+// "People Missing Details" and "Months Not Closed" keep the rules above
+// (missingDetails; H10). The other four counts and every flag rule are new.
+
+/** KPI keys of the Night Blue data health dashboard, in hero order. */
+export const DATA_HEALTH_KPI_KEYS = [
+  'ticketsMissingFields',
+  'selfApprovals',
+  'longTimers',
+  'slowReviews',
+  'peopleMissing',
+  'monthsNotClosed',
+] as const;
+export type DataHealthKpiKey = (typeof DATA_HEALTH_KPI_KEYS)[number];
+
+/** Chart keys of the Night Blue data health dashboard, in slot order 1-6. */
+export const DATA_HEALTH_CHART_KEYS = [
+  'issuesByMonth',
+  'issuesByType',
+  'issuesByDepartment',
+  'ticketsVsIssues',
+  'openIssuesTrend',
+  'selfApprovalsByDepartment',
+] as const;
+export type DataHealthChartKey = (typeof DATA_HEALTH_CHART_KEYS)[number];
+
+/** Issue types tied to a person, so to a department. Months Not Closed is company-wide. */
+export const PERSON_ISSUE_KEYS = ['ticketsMissingFields', 'selfApprovals', 'longTimers', 'slowReviews', 'peopleMissing'] as const;
+export type PersonIssueKey = (typeof PERSON_ISSUE_KEYS)[number];
+
+/** Ticket statuses that are still open work (not DONE, not CLOSED). */
+export const OPEN_TICKET_STATUSES = ['PENDING_APPROVAL', 'OPEN', 'IN_PROGRESS', 'REVIEW'] as const;
+
+/**
+ * Owner type of the work timers counted as ticket hours: ASSIGNEE rows with
+ * countsAsWork = true (TicketLedgerService.getEmployeeWorkSecondsMany,
+ * ticket-ledger.service.ts:478-493).
+ */
+export const TIMER_OWNER_TYPE = 'ASSIGNEE';
+
+/** Department filter value meaning "people with no department" (the "No department" option). */
+export const NO_DEPARTMENT_FILTER = 'none';
+
+/** "Pending Approval" (owner definition): status REVIEW with no finished review (latest cycle has no decision). */
+export const PENDING_APPROVAL_STATUS = 'REVIEW';
+
+/** A review waiting for a decision for MORE than this many days is "over 2 days". Exactly 2 days is not. */
+export const REVIEW_WAIT_DAYS = 2;
+
+/**
+ * Fields an open ticket should carry (proposed). Project is not one of them:
+ * a ticket with no project is allowed and shown as "No project" (owner
+ * decision, 21 Nov 2026).
+ */
+export type TicketFieldKey = 'ASSIGNEE' | 'DEPARTMENT' | 'WORK_TYPE' | 'ESTIMATE';
+
+export const TICKET_FIELD_LABELS: Record<TicketFieldKey, string> = {
+  ASSIGNEE: 'No assignee',
+  DEPARTMENT: 'No department',
+  WORK_TYPE: 'No work type',
+  ESTIMATE: 'No estimate',
+};
+
+export interface TicketFieldFacts {
+  assignedToId: string | null;
+  /** Rows in ticket_assignees (a ticket may be shared without a main assignee). */
+  assigneeCount: number;
+  departmentId: string | null;
+  taskTypeId: string | null;
+  estimatedMinutes: number | null;
+  estimatedTime: number | null;
+}
+
+/** The fields one open ticket is missing, in a fixed order. */
+export function ticketMissingFields(t: TicketFieldFacts): TicketFieldKey[] {
+  const out: TicketFieldKey[] = [];
+  if (!t.assignedToId && t.assigneeCount === 0) out.push('ASSIGNEE');
+  if (!t.departmentId) out.push('DEPARTMENT');
+  if (!t.taskTypeId) out.push('WORK_TYPE');
+  if (t.estimatedMinutes == null && t.estimatedTime == null) out.push('ESTIMATE');
+  return out;
+}
+
+/**
+ * Self-approval (owner definition): the reviewer of the ticket's LATEST
+ * review cycle is the assignee. The cycle's own assignee is used; when the
+ * cycle names none, the ticket's assignee. No reviewer recorded: not a
+ * self-approval.
+ */
+export function isSelfApproval(cycle: { reviewerId: string | null; assigneeId: string | null }, ticketAssigneeId: string | null): boolean {
+  const assignee = cycle.assigneeId ?? ticketAssigneeId;
+  return cycle.reviewerId != null && assignee != null && cycle.reviewerId === assignee;
+}
+
+/** True when a review waiting since `since` has waited MORE than REVIEW_WAIT_DAYS at `at`. */
+export function isSlowReview(since: Date, at: Date): boolean {
+  return at.getTime() - since.getTime() > REVIEW_WAIT_DAYS * 86_400_000;
+}
+
+/** Text of the Night Blue dashboard: label (on screen), info (the "i"), rule (how it is counted). */
+export const DATA_HEALTH_DASHBOARD_NUMBERS: NumberDefinition[] = [
+  {
+    id: 'ticketsMissingFields',
+    label: 'Tickets Missing Fields',
+    info: 'Open tickets with no assignee, department, work type or estimate.',
+    rule: 'Tickets not DONE or CLOSED missing at least one of: an assignee (main or shared), a department, a work type, an estimate. A missing project is not counted. A ticket belongs to its assignee, or to its creator when it has none.',
+  },
+  {
+    id: 'selfApprovals',
+    label: 'Self-approvals',
+    info: 'Tickets whose latest review was done by the assignee.',
+    rule: "Tickets whose latest review cycle names a reviewer who is that cycle's assignee (the ticket's assignee when the cycle names none), dated in the chosen year by the review end, else its start.",
+  },
+  {
+    id: 'longTimers',
+    label: 'Timers Over 10 Hours',
+    info: 'Work timers running now for more than 10 hours.',
+    rule: 'Assignee work timers (counted as work) still running now and started more than LONG_RUNNING_TIMER_HOURS (10, insights-shared.definitions.ts) hours ago. Exactly 10 hours is not counted.',
+  },
+  {
+    id: 'slowReviews',
+    label: 'Reviews Over 2 Days',
+    info: 'Tickets waiting for review for more than 2 days.',
+    rule: 'Pending Approval tickets (status REVIEW, latest review cycle with no decision) waiting more than 2 days since the review started (the cycle start, else the ticket review start, else the submit time). Exactly 2 days is not counted; a ticket with none of these dates is not counted.',
+  },
+  {
+    id: 'peopleMissing',
+    label: 'People Missing Details',
+    info: 'Active people missing a joining date, department, manager, shift or setup.',
+    rule: 'The same rule as "Incomplete profiles" above (missingDetails), plus people whose sign-in is off and whose employment has no end date.',
+  },
+  {
+    id: 'monthsNotClosed',
+    label: 'Months Not Closed',
+    info: 'Ended months of the year that HR has not closed.',
+    rule: 'The same rule as "Open months" above: ended months of the chosen year whose month close is not final, out of ended months.',
+  },
+];
+
+export const DATA_HEALTH_CHART_TEXT: Record<DataHealthChartKey, { title: string; info: string }> = {
+  issuesByMonth: { title: 'New Data Issues by Month', info: 'Ticket and timer issues by the month they began. People details and months carry no start date and are not drawn.' },
+  issuesByType: { title: 'Issues by Type', info: 'The six counts above, side by side.' },
+  issuesByDepartment: { title: 'Issues by Department and Type', info: 'Issues tied to a person, by their department. Months Not Closed is company-wide and not drawn.' },
+  ticketsVsIssues: { title: 'Tickets vs Issues by Department', info: 'Open tickets against issues tied to a person, one dot per department.' },
+  openIssuesTrend: { title: 'Open Issues Trend', info: 'Long timers and slow reviews open at each month end. Other issues keep no history.' },
+  selfApprovalsByDepartment: { title: 'Self-approvals by Department', info: 'Self-approvals in the chosen year, by department.' },
+};
+
+/**
+ * "Needs attention" rules. The server decides every flag from these; the page
+ * only draws what it is sent.
+ *
+ * Status: PROPOSED, awaiting owner approval. The thresholds are a first
+ * proposal; changing a number here changes the flag everywhere.
+ */
+export const DATA_HEALTH_FLAG_RULES = {
+  /** Tickets Missing Fields is flagged when it is over this share of open tickets. */
+  ticketsMissingShareAbove: 0.1,
+  /** Self-approvals is flagged when there are more than this many. */
+  selfApprovalsAbove: 0,
+  /** Timers Over 10 Hours is flagged when there are more than this many. */
+  longTimersAbove: 0,
+  /** Reviews Over 2 Days is flagged when there are more than this many. */
+  slowReviewsAbove: 5,
+  /** People Missing Details is flagged when there are more than this many. */
+  peopleMissingAbove: 10,
+  /** Months Not Closed is flagged when more than this many ended months are open (the last one may still be closing). */
+  monthsNotClosedAbove: 1,
+  /** "Issues by Department and Type" is flagged when a department has more than this many issues. */
+  departmentIssuesAbove: 20,
+  /** "Self-approvals by Department" is flagged when a department has more than this many. */
+  departmentSelfApprovalsAbove: 2,
+} as const;
+
+export const DATA_HEALTH_FLAG_TEXT: Partial<Record<DataHealthKpiKey | DataHealthChartKey, string>> = {
+  ticketsMissingFields: 'More than 10% of open tickets miss a field.',
+  selfApprovals: 'At least one ticket was reviewed by its own assignee.',
+  longTimers: 'At least one timer has run for more than 10 hours.',
+  slowReviews: 'More than 5 reviews have waited over 2 days.',
+  peopleMissing: 'More than 10 people miss a detail.',
+  monthsNotClosed: 'More than one ended month is not closed.',
+  issuesByDepartment: 'A department has more than 20 issues.',
+  openIssuesTrend: 'Open issues rose at the last month end.',
+  selfApprovalsByDepartment: 'A department has more than 2 self-approvals.',
+};
+
+export interface DataHealthFlagInput {
+  ticketsMissingFields: { value: number; of: number };
+  selfApprovals: number;
+  longTimers: number;
+  slowReviews: number;
+  peopleMissing: number;
+  monthsNotClosed: number | null;
+  /** Issue total per department (chart 3). */
+  departmentIssues: number[];
+  /** Chart 5 totals per month, null where the month is not reached. */
+  trendTotals: Array<number | null>;
+  /** Self-approvals per department (chart 6). */
+  departmentSelfApprovals: number[];
+}
+
+/** Applies DATA_HEALTH_FLAG_RULES. A number that is not known is never flagged. */
+export function dataHealthFlags(input: DataHealthFlagInput): Record<DataHealthKpiKey | DataHealthChartKey, boolean> {
+  const r = DATA_HEALTH_FLAG_RULES;
+  const reached = input.trendTotals.filter((v): v is number => v != null);
+  const last = reached[reached.length - 1];
+  const before = reached[reached.length - 2];
+  const tickets = input.ticketsMissingFields;
+  return {
+    ticketsMissingFields: tickets.of > 0 && tickets.value > tickets.of * r.ticketsMissingShareAbove,
+    selfApprovals: input.selfApprovals > r.selfApprovalsAbove,
+    longTimers: input.longTimers > r.longTimersAbove,
+    slowReviews: input.slowReviews > r.slowReviewsAbove,
+    peopleMissing: input.peopleMissing > r.peopleMissingAbove,
+    monthsNotClosed: input.monthsNotClosed != null && input.monthsNotClosed > r.monthsNotClosedAbove,
+    issuesByMonth: false,
+    issuesByType: false,
+    issuesByDepartment: input.departmentIssues.some((n) => n > r.departmentIssuesAbove),
+    ticketsVsIssues: false,
+    openIssuesTrend: last != null && before != null && last > before,
+    selfApprovalsByDepartment: input.departmentSelfApprovals.some((n) => n > r.departmentSelfApprovalsAbove),
+  };
+}
+
+export const DATA_HEALTH_DASHBOARD_DEFINITIONS = {
+  numbers: DATA_HEALTH_DASHBOARD_NUMBERS,
+  charts: DATA_HEALTH_CHART_TEXT,
+  ticketFields: TICKET_FIELD_LABELS,
+  reviewWaitDays: REVIEW_WAIT_DAYS,
+  flagRules: DATA_HEALTH_FLAG_RULES,
+  status: 'PROPOSED' as const,
+};
