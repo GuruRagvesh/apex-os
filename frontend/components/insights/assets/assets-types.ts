@@ -22,7 +22,11 @@ export interface AssetsDashboardData {
   kpis: {
     totalAssets: number;
     assigned: number;
+    /** Share of Total Assets from the server (one decimal); null when Total Assets is 0. */
+    assignedPercent: number | null;
     spare: number | null;
+    /** Share of Total Assets from the server; null when Spare is not shown or Total Assets is 0. */
+    sparePercent: number | null;
     inRepair: number;
     pendingRequests: { value: number; oldest: string | null };
     monthlyRent: { rupees: number | null; records: number; paid: number } | null;
@@ -42,7 +46,7 @@ export interface AssetsDashboardData {
   filters: {
     departmentId: string | null;
     personId: string | null;
-    /** value 'none' = No department. */
+    /** Value NO_DEPARTMENT_FILTER (insights-types.ts) = No department. */
     departments: Array<{ value: string; label: string }>;
     people: Array<{ id: string; name: string; departmentId: string | null }>;
   };

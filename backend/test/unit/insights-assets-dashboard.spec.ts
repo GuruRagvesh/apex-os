@@ -1,3 +1,7 @@
+import { ForbiddenException } from '@nestjs/common';
+import { TVAService } from '../../src/common/services/tva.service';
+import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
+import { AssetsInsightsService } from '../../src/modules/platform/insights/assets/assets-insights.service';
 import { buildAssetsDashboard, type AssetsDashboardInput, type DashboardAsset, type DashboardPerson } from '../../src/modules/platform/insights/assets/assets-dashboard';
 import {
   ASSETS_CHART_KEYS,
@@ -6,6 +10,12 @@ import {
   DASHBOARD_CHARTS,
   DASHBOARD_NUMBERS,
   assetsFlags,
+  holderHasLeft,
+  holderLink,
+  itemState,
+  kindLabel,
+  repairIsOpen,
+  toPaise,
   type AssetsFlagInput,
 } from '../../src/modules/platform/insights/assets/assets.definitions';
 
@@ -82,6 +92,83 @@ const flagInput = (over: Partial<AssetsFlagInput> = {}): AssetsFlagInput => ({
   ...over,
 });
 
+// Per-item rules the dashboard counts with (kept from the old overview's tests).
+const d = (date: string) => new Date(`${date}T00:00:00.000Z`);
+
+describe('assets rules: where an item is', () => {
+  it('maps status and open hand-outs to one state', () => {
+    expect(itemState('AVAILABLE', 0)).toBe('SPARE');
+    expect(itemState('available ', 0)).toBe('SPARE');
+    expect(itemState('ALLOCATED', 1)).toBe('WITH_PERSON');
+    expect(itemState('RETURN_PENDING', 1)).toBe('WITH_PERSON');
+    expect(itemState('IN_REPAIR', 0)).toBe('IN_REPAIR');
+    // A repair logged on an item someone still holds: in repair.
+    expect(itemState('IN_REPAIR', 1)).toBe('IN_REPAIR');
+    expect(itemState('SCRAPPED', 0)).toBe('GONE');
+    expect(itemState('RETURNED_TO_VENDOR', 1)).toBe('GONE');
+  });
+
+  it('status and hand-out that disagree, unknown text, RESERVED or two holders: unclear', () => {
+    expect(itemState('ALLOCATED', 0)).toBe('UNCLEAR');
+    expect(itemState('AVAILABLE', 1)).toBe('UNCLEAR');
+    expect(itemState('ALLOCATED', 2)).toBe('UNCLEAR');
+    expect(itemState('RESERVED', 0)).toBe('UNCLEAR');
+    expect(itemState('LOST?', 0)).toBe('UNCLEAR');
+    expect(itemState('', 0)).toBe('UNCLEAR');
+  });
+});
+
+describe('assets rules: who holds it', () => {
+  const people = [
+    { id: 'u-1', employeeId: 'TE-001' },
+    { id: 'u-2', employeeId: null },
+    { id: 'TE-009', employeeId: null },
+    { id: 'u-9', employeeId: 'TE-009' },
+  ];
+
+  it('links only on an exact user id or employee code, never on a name', () => {
+    expect(holderLink('u-1', people)).toEqual({ kind: 'LINKED', userId: 'u-1' });
+    expect(holderLink('TE-001', people)).toEqual({ kind: 'LINKED', userId: 'u-1' });
+    expect(holderLink(' u-2 ', people)).toEqual({ kind: 'LINKED', userId: 'u-2' });
+    expect(holderLink(null, people)).toEqual({ kind: 'TYPED_NAME' });
+    expect(holderLink('  ', people)).toEqual({ kind: 'TYPED_NAME' });
+    expect(holderLink('Asha Rao', people)).toEqual({ kind: 'LINK_NOT_FOUND' });
+    expect(holderLink('[deleted-user]', people)).toEqual({ kind: 'LINK_NOT_FOUND' });
+    // One value pointing at two different people is not trusted.
+    expect(holderLink('TE-009', people)).toEqual({ kind: 'LINK_NOT_FOUND' });
+  });
+
+  it('a holder has left when sign-in is off or the last working day has passed', () => {
+    expect(holderHasLeft({ isActive: false, lastWorkingDate: null }, '2026-11-19')).toBe(true);
+    expect(holderHasLeft({ isActive: true, lastWorkingDate: d('2026-11-18') }, '2026-11-19')).toBe(true);
+    expect(holderHasLeft({ isActive: true, lastWorkingDate: d('2026-11-19') }, '2026-11-19')).toBe(false);
+    expect(holderHasLeft({ isActive: true, lastWorkingDate: null }, '2026-11-19')).toBe(false);
+  });
+});
+
+describe('assets rules: repairs, rent and kinds', () => {
+  it('a repair is open until marked finished or given a finish date', () => {
+    expect(repairIsOpen({ status: 'REPORTED', completedDate: null })).toBe(true);
+    expect(repairIsOpen({ status: 'completed', completedDate: null })).toBe(false);
+    expect(repairIsOpen({ status: 'REPORTED', completedDate: d('2026-11-01') })).toBe(false);
+  });
+
+  it('rent is added in whole paise', () => {
+    expect(toPaise('1499.50')).toBe(149950);
+    expect(toPaise('0.1')).toBe(10);
+    expect(toPaise({ toString: () => '2000' })).toBe(200000);
+    expect(toPaise(null)).toBe(0);
+    expect(toPaise('abc')).toBe(0);
+    expect(toPaise('0.1') + toPaise('0.2')).toBe(30);
+  });
+
+  it('labels kinds', () => {
+    expect(kindLabel('LAPTOP')).toBe('Laptop');
+    expect(kindLabel('MOBILE PHONE')).toBe('Mobile phone');
+    expect(kindLabel(null)).toBeNull();
+  });
+});
+
 describe('insights assets Night Blue dashboard (pure)', () => {
   it('six KPIs and six charts are defined, each with a label and rule', () => {
     expect(ASSETS_KPI_KEYS).toHaveLength(6);
@@ -104,7 +191,9 @@ describe('insights assets Night Blue dashboard (pure)', () => {
     expect(d.kpis).toEqual({
       totalAssets: 8,
       assigned: 4,
+      assignedPercent: 50,
       spare: 1,
+      sparePercent: 12.5,
       inRepair: 2,
       pendingRequests: { value: 2, oldest: '2026-11-12' },
       monthlyRent: { rupees: 2500, records: 2, paid: 1 },
@@ -165,7 +254,7 @@ describe('insights assets Night Blue dashboard (pure)', () => {
 
   it('a narrower view counts only items held by people in it; spare and rent are not shown', () => {
     const d = buildAssetsDashboard(input({ wholeCompany: false, inView: new Set(['a1', 'a2']) }));
-    expect(d.kpis).toMatchObject({ totalAssets: 2, assigned: 2, spare: null, inRepair: 0, monthlyRent: null, pendingRequests: { value: 1, oldest: '2026-11-12' } });
+    expect(d.kpis).toMatchObject({ totalAssets: 2, assigned: 2, assignedPercent: 100, spare: null, sparePercent: null, inRepair: 0, monthlyRent: null, pendingRequests: { value: 1, oldest: '2026-11-12' } });
     expect(d.charts.rentByMonth).toBeNull();
     expect(d.charts.byDepartmentAndType.rows.map((r) => r.label)).toEqual(['Alpha']);
     expect(d.charts.requestsTrend.slice(0, 8).map((m) => m.raised)).toEqual([1, 0, 0, 0, 0, 0, 0, 1]);
@@ -175,8 +264,15 @@ describe('insights assets Night Blue dashboard (pure)', () => {
 
   it('a view with nobody in it shows zeros, not other people', () => {
     const d = buildAssetsDashboard(input({ wholeCompany: false, inView: new Set() }));
-    expect(d.kpis).toMatchObject({ totalAssets: 0, assigned: 0, inRepair: 0, pendingRequests: { value: 0, oldest: null } });
+    expect(d.kpis).toMatchObject({ totalAssets: 0, assigned: 0, assignedPercent: null, inRepair: 0, pendingRequests: { value: 0, oldest: null } });
     expect(d.charts.byDepartmentAndType.rows).toEqual([]);
+  });
+
+  it('percent sub-labels come from the server with one decimal (shared percentOf)', () => {
+    // 1 of 3 items assigned: 33.3, never a browser-rounded 33.
+    const d = buildAssetsDashboard(input({ assets: [asset('ALLOCATED', 'LAPTOP', 'a1'), asset('AVAILABLE', 'LAPTOP'), asset('AVAILABLE', 'LAPTOP')] }));
+    expect(d.kpis.assignedPercent).toBe(33.3);
+    expect(d.kpis.sparePercent).toBe(66.7);
   });
 
   it('flags from the payload: whole company', () => {
@@ -226,5 +322,19 @@ describe('assets flag rules: boundaries', () => {
   it('the other cards have no rule and are never flagged', () => {
     const all = assetsFlags(flagInput({ heldByLeavers: 9, repairDays: [99], requestWaitDays: [99], unpaidShownPastMonth: 9, unpaidPastInYear: 9, needsReview: 9, repairByGroup: [9] }));
     expect([all.totalAssets, all.spare, all.byDepartmentAndType, all.assetsVsHeadcount, all.requestsTrend]).toEqual([false, false, false, false, false]);
+  });
+});
+
+describe('assets dashboard service: HR and admins only', () => {
+  it('refuses employees, team leads and managers itself, before reading anything', async () => {
+    const prisma = new Proxy({}, { get: () => { throw new Error('the database must not be read'); } });
+    const hierarchy = { visibleUserIds: jest.fn().mockResolvedValue({ userIds: ['e-1'] }) };
+    const tva = new TVAService({ get: () => undefined } as any);
+    const availability = { processing: jest.fn() };
+    const service = new AssetsInsightsService(prisma as any, tva, new InsightsScopeService(hierarchy as any), availability as any);
+    for (const role of ['EMPLOYEE', 'INTERN', 'TEAM_LEAD', 'MANAGER']) {
+      await expect(service.dashboard({ id: 'u-1', role: { name: role }, isHR: false })).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    expect(availability.processing).not.toHaveBeenCalled();
   });
 });

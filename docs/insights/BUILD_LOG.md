@@ -438,3 +438,11 @@ Dashboard 04 is renamed on screen from "Tickets" to "Work and Output" (hero titl
 | PostgreSQL `i2`, `i2b`, `i2c`, `i2n` (throwaway port 55472) | PASS, 71 of 71. `i2n` compares all six KPIs with count-only SQL for company, HR, team lead and manager views across week, month, last month and year; proves the "No department" group and its filter; scope (manager sees only reports; employee refused; filters never widen); no writes. |
 | `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 35 of 35 (leave screen discovered). |
 | ESLint on changed files | 0 errors (backend: the repo's usual `no-unused-vars` warnings on constructor parameters and type signatures). |
+
+## Review fixes: 07 Assets (`feat/insights-07-assets`, 23 Nov 2026)
+
+- #11: `AssetsInsightsService.dashboard()` now refuses anyone outside the company view (ForbiddenException) before it reads anything, as the old overview did. Unit and integration tests cover employees, team leads and managers.
+- #5: Assigned and Spare percentages are sent by the server (`assignedPercent`, `sparePercent`, shared `percentOf`, one decimal). The page no longer works them out.
+- #8: integration cases for an admin with a top-bar department plus a Department outside it, a Person outside it, and "No department" under the top-bar department (only people with no department inside the top-bar view).
+- #9: removed the old `GET /insights/assets` overview (route, `overview()`/`build()`, `AssetsData` and its row types, the definitions only it used, `i7-insights-assets.int-spec.ts`, `insights-assets.spec.ts`). Rule tests still true for the dashboard and the earlier-month and refusal checks were moved into the dashboard suites.
+- #10: the shared `NO_DEPARTMENT_FILTER` is used on both sides; "No department" is added on top of the reader's scope with `AND`.

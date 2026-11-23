@@ -5,13 +5,14 @@
  * Three kinds of check:
  *  - every KPI that shows a number equals a count-only SQL query over the
  *    same rows and the same scope (whole company, top-bar department,
- *    Department filter, "No department" filter, manager, employee);
+ *    Department filter, "No department" filter, Person filter);
  *  - empty groups: an item held by a person with no department, an item
  *    with no type, items nobody holds and items held by a typed name each
  *    form their own group, and the groups add up to Total Assets;
- *  - scope: a manager sees only the people below them, an employee only
- *    themself, and the Department / Person filters only ever narrow. The
- *    controller lets only HR and admins in at all.
+ *  - scope: only HR and admins get in, and the service refuses everyone
+ *    else itself (not only the controller). The Department / Person filters
+ *    and "No department" only ever narrow, also under an admin's top-bar
+ *    department.
  *
  * The seed is the I7 seed (same synthetic people and rows, "now" Thursday
  * 2026-11-19 11:30 IST), plus NOVA (no department) holding N1 (no type),
@@ -74,8 +75,8 @@ describe('I7N insights assets Night Blue dashboard (PostgreSQL)', () => {
     company: `NOT u."isSystemAccount"`,
     departmentA: `NOT u."isSystemAccount" AND u."departmentId" = '${DA}'`,
     noDepartment: `NOT u."isSystemAccount" AND u."departmentId" IS NULL`,
-    manager: `u."isActive" AND u.id IN (SELECT "subjectUserId" FROM organization_reporting_lines WHERE "supervisorId" = '${id('RAVI')}')`,
-    employee: `u.id = '${id('EMP')}'`,
+    /** An admin's top-bar department A: its members, the managers heading it, the admin. */
+    topBarA: `NOT u."isSystemAccount" AND (u."departmentId" = '${DA}' OR u.id IN (SELECT "managerId" FROM manager_dept_access WHERE "departmentId" = '${DA}') OR u.id = '${id('ADM')}')`,
   };
   const GONE = `upper(trim(a.status)) IN ('RETURNED_TO_VENDOR', 'SCRAPPED')`;
   const OPEN = (alias = 'a') => `(SELECT count(*) FROM asset_allocations x WHERE x."assetId" = ${alias}.id AND NOT x.returned)`;
@@ -294,6 +295,15 @@ describe('I7N insights assets Night Blue dashboard (PostgreSQL)', () => {
       expect(none.charts.byDepartmentAndType.rows.map((r) => [r.label, r.total])).toEqual([['No department', 1]]);
     });
 
+    it("an earlier month: that month's rent and that year's charts; right-now numbers stay as today", async () => {
+      const { data } = await insights.dashboard(viewer('ADM'), { month: '2025-12' });
+      expect(data!.year).toEqual({ label: '2025-2026', from: '2025-04-01', to: '2026-03-31' });
+      expect(data!.kpis.monthlyRent).toEqual({ rupees: 1000, records: 1, paid: 0 });
+      expect(data!.kpis.monthlyRent!.rupees).toBe(await one(`SELECT sum("monthlyRent") AS n FROM asset_rental_payments WHERE "periodMonth" = DATE '2025-12-01'`));
+      expect(data!.charts.rentByMonth!.find((m) => m.month === '2025-12')!.rupees).toBe(1000);
+      expect(data!.kpis.totalAssets).toBe(13);
+    });
+
     it('rent and requests by month over the financial year', async () => {
       const { data } = await insights.dashboard(viewer('ADM'));
       expect(data!.year).toEqual({ label: '2026-2027', from: '2026-04-01', to: '2027-03-31' });
@@ -354,39 +364,68 @@ describe('I7N insights assets Night Blue dashboard (PostgreSQL)', () => {
   });
 
   describe('scope: who sees whom', () => {
-    it('a manager sees only the people below them', async () => {
-      const { data, audience } = await insights.dashboard(viewer('RAVI'));
-      expect(audience.kind).toBe('TEAM');
-      expect(data!.filters.people.map((p) => p.id)).toEqual([id('ZARA')]);
-      expect(data!.kpis.totalAssets).toBe(await one(held(VIEW.manager)));
-      expect(data!.kpis.pendingRequests.value).toBe(await one(waitingIn(VIEW.manager)));
-      expect(data!.kpis).toMatchObject({ totalAssets: 2, assigned: 1, inRepair: 1, spare: null, monthlyRent: null, pendingRequests: { value: 1 } }); // L1, P1; R1
-    });
-
-    it('a manager cannot widen through the Person or Department filter', async () => {
-      const person = await insights.dashboard(viewer('RAVI'), { personId: id('EMP') });
-      expect(person.data!.kpis.totalAssets).toBe(0);
-      const dept = await insights.dashboard(viewer('RAVI'), { departmentId: DB });
-      expect(dept.data!.kpis.totalAssets).toBe(0);
-      expect(dept.data!.kpis.pendingRequests.value).toBe(0);
-    });
-
-    it('an employee sees only themself, whatever filter they send', async () => {
-      const own = await insights.dashboard(viewer('EMP'));
-      expect(own.audience.kind).toBe('SELF');
-      expect(own.data!.kpis.totalAssets).toBe(await one(held(VIEW.employee)));
-      expect(own.data!.kpis.totalAssets).toBe(1); // E1
-      expect(own.data!.filters.people.map((p) => p.id)).toEqual([id('EMP')]);
-      const other = await insights.dashboard(viewer('EMP'), { personId: id('ZARA') });
-      expect(other.data!.kpis.totalAssets).toBe(0);
-      const dept = await insights.dashboard(viewer('EMP'), { departmentId: DA });
-      expect(dept.data!.kpis.totalAssets).toBe(1);
+    it('the service itself refuses employees, team leads and managers, whatever filter they send', async () => {
+      for (const key of ['EMP', 'QUINN', 'RAVI']) {
+        await expect(insights.dashboard(viewer(key))).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(insights.dashboard(viewer(key), { personId: id('ZARA'), departmentId: DA })).rejects.toBeInstanceOf(ForbiddenException);
+      }
     });
 
     it('the Person filter narrows the company view', async () => {
       const { data } = await insights.dashboard(viewer('ADM'), { personId: id('ZARA') });
       expect(data!.kpis).toMatchObject({ totalAssets: 2, assigned: 1, inRepair: 1, pendingRequests: { value: 1 } });
       expect(data!.filters.personId).toBe(id('ZARA'));
+    });
+
+    it('top-bar department A plus a Department outside it (B): nobody from outside', async () => {
+      const { data } = await insights.dashboard(viewer('ADM', { viewDepartmentId: DA }), { departmentId: DB });
+      const view = `${VIEW.topBarA} AND u."departmentId" = '${DB}'`;
+      expect(data!.kpis.totalAssets).toBe(await one(held(view)));
+      expect(data!.kpis.pendingRequests.value).toBe(await one(waitingIn(view)));
+      // Without the top bar, B holds L2 (Arjun) and has R3 waiting; under top-bar A none of it shows.
+      expect(data!.kpis).toMatchObject({ totalAssets: 0, assigned: 0, inRepair: 0, pendingRequests: { value: 0 } });
+      expect(data!.charts.byDepartmentAndType.rows).toEqual([]);
+      expect(data!.charts.requestsTrend.slice(0, 8).every((m) => m.raised === 0)).toBe(true);
+    });
+
+    it('top-bar department A plus a Person outside it (Arjun, B): nobody from outside', async () => {
+      const { data } = await insights.dashboard(viewer('ADM', { viewDepartmentId: DA }), { personId: id('ARJUN') });
+      expect(data!.kpis.totalAssets).toBe(await one(held(`${VIEW.topBarA} AND u.id = '${id('ARJUN')}'`)));
+      expect(data!.kpis).toMatchObject({ totalAssets: 0, assigned: 0, inRepair: 0, pendingRequests: { value: 0 } });
+      expect(data!.charts.byDepartmentAndType.rows).toEqual([]);
+    });
+
+    describe('"No department" under a top-bar department', () => {
+      // HEAD heads department A but has no department of their own, and holds H1.
+      // NOVA (no department, holds N1) is outside the top-bar view.
+      beforeAll(async () => {
+        await prisma.user.create({
+          data: { id: id('HEAD'), roleId: 'r-i7n-manager', name: 'Head I7n', departmentId: null, email: `${id('HEAD')}@integration.invalid`, password: 'x' } as any,
+        });
+        await prisma.managerDeptAccess.create({ data: { id: 'mda-i7n-head', managerId: id('HEAD'), departmentId: DA } });
+        await prisma.companyAsset.create({ data: { id: 'a-i7n-h1', assetCode: 'I7N-H1', assetTypeId: 't-i7n-laptop', brandModel: 'Synthetic laptop', ownership: 'OWNED', status: 'ALLOCATED' } as any });
+        await prisma.assetAllocation.create({ data: { id: 'al-i7n-h1', assetId: 'a-i7n-h1', employeeId: id('HEAD'), employeeName: 'Head', fromDate: day('2026-06-01') } as any });
+      });
+
+      afterAll(async () => {
+        await prisma.assetAllocation.delete({ where: { id: 'al-i7n-h1' } });
+        await prisma.companyAsset.delete({ where: { id: 'a-i7n-h1' } });
+        await prisma.managerDeptAccess.delete({ where: { id: 'mda-i7n-head' } });
+        await prisma.user.delete({ where: { id: id('HEAD') } });
+      });
+
+      it('only people with no department who are inside the top-bar view', async () => {
+        const { data } = await insights.dashboard(viewer('ADM', { viewDepartmentId: DA }), { departmentId: 'none' });
+        const view = `${VIEW.topBarA} AND u."departmentId" IS NULL`;
+        expect(data!.kpis.totalAssets).toBe(await one(held(view)));
+        expect(data!.kpis.totalAssets).toBe(1); // H1 (Head), not N1 (Nova)
+        expect(data!.kpis.pendingRequests.value).toBe(await one(waitingIn(view)));
+        expect(data!.charts.byDepartmentAndType.rows.map((r) => [r.label, r.total])).toEqual([['No department', 1]]);
+        expect(data!.charts.assetsVsHeadcount.map((r) => [r.label, r.headcount, r.assets])).toEqual([['No department', 1, 1]]); // Head only
+        expect(data!.filters.departmentId).toBe('none');
+        // The choice is offered because someone in the top-bar view has no department.
+        expect(data!.filters.departments.map((d) => d.value)).toEqual([DA, 'none']);
+      });
     });
 
     it('the route lets only HR and admins in', async () => {
@@ -402,8 +441,8 @@ describe('I7N insights assets Night Blue dashboard (PostgreSQL)', () => {
     const counts = () => Promise.all([prisma.companyAsset.count(), prisma.assetAllocation.count(), prisma.assetRequest.count(), prisma.assetRepair.count(), prisma.assetRentalPayment.count(), prisma.user.count()]);
     const before = await counts();
     await insights.dashboard(viewer('ADM'));
-    await insights.dashboard(viewer('RAVI'));
-    await insights.dashboard(viewer('EMP'));
+    await insights.dashboard(viewer('HR'), { departmentId: 'none' });
+    await insights.dashboard(viewer('ADM', { viewDepartmentId: DA }), { personId: id('ZARA') });
     expect(await counts()).toEqual(before);
   });
 });
