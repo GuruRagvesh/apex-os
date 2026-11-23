@@ -95,11 +95,15 @@ const manager = { id: 'm-1', role: { name: 'MANAGER' }, isHR: false, departmentI
 
 /** The reader's part of a project where clause: the first AND item. */
 const scopeOf = (w: any) => w.AND[0];
+const TOP_BAR_D1 = { isSystemAccount: false, OR: [{ departmentId: 'd-1' }, { managedDepts: { some: { departmentId: 'd-1' } } }, { id: 'a-2' }] };
 
 /**
  * The Active Projects selection (activeProjectsWhere), the one place 05 and
- * Business Overview (09) pick projects. Ported from the old overview's role
- * tests: the rule is the Projects screens' (projectWhereForUser).
+ * Business Overview (09) pick projects. Rule (owner, 23 Nov 2026): projects
+ * with a member among the people the reader can see (the insights scope's
+ * userFilter, so visibleUserIds for team leads and managers); a company
+ * reader with nothing chosen sees every project, and with a department
+ * (top bar or Department filter) and no person also that department's projects.
  */
 describe('Active Projects selection (activeProjectsWhere)', () => {
   const select = async (user: any, filter: { departmentId?: string; personId?: string } = {}, managed: string[] = []) => {
@@ -109,36 +113,56 @@ describe('Active Projects selection (activeProjectsWhere)', () => {
     const scope = scopes.narrow(base, { departmentId: noDepartment ? null : filter.departmentId, personId: filter.personId });
     return { where: await service.activeProjectsWhere(user, base, scope, noDepartment), prisma };
   };
+  const membersOf = (user: Record<string, unknown>) => ({ members: { some: { user } } });
 
-  it('team lead: projects of their department plus projects they are in; ACTIVE only', async () => {
+  it('team lead: projects with a member among the people they see (visibleUserIds); ACTIVE only', async () => {
     const { where } = await select(lead);
-    expect(where).toEqual({ AND: [{ OR: [{ members: { some: { userId: 'tl-1' } } }, { departmentId: { in: ['d-2'] } }] }, { status: 'ACTIVE' }] });
+    expect(where).toEqual({ AND: [membersOf({ id: { in: ['e-1', 'e-2'] } }), { status: 'ACTIVE' }] });
   });
 
-  it('manager: departments they head (and their own) plus projects they are in', async () => {
-    const { where } = await select(manager, {}, ['d-4']);
-    expect(scopeOf(where)).toEqual({ OR: [{ members: { some: { userId: 'm-1' } } }, { departmentId: { in: ['d-4', 'd-3'] } }] });
+  it('manager: the people they see, not the departments they head (no department grant read)', async () => {
+    const { where, prisma } = await select(manager, {}, ['d-4']);
+    expect(scopeOf(where)).toEqual(membersOf({ id: { in: ['e-1', 'e-2'] } }));
+    expect(prisma.managerDeptAccess.findMany).not.toHaveBeenCalled();
+  });
+
+  it('team reader with a Department filter: members among the people they see in that department', async () => {
+    const { where } = await select(manager, { departmentId: 'd-7' });
+    expect(where).toEqual({ AND: [membersOf({ id: { in: ['e-1', 'e-2'] }, departmentId: 'd-7' }), { status: 'ACTIVE' }] });
   });
 
   it('HR and admin: every project', async () => {
     for (const user of [hr, admin]) expect(scopeOf((await select(user)).where)).toEqual({});
   });
 
-  it('admin with a top-bar department: its projects plus projects they are in', async () => {
+  it('admin with a top-bar department: projects with a member in the top-bar view, or in that department', async () => {
     const { where } = await select(deptAdmin);
-    expect(scopeOf(where)).toEqual({ OR: [{ members: { some: { userId: 'a-2' } } }, { departmentId: 'd-1' }] });
+    expect(scopeOf(where)).toEqual({ OR: [membersOf(TOP_BAR_D1), { AND: [{ departmentId: 'd-1' }] }] });
   });
 
-  it('the Department filter adds the project department on top; "No department" adds an empty one', async () => {
-    expect((await select(deptAdmin, { departmentId: 'd-7' })).where!.AND).toContainEqual({ departmentId: 'd-7' });
+  it('company reader with a Department filter: members in view from it, or projects in it', async () => {
+    expect(scopeOf((await select(admin, { departmentId: 'd-7' })).where)).toEqual({
+      OR: [membersOf({ isSystemAccount: false, departmentId: 'd-7' }), { AND: [{ departmentId: 'd-7' }] }],
+    });
+    expect(scopeOf((await select(deptAdmin, { departmentId: 'd-7' })).where)).toEqual({
+      OR: [membersOf({ ...TOP_BAR_D1, departmentId: 'd-7' }), { AND: [{ departmentId: 'd-1' }, { departmentId: 'd-7' }] }],
+    });
+  });
+
+  it(`"No department" only narrows: the reader's own projects, AND no department`, async () => {
     const none = (await select(deptAdmin, { departmentId: NO_DEPARTMENT_FILTER })).where!;
-    expect(scopeOf(none)).toEqual({ OR: [{ members: { some: { userId: 'a-2' } } }, { departmentId: 'd-1' }] });
-    expect(none.AND).toContainEqual({ departmentId: null });
+    expect(none).toEqual({ AND: [{ OR: [membersOf(TOP_BAR_D1), { AND: [{ departmentId: 'd-1' }] }] }, { status: 'ACTIVE' }, { departmentId: null }] });
+    const team = (await select(lead, { departmentId: NO_DEPARTMENT_FILTER })).where!;
+    expect(team).toEqual({ AND: [membersOf({ id: { in: ['e-1', 'e-2'] } }), { status: 'ACTIVE' }, { departmentId: null }] });
   });
 
-  it('the Person filter: their projects, or nothing (null) when the person is outside the reader scope', async () => {
+  it('the Person filter: projects that person is a member of, or nothing (null) when outside the reader scope', async () => {
     const inside = await select(admin, { personId: 'p-1' });
-    expect(inside.where!.AND).toContainEqual({ members: { some: { userId: 'p-1' } } });
+    expect(scopeOf(inside.where)).toEqual(membersOf({ isSystemAccount: false, id: 'p-1' }));
+    const topBar = await select(deptAdmin, { personId: 'p-1' });
+    expect(scopeOf(topBar.where)).toEqual(membersOf({ ...TOP_BAR_D1, id: 'p-1' }));
+    const team = await select(lead, { personId: 'e-2' });
+    expect(scopeOf(team.where)).toEqual(membersOf({ id: { in: ['e-2'] } }));
     const { service, scopes, prisma } = build({ enabled: true, peopleInScope: 0 });
     const base = await scopes.resolve(admin);
     expect(await service.activeProjectsWhere(admin, base, scopes.narrow(base, { personId: 'p-9' }))).toBeNull();

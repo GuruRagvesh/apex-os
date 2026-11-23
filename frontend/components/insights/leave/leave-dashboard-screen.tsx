@@ -146,7 +146,7 @@ function chartsOf(data: LeaveDashboardData | undefined, loading: boolean): Six<C
   const c = data?.charts;
   const flags = data?.flags;
   const official = data?.dayRecordsOfficial !== false;
-  const year = data ? formatYearSpan(data.fy.label) : undefined;
+  const year = data ? formatYearSpan(data.fy) : undefined;
   const periodSpan = data ? spanText(data.period.from, data.period.to) : undefined;
   const counted = data && data.period.until >= data.period.from ? spanText(data.period.from, data.period.until) : undefined;
 

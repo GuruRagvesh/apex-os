@@ -15,6 +15,9 @@
  *    themself, and the Department / Person filters only ever narrow; an admin
  *    with a top-bar department who also picks a Department or Person outside
  *    it gets nobody from outside; "No department" only narrows;
+ *  - Active Projects selection (owner, 23 Nov 2026): projects with a member
+ *    among the people the reader can see (visibleUserIds for a manager), not
+ *    the departments a manager heads: see "the manager example" at the end;
  *  - the switch: 404 while off, employees refused (ported from the removed
  *    GET /insights/projects overview tests).
  *
@@ -251,7 +254,6 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
 
   const TOP_BAR = `u."isSystemAccount" = false AND (u."departmentId" = '${DB}'
     OR u.id IN (SELECT "managerId" FROM manager_dept_access WHERE "departmentId" = '${DB}') OR u.id = '${ADM}')`;
-  const TOP_BAR_PROJECTS = `(p."departmentId" = '${DB}' OR p.id IN (SELECT "projectId" FROM project_members WHERE "userId" = '${ADM}'))`;
   const SCOPE = {
     company: `u."isSystemAccount" = false`,
     // A team lead sees the active employees and interns of their home department, plus their reporting tree.
@@ -267,14 +269,24 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     topBarNone: `${TOP_BAR} AND u."departmentId" IS NULL`,
     none: `u."isSystemAccount" = false AND u."departmentId" IS NULL`,
   };
-  /** Projects in view (AccessPolicyService.projectWhereForUser; HR and admins: every project). */
+  /** Projects with a member among the people of a SCOPE clause. */
+  const withMember = (people: string) =>
+    `p.id IN (SELECT pm."projectId" FROM project_members pm JOIN users u ON u.id = pm."userId" WHERE ${people})`;
+  // Top bar B: a member among B's view (B's people, B's managers, the admin), or a project in B.
+  const TOP_BAR_PROJECTS = `(p."departmentId" = '${DB}' OR ${withMember(TOP_BAR)})`;
+  /**
+   * Projects in view: a member among the people in view; a company reader with
+   * nothing chosen every project, and with a department (no person) also that
+   * department's projects. "No department" adds "project has none" on top.
+   */
   const PROJECTS = {
     company: 'TRUE',
-    team: `(p."departmentId" = '${DB}' OR p.id IN (SELECT "projectId" FROM project_members WHERE "userId" = '${TL}'))`,
-    manager: `(p."departmentId" = '${DA}' OR p.id IN (SELECT "projectId" FROM project_members WHERE "userId" = '${MGR}'))`,
-    self: `p.id IN (SELECT "projectId" FROM project_members WHERE "userId" = '${E1}')`,
+    team: withMember(SCOPE.team),
+    manager: withMember(SCOPE.manager),
+    self: withMember(SCOPE.self),
     topBar: TOP_BAR_PROJECTS,
-    topBarDeptA: `${TOP_BAR_PROJECTS} AND p."departmentId" = '${DA}'`,
+    // Department A under top bar B: a member in B's view who is in A (the admin), or a project in both B and A (none).
+    topBarDeptA: `(${withMember(SCOPE.topBarDeptA)} OR (p."departmentId" = '${DB}' AND p."departmentId" = '${DA}'))`,
     topBarPersonE1: 'FALSE', // E1 is outside the top-bar view: nothing
     topBarNone: `${TOP_BAR_PROJECTS} AND p."departmentId" IS NULL`,
     none: `p."departmentId" IS NULL`,
@@ -464,7 +476,7 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     it('the Department and Person filters narrow the company view', async () => {
       const dept = await insights.dashboard(viewer(ADM), { period: 'year', departmentId: DB });
       expect(dept.data!.kpis.totalHours.seconds).toBe(3600 + 9000);
-      expect(dept.data!.kpis.activeProjects).toBe(1); // P2
+      expect(dept.data!.kpis.activeProjects).toBe(2); // P2 (in B) and P8 (no department; TL, in B, is a member)
       expect(dept.data!.filters.departmentId).toBe(DB);
       const person = await insights.dashboard(viewer(ADM), { period: 'year', personId: E2 });
       expect(person.data!.kpis.totalHours.seconds).toBe(3600 + 9000);
@@ -473,10 +485,10 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
   });
 
   describe('top-bar department plus page filters (admin with top-bar B)', () => {
-    it('no filter: B\'s people and projects plus the ones the admin is in (ported from the old overview)', async () => {
+    it('no filter: B\'s people; B\'s projects plus projects with a member in B\'s view', async () => {
       const { data, audience } = await insights.dashboard(viewer(ADM, TOP_B), { period: 'year' });
       expect(audience.departmentId).toBe(DB);
-      expect(data!.kpis.activeProjects).toBe(2); // P2 (B) and P3 (the admin is a member)
+      expect(data!.kpis.activeProjects).toBe(3); // P2 (B), P3 (the admin is a member), P8 (TL, in B, is a member)
       expect(data!.filters.people.map((p) => p.id).sort()).toEqual([ADM, E2, HR, NDM, TL].sort());
     });
 
@@ -484,7 +496,7 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
       const { data } = await insights.dashboard(viewer(ADM, TOP_B), { period: 'year', departmentId: DA });
       expect(data!.kpis.totalHours.seconds).toBe(0); // E1, MGR, LEFT (all A) are outside B
       expect(data!.charts.hoursByDepartment).toEqual([]);
-      expect(data!.kpis.activeProjects).toBe(1); // only P3, which the admin is in; P1 (A) is not in view
+      expect(data!.kpis.activeProjects).toBe(1); // only P3: the admin (in A, inside B's view) is a member; P1's A members are outside B
     });
 
     it('a Person outside the top-bar view: nothing', async () => {
@@ -503,7 +515,7 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
       const top = await insights.dashboard(viewer(ADM, TOP_B), q);
       expect(top.data!.kpis.totalHours.seconds).toBe(3000); // NDM only: ND is outside B
       expect(top.data!.charts.hoursByDepartment).toEqual([{ id: null, name: null, label: 'No department', projectSeconds: 0, noProjectSeconds: 3000 }]);
-      expect(top.data!.kpis.activeProjects).toBe(0); // P8 is neither B's nor the admin's
+      expect(top.data!.kpis.activeProjects).toBe(1); // P8: no department, and TL (inside B's view) is a member
       expect(top.data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
     });
 
@@ -536,5 +548,67 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     const before = await counts();
     for (const c of CASES) await insights.dashboard(c.viewer, c.query as any);
     expect(await counts()).toEqual(before);
+  });
+
+  /**
+   * The manager example (owner decision 23 Nov 2026). MGR is a manager whose
+   * own department is A, with no manager_dept_access row. visibleUserIds
+   * gives a manager only explicit scope (reporting lines, teams, hierarchy
+   * and manager_dept_access grants); the home department is NOT a source. So:
+   *   X: employee in A, reports to ADM, not below MGR  -> not in MGR's view.
+   *   Y: employee in B, reports to MGR                 -> in MGR's view.
+   *   P9: ACTIVE, department A, only member X.
+   *   P10: ACTIVE, department B, only member Y.
+   * Old 05 rule (projectWhereForUser: own department A or member): P9 yes, P10 no.
+   * New rule (a member among the people MGR sees): P9 no, P10 yes.
+   * NDM, a manager granted B through manager_dept_access, does see B's people.
+   * Seeded here, after every other test, so the counts above are untouched.
+   */
+  describe('the manager example: a department project with nobody the manager sees is not counted', () => {
+    const X = 'u-i5n-x';
+    const Y = 'u-i5n-y';
+    beforeAll(async () => {
+      const employee = await prisma.role.findFirstOrThrow({ where: { name: 'EMPLOYEE' } });
+      for (const [id, departmentId] of [[X, DA], [Y, DB]] as const) {
+        await prisma.user.create({
+          data: { id, roleId: employee.id, name: id.replace('u-i5n-', 'Person '), departmentId, email: `${id}@integration.invalid`, password: 'x', isActive: true } as any,
+        });
+      }
+      await prisma.organizationReportingLine.createMany({
+        data: [
+          { id: 'orl-i5n-x', subjectUserId: X, supervisorId: ADM, departmentId: DA },
+          { id: 'orl-i5n-y', subjectUserId: Y, supervisorId: MGR, departmentId: DB },
+        ] as any,
+      });
+      await prisma.project.createMany({ data: [project('P9', 'I5N-P9', 'Iris Ink', DA), project('P10', 'I5N-P10', 'Jade Jet', DB)] as any });
+      await prisma.projectMember.createMany({ data: [{ projectId: 'P9', userId: X, role: 'MEMBER' }, { projectId: 'P10', userId: Y, role: 'MEMBER' }] as any });
+    });
+
+    const ids = async (where: any) => (await prisma.project.findMany({ where, select: { id: true } })).map((p) => p.id).sort();
+
+    it('visibleUserIds: X (in MGR\'s own department A, reporting elsewhere) is out; Y (in B, reporting to MGR) is in', async () => {
+      const { userIds } = await new OperationalHierarchyScopeService(prisma).visibleUserIds(viewer(MGR));
+      expect(userIds).not.toContain(X);
+      expect(userIds).toContain(Y);
+    });
+
+    it('old 05 rule counted P9 and not P10; the new rule counts P10 and not P9', async () => {
+      const old = await ids({ AND: [await new AccessPolicyService(prisma).projectWhereForUser(viewer(MGR) as any), { status: 'ACTIVE' }] });
+      expect(old).toContain('P9');
+      expect(old).not.toContain('P10');
+      const scopes = new InsightsScopeService(new OperationalHierarchyScopeService(prisma));
+      const base = await scopes.resolve(viewer(MGR));
+      const now = await ids(await insights.activeProjectsWhere(viewer(MGR), base, base));
+      expect(now).toEqual(['P1', 'P10', 'P3']); // E1 is in P1 and P3, Y in P10
+      const { data } = await insights.dashboard(viewer(MGR), { period: 'year' });
+      expect(data!.kpis.activeProjects).toBe(3);
+      expect(data!.kpis.activeProjects).toBe(await n(`SELECT count(*) n ${running(PROJECTS.manager)}`));
+    });
+
+    it('a department granted through manager_dept_access does bring its people in: NDM (granted B) sees P2, P8 and P10 (TL, E2 and Y, in B, are members)', async () => {
+      const scopes = new InsightsScopeService(new OperationalHierarchyScopeService(prisma));
+      const base = await scopes.resolve(viewer(NDM));
+      expect(await ids(await insights.activeProjectsWhere(viewer(NDM), base, base))).toEqual(['P10', 'P2', 'P8']);
+    });
   });
 });

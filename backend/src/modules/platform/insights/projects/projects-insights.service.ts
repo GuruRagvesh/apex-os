@@ -64,8 +64,6 @@ const TICKET_SELECT = {
   blockedAt: true,
 } as const;
 
-const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
-
 const byText = (a: string | null | undefined, b: string | null | undefined) =>
   (a ?? '￿').localeCompare(b ?? '￿', 'en', { sensitivity: 'base' });
 const byName = (a: { name: string }, b: { name: string }) => byText(a.name, b.name);
@@ -73,14 +71,13 @@ const byName = (a: { name: string }, b: { name: string }) => byText(a.name, b.na
 /**
  * Dashboard 05 (Projects). Read-only: every method here only reads.
  *
- * Which projects: the same rule as the Projects screens
- * (AccessPolicyService.projectWhereForUser, which only reads
- * managerDeptAccess). Team leads and managers: projects of the departments
- * they look after, plus projects they are a member of. Admins: every project,
- * or with the top-bar department, that department's projects plus the ones
- * they are a member of. HR (a flag, not an admin): every project; the Projects
- * screen would show HR only their own projects, but the insights company view
- * is the whole company.
+ * Which projects (owner, 23 Nov 2026: "revert to the old rule", the old
+ * Business Overview's): projects with a member among the people the reader
+ * can see (InsightsScopeService.userFilter, which for team leads and
+ * managers is OperationalHierarchyScopeService.visibleUserIds). A company
+ * reader (admins, HR) with nothing chosen sees every project; with a
+ * department (top bar and/or Department filter) and no person, also that
+ * department's projects. See projectsInView.
  *
  * A project's tickets are all tickets linked to it (Ticket.projectId),
  * whoever owns them, except tickets owned by system accounts (dashboard 04
@@ -94,15 +91,30 @@ export class ProjectsInsightsService {
     private readonly scopes: InsightsScopeService,
     private readonly availability: InsightsAvailabilityService,
     private readonly timing: TicketTimingService,
+    // No longer read (Active Projects stopped using projectWhereForUser, 23 Nov 2026).
+    // Kept so constructor callers (05 and 09 tests) stay unchanged; drop it together with them.
     private readonly access: AccessPolicyService,
   ) {}
 
-  /** Projects in view, as a Project where clause. */
-  async projectWhere(viewer: any, scope: InsightsScope): Promise<Record<string, unknown>> {
-    const role = typeof viewer?.role === 'string' ? viewer.role : viewer?.role?.name ?? '';
-    // HR without an admin role: the whole company (the Projects rule would give only their own).
-    if (scope.audience === 'COMPANY' && !ADMIN_ROLES.includes(role)) return {};
-    return this.access.projectWhereForUser(viewer);
+  /**
+   * Projects in view, as a Project where clause: projects with a member among
+   * the people in view (the scope's userFilter, so a team reader's
+   * visibleUserIds and the Department/Person filters on them). A company
+   * reader with nothing chosen: every project (HR included). A company reader
+   * with a department (top bar and/or Department filter) and no person: also
+   * the projects of that department.
+   */
+  private projectsInView(scope: InsightsScope): Record<string, unknown> {
+    const filter = scope.filter;
+    const departments: Array<{ departmentId: string }> = [];
+    if (scope.audience === 'COMPANY') {
+      if (scope.departmentId) departments.push({ departmentId: scope.departmentId });
+      if (filter?.departmentId) departments.push({ departmentId: filter.departmentId });
+      if (!departments.length && !filter?.personId) return {};
+    }
+    const members = { members: { some: { user: this.scopes.userFilter(scope) } } };
+    if (scope.audience !== 'COMPANY' || filter?.personId || !departments.length) return members;
+    return { OR: [members, { AND: departments }] };
   }
 
   /**
@@ -233,16 +245,17 @@ export class ProjectsInsightsService {
   }
 
   /**
-   * The Active Projects selection: ACTIVE projects in view (the Projects
-   * screens' rule, projectWhere), narrowed by the Department filter (the
-   * project's department; "No department" = projects with none) and the
-   * Person filter (projects the person is a member of). Null when the Person
-   * filter names someone outside the reader's scope (nothing matches).
+   * The Active Projects selection: ACTIVE projects in view (projectsInView,
+   * on the filtered scope: the Department and Person filters narrow the
+   * people in view). "No department" adds "project has no department" on top
+   * (AND). Null when the Person filter names someone outside the reader's
+   * scope (nothing matches).
    *
    * Active Projects = the projects this selects that are running today
    * (isRunning: no start day, or a start day today or earlier). The one
    * selection for every dashboard that shows Active Projects (05, and
-   * Business Overview 09), so both give the same number.
+   * Business Overview 09), so both give the same number. `viewer` is kept
+   * for the callers' signature; the rule reads only the scopes.
    */
   async activeProjectsWhere(
     viewer: any,
@@ -250,15 +263,13 @@ export class ProjectsInsightsService {
     scope: InsightsScope,
     noDepartment = false,
   ): Promise<{ AND: Record<string, unknown>[] } | null> {
-    const where: Record<string, unknown>[] = [await this.projectWhere(viewer, base), { status: RUNNING_STATUS }];
-    const filter = scope.filter;
-    if (noDepartment) where.push({ departmentId: null });
-    else if (filter?.departmentId) where.push({ departmentId: filter.departmentId });
-    if (filter?.personId) {
-      const inScope = await this.prisma.user.count({ where: { AND: [this.scopes.userFilter(base), { id: filter.personId }] } });
+    const personId = scope.filter?.personId;
+    if (personId) {
+      const inScope = await this.prisma.user.count({ where: { AND: [this.scopes.userFilter(base), { id: personId }] } });
       if (!inScope) return null;
-      where.push({ members: { some: { userId: filter.personId } } });
     }
+    const where: Record<string, unknown>[] = [this.projectsInView(scope), { status: RUNNING_STATUS }];
+    if (noDepartment) where.push({ departmentId: null });
     return { AND: where };
   }
 
