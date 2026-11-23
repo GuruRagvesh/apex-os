@@ -193,6 +193,16 @@ describe('people dashboard: flag rules (proposed) at their boundaries', () => {
       'Accounts vs Hours by Person', 'Headcount Trend', 'Probation Ending by Department',
     ]);
   });
+
+  it('help text names no month: the year start is FINANCIAL_YEAR_START_MONTH, and the page shows the span the server sends', () => {
+    const months = /(January|February|March|April|May|June|July|August|September|October|November|December)/;
+    for (const w of Object.values(PEOPLE_DASHBOARD_WORDS)) {
+      expect(w.info).not.toMatch(months);
+      expect(w.rule).not.toMatch(months);
+    }
+    expect(PEOPLE_DASHBOARD_WORDS.joinersLeaversByMonth.info).toContain('financial year');
+    expect(PEOPLE_DASHBOARD_WORDS.headcountTrend.info).toContain('financial year');
+  });
 });
 
 function build(opts: { enabled?: boolean } = {}) {
