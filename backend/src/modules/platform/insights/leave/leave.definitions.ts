@@ -115,9 +115,6 @@ export function leaveKind(row: Pick<LeaveRow, 'type' | 'isHalfDay' | 'submission
   return 'PLANNED';
 }
 
-/** Leave types that draw on the paid-leave pool (leave-rules.ts bucketOf). */
-export const PAID_POOL_TYPES = ['CASUAL', 'SICK', 'EMERGENCY', 'ANNUAL', 'OTHER'] as const;
-
 /** Whole company days between two business dates (b - a). */
 export function daysBetweenDates(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);

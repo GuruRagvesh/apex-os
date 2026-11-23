@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { stripTypeScriptTypes } from 'node:module';
 
 const root = process.cwd();
 const kitDir = path.join(root, 'frontend/components/insights');
@@ -148,6 +149,26 @@ check('filters: Business and Account disabled with "All"', filterBar.includes("o
 const card = read(path.join(kitDir, 'kit-parts.tsx'));
 check('flagged box: 2px alert border and alert shadow', card.includes('`2px solid ${NB.alert}`') && card.includes('NB_ALERT_SHADOW') && card.includes('Needs attention'));
 check('chart card: 5x16 brand marker and fixed height', read(path.join(kitDir, 'chart-card.tsx')).includes('width: 5, height: 16') && read(path.join(kitDir, 'chart-card.tsx')).includes('height: NB_CHART_CARD_HEIGHT'));
+
+// ── formatYearSpan: the months come from the server's dates ────────────────
+// format.ts runs here with its types stripped (node:module) and its one import
+// (company date, not used by formatYearSpan) replaced by stubs.
+{
+  const formatTs = read(path.join(kitDir, 'format.ts'));
+  const source = stripTypeScriptTypes(formatTs).replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const { formatYearSpan } = new Function('formatCompanyDate', 'getCompanyNow', `${source}\nreturn { formatYearSpan };`)(() => '2026-11-23', () => new Date());
+  const cases = [
+    [{ from: '2026-04-01', to: '2027-03-31' }, 'Apr 2026 – Mar 2027'],
+    [{ from: '2026-01-01', to: '2026-12-31' }, 'Jan 2026 – Dec 2026'],
+    [{ from: '2026-07-01', to: '2027-06-30' }, 'Jul 2026 – Jun 2027'],
+    [null, '—'],
+  ];
+  for (const [span, expected] of cases) {
+    const got = formatYearSpan(span);
+    check(`formatYearSpan(${JSON.stringify(span)}) is "${expected}"`, got === expected, `got "${got}"`);
+  }
+  check('formatYearSpan hard-codes no month name', !/April|March/.test(block(formatTs, formatTs.indexOf('{', formatTs.indexOf(')', formatTs.indexOf('export function formatYearSpan('))))));
+}
 
 // ── Not-available register ─────────────────────────────────────────────────
 const naPath = path.join(root, 'docs/insights/NOT_AVAILABLE.md');
