@@ -4,7 +4,7 @@
 // list inside the insights layout). A new dashboard adds ONE entry here, in
 // stack order by its number; the switcher and the sidebar need no other edit.
 // Stack order: 01, 02, 10, 04, 06, 03, 05, 07, 08, 09 (each branch appends its own).
-import { BriefcaseBusiness, Building2, CalendarCheck, CalendarOff, CalendarRange, Clock, FolderKanban, Laptop, ShieldCheck, Ticket, TrendingUp, Users, type LucideIcon } from 'lucide-react';
+import { BriefcaseBusiness, Building2, CalendarCheck, CalendarOff, CalendarRange, Clock, FolderKanban, Laptop, ShieldCheck, TrendingUp, Users, type LucideIcon } from 'lucide-react';
 import type { Availability, AudienceKind, DashboardKeyName } from './insights-types';
 
 export interface InsightsDashboardEntry {
@@ -65,11 +65,7 @@ const ENTRIES: InsightsNavEntry[] = [
   { dashboard: 'leave', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/leave', label: 'Leave overview', icon: CalendarOff },
   { dashboard: 'tickets', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/tickets', label: 'Work and Output', icon: BriefcaseBusiness },
   { dashboard: 'workday', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/workday', label: 'Workday overview', icon: Clock },
-<<<<<<< HEAD
-  { dashboard: 'tickets', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/tickets', label: 'Tickets overview', icon: Ticket },
   { dashboard: 'projects', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/projects', label: 'Projects overview', icon: FolderKanban },
-=======
->>>>>>> feat/insights-03-workday
   { dashboard: 'people', section: 'analytics', audiences: ['COMPANY'], href: '/insights/people', label: 'People overview', icon: Users },
   { dashboard: 'assets', section: 'analytics', audiences: ['COMPANY'], href: '/insights/assets', label: 'Assets overview', icon: Laptop },
   // Admins only: the availability flag for `sales` is false for HR (readers: ADMIN), so HR never sees it.
