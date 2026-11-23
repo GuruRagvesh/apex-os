@@ -2,12 +2,11 @@
  * Dashboard 05 (Projects): every word, number and rule in one place, plus the
  * small pure functions that apply them to one project or one ticket.
  *
- * Ticket words are dashboard 04's, imported from ../tickets, so "open" and
- * "overdue" mean exactly the same on both pages:
- *  - open      = tickets.definitions isOpen (OPEN, IN_PROGRESS, REVIEW);
+ * Ticket words, the same as the ticket list and the home dashboard use:
+ *  - open      = isOpen below (OPEN, IN_PROGRESS, REVIEW);
  *  - overdue   = open, and the server timing rule
  *                (TicketTimingService.getTimingState) says overdue with a due
- *                time: the same test tickets-insights.service.ts applies.
+ *                time.
  *
  * Project fields (prisma/schema.prisma model Project): status (ProjectStatus:
  * ACTIVE, ON_HOLD, COMPLETED, CANCELLED, ARCHIVED), startDate, endDate.
@@ -18,7 +17,27 @@
  * Status: PROPOSED. Nothing here is an approved KPI.
  */
 import { businessDateOf } from '../insights-period';
-import { isOpen, type TicketRow, type TimingAnswer } from '../tickets/tickets.definitions';
+import type { TicketRow } from '../tickets/tickets.definitions';
+
+/** Ticket statuses (prisma/schema.prisma enum TicketStatus) that are open work. */
+export const OPEN_STATUSES = ['OPEN', 'IN_PROGRESS', 'REVIEW'] as const;
+
+/**
+ * Open = work that was accepted and is not finished or closed: status OPEN,
+ * IN_PROGRESS or REVIEW. PENDING_APPROVAL is not open work yet (its creation
+ * still waits for approval and may be refused), the same exclusion the
+ * ticket list's overdue filter and the home dashboard make
+ * (tickets.service.ts:731, dashboard.service.ts:36).
+ */
+export function isOpen(row: Pick<TicketRow, 'status'>): boolean {
+  return (OPEN_STATUSES as readonly string[]).includes(row.status);
+}
+
+/** The part of the server timing answer (TicketTimingService.getTimingState) these rules read. */
+export interface TimingAnswer {
+  isOverdue: boolean;
+  dueAt: Date | null;
+}
 
 /** A project being worked on. ON_HOLD is paused, not running. */
 export const RUNNING_STATUS = 'ACTIVE';
@@ -58,7 +77,7 @@ export function isBehind(p: ProjectRow, overdueTickets: number, today: string): 
   return isRunning(p, today) && (overdueTickets > 0 || endPassed(p, today));
 }
 
-/** Dashboard 04's overdue test (tickets-insights.service.ts, `a.timing.isOverdue && a.timing.dueAt`). */
+/** Overdue: open, and the server timing rule says overdue with a due time. */
 export function isOverdueOpen(t: Pick<TicketRow, 'status'>, timing: Pick<TimingAnswer, 'isOverdue' | 'dueAt'>): boolean {
   return isOpen(t) && timing.isOverdue && timing.dueAt != null;
 }
