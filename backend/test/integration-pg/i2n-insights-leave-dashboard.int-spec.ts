@@ -144,8 +144,7 @@ describe('I2N insights leave Night Blue dashboard (PostgreSQL)', () => {
         return weekdayLength(tva, start, end);
       },
     };
-    const policies = { listVersions: async () => [] };
-    insights = new LeaveInsightsService(prisma, tva, scopes, availability, leaveBalance as any, policies as any);
+    insights = new LeaveInsightsService(prisma, tva, scopes, availability, leaveBalance as any);
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
@@ -356,6 +355,11 @@ describe('I2N insights leave Night Blue dashboard (PostgreSQL)', () => {
       const { data } = await insights.dashboard(viewer(ADM), { period: 'year' });
       expect(data!.charts.byType.unmeasured).toBe(1); // R12
       expect(data!.charts.byType.slices.find((s) => s.kind === 'UNPAID')!.days).toBe(1); // R10
+    });
+
+    it('sends the financial year span from TVAService (the screen formats it as "Apr 2026 – Mar 2027")', async () => {
+      const { data } = await insights.dashboard(viewer(ADM), { period: 'month', month: '2026-10' });
+      expect(data!.fy).toEqual({ label: '2026-2027', from: '2026-04-01', to: '2027-03-31' });
     });
   });
 
