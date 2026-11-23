@@ -104,7 +104,7 @@ describe('I2c Leave "on leave today" vs Attendance "on leave" (PostgreSQL, real 
     leave = new LeaveInsightsService(prisma, tva, scopes, availability, leaveBalance as any, policies as any);
     const calendar = { classifyMonth: async () => ({ days: [] }) };
     const compOff = { listAvailable: async () => [] };
-    attendance = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, compOff as any, policies as any, leave);
+    attendance = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, compOff as any, policies as any);
 
     admin = { id: seed.actors.admin.id, role: { name: 'ADMIN' }, departmentId: null, isHR: false };
   });
@@ -124,13 +124,13 @@ describe('I2c Leave "on leave today" vs Attendance "on leave" (PostgreSQL, real 
     return { ids: ids.sort(), total: data!.kpis.onLeaveToday.value };
   }
 
-  /** People the Attendance dashboard counts as on leave today, by its own day rule. */
+  /** People the Attendance dashboard counts as on leave today (its "On leave" KPI for the Today period), by its own day rule. */
   async function attendancePeople(): Promise<{ ids: string[]; total: number | null }> {
-    const { data } = await attendance.today(admin, DATE);
+    const { data } = await attendance.dashboard(admin, { period: 'today', date: DATE });
     const rows = await h.prisma.dailyAttendance.findMany({ where: { date: new Date(`${DATE}T00:00:00.000Z`) } });
     return {
       ids: rows.filter((r) => classifyDay(r as any).leaveDays > 0).map((r) => r.userId).sort(),
-      total: data!.numbers.leave,
+      total: data!.kpis.onLeave,
     };
   }
 
