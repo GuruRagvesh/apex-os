@@ -352,6 +352,8 @@ describe('I6N insights people Night Blue dashboard (PostgreSQL)', () => {
       expect(data!.charts.joinersLeaversByMonth.rows.map((r) => [r.joined, r.left])).toEqual([
         [0, 0], [0, 1], [0, 0], [0, 0], [0, 1], [0, 1], [1, 1], [2, 1], [null, null], [null, null], [null, null], [null, null],
       ]);
+      // The year span from TVAService; the screen formats it as "Apr 2026 – Mar 2027".
+      expect(data!.charts.joinersLeaversByMonth.year).toEqual({ label: '2026-2027', from: '2026-04-01', to: '2027-03-31' });
     });
 
     it('nothing personal leaves the server', async () => {
