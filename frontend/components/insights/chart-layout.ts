@@ -6,6 +6,7 @@
 //
 //   textWidth            estimated width of a line of text, in px
 //   kpiValueFontSize     CSS font-size that keeps a KPI number on one line inside its card
+//   fitFontSize          the same for any text and room (the donut's centre number)
 //   valueAxisWidth       width of a numeric axis that fits its longest tick
 //   wrapCategoryLabel    a category label broken into lines that fit a width (never dropped)
 //   placeScatterLabels   one label per dot where it fits without touching another label,
@@ -32,9 +33,17 @@ export function textWidth(text: string, fontSize: number): number {
  * width (the card is an inline-size container).
  */
 export function kpiValueFontSize(value: string, maxPx: number, minPx = 16): string {
-  // Bold tabular figures run a little wider than the estimate: keep 12% spare.
-  const em = Math.max(1, textWidth(value, 1) * 1.12);
-  return `clamp(${minPx}px, calc(100cqi / ${em.toFixed(2)}), ${maxPx}px)`;
+  return fitFontSize(value, '100cqi', maxPx, minPx);
+}
+
+/**
+ * CSS font-size that fits `text` on one line into `room` (a CSS length, usually in
+ * container units), between minPx and maxPx. Bold tabular figures run a little wider
+ * than the estimate, so 12% is kept spare.
+ */
+export function fitFontSize(text: string, room: string, maxPx: number, minPx: number): string {
+  const em = Math.max(1, textWidth(text, 1) * 1.12);
+  return `clamp(${minPx}px, calc(${room} / ${em.toFixed(2)}), ${maxPx}px)`;
 }
 
 /** Width for a numeric axis: room for its longest tick label, its tick margin and a little air. */
