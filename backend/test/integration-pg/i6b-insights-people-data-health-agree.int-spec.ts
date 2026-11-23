@@ -3,8 +3,9 @@
  * out for "sign-in off, no end date" (decision P3), against real PostgreSQL.
  *
  * People's dashboard (GET /insights/people/dashboard, Today) leaves these
- * people out of Headcount and counts them in kpis.headcount.leftOutSignInOff; Data health lists them in "Who is missing what?" with the
- * reason SIGN_IN_OFF_NO_END. Both use one rule
+ * people out of Headcount and counts them in kpis.headcount.leftOutSignInOff; Data health
+ * (GET /insights/data-health/dashboard) counts them in People Missing Details
+ * (kpis.peopleMissing) with the reason SIGN_IN_OFF_NO_END. Both use one rule
  * (backend/src/modules/platform/insights/shared/sign-in-off.ts), so the count
  * and the set of people must be the same: nobody left out of People is
  * missing from Data health, and Data health lists nobody People counts.
@@ -13,6 +14,12 @@
  * out by asking it once per top-bar department: every department below holds
  * either one person or people with the same expected answer, so a count of 0
  * means none of them, and a count equal to the department's size means all.
+ *
+ * Data health also returns only a count, so the test asks it once per person
+ * whose sign-in is off (Person filter): People Missing Details reads active
+ * people for every other reason, so for these people a count of 1 can only be
+ * SIGN_IN_OFF_NO_END. (Ported from the old GET /insights/data-health
+ * overview, deleted with review fix 9 on dashboard 10.)
  *
  * "Now" is Thursday 2026-11-19 11:30 IST (06:00Z). Names and ids are synthetic.
  *
@@ -71,18 +78,6 @@ const P: Record<string, Seed> = {
 const DEPTS = [...new Set(Object.values(P).map((s) => s.dept))];
 const LEFT_OUT = [id('OFFJ'), id('OFFP'), id('OFFP2')].sort();
 
-function weekdaysOf(month: string): string[] {
-  const [y, m] = month.split('-').map(Number);
-  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const out: string[] = [];
-  for (let i = 1; i <= last; i += 1) {
-    const date = `${month}-${String(i).padStart(2, '0')}`;
-    const wd = new Date(`${date}T12:00:00Z`).getUTCDay();
-    if (wd !== 0 && wd !== 6) out.push(date);
-  }
-  return out;
-}
-
 describe('I6b insights People and Data health agree on sign-in off, no end date (PostgreSQL)', () => {
   let prisma: PrismaService;
   let people: PeopleInsightsService;
@@ -101,24 +96,8 @@ describe('I6b insights People and Data health agree on sign-in off, no end date 
       { get: async () => ({ people: true, dataHealth: true }) } as any,
       { mode: async () => ({ mode: 'OFFICIAL' }) } as any,
     );
-    const calendar = {
-      classifyMonth: async (year: number, month: number) => {
-        const key = `${year}-${String(month).padStart(2, '0')}`;
-        const working = new Set(weekdaysOf(key));
-        const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
-        return {
-          month: key,
-          workingDays: working.size,
-          sources: { holidayCalendar: 'COMPANY_DEFAULT', weeklyOffPolicy: 'COMPANY_DEFAULT' },
-          days: Array.from({ length: last }, (_, i) => {
-            const businessDate = `${key}-${String(i + 1).padStart(2, '0')}`;
-            return { businessDate, isWorkingDay: working.has(businessDate), reason: 'WORKING', holidayName: null };
-          }),
-        };
-      },
-    };
     people = new PeopleInsightsService(prisma, tva, scopes, availability);
-    health = new DataHealthInsightsService(prisma, tva, scopes, availability, calendar as any);
+    health = new DataHealthInsightsService(prisma, tva, scopes, availability);
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
@@ -169,11 +148,16 @@ describe('I6b insights People and Data health agree on sign-in off, no end date 
   });
 
   const admin = { id: id('ADM'), role: { name: 'ADMIN' }, departmentId: dept('A'), isHR: false };
+  /** Whom Data health's People Missing Details counts as sign-in off, no end date, learnt one person at a time. */
   const signInOffIds = async (viewer: any) => {
-    const { data } = await health.overview(viewer);
-    const rows = data!.people.filter((p) => p.missing.includes('SIGN_IN_OFF_NO_END'));
-    for (const r of rows) expect(r.missing).toEqual(['SIGN_IN_OFF_NO_END']);
-    return rows.map((r) => r.userId).sort();
+    const out: string[] = [];
+    for (const [key, s] of Object.entries(P)) {
+      if (s.active === true) continue;
+      const n = (await health.dashboard(viewer, { personId: id(key) })).data!.kpis.peopleMissing;
+      expect([key, n <= 1]).toEqual([key, true]);
+      if (n === 1) out.push(id(key));
+    }
+    return out.sort();
   };
   const peopleLeftOut = async (viewer: any) => (await people.dashboard(viewer, { period: 'today' })).data!.kpis.headcount.leftOutSignInOff;
 
