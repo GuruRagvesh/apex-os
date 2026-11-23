@@ -160,3 +160,21 @@ Cut from `feat/insights-02-leave`. Question the page answers: "Can I trust the n
 | `git diff --check 0c42ecbd HEAD` | clean |
 | My Attendance, Attendance Console, monthly report, prisma, app module, sidebar, settings | untouched by this change |
 | Screenshot | `docs/insights/screenshots/night-blue/01-attendance.png`. It was taken at 1440px from the local build, on a throwaway database, with synthetic people and records. |
+
+## Night Blue: 10 Data Health (`feat/insights-10-data-health`, 21-23 Nov 2026)
+
+**Built**
+- Backend: `GET /insights/data-health/dashboard` (six KPIs, six chart series, server flags, filter choices). Counting in `data-health/data-health-dashboard.ts` (pure); rules and flag thresholds in `data-health.definitions.ts` (proposed). The old `GET /insights/data-health` is kept; nothing calls it now.
+- Frontend: `data-health/data-health-dashboard-screen.tsx` on `NightBlueDashboard`; old screen and words file removed. Switcher label "Data Health".
+- Docs: NOT_AVAILABLE (10), DECISIONS HN1-HN9.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Backend typecheck | PASS |
+| Frontend typecheck | Only `components/insights/leave/leave-insights-screen.tsx` (02, not yet redesigned) fails |
+| Unit `test/unit/insights*` | PASS, 10 suites, 148 tests (new `insights-data-health-dashboard.spec.ts`) |
+| PostgreSQL `i10`, `i10b`, `i10c`, `i10n` | PASS, 4 suites, 23 tests (new `i10n`: each KPI vs count-only SQL, "No department", long timer boundary, scope) |
+| `verify-insights-night-blue.mjs` | Data health checks PASS; one FAIL "no green or amber status colours" from 02's leave screen |
+| ESLint (changed files) | 0 errors |

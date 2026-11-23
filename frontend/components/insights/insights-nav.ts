@@ -22,7 +22,7 @@ export interface InsightsDashboardEntry {
 export const INSIGHTS_DASHBOARDS: InsightsDashboardEntry[] = [
   { key: 'attendance', number: '01', label: 'Attendance', href: '/insights/attendance', icon: CalendarCheck },
   { key: 'leave', number: '02', label: 'Leave', href: '/insights/leave', icon: CalendarOff },
-  { key: 'dataHealth', number: '10', label: 'Data health', href: '/insights/data-health', icon: ShieldCheck },
+  { key: 'dataHealth', number: '10', label: 'Data Health', href: '/insights/data-health', icon: ShieldCheck },
 ];
 
 /** Switcher entries this user may open: the switch is on and the role may read it. */
