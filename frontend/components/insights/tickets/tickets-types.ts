@@ -24,6 +24,7 @@ export interface WorkDashboardData {
     avgHoursPerOutput: null;
     pendingApproval: number;
     automatableHours: null;
+    /** percent: one decimal, worked out on the server. */
     reworkRate: { percent: number | null; reworked: number; completed: number };
   };
   charts: {
@@ -39,7 +40,7 @@ export interface WorkDashboardData {
   filters: {
     departmentId: string | null;
     personId: string | null;
-    /** "No department" has id 'none'. */
+    /** "No department" has id NO_DEPARTMENT_FILTER (../insights-types). */
     departments: Array<{ id: string; name: string }>;
     people: Array<{ id: string; name: string; departmentId: string | null }>;
   };

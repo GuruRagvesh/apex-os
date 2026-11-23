@@ -18,13 +18,13 @@ import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layou
 import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, dayOfMonth, formatDate, formatDateWithDay, formatMinutes, formatMonthShort, formatNumber, weekdayShort } from '../format';
 import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
-import type { Audience, SeriesBucket } from '../insights-types';
+import { NO_DEPARTMENT_FILTER, type Audience, type SeriesBucket } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { entryFor } from '../insights-nav';
 import { NB, NB_TEXT } from '../tokens';
 import { useInsightsAvailability } from '../use-insights-availability';
 import { getWorkdayDashboard, workdayDashboardKey } from './workday-api';
-import { NO_DEPARTMENT_FILTER, type WorkdayDashboardData, type WorkdayDashboardQuery } from './workday-types';
+import type { WorkdayDashboardData, WorkdayDashboardQuery } from './workday-types';
 
 type PeriodPreset = 'today' | 'week' | 'month' | 'lastMonth' | 'year';
 
@@ -49,8 +49,6 @@ function periodQuery(preset: PeriodPreset): WorkdayDashboardQuery {
 /** Minutes to hours with one decimal, for chart axes. null stays a gap. */
 const hours = (minutes: number | null | undefined) => (minutes == null ? null : Math.round(minutes / 6) / 10);
 const hoursText = (v: number) => `${v}h`;
-const pct = (part: number | null | undefined, whole: number | null | undefined) =>
-  part == null || whole == null || whole === 0 ? null : Math.round((part / whole) * 100);
 const plural = (n: number, word: string) => `${formatNumber(n)} ${n === 1 ? word : `${word}s`}`;
 const groupName = (name: string | null) => name ?? 'No department';
 
@@ -88,7 +86,8 @@ function kpisOf(data: WorkdayDashboardData | undefined, loading: boolean): Six<K
   const isToday = data?.period.kind === 'today';
   const nowSub = k ? (k.startedToday == null ? 'Today only' : `of ${plural(k.startedToday, 'person')} started today`) : undefined;
   const daysSub = (days: number | undefined) => (k ? `${isToday ? 'Last full day · ' : ''}${plural(days ?? 0, 'counted day')}` : undefined);
-  const untrackedPct = pct(k?.untrackedHours.minutes, k?.untrackedHours.presentMinutes);
+  // The share comes from the server (percentOf), the same number its flag rule reads.
+  const untrackedPct = k?.untrackedHours.percentOfPresent ?? null;
   return [
     {
       icon: PlayCircle,

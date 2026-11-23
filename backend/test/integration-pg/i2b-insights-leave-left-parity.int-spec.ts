@@ -1,7 +1,6 @@
 /**
  * "Leave left" parity: the insights layer's read-only calculation
- * (LeaveInsightsService.leaveLeftFor and the "How much leave does each person
- * have left?" list) against the existing LeaveBalanceService.getLeaveBalance,
+ * (LeaveInsightsService.leaveLeftFor, read by My attendance) against the existing LeaveBalanceService.getLeaveBalance,
  * for the same person and financial year, on real PostgreSQL.
  *
  * The existing service is constructed and run ONLY here, on the throwaway
@@ -122,12 +121,6 @@ describe('I2b leave left: insights read-only calculation vs LeaveBalanceService.
     }
   }
 
-  /** The per-person list, read the way the page reads it (admin, company view). */
-  async function listRows(): Promise<Map<string, Answer>> {
-    const { data } = await insights.overview({ id: ADM, role: { name: 'ADMIN' }, departmentId: DEPT, isHR: false });
-    return new Map(data!.balances.map((b) => [b.userId, { balance: b.left.value, allocation: b.left.of }]));
-  }
-
   beforeAll(async () => {
     assertIsolatedDatabase();
     prisma = new PrismaService();
@@ -223,14 +216,12 @@ describe('I2b leave left: insights read-only calculation vs LeaveBalanceService.
     const before = await (prisma as any).policyHealthIssue.count();
     expect(await existing(P(7))).toEqual({ balance: null, allocation: null, unmeasured: 0 });
     expect(await insights.leaveLeftFor(P(7))).toEqual({ balance: null, allocation: null });
-    expect((await listRows()).get(P(7))).toEqual({ balance: null, allocation: null });
     // The existing lookup records one "no policy" health finding
     // (LEAVE_POLICY:NO_POLICY), a write allowed only on this throwaway
     // database. The insights reads never write.
     const afterExisting = await (prisma as any).policyHealthIssue.count();
     expect(afterExisting).toBe(before + 1);
     await insights.leaveLeftFor(P(7));
-    await listRows();
     expect(await (prisma as any).policyHealthIssue.count()).toBe(afterExisting);
   });
 
@@ -265,7 +256,6 @@ describe('I2b leave left: insights read-only calculation vs LeaveBalanceService.
         expect({ balance: old.balance, allocation: old.allocation }).toEqual(expected);
         expect(old.unmeasured).toBe(0);
         expect(await insights.leaveLeftFor(userId)).toEqual(expected);
-        expect((await listRows()).get(userId)).toEqual(expected);
       });
 
       it('case 8, approved without a complete approval chain (legacy single-step approval): same answer since 20 Nov', async () => {
@@ -274,12 +264,6 @@ describe('I2b leave left: insights read-only calculation vs LeaveBalanceService.
         const old = await existing(P(8));
         expect(old).toEqual({ balance: 11, allocation: 14, unmeasured: 0 }); // 14 - (2 + 1)
         expect(await insights.leaveLeftFor(P(8))).toEqual({ balance: 11, allocation: 14 });
-        expect((await listRows()).get(P(8))).toEqual({ balance: 11, allocation: 14 });
-      });
-
-      it('the list shows the same leave left as leaveLeftFor for every person', async () => {
-        const rows = await listRows();
-        for (const id of [ADM, ...PEOPLE]) expect(rows.get(id)).toEqual(await insights.leaveLeftFor(id));
       });
     });
 
@@ -301,7 +285,6 @@ describe('I2b leave left: insights read-only calculation vs LeaveBalanceService.
         const old = await existing(userId);
         expect({ balance: old.balance, allocation: old.allocation }).toEqual(expected);
         expect(await insights.leaveLeftFor(userId)).toEqual(expected);
-        expect((await listRows()).get(userId)).toEqual(expected);
       });
 
       it('case 2, requests that cannot be measured: the existing balance skips them, insights says unknown', async () => {
@@ -309,7 +292,6 @@ describe('I2b leave left: insights read-only calculation vs LeaveBalanceService.
         // 14 - settled 2. L2b, L2c skipped; the pending L2d cannot be measured either (3).
         expect(old).toEqual({ balance: 12, allocation: 14, unmeasured: 3 });
         expect(await insights.leaveLeftFor(P(2))).toEqual({ balance: null, allocation: null });
-        expect((await listRows()).get(P(2))).toEqual({ balance: null, allocation: null });
       });
 
       it('case 8 is unknown here for the same reason as case 2: L8a is unsettled and cannot be measured without a calendar', async () => {

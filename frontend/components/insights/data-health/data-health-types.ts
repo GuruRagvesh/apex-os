@@ -14,9 +14,6 @@ export type DataHealthChartKey =
 export type PersonIssueKey = 'ticketsMissingFields' | 'selfApprovals' | 'longTimers' | 'slowReviews' | 'peopleMissing';
 export type PersonIssueCounts = Record<PersonIssueKey, number>;
 
-/** Department filter value for people with no department (backend NO_DEPARTMENT_FILTER). */
-export const NO_DEPARTMENT_FILTER = 'none';
-
 export interface DataHealthDashboardData {
   period: { fy: string; from: string; to: string; until: string };
   kpis: {
@@ -26,6 +23,10 @@ export interface DataHealthDashboardData {
     slowReviews: number;
     peopleMissing: number;
     monthsNotClosed: OfCount;
+  };
+  /** Shares worked out on the server (one decimal; null when the whole is 0). The page never computes one. */
+  percents: {
+    ticketsMissingFields: number | null;
   };
   charts: {
     issuesByMonth: Array<{

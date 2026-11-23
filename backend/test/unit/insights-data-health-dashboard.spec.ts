@@ -2,10 +2,11 @@ import { BadRequestException, ForbiddenException, NotFoundException } from '@nes
 import { TVAService } from '../../src/common/services/tva.service';
 import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
-import { LONG_RUNNING_TIMER_HOURS } from '../../src/modules/platform/insights/insights-shared.definitions';
+import { LONG_RUNNING_TIMER_HOURS, NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
+import * as dataHealthDefinitions from '../../src/modules/platform/insights/data-health/data-health.definitions';
 import { DataHealthInsightsService } from '../../src/modules/platform/insights/data-health/data-health-insights.service';
 import { DataHealthInsightsController } from '../../src/modules/platform/insights/data-health/data-health-insights.controller';
-import { buildDataHealthDashboard, type DataHealthDashboardInput } from '../../src/modules/platform/insights/data-health/data-health-dashboard';
+import { buildDataHealthDashboard, monthEndPoints, nextMonth, type DataHealthDashboardInput } from '../../src/modules/platform/insights/data-health/data-health-dashboard';
 import {
   DATA_HEALTH_CHART_KEYS,
   DATA_HEALTH_DASHBOARD_NUMBERS,
@@ -223,6 +224,36 @@ describe('data health dashboard: payload', () => {
     expect(built.flags.openIssuesTrend).toBe(false);
   });
 
+  it('month-end points use calendar maths: December rolls to January, March of a past year is measured at 1 April 00:00 company time', () => {
+    expect(nextMonth('2026-03')).toBe('2026-04');
+    expect(nextMonth('2025-12')).toBe('2026-01');
+    expect(nextMonth('2026-09')).toBe('2026-10');
+    const tva = new TVAService({ get: () => undefined } as any);
+    const past = ['2025-04', '2025-05', '2025-06', '2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03'];
+    const points = monthEndPoints(past, '2026-03-31', '2026-11-19', (day) => tva.companyInstantAt(day, '00:00') as Date);
+    expect(points).toHaveLength(12);
+    const at = (m: string) => points.find((p) => p.month === m)!.at;
+    expect(at('2026-03')).toEqual(new Date('2026-04-01T00:00:00+05:30'));
+    expect(at('2025-12')).toEqual(new Date('2026-01-01T00:00:00+05:30'));
+    expect(at('2025-04')).toEqual(new Date('2025-05-01T00:00:00+05:30'));
+    // This year: the month holding today is measured now; later months are not reached.
+    const now = monthEndPoints(months, '2026-11-19', '2026-11-19', (day) => tva.companyInstantAt(day, '00:00') as Date);
+    expect(now.find((p) => p.month === '2026-10')!.at).toEqual(new Date('2026-11-01T00:00:00+05:30'));
+    expect(now.find((p) => p.month === '2026-11')!.at).toBe('current');
+    expect(now.find((p) => p.month === '2026-12')!.at).toBeNull();
+  });
+
+  it('tickets missing fields: the share is sent from the server with one decimal (201 of 2,000 is 10.1%)', () => {
+    const openTickets = Array.from({ length: 2000 }, (_, i) => ({
+      personId: 'u-a', createdAt: new Date('2026-10-02T05:00:00Z'), missing: i < 201 ? (['ESTIMATE'] as const).slice() : [],
+    }));
+    const built = buildDataHealthDashboard(input({ openTickets: openTickets as any }));
+    expect(built.kpis.ticketsMissingFields).toEqual({ value: 201, of: 2000 });
+    expect(built.percents).toEqual({ ticketsMissingFields: 10.1 });
+    expect(built.flags.ticketsMissingFields).toBe(true);
+    expect(buildDataHealthDashboard(input()).percents).toEqual({ ticketsMissingFields: null });
+  });
+
   it('issues by type: the six KPI counts', () => {
     const built = buildDataHealthDashboard(input({ missingPeople: [{ userId: 'u-a' }] }));
     expect(built.charts.issuesByType).toEqual({
@@ -251,7 +282,7 @@ function build(opts: { enabled?: boolean } = {}) {
   });
   const names = ['user', 'hierarchyAssignment', 'organizationReportingLine', 'ticket', 'reviewCycleLog', 'ticketTimeLog', 'attendanceMonthClose'];
   const prisma = Object.fromEntries(names.map((n) => [n, model(n)]));
-  const service = new DataHealthInsightsService(prisma as any, tva, scopes, availability, { classifyMonth: jest.fn() } as any);
+  const service = new DataHealthInsightsService(prisma as any, tva, scopes, availability);
   const controller = new DataHealthInsightsController(service, availability);
   return { controller, prisma: prisma as any, where };
 }
@@ -310,10 +341,35 @@ describe('data health dashboard: switch, roles and scope', () => {
     expect(result.data!.filters).toMatchObject({ departmentId: 'd-1', personId: 'p-1' });
   });
 
-  it('"No department" narrows to people with no department, on top of the scope', async () => {
+  it('"No department" (the shared NO_DEPARTMENT_FILTER) narrows to people with no department, on top of the scope', async () => {
+    expect('NO_DEPARTMENT_FILTER' in dataHealthDefinitions).toBe(false);
     const { controller, where } = build({ enabled: true });
-    await controller.dashboard(admin, { departmentId: 'none' });
+    const result = await controller.dashboard(admin, { departmentId: NO_DEPARTMENT_FILTER });
     expect(where.ticketTimeLog[0].user).toEqual({ AND: [{ isSystemAccount: false }, { departmentId: null }] });
+    expect(result.data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
+    // Under a top-bar department it is added with AND, never merged into the scope's keys.
+    const narrowed = build({ enabled: true });
+    await narrowed.controller.dashboard(deptAdmin, { departmentId: NO_DEPARTMENT_FILTER });
+    const dept = { OR: [{ departmentId: 'd-9' }, { managedDepts: { some: { departmentId: 'd-9' } } }, { id: 'a-2' }] };
+    expect(narrowed.where.ticketTimeLog[0].user).toEqual({ AND: [{ isSystemAccount: false, ...dept }, { departmentId: null }] });
+  });
+
+  it('self-approvals: only tickets with a review cycle dated in the chosen year are read (review end, else start, else created)', async () => {
+    const { controller, where } = build({ enabled: true });
+    await controller.dashboard(admin, {});
+    const yearStart = new Date('2026-04-01T00:00:00+05:30');
+    const untilEnd = new Date('2026-11-20T00:00:00+05:30');
+    const inYear = { gte: yearStart, lt: untilEnd };
+    const reviewed = where.ticket.find((w) => w.reviewCycles);
+    expect(reviewed.reviewCycles).toEqual({
+      some: {
+        OR: [
+          { reviewEndedAt: inYear },
+          { reviewEndedAt: null, reviewStartedAt: inYear },
+          { reviewEndedAt: null, reviewStartedAt: null, createdAt: inYear },
+        ],
+      },
+    });
   });
 
   it('a future year is refused', async () => {

@@ -31,8 +31,10 @@ export interface ProjectsDashboardData {
     activeProjects: number;
     totalHours: { seconds: number; longRunningTimers: number; subLabel: string | null };
     outputsDelivered: null;
-    projectsBehind: { value: number; of: number };
-    unassignedHours: { seconds: number; ofSeconds: number };
+    /** percent: server percentOf(value, of), one decimal; null when there are no active projects. */
+    projectsBehind: { value: number; of: number; percent: number | null };
+    /** percent: server percentOf(seconds, ofSeconds), one decimal; null when there are no hours. */
+    unassignedHours: { seconds: number; ofSeconds: number; percent: number | null };
   };
   charts: {
     hoursByMonth: { bucket: SeriesBucket; rows: Array<{ key: string; projectSeconds: number | null; noProjectSeconds: number | null }> };
@@ -45,8 +47,10 @@ export interface ProjectsDashboardData {
   notAvailable: Record<'activeAccounts' | 'outputsDelivered' | 'hoursByAccount' | 'hoursVsOutputs', string>;
   flags: Record<ProjectsKpiKey | ProjectsChartKey, boolean>;
   filters: {
+    /** A department id, NO_DEPARTMENT_FILTER, or null. */
     departmentId: string | null;
     personId: string | null;
+    /** "No department" (id NO_DEPARTMENT_FILTER) last, when someone in scope has none. */
     departments: DepartmentRef[];
     people: Array<{ id: string; name: string; departmentId: string | null }>;
   };

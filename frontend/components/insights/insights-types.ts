@@ -5,7 +5,7 @@
  *
  * Rules every field follows:
  *  - A number that cannot be worked out is null, never 0.
- *  - The server sends counts; the page may show a share of them as a percentage.
+ *  - The server sends counts, and every percentage a page shows; pages never work one out.
  *  - Person lists are sorted A to Z by name (by the server).
  */
 
@@ -58,8 +58,10 @@ export interface AttendanceDashboardData {
   period: { kind: DashboardPeriodKind; from: string; to: string; until: string; key: string };
   asOf: string | null;
   kpis: {
-    present: OfCount;
+    /** `of` includes `noResultDays` (past working days with no record; null when the calendar could not be read). */
+    present: OfCount & { percent: number | null; noResultDays: number | null };
     late: number | null;
+    latePercent: number | null;
     onLeave: number | null;
     absent: number | null;
     pendingApprovals: { value: number | null; fixRequests: number; forgotPunchOut: number };
@@ -78,6 +80,8 @@ export interface AttendanceDashboardData {
     departmentId: string | null;
     personId: string | null;
     departments: DepartmentRef[];
+    /** Someone in scope has no department: offer "No department" (NO_DEPARTMENT_FILTER). */
+    noDepartment: boolean;
     people: Array<{ id: string; name: string; departmentId: string | null }>;
   };
 }

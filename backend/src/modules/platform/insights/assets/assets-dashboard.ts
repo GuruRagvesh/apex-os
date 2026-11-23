@@ -1,4 +1,4 @@
-import { EMPTY_GROUP_LABEL } from '../insights-shared.definitions';
+import { EMPTY_GROUP_LABEL, percentOf } from '../insights-shared.definitions';
 import {
   ASSET_GROUP_LABEL,
   MAX_TYPE_SERIES,
@@ -204,14 +204,18 @@ export function buildAssetsDashboard(input: AssetsDashboardInput): Omit<AssetsDa
 
   const heldByLeavers = items.filter((i) => i.state === 'WITH_PERSON' && i.holder && holderHasLeft(i.holder, input.today)).length;
   const needsReview = countState('UNCLEAR');
+  const assigned = countState('WITH_PERSON');
+  const spare = input.wholeCompany ? countState('SPARE') : null;
 
   return {
     today: input.today,
     wholeCompany: input.wholeCompany,
     kpis: {
       totalAssets: items.length,
-      assigned: countState('WITH_PERSON'),
-      spare: input.wholeCompany ? countState('SPARE') : null,
+      assigned,
+      assignedPercent: percentOf(assigned, items.length),
+      spare,
+      sparePercent: spare == null ? null : percentOf(spare, items.length),
       inRepair: countState('IN_REPAIR'),
       pendingRequests: { value: waiting.length, oldest },
       monthlyRent: input.wholeCompany ? { rupees: shown ? shown.paise / 100 : null, records: shown?.records ?? 0, paid: shown?.paid ?? 0 } : null,

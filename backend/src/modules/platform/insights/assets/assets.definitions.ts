@@ -37,7 +37,6 @@ export const IN_REPAIR = 'IN_REPAIR';
 export const AVAILABLE = 'AVAILABLE';
 /** Statuses that agree with an open assignment. */
 export const HELD_STATUSES = ['ALLOCATED', 'RETURN_PENDING'] as const;
-export const CHECK_WITH_HR = 'CHECK_WITH_HR';
 export const REQUEST_WAITING = 'SUBMITTED';
 export const REPAIR_DONE = 'COMPLETED';
 /** What permanent delete leaves in AssetAllocation.employeeId (asset-history.ts DELETED_LINK). */
@@ -123,78 +122,6 @@ export function kindLabel(name: string | null | undefined): string | null {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
-export type OwnershipWord = 'OURS' | 'RENTED' | 'NOT_SET';
-export function ownershipOf(ownership: string | null | undefined): OwnershipWord {
-  const s = norm(ownership);
-  if (s === 'OWNED') return 'OURS';
-  if (s === 'RENTED' || s === 'RENT') return 'RENTED';
-  return 'NOT_SET';
-}
-
-export type RequestKind = 'NEW_ITEM' | 'REPLACEMENT' | 'SEVERAL_ITEMS' | 'REPAIR' | 'DAMAGE' | 'RETURN' | 'OTHER';
-const REQUEST_KINDS: Record<string, RequestKind> = {
-  ASSET_REQUEST: 'NEW_ITEM',
-  ASSET_REPLACEMENT: 'REPLACEMENT',
-  MULTIPLE_ASSETS: 'SEVERAL_ITEMS',
-  ASSET_REPAIR: 'REPAIR',
-  ASSET_DAMAGE: 'DAMAGE',
-  ASSET_RETURN: 'RETURN',
-};
-export function requestKind(requestType: string | null | undefined): RequestKind {
-  return REQUEST_KINDS[norm(requestType)] ?? 'OTHER';
-}
-export const REQUEST_KIND_ORDER: RequestKind[] = ['NEW_ITEM', 'REPLACEMENT', 'SEVERAL_ITEMS', 'REPAIR', 'DAMAGE', 'RETURN', 'OTHER'];
-export const REQUEST_KIND_WORDS: Record<RequestKind, string> = {
-  NEW_ITEM: 'New item',
-  REPLACEMENT: 'Replacement',
-  SEVERAL_ITEMS: 'Several items',
-  REPAIR: 'Repair',
-  DAMAGE: 'Damage',
-  RETURN: 'Return',
-  OTHER: 'Other',
-};
-
-export type CheckKind =
-  | 'TYPED_NAME'
-  | 'LINK_NOT_FOUND'
-  | 'HOLDER_LEFT'
-  | 'HR_TO_CONFIRM'
-  | 'UNCLEAR_RECORD'
-  | 'REPAIR_STILL_OPEN'
-  | 'REPAIR_NO_ITEM'
-  | 'RENT_NOT_PAID';
-
-export const CHECK_ORDER: CheckKind[] = ['TYPED_NAME', 'LINK_NOT_FOUND', 'HOLDER_LEFT', 'HR_TO_CONFIRM', 'UNCLEAR_RECORD', 'REPAIR_STILL_OPEN', 'REPAIR_NO_ITEM', 'RENT_NOT_PAID'];
-export const CHECK_WORDS: Record<CheckKind, { label: string; rule: string }> = {
-  TYPED_NAME: { label: 'Held by a typed name, not a person in Apex', rule: 'Items handed out where only a name was typed. The name is shown as typed; it is never matched to a person.' },
-  LINK_NOT_FOUND: { label: 'Held by someone Apex cannot find', rule: 'Items handed out to an ID that matches nobody in Apex, or more than one person.' },
-  HOLDER_LEFT: { label: 'Not returned after the last day', rule: 'Items still with people whose sign-in is off or whose last working day has passed.' },
-  HR_TO_CONFIRM: { label: 'Hand-outs HR still has to confirm', rule: 'Items whose hand-out record is unclear and waits for HR.' },
-  UNCLEAR_RECORD: { label: 'Item with no clear holder', rule: 'Items whose status and hand-out record do not agree, whose status is unknown, or that are handed out to two people at once.' },
-  REPAIR_STILL_OPEN: { label: 'Repair still open on an item not in repair', rule: 'Repair records not marked finished for items that are no longer marked in repair.' },
-  REPAIR_NO_ITEM: { label: 'Repair not tied to any item', rule: 'Open repair records with no item linked. They are left out of the repair list.' },
-  RENT_NOT_PAID: { label: 'Rent not marked as paid', rule: 'Rent records for months before this one that are not marked paid.' },
-};
-
-/** Checks that still apply when the page is narrowed to one department. */
-export const DEPARTMENT_CHECKS: CheckKind[] = ['HOLDER_LEFT', 'HR_TO_CONFIRM'];
-
-export const OWNERSHIP_WORDS: Record<OwnershipWord, string> = { OURS: 'Ours', RENTED: 'Rented', NOT_SET: 'Not set' };
-
-export const ASSET_NUMBERS: NumberDefinition[] = [
-  { id: 'items', label: 'Total assets', info: 'Every registered item not returned to its vendor or scrapped.', rule: 'Every registered item that has not been returned to its vendor or scrapped.' },
-  { id: 'withPeople', label: 'Assigned', info: 'Items handed out to one employee right now. Items in repair are not counted.', rule: 'Items handed out to one person right now and marked as handed out. Items in repair are counted under repair.' },
-  { id: 'spare', label: 'Available', info: 'Items marked available that nobody holds.', rule: 'Items marked available that nobody holds.' },
-  { id: 'inRepair', label: 'In repair', info: 'Items marked in repair, even if an employee still holds them.', rule: 'Items marked in repair. Days are counted from the repair date, or the day the repair was reported.' },
-  { id: 'requestsWaiting', label: 'Pending requests', info: 'Asset requests still waiting for a decision.', rule: 'Asset requests still waiting for a decision. Approved and rejected requests are not counted.' },
-  { id: 'rentThisMonth', label: 'Rent this month', info: 'Rent recorded for the month for every rented item, paid or not.', rule: 'Rent recorded for the month, for every rented item, paid or not. A month with no rent records shows "—".' },
-];
-
-export const DEPARTMENT_NOTE = "Only items handed out to this department's people are counted. Spare items, items in repair, rent and the item total belong to no department, so they show for the whole company only.";
-export const UNLINKED_NOTE = 'Items held by a typed name, or by an ID Apex cannot find, cannot be placed in a department. They are left out of this view and counted here.';
-
-export const ASSETS_DEFINITIONS = { numbers: ASSET_NUMBERS, checks: CHECK_WORDS, requestKinds: REQUEST_KIND_WORDS, status: 'PROPOSED' as const };
-
 // ── Night Blue dashboard (one layout, six KPIs, six charts) ──────────────────
 
 /** KPI keys of the Night Blue assets dashboard, in hero order. */
@@ -260,9 +187,6 @@ export const DASHBOARD_CHARTS: Array<{ id: AssetsChartKey; title: string; rule: 
   { id: 'repairByDepartment', title: 'Assets in Repair by Department', rule: "In-repair items by the holder's department; items nobody holds are Unassigned." },
 ];
 
-/** The "No department" Department-filter choice (a GET value, not an id). It only narrows. */
-export const NO_DEPARTMENT_FILTER = 'none';
-
 /**
  * "Needs attention" rules. The server decides every flag from these; the page
  * only draws what it is sent.
@@ -283,16 +207,6 @@ export const ASSETS_FLAG_RULES = {
   /** Assets in Repair by Department is flagged when any group has more than this many items in repair. */
   departmentRepairAbove: 3,
 } as const;
-
-export const ASSETS_FLAG_TEXT: Partial<Record<AssetsKpiKey | AssetsChartKey, string>> = {
-  assigned: 'Items are still with people who have left.',
-  inRepair: 'An item has been in repair more than 30 days.',
-  pendingRequests: 'A request has waited more than 7 days.',
-  monthlyRent: 'Rent for this past month is not all marked paid.',
-  rentByMonth: 'A past month of this year has rent not marked paid.',
-  assetsByStatus: 'Items need review: status and hand-out do not agree.',
-  repairByDepartment: 'A group has more than 3 items in repair.',
-};
 
 export interface AssetsFlagInput {
   heldByLeavers: number;
@@ -326,11 +240,3 @@ export function assetsFlags(input: AssetsFlagInput): Record<AssetsKpiKey | Asset
     repairByDepartment: input.repairByGroup.some((n) => n > r.departmentRepairAbove),
   };
 }
-
-export const ASSETS_DASHBOARD_DEFINITIONS = {
-  numbers: DASHBOARD_NUMBERS,
-  charts: DASHBOARD_CHARTS,
-  flagRules: ASSETS_FLAG_RULES,
-  groups: ASSET_GROUP_LABEL,
-  status: 'PROPOSED' as const,
-};
