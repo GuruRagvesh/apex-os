@@ -482,8 +482,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         {showAdminSect && (
           <>
             <SectionLabel>Admin</SectionLabel>
-            {ADMIN_NAV.map((item) => <NavItem key={item.href} {...item} />)}
-            {isSuperAdmin && <NavItem {...INSIGHTS_SWITCHES_NAV_ITEM} />}
+            {(isSuperAdmin ? [...ADMIN_NAV, INSIGHTS_SWITCHES_NAV_ITEM] : ADMIN_NAV).map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 
