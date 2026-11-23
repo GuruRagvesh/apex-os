@@ -483,3 +483,11 @@ Dashboard 04 is renamed on screen from "Tickets" to "Work and Output" (hero titl
 | PostgreSQL `i2`, `i2b`, `i2c`, `i2n` (throwaway port 55472) | PASS, 71 of 71. `i2n` compares all six KPIs with count-only SQL for company, HR, team lead and manager views across week, month, last month and year; proves the "No department" group and its filter; scope (manager sees only reports; employee refused; filters never widen); no writes. |
 | `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 35 of 35 (leave screen discovered). |
 | ESLint on changed files | 0 errors (backend: the repo's usual `no-unused-vars` warnings on constructor parameters and type signatures). |
+
+## Review fixes: 08 Sales (`feat/insights-08-sales`, 23 Nov 2026)
+- #7 year start: the dashboard year comes from `TVAService.financialYearBounds` (FINANCIAL_YEAR_START_MONTH), like People, instead of a hard-coded April. The payload sends `charts.leadsByMonth.from`/`to`; the page prints that span and no longer says "April". Unit test with a December start.
+- #6 follow-ups: only follow-ups whose stored date equals today are read (`followupDate` is indexed), not every waiting follow-up ever made. The "N with no clear date" count is dropped: it needs every waiting follow-up ever made and cannot be bounded. A date stored in any other form (spaces around it included) is no longer read; before it was trimmed.
+- #5 percentages: `shares.noSource` (`percentOf`) is sent and shown on Leads by Source next to its flag. The donut legend keeps its own share of the donut total.
+- #8 tests: admin with a top-bar department plus an outside Department, an outside Person and both; "No department" under a top-bar department (i8n).
+- #9 dead code: removed `GET /insights/sales` (it still returned prospect company names), `overview()`/`build()`, its types and unused definitions (lead steps, follow-up time, notes, `SALES_DEFINITIONS`), `test/unit/insights-sales.spec.ts` and `test/integration-pg/i8-insights-sales.int-spec.ts`. Checks still true for the new endpoint (date rules, admins-only flag) moved to the dashboard unit spec.
+- #10 "No department": the shared `NO_DEPARTMENT_FILTER` is offered (last) when an owner in scope has no department; it adds "owner has no department" with `AND` on top of the scope.

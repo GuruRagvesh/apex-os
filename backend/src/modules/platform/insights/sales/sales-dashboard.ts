@@ -1,4 +1,4 @@
-import { EMPTY_GROUP_LABEL } from '../insights-shared.definitions';
+import { EMPTY_GROUP_LABEL, percentOf } from '../insights-shared.definitions';
 import {
   DASHBOARD_NOT_AVAILABLE,
   OTHER_SOURCES_LABEL,
@@ -46,8 +46,8 @@ export interface SalesDashboardInput {
   /** Start of `from` and end (exclusive) of `until` in company time. */
   start: Date;
   end: Date;
-  /** Chart 1: the April-March year holding the period. */
-  fy: { label: string; months: Array<{ key: string; start: Date; end: Date }> };
+  /** Chart 1: the company financial year holding the period ('yyyy-MM-dd' bounds). */
+  fy: { label: string; from: string; to: string; months: Array<{ key: string; start: Date; end: Date }> };
   leads: DashboardLead[];
   followups: DashboardFollowup[];
 }
@@ -119,16 +119,10 @@ export function buildSalesDashboard(input: SalesDashboardInput): Omit<SalesDashb
     return byName(a.name, b.name) || (a.userId < b.userId ? -1 : 1);
   });
 
-  // ── Follow-ups set for today ────────────────────────────────────────────
-  let leftOutFollowups = 0;
+  // ── Follow-ups set for today (the service reads only those) ────────────
   const dueByOwner = new Map<string, number>();
   for (const f of input.followups) {
-    const day = followupDay(f.followupDate);
-    if (day === null) {
-      leftOutFollowups += 1;
-      continue;
-    }
-    if (day !== input.today) continue;
+    if (followupDay(f.followupDate) !== input.today) continue;
     const key = f.lead.owner?.id ?? '';
     dueByOwner.set(key, (dueByOwner.get(key) ?? 0) + 1);
   }
@@ -145,15 +139,15 @@ export function buildSalesDashboard(input: SalesDashboardInput): Omit<SalesDashb
       dealsWon: null,
       valueWon: null,
     },
-    leftOutFollowups,
     charts: {
-      leadsByMonth: { fy: input.fy.label, rows: leadsByMonth },
+      leadsByMonth: { fy: input.fy.label, from: input.fy.from, to: input.fy.to, rows: leadsByMonth },
       leadsBySource: sourceSlices(sources),
       leadsAndWonByOwner: ownerRows,
       followupsVsWonByOwner: null,
       valueWonTrend: null,
       openDealsByStage: null,
     },
+    shares: { noSource: percentOf(sources.get(null) ?? 0, newLeads.length) },
     notAvailable: { ...DASHBOARD_NOT_AVAILABLE },
     flags: salesFlags({
       followupsDueByOwner: [...dueByOwner.values()],

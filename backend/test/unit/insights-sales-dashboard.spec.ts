@@ -2,6 +2,8 @@ import { BadRequestException, ForbiddenException, NotFoundException } from '@nes
 import { TVAService } from '../../src/common/services/tva.service';
 import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
+import { mayRead } from '../../src/modules/platform/insights/insights-dashboards';
+import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { SalesInsightsService } from '../../src/modules/platform/insights/sales/sales-insights.service';
 import { SalesInsightsController } from '../../src/modules/platform/insights/sales/sales-insights.controller';
 import { buildSalesDashboard, sourceSlices, type DashboardLead } from '../../src/modules/platform/insights/sales/sales-dashboard';
@@ -10,7 +12,9 @@ import {
   SALES_DASHBOARD_CHARTS,
   SALES_DASHBOARD_KPIS,
   SALES_FLAG_RULES,
+  followupDay,
   salesFlags,
+  sourceLabel,
 } from '../../src/modules/platform/insights/sales/sales.definitions';
 
 const NOW = new Date('2026-11-19T06:00:00.000Z'); // Thu 19 Nov 2026 11:30 IST
@@ -50,12 +54,36 @@ const input = (leads: DashboardLead[], followups: ReturnType<typeof F>[] = []) =
   today: '2026-11-19',
   start: ist('2026-11-01', '00:00'),
   end: ist('2026-11-20', '00:00'),
-  fy: { label: '2026-2027', months: months(2026) },
+  fy: { label: '2026-2027', from: '2026-04-01', to: '2027-03-31', months: months(2026) },
   leads,
   followups,
 });
 
 describe('sales dashboard definitions', () => {
+  it('a follow-up date counts only when written yyyy-MM-dd and real; a source is trimmed text or none', () => {
+    expect(followupDay('2026-11-19')).toBe('2026-11-19');
+    expect(followupDay('19/11/2026')).toBeNull();
+    expect(followupDay('2026-11-19T10:00:00Z')).toBeNull();
+    expect(followupDay('2026-02-30')).toBeNull();
+    expect(followupDay('')).toBeNull();
+    expect(sourceLabel('  LinkedIn ')).toBe('LinkedIn');
+    expect(sourceLabel('   ')).toBeNull();
+  });
+
+  it('the availability flag is true for admins only, so HR never gets the sidebar entry', () => {
+    const users = [
+      { role: { name: 'ADMIN' } },
+      { role: { name: 'SUPER_ADMIN' } },
+      { role: { name: 'ADMIN' }, viewDepartmentId: 'd-1' },
+      { role: { name: 'EMPLOYEE' }, isHR: true },
+      { role: { name: 'MANAGER' }, isHR: true },
+      { role: { name: 'TEAM_LEAD' } },
+      { role: { name: 'MANAGER' } },
+      { role: { name: 'EMPLOYEE' } },
+    ];
+    expect(users.map((u) => mayRead(u, 'sales'))).toEqual([true, true, true, false, false, false, false, false]);
+  });
+
   it('six KPIs and six charts with the SPEC labels, in slot order', () => {
     expect(SALES_DASHBOARD_KPIS.map((k) => k.label)).toEqual(['New Leads', 'Follow-ups Due', 'Follow-ups Missed', 'Open Deals', 'Deals Won', 'Value Won']);
     expect(SALES_DASHBOARD_CHARTS.map((c) => c.title)).toEqual([
@@ -114,7 +142,8 @@ describe('sales dashboard: counting (pure)', () => {
       ),
     );
     expect(data.kpis).toEqual({ newLeads: 4, followupsDue: 2, followupsMissed: null, openDeals: null, dealsWon: null, valueWon: null });
-    expect(data.leftOutFollowups).toBe(1);
+    expect(data).not.toHaveProperty('leftOutFollowups');
+    expect(data.charts.leadsByMonth).toMatchObject({ fy: '2026-2027', from: '2026-04-01', to: '2027-03-31' });
     const byMonth = Object.fromEntries(data.charts.leadsByMonth.rows.map((r) => [r.key, r.leads]));
     expect(byMonth).toMatchObject({ '2026-04': 1, '2026-05': 0, '2026-10': 1, '2026-11': 4, '2026-12': null, '2027-03': null });
     expect(data.charts.leadsByMonth.rows).toHaveLength(12);
@@ -133,6 +162,7 @@ describe('sales dashboard: counting (pure)', () => {
     expect(data.charts.openDealsByStage).toBeNull();
     expect(data.notAvailable).toEqual(DASHBOARD_NOT_AVAILABLE);
     // 2 of 4 have no source (50% > 25%); one new lead belongs to someone who has left.
+    expect(data.shares.noSource).toBe(50);
     expect(data.flags.leadsBySource).toBe(true);
     expect(data.flags.leadsAndWonByOwner).toBe(true);
     expect(data.flags.followupsDue).toBe(false);
@@ -156,6 +186,14 @@ describe('sales dashboard: counting (pure)', () => {
     expect(six.map((r) => r.label)).toEqual(['A', 'B', 'C', 'D', 'E', 'F']);
   });
 
+  it('the no-source share is sent with one decimal, so the card never rounds it under the flag', () => {
+    const leads = Array.from({ length: 2000 }, (_, i) => L(ist('2026-11-05'), zara, i < 501 ? null : 'Web'));
+    const data = buildSalesDashboard(input(leads));
+    expect(data.shares.noSource).toBe(25.1);
+    expect(data.flags.leadsBySource).toBe(true);
+    expect(buildSalesDashboard(input([])).shares.noSource).toBeNull();
+  });
+
   it('follow-ups due: one owner with 16 set for today flags the KPI', () => {
     const due = Array.from({ length: 16 }, () => F('2026-11-19', zara));
     expect(buildSalesDashboard(input([], due)).flags.followupsDue).toBe(true);
@@ -165,12 +203,12 @@ describe('sales dashboard: counting (pure)', () => {
 
 // ── Service and controller, with an in-memory Prisma ───────────────────────
 
-function build(opts: { enabled?: boolean; leads?: any[]; owners?: any[]; followups?: any[] } = {}) {
+function build(opts: { enabled?: boolean; leads?: any[]; owners?: any[]; followups?: any[]; config?: Record<string, string> } = {}) {
   const settings = { get: jest.fn().mockResolvedValue({ sales: opts.enabled ?? false }) };
   const processing = { mode: jest.fn().mockResolvedValue({ mode: 'SHADOW' }) };
   const availability = new InsightsAvailabilityService(settings as any, processing as any);
   const scopes = new InsightsScopeService({ visibleUserIds: jest.fn().mockResolvedValue({ userIds: ['e-1'] }) } as any);
-  const tva = new TVAService({ get: () => undefined } as any);
+  const tva = new TVAService({ get: (key: string) => opts.config?.[key] } as any);
   jest.spyOn(tva, 'now').mockImplementation(() => NOW);
   const prisma = {
     lead: { findMany: jest.fn(async (args: any) => (args.distinct ? opts.owners ?? [] : opts.leads ?? [])) },
@@ -206,12 +244,42 @@ describe('GET /insights/sales/dashboard', () => {
     const period = calls.find((c: any) => !c.distinct);
     expect(period.where).toEqual({ createdAt: { gte: ist('2026-04-01', '00:00'), lt: ist('2027-04-01', '00:00') } });
     expect(calls.find((c: any) => c.distinct).where).toEqual({});
+    // Only follow-ups set for today are read (indexed followupDate), never every waiting one ever made.
+    expect((prisma.followUp.findMany.mock.calls[0] as any[])[0].where).toEqual({ status: 'Pending', followupDate: '2026-11-19', lead: {} });
     expect(prisma.deal.findMany).not.toHaveBeenCalled();
     expect(prisma.deal.count).not.toHaveBeenCalled();
     expect(prisma.deal.aggregate).not.toHaveBeenCalled();
     expect(data!.period).toEqual({ kind: 'month', key: '2026-11', from: '2026-11-01', to: '2026-11-30', until: '2026-11-19' });
-    expect(data!.charts.leadsByMonth.fy).toBe('2026-2027');
+    expect(data!.charts.leadsByMonth).toMatchObject({ fy: '2026-2027', from: '2026-04-01', to: '2027-03-31' });
     expect(data!.charts.leadsByMonth.rows[0].key).toBe('2026-04');
+  });
+
+  it('the year follows the company financial-year setting, not a fixed April start', async () => {
+    const { controller, prisma } = build({ enabled: true, config: { FINANCIAL_YEAR_START_MONTH: '12' } });
+    const { data } = await controller.dashboard(admin, {});
+    // 19 Nov 2026 with a December start falls in December 2025 to November 2026.
+    expect(data!.charts.leadsByMonth).toMatchObject({ fy: '2025-2026', from: '2025-12-01', to: '2026-11-30' });
+    expect(data!.charts.leadsByMonth.rows.map((r) => r.key)).toEqual([
+      '2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11',
+    ]);
+    const period = prisma.lead.findMany.mock.calls.map((c: any[]) => c[0]).find((c: any) => !c.distinct);
+    expect(period.where.createdAt).toEqual({ gte: ist('2025-12-01', '00:00'), lt: ist('2026-12-01', '00:00') });
+  });
+
+  it('"No department" (the shared value) adds "owner has no department" on top of the scope; offered only when an owner has none', async () => {
+    const { controller, prisma } = build({ enabled: true, owners: [{ owner: zara }, { owner: arjun }] });
+    const { data } = await controller.dashboard(deptAdmin, { departmentId: NO_DEPARTMENT_FILTER });
+    const calls = prisma.lead.findMany.mock.calls.map((c: any[]) => c[0]);
+    const where = calls.find((c: any) => !c.distinct).where.owner;
+    expect(where.AND).toHaveLength(2);
+    expect(where.AND[0]).not.toHaveProperty('departmentId');
+    expect(where.AND[0].OR).toEqual([{ departmentId: 'd-1' }, { managedDepts: { some: { departmentId: 'd-1' } } }, { id: 'a-2' }]);
+    expect(where.AND[1]).toEqual({ departmentId: null });
+    expect((prisma.followUp.findMany.mock.calls[0] as any[])[0].where.lead).toEqual({ owner: where });
+    expect(data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
+    expect(data!.filters.departments).toEqual([{ id: 'd-1', name: 'Sales' }, { id: NO_DEPARTMENT_FILTER, name: 'No department' }]);
+    const noneWithout = await build({ enabled: true, owners: [{ owner: zara }] }).controller.dashboard(admin, {});
+    expect(noneWithout.data!.filters.departments).toEqual([{ id: 'd-1', name: 'Sales' }]);
   });
 
   it('the Person and Department filters narrow through the scope helper; the choices keep the whole scope', async () => {
@@ -227,7 +295,7 @@ describe('GET /insights/sales/dashboard', () => {
     expect(narrowed.OR).toEqual([{ departmentId: 'd-1' }, { managedDepts: { some: { departmentId: 'd-1' } } }, { id: 'a-2' }]);
     expect(calls.find((c: any) => c.distinct).where.owner).not.toHaveProperty('id');
     expect(data!.filters.people.map((p) => p.name)).toEqual(['arjun Mehta', 'Zara Khan']);
-    expect(data!.filters.departments).toEqual([{ id: 'd-1', name: 'Sales' }]);
+    expect(data!.filters.departments).toEqual([{ id: 'd-1', name: 'Sales' }, { id: NO_DEPARTMENT_FILTER, name: 'No department' }]);
     expect(data!.filters).toMatchObject({ departmentId: 'd-9', personId: 'u-1' });
   });
 

@@ -17,9 +17,9 @@ import { useActiveViewDepartmentName } from '@/components/layout/DefaultDepartme
 import { ColumnChart, DepartmentColumnChart, DonutChart } from '../charts';
 import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layout';
 import type { FilterOption } from '../filter-bar';
-import { currentMonthKey, formatDate, formatDateWithDay, formatMonthShort, formatNumber, formatYearSpan } from '../format';
+import { currentMonthKey, formatDate, formatDateWithDay, formatMonthLong, formatMonthShort, formatNumber } from '../format';
 import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
-import type { Audience } from '../insights-types';
+import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { entryFor } from '../insights-nav';
 import { NB, NB_TEXT } from '../tokens';
@@ -73,7 +73,6 @@ function kpisOf(data: SalesDashboardData | undefined, loading: boolean): Six<Kpi
   const k = data?.kpis;
   const flags = data?.flags;
   const span = data ? spanText(data.period.from, data.period.until) : undefined;
-  const leftOut = data?.leftOutFollowups ?? 0;
   return [
     {
       icon: UserPlus,
@@ -88,7 +87,7 @@ function kpisOf(data: SalesDashboardData | undefined, loading: boolean): Six<Kpi
       icon: PhoneCall,
       label: 'Follow-ups Due',
       value: k == null ? null : formatNumber(k.followupsDue),
-      subLabel: k == null ? undefined : leftOut > 0 ? `Set for today · ${formatNumber(leftOut)} with no clear date` : 'Set for today',
+      subLabel: k == null ? undefined : 'Set for today',
       info: 'Follow-ups set for today. Ones already made today still count.',
       flagged: flags?.followupsDue,
       loading,
@@ -140,21 +139,23 @@ function chartsOf(data: SalesDashboardData | undefined, loading: boolean): Six<C
   const sourceSlices = (c?.leadsBySource ?? []).map((s) => ({ label: s.label, value: s.leads }));
   const ownerRows = (c?.leadsAndWonByOwner ?? []).map((o) => ({ label: o.hasLeft ? `${o.name} (left)` : o.name, leads: o.leads }));
   const noLeads = 'No leads saved in this period';
+  const year = c ? `${formatMonthLong(c.leadsByMonth.from.slice(0, 7))} – ${formatMonthLong(c.leadsByMonth.to.slice(0, 7))}` : undefined;
+  const noSource = data?.shares.noSource;
 
   return [
     {
       key: 'leadsByMonth',
       title: 'Leads by Month',
-      subtitle: c ? formatYearSpan(c.leadsByMonth.fy) : undefined,
+      subtitle: year,
       flagged: flags?.leadsByMonth,
       loading,
       empty: data && monthRows.every((r) => !r.leads) ? 'No leads saved this year' : null,
-      chart: <ColumnChart rows={monthRows} series={[{ key: 'leads', label: 'Leads' }]} ariaLabel="Leads saved in Apex by month, April to March" />,
+      chart: <ColumnChart rows={monthRows} series={[{ key: 'leads', label: 'Leads' }]} ariaLabel={`Leads saved in Apex by month, ${year ?? 'financial year'}`} />,
     },
     {
       key: 'leadsBySource',
       title: 'Leads by Source',
-      subtitle: span,
+      subtitle: span && noSource ? `${span} · No source: ${noSource}%` : span,
       flagged: flags?.leadsBySource,
       loading,
       empty: data && sourceSlices.length === 0 ? noLeads : null,
@@ -228,7 +229,9 @@ function SalesDashboard() {
       {(data, envelope) => {
         const loading = !data;
         const departments = data?.filters.departments ?? [];
-        const people = (data?.filters.people ?? []).filter((p) => !departmentId || p.departmentId === departmentId);
+        const people = (data?.filters.people ?? []).filter(
+          (p) => !departmentId || (departmentId === NO_DEPARTMENT_FILTER ? p.departmentId == null : p.departmentId === departmentId),
+        );
         const scope = scopeText(envelope?.audience, topBarDepartment);
         const entry = entryFor('sales');
         return (

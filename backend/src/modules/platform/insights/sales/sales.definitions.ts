@@ -25,47 +25,16 @@
  */
 import type { NumberDefinition } from '../attendance/attendance.definitions';
 
-/**
- * The lead steps, in order, exactly as the Leads screen offers them
- * (platforms/business/sales-crm/shared/shared/types/index.ts LeadStage and
- * the settings store's lead_statuses). The settings store also has a second,
- * different list (pipeline_stages: New, Qualification, ...); values from it,
- * and any other text, are grouped under "Other".
- */
-export const LEAD_STEPS = [
-  'Created',
-  'Cold',
-  'Level 0',
-  'Level 0(A)',
-  'Level 1',
-  'Level 1(A)',
-  'Level 2',
-  'Level 3',
-  'Level 4',
-  'Level 4(A)',
-  'Level 5',
-  'Level 6',
-  'Closed',
-  'Invalid',
-  'Hold',
-] as const;
-export const OTHER_STEP = 'Other';
-
-/** The step a stored stage belongs to: exact match (spaces around ignored), else "Other". */
-export function leadStep(stage: string | null | undefined): string {
-  const text = String(stage ?? '').trim();
-  return (LEAD_STEPS as readonly string[]).includes(text) ? text : OTHER_STEP;
-}
-
 /** The only follow-up status the screens write. */
 export const FOLLOWUP_PENDING = 'Pending';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /**
  * A follow-up date as a real 'yyyy-MM-dd' date, or null. Nothing else is
- * read as a date: no other format is guessed.
+ * read as a date: no other format is guessed. The dashboard reads only
+ * follow-ups whose stored text equals today's date (an indexed match), so a
+ * date stored in any other form, spaces around it included, is never counted.
  */
 export function followupDay(value: string | null | undefined): string | null {
   const text = String(value ?? '').trim();
@@ -73,12 +42,6 @@ export function followupDay(value: string | null | undefined): string | null {
   const parsed = new Date(`${text}T00:00:00.000Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text) return null;
   return text;
-}
-
-/** A follow-up time as 'HH:mm', or null when it is not written that way. */
-export function followupTime(value: string | null | undefined): string | null {
-  const text = String(value ?? '').trim();
-  return TIME_RE.test(text) ? text : null;
 }
 
 /** A lead source as typed, or null when empty. */
@@ -100,10 +63,6 @@ export const NOT_AVAILABLE = {
   followupsMissed: 'A follow-up cannot be marked done in Apex yet, so a past date does not show it was missed.',
   deals: 'Deals are not saved from any Sales screen yet, and a saved deal cannot be moved on or marked won.',
 } as const;
-
-export const DEPARTMENT_NOTE = "Only leads looked after by this department's people are counted.";
-export const LEFT_OUT_DATES_NOTE = 'Follow-ups whose date is not written as a plain date are left out of today\'s calls and counted here.';
-export const OTHER_STEP_NOTE = 'Other: steps that are not on the Sales step list.';
 
 // ── Night Blue dashboard (GET /insights/sales/dashboard) ───────────────────
 
@@ -133,7 +92,7 @@ export const SALES_DASHBOARD_KPIS: Array<NumberDefinition & { id: SalesKpiKey }>
 ];
 
 export const SALES_DASHBOARD_CHARTS: Array<{ id: SalesChartKey; title: string; info: string }> = [
-  { id: 'leadsByMonth', title: 'Leads by Month', info: 'Leads saved in Apex per month of the year (April to March) that holds the period.' },
+  { id: 'leadsByMonth', title: 'Leads by Month', info: 'Leads saved in Apex per month of the company financial year that holds the period.' },
   { id: 'leadsBySource', title: 'Leads by Source', info: 'New leads in the period by source as typed. An empty source is "No source".' },
   { id: 'leadsAndWonByOwner', title: 'Leads and Deals Won by Owner', info: 'New leads in the period per owner, A to Z. Deals won: not available yet.' },
   { id: 'followupsVsWonByOwner', title: 'Follow-ups vs Deals Won by Owner', info: 'Not available yet: no deal stores when it was won.' },
@@ -205,11 +164,3 @@ export function salesFlags(input: SalesFlagInput): Record<SalesKpiKey | SalesCha
     openDealsByStage: false,
   };
 }
-
-export const SALES_DEFINITIONS = {
-  numbers: SALES_NUMBERS,
-  steps: LEAD_STEPS,
-  notAvailable: NOT_AVAILABLE,
-  dashboard: { kpis: SALES_DASHBOARD_KPIS, charts: SALES_DASHBOARD_CHARTS, notAvailable: DASHBOARD_NOT_AVAILABLE, flagRules: SALES_FLAG_RULES },
-  status: 'PROPOSED' as const,
-};
