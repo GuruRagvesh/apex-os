@@ -134,7 +134,7 @@ function kpisOf(data: AssetsDashboardData | undefined, loading: boolean): Six<Kp
 function chartsOf(data: AssetsDashboardData | undefined, loading: boolean): Six<ChartSlot> {
   const c = data?.charts;
   const flags = data?.flags;
-  const yearSpan = data ? formatYearSpan(data.year.label) : undefined;
+  const yearSpan = data ? formatYearSpan(data.year) : undefined;
   const noRows = (rows: unknown[] | undefined, text = 'No items for this choice') => (data && (!rows || rows.length === 0) ? text : null);
 
   const rentRows = (c?.rentByMonth ?? []).map((r) => ({ label: formatMonthShort(r.month), rent: r.rupees }));

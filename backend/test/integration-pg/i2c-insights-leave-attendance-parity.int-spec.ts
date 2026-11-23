@@ -101,7 +101,7 @@ describe('I2c Leave "on leave today" vs Attendance "on leave" (PostgreSQL, real 
       listVersions: (kind: string, where: any) =>
         kind === 'SHIFT' ? prisma.shiftPolicy.findMany({ where }) : prisma.leavePolicy.findMany({ where }),
     };
-    leave = new LeaveInsightsService(prisma, tva, scopes, availability, leaveBalance as any, policies as any);
+    leave = new LeaveInsightsService(prisma, tva, scopes, availability, leaveBalance as any);
     const calendar = { classifyMonth: async () => ({ days: [] }) };
     const compOff = { listAvailable: async () => [] };
     attendance = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, compOff as any, policies as any);

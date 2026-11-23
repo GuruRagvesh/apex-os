@@ -79,6 +79,8 @@ describe('people dashboard: the six KPIs', () => {
     // November is after the last day counted: empty, never 0.
     expect(october.charts.headcountTrend.rows[7]).toEqual({ month: '2026-11', countedOn: null, people: null });
     expect(october.charts.joinersLeaversByMonth.rows[6]).toEqual({ month: '2026-10', joined: 1, left: 1 });
+    // The year's span goes to the screen as sent (formatYearSpan reads its months off from/to).
+    expect(october.charts.joinersLeaversByMonth.year).toEqual({ label: '2026-2027', from: '2026-04-01', to: '2027-03-31' });
   });
 
   it('Serving Notice percent: one decimal, the same share the flag rule reads (201 of 2,000 is 10.1)', () => {
