@@ -10,7 +10,7 @@
  *
  * People (department): ADM admin A · HR (HR flag) A · MGR manager A ·
  *   EMP employee A · ZARA employee A · ARJUN employee B, sign-in off (has left) ·
- *   NODEP employee, no department
+ *   NODEP employee, no department · ADM2 admin, no department
  *
  * Leads (owner, created, source):
  *   l1 ZARA   1 Nov 00:30 IST (31 Oct UTC)  LinkedIn  -> this month
@@ -21,19 +21,25 @@
  *   l6 ADM   19 Nov                         ''        -> this month, No source
  *   l7 NODEP  5 Nov                         Referral  -> this month, owner has no department
  *   l8 ZARA  15 Mar 2026                    Website   -> the year before: not in this year's chart
+ *   l9 NODEP 12 Feb 2026                    Referral  -> the year before, owner has no department
+ *   l10 ADM2 10 Feb 2026                    Website   -> the year before, owner (an admin) has no department
  * Deal on l1, stage "Won", value 50000: never read.
  *
  * Follow-ups (lead, date text, status):
  *   f1 l1 2026-11-19 Pending -> due today   f2 l4 2026-11-19 Pending -> due today
- *   f3 l1 2026-11-18 Pending -> past        f4 l2 19/11/2026 Pending -> left out (not a plain date)
+ *   f3 l1 2026-11-18 Pending -> past (never read)  f4 l2 19/11/2026 Pending -> not a plain date: never read
  *   f5 l1 2026-11-19 Done    -> not waiting f6 l7 2026-11-19 Pending -> due today
  *
  * Admin, This month: New Leads 5 (l1 l3 l4 l6 l7); Follow-ups Due 3 (f1 f2 f6).
  *   Sources: LinkedIn 1, Referral 1, Website 1, No source 2 (40%: flagged).
+ *   Department "No department": l7 only (NODEP); f6 due today.
+ * ADM2 with top-bar department A, year 2025-2026, "No department": l10 only
+ *   (ADM2 is in their own view; NODEP is not), so l9 is left out.
  *   Owners: I8N Admin 1, I8N Arjun 2 (has left: flagged), I8N Nodep 1, I8N Zara 1.
  *   By month: Aug 1, Oct 1, Nov 5, Dec-Mar empty (null).
  */
 import { ForbiddenException } from '@nestjs/common';
+import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { TVAService } from '../../src/common/services/tva.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
@@ -62,6 +68,7 @@ const P: Record<string, Seed> = {
   ZARA: { role: 'EMPLOYEE', dept: DA, name: 'I8N Zara' },
   ARJUN: { role: 'EMPLOYEE', dept: DB, name: 'I8N Arjun', isActive: false },
   NODEP: { role: 'EMPLOYEE', dept: null, name: 'I8N Nodep' },
+  ADM2: { role: 'ADMIN', dept: null, name: 'I8N Admin Two' },
 };
 const id = (key: string) => `u-i8n-${key.toLowerCase()}`;
 const ist = (date: string, hhmm = '10:00') => new Date(`${date}T${hhmm}:00.000+05:30`);
@@ -137,6 +144,8 @@ describe('I8N insights sales dashboard (PostgreSQL)', () => {
         lead('l6', 'ADM', ist('2026-11-19', '09:00'), ''),
         lead('l7', 'NODEP', ist('2026-11-05'), 'Referral'),
         lead('l8', 'ZARA', ist('2026-03-15'), 'Website'),
+        lead('l9', 'NODEP', ist('2026-02-12'), 'Referral'),
+        lead('l10', 'ADM2', ist('2026-02-10'), 'Website'),
       ],
     });
     await prisma.deal.create({ data: { id: 'dl-i8n-1', leadId: 'l-i8n-l1', stage: 'Won', value: 50000 } });
@@ -165,7 +174,8 @@ describe('I8N insights sales dashboard (PostgreSQL)', () => {
       const due = await count(`SELECT count(*) AS n FROM sales_followups WHERE status = 'Pending' AND "followupDate" = '2026-11-19'`);
       expect([newLeads, due]).toEqual([5, 3]);
       expect(data!.kpis).toEqual({ newLeads, followupsDue: due, followupsMissed: null, openDeals: null, dealsWon: null, valueWon: null });
-      expect(data!.leftOutFollowups).toBe(1);
+      // Follow-ups with an unclear date are no longer counted (that needed every waiting follow-up ever made).
+      expect(data).not.toHaveProperty('leftOutFollowups');
     });
 
     it('admin, This year: New Leads counts April to today', async () => {
@@ -188,8 +198,23 @@ describe('I8N insights sales dashboard (PostgreSQL)', () => {
       expect([n, due]).toEqual([2, 1]);
       expect(data!.kpis.newLeads).toBe(n);
       expect(data!.kpis.followupsDue).toBe(due);
-      // The choices keep the whole scope.
-      expect(data!.filters.departments.map((d) => d.id)).toEqual([DA, DB]);
+      // The choices keep the whole scope; "No department" last because NODEP and ADM2 own leads.
+      expect(data!.filters.departments.map((d) => d.id)).toEqual([DA, DB, NO_DEPARTMENT_FILTER]);
+    });
+
+    it('"No department": only leads whose owner has no department', async () => {
+      const { data } = await insights.dashboard(viewer('ADM'), { period: 'month', departmentId: NO_DEPARTMENT_FILTER });
+      const n = await count(
+        `SELECT count(*) AS n FROM sales_leads l JOIN users u ON u.id = l."ownerId" WHERE u."departmentId" IS NULL AND u."isSystemAccount" = false AND l."createdAt" >= $1::timestamp AND l."createdAt" < $2::timestamp`,
+        NOV_START, TODAY_END,
+      );
+      const due = await count(
+        `SELECT count(*) AS n FROM sales_followups f JOIN sales_leads l ON l.id = f."leadId" JOIN users u ON u.id = l."ownerId" WHERE u."departmentId" IS NULL AND f.status = 'Pending' AND f."followupDate" = '2026-11-19'`,
+      );
+      expect([n, due]).toEqual([1, 1]);
+      expect(data!.kpis).toMatchObject({ newLeads: n, followupsDue: due });
+      expect(data!.charts.leadsAndWonByOwner.map((o) => o.name)).toEqual(['I8N Nodep']);
+      expect(data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
     });
 
     it('Person filter: one owner\'s leads', async () => {
@@ -205,7 +230,7 @@ describe('I8N insights sales dashboard (PostgreSQL)', () => {
     it('Leads by Month: the April-March year, months after this one empty', async () => {
       const { data } = await insights.dashboard(viewer('ADM'), { period: 'month' });
       const rows = Object.fromEntries(data!.charts.leadsByMonth.rows.map((r) => [r.key, r.leads]));
-      expect(data!.charts.leadsByMonth.fy).toBe('2026-2027');
+      expect(data!.charts.leadsByMonth).toMatchObject({ fy: '2026-2027', from: '2026-04-01', to: '2027-03-31' });
       expect(rows).toEqual({
         '2026-04': 0, '2026-05': 0, '2026-06': 0, '2026-07': 0, '2026-08': 1, '2026-09': 0, '2026-10': 1, '2026-11': 5,
         '2026-12': null, '2027-01': null, '2027-02': null, '2027-03': null,
@@ -219,6 +244,8 @@ describe('I8N insights sales dashboard (PostgreSQL)', () => {
         NOV_START, TODAY_END,
       );
       expect(noSource).toBe(2);
+      // The share is sent by the server (2 of 5).
+      expect(data!.shares.noSource).toBe(40);
       expect(data!.charts.leadsBySource).toEqual([
         { source: 'LinkedIn', label: 'LinkedIn', leads: 1 },
         { source: 'Referral', label: 'Referral', leads: 1 },
@@ -275,6 +302,30 @@ describe('I8N insights sales dashboard (PostgreSQL)', () => {
       const outsideDept = await insights.dashboard(top, { period: 'month', departmentId: DB });
       expect(outsideDept.data!.kpis).toMatchObject({ newLeads: 0, followupsDue: 0 });
       expect(outsideDept.data!.charts.leadsAndWonByOwner).toEqual([]);
+      // Both at once: still nobody from outside.
+      const both = await insights.dashboard(top, { period: 'year', departmentId: DB, personId: id('ARJUN') });
+      expect(both.data!.kpis).toMatchObject({ newLeads: 0, followupsDue: 0 });
+      // "No department" under department A: nobody in A's view lacks a department (NODEP is outside it).
+      const none = await insights.dashboard(top, { period: 'month', departmentId: NO_DEPARTMENT_FILTER });
+      expect(none.data!.kpis).toMatchObject({ newLeads: 0, followupsDue: 0 });
+      expect(own.data!.filters.departments.map((d) => d.id)).toEqual([DA]);
+    });
+
+    it('"No department" under a top-bar department: only people with no department inside that view', async () => {
+      // ADM2 has no department and views department A, so ADM2 is in the view; NODEP is not.
+      const top = viewer('ADM2', { viewDepartmentId: DA });
+      const all = await insights.dashboard(top, { period: 'year', fy: '2025-2026' });
+      expect(all.data!.filters.departments.map((d) => d.id)).toEqual([DA, NO_DEPARTMENT_FILTER]);
+      const { data } = await insights.dashboard(top, { period: 'year', fy: '2025-2026', departmentId: NO_DEPARTMENT_FILTER });
+      const n = await count(
+        `SELECT count(*) AS n FROM sales_leads l JOIN users u ON u.id = l."ownerId" WHERE u."departmentId" IS NULL AND u.id = $1 AND l."createdAt" >= $2::timestamp AND l."createdAt" < $3::timestamp`,
+        id('ADM2'), '2025-03-31 18:30:00', FY_START,
+      );
+      expect(n).toBe(1);
+      expect(data!.kpis.newLeads).toBe(n); // l10 only; l9 (NODEP) is outside the view
+      expect(data!.charts.leadsAndWonByOwner.map((o) => o.name)).toEqual(['I8N Admin Two']);
+      const today = await insights.dashboard(top, { period: 'month', departmentId: NO_DEPARTMENT_FILTER });
+      expect(today.data!.kpis).toMatchObject({ newLeads: 0, followupsDue: 0 }); // f6 (NODEP) stays out
     });
   });
 

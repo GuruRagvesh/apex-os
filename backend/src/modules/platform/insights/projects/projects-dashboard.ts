@@ -1,4 +1,4 @@
-import { EMPTY_GROUP_LABEL, isLongRunningTimer, longRunningTimersSubLabel } from '../insights-shared.definitions';
+import { EMPTY_GROUP_LABEL, countLongRunningTimers, longRunningTimersSubLabel, percentOf } from '../insights-shared.definitions';
 import type { DashboardPeriodKind, DepartmentRef, SeriesBucket } from '../attendance/attendance-insights.types';
 import { PROJECTS_NOT_AVAILABLE, projectsFlags } from './projects.definitions';
 import type { DepartmentGroup, ProjectSplit, ProjectsDashboardData } from './projects-insights.types';
@@ -22,9 +22,9 @@ export interface HoursLog {
   businessDate: string;
   /** Seconds the row counts (projects.definitions logSeconds). */
   seconds: number;
-  /** The row is still running (endedAt null). */
-  running: boolean;
   startedAt: Date;
+  /** Null while the timer is still running. */
+  endedAt: Date | null;
 }
 
 /** A project in view with status ACTIVE (other statuses never reach here). */
@@ -88,13 +88,15 @@ export function buildProjectsDashboard(input: ProjectsDashboardInput): Omit<Proj
   const periodLogs = input.logs.filter((l) => l.businessDate >= input.from && l.businessDate <= input.until);
   const total = split(periodLogs);
   const totalSeconds = total.projectSeconds + total.noProjectSeconds;
-  const longRunningTimers = periodLogs.filter((l) => l.running && isLongRunningTimer(l.startedAt, input.now)).length;
+  const longRunningTimers = countLongRunningTimers(periodLogs, input.now);
 
   const reached = (key: string) => (bucket === 'day' ? key : `${key}-01`) <= input.until;
   const logsByBucket = new Map<string, HoursLog[]>();
   for (const l of input.logs) {
     const k = bucketOf(l.businessDate, bucket);
-    logsByBucket.set(k, [...(logsByBucket.get(k) ?? []), l]);
+    const list = logsByBucket.get(k);
+    if (list) list.push(l);
+    else logsByBucket.set(k, [l]);
   }
   const hoursRows = keys.map((key) =>
     reached(key) ? { key, ...split(logsByBucket.get(key) ?? []) } : { key, projectSeconds: null, noProjectSeconds: null },
@@ -137,8 +139,8 @@ export function buildProjectsDashboard(input: ProjectsDashboardInput): Omit<Proj
       activeProjects: running.length,
       totalHours: { seconds: totalSeconds, longRunningTimers, subLabel: longRunningTimersSubLabel(longRunningTimers) },
       outputsDelivered: null,
-      projectsBehind: { value: behind, of: running.length },
-      unassignedHours: { seconds: total.noProjectSeconds, ofSeconds: totalSeconds },
+      projectsBehind: { value: behind, of: running.length, percent: percentOf(behind, running.length) },
+      unassignedHours: { seconds: total.noProjectSeconds, ofSeconds: totalSeconds, percent: percentOf(total.noProjectSeconds, totalSeconds) },
     },
     charts: {
       hoursByMonth: { bucket, rows: hoursRows },

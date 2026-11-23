@@ -25,8 +25,8 @@ const log = (userId: string, projectId: string | null, businessDate: string, sec
   projectId,
   businessDate,
   seconds,
-  running: false,
   startedAt: new Date(`${businessDate}T04:00:00.000Z`),
+  endedAt: new Date(new Date(`${businessDate}T04:00:00.000Z`).getTime() + seconds * 1000),
   ...over,
 });
 
@@ -99,9 +99,19 @@ describe('insights 05 Accounts and Projects: Night Blue payload', () => {
   it('Total Hours, Unassigned Hours, and the project counts', () => {
     const { kpis } = buildProjectsDashboard(input());
     expect(kpis.totalHours).toEqual({ seconds: 11 * HOUR, longRunningTimers: 0, subLabel: null });
-    expect(kpis.unassignedHours).toEqual({ seconds: 8 * HOUR, ofSeconds: 11 * HOUR });
+    expect(kpis.unassignedHours).toEqual({ seconds: 8 * HOUR, ofSeconds: 11 * HOUR, percent: 72.7 });
     expect(kpis.activeProjects).toBe(3);
-    expect(kpis.projectsBehind).toEqual({ value: 2, of: 3 });
+    expect(kpis.projectsBehind).toEqual({ value: 2, of: 3, percent: 66.7 });
+  });
+
+  it('percentages come from the server (percentOf, one decimal), null when there is nothing to divide by', () => {
+    const projects = Array.from({ length: 2000 }, (_, i) => project(`P${i}`, 'da', { behind: i < 201 }));
+    const data = buildProjectsDashboard(input({ projects }));
+    // 201 of 2,000 is flagged as at least 10%... and the card says 10.1, never a rounded 10.
+    expect(data.kpis.projectsBehind).toEqual({ value: 201, of: 2000, percent: 10.1 });
+    const empty = buildProjectsDashboard(input({ logs: [], projects: [] }));
+    expect(empty.kpis.projectsBehind.percent).toBeNull();
+    expect(empty.kpis.unassignedHours.percent).toBeNull();
   });
 
   describe('empty groups are never dropped', () => {
@@ -131,7 +141,7 @@ describe('insights 05 Accounts and Projects: Night Blue payload', () => {
     it('hours with no project at all still show, all in "No project"', () => {
       const data = buildProjectsDashboard(input({ logs: [log('a1', null, '2026-11-02', 5 * HOUR)], projects: [] }));
       expect(data.kpis.totalHours.seconds).toBe(5 * HOUR);
-      expect(data.kpis.unassignedHours).toEqual({ seconds: 5 * HOUR, ofSeconds: 5 * HOUR });
+      expect(data.kpis.unassignedHours).toEqual({ seconds: 5 * HOUR, ofSeconds: 5 * HOUR, percent: 100 });
       expect(data.charts.hoursByDepartment).toEqual([{ id: 'da', name: 'Alpha', label: 'Alpha', projectSeconds: 0, noProjectSeconds: 5 * HOUR }]);
     });
 
@@ -172,7 +182,7 @@ describe('insights 05 Accounts and Projects: Night Blue payload', () => {
   describe('long-running timers (shared rule, LONG_RUNNING_TIMER_HOURS)', () => {
     const running = (hours: number, extraMs = 0) => {
       const startedAt = new Date(NOW.getTime() - hours * 3_600_000 - extraMs);
-      return log('a1', null, '2026-11-18', logSeconds({ startedAt, endedAt: null, durationSeconds: null }, NOW), { running: true, startedAt });
+      return log('a1', null, '2026-11-18', logSeconds({ startedAt, endedAt: null, durationSeconds: null }, NOW), { startedAt, endedAt: null });
     };
 
     it('is 10 hours', () => expect(LONG_RUNNING_TIMER_HOURS).toBe(10));
@@ -194,6 +204,14 @@ describe('insights 05 Accounts and Projects: Night Blue payload', () => {
       const data = buildProjectsDashboard(input({ logs: [running(11), running(30), closedLong] }));
       expect(data.kpis.totalHours.longRunningTimers).toBe(2);
       expect(data.kpis.totalHours.subLabel).toBe('includes 2 long-running timers');
+    });
+
+    it('only the period rows count: a long-running timer that started before Today is not in the Today number', () => {
+      const week = ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22'];
+      const today = { kind: 'today' as const, key: '2026-11-19', from: '2026-11-19', to: '2026-11-19', series: { bucket: 'day' as const, keys: week } };
+      const data = buildProjectsDashboard(input({ ...today, logs: [running(15)] })); // started 18 Nov
+      expect(data.kpis.totalHours).toEqual({ seconds: 0, longRunningTimers: 0, subLabel: null });
+      expect(data.flags.totalHours).toBe(false);
     });
 
     it('a closed row counts its stored duration; a running row counts to now', () => {

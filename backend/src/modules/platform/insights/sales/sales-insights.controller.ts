@@ -36,15 +36,11 @@ export class SalesDashboardQueryDto {
 }
 
 /**
- * Dashboard 08 (Sales): GET /api/insights/sales and GET /api/insights/sales/dashboard.
+ * Dashboard 08 (Sales): GET /api/insights/sales/dashboard.
  *
  * Its own controller under the same /insights path. GET only, JwtAuthGuard,
  * no-store, 404 while the `sales` switch is off, 403 for anyone but admins
  * (HR included).
- *
- * /insights/sales (the older overview, always "this month" and "today") is
- * kept but no screen calls it any more; the Night Blue page reads
- * /insights/sales/dashboard.
  */
 @ApiTags('Insights')
 @Controller('insights')
@@ -55,13 +51,6 @@ export class SalesInsightsController {
     private readonly sales: SalesInsightsService,
     private readonly availability: InsightsAvailabilityService,
   ) {}
-
-  @Get('sales')
-  @Header('Cache-Control', 'no-store')
-  async overview(@CurrentUser() user: any) {
-    await this.availability.assertAvailable('sales', user);
-    return this.sales.overview(user);
-  }
 
   /** Night Blue layout: six KPIs, six charts, flags and filter choices. */
   @Get('sales/dashboard')

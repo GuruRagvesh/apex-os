@@ -17,8 +17,7 @@ import { ProjectsInsightsService } from './projects-insights.service';
  * dashboard's Department and Person filters only narrow it.
  *
  *  - GET /insights/projects/dashboard: the Night Blue page (six KPIs, six charts).
- *  - GET /insights/projects: the older overview. No page calls it any more;
- *    kept (additive change only), with its tests.
+ *    (The older GET /insights/projects overview was removed: no page called it.)
  */
 @ApiTags('Insights')
 @Controller('insights')
@@ -37,10 +36,4 @@ export class ProjectsInsightsController {
     return this.projects.dashboard(user, query);
   }
 
-  @Get('projects')
-  @Header('Cache-Control', 'no-store')
-  async overview(@CurrentUser() user: any) {
-    await this.availability.assertAvailable('projects', user);
-    return this.projects.overview(user);
-  }
 }

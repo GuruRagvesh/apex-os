@@ -18,9 +18,6 @@ export type LeaveChartKey =
   | 'approvalTimeTrend'
   | 'pendingByDepartment';
 
-/** Department filter value for people with no department (backend leave.definitions.ts NO_DEPARTMENT_FILTER). */
-export const NO_DEPARTMENT_FILTER = 'no-department';
-
 /** A department group; the empty group has id null and the server's "No department" label. */
 export interface DepartmentGroup {
   id: string | null;
@@ -41,6 +38,8 @@ export interface LeaveDashboardData {
     offNextWeek: { value: number; headcount: number };
     avgApprovalTime: { hours: number | null; approvals: number };
   };
+  /** Percentages, worked out on the server (one decimal; null when the whole is 0 or unknown). */
+  percents: { onLeaveToday: number | null; unpaidOfLeaveDays: number | null };
   charts: {
     byMonth: Array<{ month: string; paid: number | null; unpaid: number | null }> | null;
     byType: { slices: Array<{ kind: string; label: string; days: number }>; unmeasured: number };
@@ -54,6 +53,7 @@ export interface LeaveDashboardData {
   filters: {
     departmentId: string | null;
     personId: string | null;
+    /** The empty group's value is NO_DEPARTMENT_FILTER (insights-types.ts). */
     departments: Array<{ value: string; label: string }>;
     people: Array<{ id: string; name: string; departmentId: string | null }>;
   };

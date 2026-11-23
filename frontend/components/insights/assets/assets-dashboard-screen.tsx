@@ -18,7 +18,7 @@ import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layou
 import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, formatDate, formatMonthLong, formatMonthShort, formatNumber, formatRupees, formatYearSpan } from '../format';
 import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
-import type { Audience } from '../insights-types';
+import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { entryFor } from '../insights-nav';
 import { NB, NB_TEXT } from '../tokens';
@@ -37,9 +37,6 @@ function monthOptions(): FilterOption[] {
     return { value: key, label: i === 0 ? 'This month' : formatMonthLong(key) };
   });
 }
-
-const pct = (part: number | null | undefined, whole: number | null | undefined) =>
-  part == null || whole == null || whole === 0 ? null : Math.round((part / whole) * 100);
 
 const plural = (n: number, word: string) => `${formatNumber(n)} ${n === 1 ? word : `${word}s`}`;
 
@@ -65,8 +62,9 @@ function kpisOf(data: AssetsDashboardData | undefined, loading: boolean): Six<Kp
   const k = data?.kpis;
   const flags = data?.flags;
   const rent = k?.monthlyRent;
-  const assignedPct = pct(k?.assigned, k?.totalAssets);
-  const sparePct = pct(k?.spare, k?.totalAssets);
+  // Percentages come from the server (percentOf, one decimal); the page never works them out.
+  const assignedPct = k?.assignedPercent ?? null;
+  const sparePct = k?.sparePercent ?? null;
   return [
     {
       icon: Boxes,
@@ -270,7 +268,7 @@ function AssetsDashboard() {
         const self = envelope?.audience.kind === 'SELF';
         const departments = data?.filters.departments ?? [];
         const people = (data?.filters.people ?? []).filter(
-          (p) => !departmentId || (departmentId === 'none' ? p.departmentId == null : p.departmentId === departmentId),
+          (p) => !departmentId || (departmentId === NO_DEPARTMENT_FILTER ? p.departmentId == null : p.departmentId === departmentId),
         );
         const scope = scopeText(envelope?.audience, topBarDepartment);
         const entry = entryFor('assets');

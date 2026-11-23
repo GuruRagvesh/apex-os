@@ -2,7 +2,8 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { TVAService } from '../../src/common/services/tva.service';
 import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
-import { EMPTY_GROUP_LABEL } from '../../src/modules/platform/insights/insights-shared.definitions';
+import { EMPTY_GROUP_LABEL, NO_DEPARTMENT_FILTER, percentOf } from '../../src/modules/platform/insights/insights-shared.definitions';
+import { APPROVED_LEAVE_REASONS, OFF_STATUSES } from '../../src/modules/platform/insights/attendance/attendance.definitions';
 import { LeaveInsightsService } from '../../src/modules/platform/insights/leave/leave-insights.service';
 import { LeaveInsightsController } from '../../src/modules/platform/insights/leave/leave-insights.controller';
 import { buildLeaveDashboard, type LeaveDashboardInput } from '../../src/modules/platform/insights/leave/leave-dashboard';
@@ -12,7 +13,6 @@ import {
   LEAVE_DASHBOARD_NUMBERS,
   LEAVE_FLAG_RULES,
   LEAVE_KPI_KEYS,
-  NO_DEPARTMENT_FILTER,
   approvalHours,
   leaveFlags,
   type LeaveFlagInput,
@@ -42,6 +42,7 @@ function input(over: Partial<LeaveDashboardInput> = {}): LeaveDashboardInput {
       { userId: 'gone', businessDate: '2026-11-03', paidLeave: 0, unpaidLeave: 1 },
       { userId: 'b1', businessDate: '2026-10-05', paidLeave: 1, unpaidLeave: 0 },
     ],
+    recordedDays: ['2026-10-05', '2026-11-03', '2026-11-10', '2026-11-11', '2026-11-12'],
     people: ['a1', 'a2', 'b1', 'n1'].map((id) => ({ id, department: DEPT[id] })),
     departmentOf: (userId) => DEPT[userId] ?? { id: null, name: null },
     onLeaveToday: [{ userId: 'a1', cover: 1 }, { userId: 'n1', cover: 0.5 }],
@@ -239,6 +240,32 @@ describe('buildLeaveDashboard', () => {
     expect(built.kpis.unpaidDays).toBeNull();
   });
 
+  it('a period with day records but no leave: Leave Days and Unpaid Days are 0, months follow the recorded days', () => {
+    const built = buildLeaveDashboard(input({ days: [], recordedDays: ['2026-11-05'] }));
+    expect([built.kpis.leaveDays, built.kpis.unpaidDays]).toEqual([0, 0]);
+    const byMonth = Object.fromEntries(built.charts.byMonth!.map((m) => [m.month, [m.paid, m.unpaid]]));
+    expect(byMonth['2026-11']).toEqual([0, 0]);
+    expect(byMonth['2026-10']).toEqual([null, null]);
+  });
+
+  it('percentages come from the server, one decimal, with the share the flags use', () => {
+    const built = buildLeaveDashboard(input());
+    expect(built.percents).toEqual({
+      onLeaveToday: percentOf(1.5, 4), // 37.5
+      unpaidOfLeaveDays: percentOf(2, 3.5), // 57.1
+    });
+    // 201 of 2,000 is "10.1", not a rounded "10" under a flag that says "more than 10%".
+    const many = buildLeaveDashboard(
+      input({
+        people: Array.from({ length: 2000 }, (_, i) => ({ id: `p${i}`, department: { id: null, name: null } })),
+        onLeaveToday: Array.from({ length: 201 }, (_, i) => ({ userId: `p${i}`, cover: 1 })),
+      }),
+    );
+    expect(many.percents.onLeaveToday).toBe(10.1);
+    expect(buildLeaveDashboard(input({ days: null })).percents.unpaidOfLeaveDays).toBeNull();
+    expect(buildLeaveDashboard(input({ people: [] })).percents.onLeaveToday).toBeNull();
+  });
+
   it('flags are decided here from the rules', () => {
     const built = buildLeaveDashboard(input());
     expect(built.flags.unpaidDays).toBe(true); // 2 of 3.5
@@ -250,7 +277,7 @@ describe('buildLeaveDashboard', () => {
 
 // ── Service and controller: switch, roles and scope ─────────────────────────
 
-function build(opts: { enabled?: boolean } = {}) {
+function build(opts: { enabled?: boolean; leaveRows?: any[]; getDurationForRequest?: jest.Mock } = {}) {
   const settings = { get: jest.fn().mockResolvedValue({ leave: opts.enabled ?? false }) };
   const processing = { mode: jest.fn().mockResolvedValue({ mode: 'OFFICIAL' }) };
   const availability = new InsightsAvailabilityService(settings as any, processing as any);
@@ -259,19 +286,23 @@ function build(opts: { enabled?: boolean } = {}) {
   const tva = new TVAService({ get: () => undefined } as any);
   jest.spyOn(tva, 'now').mockImplementation(() => new Date('2026-11-19T06:00:00.000Z'));
   const where: Record<string, any[]> = {};
-  const model = (name: string) => ({
+  const model = (name: string, rows: any[] = []) => ({
     findMany: jest.fn(async (args: any) => {
+      (where[name] ??= []).push(args?.where);
+      return rows;
+    }),
+    groupBy: jest.fn(async (args: any) => {
       (where[name] ??= []).push(args?.where);
       return [];
     }),
   });
   const prisma = {
-    leaveRequest: model('leaveRequest'),
+    leaveRequest: model('leaveRequest', opts.leaveRows),
     leaveEvidence: model('leaveEvidence'),
     user: model('user'),
     dailyAttendance: model('dailyAttendance'),
   };
-  const leaveBalance = { getLeaveBalance: jest.fn(), getDurationForRequest: jest.fn() };
+  const leaveBalance = { getLeaveBalance: jest.fn(), getDurationForRequest: opts.getDurationForRequest ?? jest.fn() };
   const service = new LeaveInsightsService(prisma as any, tva, scopes, availability, leaveBalance as any, { listVersions: jest.fn() } as any);
   const controller = new LeaveInsightsController(service, availability);
   return { controller, prisma, where, leaveBalance };
@@ -302,8 +333,12 @@ describe('leave dashboard endpoint: switch, roles and scope', () => {
   it('"No department" narrows every read to people with no department', async () => {
     const { controller, where } = build({ enabled: true });
     const { data } = await controller.dashboard(admin, { departmentId: NO_DEPARTMENT_FILTER });
-    for (const w of [...where.leaveRequest, ...where.dailyAttendance]) expect(w.user).toEqual({ isSystemAccount: false, departmentId: null });
-    expect(where.user).toContainEqual({ isSystemAccount: false, departmentId: null, isActive: true });
+    // Added with AND on top of the reader's scope, never spread over it.
+    for (const w of [...where.leaveRequest, ...where.dailyAttendance]) {
+      expect(w.AND).toEqual([{ user: { isSystemAccount: false } }, { user: { departmentId: null } }]);
+      expect(w.user).toBeUndefined();
+    }
+    expect(where.user).toContainEqual({ AND: [{ isSystemAccount: false }, { departmentId: null }], isActive: true });
     expect(data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
   });
 
@@ -324,6 +359,59 @@ describe('leave dashboard endpoint: switch, roles and scope', () => {
     const { controller } = build({ enabled: true });
     await expect(controller.dashboard(admin, { period: 'month', month: '2026-12' })).rejects.toThrow('future');
     await expect(controller.dashboard(admin, { period: 'week', date: '2026-11-25' })).rejects.toThrow('future');
+  });
+
+  it('a top-bar department and "No department": both kept, combined with AND', async () => {
+    const { controller, where } = build({ enabled: true });
+    await controller.dashboard({ ...admin, viewDepartmentId: 'd-top' }, { departmentId: NO_DEPARTMENT_FILTER });
+    for (const w of where.leaveRequest) {
+      expect(w.AND[0].user.OR).toEqual(expect.arrayContaining([{ departmentId: 'd-top' }, { id: 'a-1' }]));
+      expect(w.AND[1]).toEqual({ user: { departmentId: null } });
+    }
+  });
+
+  it('day records: only leave rows are loaded; the other days are only counted per date', async () => {
+    const { controller, prisma } = build({ enabled: true });
+    await controller.dashboard(admin, { period: 'year' });
+    expect(prisma.dailyAttendance.findMany).toHaveBeenCalledTimes(1);
+    const rows = prisma.dailyAttendance.findMany.mock.calls[0][0].where;
+    expect(rows.calculationReason).toEqual({ in: [...APPROVED_LEAVE_REASONS] });
+    expect(rows.status).toEqual({ notIn: [...OFF_STATUSES] });
+    const dates = prisma.dailyAttendance.groupBy.mock.calls[0][0];
+    expect(dates.by).toEqual(['date']);
+    expect(dates.where.status).toEqual({ notIn: [...OFF_STATUSES] });
+    expect(dates.where.calculationReason).toBeUndefined();
+  });
+
+  it('unsettled requests: each distinct (person, dates, half day) is measured once, a few at a time', async () => {
+    let active = 0;
+    let most = 0;
+    const getDurationForRequest = jest.fn(async (_s: Date, _e: Date, isHalfDay: boolean) => {
+      active += 1;
+      most = Math.max(most, active);
+      await new Promise((r) => setTimeout(r, 5));
+      active -= 1;
+      return isHalfDay ? 0.5 : 1;
+    });
+    const row = (id: string, userId: string, start: string, extra: Record<string, unknown> = {}) => ({
+      id, userId, type: 'ANNUAL', status: 'APPROVED', approvalStage: 'COMPLETE', submissionMode: 'STANDARD',
+      startDate: new Date(`${start}T00:00:00+05:30`), endDate: new Date(`${start}T00:00:00+05:30`), isHalfDay: false,
+      evidenceDueOn: null, evidenceSubmittedAt: null, createdAt: new Date('2026-11-01T04:00:00Z'), paidDays: null, unpaidDays: null, ...extra,
+    });
+    const leaveRows = [
+      row('r1', 'u1', '2026-11-02'),
+      row('r2', 'u1', '2026-11-02'), // same person and dates as r1: measured once
+      row('r3', 'u1', '2026-11-02', { isHalfDay: true }),
+      ...Array.from({ length: 10 }, (_, i) => row(`x${i}`, `u${i + 2}`, '2026-11-03')),
+      row('s1', 'u1', '2026-11-04', { paidDays: 1, unpaidDays: 0 }), // settled: never measured
+    ];
+    const { controller } = build({ enabled: true, leaveRows, getDurationForRequest });
+    const { data } = await controller.dashboard(admin, {});
+    expect(getDurationForRequest).toHaveBeenCalledTimes(12);
+    expect(most).toBeLessThanOrEqual(4);
+    expect(most).toBeGreaterThan(1);
+    const days = data!.charts.byType.slices.reduce((t, s) => t + s.days, 0);
+    expect(days).toBe(1 + 1 + 0.5 + 10 + 1);
   });
 
   it('never calls getLeaveBalance', async () => {
