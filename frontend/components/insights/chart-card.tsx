@@ -4,7 +4,7 @@
 //
 // Props
 //   title          short label ("Late Arrivals Trend"), 15.5px bold, 5x16 brand marker on its left
-//   subtitle       optional muted line: the span the chart covers ("Mon 16 – Thu 19 Nov")
+//   subtitle       optional muted line: the span the chart covers ("Mon 16 – Thu 19 Nov"); wraps, never cut
 //   flagged        the server's Needs-attention flag for this chart
 //   notAvailable   true when the data cannot be computed from stored data: an empty
 //                  frame saying "Not available yet" (list it in docs/insights/NOT_AVAILABLE.md)
@@ -52,14 +52,14 @@ export function ChartCard({ title, subtitle, flagged, notAvailable, empty, loadi
       className="flex min-w-0 flex-col gap-3 p-4"
       style={{ ...cardBoxStyle(flagged), height: NB_CHART_CARD_HEIGHT }}
     >
-      <header className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-[1_1_10rem]">
           <h2 className="flex items-start gap-2 font-bold leading-tight" style={{ fontSize: NB_TEXT.chartTitle, color: NB.text }}>
             <span aria-hidden="true" className="mt-[1px] inline-block shrink-0" style={{ width: 5, height: 16, borderRadius: 2, background: NB.brand }} />
-            <span className="line-clamp-2">{title}</span>
+            <span className="min-w-0 break-words">{title}</span>
           </h2>
           {subtitle && (
-            <p className="mt-1 truncate pl-[13px]" style={{ fontSize: NB_TEXT.min, color: NB.muted }}>
+            <p className="mt-1 break-words pl-[13px]" style={{ fontSize: NB_TEXT.min, color: NB.muted }}>
               {subtitle}
             </p>
           )}

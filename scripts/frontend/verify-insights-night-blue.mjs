@@ -90,7 +90,8 @@ check('layout: kpis typed Six<KpiCardProps>', layout.includes('kpis: Six<KpiCard
 check('layout: charts typed Six<ChartSlot>', layout.includes('charts: Six<ChartSlot>'));
 check('layout: every KPI renders a KpiCard', /kpis\.map\([^)]*\)\s*=>\s*\(\s*<KpiCard/.test(layout));
 check('layout: every chart renders a ChartCard', /charts\.map\(/.test(layout) && layout.includes('<ChartCard {...card}>'));
-check('layout: wide-narrow rows on a 3-column grid, 12px gap', layout.includes('lg:grid-cols-3') && layout.includes("'lg:col-span-2'") && read(path.join(kitDir, 'tokens.ts')).includes('NB_GAP = 12'));
+check('layout: wide-narrow rows on a 3-column grid, 12px gap', layout.includes(':grid-cols-3') && layout.includes(":col-span-2'") && read(path.join(kitDir, 'tokens.ts')).includes('NB_GAP = 12'));
+check('layout: columns follow the dashboard width (container queries), not the window', layout.includes('[container-type:inline-size]') && !/(sm|md|lg|xl):grid-cols/.test(layout));
 
 // ── Every dashboard passes exactly 6 KPIs and 6 charts ─────────────────────
 const files = walk(kitDir);
@@ -137,12 +138,15 @@ check('tokens: alert shadow as approved', tokens.includes("'0 0 0 4px rgba(229,7
 check('no green or amber status colours', !files.some((f) => /--(success|warning)-/.test(read(f))));
 
 const charts = read(path.join(kitDir, 'charts.tsx'));
-for (const name of ['ColumnChart', 'DonutChart', 'ScatterChart', 'LineChart', 'HorizontalBarChart']) {
-  const at = charts.indexOf(`export function ${name}(`);
+for (const name of ['ColumnChartBase', 'DonutChart', 'ScatterChart', 'LineChart', 'HorizontalBarChart']) {
+  const at = charts.indexOf(`function ${name}(`);
   const body = at >= 0 ? block(charts, charts.indexOf('{', charts.indexOf(')', at))) : '';
   check(`${name}: aria-label and a hidden table`, body && (body.includes('<ChartBox') || (body.includes('aria-label') && body.includes('<HiddenTable'))));
 }
-check('DepartmentColumnChart is the column chart', charts.includes('export const DepartmentColumnChart = ColumnChart'));
+check('ColumnChart and DepartmentColumnChart are the one column chart', charts.includes('return <ColumnChartBase {...props} />;') && charts.includes('return <ColumnChartBase {...props} categories />;'));
+check('category axes keep every label (interval 0, wrapped ticks)', (charts.match(/interval=\{0\}/g) ?? []).length >= 2 && charts.includes('wrapCategoryLabel'));
+check('scatter names placed clear of each other and the edges', charts.includes('placeScatterLabels') && !charts.includes('LabelList'));
+check('no truncated text in the kit (ellipsis or line clamp)', !files.some((f) => /truncate|line-clamp|text-ellipsis/.test(read(f))), files.filter((f) => /truncate|line-clamp|text-ellipsis/.test(read(f))).map(rel).join(', '));
 const filterBar = read(path.join(kitDir, 'filter-bar.tsx'));
 check('filters: Business, Department, Account, Period, Person in order', /Business[\s\S]*Department[\s\S]*Account[\s\S]*Period[\s\S]*Person/.test(filterBar.slice(filterBar.indexOf('export function FilterBar'))));
 check('filters: Business and Account disabled with "All"', filterBar.includes("options: [{ value: 'all', label: 'All' }], disabled: true") && (filterBar.match(/select=\{ALL_ONLY\}/g) ?? []).length === 2);

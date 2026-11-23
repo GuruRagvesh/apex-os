@@ -186,6 +186,13 @@ describe('insights assets Night Blue dashboard (pure)', () => {
     ]);
   });
 
+  it('help text names no month: the year start is FINANCIAL_YEAR_START_MONTH, and the page shows the span the server sends', () => {
+    const months = /(January|February|March|April|May|June|July|August|September|October|November|December)/;
+    for (const d of [...DASHBOARD_NUMBERS, ...DASHBOARD_CHARTS]) expect(d.rule).not.toMatch(months);
+    for (const d of DASHBOARD_NUMBERS) expect(d.info).not.toMatch(months);
+    expect(DASHBOARD_CHARTS.find((c) => c.id === 'rentByMonth')?.rule).toContain('financial year');
+  });
+
   it('whole company: the six KPIs', () => {
     const d = buildAssetsDashboard(input());
     expect(d.kpis).toEqual({

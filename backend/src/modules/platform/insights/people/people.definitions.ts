@@ -126,11 +126,11 @@ export const PEOPLE_DASHBOARD_WORDS: Record<PeopleKpiKey | PeopleChartKey, { lab
   onProbation: { label: 'On Probation', info: 'People working today whose record says probation. Today only.', rule: 'P8. Only when the period reaches today: probation history is not stored (P11).' },
   servingNotice: { label: 'Serving Notice', info: 'Open resignations, last working day today or later. Today only.', rule: 'P6. Only when the period reaches today: exit history is not stored (P11).' },
   peopleOnThreePlusAccounts: { label: 'People on 3+ Accounts', info: 'Not available yet: no client account is stored.', rule: 'Not available: the schema has no Account model and nothing links a person to an account.' },
-  joinersLeaversByMonth: { label: 'Joiners and Leavers by Month', info: 'Joined and left per month of the year (April to March).', rule: 'P4 and P5, per month of the financial year of the last day counted. Months after it are empty.' },
+  joinersLeaversByMonth: { label: 'Joiners and Leavers by Month', info: 'Joined and left per month of the financial year (the span above the chart).', rule: 'P4 and P5, per month of the financial year of the last day counted. Months after it are empty.' },
   headcountByDepartment: { label: 'Headcount by Department', info: 'Headcount split by department (department now).', rule: "Headcount split by User.departmentId (today's department, P12). People with none form 'No department'. Today only." },
   staffTypeByDepartment: { label: 'Staff Type by Department', info: 'Headcount by department and employment type.', rule: "Headcount by department, stacked by User.employmentType (P12; empty = 'No type'). Today only." },
   accountsVsHoursByPerson: { label: 'Accounts vs Hours by Person', info: 'Not available yet: no client account is stored.', rule: 'Not available: needs an Account model linked to people and to ticket hours.' },
-  headcountTrend: { label: 'Headcount Trend', info: 'People at the end of each month of the year (April to March).', rule: "P5: people on the month's last day, or on the last day counted for its own month." },
+  headcountTrend: { label: 'Headcount Trend', info: 'People at the end of each month of the financial year (the span above the chart).', rule: "P5: people on the month's last day, or on the last day counted for its own month." },
   probationEndingByDepartment: { label: 'Probation Ending by Department', info: 'Not available yet: no probation end date is stored.', rule: 'Not available: EmploymentPeriod has only probationStatus; User.probationPeriod is free text.' },
 };
 
