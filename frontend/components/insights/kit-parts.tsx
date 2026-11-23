@@ -33,10 +33,11 @@ export function cardBoxStyle(flagged: boolean | undefined): CSSProperties {
   };
 }
 
+/** Wraps onto two lines in a card too narrow for it, rather than spilling out. */
 export function NeedsAttention() {
   return (
     <span
-      className="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 font-semibold"
+      className="inline-flex max-w-full items-center rounded-[10px] px-2 py-0.5 text-center font-semibold leading-tight"
       style={{ fontSize: NB_TEXT.min, background: NB.alert, color: NB.onBrand }}
     >
       Needs attention
