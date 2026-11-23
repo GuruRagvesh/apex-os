@@ -9,7 +9,8 @@ Items on the Night Blue dashboards that cannot be computed from stored data. Eac
 
 ## 02 Leave
 
-- (none yet)
+- Business filter (rendered disabled, "All"): needs a `Business` model and a business field on `User`.
+- Account filter (rendered disabled, "All"): needs an `Account` (client account) model and an account field on `User`.
 
 ## 10 Data Health
 

@@ -167,6 +167,12 @@ Cut from `feat/insights-02-leave`. Question the page answers: "Can I trust the n
 - Backend: `GET /insights/data-health/dashboard` (six KPIs, six chart series, server flags, filter choices). Counting in `data-health/data-health-dashboard.ts` (pure); rules and flag thresholds in `data-health.definitions.ts` (proposed). The old `GET /insights/data-health` is kept; nothing calls it now.
 - Frontend: `data-health/data-health-dashboard-screen.tsx` on `NightBlueDashboard`; old screen and words file removed. Switcher label "Data Health".
 - Docs: NOT_AVAILABLE (10), DECISIONS HN1-HN9.
+## Night Blue: 02 Leave (`feat/insights-02-leave`, 21 Nov 2026)
+
+**Built**
+- Backend: `GET /insights/leave/dashboard` (`period` week/month/year, `date`, `month`, `fy`, `departmentId` incl. `no-department`, `personId`) in `leave/leave-insights.controller.ts`. Counting in `leave/leave-dashboard.ts` (pure); reads in `LeaveInsightsService.dashboard`, all through `InsightsScopeService` (`resolve`, `narrow`, `rowUserFilter`, `userFilter`). Flag rules `LEAVE_FLAG_RULES` and the new Avg Approval Time definition in `leave.definitions.ts` (proposed). Empty department group from `insights-shared.definitions.ts`. Older `GET /insights/leave` unchanged; no page calls it now.
+- Frontend: `components/insights/leave/leave-dashboard-screen.tsx` on `NightBlueDashboard` (six KPIs, six charts). Old `leave-insights-screen.tsx` and `leave-words.ts` removed; `leave-types.ts` and `leave-api.ts` rewritten. Route page is a thin adapter.
+- Docs: decisions LN1 to LN12, `NOT_AVAILABLE.md` 02 section.
 
 **Checks**
 
@@ -178,3 +184,8 @@ Cut from `feat/insights-02-leave`. Question the page answers: "Can I trust the n
 | PostgreSQL `i10`, `i10b`, `i10c`, `i10n` | PASS, 4 suites, 23 tests (new `i10n`: each KPI vs count-only SQL, "No department", long timer boundary, scope) |
 | `verify-insights-night-blue.mjs` | Data health checks PASS; one FAIL "no green or amber status colours" from 02's leave screen |
 | ESLint (changed files) | 0 errors |
+| Backend / frontend typecheck | PASS / PASS |
+| Unit `test/unit/insights*` | PASS, 120 of 120. New: `insights-leave-dashboard.spec.ts` (payload, every flag boundary, empty group, scope and filters). |
+| PostgreSQL `i2`, `i2b`, `i2c`, `i2n` (throwaway port 55472) | PASS, 71 of 71. `i2n` compares all six KPIs with count-only SQL for company, HR, team lead and manager views across week, month, last month and year; proves the "No department" group and its filter; scope (manager sees only reports; employee refused; filters never widen); no writes. |
+| `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 35 of 35 (leave screen discovered). |
+| ESLint on changed files | 0 errors (backend: the repo's usual `no-unused-vars` warnings on constructor parameters and type signatures). |
