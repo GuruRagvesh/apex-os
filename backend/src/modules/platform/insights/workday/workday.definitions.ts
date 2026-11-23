@@ -30,24 +30,6 @@ export const NOT_FORGOT_REASONS = ['USER_ARCHIVED'] as const;
 /** How far back "the last working day" is looked for. */
 export const LAST_DAY_LOOKBACK = 7;
 
-/** Break kinds offered on the break screen (components/workday/BreakModal.tsx). Anything else is "Other". */
-export const BREAK_LABELS: Record<string, string> = {
-  LUNCH: 'Lunch',
-  TEA: 'Tea',
-  RESTROOM: 'Restroom',
-  PERSONAL: 'Personal',
-  POWER_CUT: 'Connection issue',
-  OTHER: 'Other',
-};
-
-export function breakLabel(type: string | null | undefined): string {
-  return BREAK_LABELS[type ?? ''] ?? 'Other';
-}
-
-export function breakKey(type: string | null | undefined): string {
-  return type && BREAK_LABELS[type] ? type : 'OTHER';
-}
-
 export interface BreakRow {
   breakType: string;
   source: string | null;
@@ -80,11 +62,6 @@ export function isSystemClosed(s: Pick<SessionRow, 'status' | 'autoClosed'>): bo
 /** A finished meeting that counts as meeting time (not cancelled). */
 export function isCountedMeeting(b: BreakRow): boolean {
   return b.breakType === MEETING && b.source !== MEETING_CANCELLED && b.endAt != null && b.durationMinutes != null;
-}
-
-/** A finished break that is not a meeting. */
-export function isFinishedBreak(b: BreakRow): boolean {
-  return b.breakType !== MEETING && b.endAt != null && b.durationMinutes != null;
 }
 
 export interface DaySummary {
@@ -173,35 +150,6 @@ export function nowStateOf(sessions: SessionRow[]): NowState | null {
   return sessions.some((s) => s.startWorkAt != null && isClosed(s)) ? 'DONE' : null;
 }
 
-export interface NumberDefinition {
-  id: 'workingNow' | 'onBreakNow' | 'workedAverage' | 'breakAverage' | 'forgotThisWeek' | 'meetingsThisWeek';
-  /** One to three words under the number on screen. */
-  label: string;
-  /** One line (under 90 characters) shown by the "i" next to the number. */
-  info: string;
-  /** How it is counted, in plain words. Not shown on screen. */
-  rule: string;
-}
-
-export const WORKDAY_NUMBERS: NumberDefinition[] = [
-  { id: 'workingNow', label: 'Working now', info: 'Workday running, not on a break, in a meeting or away.', rule: 'People whose workday is running and who are not on a break, in a meeting or away.' },
-  { id: 'onBreakNow', label: 'On break', info: 'On a break right now. Meetings are not breaks.', rule: 'People on a break right now. Meetings are not breaks.' },
-  { id: 'workedAverage', label: 'Avg. hours', info: 'Average work time per person yesterday, meetings included.', rule: 'Work time per person whose day ended normally. Includes meetings and idle time, not breaks.' },
-  { id: 'breakAverage', label: 'Avg. break', info: 'Average break time per person yesterday.', rule: 'Break time per person whose day ended normally. Meetings are not counted as breaks.' },
-  { id: 'forgotThisWeek', label: 'Auto-closed days', info: 'Days this week the system ended because nobody ended them.', rule: 'Days, Monday to today, that ended because the system closed the workday. A person archived is not counted.' },
-  { id: 'meetingsThisWeek', label: 'Meeting hours', info: 'Time in finished meetings this week, everyone together.', rule: 'Finished meetings, Monday to today. Cancelled meetings and days the system closed are not counted.' },
-];
-
-export const NOW_LABELS: Record<NowState, string> = {
-  WORKING: 'Working',
-  IN_MEETING: 'In a meeting',
-  ON_BREAK: 'On a break',
-  AWAY: 'Away',
-  DONE: 'Done for the day',
-};
-
-export const WORKDAY_DEFINITIONS = { numbers: WORKDAY_NUMBERS, now: NOW_LABELS, breaks: BREAK_LABELS, status: 'PROPOSED' as const };
-
 // ── Night Blue dashboard (one layout, six KPIs, six charts) ──────────────────
 //
 // Present, breaks, meetings and "sessions not closed" keep the rules above
@@ -284,9 +232,6 @@ export function splitCountedDay(day: { workedMinutes: number; breakMinutes: numb
   };
 }
 
-/** The Department filter's choice for people with no department (owner rule: empty groups are never dropped). */
-export const NO_DEPARTMENT_FILTER = '__none__';
-
 /** The words on the Night Blue dashboard (labels exactly as SPEC). */
 export const DASHBOARD_NUMBERS: Array<{ id: WorkdayKpiKey; label: string; info: string; rule: string }> = [
   { id: 'workingNow', label: 'Working Now', info: 'Workday running, not on a break, in a meeting or away.', rule: 'Right now: people whose workday is running and who are not on a break, in a meeting or away (nowStateOf). Shown only while the period includes today.' },
@@ -325,16 +270,8 @@ export const WORKDAY_FLAG_RULES = {
   departmentNotClosedAbove: 3,
 } as const;
 
-export const WORKDAY_FLAG_TEXT: Partial<Record<WorkdayKpiKey | WorkdayChartKey, string>> = {
-  avgHoursTracked: 'A ticket timer in scope has been running for more than 10 hours.',
-  untrackedHours: 'Untracked hours are over 40% of present hours.',
-  sessionsNotClosed: 'More than 10% of started days were closed by the system.',
-  hoursByDepartment: 'A department tracks under 50% of its present hours.',
-  notClosedByDepartment: 'A department has more than 3 sessions not closed.',
-};
-
 export interface WorkdayFlagInput {
-  /** Long-running timers in scope (isLongRunningTimer, insights-shared.definitions.ts). */
+  /** Long-running timers among the tracked rows of the counted days shown (countLongRunningTimers, insights-shared.definitions.ts). */
   longRunningTimers: number;
   presentMinutes: number;
   untrackedMinutes: number | null;
