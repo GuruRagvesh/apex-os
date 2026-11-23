@@ -44,3 +44,28 @@ export const EMPTY_GROUP_LABEL = {
   stage: 'No stage',
   status: 'No status',
 } as const;
+
+/**
+ * Long-running timers inside a set of ticket-hour rows. Count only the rows
+ * that make up the hours being shown (the period's rows), so the flag and the
+ * number it sits under always describe the same timers.
+ */
+export function countLongRunningTimers(rows: Array<{ startedAt: Date; endedAt: Date | null }>, now: Date): number {
+  return rows.reduce((n, r) => (r.endedAt == null && isLongRunningTimer(r.startedAt, now) ? n + 1 : n), 0);
+}
+
+/**
+ * The one "No department" value for every dashboard's Department filter. It
+ * only ever narrows: it adds "department is empty" on top of the reader's scope.
+ */
+export const NO_DEPARTMENT_FILTER = 'none';
+
+/**
+ * A share as a percentage with one decimal (201 of 2,000 -> 10.1), or null when
+ * the whole is 0. The server sends this next to its flag, so a card never shows
+ * a rounded number that seems to contradict the flag's rule.
+ */
+export function percentOf(part: number, whole: number): number | null {
+  if (!whole) return null;
+  return Math.round((part * 1000) / whole) / 10;
+}
