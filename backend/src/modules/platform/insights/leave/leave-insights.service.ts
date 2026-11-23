@@ -6,7 +6,16 @@ import { PolicyVersionService } from '../../attendance/policy/policy-version.ser
 import { GOVERNING_POLICY_STATUSES, resolveContinuousPolicy } from '../../attendance/policy/policy-continuity';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
 import { InsightsAvailabilityService } from '../insights-availability.service';
-import { addDays, assertBusinessDate, businessDateOf, dateOnly, financialYearPeriod, reportingWeek } from '../insights-period';
+import {
+  addDays,
+  assertBusinessDate,
+  businessDateOf,
+  dateOnly,
+  financialYearPeriod,
+  monthPeriod,
+  reportingWeek,
+  type FinancialYearPeriod,
+} from '../insights-period';
 import { classifyDay, type DayFacts } from '../attendance/attendance-day';
 import type { Audience, DepartmentRef, InsightsEnvelope } from '../attendance/attendance-insights.types';
 import {
@@ -17,6 +26,8 @@ import {
   isApprovedAtReviewStep,
   isPending,
   APPROVED_WHERE,
+  NO_DEPARTMENT_FILTER,
+  approvalHours,
   leaveKind,
   overlaps,
   owesProof,
@@ -24,7 +35,20 @@ import {
   type LeaveRow,
   type WaitingFor,
 } from './leave.definitions';
-import type { BalanceRow, DayLeave, LeaveData, WaitingLine } from './leave-insights.types';
+import type { BalanceRow, DayLeave, LeaveDashboardData, LeaveData, LeavePeriodKind, WaitingLine } from './leave-insights.types';
+import { buildLeaveDashboard, groupByDepartment, type LeaveDashboardInput } from './leave-dashboard';
+
+/** Query of GET /insights/leave/dashboard. Every field only narrows or picks a period. */
+export interface LeaveDashboardQuery {
+  period?: LeavePeriodKind;
+  /** Week: any day of the week. */
+  date?: string;
+  month?: string;
+  fy?: string;
+  /** A department id, or NO_DEPARTMENT_FILTER for people with no department. */
+  departmentId?: string;
+  personId?: string;
+}
 
 /** LeaveRequest fields this service reads. Never anything else. */
 const LEAVE_SELECT = {
@@ -127,6 +151,175 @@ export class LeaveInsightsService {
     };
   }
 
+  /**
+   * The Night Blue dashboard: six KPIs and six charts for one period.
+   * Team leads and above only (F3); employees get 403 as on the overview.
+   * The Department and Person filters narrow the reader's scope, never widen it.
+   */
+  async dashboard(viewer: any, query: LeaveDashboardQuery = {}): Promise<InsightsEnvelope<LeaveDashboardData>> {
+    const base = this.scopes.assertTeamOrCompany(await this.scopes.resolve(viewer));
+    const noDepartment = query.departmentId === NO_DEPARTMENT_FILTER;
+    const scope = this.scopes.narrow(base, { departmentId: noDepartment ? null : query.departmentId, personId: query.personId });
+    const period = this.dashboardPeriod(query);
+    const processing = await this.availability.processing();
+    const audience: Audience = {
+      kind: base.audience,
+      departmentId: base.audience === 'COMPANY' ? base.departmentId : null,
+      currentReportsOnly: base.audience === 'TEAM',
+    };
+    const data = await this.buildDashboard(base, scope, noDepartment, period, processing.official);
+    return {
+      processing,
+      audience,
+      generatedAt: this.tva.now().toISOString(),
+      data: {
+        ...data,
+        filters: {
+          ...data.filters,
+          departmentId: noDepartment ? NO_DEPARTMENT_FILTER : scope.filter?.departmentId ?? null,
+          personId: scope.filter?.personId ?? null,
+        },
+      },
+    };
+  }
+
+  // ── Night Blue dashboard ────────────────────────────────────────────────
+
+  private dashboardPeriod(query: LeaveDashboardQuery): LeaveDashboardInput['period'] & { fy: FinancialYearPeriod } {
+    const today = this.tva.companyToday();
+    const kind: LeavePeriodKind = query.period ?? 'month';
+    let from: string;
+    let to: string;
+    let key: string;
+    if (kind === 'week') {
+      const date = query.date ? assertBusinessDate(query.date) : today;
+      if (date > today) throw new BadRequestException('date cannot be in the future');
+      const week = reportingWeek(this.tva, date);
+      ({ from, to } = week);
+      key = week.from;
+    } else if (kind === 'month') {
+      const month = monthPeriod(this.tva, query.month);
+      if (month.isFuture) throw new BadRequestException('month cannot be in the future');
+      ({ from, to } = month);
+      key = month.month;
+    } else {
+      const year = financialYearPeriod(this.tva, query.fy);
+      if (year.from > year.today) throw new BadRequestException('fy cannot be in the future');
+      ({ from, to } = year);
+      key = year.label;
+    }
+    const yesterday = addDays(today, -1);
+    const until = to < yesterday ? to : yesterday;
+    const fy = financialYearPeriod(this.tva, this.tva.financialYear(this.instant(from, 12)).label);
+    return { kind, key, from, to, until, fy };
+  }
+
+  private async buildDashboard(
+    base: InsightsScope,
+    scope: InsightsScope,
+    noDepartment: boolean,
+    period: ReturnType<LeaveInsightsService['dashboardPeriod']>,
+    official: boolean,
+  ): Promise<Omit<LeaveDashboardData, 'filters'> & { filters: Pick<LeaveDashboardData['filters'], 'departments' | 'people'> }> {
+    const today = this.tva.companyToday();
+    const nextWeek = reportingWeek(this.tva, addDays(today, 7));
+    const rows = this.rowWhere(scope, noDepartment);
+    const first = period.from < period.fy.from ? period.from : period.fy.from;
+    const last = period.to > period.fy.to ? period.to : period.fy.to;
+    const yesterday = addDays(today, -1);
+    const daysTo = last < yesterday ? last : yesterday;
+
+    const [nearby, pending, periodApproved, approvals, people, days, options] = await Promise.all([
+      // Approved leave touching today or next week.
+      this.prisma.leaveRequest.findMany({
+        where: { ...rows, ...APPROVED_WHERE, startDate: { lt: nextWeek.end }, endDate: { gte: this.instant(today) } },
+        select: LEAVE_SELECT,
+      }),
+      this.prisma.leaveRequest.findMany({ where: { ...rows, ...this.notViewer(scope), status: 'PENDING' }, select: LEAVE_SELECT }),
+      // Approved leave starting in the period: chart 2.
+      this.prisma.leaveRequest.findMany({
+        where: { ...rows, ...APPROVED_WHERE, startDate: { gte: this.instant(period.from), lt: this.instant(addDays(period.to, 1)) } },
+        select: LEAVE_SELECT,
+      }),
+      // Approvals in the period or the year: Avg Approval Time and chart 5.
+      this.prisma.leaveRequest.findMany({
+        where: { ...rows, ...APPROVED_WHERE, approvedAt: { gte: this.instant(first), lt: this.instant(addDays(last, 1)) } },
+        select: { userId: true, status: true, createdAt: true, approvedAt: true },
+      }),
+      this.prisma.user.findMany({
+        where: { ...this.userWhere(scope, noDepartment), isActive: true },
+        select: { id: true, name: true, department: { select: { id: true, name: true } } },
+      }),
+      official ? this.loadDays(rows, first, daysTo) : Promise.resolve(null),
+      this.filterOptions(base),
+    ]);
+
+    const evidence = await this.evidenceCounts(pending.map((r) => r.id));
+    const known: Person[] = (people as any[]).map((u) => ({ id: u.id, name: u.name, department: { id: u.department?.id ?? null, name: u.department?.name ?? null } }));
+    const userIds = [...nearby, ...pending, ...approvals].map((r) => r.userId).concat((days ?? []).map((d) => d.userId));
+    const departments = await this.peopleById([...new Set(userIds)], known);
+
+    const approvedNearby = (nearby as LeaveRow[]).filter(isApproved);
+    const todayStart = this.instant(today);
+    const tomorrowStart = this.instant(addDays(today, 1));
+    const coverToday = new Map<string, number>();
+    for (const row of approvedNearby) {
+      const cover = dayCover(row, todayStart, tomorrowStart);
+      if (cover > 0) coverToday.set(row.userId, Math.min(1, Math.max(coverToday.get(row.userId) ?? 0, cover)));
+    }
+    const offNextWeek = [...new Set(approvedNearby.filter((r) => overlaps(r, nextWeek.start, nextWeek.end)).map((r) => r.userId))];
+
+    const durations = await this.durations(periodApproved as LeaveRow[]);
+    const built = buildLeaveDashboard({
+      period: { kind: period.kind, key: period.key, from: period.from, to: period.to, until: period.until },
+      today,
+      nextWeek: { from: nextWeek.from, to: nextWeek.to },
+      fy: { label: period.fy.label, from: period.fy.from, to: period.fy.to, months: period.fy.months },
+      days: days?.map((d) => ({ userId: d.userId, businessDate: d.businessDate, paidLeave: d.facts.paidLeave, unpaidLeave: d.facts.unpaidLeave })) ?? null,
+      people: known.map((p) => ({ id: p.id, department: p.department })),
+      departmentOf: (userId) => departments.get(userId)?.department ?? NO_DEPARTMENT,
+      onLeaveToday: [...coverToday].map(([userId, cover]) => ({ userId, cover })),
+      offNextWeek,
+      pending: (pending as LeaveRow[]).filter(isPending).map((row) => ({
+        userId: row.userId,
+        waitingFor: waitingFor(row, evidence.get(row.id) ?? 0),
+        waitDays: this.waitDays(row, today),
+      })),
+      approvals: approvals.flatMap((row: any) => {
+        const hours = approvalHours(row);
+        return hours == null ? [] : [{ userId: row.userId, approvedOn: this.tva.companyBusinessDate(row.approvedAt), hours }];
+      }),
+      requests: (periodApproved as LeaveRow[]).map((row) => ({ kind: leaveKind(row), days: durations.get(row.id)?.total ?? null })),
+    });
+    return { ...built, dayRecordsOfficial: official, filters: options };
+  }
+
+  /** Filter choices: active people in the reader's whole (unfiltered) scope, and their departments ("No department" included). */
+  private async filterOptions(base: InsightsScope): Promise<Pick<LeaveDashboardData['filters'], 'departments' | 'people'>> {
+    const users = (await this.prisma.user.findMany({
+      where: { ...this.scopes.userFilter(base), isActive: true },
+      select: { id: true, name: true, department: { select: { id: true, name: true } } },
+    })) as Array<{ id: string; name: string; department: { id: string; name: string } | null }>;
+    const groups = groupByDepartment(users, (u) => ({ id: u.department?.id ?? null, name: u.department?.name ?? null }));
+    return {
+      departments: groups.map(({ group }) => ({ value: group.id ?? NO_DEPARTMENT_FILTER, label: group.label })),
+      people: users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department?.id ?? null })).sort(byName),
+    };
+  }
+
+  /** rowUserFilter, plus "no department" when that filter is picked (it only narrows). */
+  private rowWhere(scope: InsightsScope, noDepartment: boolean): Record<string, unknown> {
+    const where = this.scopes.rowUserFilter(scope);
+    if (!noDepartment) return where;
+    return { ...where, user: { ...((where.user as Record<string, unknown>) ?? {}), departmentId: null } };
+  }
+
+  /** userFilter, plus "no department" when that filter is picked (it only narrows). */
+  private userWhere(scope: InsightsScope, noDepartment: boolean): Record<string, unknown> {
+    const where = this.scopes.userFilter(scope);
+    return noDepartment ? { ...where, departmentId: null } : where;
+  }
+
   // ── Build ───────────────────────────────────────────────────────────────
 
   /**
@@ -178,7 +371,7 @@ export class LeaveInsightsService {
         select: LEAVE_SELECT,
       }),
       this.peopleInScope(scope),
-      official ? this.loadDays(scope, fy.from, addDays(date, -1)) : Promise.resolve(null),
+      official ? this.loadDays(inScope, fy.from, addDays(date, -1)) : Promise.resolve(null),
     ]);
 
     const evidence = await this.evidenceCounts([...pending, ...proofOwed].map((r) => r.id));
@@ -311,10 +504,11 @@ export class LeaveInsightsService {
     return out;
   }
 
-  private async loadDays(scope: InsightsScope, from: string, to: string): Promise<StoredLeaveDay[]> {
+  /** `where`: the population as a row filter (rowUserFilter, or the dashboard's narrowed one). */
+  private async loadDays(where: Record<string, unknown>, from: string, to: string): Promise<StoredLeaveDay[]> {
     if (to < from) return [];
     const rows = await this.prisma.dailyAttendance.findMany({
-      where: { ...this.scopes.rowUserFilter(scope), date: { gte: dateOnly(from), lte: dateOnly(to) } },
+      where: { ...where, date: { gte: dateOnly(from), lte: dateOnly(to) } },
       select: DAY_SELECT,
     });
     return (rows as any[])

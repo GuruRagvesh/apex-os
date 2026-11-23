@@ -1,59 +1,55 @@
-/**
- * Response shape of GET /api/insights/tickets, mirrored from the backend
- * (backend/src/modules/platform/insights/tickets/tickets-insights.types.ts).
- * The frontend never imports backend files; keep this copy in step by hand.
- */
-import type { DepartmentRef } from '../insights-types';
+// Response shape of GET /insights/tickets/dashboard (dashboard 04, Work and Output),
+// mirrored from backend/src/modules/platform/insights/tickets/tickets-insights.types.ts
+// (WorkDashboardData). The frontend never imports backend files; keep this copy in step by hand.
+//
+// Hours arrive as whole seconds so every total equals the sum of its groups.
+// A group whose field is empty has id null and is named "No department" / "No type".
 
-export interface OverdueTicket {
-  id: string;
-  code: string;
-  title: string;
-  owner: { id: string; name: string } | null;
-  department: DepartmentRef;
-  dueAt: string;
-  overdueMinutes: number;
-}
+export type WorkPeriodKind = 'today' | 'week' | 'month' | 'year';
 
-export interface StepCounts {
-  notStarted: number;
-  inProgress: number;
-  waitingForReview: number;
-  sentBack: number;
-  blocked: number;
-}
+export type WorkKpiKey = 'totalHours' | 'outputsDelivered' | 'avgHoursPerOutput' | 'pendingApproval' | 'automatableHours' | 'reworkRate';
+export type WorkChartKey =
+  | 'hoursByMonth'
+  | 'hoursByWorkType'
+  | 'hoursByDepartment'
+  | 'hoursVsOutputsByPerson'
+  | 'hoursPerOutputTrend'
+  | 'hoursByAutomationRating';
 
-export interface DepartmentLoad extends DepartmentRef {
-  open: number;
-  people: number;
-}
-
-export interface PlanRow {
-  taskTypeId: string | null;
-  name: string | null;
-  tickets: number;
-  plannedMinutes: number;
-  realMinutes: number;
-}
-
-export interface TicketsData {
-  date: string;
-  today: string;
-  isToday: boolean;
-  week: { from: string; to: string };
-  numbers: {
-    open: number | null;
-    dueToday: number | null;
-    overdue: number | null;
-    finishedThisWeek: number;
-    waitingForReview: number | null;
-    sentBackThisWeek: number;
+export interface WorkDashboardData {
+  period: { kind: WorkPeriodKind; key: string; from: string; to: string; until: string };
+  kpis: {
+    totalHours: { seconds: number; longRunningTimers: number; subLabel: string | null };
+    outputsDelivered: null;
+    avgHoursPerOutput: null;
+    pendingApproval: number;
+    automatableHours: null;
+    reworkRate: { percent: number | null; reworked: number; completed: number };
   };
-  flow: Array<{ date: string; created: number; finished: number }>;
-  steps: StepCounts | null;
-  overdue: OverdueTicket[] | null;
-  departments: DepartmentLoad[] | null;
-  unassignedOpen: number | null;
-  plan: { from: string; to: string; rows: PlanRow[]; withoutPlan: number; unmeasured: number };
-  sentBackByWeek: Array<{ from: string; to: string; count: number }>;
+  charts: {
+    hoursByMonth: { fy: string; from: string; to: string; rows: Array<{ key: string; seconds: number | null }> };
+    hoursByWorkType: Array<{ id: string | null; name: string; seconds: number }>;
+    hoursByDepartment: Array<{ id: string | null; name: string; seconds: number; outputs: null }>;
+    hoursVsOutputsByPerson: null;
+    hoursPerOutputTrend: null;
+    hoursByAutomationRating: null;
+  };
+  notAvailable: Partial<Record<WorkKpiKey | WorkChartKey, string>>;
+  flags: Record<WorkKpiKey | WorkChartKey, boolean>;
+  filters: {
+    departmentId: string | null;
+    personId: string | null;
+    /** "No department" has id 'none'. */
+    departments: Array<{ id: string; name: string }>;
+    people: Array<{ id: string; name: string; departmentId: string | null }>;
+  };
+}
+
+export interface WorkDashboardQuery {
+  period?: WorkPeriodKind;
+  date?: string;
+  month?: string;
+  fy?: string;
+  departmentId?: string;
+  personId?: string;
 }
