@@ -48,9 +48,15 @@ export const NB_RADIUS = 16;
 /** Gap between cards and rows. */
 export const NB_GAP = 12;
 
-/** Type sizes in px. Nothing on an insights page is smaller than `min`. */
+/**
+ * Type sizes in px. Nothing on an insights page is smaller than `min`, with one
+ * exception: a department axis label whose single word does not fit its column may
+ * shrink to `axisFloor` before it is broken inside the word (owner's instruction;
+ * wrapCategoryLabel only).
+ */
 export const NB_TEXT = {
   min: 11.5,
+  axisFloor: 10,
   axis: 12,
   body: 13,
   kpiSub: 12.5,
