@@ -29,7 +29,7 @@ import {
 } from '../format';
 import { insightsApi, insightsKeys } from '../insights-api';
 import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
-import type { AttendanceDashboardData, AttendanceDashboardQuery, Audience, SeriesBucket } from '../insights-types';
+import { NO_DEPARTMENT_FILTER, type AttendanceDashboardData, type AttendanceDashboardQuery, type Audience, type SeriesBucket } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { entryFor } from '../insights-nav';
 import { NB, NB_TEXT } from '../tokens';
@@ -54,9 +54,6 @@ function periodQuery(preset: PeriodPreset): AttendanceDashboardQuery {
   if (preset === 'lastMonth') return { period: 'month', month: previousMonthKey() };
   return { period: preset };
 }
-
-const pct = (part: number | null | undefined, whole: number | null | undefined) =>
-  part == null || whole == null || whole === 0 ? null : Math.round((part / whole) * 100);
 
 const plural = (n: number, word: string) => `${formatNumber(n)} ${n === 1 ? word : `${word}s`}`;
 
@@ -94,15 +91,15 @@ function kpisOf(data: AttendanceDashboardData | undefined, loading: boolean): Si
   const flags = data?.flags;
   const isToday = data?.period.kind === 'today';
   const unit = isToday ? 'people' : 'days';
-  const presentPct = pct(k?.present.value, k?.present.of);
-  const latePct = pct(k?.late, k?.present.value);
+  // Percentages come from the server (one decimal), so the card and its flag agree.
+  const noRecord = k?.present.noResultDays ? ` · ${formatNumber(k.present.noResultDays)} with no record` : '';
   return [
     {
       icon: UserCheck,
       label: 'Present',
       value: k?.present.value == null ? null : formatNumber(k.present.value),
-      subLabel: k?.present.of == null ? undefined : `${presentPct ?? '—'}% of ${formatNumber(k.present.of)} expected ${unit}`,
-      info: 'Punched in, out of expected.',
+      subLabel: k?.present.of == null ? undefined : `${k.present.percent ?? '—'}% of ${formatNumber(k.present.of)} expected ${unit}${noRecord}`,
+      info: 'Punched in, out of expected. Expected includes working days with no record.',
       flagged: flags?.present,
       loading,
     },
@@ -110,7 +107,7 @@ function kpisOf(data: AttendanceDashboardData | undefined, loading: boolean): Si
       icon: Clock3,
       label: 'Late',
       value: k?.late == null ? null : formatNumber(k.late),
-      subLabel: latePct == null ? undefined : `${latePct}% of present`,
+      subLabel: k?.latePercent == null ? undefined : `${k.latePercent}% of present`,
       info: 'Punched in after start time plus grace.',
       flagged: flags?.late,
       loading,
@@ -298,7 +295,9 @@ function AttendanceDashboard({ mode }: { mode: 'team' | 'me' }) {
         const loading = !data;
         const self = mode === 'me' || envelope?.audience.kind === 'SELF';
         const departments = data?.filters.departments ?? [];
-        const people = (data?.filters.people ?? []).filter((p) => !departmentId || p.departmentId === departmentId);
+        const people = (data?.filters.people ?? []).filter((p) =>
+          !departmentId ? true : departmentId === NO_DEPARTMENT_FILTER ? p.departmentId == null : p.departmentId === departmentId,
+        );
         const scope = scopeText(envelope?.audience, topBarDepartment);
         const entry = entryFor('attendance');
         return (
@@ -315,7 +314,11 @@ function AttendanceDashboard({ mode }: { mode: 'team' | 'me' }) {
               department: {
                 value: departmentId,
                 disabled: self,
-                options: [{ value: '', label: 'All' }, ...departments.map((d) => ({ value: d.id ?? '', label: departmentName(d.name) }))],
+                options: [
+                  { value: '', label: 'All' },
+                  ...departments.map((d) => ({ value: d.id ?? '', label: departmentName(d.name) })),
+                  ...(data?.filters.noDepartment ? [{ value: NO_DEPARTMENT_FILTER, label: departmentName(null) }] : []),
+                ],
                 onChange: (value) => {
                   setDepartmentId(value);
                   setPersonId('');
