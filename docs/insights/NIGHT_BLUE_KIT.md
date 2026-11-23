@@ -6,7 +6,7 @@ The one UI kit for all ten insights dashboards. It lives in `frontend/components
 
 | File | What it holds |
 |---|---|
-| `tokens.ts` | Every Night Blue colour (`NB`), the series colours (`NB_SERIES`, use in order), the hero gradient, the alert shadow, radius, the 12px gap, type sizes (`NB_TEXT`, minimum 11.5px), chart-card height. **The only file with a hex colour or a gradient.** |
+| `tokens.ts` | Every Night Blue colour (`NB`), the series colours (`NB_SERIES`, use in order), the hero gradient, the alert shadow, radius, the 12px gap, type sizes (`NB_TEXT`, minimum 11.5px; `axisFloor` 10px for department axis labels only), chart-card height. **The only file with a hex colour or a gradient.** |
 | `kit-parts.tsx` | `IconSquare` (white flat icon on a brand square), `cardBoxStyle(flagged)`, `NeedsAttention`, `HiddenTable` (visually hidden table for charts). |
 | `kpi-card.tsx` | `KpiCard`. |
 | `chart-card.tsx` | `ChartCard`. |
@@ -38,7 +38,7 @@ Columns follow the dashboard's own width (a CSS container on `[data-nb="dashboar
 - **KPI number**: drawn on one line; a number too wide for its card is drawn smaller (`kpiValueFontSize`, down to 16px), never clipped.
 - **Needs attention** label: wraps onto two lines in a narrow card.
 - **Chart title and subtitle**: wrap; no ellipsis or line clamp anywhere in the kit (the static check fails on `truncate`, `line-clamp` or `text-ellipsis`).
-- **Department axes** (`DepartmentColumnChart` x axis, `HorizontalBarChart` y axis): every category keeps its label (`interval={0}`), wrapped to its column or label width; a word too long for a line is split with a hyphen.
+- **Department axes** (`DepartmentColumnChart` x axis, `HorizontalBarChart` y axis): every category keeps its label (`interval={0}`), broken only between words to fit its column or label width. A label whose single word is still too wide is drawn smaller, in 0.5px steps down to 10px (`NB_TEXT.axisFloor`, the one exception to the 11.5px minimum, owner's instruction; the static check allows it only here); only a word that does not fit even at 10px is split with a hyphen.
 - **Date axes** (`ColumnChart` slot 1, `LineChart` slot 5): recharts thins the dates when they would collide; the first date is padded clear of the value axis.
 - **Value axes**: as wide as their longest tick (`valueAxisWidth`), so "₹16,000" is not cut at the card edge.
 - **Scatter names**: each dot's name sits above, below, right or left of it where it touches no other name, dot or edge (`placeScatterLabels`); a dot with no free spot shows no name on the chart but keeps it in the tooltip and the hidden table. The axes are padded so outer dots stay inside.
@@ -81,7 +81,7 @@ Every chart:
 - takes `ariaLabel`;
 - renders a visually hidden table of its numbers;
 - colours its series from `NB_SERIES` in order;
-- draws no text under 11.5px.
+- draws no text under 11.5px, except a department axis label that needs it to avoid splitting a word (down to 10px).
 
 ## How a dashboard passes flags and "not available"
 
@@ -109,6 +109,7 @@ Every chart:
 - (c) chart text (SVG `<text>`: ticks, dot names) overlapping other chart text, or outside its SVG;
 - (d) a department axis showing fewer tick labels than categories (the chart marks itself with `data-nb-category-axis` and `data-nb-categories`);
 - (e) horizontal scrolling of the window or of any box around the dashboard.
+- (f) a department axis label split inside a word (hyphen) at more than 10px.
 
 It prints every violation as `<dashboard> @<width>px  <kind>  <where>: <text>` and exits 1 on any (2 when it cannot run).
 
