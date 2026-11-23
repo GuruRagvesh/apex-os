@@ -28,7 +28,7 @@ export interface LeaveDashboardData {
   /** Company today: the day of the "now" numbers. */
   today: string;
   nextWeek: { from: string; to: string };
-  /** The year (April to March) charts 1 and 5 cover: the one holding the period's first day. */
+  /** The financial year charts 1 and 5 cover (TVAService.financialYearBounds, so its start month is the company setting): the one holding the period's first day. */
   fy: { label: string; from: string; to: string };
   /** True when stored day records are the official attendance record; the numbers that read them are null otherwise. */
   dayRecordsOfficial: boolean;

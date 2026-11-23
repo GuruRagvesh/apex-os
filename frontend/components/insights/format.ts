@@ -106,10 +106,16 @@ export function dayOfMonth(date: string): number {
   return parts(date).d;
 }
 
-/** "2026-2027" → "April 2026 – March 2027". */
-export function formatYearSpan(fy: string): string {
-  const [start, end] = fy.split('-').map(Number);
-  return `April ${start} – March ${end ?? start + 1}`;
+/**
+ * A financial year the server sent → "Apr 2026 – Mar 2027". The months are read
+ * off the dates: the year's start month is a server setting
+ * (FINANCIAL_YEAR_START_MONTH, TVAService.financialYearBounds).
+ */
+export function formatYearSpan(span: { from: string; to: string } | null | undefined): string {
+  if (!span) return DASH;
+  const start = parts(span.from);
+  const end = parts(span.to);
+  return `${MONTHS_SHORT[start.m - 1]} ${start.y} – ${MONTHS_SHORT[end.m - 1]} ${end.y}`;
 }
 
 /** The company year (April to March) that holds today, as 'yyyy-yyyy'. */
