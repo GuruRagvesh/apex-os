@@ -44,8 +44,10 @@ import { CompanyInsightsController } from './company/company-insights.controller
  * OperationalHierarchyScopeService come from the global CommonModule, and
  * so does TicketTimingService (dashboard 05 uses only its reads, for overdue
  * tickets: getSlaConfig, a settings read, and getTimingState, a pure
- * function), and AccessPolicyService (dashboard 05 uses only
- * projectWhereForUser, which reads managerDeptAccess).
+ * function). AccessPolicyService is still injected into dashboard 05 but no
+ * longer read: Active Projects (05 and 09) selects projects with a member
+ * among the people in view (InsightsScopeService.userFilter, so
+ * visibleUserIds for team leads and managers; DECISIONS P13, NB9-10).
  */
 @Module({
   imports: [SettingsModule, AttendanceProcessingModule, BusinessCalendarModule, LeaveModule, PolicyVersionModule],

@@ -235,12 +235,13 @@ describe('I9N insights Business Overview Night Blue dashboard (PostgreSQL)', () 
        AND NOT EXISTS (
          SELECT 1 FROM review_cycle_logs c WHERE c."ticketId" = t.id AND c.decision IS NOT NULL
            AND c."cycleNo" = (SELECT MAX(c2."cycleNo") FROM review_cycle_logs c2 WHERE c2."ticketId" = t.id))`;
-  /** Dashboard 05's project-access rule, written out: admins and HR every project; a manager their department's projects and their own; anyone else their own. */
-  const memberOf = (userId: string) => `EXISTS (SELECT 1 FROM project_members m WHERE m."projectId" = p.id AND m."userId" = '${userId}')`;
+  /** Active Projects (05 P13, NB9-10), written out: a member among the people in view; admins and HR with nothing chosen every project. */
+  const memberIn = (people: string) =>
+    `EXISTS (SELECT 1 FROM project_members m JOIN users u ON u.id = m."userId" WHERE m."projectId" = p.id AND ${people})`;
   const PROJECTS = {
     company: 'true',
-    manager: `(p."departmentId" = '${DB}' OR ${memberOf(MGR)})`,
-    self: memberOf(E1),
+    manager: memberIn(SCOPE.manager),
+    self: memberIn(SCOPE.self),
   };
   const runningProjects = (projectScope: string) =>
     `SELECT count(*) n FROM projects p WHERE p.status::text = 'ACTIVE' AND (p."startDate" IS NULL OR p."startDate" <= TIMESTAMP '2026-11-19 00:00:00')
@@ -352,7 +353,7 @@ describe('I9N insights Business Overview Night Blue dashboard (PostgreSQL)', () 
       expect(data!.filters.people.map((p) => p.id).sort()).toEqual([EB, ND].sort());
       expect(data!.kpis.totalHours.seconds).toBe(1800 + 39600);
       expect(data!.kpis.pendingApproval.value).toBe(2); // R2, R3; never the unowned R6
-      expect(data!.kpis.activeProjects).toBe(2); // P2 P6: their department's projects (dashboard 05's rule)
+      expect(data!.kpis.activeProjects).toBe(1); // P2: EB (below them) is a member; P6's only member E1 is not below them
     });
 
     it('a manager cannot reach a person outside their team through the Person or Department filter', async () => {
@@ -392,7 +393,7 @@ describe('I9N insights Business Overview Night Blue dashboard (PostgreSQL)', () 
       expect(audience).toEqual({ kind: 'COMPANY', departmentId: DA, currentReportsOnly: false });
       expect(data!.kpis.totalHours.seconds).toBe(3600 + 7200 + 36000 + 600); // E1, E2, HR, MA (heads Alpha)
       expect(data!.kpis.pendingApproval.value).toBe(2); // R1, R5
-      expect(data!.kpis.activeProjects).toBe(1); // P1: Alpha's projects plus the admin's own (05's rule)
+      expect(data!.kpis.activeProjects).toBe(2); // P1 (Alpha) and P6 (Beta, E1 from Alpha is a member)
     });
 
     it('picking a Department outside it shows nobody', async () => {
@@ -445,9 +446,9 @@ describe('I9N insights Business Overview Night Blue dashboard (PostgreSQL)', () 
       expect(nine.data!.kpis.pendingApproval.value).toBe(four.data!.kpis.pendingApproval);
     });
 
-    it('Department Alpha: a Beta project with an Alpha member is not counted (it was before)', async () => {
+    it('Department Alpha: a Beta project with an Alpha member is counted (the old Business Overview rule, NB9-10)', async () => {
       const { data } = await company.dashboard(viewer(ADM), { departmentId: DA });
-      expect(data!.kpis.activeProjects).toBe(1); // P1 only; not P6
+      expect(data!.kpis.activeProjects).toBe(2); // P1 (Alpha) and P6 (E1 from Alpha is a member)
     });
   });
 
