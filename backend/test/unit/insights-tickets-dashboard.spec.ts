@@ -145,6 +145,12 @@ const ticketRow = (over: Record<string, unknown> = {}) =>
 describe('Work and Output definitions', () => {
   const now = new Date('2026-11-19T06:00:00.000Z');
 
+  it('help text names no month: the year start is FINANCIAL_YEAR_START_MONTH, and the page shows the year the server sends', () => {
+    const months = /\b(January|February|March|April|May|June|July|August|September|October|November|December)\b/;
+    for (const d of [...WORK_DASHBOARD_NUMBERS, ...WORK_DASHBOARD_CHARTS]) expect(JSON.stringify(d)).not.toMatch(months);
+    expect(WORK_DASHBOARD_CHARTS.find((c) => c.id === 'hoursByMonth')?.info).toContain('financial year');
+  });
+
   it('hours on a ticket: a closed row is its duration, a running row counts to now', () => {
     expect(workSeconds({ startedAt: new Date('2026-11-19T05:00:00Z'), endedAt: new Date('2026-11-19T05:30:00Z'), durationSeconds: 1200 }, now)).toBe(1200);
     expect(workSeconds({ startedAt: new Date('2026-11-19T05:00:00Z'), endedAt: new Date('2026-11-19T05:30:00Z'), durationSeconds: null }, now)).toBe(0);
