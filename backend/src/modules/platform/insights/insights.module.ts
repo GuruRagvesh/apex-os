@@ -31,8 +31,10 @@ import { CompanyInsightsController } from './company/company-insights.controller
  * Insights (dashboards 01-10). Dashboard 01, Attendance; dashboard 02, Leave;
  * dashboard 03, Workday;
  * dashboard 04, Tickets; dashboard 05, Projects; dashboard 06, People;
- * dashboard 07, Assets; dashboard 08, Sales; dashboard 09, Company today
- * (reads the other insights services only, counts nothing itself);
+ * dashboard 07, Assets; dashboard 08, Sales; dashboard 09, Business Overview
+ * (counts its own numbers, by the same rules as dashboards 04 and 05 and
+ * proven equal to them in i9n; Active Projects through 05's
+ * ProjectsInsightsService.activeProjectsWhere and isRunning);
  * dashboard 10, Data health.
  *
  * Read-only by construction: no provider here creates, updates, upserts or
@@ -40,10 +42,10 @@ import { CompanyInsightsController } from './company/company-insights.controller
  * processing mode (settings read), company calendar, leave balance and
  * available comp-off credits. PrismaService, TVAService and
  * OperationalHierarchyScopeService come from the global CommonModule, and
- * so does TicketTimingService (dashboard 04 uses only its reads:
- * getSlaConfig, a settings read, and getTimingState, a pure function), and
- * AccessPolicyService (dashboard 05 uses only projectWhereForUser, which
- * reads managerDeptAccess).
+ * so does TicketTimingService (dashboard 05 uses only its reads, for overdue
+ * tickets: getSlaConfig, a settings read, and getTimingState, a pure
+ * function), and AccessPolicyService (dashboard 05 uses only
+ * projectWhereForUser, which reads managerDeptAccess).
  */
 @Module({
   imports: [SettingsModule, AttendanceProcessingModule, BusinessCalendarModule, LeaveModule, PolicyVersionModule],
