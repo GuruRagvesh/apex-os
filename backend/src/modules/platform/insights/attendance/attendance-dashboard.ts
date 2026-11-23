@@ -1,4 +1,5 @@
 import { addDays } from '../insights-period';
+import { percentOf } from '../insights-shared.definitions';
 import { attendanceFlags } from './attendance.definitions';
 import type { DayFacts } from './attendance-day';
 import type {
@@ -42,6 +43,13 @@ export interface DashboardInput {
   /** One entry per open fix request, and per missing punch-out still to check. */
   fixRequests: Array<{ userId: string }>;
   forgotPunchOut: Array<{ userId: string }>;
+  /**
+   * Past company working days in [from, until] on which attendance applied to
+   * a person in scope and no day record is stored ("days with no result").
+   * They are expected days (words table, "Expected"). Null when the company
+   * calendar could not be read: then only stored days are counted.
+   */
+  noResultDays: Array<{ userId: string; businessDate: string }> | null;
   /** 'HH:mm' in company time. */
   clock: (at: Date) => string;
 }
@@ -75,10 +83,20 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
   const inPeriod = expected.filter(within({ from: input.from, to: input.until }));
   const onUntil = expected.filter((d) => d.businessDate === input.until);
   const kpiRows = isToday ? onUntil : inPeriod;
-  const hasRows = kpiRows.length > 0;
+  const noResult = input.noResultDays ?? [];
+  const noResultOnUntil = noResult.filter((d) => d.businessDate === input.until);
+  const kpiNoResult = isToday ? noResultOnUntil : noResult.filter((d) => d.businessDate >= input.from && d.businessDate <= input.until);
+  const hasRows = kpiRows.length + kpiNoResult.length > 0;
 
   // ── KPIs ──────────────────────────────────────────────────────────────
-  const present = hasRows ? { value: count(kpiRows, (d) => d.facts.in), of: kpiRows.length } : { value: null, of: null };
+  const presentValue = count(kpiRows, (d) => d.facts.in);
+  const presentOf = kpiRows.length + kpiNoResult.length;
+  const present = {
+    value: hasRows ? presentValue : null,
+    of: hasRows ? presentOf : null,
+    percent: hasRows ? percentOf(presentValue, presentOf) : null,
+    noResultDays: input.noResultDays == null ? null : kpiNoResult.length,
+  };
   const late = hasRows ? count(kpiRows, (d) => d.facts.late) : null;
   const onLeave = hasRows ? sum(kpiRows.map((d) => d.facts.leaveDays)) : null;
   // Today: nobody has heard from them. Longer periods: settled past days only.
@@ -107,20 +125,25 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
   });
 
   // ── Chart 2: status on the last counted day ───────────────────────────
-  const status = onUntil.length
+  // A day with no record is "to review" (words table, "Days to review").
+  const status = onUntil.length + noResultOnUntil.length
     ? {
         in: count(onUntil, (d) => d.facts.state === 'IN'),
         inLate: count(onUntil, (d) => d.facts.state === 'IN_LATE'),
         leave: count(onUntil, (d) => d.facts.state === 'LEAVE'),
         notIn: count(onUntil, (d) => d.facts.state === 'NOT_IN'),
-        toCheck: count(onUntil, (d) => d.facts.state === 'TO_CHECK'),
-        expected: onUntil.length,
+        toCheck: count(onUntil, (d) => d.facts.state === 'TO_CHECK') + noResultOnUntil.length,
+        expected: onUntil.length + noResultOnUntil.length,
       }
     : null;
 
-  // ── Chart 3: present vs expected by department (same rows as the KPIs) ─
-  const presentVsExpected = groupByDepartment(kpiRows, (d) => d.userId, input.departmentOf)
-    .map(({ ref, items }) => ({ ...ref, present: count(items, (d) => d.facts.in), expected: items.length }))
+  // ── Chart 3: present vs expected by department (same days as the KPIs) ─
+  const expectedDays = [
+    ...kpiRows.map((d) => ({ userId: d.userId, in: d.facts.in })),
+    ...kpiNoResult.map((d) => ({ userId: d.userId, in: false })),
+  ];
+  const presentVsExpected = groupByDepartment(expectedDays, (d) => d.userId, input.departmentOf)
+    .map(({ ref, items }) => ({ ...ref, present: count(items, (d) => d.in), expected: items.length }))
     .sort(byDepartmentName);
 
   // ── Chart 4: avg hours vs late arrivals by department ─────────────────
@@ -151,6 +174,7 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
     kpis: {
       present,
       late,
+      latePercent: late == null ? null : percentOf(late, presentValue),
       onLeave,
       absent,
       pendingApprovals: { value: pendingTotal, fixRequests: input.fixRequests.length, forgotPunchOut: input.forgotPunchOut.length },

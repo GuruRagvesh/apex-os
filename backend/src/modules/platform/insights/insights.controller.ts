@@ -8,22 +8,14 @@ import { InsightsAvailabilityService } from './insights-availability.service';
 import { DASHBOARD_KEYS, mayRead, readerKinds } from './insights-dashboards';
 import type { Availability } from './attendance/attendance-insights.types';
 
+/**
+ * A single optional day. Not used by any route on this branch; kept because
+ * the stacked branches (from feat/insights-02-leave on) import it.
+ */
 export class DateQuery {
   @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'date must be written yyyy-MM-dd' })
   date?: string;
-}
-
-export class MonthQuery {
-  @IsOptional()
-  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'month must be written yyyy-MM' })
-  month?: string;
-}
-
-export class YearQuery {
-  @IsOptional()
-  @Matches(/^\d{4}(-\d{4})?$/, { message: 'fy must be written yyyy-yyyy' })
-  fy?: string;
 }
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -65,7 +57,8 @@ export class DashboardQueryDto {
  * Every route is a GET behind JwtAuthGuard. Who is counted is decided on the
  * server by InsightsScopeService from the signed-in user; no request
  * parameter can widen the scope (the dashboard's Department and Person
- * filters only narrow it). Each dashboard's routes
+ * filters only narrow it, and "No department" adds "department is empty"
+ * on top). Each dashboard's routes
  * answer 404 while its flag in the `insights` setting is off.
  */
 @ApiTags('Insights')
@@ -97,33 +90,5 @@ export class InsightsController {
   async dashboard(@CurrentUser() user: any, @Query() query: DashboardQueryDto) {
     await this.availability.assertAvailable('attendance', user);
     return this.attendance.dashboard(user, query);
-  }
-
-  @Get('attendance/today')
-  @Header('Cache-Control', 'no-store')
-  async today(@CurrentUser() user: any, @Query() query: DateQuery) {
-    await this.availability.assertAvailable('attendance', user);
-    return this.attendance.today(user, query.date);
-  }
-
-  @Get('attendance/month')
-  @Header('Cache-Control', 'no-store')
-  async month(@CurrentUser() user: any, @Query() query: MonthQuery) {
-    await this.availability.assertAvailable('attendance', user);
-    return this.attendance.month(user, query.month);
-  }
-
-  @Get('attendance/year')
-  @Header('Cache-Control', 'no-store')
-  async year(@CurrentUser() user: any, @Query() query: YearQuery) {
-    await this.availability.assertAvailable('attendance', user);
-    return this.attendance.year(user, query.fy);
-  }
-
-  @Get('attendance/me')
-  @Header('Cache-Control', 'no-store')
-  async me(@CurrentUser() user: any, @Query() query: MonthQuery) {
-    await this.availability.assertAvailable('attendance', user);
-    return this.attendance.me(user, query.month);
   }
 }

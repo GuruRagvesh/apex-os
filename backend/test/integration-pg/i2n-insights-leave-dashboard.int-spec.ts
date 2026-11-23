@@ -41,8 +41,7 @@ import { OperationalHierarchyScopeService } from '../../src/common/services/oper
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
 import { LeaveInsightsService } from '../../src/modules/platform/insights/leave/leave-insights.service';
-import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/leave/leave.definitions';
-import { EMPTY_GROUP_LABEL } from '../../src/modules/platform/insights/insights-shared.definitions';
+import { EMPTY_GROUP_LABEL, NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const NOW = new Date('2026-11-19T06:00:00.000Z');
@@ -345,6 +344,14 @@ describe('I2N insights leave Night Blue dashboard (PostgreSQL)', () => {
       expect(data!.flags.avgApprovalTime).toBe(false);
     });
 
+    it('percentages are sent by the server, one decimal', async () => {
+      const { data } = await insights.dashboard(viewer(ADM), { period: 'month' });
+      expect(data!.percents).toEqual({
+        onLeaveToday: 31.3,      // 2.5 of 8
+        unpaidOfLeaveDays: 36.4, // 2 of 3.5 + 2
+      });
+    });
+
     it('This year: the request that cannot be measured is counted, not guessed', async () => {
       const { data } = await insights.dashboard(viewer(ADM), { period: 'year' });
       expect(data!.charts.byType.unmeasured).toBe(1); // R12
@@ -426,6 +433,58 @@ describe('I2N insights leave Night Blue dashboard (PostgreSQL)', () => {
       const person = await insights.dashboard(viewer(ADM), { period: 'month', personId: E2 });
       expect(person.data!.kpis.unpaidDays).toBe(1);
       expect(person.data!.kpis.offNextWeek.value).toBe(1);
+    });
+  });
+
+  describe('an admin with a top-bar department (Beta) plus page filters', () => {
+    // The top-bar view of Beta: its members (MGR, EB) and the admin themself,
+    // who always stays in their own view.
+    const topBar = (id: string) => ({ id, role: { name: 'ADMIN' }, departmentId: DEPT_OF[id], isHR: false, viewDepartmentId: DB });
+
+    it('the top-bar view alone', async () => {
+      const { data } = await insights.dashboard(topBar(ADM), { period: 'month' });
+      expect(data!.filters.people.map((p) => p.id).sort()).toEqual([ADM, EB, MGR].sort());
+      expect(data!.kpis.onLeaveToday).toEqual({ value: 0.5, headcount: 3 }); // EB
+    });
+
+    it('a Department outside the top-bar view brings in nobody from outside', async () => {
+      const { data } = await insights.dashboard(topBar(ADM), { period: 'month', departmentId: DA });
+      // Alpha inside the Beta view is only the admin; E1, E2, TL, HR and LEFT stay out.
+      expect(data!.kpis.onLeaveToday).toEqual({ value: 0, headcount: 1 }); // E1 is off today, outside
+      expect(data!.kpis.pendingRequests.value).toBe(0);                     // R5 TL, R6 E1 outside; R8 own
+      expect(data!.kpis.leaveDays).toBeNull();                              // E1, E2, TL, LEFT records outside
+      expect(data!.kpis.unpaidDays).toBeNull();
+      expect(data!.kpis.offNextWeek.value).toBe(0);                         // E2 outside
+      expect(data!.kpis.avgApprovalTime).toEqual({ hours: null, approvals: 0 });
+      expect(data!.charts.pendingByDepartment).toEqual([]);
+    });
+
+    it('a Person outside the top-bar view matches nobody', async () => {
+      for (const personId of [E1, E2, ND]) {
+        const { data } = await insights.dashboard(topBar(ADM), { period: 'month', personId });
+        expect(data!.kpis.onLeaveToday).toEqual({ value: 0, headcount: 0 });
+        expect(data!.kpis.pendingRequests.value).toBe(0);
+        expect(data!.kpis.leaveDays).toBeNull();
+        expect(data!.kpis.offNextWeek.value).toBe(0);
+        expect(data!.kpis.avgApprovalTime.approvals).toBe(0);
+      }
+    });
+
+    it('"No department" under a top-bar department: only people with no department inside the view', async () => {
+      // ND has no department but is outside the Beta view: nobody.
+      const outside = await insights.dashboard(topBar(ADM), { period: 'month', departmentId: NO_DEPARTMENT_FILTER });
+      expect(outside.data!.kpis.onLeaveToday).toEqual({ value: 0, headcount: 0 });
+      expect(outside.data!.kpis.pendingRequests.value).toBe(0); // R7 (ND) stays out
+      expect(outside.data!.kpis.leaveDays).toBeNull();
+      expect(outside.data!.filters.departments.map((o) => o.value)).not.toContain(NO_DEPARTMENT_FILTER);
+
+      // The same view read by an admin with no department (ND signed in as an
+      // admin): they are inside their own view, so they are the only one.
+      const inside = await insights.dashboard(topBar(ND), { period: 'month', departmentId: NO_DEPARTMENT_FILTER });
+      expect(inside.data!.kpis.onLeaveToday).toEqual({ value: 1, headcount: 1 }); // R4
+      expect([inside.data!.kpis.leaveDays, inside.data!.kpis.unpaidDays]).toEqual([1, 1]); // 3 and 4 Nov
+      expect(inside.data!.kpis.pendingRequests.value).toBe(0); // R7 is the reader's own
+      expect(inside.data!.filters.departments.map((o) => o.value)).toContain(NO_DEPARTMENT_FILTER);
     });
   });
 

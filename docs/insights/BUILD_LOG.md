@@ -308,3 +308,44 @@ Owner-approved findings from the 23 Nov code review: #5, #8, #9, #10.
 | PostgreSQL `i6b`, `i6n` (throwaway port 55495) | PASS, 86 of 86 |
 | `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 47 of 47 |
 | ESLint on changed files | 0 errors (the usual `no-unused-vars` warnings on type signatures) |
+## Review fixes: Work and Output (`feat/insights-04-tickets`, 23 Nov 2026)
+
+- #6 queries: the timer rows (with the ticket and task type joins) are read for the chosen period only. Hours by Month uses one database total per month reached (closed rows, `durationSeconds`) plus the year's running rows, so Today no longer loads a year of rows. The `i4n` count-vs-SQL tests pass unchanged.
+- Long-running timers: the shared `countLongRunningTimers` on the period's rows replaces the local count.
+- #5: Rework Rate `percent` comes from the shared `percentOf` (one decimal). The page shows the server value.
+- #8: `i4n` covers an admin with a top-bar department who also picks a Department or a Person outside it (nobody), and "No department" under a top-bar department (only people with no department inside that view).
+- #9: removed `GET /insights/tickets`, `TicketsInsightsService.overview` and its helpers, the old types, the old rules only it used, `WORK_FLAG_TEXT`, `TICKET_DEFINITIONS`, and the tests that existed only for it (`insights-tickets.spec.ts`, `i4-insights-tickets.int-spec.ts`). The switch and role checks (404 off, 403 employee) and the `finishedAt` rule tests moved to `insights-tickets-dashboard.spec.ts`. `TicketTimingService` is no longer injected.
+- #10: the shared `NO_DEPARTMENT_FILTER` on both sides; the filter-choices query combines scope and `isActive` with `AND`.
+## Review fixes: 10 Data Health (`feat/insights-10-data-health`, 23 Nov 2026)
+
+Fixes for review findings #2, #5, #6, #8, #9 and #10 (`claude/night-blue/REVIEW.md`). No definition or flag rule changed.
+
+| Finding | Change | Proof |
+|---|---|---|
+| #2 March point of a past year | Month ends now come from the pure helpers `nextMonth` / `monthEndPoints` (`data-health-dashboard.ts`): March is measured at 1 April 00:00 company time, not 1 January of the next year. | Unit `month-end points use calendar maths`; `i10n` "a past year: the March point is measured at 1 April 00:00" (count-only SQL at that instant; fails with the old formula). |
+| #6 every reviewed ticket loaded | The self-approval query reads only tickets with a review cycle dated in the chosen year (review end, else start, else created); the latest-cycle check stays in code. | Unit `self-approvals: only tickets with a review cycle dated in the chosen year are read`; the `i10n` count-vs-SQL checks pass unchanged. |
+| #5 percentages | The payload sends `percents.ticketsMissingFields` (shared `percentOf`, one decimal); the screen shows it and no longer computes a share. | Unit `201 of 2,000 is 10.1%`; `i10n` "No department under top-bar Beta" (100). |
+| #8 top-bar department tests | `i10n`: admin with top-bar Beta plus Department Alpha / a Person outside / "No department" (count-only SQL using the view-scope rule). | `i10n` "with people outside the main seed". |
+| #9 old overview | Removed `GET /insights/data-health`, `overview()` and everything only it used (requests, setup, uploads, attendance-day sources; `DataHealthData`, `FixFirstRow`, `UploadRow`; the old six numbers, problem list, statuses, age buckets, upload rules; the calendar dependency) and the suites `i10`, `i10b`, `i10c` and the old unit cases. The sign-in-off check of `i10b` is ported to `i10n`. | `git grep` finds no reference left. |
+| #10 "No department" | Uses the shared `NO_DEPARTMENT_FILTER` (backend `insights-shared.definitions.ts`, frontend `insights-types.ts`); the local copies are gone. Still added with `AND` on top of the scope; the choice is offered when someone in scope has no department. | Unit `"No department" (the shared NO_DEPARTMENT_FILTER)`; `i10n` cases above. |
+## Review fixes: Leave (`feat/insights-02-leave`, 23 Nov 2026)
+
+Findings 5, 6, 8, 9 and 10 of the 23 Nov code review.
+
+- **#6 slower than needed.** Day records: only rows that carry leave are loaded (an approved-leave `calculationReason` on a non-off status, the only rows where `classifyDay` gives paid or unpaid leave). The other expected days only decide 0 versus "—", so they are counted per date in the database (`groupBy` on `date`) and never loaded. Unsettled requests: each distinct (person, start, end, half day) is measured once through `LeaveBalanceService.getDurationForRequest`, at most 4 at a time (`MEASURE_AT_ONCE`). The leave services have no batched measure, and settings are still read inside that call (reading them once would need a new constructor argument or a change in the leave module). Results unchanged: the count-vs-SQL cases in `i2n` pass as they were.
+- **#5 percentages.** The payload now has `percents.onLeaveToday` and `percents.unpaidOfLeaveDays` (`percentOf`, one decimal). The screen shows them and no longer works out percentages.
+- **#10 "No department".** The shared `NO_DEPARTMENT_FILTER` (`'none'`) replaces the local `'no-department'` on both sides; it is added with `AND` on top of the reader's scope instead of being spread into it.
+- **#8 tests.** `i2n`: an admin with a top-bar department (Beta) who also picks Department Alpha, a Person outside the view, or "No department".
+- **#9 old endpoint removed.** `GET /insights/leave` (the pre-Night Blue overview), its service methods (`overview`, `build`, `peopleInScope`, `kinds`, `balances`), its response types, `LEAVE_NUMBERS`, `isApprovedAtReviewStep`, and the unused `LEAVE_FLAG_TEXT` and `LEAVE_DEFINITIONS` are gone. `leaveLeftFor` (read by My attendance on dashboard 01) stays, still proven against `getLeaveBalance` in `i2b`. `i2-insights-leave.int-spec.ts` (overview only) is deleted. The Leave-vs-Attendance parity check in `i2c` now reads the dashboard's On Leave Today. DECISIONS LN12's last sentence ("still computed by `GET /insights/leave`") no longer holds.
+## Review fixes: 01 Attendance (`feat/insights-attendance`, 23 Nov 2026)
+
+Fixes for review findings 3, 5, 6, 8, 9 and 10 (`claude/night-blue/REVIEW.md`).
+
+- #3 Expected now includes past working days with no stored record (DECISIONS N14): Present "of", the department totals and the day's donut ("To review"). The KPI carries `noResultDays`; the card sub-label adds "N with no record".
+- #5 Present and Late percentages are sent by the server (`percentOf`); the page no longer computes them (N15).
+- #6 Day records are read without holiday and weekly-off rows (`status notIn OFF_STATUSES`). A stored off on a company working day is looked up only for the people attendance applies to, so no-record counting is unchanged.
+- #8 New tests: an admin with a top-bar department plus a Department outside it, a Person outside it, and "No department"; a unit test that the top-bar `OR` survives every page filter.
+- #9 Removed the old `today`, `month`, `year` and `me` routes, their builders, types and the `i1` suite (its parity checks for days with no record and the top-bar view moved into `i1n`); removed `ATTENDANCE_DEFINITIONS`, `ATTENDANCE_FLAG_TEXT`, the four old number lists and the approved/rejected fix-request lists. `CLOSED_MONTH_STATUSES`, `NumberDefinition` and `DateQuery` stay: later dashboards import them.
+- #10 "No department" in the Department filter (`NO_DEPARTMENT_FILTER`), joined with AND (N17).
+
+The Present count test in `i1n` changed with #3: its SQL now adds the days with no record. The other count tests are unchanged.

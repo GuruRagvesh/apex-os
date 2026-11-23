@@ -1,4 +1,4 @@
-import { isLongRunningTimer } from '../insights-shared.definitions';
+import { isLongRunningTimer, percentOf } from '../insights-shared.definitions';
 import type { DepartmentRef, OfCount } from '../attendance/attendance-insights.types';
 import {
   PERSON_ISSUE_KEYS,
@@ -44,6 +44,32 @@ export interface DataHealthDashboardInput {
 }
 
 type Built = Omit<DataHealthDashboardData, 'filters'>;
+
+/** The 'yyyy-MM' month after `month`, by calendar: December is followed by January of the next year. */
+export function nextMonth(month: string): string {
+  const [year, m] = month.split('-').map(Number);
+  return m === 12 ? `${year + 1}-01` : `${year}-${String(m + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Where chart 5 measures each month (DataHealthDashboardInput.monthPoints):
+ * null for a month after `until`, 'current' for the month holding `today`,
+ * otherwise the first instant of the next month (`startOf` gives a business
+ * date's 00:00 in company time). March is measured at 1 April 00:00.
+ */
+export function monthEndPoints(
+  months: string[],
+  until: string,
+  today: string,
+  startOf: (businessDate: string) => Date,
+): DataHealthDashboardInput['monthPoints'] {
+  const thisMonth = today.slice(0, 7);
+  return months.map((month) => {
+    if (`${month}-01` > until) return { month, at: null };
+    if (month === thisMonth) return { month, at: 'current' as const };
+    return { month, at: startOf(`${nextMonth(month)}-01`) };
+  });
+}
 
 const NO_NAME = '￿';
 const byDepartmentName = (a: DepartmentRef, b: DepartmentRef) =>
@@ -148,6 +174,7 @@ export function buildDataHealthDashboard(input: DataHealthDashboardInput): Built
   return {
     period: { fy: fy.label, from: fy.from, to: fy.to, until: fy.until },
     kpis,
+    percents: { ticketsMissingFields: percentOf(kpis.ticketsMissingFields.value, kpis.ticketsMissingFields.of) },
     charts: { issuesByMonth, issuesByType, issuesByDepartment, ticketsVsIssues, openIssuesTrend, selfApprovalsByDepartment },
     flags: dataHealthFlags({
       ticketsMissingFields: kpis.ticketsMissingFields,

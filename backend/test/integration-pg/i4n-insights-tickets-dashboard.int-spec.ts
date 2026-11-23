@@ -17,6 +17,8 @@
  *
  * People: ADM admin (A), MGR manager (A), E1, E2 (A) and ND (no department)
  * report to MGR; TL team lead (B), E3 (B) reports to TL; SYS system account (A).
+ * ND also heads department B (manager_dept_access), so an admin's top-bar
+ * department B holds TL, E3, ND and the admin themself.
  *
  * Worker timer rows (ASSIGNEE, countsAsWork) in Nov:
  *   W1 E1 Design 2 Nov 2h | F1 E1 Design 9 Nov 3h | W2 E2 no type 17 Nov 1.5h
@@ -33,11 +35,11 @@
  */
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { TVAService } from '../../src/common/services/tva.service';
-import { TicketTimingService } from '../../src/common/services/ticket-timing.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
 import { TicketsInsightsService } from '../../src/modules/platform/insights/tickets/tickets-insights.service';
+import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const NOW = new Date('2026-11-19T06:00:00.000Z');
@@ -105,12 +107,12 @@ describe('I4N insights Work and Output Night Blue dashboard (PostgreSQL)', () =>
       { get: async () => ({ tickets: true }) } as any,
       { mode: async () => ({ mode: 'OFFICIAL' }) } as any,
     );
-    insights = new TicketsInsightsService(prisma, tva, scopes, availability, new TicketTimingService(prisma, tva));
+    insights = new TicketsInsightsService(prisma, tva, scopes, availability);
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
         review_cycle_logs, ticket_time_logs, ticket_history, tickets, task_types,
-        hierarchy_assignments, organization_reporting_lines, users, roles, departments
+        hierarchy_assignments, organization_reporting_lines, manager_dept_access, users, roles, departments
       RESTART IDENTITY CASCADE
     `);
     await prisma.department.createMany({ data: [{ id: DA, name: 'I4N Alpha' }, { id: DB, name: 'I4N Beta' }] as any });
@@ -140,6 +142,7 @@ describe('I4N insights Work and Output Night Blue dashboard (PostgreSQL)', () =>
         { id: 'ha-i4n-e3', scope: 'EMPLOYEE', role: 'TEAM_LEAD', subjectUserId: E3, assigneeUserId: TL, effectiveFrom: since },
       ] as any,
     });
+    await prisma.managerDeptAccess.create({ data: { id: 'mda-i4n-nd', managerId: ND, departmentId: DB } as any });
     await prisma.taskType.createMany({
       data: [
         { id: 'tt-i4n-design', name: 'I4N Design', departmentId: DA },
@@ -378,6 +381,46 @@ describe('I4N insights Work and Output Night Blue dashboard (PostgreSQL)', () =>
       const { data } = await insights.dashboard(viewer(ADM), { period: 'month', personId: E2 });
       expect(data!.kpis.totalHours.seconds).toBe(19 * H);
       expect(data!.kpis.pendingApproval).toBe(1); // W2 only
+    });
+  });
+
+  describe('admin with a top-bar department (viewDepartmentId) plus page filters', () => {
+    const topBar = (departmentId: string) => ({ ...viewer(ADM), viewDepartmentId: departmentId });
+    const nobody = (data: any) => {
+      expect(data.kpis.totalHours).toEqual({ seconds: 0, longRunningTimers: 0, subLabel: null });
+      expect(data.kpis.pendingApproval).toBe(0);
+      expect(data.kpis.reworkRate).toEqual({ percent: null, reworked: 0, completed: 0 });
+      expect(data.charts.hoursByDepartment).toEqual([]);
+      expect(data.charts.hoursByWorkType).toEqual([]);
+      expect(data.charts.hoursByMonth.rows.every((r: any) => r.seconds === null || r.seconds === 0)).toBe(true);
+    };
+
+    it('top-bar B alone: its people (E3, ND as its head) and its nobody-owned ticket', async () => {
+      const { data, audience } = await insights.dashboard(topBar(DB), { period: 'month' });
+      expect(audience.departmentId).toBe(DB);
+      expect(data!.kpis.totalHours.seconds).toBe(13.5 * H); // E3 11h + ND 2.5h
+      expect(data!.kpis.pendingApproval).toBe(2); // W4 (E3), W6 (nobody owns, dept B)
+    });
+
+    it('picking a Department outside the top-bar department shows nobody from outside', async () => {
+      const { data } = await insights.dashboard(topBar(DB), { period: 'month', departmentId: DA });
+      nobody(data);
+    });
+
+    it('picking a Person outside the top-bar department shows nobody', async () => {
+      const { data } = await insights.dashboard(topBar(DB), { period: 'month', personId: E1 });
+      nobody(data);
+    });
+
+    it('"No department" under a top-bar department: only people with no department inside that view', async () => {
+      const inside = await insights.dashboard(topBar(DB), { period: 'month', departmentId: NO_DEPARTMENT_FILTER });
+      expect(inside.data!.kpis.totalHours.seconds).toBe(2.5 * H); // ND, head of B
+      expect(inside.data!.charts.hoursByDepartment).toEqual([{ id: null, name: 'No department', seconds: 2.5 * H, outputs: null }]);
+      expect(inside.data!.kpis.pendingApproval).toBe(0); // W6 is in B, not "No department"
+      expect(inside.data!.kpis.reworkRate).toEqual({ percent: 0, reworked: 0, completed: 1 }); // F6 (ND)
+      // ND is not in top-bar A's view: "No department" there finds nobody.
+      const outside = await insights.dashboard(topBar(DA), { period: 'month', departmentId: NO_DEPARTMENT_FILTER });
+      nobody(outside.data);
     });
   });
 
