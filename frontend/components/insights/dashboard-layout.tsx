@@ -20,6 +20,10 @@
 //   charts        exactly six ChartSlot, in slot order 1-6          (type: Six<...>)
 //
 // A ChartSlot is a ChartCardProps plus `key` and `chart` (the chart element).
+//
+// Columns follow the dashboard's own width (a CSS container), not the window's: the
+// app sidebar and the dashboard list take a varying share of the window. Six KPIs in
+// a row from 840px, three from 600px; charts two-plus-one from 760px, else stacked.
 // Flags arrive from the server (payload.flags) and are passed straight into
 // `flagged`; a value the data cannot give is passed as null ("—") or
 // `notAvailable: true` ("Not available yet").
@@ -68,7 +72,10 @@ export function HeroBanner({ icon, title, aside, filters, kpis }: Omit<NightBlue
         )}
       </div>
       <FilterBar {...filters} />
-      <div className="grid grid-cols-1 min-[460px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6" style={{ gap: NB_GAP }}>
+      <div
+        className="grid grid-cols-1 [@container(min-width:420px)]:grid-cols-2 [@container(min-width:600px)]:grid-cols-3 [@container(min-width:840px)]:grid-cols-6"
+        style={{ gap: NB_GAP }}
+      >
         {kpis.map((kpi) => (
           <KpiCard key={kpi.label} {...kpi} />
         ))}
@@ -79,12 +86,15 @@ export function HeroBanner({ icon, title, aside, filters, kpis }: Omit<NightBlue
 
 export function NightBlueDashboard({ charts, ...hero }: NightBlueDashboardProps) {
   return (
-    <div className="flex flex-col tabular-nums" style={{ gap: NB_GAP, color: NB.text }}>
+    <div data-nb="dashboard" className="flex flex-col tabular-nums [container-type:inline-size]" style={{ gap: NB_GAP, color: NB.text }}>
       <HeroBanner {...hero} />
       <div aria-hidden="true" style={{ height: 1, background: NB.silver }} />
-      <div className="grid grid-cols-1 lg:grid-cols-3" style={{ gap: NB_GAP }}>
+      <div className="grid grid-cols-1 [@container(min-width:760px)]:grid-cols-3" style={{ gap: NB_GAP }}>
         {charts.map(({ key, chart, ...card }, i) => (
-          <div key={key} className={`min-w-0 ${i % 2 === 0 ? 'lg:col-span-2' : 'lg:col-span-1'}`}>
+          <div
+            key={key}
+            className={`min-w-0 ${i % 2 === 0 ? '[@container(min-width:760px)]:col-span-2' : '[@container(min-width:760px)]:col-span-1'}`}
+          >
             <ChartCard {...card}>{chart}</ChartCard>
           </div>
         ))}
