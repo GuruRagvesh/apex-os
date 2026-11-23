@@ -189,3 +189,16 @@ Cut from `feat/insights-02-leave`. Question the page answers: "Can I trust the n
 | PostgreSQL `i2`, `i2b`, `i2c`, `i2n` (throwaway port 55472) | PASS, 71 of 71. `i2n` compares all six KPIs with count-only SQL for company, HR, team lead and manager views across week, month, last month and year; proves the "No department" group and its filter; scope (manager sees only reports; employee refused; filters never widen); no writes. |
 | `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 35 of 35 (leave screen discovered). |
 | ESLint on changed files | 0 errors (backend: the repo's usual `no-unused-vars` warnings on constructor parameters and type signatures). |
+
+## Review fixes: 10 Data Health (`feat/insights-10-data-health`, 23 Nov 2026)
+
+Fixes for review findings #2, #5, #6, #8, #9 and #10 (`claude/night-blue/REVIEW.md`). No definition or flag rule changed.
+
+| Finding | Change | Proof |
+|---|---|---|
+| #2 March point of a past year | Month ends now come from the pure helpers `nextMonth` / `monthEndPoints` (`data-health-dashboard.ts`): March is measured at 1 April 00:00 company time, not 1 January of the next year. | Unit `month-end points use calendar maths`; `i10n` "a past year: the March point is measured at 1 April 00:00" (count-only SQL at that instant; fails with the old formula). |
+| #6 every reviewed ticket loaded | The self-approval query reads only tickets with a review cycle dated in the chosen year (review end, else start, else created); the latest-cycle check stays in code. | Unit `self-approvals: only tickets with a review cycle dated in the chosen year are read`; the `i10n` count-vs-SQL checks pass unchanged. |
+| #5 percentages | The payload sends `percents.ticketsMissingFields` (shared `percentOf`, one decimal); the screen shows it and no longer computes a share. | Unit `201 of 2,000 is 10.1%`; `i10n` "No department under top-bar Beta" (100). |
+| #8 top-bar department tests | `i10n`: admin with top-bar Beta plus Department Alpha / a Person outside / "No department" (count-only SQL using the view-scope rule). | `i10n` "with people outside the main seed". |
+| #9 old overview | Removed `GET /insights/data-health`, `overview()` and everything only it used (requests, setup, uploads, attendance-day sources; `DataHealthData`, `FixFirstRow`, `UploadRow`; the old six numbers, problem list, statuses, age buckets, upload rules; the calendar dependency) and the suites `i10`, `i10b`, `i10c` and the old unit cases. The sign-in-off check of `i10b` is ported to `i10n`. | `git grep` finds no reference left. |
+| #10 "No department" | Uses the shared `NO_DEPARTMENT_FILTER` (backend `insights-shared.definitions.ts`, frontend `insights-types.ts`); the local copies are gone. Still added with `AND` on top of the scope; the choice is offered when someone in scope has no department. | Unit `"No department" (the shared NO_DEPARTMENT_FILTER)`; `i10n` cases above. |
