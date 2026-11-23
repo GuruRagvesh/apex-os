@@ -19,12 +19,12 @@ import type { FilterOption } from '../filter-bar';
 import { DASH, currentMonthKey, formatDate, formatMonthShort, formatNumber, formatYearSpan } from '../format';
 import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
 import { entryFor } from '../insights-nav';
-import type { Audience } from '../insights-types';
+import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { NB, NB_TEXT } from '../tokens';
 import { useInsightsAvailability } from '../use-insights-availability';
 import { getLeaveDashboard, leaveDashboardKey } from './leave-api';
-import { NO_DEPARTMENT_FILTER, type LeaveDashboardData, type LeaveDashboardQuery } from './leave-types';
+import type { LeaveDashboardData, LeaveDashboardQuery } from './leave-types';
 
 type PeriodPreset = 'week' | 'month' | 'lastMonth' | 'year';
 
@@ -44,9 +44,6 @@ function periodQuery(preset: PeriodPreset): LeaveDashboardQuery {
   if (preset === 'lastMonth') return { period: 'month', month: previousMonthKey() };
   return { period: preset };
 }
-
-const pct = (part: number | null | undefined, whole: number | null | undefined) =>
-  part == null || whole == null || whole === 0 ? null : Math.round((part / whole) * 100);
 
 const plural = (n: number, word: string) => `${formatNumber(n)} ${n === 1 ? word : `${word}s`}`;
 const people = (n: number) => `${formatNumber(n)} ${n === 1 ? 'person' : 'people'}`;
@@ -86,14 +83,13 @@ function kpisOf(data: LeaveDashboardData | undefined, loading: boolean): Six<Kpi
   const flags = data?.flags;
   const counted = data && data.period.until >= data.period.from ? spanText(data.period.from, data.period.until) : undefined;
   const daysSub = data && !data.dayRecordsOfficial ? NOT_OFFICIAL : counted;
-  const settled = k?.leaveDays != null && k.unpaidDays != null ? k.leaveDays + k.unpaidDays : null;
-  const unpaidPct = pct(k?.unpaidDays, settled);
+  const percents = data?.percents;
   return [
     {
       icon: Palmtree,
       label: 'On Leave Today',
       value: k ? formatNumber(k.onLeaveToday.value) : null,
-      subLabel: k ? `${pct(k.onLeaveToday.value, k.onLeaveToday.headcount) ?? DASH}% of ${people(k.onLeaveToday.headcount)}` : undefined,
+      subLabel: k ? `${formatNumber(percents?.onLeaveToday)}% of ${people(k.onLeaveToday.headcount)}` : undefined,
       info: 'People on approved leave today, paid or unpaid. A half day counts as half.',
       flagged: flags?.onLeaveToday,
       loading,
@@ -120,7 +116,7 @@ function kpisOf(data: LeaveDashboardData | undefined, loading: boolean): Six<Kpi
       icon: CalendarX,
       label: 'Unpaid Days',
       value: k?.unpaidDays == null ? null : formatNumber(k.unpaidDays),
-      subLabel: data && !data.dayRecordsOfficial ? NOT_OFFICIAL : unpaidPct == null ? undefined : `${unpaidPct}% of leave days`,
+      subLabel: data && !data.dayRecordsOfficial ? NOT_OFFICIAL : percents?.unpaidOfLeaveDays == null ? undefined : `${formatNumber(percents.unpaidOfLeaveDays)}% of leave days`,
       info: 'Unpaid leave days in the period, past days only. A half day counts as half.',
       flagged: flags?.unpaidDays,
       loading,

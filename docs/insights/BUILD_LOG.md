@@ -141,3 +141,13 @@ Cut from `feat/insights-attendance`. Question the page answers: "Who is off, how
 | PostgreSQL `i2`, `i2b`, `i2c`, `i2n` (throwaway port 55472) | PASS, 71 of 71. `i2n` compares all six KPIs with count-only SQL for company, HR, team lead and manager views across week, month, last month and year; proves the "No department" group and its filter; scope (manager sees only reports; employee refused; filters never widen); no writes. |
 | `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 35 of 35 (leave screen discovered). |
 | ESLint on changed files | 0 errors (backend: the repo's usual `no-unused-vars` warnings on constructor parameters and type signatures). |
+
+## Review fixes: Leave (`feat/insights-02-leave`, 23 Nov 2026)
+
+Findings 5, 6, 8, 9 and 10 of the 23 Nov code review.
+
+- **#6 slower than needed.** Day records: only rows that carry leave are loaded (an approved-leave `calculationReason` on a non-off status, the only rows where `classifyDay` gives paid or unpaid leave). The other expected days only decide 0 versus "—", so they are counted per date in the database (`groupBy` on `date`) and never loaded. Unsettled requests: each distinct (person, start, end, half day) is measured once through `LeaveBalanceService.getDurationForRequest`, at most 4 at a time (`MEASURE_AT_ONCE`). The leave services have no batched measure, and settings are still read inside that call (reading them once would need a new constructor argument or a change in the leave module). Results unchanged: the count-vs-SQL cases in `i2n` pass as they were.
+- **#5 percentages.** The payload now has `percents.onLeaveToday` and `percents.unpaidOfLeaveDays` (`percentOf`, one decimal). The screen shows them and no longer works out percentages.
+- **#10 "No department".** The shared `NO_DEPARTMENT_FILTER` (`'none'`) replaces the local `'no-department'` on both sides; it is added with `AND` on top of the reader's scope instead of being spread into it.
+- **#8 tests.** `i2n`: an admin with a top-bar department (Beta) who also picks Department Alpha, a Person outside the view, or "No department".
+- **#9 old endpoint removed.** `GET /insights/leave` (the pre-Night Blue overview), its service methods (`overview`, `build`, `peopleInScope`, `kinds`, `balances`), its response types, `LEAVE_NUMBERS`, `isApprovedAtReviewStep`, and the unused `LEAVE_FLAG_TEXT` and `LEAVE_DEFINITIONS` are gone. `leaveLeftFor` (read by My attendance on dashboard 01) stays, still proven against `getLeaveBalance` in `i2b`. `i2-insights-leave.int-spec.ts` (overview only) is deleted. The Leave-vs-Attendance parity check in `i2c` now reads the dashboard's On Leave Today. DECISIONS LN12's last sentence ("still computed by `GET /insights/leave`") no longer holds.

@@ -40,17 +40,6 @@ export function isApproved(row: Pick<LeaveRow, 'status' | 'approvalStage'>): boo
   return row.status === 'APPROVED';
 }
 
-/**
- * Approved, but the approval stage was never marked COMPLETE (a one-step
- * approval while the two-step chain is off, or a row stuck at HR_REVIEW).
- * Leave counts these (FU5). The attendance evaluator does not:
- * leave-facts.service.ts reads only status APPROVED with approvalStage
- * COMPLETE, so these days are not recorded as leave in Attendance (FU6).
- */
-export function isApprovedAtReviewStep(row: Pick<LeaveRow, 'status' | 'approvalStage'>): boolean {
-  return isApproved(row) && row.approvalStage !== 'COMPLETE';
-}
-
 /** Still waiting for a decision. */
 export function isPending(row: Pick<LeaveRow, 'status'>): boolean {
   return row.status === 'PENDING';
@@ -144,15 +133,6 @@ export interface NumberDefinition {
   rule: string;
 }
 
-export const LEAVE_NUMBERS: NumberDefinition[] = [
-  { id: 'onLeaveToday', label: 'On leave', info: 'People on approved leave today, paid or unpaid. A half day counts as half.', rule: 'People whose approved leave covers today. A half-day leave counts as half. Leave still waiting for approval is not counted.' },
-  { id: 'needAnswer', label: 'Pending requests', info: 'Leave requests waiting for a decision, for people you can see.', rule: 'Leave requests still waiting for a decision, for people you can see. The wait is counted from the day the request was sent.' },
-  { id: 'leaveDaysThisMonth', label: 'Leave days', info: 'Paid leave days so far this month. A half day counts as half.', rule: 'Paid leave days on past days of this month, from the day records. A half day counts as half.' },
-  { id: 'unpaidDaysThisMonth', label: 'Unpaid days', info: 'Unpaid leave days so far this month. A half day counts as half.', rule: 'Unpaid leave days on past days of this month, from the day records. A half day counts as half.' },
-  { id: 'offNextWeek', label: 'Off next week', info: 'People with approved leave on any day next week, Monday to Sunday.', rule: 'People with approved leave on any day of next week, Monday to Sunday.' },
-  { id: 'owesProof', label: 'Proof pending', info: 'Emergency leave with a document due and no document yet.', rule: 'Emergency leave requests that have a date for the document and no document yet. Rejected and cancelled requests are not counted.' },
-];
-
 export const LEAVE_KIND_LABELS: Record<LeaveKind, string> = {
   PLANNED: 'Planned leave',
   EMERGENCY: 'Emergency leave',
@@ -177,12 +157,6 @@ export const LEAVE_CHART_KEYS = [
   'pendingByDepartment',
 ] as const;
 export type LeaveChartKey = (typeof LEAVE_CHART_KEYS)[number];
-
-/**
- * Department filter value for people with no department (the empty-group
- * rule, insights-shared.definitions.ts EMPTY_GROUP_LABEL). It only narrows.
- */
-export const NO_DEPARTMENT_FILTER = 'no-department';
 
 /**
  * Approval time of one request, in hours: from the moment it was sent
@@ -249,17 +223,6 @@ export const LEAVE_FLAG_RULES = {
   departmentPendingOldestAboveDays: 3,
 } as const;
 
-export const LEAVE_FLAG_TEXT: Partial<Record<LeaveKpiKey | LeaveChartKey, string>> = {
-  onLeaveToday: 'More than 20% of people are on leave today.',
-  pendingRequests: 'A request has waited more than 3 days.',
-  unpaidDays: 'Unpaid days are over 25% of leave days.',
-  offNextWeek: 'More than 20% of people are off next week.',
-  avgApprovalTime: 'Approval takes more than 48 hours on average.',
-  paidVsUnpaidByDepartment: "A department's unpaid days are over 25% of its leave days.",
-  approvalTimeTrend: 'The latest month averages more than 48 hours to approve.',
-  pendingByDepartment: 'A department has a request waiting more than 3 days.',
-};
-
 export interface LeaveFlagInput {
   onLeaveToday: number;
   offNextWeek: number;
@@ -298,12 +261,3 @@ export function leaveFlags(input: LeaveFlagInput): Record<LeaveKpiKey | LeaveCha
     pendingByDepartment: input.pendingByDepartment.some((d) => over(d.oldestWaitDays, r.departmentPendingOldestAboveDays)),
   };
 }
-
-export const LEAVE_DEFINITIONS = {
-  numbers: LEAVE_NUMBERS,
-  kinds: LEAVE_KIND_LABELS,
-  dashboard: LEAVE_DASHBOARD_NUMBERS,
-  dashboardCharts: LEAVE_DASHBOARD_CHARTS,
-  flagRules: LEAVE_FLAG_RULES,
-  status: 'PROPOSED' as const,
-};
