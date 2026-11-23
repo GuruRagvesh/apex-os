@@ -34,7 +34,7 @@ import {
   YAxis,
   ZAxis,
 } from 'recharts';
-import { fitFontSize, placeScatterLabels, textWidth, valueAxisWidth, wrapCategoryLabel } from './chart-layout';
+import { fitFontSize, placeScatterLabels, textWidth, valueAxisWidth, wrapCategoryLabel, type WrappedLabel } from './chart-layout';
 import { DASH, formatNumber } from './format';
 import { HiddenTable } from './kit-parts';
 import { NB, NB_TEXT, seriesColour } from './tokens';
@@ -129,14 +129,14 @@ function axisValues(rows: ChartRow[], series: ChartSeries[], stacked: boolean | 
   });
 }
 
-/** A category tick drawn as one or more lines (worked out by wrapCategoryLabel). */
-function WrappedTick({ x, y, index, lines, axis }: { x?: number; y?: number; index?: number; lines: string[][]; axis: 'x' | 'y' }) {
-  const own = lines[index ?? 0] ?? [];
-  if (x == null || y == null || !own.length) return null;
-  const firstDy = axis === 'x' ? '0.71em' : `${0.32 * NB_TEXT.axis - ((own.length - 1) * TICK_LINE_HEIGHT) / 2}px`;
+/** A category tick drawn as one or more lines, at its own size (worked out by wrapCategoryLabel). */
+function WrappedTick({ x, y, index, labels, axis }: { x?: number; y?: number; index?: number; labels: WrappedLabel[]; axis: 'x' | 'y' }) {
+  const own = labels[index ?? 0];
+  if (x == null || y == null || !own?.lines.length) return null;
+  const firstDy = axis === 'x' ? '0.71em' : `${0.32 * own.fontSize - ((own.lines.length - 1) * TICK_LINE_HEIGHT) / 2}px`;
   return (
-    <text x={x} y={y} textAnchor={axis === 'x' ? 'middle' : 'end'} fill={AXIS_TICK.fill} fontSize={AXIS_TICK.fontSize}>
-      {own.map((line, i) => (
+    <text x={x} y={y} textAnchor={axis === 'x' ? 'middle' : 'end'} fill={AXIS_TICK.fill} fontSize={own.fontSize} data-nb-axis-tick="">
+      {own.lines.map((line, i) => (
         <tspan key={i} x={x} dy={i === 0 ? firstDy : TICK_LINE_HEIGHT}>
           {line}
         </tspan>
@@ -151,8 +151,8 @@ function ColumnChartBase({ rows, series, stacked, ariaLabel, valueFormat, catego
   const margin = { top: 4, right: 4, bottom: 0, left: 0 };
   // Category axis: every label is shown, wrapped to the width of its column.
   const band = rows.length ? (boxWidth - yWidth - margin.left - margin.right) / rows.length : 0;
-  const lines = categories && band > 0 ? rows.map((r) => wrapCategoryLabel(r.label, band - 6, NB_TEXT.axis)) : [];
-  const xHeight = lines.length ? Math.max(...lines.map((l) => l.length)) * TICK_LINE_HEIGHT + 10 : 30;
+  const labels = categories && band > 0 ? rows.map((r) => wrapCategoryLabel(r.label, band - 4, NB_TEXT.axis, NB_TEXT.axisFloor)) : [];
+  const xHeight = labels.length ? Math.max(...labels.map((l) => l.lines.length)) * TICK_LINE_HEIGHT + 10 : 30;
   return (
     <ChartBox
       ariaLabel={ariaLabel}
@@ -164,7 +164,7 @@ function ColumnChartBase({ rows, series, stacked, ariaLabel, valueFormat, catego
         <BarChart data={rows} margin={margin} barCategoryGap="18%">
           <CartesianGrid vertical={false} stroke={NB.track} />
           {categories ? (
-            <XAxis dataKey="label" tick={<WrappedTick lines={lines} axis="x" />} tickLine={false} axisLine={{ stroke: NB.track }} interval={0} height={xHeight} />
+            <XAxis dataKey="label" tick={<WrappedTick labels={labels} axis="x" />} tickLine={false} axisLine={{ stroke: NB.track }} interval={0} height={xHeight} />
           ) : (
             <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: NB.track }} interval="preserveStartEnd" minTickGap={6} />
           )}
@@ -400,7 +400,7 @@ export function HorizontalBarChart({ rows, series, stacked, ariaLabel, valueForm
   // The label column: as wide as the longest label, at most 40% of the chart; longer labels wrap.
   const longest = Math.max(0, ...rows.map((r) => textWidth(r.label, NB_TEXT.axis)));
   const yWidth = Math.ceil(Math.max(48, Math.min(longest + 10, boxWidth ? boxWidth * 0.4 : 112)));
-  const lines = rows.map((r) => wrapCategoryLabel(r.label, yWidth - 8, NB_TEXT.axis));
+  const labels = rows.map((r) => wrapCategoryLabel(r.label, yWidth - 8, NB_TEXT.axis, NB_TEXT.axisFloor));
   return (
     <ChartBox
       ariaLabel={ariaLabel}
@@ -412,7 +412,7 @@ export function HorizontalBarChart({ rows, series, stacked, ariaLabel, valueForm
         <BarChart data={rows} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 0 }} barCategoryGap="22%">
           <CartesianGrid horizontal={false} stroke={NB.track} />
           <XAxis type="number" tick={AXIS_TICK} tickLine={false} axisLine={false} allowDecimals={false} tickFormatter={(v: number) => fmt(valueFormat, v)} />
-          <YAxis type="category" dataKey="label" tick={<WrappedTick lines={lines} axis="y" />} tickLine={false} axisLine={false} width={yWidth} interval={0} />
+          <YAxis type="category" dataKey="label" tick={<WrappedTick labels={labels} axis="y" />} tickLine={false} axisLine={false} width={yWidth} interval={0} />
           <Tooltip {...TOOLTIP_STYLE} cursor={{ fill: NB.track }} formatter={(v: unknown) => fmt(valueFormat, v)} />
           {series.map((s, i) => (
             <Bar
