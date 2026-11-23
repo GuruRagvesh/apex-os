@@ -216,4 +216,117 @@ export const FINAL_PAY_WORDS: Record<FinalPayState, string> = {
 export const NO_PROBATION_END_NOTE = 'No probation end date is stored for anyone, so when probation ends cannot be worked out.';
 export const NOW_ONLY_NOTE = 'This shows things as they are right now, so it is shown for today only.';
 
-export const PEOPLE_DEFINITIONS = { numbers: PEOPLE_NUMBERS, steps: STEP_WORDS, finalPay: FINAL_PAY_WORDS, status: 'PROPOSED' as const };
+// ── Night Blue dashboard (21 Nov 2026) ──────────────────────────────────────
+//
+// Six KPIs and six charts in the Night Blue layout (GET /insights/people/dashboard).
+// The counting rules above (P1 to P13 in DECISIONS.md) are unchanged; what is
+// new is listed here. Status: PROPOSED, awaiting owner approval.
+
+export type PeopleKpiKey = 'headcount' | 'joined' | 'left' | 'onProbation' | 'servingNotice' | 'peopleOnThreePlusAccounts';
+export type PeopleChartKey =
+  | 'joinersLeaversByMonth'
+  | 'headcountByDepartment'
+  | 'staffTypeByDepartment'
+  | 'accountsVsHoursByPerson'
+  | 'headcountTrend'
+  | 'probationEndingByDepartment';
+
+/**
+ * The Department filter's value for "No department" (empty groups, owner
+ * decision 21 Nov 2026). It matches the controller's id pattern, and no real
+ * department id looks like it.
+ */
+export const NO_DEPARTMENT_FILTER = 'no-department';
+
+/** Label, "i" line and counting rule per KPI and chart, as the page shows them. */
+export const PEOPLE_DASHBOARD_WORDS: Record<PeopleKpiKey | PeopleChartKey, { label: string; info: string; rule: string }> = {
+  headcount: { label: 'Headcount', info: 'People employed on the last day counted in the period.', rule: 'Works here (P1, P3) on the last day counted: the period end, or today for a period still running.' },
+  joined: { label: 'Joined', info: 'Employment that started in the period, up to the last day counted.', rule: 'Spans starting between the period start and the last day counted (P4). A rehire the day after leaving is not a join.' },
+  left: { label: 'Left', info: 'Last working days in the period; today is not counted yet.', rule: 'Span last working days between the period start and the last day counted; when that day is today, only days before it (P4).' },
+  onProbation: { label: 'On Probation', info: 'People working today whose record says probation. Today only.', rule: 'P8. Only when the period reaches today: probation history is not stored (P11).' },
+  servingNotice: { label: 'Serving Notice', info: 'Open resignations, last working day today or later. Today only.', rule: 'P6. Only when the period reaches today: exit history is not stored (P11).' },
+  peopleOnThreePlusAccounts: { label: 'People on 3+ Accounts', info: 'Not available yet: no client account is stored.', rule: 'Not available: the schema has no Account model and nothing links a person to an account.' },
+  joinersLeaversByMonth: { label: 'Joiners and Leavers by Month', info: 'Joined and left per month of the year (April to March).', rule: 'P4 and P5, per month of the financial year of the last day counted. Months after it are empty.' },
+  headcountByDepartment: { label: 'Headcount by Department', info: 'Headcount split by department (department now).', rule: "Headcount split by User.departmentId (today's department, P12). People with none form 'No department'. Today only." },
+  staffTypeByDepartment: { label: 'Staff Type by Department', info: 'Headcount by department and employment type.', rule: "Headcount by department, stacked by User.employmentType (P12; empty = 'No type'). Today only." },
+  accountsVsHoursByPerson: { label: 'Accounts vs Hours by Person', info: 'Not available yet: no client account is stored.', rule: 'Not available: needs an Account model linked to people and to ticket hours.' },
+  headcountTrend: { label: 'Headcount Trend', info: 'People at the end of each month of the year (April to March).', rule: "P5: people on the month's last day, or on the last day counted for its own month." },
+  probationEndingByDepartment: { label: 'Probation Ending by Department', info: 'Not available yet: no probation end date is stored.', rule: 'Not available: EmploymentPeriod has only probationStatus; User.probationPeriod is free text.' },
+};
+
+/** Why a card shows "Not available yet" (the same as docs/insights/NOT_AVAILABLE.md). */
+export const PEOPLE_NOT_AVAILABLE = {
+  peopleOnThreePlusAccounts: 'Needs a client Account model and a link from people to accounts; neither exists.',
+  accountsVsHoursByPerson: 'Needs a client Account model linked to people and to ticket hours; neither exists.',
+  probationEndingByDepartment: 'Needs a probation end date; EmploymentPeriod stores only probationStatus and User.probationPeriod is free text.',
+} as const;
+
+/**
+ * "Needs attention" rules. The server decides every flag from these; the page
+ * only draws what it is sent.
+ *
+ * Status: PROPOSED, awaiting owner approval. The thresholds are a first
+ * proposal; changing a number here changes the flag everywhere.
+ */
+export const PEOPLE_FLAG_RULES = {
+  /** Serving Notice is flagged when it is over this share of headcount. */
+  servingNoticeAboveShare: 0.05,
+  /** Headcount Trend is flagged when the latest counted month end is down by more than this share from the month before. */
+  headcountDropAboveShare: 0.05,
+} as const;
+
+export const PEOPLE_FLAG_TEXT: Partial<Record<PeopleKpiKey | PeopleChartKey, string>> = {
+  headcount: 'Someone is left out of the headcount: no dates, or sign-in off with no end date.',
+  left: 'More people left than joined in the period.',
+  onProbation: 'Someone working today has no probation status recorded.',
+  servingNotice: 'People serving notice are more than 5% of headcount.',
+  headcountByDepartment: 'Someone counted has no department.',
+  staffTypeByDepartment: 'Someone counted has no employment type.',
+  headcountTrend: 'Headcount fell by more than 5% from one month end to the next.',
+};
+
+export interface PeopleFlagInput {
+  headcount: number;
+  /** People left out of the headcount: no dates, or sign-in off with no end date. */
+  leftOut: number;
+  joined: number;
+  left: number;
+  /** Null when the period does not reach today. */
+  servingNotice: number | null;
+  probationNotRecorded: number | null;
+  /** People in the "No department" / "No type" groups; null when the chart is not shown. */
+  noDepartment: number | null;
+  noType: number | null;
+  /** Headcount per month end, in order; null for months ahead. */
+  trend: Array<number | null>;
+}
+
+/** Applies PEOPLE_FLAG_RULES. A number that is not known is never flagged. */
+export function peopleFlags(input: PeopleFlagInput): Record<PeopleKpiKey | PeopleChartKey, boolean> {
+  const r = PEOPLE_FLAG_RULES;
+  const counted = input.trend.filter((n): n is number => n != null);
+  const [before, latest] = counted.slice(-2);
+  return {
+    headcount: input.leftOut > 0,
+    joined: false,
+    left: input.left > input.joined,
+    onProbation: input.probationNotRecorded != null && input.probationNotRecorded > 0,
+    servingNotice: input.servingNotice != null && input.headcount > 0 && input.servingNotice > input.headcount * r.servingNoticeAboveShare,
+    peopleOnThreePlusAccounts: false,
+    joinersLeaversByMonth: false,
+    headcountByDepartment: input.noDepartment != null && input.noDepartment > 0,
+    staffTypeByDepartment: input.noType != null && input.noType > 0,
+    accountsVsHoursByPerson: false,
+    headcountTrend: counted.length >= 2 && before > 0 && before - latest > before * r.headcountDropAboveShare,
+    probationEndingByDepartment: false,
+  };
+}
+
+export const PEOPLE_DEFINITIONS = {
+  numbers: PEOPLE_NUMBERS,
+  steps: STEP_WORDS,
+  finalPay: FINAL_PAY_WORDS,
+  dashboard: PEOPLE_DASHBOARD_WORDS,
+  flagRules: PEOPLE_FLAG_RULES,
+  status: 'PROPOSED' as const,
+};

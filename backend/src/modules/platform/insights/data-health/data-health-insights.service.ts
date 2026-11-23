@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { BusinessCalendarService } from '../../attendance/calendar/business-calendar.service';
@@ -11,10 +11,15 @@ import {
   NEEDS_REVIEW_STATE,
   OPEN_FIX_REQUEST_STATUSES,
 } from '../attendance/attendance.definitions';
-import type { InsightsEnvelope, MonthState } from '../attendance/attendance-insights.types';
+import type { DepartmentRef, InsightsEnvelope, MonthState } from '../attendance/attendance-insights.types';
+import { LONG_RUNNING_TIMER_HOURS } from '../insights-shared.definitions';
 import {
   LAST_UPLOADS,
+  NO_DEPARTMENT_FILTER,
   OPEN_SETUP_ISSUE_STATUSES,
+  OPEN_TICKET_STATUSES,
+  PENDING_APPROVAL_STATUS,
+  TIMER_OWNER_TYPE,
   PENDING_LEAVE_STATUS,
   LEAVE_REVIEW_NOT_FINISHED_WHERE,
   PENDING_LEGAL_HOLD_STATUS,
@@ -32,14 +37,28 @@ import {
   managerTextUnmatched,
   missingDetails,
   normaliseText,
+  ticketMissingFields,
   type AgeBucket,
   type MissingKey,
   type ProblemKey,
 } from './data-health.definitions';
-import type { DataHealthData, MissingPerson, UploadRow } from './data-health-insights.types';
+import type { DataHealthDashboardData, DataHealthData, MissingPerson, UploadRow } from './data-health-insights.types';
+import { buildDataHealthDashboard } from './data-health-dashboard';
 import { isSignInOffNoEndDate } from '../shared/sign-in-off';
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
+const byDepartmentName = (a: DepartmentRef, b: DepartmentRef) =>
+  (a.name ?? '￿').localeCompare(b.name ?? '￿', 'en', { sensitivity: 'base' });
+
+/** Query of GET /insights/data-health/dashboard. Every field only narrows or picks a year. */
+export interface DataHealthDashboardQuery {
+  fy?: string;
+  /** A department id, or NO_DEPARTMENT_FILTER for people with no department. */
+  departmentId?: string;
+  personId?: string;
+}
+
+type UserWhere = Record<string, unknown>;
 
 type RequiredPerson = {
   id: string;
@@ -98,7 +117,7 @@ export class DataHealthInsightsService {
     const windowStart = this.tva.companyInstantAt(addDays(today, -(UPLOAD_WINDOW_DAYS - 1)), '00:00') as Date;
 
     const [people, requests, setup, uploads, closes, days] = await Promise.all([
-      this.missingPeople(scope, today),
+      this.missingPeople(this.scopes.userFilter(scope), today),
       this.openRequests(scope),
       this.openSetupIssues(scope),
       this.uploads(windowStart),
@@ -186,6 +205,190 @@ export class DataHealthInsightsService {
     };
   }
 
+  // ── Night Blue dashboard ────────────────────────────────────────────────
+
+  /**
+   * GET /insights/data-health/dashboard: six KPIs, six charts, flags and the
+   * filter choices for one company year. Company view only, like overview().
+   * The Department and Person filters narrow the scope through
+   * InsightsScopeService.narrow and never widen it; "No department" narrows
+   * to people with no department.
+   */
+  async dashboard(viewer: any, query: DataHealthDashboardQuery = {}): Promise<InsightsEnvelope<DataHealthDashboardData>> {
+    const base = await this.scopes.resolve(viewer);
+    if (base.audience !== 'COMPANY') throw new ForbiddenException('This page is for HR and admins.');
+    const noDepartment = query.departmentId === NO_DEPARTMENT_FILTER;
+    const scope = this.scopes.narrow(base, { departmentId: noDepartment ? null : query.departmentId, personId: query.personId });
+    const people: UserWhere = noDepartment ? { AND: [this.scopes.userFilter(scope), { departmentId: null }] } : this.scopes.userFilter(scope);
+    const fy = financialYearPeriod(this.tva, query.fy);
+    if (fy.from > fy.today) throw new BadRequestException('fy cannot be in the future');
+    const processing = await this.availability.processing();
+    const data = await this.buildDashboard(base, people, fy);
+    return {
+      processing,
+      audience: { kind: 'COMPANY', departmentId: base.departmentId, currentReportsOnly: false },
+      generatedAt: this.tva.now().toISOString(),
+      data: {
+        ...data,
+        filters: {
+          ...data.filters,
+          departmentId: noDepartment ? NO_DEPARTMENT_FILTER : query.departmentId || null,
+          personId: query.personId || null,
+        },
+      },
+    };
+  }
+
+  private async buildDashboard(
+    base: InsightsScope,
+    people: UserWhere,
+    fy: ReturnType<typeof financialYearPeriod>,
+  ): Promise<DataHealthDashboardData> {
+    const now = this.tva.now();
+    const today = fy.today;
+    const yearStart = this.tva.companyInstantAt(fy.from, '00:00') as Date;
+    const untilEnd = this.tva.companyInstantAt(addDays(fy.soFar, 1), '00:00') as Date;
+    // A ticket belongs to its assignee, or to its creator when it has none.
+    const tickets = { OR: [{ assignedToId: { not: null }, assignedTo: people }, { assignedToId: null, createdBy: people }] };
+    const ownerOf = (t: { assignedToId: string | null; createdById: string }) => t.assignedToId ?? t.createdById;
+
+    const [open, withCycles, inReview, trendCycles, timers, missing, closes, options] = await Promise.all([
+      this.prisma.ticket.findMany({
+        where: { ...tickets, status: { in: [...OPEN_TICKET_STATUSES] as any } },
+        select: {
+          assignedToId: true, createdById: true, createdAt: true, departmentId: true, taskTypeId: true,
+          estimatedMinutes: true, estimatedTime: true, _count: { select: { assignees: true } },
+        },
+      }),
+      this.prisma.ticket.findMany({
+        where: { ...tickets, reviewCycles: { some: {} } },
+        select: {
+          assignedToId: true, createdById: true,
+          reviewCycles: { orderBy: { cycleNo: 'desc' }, take: 1, select: { assigneeId: true, reviewerId: true, reviewStartedAt: true, reviewEndedAt: true, createdAt: true } },
+        },
+      }),
+      this.prisma.ticket.findMany({
+        where: { ...tickets, status: PENDING_APPROVAL_STATUS as any },
+        select: {
+          assignedToId: true, createdById: true, reviewStartedAt: true, submittedAt: true,
+          reviewCycles: { orderBy: { cycleNo: 'desc' }, take: 1, select: { decision: true, reviewStartedAt: true } },
+        },
+      }),
+      this.prisma.reviewCycleLog.findMany({
+        where: {
+          ticket: tickets as any,
+          reviewStartedAt: { not: null, lt: untilEnd },
+          OR: [{ reviewEndedAt: null }, { reviewEndedAt: { gt: yearStart } }],
+        },
+        select: { reviewStartedAt: true, reviewEndedAt: true },
+      }),
+      // Running timers, plus closed ones this year long enough to have been
+      // long-running at some month end (durationSeconds is the closed row's length).
+      this.prisma.ticketTimeLog.findMany({
+        where: {
+          user: people as any,
+          ownerType: TIMER_OWNER_TYPE,
+          countsAsWork: true,
+          startedAt: { lt: untilEnd },
+          OR: [{ endedAt: null }, { endedAt: { gt: yearStart }, durationSeconds: { gt: LONG_RUNNING_TIMER_HOURS * 3600 } }],
+        },
+        select: { userId: true, startedAt: true, endedAt: true },
+      }),
+      this.missingPeople(people, today),
+      this.prisma.attendanceMonthClose.findMany({ where: { month: { in: fy.months } }, select: { month: true, status: true } }),
+      this.dashboardFilterOptions(base),
+    ]);
+
+    const openTickets = open.map((t) => ({
+      personId: ownerOf(t),
+      createdAt: t.createdAt,
+      missing: ticketMissingFields({ ...t, assigneeCount: t._count.assignees }),
+    }));
+    const latestCycles = withCycles
+      .filter((t) => t.reviewCycles.length > 0)
+      .map((t) => {
+        const c = t.reviewCycles[0];
+        return {
+          personId: ownerOf(t),
+          ticketAssigneeId: t.assignedToId,
+          assigneeId: c.assigneeId,
+          reviewerId: c.reviewerId,
+          at: (c.reviewEndedAt ?? c.reviewStartedAt ?? c.createdAt) as Date,
+        };
+      });
+    const pendingReviews = inReview
+      .filter((t) => t.reviewCycles.length === 0 || t.reviewCycles[0].decision == null)
+      .map((t) => ({ personId: ownerOf(t), since: (t.reviewCycles[0]?.reviewStartedAt ?? t.reviewStartedAt ?? t.submittedAt) as Date | null }));
+
+    // Months: only ended months can be "not closed" (H10).
+    const thisMonth = today.slice(0, 7);
+    const closeByMonth = new Map(closes.map((c) => [c.month, c.status as string]));
+    const ended = fy.months.filter((m) => m < thisMonth);
+    const notClosed = ended.filter((m) => !(CLOSED_MONTH_STATUSES as readonly string[]).includes(closeByMonth.get(m) ?? '')).length;
+
+    const monthPoints = fy.months.map((month, i) => {
+      if (`${month}-01` > fy.soFar) return { month, at: null };
+      if (month === thisMonth) return { month, at: 'current' as const };
+      const next = fy.months[i + 1] ?? `${Number(month.slice(0, 4)) + 1}-01`;
+      return { month, at: this.tva.companyInstantAt(`${next}-01`, '00:00') as Date };
+    });
+
+    const personIds = new Set<string>([
+      ...openTickets.map((t) => t.personId),
+      ...latestCycles.map((c) => c.personId),
+      ...pendingReviews.map((r) => r.personId),
+      ...timers.map((t) => t.userId),
+      ...missing.map((p) => p.userId),
+    ]);
+    const departments = await this.departmentsOf([...personIds]);
+
+    const built = buildDataHealthDashboard({
+      fy: { label: fy.label, from: fy.from, to: fy.to, until: fy.soFar, months: fy.months },
+      now,
+      dayOf: (at) => this.tva.companyBusinessDate(at),
+      monthPoints,
+      openTickets,
+      latestCycles,
+      pendingReviews,
+      timers,
+      reviewCycles: trendCycles.map((c) => ({ start: c.reviewStartedAt as Date, end: c.reviewEndedAt })),
+      missingPeople: missing,
+      monthsNotClosed: { value: notClosed, of: ended.length },
+      departmentOf: (userId) => departments.get(userId) ?? { id: null, name: null },
+    });
+    return {
+      ...built,
+      filters: { fy: fy.label, years: [financialYearPeriod(this.tva).label, financialYearPeriod(this.tva).previous.label], departmentId: null, personId: null, ...options },
+    };
+  }
+
+  /** Each person's current department; a person with none maps to { id: null, name: null }. */
+  private async departmentsOf(userIds: string[]): Promise<Map<string, DepartmentRef>> {
+    if (!userIds.length) return new Map();
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, department: { select: { id: true, name: true } } },
+    });
+    return new Map(users.map((u) => [u.id, { id: u.department?.id ?? null, name: u.department?.name ?? null }]));
+  }
+
+  /** Filter choices: active people in the reader's whole scope and their departments, "No department" (id null) included when someone has none. */
+  private async dashboardFilterOptions(base: InsightsScope) {
+    const users = (await this.prisma.user.findMany({
+      where: { ...this.scopes.userFilter(base), isActive: true },
+      select: { id: true, name: true, department: { select: { id: true, name: true } } },
+    })) as Array<{ id: string; name: string; department: { id: string; name: string } | null }>;
+    const departments = new Map<string, DepartmentRef>();
+    for (const u of users) {
+      const ref = u.department ? { id: u.department.id, name: u.department.name } : { id: null, name: null };
+      departments.set(ref.id ?? '', ref);
+    }
+    return {
+      departments: [...departments.values()].sort(byDepartmentName),
+      people: users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department?.id ?? null })).sort(byName),
+    };
+  }
+
   // ── People with missing details ─────────────────────────────────────────
 
   /**
@@ -194,12 +397,12 @@ export class DataHealthInsightsService {
    * has no end date today (shared rule, ../shared/sign-in-off.ts), whom
    * People leaves out of its headcount.
    */
-  private async missingPeople(scope: InsightsScope, today: string): Promise<MissingPerson[]> {
+  private async missingPeople(people: UserWhere, today: string): Promise<MissingPerson[]> {
     const now = this.tva.now();
     const activeNow = { effectiveFrom: { lte: now }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] };
     const [users, assignments, orgLines, everyone, signedOff] = await Promise.all([
       this.prisma.user.findMany({
-        where: { ...this.scopes.userFilter(scope), isActive: true },
+        where: { ...people, isActive: true },
         select: {
           id: true,
           name: true,
@@ -224,7 +427,7 @@ export class DataHealthInsightsService {
       this.prisma.user.findMany({ where: { isSystemAccount: false }, select: { employeeId: true, email: true, name: true, isActive: true } }),
       // Sign-in off: same scope (top-bar department included), checked against the shared rule below.
       this.prisma.user.findMany({
-        where: { ...this.scopes.userFilter(scope), isActive: false },
+        where: { ...people, isActive: false },
         select: {
           id: true,
           name: true,

@@ -1,48 +1,61 @@
-// Response of GET /api/insights/projects. Mirrors
+// Response of GET /api/insights/projects/dashboard (insights dashboard 05,
+// Accounts and Projects). Mirrors ProjectsDashboardData in
 // backend/src/modules/platform/insights/projects/projects-insights.types.ts.
-import type { DepartmentRef } from '../insights-types';
+import type { DashboardPeriodKind, DepartmentRef, SeriesBucket } from '../insights-types';
 
-export interface ProjectRef {
-  id: string;
-  code: string;
-  name: string;
+export type ProjectsKpiKey = 'activeAccounts' | 'activeProjects' | 'totalHours' | 'outputsDelivered' | 'projectsBehind' | 'unassignedHours';
+export type ProjectsChartKey =
+  | 'hoursByMonth'
+  | 'hoursByAccount'
+  | 'hoursByDepartment'
+  | 'hoursVsOutputs'
+  | 'activeProjectsTrend'
+  | 'projectsBehindByDepartment';
+
+/** A department group; `label` is "No department" when the rows have none. */
+export interface DepartmentGroup extends DepartmentRef {
+  label: string;
 }
 
-export interface ProjectsData {
+/** Hours in seconds on tickets in a project, and on tickets with no project ("No project"). */
+export interface ProjectSplit {
+  projectSeconds: number;
+  noProjectSeconds: number;
+}
+
+export interface ProjectsDashboardData {
+  period: { kind: DashboardPeriodKind; from: string; to: string; until: string; key: string };
   today: string;
-  month: { from: string; to: string };
-  year: { label: string; from: string; to: string };
-  numbers: {
-    running: number;
-    onTrack: number;
-    behind: number;
-    endThisMonth: number;
-    openTickets: number;
-    finishedThisYear: number | null;
+  kpis: {
+    activeAccounts: null;
+    activeProjects: number;
+    totalHours: { seconds: number; longRunningTimers: number; subLabel: string | null };
+    outputsDelivered: null;
+    projectsBehind: { value: number; of: number };
+    unassignedHours: { seconds: number; ofSeconds: number };
   };
-  finishedThisYearReason: string;
-  notRunning: { onHold: number; notStartedYet: number };
-  progress: Array<ProjectRef & { done: number; of: number }>;
-  ticketsLeftOut: number;
-  dueSoon: { until: string; weekTo: string; nextWeekTo: string; rows: Array<ProjectRef & { endDate: string; behind: boolean }> };
-  stages: Array<
-    ProjectRef & {
-      department: DepartmentRef;
-      stage: { name: string; endDate: string | null } | null;
-      stepsDone: number;
-      steps: number;
-      endDate: string | null;
-      behind: boolean;
-    }
-  >;
-  overdueWork: Array<ProjectRef & { overdue: number; open: number }>;
-  late: {
-    pastEnd: Array<ProjectRef & { endDate: string; daysPast: number }>;
-    notPast: number;
-    noEndDate: number;
-    finished: number;
-    finishedReason: string;
+  charts: {
+    hoursByMonth: { bucket: SeriesBucket; rows: Array<{ key: string; projectSeconds: number | null; noProjectSeconds: number | null }> };
+    hoursByAccount: null;
+    hoursByDepartment: Array<DepartmentGroup & ProjectSplit>;
+    hoursVsOutputs: null;
+    activeProjectsTrend: { bucket: SeriesBucket; rows: Array<{ key: string; active: number | null }> };
+    projectsBehindByDepartment: Array<DepartmentGroup & { behind: number; onTrack: number }>;
   };
-  members: Array<ProjectRef & { people: Array<{ id: string; name: string; role: string }> }>;
-  membersLeftOut: number;
+  notAvailable: Record<'activeAccounts' | 'outputsDelivered' | 'hoursByAccount' | 'hoursVsOutputs', string>;
+  flags: Record<ProjectsKpiKey | ProjectsChartKey, boolean>;
+  filters: {
+    departmentId: string | null;
+    personId: string | null;
+    departments: DepartmentRef[];
+    people: Array<{ id: string; name: string; departmentId: string | null }>;
+  };
+}
+
+export interface ProjectsDashboardQuery {
+  period?: DashboardPeriodKind;
+  month?: string;
+  fy?: string;
+  departmentId?: string;
+  personId?: string;
 }

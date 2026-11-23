@@ -4,7 +4,7 @@
 // list inside the insights layout). A new dashboard adds ONE entry here, in
 // stack order by its number; the switcher and the sidebar need no other edit.
 // Stack order: 01, 02, 10, 04, 06, 03, 05, 07, 08, 09 (each branch appends its own).
-import { CalendarCheck, CalendarOff, CalendarRange, Clock, FolderKanban, Laptop, ShieldCheck, Ticket, Users, type LucideIcon } from 'lucide-react';
+import { BriefcaseBusiness, CalendarCheck, CalendarOff, CalendarRange, Clock, FolderKanban, Laptop, ShieldCheck, Ticket, Users, type LucideIcon } from 'lucide-react';
 import type { Availability, AudienceKind, DashboardKeyName } from './insights-types';
 
 export interface InsightsDashboardEntry {
@@ -22,11 +22,11 @@ export interface InsightsDashboardEntry {
 export const INSIGHTS_DASHBOARDS: InsightsDashboardEntry[] = [
   { key: 'attendance', number: '01', label: 'Attendance', href: '/insights/attendance', icon: CalendarCheck },
   { key: 'leave', number: '02', label: 'Leave', href: '/insights/leave', icon: CalendarOff },
-  { key: 'dataHealth', number: '10', label: 'Data health', href: '/insights/data-health', icon: ShieldCheck },
-  { key: 'tickets', number: '04', label: 'Tickets', href: '/insights/tickets', icon: Ticket },
+  { key: 'dataHealth', number: '10', label: 'Data Health', href: '/insights/data-health', icon: ShieldCheck },
+  { key: 'tickets', number: '04', label: 'Work and Output', href: '/insights/tickets', icon: BriefcaseBusiness },
   { key: 'people', number: '06', label: 'People', href: '/insights/people', icon: Users },
   { key: 'workday', number: '03', label: 'Workday', href: '/insights/workday', icon: Clock },
-  { key: 'projects', number: '05', label: 'Projects', href: '/insights/projects', icon: FolderKanban },
+  { key: 'projects', number: '05', label: 'Accounts and Projects', href: '/insights/projects', icon: FolderKanban },
   { key: 'assets', number: '07', label: 'Assets', href: '/insights/assets', icon: Laptop },
 ];
 
@@ -61,9 +61,13 @@ const ENTRIES: InsightsNavEntry[] = [
   { dashboard: 'attendance', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/attendance', label: 'Attendance overview', icon: CalendarRange },
   { dashboard: 'attendance', section: 'main', audiences: ['SELF'], href: '/insights/attendance/me', label: 'My attendance overview', icon: CalendarRange },
   { dashboard: 'leave', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/leave', label: 'Leave overview', icon: CalendarOff },
+  { dashboard: 'tickets', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/tickets', label: 'Work and Output', icon: BriefcaseBusiness },
   { dashboard: 'workday', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/workday', label: 'Workday overview', icon: Clock },
+<<<<<<< HEAD
   { dashboard: 'tickets', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/tickets', label: 'Tickets overview', icon: Ticket },
   { dashboard: 'projects', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/projects', label: 'Projects overview', icon: FolderKanban },
+=======
+>>>>>>> feat/insights-03-workday
   { dashboard: 'people', section: 'analytics', audiences: ['COMPANY'], href: '/insights/people', label: 'People overview', icon: Users },
   { dashboard: 'assets', section: 'analytics', audiences: ['COMPANY'], href: '/insights/assets', label: 'Assets overview', icon: Laptop },
   { dashboard: 'dataHealth', section: 'analytics', audiences: ['COMPANY'], href: '/insights/data-health', label: 'Data health', icon: ShieldCheck },

@@ -353,6 +353,49 @@ Cut from `feat/insights-05-projects`. Question the page answers: "Who has which 
   - The older `GET /insights/assets` is unchanged but no longer used by any page.
 - Frontend: `assets/assets-dashboard-screen.tsx` on `NightBlueDashboard`; the old screen and words file are removed; types and API call now cover the dashboard only. `insights-nav.ts` already had the entry (unchanged).
 - Not available: nothing (rent is stored in `AssetRentalPayment.monthlyRent`).
+## Night Blue: 05 Accounts and Projects (`feat/insights-05-projects`, 21 Nov 2026)
+
+**Built**
+- Backend: `GET /insights/projects/dashboard` (own controller, GET only, no-store, 404 while `projects` is off). Counting in `projects/projects-dashboard.ts`; reads, scope and filters in `projects-insights.service.ts` (`dashboard`); words, flag rules and not-available reasons in `projects.definitions.ts`. The older `GET /insights/projects` is unchanged and no longer called by a page.
+- Frontend: `components/insights/projects/projects-dashboard-screen.tsx` on `NightBlueDashboard` (six KPIs, six charts). Old `projects-insights-screen.tsx` and `projects-words.ts` removed. Switcher label "Accounts and Projects" (route and key unchanged).
+- Decisions P1 to P12; `NOT_AVAILABLE.md` section 05.
+## Night Blue: Workday (`feat/insights-03-workday`, 23 Nov 2026)
+
+**Built**
+- Backend: `GET /insights/workday/dashboard` (`period`, `date`, `month`, `fy`, `departmentId` incl. `__none__` = "No department", `personId`). Six KPIs, six chart series, server-side flags, filter choices. Counting in `workday/workday-dashboard.ts`; rules, labels and flag rules in `workday.definitions.ts` (decisions WN1 to WN11, proposed). Tracked = ticket hours (ASSIGNEE, countsAsWork, running to now); the shared long-running timer rule flags Avg Hours Tracked. The older `GET /insights/workday` is kept (tested) but no longer called by the page.
+- Frontend: `components/insights/workday/workday-dashboard-screen.tsx` on `NightBlueDashboard`; the old screen and words file are removed; the route page is a thin adapter.
+- Docs: `NOT_AVAILABLE.md` (03: Business, Account filters), `DECISIONS.md` (Night Blue: Workday).
+## Night Blue: 06 People (`feat/insights-06-people`, 21 Nov 2026)
+
+**Built**
+- Backend: `GET /insights/people/dashboard` (own controller). Counting in `people/people-dashboard.ts` (pure), reusing the P1 to P12 rules; flag rules and the new labels in `people.definitions.ts` (`PEOPLE_DASHBOARD_WORDS`, `PEOPLE_FLAG_RULES`, proposed). The older `GET /insights/people` is unchanged but no longer used by the page.
+- Frontend: `components/insights/people/people-dashboard-screen.tsx` on `NightBlueDashboard` (six KPIs, six charts); old screen and words file removed; `people-api.ts` / `people-types.ts` now describe the dashboard. Route `/insights/people` and switch key `people` unchanged; the switcher entry already existed.
+- Not available: People on 3+ Accounts, Accounts vs Hours by Person, Probation Ending by Department (`NOT_AVAILABLE.md`).
+- Decisions NP1 to NP8 and two open questions in `DECISIONS.md`.
+## Night Blue: Work and Output (`feat/insights-04-tickets`, 21 Nov 2026)
+
+Dashboard 04 is renamed on screen from "Tickets" to "Work and Output" (hero title, switcher entry and sidebar item). The route `/insights/tickets` and the switch key `tickets` are unchanged.
+
+**Built**
+- Backend:
+  - `GET /insights/tickets/dashboard` returns six KPIs, six chart series, server-side flags, the not-available list and the filter choices. The counting is in `tickets/tickets-dashboard.ts`; the rules, flags and words are in `tickets.definitions.ts`. Decisions W1 to W12 are in `DECISIONS.md`.
+  - The older `GET /insights/tickets` is unchanged and still tested. No page calls it now.
+- Frontend:
+  - `tickets/tickets-dashboard-screen.tsx` uses `NightBlueDashboard`.
+  - The old screen and its word list are removed (`tickets-insights-screen.tsx`, `tickets-words.ts`). No old kit import remains in this folder.
+- Not available: 3 KPIs and the outputs part of 4 charts (`NOT_AVAILABLE.md`, section 04).
+## Night Blue: 10 Data Health (`feat/insights-10-data-health`, 21-23 Nov 2026)
+
+**Built**
+- Backend: `GET /insights/data-health/dashboard` (six KPIs, six chart series, server flags, filter choices). Counting in `data-health/data-health-dashboard.ts` (pure); rules and flag thresholds in `data-health.definitions.ts` (proposed). The old `GET /insights/data-health` is kept; nothing calls it now.
+- Frontend: `data-health/data-health-dashboard-screen.tsx` on `NightBlueDashboard`; old screen and words file removed. Switcher label "Data Health".
+- Docs: NOT_AVAILABLE (10), DECISIONS HN1-HN9.
+## Night Blue: 02 Leave (`feat/insights-02-leave`, 21 Nov 2026)
+
+**Built**
+- Backend: `GET /insights/leave/dashboard` (`period` week/month/year, `date`, `month`, `fy`, `departmentId` incl. `no-department`, `personId`) in `leave/leave-insights.controller.ts`. Counting in `leave/leave-dashboard.ts` (pure); reads in `LeaveInsightsService.dashboard`, all through `InsightsScopeService` (`resolve`, `narrow`, `rowUserFilter`, `userFilter`). Flag rules `LEAVE_FLAG_RULES` and the new Avg Approval Time definition in `leave.definitions.ts` (proposed). Empty department group from `insights-shared.definitions.ts`. Older `GET /insights/leave` unchanged; no page calls it now.
+- Frontend: `components/insights/leave/leave-dashboard-screen.tsx` on `NightBlueDashboard` (six KPIs, six charts). Old `leave-insights-screen.tsx` and `leave-words.ts` removed; `leave-types.ts` and `leave-api.ts` rewritten. Route page is a thin adapter.
+- Docs: decisions LN1 to LN12, `NOT_AVAILABLE.md` 02 section.
 
 **Checks**
 
@@ -364,3 +407,34 @@ Cut from `feat/insights-05-projects`. Question the page answers: "Who has which 
 | PostgreSQL `i7` + `i7n` | PASS, 18 of 18. `i7n` compares every KPI with a count-only SQL query (whole company, top-bar department, Department filter, No department filter, manager, employee), checks the empty groups, flags, and scope. |
 | `verify-insights-night-blue.mjs` | Assets: 6 KPI, 6 charts, flags from payload, page registered: PASS. One unrelated FAIL ("no green or amber status colours") from the old leave and data-health screens. |
 | Lint (assets files) | 0 errors (backend: 6 existing-style warnings on constructor parameter properties). |
+| Frontend typecheck | PASS for 05. Errors remain only in other dashboards not yet redesigned (data-health, leave, people, tickets, workday). |
+| Unit `test/unit/insights` | PASS, 14 suites, 220 tests (new `insights-projects-dashboard.spec.ts`). |
+| PostgreSQL `i5` + `i5n` | PASS, 58 of 58 (throwaway DB on port 55477). `i5n` compares every numeric KPI with count-only SQL for company, team lead, manager and employee across Today, week, month and year; seeds a 15.5 h running timer, "No project" and "No department" rows; scope and never-writes. |
+| `verify-insights-night-blue.mjs` | 05 checks PASS. One failure outside 05: "no green or amber status colours" (data-health and leave screens, not yet redesigned). |
+| ESLint (changed files) | 0 errors (backend: existing constructor-parameter warnings only). |
+| Frontend typecheck | errors only in not-yet-redesigned folders (data-health, leave, people, tickets); none in workday |
+| Unit `test/unit/insights*` | PASS, 199 of 199 (new `insights-workday-dashboard.spec.ts`: payload, flag boundaries, 10-hour boundary, "No department", scope and filters) |
+| PostgreSQL `i3` + `i3n` (throwaway, port 55476) | PASS, 54 of 54. `i3n` compares every number KPI with count-only SQL across nine scope/period cases, the 10-hour boundary, "No department", manager/team lead/employee scope, and no writes |
+| `verify-insights-night-blue.mjs` | workday checks PASS (6 KPI, 6 charts, flags from payload, page). One overall FAIL, "no green or amber status colours", comes from `leave/` and `data-health/` old screens, not workday |
+| ESLint (changed files) | 0 errors; backend warnings are the existing constructor-parameter `no-unused-vars` false positives |
+| `git diff --check 753c0952 HEAD` | clean |
+| Frontend typecheck | errors only in `insights/data-health`, `insights/leave`, `insights/tickets` (not yet redesigned on this branch) |
+| Unit `test/unit/insights` | PASS, 12 suites, 180 tests (new: `insights-people-dashboard.spec.ts`) |
+| PostgreSQL `i6`, `i6b`, `i6n` (throwaway DB, port 55475) | PASS, 3 suites, 66 tests. `i6n` compares every numeric KPI with a count-only SQL query for 8 scope/period cases, proves the "No department" / "No type" groups, and the refusals for manager, team lead and employee. |
+| `verify-insights-night-blue.mjs` | People: 6 KPIs, 6 charts, flags from the payload: PASS. One failure outside People: `--success-`/`--warning-` colours in the not-yet-redesigned data-health and leave screens. |
+| Frontend typecheck | Errors only in `leave/` and `data-health/`, which other branches have not redesigned yet. None in `tickets/`. |
+| Unit `test/unit/insights*` | PASS, 164 of 164. New: `insights-tickets-dashboard.spec.ts`, 20 tests: payload, empty groups, the 10-hour boundary, every flag boundary, and scope. |
+| PostgreSQL `i4` + `i4n` (throwaway DB, port 55474) | PASS, 54 of 54. `i4n` has 46 tests: every number KPI against a count-only SQL query (company month, week and year; the "No department" and Beta filters; manager; employee), hand-worked numbers, the long-running timer, empty groups, scope, and a check that nothing is written. |
+| `verify-insights-night-blue.mjs` | Every tickets check passes: 6 KPIs, 6 charts, flags from the payload, route, NOT_AVAILABLE order. The one FAIL ("no green or amber status colours") comes from `leave/` and `data-health/`, which are not redesigned yet. |
+| ESLint (changed files) | 0 errors |
+| `git diff --check` | clean |
+| Frontend typecheck | Only `components/insights/leave/leave-insights-screen.tsx` (02, not yet redesigned) fails |
+| Unit `test/unit/insights*` | PASS, 10 suites, 148 tests (new `insights-data-health-dashboard.spec.ts`) |
+| PostgreSQL `i10`, `i10b`, `i10c`, `i10n` | PASS, 4 suites, 23 tests (new `i10n`: each KPI vs count-only SQL, "No department", long timer boundary, scope) |
+| `verify-insights-night-blue.mjs` | Data health checks PASS; one FAIL "no green or amber status colours" from 02's leave screen |
+| ESLint (changed files) | 0 errors |
+| Backend / frontend typecheck | PASS / PASS |
+| Unit `test/unit/insights*` | PASS, 120 of 120. New: `insights-leave-dashboard.spec.ts` (payload, every flag boundary, empty group, scope and filters). |
+| PostgreSQL `i2`, `i2b`, `i2c`, `i2n` (throwaway port 55472) | PASS, 71 of 71. `i2n` compares all six KPIs with count-only SQL for company, HR, team lead and manager views across week, month, last month and year; proves the "No department" group and its filter; scope (manager sees only reports; employee refused; filters never widen); no writes. |
+| `scripts/frontend/verify-insights-night-blue.mjs` | PASS, 35 of 35 (leave screen discovered). |
+| ESLint on changed files | 0 errors (backend: the repo's usual `no-unused-vars` warnings on constructor parameters and type signatures). |

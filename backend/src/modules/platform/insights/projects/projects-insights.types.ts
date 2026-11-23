@@ -8,7 +8,8 @@
  *    people inside a project are A to Z by name (membership, not a ranking).
  *  - Dates are calendar days 'yyyy-MM-dd'.
  */
-import type { DepartmentRef } from '../attendance/attendance-insights.types';
+import type { DashboardPeriodKind, DepartmentRef, SeriesBucket } from '../attendance/attendance-insights.types';
+import type { ProjectsChartKey, ProjectsKpiKey } from './projects.definitions';
 
 export interface ProjectRef {
   id: string;
@@ -104,4 +105,53 @@ export interface ProjectsData {
   members: MemberRow[];
   /** Members left out because they have left the company. */
   membersLeftOut: number;
+}
+
+// ── Night Blue dashboard: GET /api/insights/projects/dashboard ───────────
+
+/**
+ * A department group. `label` is the department name, or "No department"
+ * when the row has none (empty groups are never dropped).
+ */
+export interface DepartmentGroup extends DepartmentRef {
+  label: string;
+}
+
+/** Hours split into tickets in a project and tickets with no project ("No project"). Seconds; null = bucket not reached yet. */
+export interface ProjectSplit {
+  projectSeconds: number;
+  noProjectSeconds: number;
+}
+
+export interface ProjectsDashboardData {
+  period: { kind: DashboardPeriodKind; from: string; to: string; until: string; key: string };
+  /** Company today: Active Projects and Projects Behind are counted on this day. */
+  today: string;
+  kpis: {
+    /** Always null: not available yet. */
+    activeAccounts: null;
+    activeProjects: number;
+    totalHours: { seconds: number; longRunningTimers: number; subLabel: string | null };
+    /** Always null: not available yet. */
+    outputsDelivered: null;
+    projectsBehind: { value: number; of: number };
+    unassignedHours: { seconds: number; ofSeconds: number };
+  };
+  charts: {
+    hoursByMonth: { bucket: SeriesBucket; rows: Array<{ key: string; projectSeconds: number | null; noProjectSeconds: number | null }> };
+    hoursByAccount: null;
+    hoursByDepartment: Array<DepartmentGroup & ProjectSplit>;
+    hoursVsOutputs: null;
+    activeProjectsTrend: { bucket: SeriesBucket; rows: Array<{ key: string; active: number | null }> };
+    projectsBehindByDepartment: Array<DepartmentGroup & { behind: number; onTrack: number }>;
+  };
+  /** Cards that show "—" or "Not available yet", and the missing field. */
+  notAvailable: Record<'activeAccounts' | 'outputsDelivered' | 'hoursByAccount' | 'hoursVsOutputs', string>;
+  flags: Record<ProjectsKpiKey | ProjectsChartKey, boolean>;
+  filters: {
+    departmentId: string | null;
+    personId: string | null;
+    departments: DepartmentRef[];
+    people: Array<{ id: string; name: string; departmentId: string | null }>;
+  };
 }
