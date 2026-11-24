@@ -206,6 +206,7 @@ function chartsOf(data: AttendanceDashboardData | undefined, loading: boolean): 
             { label: 'On time', value: status.in },
             { label: 'Late', value: status.inLate },
             { label: 'On leave', value: status.leave },
+            { label: 'Half day', value: status.halfDay },
             { label: 'Absent', value: status.notIn },
             { label: 'To review', value: status.toCheck },
             { label: 'Not evaluated', value: status.notEvaluated },

@@ -13,8 +13,12 @@
 /** Days that are not working days for the person. Never "expected". */
 export const OFF_STATUSES = ['HOLIDAY', 'WEEKLY_OFF'] as const;
 
-/** Statuses a punched-in day can carry. A punch-in on any of these counts as "In". */
-export const IN_STATUSES = ['PRESENT', 'LATE', 'LATE_EXEMPTED', 'HALF_DAY', 'MISSING_PUNCH'] as const;
+/**
+ * Statuses that count as a present day: the attendance console's and the
+ * monthly report's rule (report-assembler.ts PRESENT_STATUSES, owner decision
+ * 24 Nov 2026). No punch-in time is needed; a day under review never counts.
+ */
+export const PRESENT_STATUSES = ['PRESENT', 'LATE', 'LATE_EXEMPTED'] as const;
 
 /** Statuses that mean the system could not decide the day. */
 export const UNDECIDED_STATUSES = ['MISSING_PUNCH', 'PENDING_REGULARIZATION', 'GEO_MISMATCH', 'FACE_MISSING'] as const;
