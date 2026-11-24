@@ -1,9 +1,8 @@
 // The insights dashboard registry, and the app-sidebar items built from it.
 //
 // INSIGHTS_DASHBOARDS feeds the insights-only dashboard switcher (the side
-// list inside the insights layout). A new dashboard adds ONE entry here, in
-// stack order by its number; the switcher and the sidebar need no other edit.
-// Stack order: 01, 02, 10, 04, 06, 03, 05, 07, 08, 09 (each branch appends its own).
+// list inside the insights layout), which shows it in this order: by number,
+// 01 to 10. A new dashboard adds ONE entry here, in its number's place.
 import { BriefcaseBusiness, Building2, CalendarCheck, CalendarOff, CalendarRange, Clock, FolderKanban, Laptop, ShieldCheck, ToggleRight, TrendingUp, Users, type LucideIcon } from 'lucide-react';
 import type { Availability, AudienceKind, DashboardKeyName } from './insights-types';
 
@@ -22,14 +21,14 @@ export interface InsightsDashboardEntry {
 export const INSIGHTS_DASHBOARDS: InsightsDashboardEntry[] = [
   { key: 'attendance', number: '01', label: 'Attendance', href: '/insights/attendance', icon: CalendarCheck },
   { key: 'leave', number: '02', label: 'Leave', href: '/insights/leave', icon: CalendarOff },
-  { key: 'dataHealth', number: '10', label: 'Data Health', href: '/insights/data-health', icon: ShieldCheck },
-  { key: 'tickets', number: '04', label: 'Work and Output', href: '/insights/tickets', icon: BriefcaseBusiness },
-  { key: 'people', number: '06', label: 'People', href: '/insights/people', icon: Users },
   { key: 'workday', number: '03', label: 'Workday', href: '/insights/workday', icon: Clock },
+  { key: 'tickets', number: '04', label: 'Work and Output', href: '/insights/tickets', icon: BriefcaseBusiness },
   { key: 'projects', number: '05', label: 'Accounts and Projects', href: '/insights/projects', icon: FolderKanban },
+  { key: 'people', number: '06', label: 'People', href: '/insights/people', icon: Users },
   { key: 'assets', number: '07', label: 'Assets', href: '/insights/assets', icon: Laptop },
   { key: 'sales', number: '08', label: 'Sales', href: '/insights/sales', icon: TrendingUp },
   { key: 'company', number: '09', label: 'Business Overview', href: '/insights/company', icon: Building2 },
+  { key: 'dataHealth', number: '10', label: 'Data Health', href: '/insights/data-health', icon: ShieldCheck },
 ];
 
 /** Switcher entries this user may open: the switch is on and the role may read it. */
