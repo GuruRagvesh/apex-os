@@ -111,6 +111,35 @@ if (/punchStatusLoading/.test(bar) && !/if \(!actionRequest[^)]*punchStatusLoadi
   failures.push('WorkdayBar runs a prompt request before the punch capability is known.');
 }
 
+// ── Rule 3b: a request expires after 30 seconds ─────────────────────────────
+// WorkdayBar lives only on Home. A request left behind when it never loads
+// must not run much later the next time Home opens: Resume Work in particular
+// ends a break with no confirmation step.
+if (!/WORKDAY_ACTION_REQUEST_TTL_MS\s*=\s*30_?000\b/.test(request)) {
+  failures.push('workday-action-request.ts no longer expires requests after 30 seconds (WORKDAY_ACTION_REQUEST_TTL_MS = 30_000).');
+}
+if (!/requestedAt:\s*Date\.now\(\)/.test(request)) {
+  failures.push('requestWorkdayAction() no longer records when the request was made.');
+}
+if (!/now\s*-\s*request\.requestedAt\s*>\s*WORKDAY_ACTION_REQUEST_TTL_MS/.test(request)) {
+  failures.push('isWorkdayActionRequestExpired() no longer compares the request age with the TTL.');
+}
+{
+  const at = bar.indexOf('useWorkdayActionRequest()');
+  const handler = at === -1 ? '' : bar.slice(at, bar.indexOf('}, [', at));
+  const expiredAt = handler.search(/isWorkdayActionRequestExpired\(pendingRequest\)\)\s*\{\s*clearWorkdayActionRequest\(\);\s*return;/);
+  const runAt = handler.indexOf('handleStartWork()');
+  if (expiredAt === -1) {
+    failures.push('WorkdayBar no longer clears and ignores an expired prompt request.');
+  } else if (runAt !== -1 && expiredAt > runAt) {
+    failures.push('WorkdayBar checks request expiry only after it may already have run the action.');
+  }
+  const waitAt = handler.search(/if \(!actionRequest[^)]*punchStatusLoading/);
+  if (waitAt !== -1 && expiredAt > waitAt) {
+    failures.push('WorkdayBar checks expiry after waiting for the workday to load, so a stale request can linger until Home loads.');
+  }
+}
+
 // ── Rule 4: one reading of the workday, shared with WorkdayBar ──────────────
 if (!/readWorkdayView\(todayData\)/.test(bar)) {
   failures.push('WorkdayBar no longer reads its state through readWorkdayView, so the prompt could offer something the bar does not.');

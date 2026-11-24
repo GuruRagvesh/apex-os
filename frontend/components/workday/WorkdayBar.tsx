@@ -16,7 +16,7 @@ import { useAttendanceV2 } from '../attendance/useAttendanceV2';
 import { getMyAttendanceToday } from '../attendance/attendance-api';
 import { todaySummary } from '../attendance/attendance-status';
 import { readWorkdayView } from './workday-offer';
-import { clearWorkdayActionRequest, useWorkdayActionRequest } from './workday-action-request';
+import { clearWorkdayActionRequest, isWorkdayActionRequestExpired, useWorkdayActionRequest } from './workday-action-request';
 
 const STATUS_COLORS: Record<string, string> = {
   WORKING: 'bg-green-500',
@@ -225,8 +225,15 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
   // there is still exactly one place that starts, pauses or ends a workday.
   // Wait for the workday and the punch capability to be known; then run the
   // action only if this bar is offering it right now.
-  const actionRequest = useWorkdayActionRequest();
+  const pendingRequest = useWorkdayActionRequest();
+  const actionRequest = pendingRequest?.action ?? null;
   useEffect(() => {
+    // An expired request is dropped unrun, even before the workday loads, so
+    // a tap from long ago can never fire when Home is next opened.
+    if (pendingRequest && isWorkdayActionRequestExpired(pendingRequest)) {
+      clearWorkdayActionRequest();
+      return;
+    }
     if (!actionRequest || !todayData || punchStatusLoading || loading) return;
     clearWorkdayActionRequest();
     const offersStart = !isStaleSession && (!session || status === 'OFFLINE' || status === 'LOGGED_IN');
@@ -239,7 +246,7 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
     else toast('Your workday changed. Check the current status and try again.');
     // The handlers are recreated every render; the request is what matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [actionRequest, todayData, punchStatusLoading, loading]);
+  }, [pendingRequest, actionRequest, todayData, punchStatusLoading, loading]);
 
   // PE-4: rendered by whichever branch owns the button that opened it. Null
   // whenever Attendance V2 punching is off, so the legacy layout is identical.

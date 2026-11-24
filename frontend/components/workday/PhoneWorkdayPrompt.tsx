@@ -6,7 +6,9 @@ import { useQuery } from '@tanstack/react-query';
 import { formatInTimeZone } from 'date-fns-tz';
 import { ArrowRight, Coffee, LogIn, LogOut, Play, X, type LucideIcon } from 'lucide-react';
 import { useIsPhone } from '@apex/shared-utilities';
-import { useAuthStore } from '@/store/auth.store';
+// Same store object as @/store/auth.store, reached through the sanctioned
+// identity adapter so this file does not add a legacy auth-store consumer.
+import { useAuthStore } from '@apex/core-identity';
 import { workdayApi } from '@/lib/api';
 import { COMPANY_TIMEZONE, formatCompanyDate } from '@/lib/company-date';
 import { EVENING_FALLBACK_COMPANY_TIME, workdayOffer, type PromptState } from './workday-offer';
