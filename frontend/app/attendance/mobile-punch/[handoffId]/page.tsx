@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Clock, Loader2, MapPin, ShieldAlert } from 'lucide-react';
 import { AttendanceCamera } from '@/components/attendance/AttendanceCamera';
 import { useLocationAcquisition } from '@/components/attendance/useLocationAcquisition';
@@ -34,25 +34,23 @@ import { currentDeviceEvidence } from '@/components/attendance/device-evidence';
 type Phase = 'checking' | 'invalid' | 'location' | 'photo' | 'submitting' | 'done';
 
 /**
- * `params` is a PLAIN OBJECT on Next 14, not a promise.
+ * `params` is a PROMISE on Next 15 and later; this project runs Next 16 with
+ * React 19, which exports `use`. A client page unwraps it with `use(params)`.
  *
- * This page previously read it with React's `use()`. The installed React is
- * 18.3.1, which does not export `use` at all -- but @types/react 18.3.x
- * declares it, so both `tsc` and the production build passed while the page
- * threw `use is not a function` on its very first render, before any token,
- * auth or handoff logic could run. That is what reached production as
- * "Application error: a client-side exception has occurred".
- *
- * Read the object directly. When this project moves to Next 15, `params`
- * becomes a promise and this signature changes with it -- deliberately, and
- * with the React version that provides `use`.
+ * History, so this does not swing back again: on Next 14 with React 18.3.1
+ * `params` was a plain object and `use` did not exist at runtime, and reading
+ * it with `use()` crashed the page. After the move to Next 16 the page kept
+ * reading `params.handoffId` directly; that is `undefined` on a promise, so
+ * every link called `/punch-handoff/undefined/view`, got 404 and showed
+ * "This punch link is not valid". verify-punch-capture-paths.mjs now checks
+ * the React the frontend actually runs and enforces whichever shape fits it.
  */
 export default function MobilePunchPage({
   params,
 }: {
-  params: { handoffId: string };
+  params: Promise<{ handoffId: string }>;
 }) {
-  const { handoffId } = params;
+  const { handoffId } = use(params);
   const loc = useLocationAcquisition();
 
   const [phase, setPhase] = useState<Phase>('checking');
