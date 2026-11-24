@@ -9,6 +9,7 @@ import { newIdempotencyKey, submitPunch, type PunchResult, type PunchType } from
 import { ModalPortal } from '../ui/ModalPortal';
 import { RemediationDialog, useRemediation } from '@apex/shared-remediation';
 import { currentDeviceEvidence } from './device-evidence';
+import { useIsPhone } from '@apex/shared-utilities';
 
 /**
  * The employee-facing punch flow (PE-4).
@@ -47,6 +48,8 @@ export function PunchModal({
   onPunched: (result: PunchResult) => void;
 }) {
   const geo = useLocationAcquisition();
+  // On a phone the punch takes the whole screen and the camera fills it.
+  const isPhone = useIsPhone();
   const [phase, setPhase] = useState<Phase>('location');
   const [error, setError] = useState<string | null>(null);
   // A structured server decision opens the remediation dialog over this modal.
@@ -150,8 +153,13 @@ export function PunchModal({
 
   return (
     <ModalPortal>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-xl dark:bg-gray-900">
+      <div className={isPhone ? 'fixed inset-0 z-50 flex bg-black/50' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4'}>
+      <div
+        className={isPhone
+          ? 'h-[100dvh] w-full overflow-y-auto bg-white px-4 dark:bg-gray-900'
+          : 'w-full max-w-2xl rounded-2xl bg-white p-5 shadow-xl dark:bg-gray-900'}
+        style={isPhone ? { paddingTop: 'max(12px, env(safe-area-inset-top))', paddingBottom: 'max(12px, env(safe-area-inset-bottom))' } : undefined}
+      >
         <div className="mb-4 flex items-start justify-between">
           <div>
             <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
@@ -164,7 +172,7 @@ export function PunchModal({
           <button
             onClick={onClose}
             disabled={phase === 'submitting'}
-            className="rounded-lg px-2 py-1 text-sm text-gray-400 hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800"
+            className={`rounded-lg text-gray-400 hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800 ${isPhone ? 'h-12 w-12 text-xl' : 'px-2 py-1 text-sm'}`}
             aria-label="Close"
           >
             ✕
@@ -233,7 +241,7 @@ export function PunchModal({
                     {geo.sample?.accuracyMeters != null &&
                       ` · accurate to about ${Math.round(geo.sample.accuracyMeters)} m`}
                   </p>
-                  <AttendanceCamera onCaptured={handleCaptured} onCancel={onClose} />
+                  <AttendanceCamera onCaptured={handleCaptured} onCancel={onClose} fullScreen={isPhone} />
                 </>
               )}
             </div>
