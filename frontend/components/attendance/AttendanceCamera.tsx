@@ -4,6 +4,16 @@ import { useEffect } from 'react';
 import { useAttendanceCamera } from './useAttendanceCamera';
 
 /**
+ * The live preview and the still shown straight after capture are mirrored,
+ * like a selfie camera or a mirror, because that is what people expect to see.
+ * Only these two elements are flipped. The photo that is uploaded and stored
+ * is drawn from the raw video frame in useAttendanceCamera and stays a true,
+ * unmirrored image: it is attendance evidence. Buttons and messages are
+ * siblings of the flipped elements, so they are never flipped.
+ */
+export const MIRROR_PREVIEW_CLASS = '-scale-x-100';
+
+/**
  * Reusable live-capture surface for attendance punch (PE-3).
  *
  * A primitive, not a screen. PE-4 composes it with GPS and the Workday action;
@@ -49,14 +59,14 @@ export function AttendanceCamera({
       <div className={fullScreen ? 'relative min-h-[60dvh] flex-1 overflow-hidden rounded-xl bg-black' : 'relative overflow-hidden rounded-xl bg-black aspect-[4/3]'}>
         {cam.previewUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={cam.previewUrl} alt="Captured photo preview" className="h-full w-full object-cover" />
+          <img src={cam.previewUrl} alt="Captured photo preview" className={`h-full w-full object-cover ${MIRROR_PREVIEW_CLASS}`} />
         ) : (
           <video
             ref={cam.videoRef}
             playsInline
             muted
             autoPlay
-            className="h-full w-full object-cover"
+            className={`h-full w-full object-cover ${MIRROR_PREVIEW_CLASS}`}
           />
         )}
       </div>
