@@ -71,7 +71,11 @@ export function PhoneWorkdayPrompt() {
   const user = useAuthStore((s) => s.user);
   const router = useRouter();
   const pathname = usePathname();
-  const [now, setNow] = useState(() => new Date());
+  // Read on every render. Returning to the foreground refetches the workday
+  // (React Query's refetchOnWindowFocus), and that re-render picks up the
+  // current time. This component adds no visibility or focus listener of its
+  // own: idle-retirement.spec.ts forbids any such handler in the frontend.
+  const now = new Date();
   const [blockedByOverlay, setBlockedByOverlay] = useState(true);
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   // The key this tab has already shown. Once shown it counts as seen for the
@@ -81,24 +85,14 @@ export function PhoneWorkdayPrompt() {
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
   // Same query, key and function as WorkdayBar, so they share one cache entry.
-  const { data: todayData, dataUpdatedAt, refetch } = useQuery({
+  // Returning to the foreground is an "open" too: this refetches then.
+  const { data: todayData, dataUpdatedAt } = useQuery({
     queryKey: ['workday-today'],
     queryFn: () => workdayApi.getToday() as Promise<any>,
     enabled: isPhone && Boolean(user?.id),
     staleTime: 0,
+    refetchOnWindowFocus: true,
   });
-
-  // Returning to the foreground is an "open" too: refresh state and clock.
-  useEffect(() => {
-    if (!isPhone) return;
-    const onVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      setNow(new Date());
-      void refetch();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [isPhone, refetch]);
 
   // Wait our turn: never open while another dialog is up, and step aside if
   // one appears (a meeting invite, an announcement, a break warning…).
