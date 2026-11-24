@@ -21,6 +21,7 @@ import {
   currentMonthKey,
   dayOfMonth,
   formatDate,
+  formatCoverage,
   formatDateWithDay,
   formatMinutes,
   formatMonthShort,
@@ -28,12 +29,11 @@ import {
   weekdayShort,
 } from '../format';
 import { insightsApi, insightsKeys } from '../insights-api';
-import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
+import { InsightsQueryView } from '../insights-notes';
 import { NO_DEPARTMENT_FILTER, type AttendanceDashboardData, type AttendanceDashboardQuery, type Audience, type SeriesBucket } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { entryFor } from '../insights-nav';
 import { NB, NB_TEXT } from '../tokens';
-import { useInsightsAvailability } from '../use-insights-availability';
 
 type PeriodPreset = 'today' | 'week' | 'month' | 'lastMonth' | 'year';
 
@@ -92,14 +92,15 @@ function kpisOf(data: AttendanceDashboardData | undefined, loading: boolean): Si
   const isToday = data?.period.kind === 'today';
   const unit = isToday ? 'people' : 'days';
   // Percentages come from the server (one decimal), so the card and its flag agree.
-  const noRecord = k?.present.noResultDays ? ` · ${formatNumber(k.present.noResultDays)} with no record` : '';
+  // Every card built from stored day records shows its record coverage next to it.
+  const covered = formatCoverage(data?.coverage.kpis, isToday ? 'people' : 'days');
   return [
     {
       icon: UserCheck,
       label: 'Present',
       value: k?.present.value == null ? null : formatNumber(k.present.value),
-      subLabel: k?.present.of == null ? undefined : `${k.present.percent ?? '—'}% of ${formatNumber(k.present.of)} expected ${unit}${noRecord}`,
-      info: 'Punched in, out of expected. Expected includes working days with no record.',
+      subLabel: k?.present.of == null ? undefined : `${k.present.percent ?? '—'}% of ${formatNumber(k.present.of)} expected ${unit} · ${covered}`,
+      info: 'Punched in, out of expected. Expected includes working days with no record (not evaluated, never absent).',
       flagged: flags?.present,
       loading,
     },
@@ -107,7 +108,7 @@ function kpisOf(data: AttendanceDashboardData | undefined, loading: boolean): Si
       icon: Clock3,
       label: 'Late',
       value: k?.late == null ? null : formatNumber(k.late),
-      subLabel: k?.latePercent == null ? undefined : `${k.latePercent}% of present`,
+      subLabel: k?.latePercent == null ? undefined : `${k.latePercent}% of present · ${covered}`,
       info: 'Punched in after start time plus grace.',
       flagged: flags?.late,
       loading,
@@ -116,7 +117,7 @@ function kpisOf(data: AttendanceDashboardData | undefined, loading: boolean): Si
       icon: Palmtree,
       label: 'On Leave',
       value: k?.onLeave == null ? null : formatNumber(k.onLeave),
-      subLabel: k?.onLeave == null ? undefined : isToday ? 'Approved, today' : 'Approved leave days',
+      subLabel: k?.onLeave == null ? undefined : `${isToday ? 'Approved, today' : 'Approved leave days'} · ${covered}`,
       info: 'Approved leave, paid or unpaid. A half day counts as half.',
       flagged: flags?.onLeave,
       loading,
@@ -125,7 +126,7 @@ function kpisOf(data: AttendanceDashboardData | undefined, loading: boolean): Si
       icon: UserX,
       label: 'Absent',
       value: k?.absent == null ? null : formatNumber(k.absent),
-      subLabel: k?.absent == null ? undefined : isToday ? 'No punch, no leave' : 'Checked days missed',
+      subLabel: k?.absent == null ? undefined : `${isToday ? 'No punch, no leave' : 'Checked days missed'} · ${covered}`,
       info: 'Expected, no punch and no approved leave.',
       flagged: flags?.absent,
       loading,
@@ -143,7 +144,7 @@ function kpisOf(data: AttendanceDashboardData | undefined, loading: boolean): Si
       icon: Timer,
       label: 'Avg Hours Worked',
       value: k?.avgHours.minutes == null ? null : formatMinutes(k.avgHours.minutes),
-      subLabel: k ? (isToday ? 'Yesterday, closed days' : `${formatNumber(k.avgHours.days)} closed days`) : undefined,
+      subLabel: k ? `${isToday ? 'Yesterday, closed days' : `${formatNumber(k.avgHours.days)} closed days`} · ${formatCoverage(data?.coverage.avgHours)}` : undefined,
       info: 'Average worked time per closed day.',
       flagged: flags?.avgHours,
       loading,
@@ -163,7 +164,9 @@ function chartsOf(data: AttendanceDashboardData | undefined, loading: boolean): 
       : spanText(keys[0], keys[keys.length - 1]);
   const periodSpan = data ? (kind === 'today' ? formatDateWithDay(data.period.until) : spanText(data.period.from, data.period.until)) : undefined;
 
-  const byDayRows = (c?.byDay.rows ?? []).map((r) => ({ label: bucketLabel(r.key, c!.byDay.bucket, kind), present: r.present, leave: r.leave, absent: r.absent }));
+  const byDayRows = (c?.byDay.rows ?? []).map((r) => ({ label: bucketLabel(r.key, c!.byDay.bucket, kind), present: r.present, leave: r.leave, absent: r.absent, notEvaluated: r.notEvaluated }));
+  const withCoverage = (span: string | undefined, coverage: Parameters<typeof formatCoverage>[0], unit: 'days' | 'people' = 'days') =>
+    data ? [span, formatCoverage(coverage, unit)].filter(Boolean).join(' · ') : undefined;
   const status = c?.todayByStatus.status;
   const deptRows = (c?.presentVsExpected ?? []).map((d) => ({ label: departmentName(d.name), present: d.present, expected: d.expected }));
   const points = (c?.hoursVsLate.rows ?? [])
@@ -177,23 +180,23 @@ function chartsOf(data: AttendanceDashboardData | undefined, loading: boolean): 
     {
       key: 'byDay',
       title: 'Attendance by Day',
-      subtitle: seriesSpan,
+      subtitle: withCoverage(seriesSpan, data?.coverage.series),
       flagged: flags?.byDay,
       loading,
-      empty: data && byDayRows.every((r) => r.present == null) ? 'No records for this choice yet' : null,
+      empty: data && byDayRows.every((r) => r.present == null && r.notEvaluated == null) ? 'No records for this choice yet' : null,
       chart: (
         <ColumnChart
           stacked
           rows={byDayRows}
-          series={[{ key: 'present', label: 'Present' }, { key: 'leave', label: 'On Leave' }, { key: 'absent', label: 'Absent' }]}
-          ariaLabel={`Attendance by ${c?.byDay.bucket === 'month' ? 'month' : 'day'}: present, on leave and absent`}
+          series={[{ key: 'present', label: 'Present' }, { key: 'leave', label: 'On Leave' }, { key: 'absent', label: 'Absent' }, { key: 'notEvaluated', label: 'Not evaluated' }]}
+          ariaLabel={`Attendance by ${c?.byDay.bucket === 'month' ? 'month' : 'day'}: present, on leave, absent and not evaluated`}
         />
       ),
     },
     {
       key: 'todayByStatus',
       title: 'Today by Status',
-      subtitle: c ? formatDateWithDay(c.todayByStatus.date) : undefined,
+      subtitle: c ? withCoverage(formatDateWithDay(c.todayByStatus.date), data?.coverage.lastDay, 'people') : undefined,
       flagged: flags?.todayByStatus,
       loading,
       empty: data && !status ? 'No records for this day yet' : null,
@@ -205,6 +208,7 @@ function chartsOf(data: AttendanceDashboardData | undefined, loading: boolean): 
             { label: 'On leave', value: status.leave },
             { label: 'Absent', value: status.notIn },
             { label: 'To review', value: status.toCheck },
+            { label: 'Not evaluated', value: status.notEvaluated },
           ]}
           centreValue={formatNumber(status.expected)}
           centreLabel="expected"
@@ -215,7 +219,7 @@ function chartsOf(data: AttendanceDashboardData | undefined, loading: boolean): 
     {
       key: 'presentVsExpected',
       title: 'Present vs Expected by Department',
-      subtitle: periodSpan,
+      subtitle: withCoverage(periodSpan, data?.coverage.kpis, kind === 'today' ? 'people' : 'days'),
       flagged: flags?.presentVsExpected,
       loading,
       empty: noRows(deptRows),
@@ -230,7 +234,7 @@ function chartsOf(data: AttendanceDashboardData | undefined, loading: boolean): 
     {
       key: 'hoursVsLate',
       title: 'Avg Hours vs Late Arrivals by Department',
-      subtitle: c ? spanText(c.hoursVsLate.span.from, c.hoursVsLate.span.to) : undefined,
+      subtitle: c ? withCoverage(spanText(c.hoursVsLate.span.from, c.hoursVsLate.span.to), data?.coverage.scatter) : undefined,
       flagged: flags?.hoursVsLate,
       loading,
       empty: noRows(points),
@@ -247,7 +251,7 @@ function chartsOf(data: AttendanceDashboardData | undefined, loading: boolean): 
     {
       key: 'lateTrend',
       title: 'Late Arrivals Trend',
-      subtitle: seriesSpan,
+      subtitle: withCoverage(seriesSpan, data?.coverage.series),
       flagged: flags?.lateTrend,
       loading,
       empty: data && lateRows.every((r) => r.late == null) ? 'No records for this choice yet' : null,
@@ -308,6 +312,7 @@ function AttendanceDashboard({ mode }: { mode: 'team' | 'me' }) {
               <>
                 {scope && <Chip>Scope: {scope}</Chip>}
                 {data?.asOf && <Chip>As of {data.asOf}</Chip>}
+                {envelope && !envelope.processing.official && <Chip>Stored records · not official</Chip>}
               </>
             }
             filters={{
@@ -341,12 +346,8 @@ function AttendanceDashboard({ mode }: { mode: 'team' | 'me' }) {
   );
 }
 
-/** Waits for availability, then shows the dashboard or "Not available yet". */
+/** The Attendance tab, in the team view or "me" view. */
 function Gate({ mode }: { mode: 'team' | 'me' }) {
-  const availability = useInsightsAvailability();
-  if (availability.isError) return <LoadFailed onRetry={() => void availability.refetch()} />;
-  if (!availability.data) return null;
-  if (availability.data.dashboards.attendance !== true) return <NotAvailable />;
   return <AttendanceDashboard mode={mode} />;
 }
 

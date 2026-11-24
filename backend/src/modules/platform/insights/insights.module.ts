@@ -6,7 +6,7 @@ import { LeaveModule } from '../../operations/leave/leave.module';
 import { PolicyVersionModule } from '../attendance/policy/policy-version.module';
 import { InsightsController } from './insights.controller';
 import { InsightsScopeService } from './insights-scope.service';
-import { InsightsAvailabilityService } from './insights-availability.service';
+import { InsightsAccessService } from './insights-access.service';
 import { AttendanceInsightsService } from './attendance/attendance-insights.service';
 import { LeaveInsightsService } from './leave/leave-insights.service';
 import { LeaveInsightsController } from './leave/leave-insights.controller';
@@ -52,6 +52,6 @@ import { CompanyInsightsController } from './company/company-insights.controller
 @Module({
   imports: [SettingsModule, AttendanceProcessingModule, BusinessCalendarModule, LeaveModule, PolicyVersionModule],
   controllers: [InsightsController, LeaveInsightsController, DataHealthInsightsController, TicketsInsightsController, PeopleInsightsController, WorkdayInsightsController, ProjectsInsightsController, AssetsInsightsController, SalesInsightsController, CompanyInsightsController],
-  providers: [InsightsScopeService, InsightsAvailabilityService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService, TicketsInsightsService, PeopleInsightsService, WorkdayInsightsService, ProjectsInsightsService, AssetsInsightsService, SalesInsightsService, CompanyInsightsService],
+  providers: [InsightsScopeService, InsightsAccessService, AttendanceInsightsService, LeaveInsightsService, DataHealthInsightsService, TicketsInsightsService, PeopleInsightsService, WorkdayInsightsService, ProjectsInsightsService, AssetsInsightsService, SalesInsightsService, CompanyInsightsService],
 })
 export class InsightsModule {}

@@ -2,7 +2,7 @@ import { Controller, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { DashboardQueryDto } from '../insights.controller';
 import { CompanyInsightsService } from './company-insights.service';
 
@@ -11,7 +11,7 @@ import { CompanyInsightsService } from './company-insights.service';
  * GET /api/insights/company/dashboard (Night Blue).
  *
  * Its own controller under the same /insights path. GET only, JwtAuthGuard,
- * no-store, 404 while the `company` switch is off, 403 for anyone but admins
+ * no-store, always on, 403 for anyone but admins
  * (HR included). Takes a period and the Department / Person filters.
  */
 @ApiTags('Insights')
@@ -21,7 +21,7 @@ import { CompanyInsightsService } from './company-insights.service';
 export class CompanyInsightsController {
   constructor(
     private readonly company: CompanyInsightsService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
   /**
@@ -32,7 +32,7 @@ export class CompanyInsightsController {
   @Get('company/dashboard')
   @Header('Cache-Control', 'no-store')
   async dashboard(@CurrentUser() user: any, @Query() query: DashboardQueryDto) {
-    await this.availability.assertAvailable('company', user);
+    this.access.assertMayRead('company', user);
     const { period, date, month, fy, departmentId, personId } = query;
     return this.company.dashboard(user, { period, date, month, fy, departmentId, personId });
   }

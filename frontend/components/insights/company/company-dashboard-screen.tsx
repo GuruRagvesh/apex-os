@@ -18,12 +18,11 @@ import { HorizontalBarChart } from '../charts';
 import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layout';
 import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, formatDate, formatDateWithDay, formatHoursShort, formatNumber } from '../format';
-import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
+import { InsightsQueryView } from '../insights-notes';
 import { entryFor } from '../insights-nav';
 import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { NB, NB_TEXT } from '../tokens';
-import { useInsightsAvailability } from '../use-insights-availability';
 import { companyDashboardKey, getCompanyDashboard } from './company-api';
 import type { CompanyDashboardData, CompanyDashboardQuery } from './company-types';
 
@@ -272,11 +271,7 @@ function BusinessOverviewDashboard() {
   );
 }
 
-/** /insights/company: waits for availability, then shows the dashboard or "Not available yet". */
+/** /insights/company: the Insights tab for this dashboard; the tab row shows it only to roles that may open it. */
 export function BusinessOverviewScreen() {
-  const availability = useInsightsAvailability();
-  if (availability.isError) return <LoadFailed onRetry={() => void availability.refetch()} />;
-  if (!availability.data) return null;
-  if (availability.data.dashboards.company !== true) return <NotAvailable />;
   return <BusinessOverviewDashboard />;
 }

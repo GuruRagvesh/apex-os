@@ -1,7 +1,7 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { TVAService } from '../../src/common/services/tva.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { InsightsScopeService, type InsightsScope } from '../../src/modules/platform/insights/insights-scope.service';
 import { LONG_RUNNING_TIMER_HOURS, NO_DEPARTMENT_FILTER, formatTrackedHours, isLongRunningTimer, longRunningTimersSubLabel } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { buildWorkDashboard, type WorkDashboardInput, type WorkLog } from '../../src/modules/platform/insights/tickets/tickets-dashboard';
@@ -267,11 +267,10 @@ describe('Work and Output scope (tickets in scope)', () => {
 });
 
 /** The service against a fake database that records every query it is sent. */
-function build(opts: { enabled?: boolean; periodRows?: any[]; runningRows?: any[] } = {}) {
+function build(opts: { periodRows?: any[]; runningRows?: any[] } = {}) {
   const NOW = new Date('2026-11-19T06:00:00.000Z'); // Thu 19 Nov 2026 11:30 IST
-  const settings = { get: jest.fn().mockResolvedValue({ tickets: opts.enabled ?? false }) };
   const processing = { mode: jest.fn().mockResolvedValue({ mode: 'OFFICIAL' }) };
-  const availability = new InsightsAvailabilityService(settings as any, processing as any);
+  const availability = new InsightsAccessService(processing as any);
   const hierarchy = { visibleUserIds: jest.fn().mockResolvedValue({ userIds: ['e-1', 'e-2'] }) };
   const scopes = new InsightsScopeService(hierarchy as any);
   const tva = new TVAService({ get: () => undefined } as any);
@@ -305,17 +304,15 @@ const admin = { id: 'a-1', role: { name: 'ADMIN' }, isHR: false };
 const employee = { id: 'e-1', role: { name: 'EMPLOYEE' }, isHR: false };
 const lead = { id: 'tl-1', role: { name: 'TEAM_LEAD' }, isHR: false };
 
-describe('Work and Output endpoint: switch and roles', () => {
-  it('answers 404 while the tickets switch is off, for every role', async () => {
+describe('Work and Output endpoint: roles', () => {
+  it('always on: 403 for an employee; nothing is read', async () => {
     const { controller, prisma } = build();
-    for (const user of [admin, lead, employee]) {
-      await expect(controller.dashboard(user, {} as any)).rejects.toBeInstanceOf(NotFoundException);
-    }
+    await expect(controller.dashboard(employee, {} as any)).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.ticketTimeLog.findMany).not.toHaveBeenCalled();
   });
 
   it('an employee gets 403 when it is on', async () => {
-    const { controller, prisma } = build({ enabled: true });
+    const { controller, prisma } = build();
     await expect(controller.dashboard(employee, {} as any)).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.ticketTimeLog.findMany).not.toHaveBeenCalled();
   });
@@ -325,7 +322,7 @@ describe('Work and Output queries stay bounded (review finding 6)', () => {
   const startedAtOf = (args: any) => args.where.AND.find((w: any) => w.startedAt)?.startedAt;
 
   it('Today loads only that day of timer rows with their joins; the year chart uses per-month totals', async () => {
-    const { service, calls } = build({ enabled: true });
+    const { service, calls } = build();
     const { data } = await service.dashboard(admin, { period: 'today' });
     expect(calls.logs).toHaveLength(1);
     expect(startedAtOf(calls.logs[0])).toEqual({ gte: ist('2026-11-19'), lt: ist('2026-11-20') });
@@ -353,7 +350,7 @@ describe('Work and Output queries stay bounded (review finding 6)', () => {
     const running = (hoursAgo: number) => ({
       userId: 'e-1', ticketId: 't-1', startedAt: new Date(NOW.getTime() - hoursAgo * 3_600_000), endedAt: null, durationSeconds: null, ticket: { taskType: null },
     });
-    const { service } = build({ enabled: true, periodRows: [running(10.5), running(2)], runningRows: [running(10.5), running(2), running(40)] });
+    const { service } = build({ periodRows: [running(10.5), running(2)], runningRows: [running(10.5), running(2), running(40)] });
     const { data } = await service.dashboard(admin, { period: 'today' });
     expect(data!.kpis.totalHours).toEqual({ seconds: 12.5 * H, text: '12h 30m', longRunningTimers: 1, subLabel: 'includes 1 long-running timer' });
     // November in the year chart: every running row of the month counted to now (the 40h one started on 17 Nov).

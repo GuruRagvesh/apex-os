@@ -28,7 +28,8 @@ export interface InsightsEnvelope<T> {
   processing: ProcessingInfo;
   audience: Audience;
   generatedAt: string;
-  data: T | null;
+  /** Always sent: day records are read in every processing mode; `processing.official` says whether they are the official record. */
+  data: T;
 }
 
 export interface OfCount {
@@ -54,9 +55,17 @@ export interface DashboardSpan {
 export type AttendanceKpiKey = 'present' | 'late' | 'onLeave' | 'absent' | 'pendingApprovals' | 'avgHours';
 export type AttendanceChartKey = 'byDay' | 'todayByStatus' | 'presentVsExpected' | 'hoursVsLate' | 'lateTrend' | 'pendingByDepartment';
 
+/** Expected person-days in a span, and how many have a stored day record (the rest are "not evaluated"). */
+export interface Coverage {
+  recorded: number;
+  expected: number;
+}
+
 export interface AttendanceDashboardData {
   period: { kind: DashboardPeriodKind; from: string; to: string; until: string; key: string };
   asOf: string | null;
+  /** "N of M days have a record" for each part of the page; null when the calendar could not be read. */
+  coverage: { kpis: Coverage | null; avgHours: Coverage | null; series: Coverage | null; scatter: Coverage | null; lastDay: Coverage | null };
   kpis: {
     /** `of` includes `noResultDays` (past working days with no record; null when the calendar could not be read). */
     present: OfCount & { percent: number | null; noResultDays: number | null };
@@ -68,8 +77,8 @@ export interface AttendanceDashboardData {
     avgHours: { minutes: number | null; days: number; span: DashboardSpan };
   };
   charts: {
-    byDay: { bucket: SeriesBucket; rows: Array<{ key: string; present: number | null; leave: number | null; absent: number | null }> };
-    todayByStatus: { date: string; status: { in: number; inLate: number; leave: number; notIn: number; toCheck: number; expected: number } | null };
+    byDay: { bucket: SeriesBucket; rows: Array<{ key: string; present: number | null; leave: number | null; absent: number | null; notEvaluated: number | null }> };
+    todayByStatus: { date: string; status: { in: number; inLate: number; leave: number; notIn: number; toCheck: number; notEvaluated: number; expected: number } | null };
     presentVsExpected: Array<DepartmentRef & { present: number; expected: number }>;
     hoursVsLate: { span: DashboardSpan; rows: Array<DepartmentRef & { avgMinutes: number | null; late: number; people: number }> };
     lateTrend: { bucket: SeriesBucket; rows: Array<{ key: string; late: number | null }> };
@@ -96,13 +105,14 @@ export interface AttendanceDashboardQuery {
   view?: 'me';
 }
 
-// ── Availability ──────────────────────────────────────────────────────────
+// ── Access (GET /insights/access) ─────────────────────────────────────────
 
 export type DashboardKeyName =
   | 'attendance' | 'leave' | 'workday' | 'tickets' | 'projects'
   | 'people' | 'assets' | 'sales' | 'company' | 'dataHealth';
 
-export interface Availability {
+/** What the signed-in person's role may open: the Insights tabs. The server enforces it (403). */
+export interface InsightsAccess {
   audience: AudienceKind;
   dashboards: Record<DashboardKeyName, boolean>;
 }

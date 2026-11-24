@@ -36,7 +36,7 @@ import { buildHarness, seedCompany, DATE, type Harness, type Seed } from './harn
 import { TVAService } from '../../src/common/services/tva.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { LeaveInsightsService } from '../../src/modules/platform/insights/leave/leave-insights.service';
 import { AttendanceInsightsService } from '../../src/modules/platform/insights/attendance/attendance-insights.service';
 import { classifyDay } from '../../src/modules/platform/insights/attendance/attendance-day';
@@ -89,10 +89,7 @@ describe('I2c Leave "on leave today" vs Attendance "on leave" (PostgreSQL, real 
     const tva = new TVAService({ get: () => undefined } as any);
     jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
     const scopes = new InsightsScopeService(new OperationalHierarchyScopeService(prisma));
-    const availability = new InsightsAvailabilityService(
-      { get: async () => ({ attendance: true, leave: true }) } as any,
-      { mode: async () => ({ mode: 'OFFICIAL' }) } as any,
-    );
+    const availability = new InsightsAccessService({ mode: async () => ({ mode: 'OFFICIAL' }) } as any);
     const leaveBalance = {
       getLeaveBalance: async () => { throw new Error('must not be called'); },
       getDurationForRequest: async (_s: Date, _e: Date, isHalfDay: boolean) => (isHalfDay ? 0.5 : 1),
@@ -101,10 +98,10 @@ describe('I2c Leave "on leave today" vs Attendance "on leave" (PostgreSQL, real 
       listVersions: (kind: string, where: any) =>
         kind === 'SHIFT' ? prisma.shiftPolicy.findMany({ where }) : prisma.leavePolicy.findMany({ where }),
     };
-    leave = new LeaveInsightsService(prisma, tva, scopes, availability, leaveBalance as any);
     const calendar = { classifyMonth: async () => ({ days: [] }) };
     const compOff = { listAvailable: async () => [] };
     attendance = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, compOff as any, policies as any);
+    leave = new LeaveInsightsService(prisma, tva, scopes, availability, leaveBalance as any, attendance);
 
     admin = { id: seed.actors.admin.id, role: { name: 'ADMIN' }, departmentId: null, isHR: false };
   });

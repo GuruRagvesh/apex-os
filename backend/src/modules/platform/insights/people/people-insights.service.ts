@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { assertBusinessDate, financialYearPeriod, monthPeriod, reportingWeek } from '../insights-period';
 import { NO_DEPARTMENT_FILTER } from '../insights-shared.definitions';
 import type { Audience, InsightsEnvelope } from '../attendance/attendance-insights.types';
@@ -61,7 +61,7 @@ export class PeopleInsightsService {
     private readonly prisma: PrismaService,
     private readonly tva: TVAService,
     private readonly scopes: InsightsScopeService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
   /**
@@ -79,7 +79,7 @@ export class PeopleInsightsService {
     const scope = this.scopes.narrow(base, { departmentId: noDepartment ? null : query.departmentId, personId: query.personId });
     const people = noDepartment ? { AND: [this.scopes.userFilter(scope), { departmentId: null }] } : this.scopes.userFilter(scope);
     const period = this.dashboardPeriod(query);
-    const processing = await this.availability.processing();
+    const processing = await this.access.processing();
     const audience: Audience = { kind: 'COMPANY', departmentId: base.departmentId, currentReportsOnly: false };
     const fyLabel = this.tva.financialYearBounds(this.tva.companyInstantAt(period.until, '12:00') as Date).financialYear.label;
     const year = financialYearPeriod(this.tva, fyLabel);

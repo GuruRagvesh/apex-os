@@ -1,15 +1,14 @@
 'use client';
 
-// Whole-page states for an insights page, in the Night Blue card style:
-//   NotAvailable    switch off (404) or not for this role (403)
-//   ProcessingOff   attendance processing is not official, so the server sent no numbers
-//   LoadFailed      any other error, with a retry button
-// and InsightsQueryView, which picks one of them for a dashboard's one query.
+// Whole-page states for an Insights tab, in the Night Blue card style:
+//   LoadFailed      the numbers could not be loaded, with a retry button
+// and InsightsQueryView, which picks it or the dashboard for a tab's one query.
+// There is no "Not available yet" lock: the dashboards are always on, and the
+// tab row shows only the tabs this person's role may open.
 import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Info, Lock, PowerOff, RefreshCw } from 'lucide-react';
+import { Info, RefreshCw } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { isNotAvailableError } from './insights-api';
 import type { InsightsEnvelope } from './insights-types';
 import { cardBoxStyle, IconSquare } from './kit-parts';
 import { NB, NB_TEXT } from './tokens';
@@ -24,14 +23,6 @@ function StatePanel({ icon, title, children }: { icon: LucideIcon; title: string
       {children}
     </div>
   );
-}
-
-export function NotAvailable() {
-  return <StatePanel icon={Lock} title="Not available yet" />;
-}
-
-export function ProcessingOff() {
-  return <StatePanel icon={PowerOff} title="Attendance processing is not switched on, so there are no numbers yet." />;
 }
 
 export function LoadFailed({ onRetry }: { onRetry: () => void }) {
@@ -51,11 +42,8 @@ export function LoadFailed({ onRetry }: { onRetry: () => void }) {
 }
 
 /**
- * Turns a dashboard's one query into what to show:
- *  - 404 / 403 → "Not available yet";
- *  - any other failure → a retry panel;
- *  - data null (processing not official) → one sentence;
- *  - otherwise children, with data undefined while loading (cards show placeholders).
+ * Turns a tab's one query into what to show: any failure → a retry panel;
+ * otherwise children, with data undefined while loading (cards show placeholders).
  */
 export function InsightsQueryView<T>({
   query,
@@ -64,11 +52,7 @@ export function InsightsQueryView<T>({
   query: UseQueryResult<InsightsEnvelope<T>>;
   children: (data: T | undefined, envelope: InsightsEnvelope<T> | undefined) => ReactNode;
 }) {
-  if (query.isError) {
-    if (isNotAvailableError(query.error)) return <NotAvailable />;
-    return <LoadFailed onRetry={() => void query.refetch()} />;
-  }
+  if (query.isError) return <LoadFailed onRetry={() => void query.refetch()} />;
   const envelope = query.data;
-  if (envelope && envelope.data == null) return <ProcessingOff />;
-  return <>{children(envelope?.data ?? undefined, envelope)}</>;
+  return <>{children(envelope?.data, envelope)}</>;
 }

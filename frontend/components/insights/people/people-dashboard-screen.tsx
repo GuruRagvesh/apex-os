@@ -17,12 +17,11 @@ import { ColumnChart, DepartmentColumnChart, DonutChart, LineChart } from '../ch
 import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layout';
 import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, formatDate, formatDateWithDay, formatMonthShort, formatNumber, formatYearSpan } from '../format';
-import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
+import { InsightsQueryView } from '../insights-notes';
 import type { Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { entryFor } from '../insights-nav';
 import { NB, NB_TEXT } from '../tokens';
-import { useInsightsAvailability } from '../use-insights-availability';
 import { getPeopleDashboard, peopleDashboardKey } from './people-api';
 import type { PeopleDashboardData, PeopleDashboardQuery } from './people-types';
 
@@ -282,11 +281,7 @@ function PeopleDashboard() {
   );
 }
 
-/** /insights/people: waits for availability, then shows the dashboard or "Not available yet". */
+/** /insights/people: the Insights tab for this dashboard; the tab row shows it only to roles that may open it. */
 export function PeopleDashboardScreen() {
-  const availability = useInsightsAvailability();
-  if (availability.isError) return <LoadFailed onRetry={() => void availability.refetch()} />;
-  if (!availability.data) return null;
-  if (availability.data.dashboards.people !== true) return <NotAvailable />;
   return <PeopleDashboard />;
 }
