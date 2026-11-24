@@ -21,7 +21,7 @@ export interface CompanyDashboardData {
     businesses: null;
     activeAccounts: null;
     activeProjects: number;
-    totalHours: { seconds: number; longRunningTimers: number; subLabel: string | null };
+    totalHours: { seconds: number; /** Shown as it is: the server's shared Total Hours text. */ text: string; longRunningTimers: number; subLabel: string | null };
     outputsDelivered: null;
     pendingApproval: { value: number; overWait: number };
   };

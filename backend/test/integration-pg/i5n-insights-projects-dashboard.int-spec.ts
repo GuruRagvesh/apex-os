@@ -396,7 +396,7 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
       expect(data!.kpis).toEqual({
         activeAccounts: null,
         activeProjects: 4, // P1 P2 P3 P8
-        totalHours: { seconds: 92400, longRunningTimers: 1, subLabel: 'includes 1 long-running timer' },
+        totalHours: { seconds: 92400, text: '25h 40m', longRunningTimers: 1, subLabel: 'includes 1 long-running timer' },
         outputsDelivered: null,
         projectsBehind: { value: 2, of: 4, percent: 50 }, // P1 (K1 overdue), P2 (end passed)
         unassignedHours: { seconds: 79200, ofSeconds: 92400, percent: 85.7 }, // L2 L3 L5 L6
@@ -432,11 +432,11 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     it('a timer running exactly at the threshold is not flagged; the 15.5 h one is', async () => {
       // Manager: E1 only (L1, L2, L3 this month).
       const mgr = await insights.dashboard(viewer(MGR), { period: 'month' });
-      expect(mgr.data!.kpis.totalHours).toEqual({ seconds: 7200 + 10800 + 55800, longRunningTimers: 1, subLabel: 'includes 1 long-running timer' });
+      expect(mgr.data!.kpis.totalHours).toEqual({ seconds: 7200 + 10800 + 55800, text: '20h 30m', longRunningTimers: 1, subLabel: 'includes 1 long-running timer' });
       expect(mgr.data!.flags.totalHours).toBe(true);
       // Team lead: E2's 2.5 h timer only.
       const tl = await insights.dashboard(viewer(TL), { period: 'today' });
-      expect(tl.data!.kpis.totalHours).toEqual({ seconds: 9000, longRunningTimers: 0, subLabel: null });
+      expect(tl.data!.kpis.totalHours).toEqual({ seconds: 9000, text: '2h 30m', longRunningTimers: 0, subLabel: null });
       expect(tl.data!.flags.totalHours).toBe(false);
     });
   });

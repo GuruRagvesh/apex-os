@@ -98,7 +98,7 @@ describe('insights 05 Accounts and Projects: Night Blue payload', () => {
 
   it('Total Hours, Unassigned Hours, and the project counts', () => {
     const { kpis } = buildProjectsDashboard(input());
-    expect(kpis.totalHours).toEqual({ seconds: 11 * HOUR, longRunningTimers: 0, subLabel: null });
+    expect(kpis.totalHours).toEqual({ seconds: 11 * HOUR, text: '11h', longRunningTimers: 0, subLabel: null });
     expect(kpis.unassignedHours).toEqual({ seconds: 8 * HOUR, ofSeconds: 11 * HOUR, percent: 72.7 });
     expect(kpis.activeProjects).toBe(3);
     expect(kpis.projectsBehind).toEqual({ value: 2, of: 3, percent: 66.7 });
@@ -189,13 +189,13 @@ describe('insights 05 Accounts and Projects: Night Blue payload', () => {
 
     it('exactly 10 hours running is not long-running', () => {
       const data = buildProjectsDashboard(input({ logs: [running(10)] }));
-      expect(data.kpis.totalHours).toEqual({ seconds: 10 * HOUR, longRunningTimers: 0, subLabel: null });
+      expect(data.kpis.totalHours).toEqual({ seconds: 10 * HOUR, text: '10h', longRunningTimers: 0, subLabel: null });
       expect(data.flags.totalHours).toBe(false);
     });
 
     it('just over 10 hours is long-running, flagged, and still counted in the hours', () => {
       const data = buildProjectsDashboard(input({ logs: [running(10, 1000)] }));
-      expect(data.kpis.totalHours).toEqual({ seconds: 10 * HOUR + 1, longRunningTimers: 1, subLabel: 'includes 1 long-running timer' });
+      expect(data.kpis.totalHours).toEqual({ seconds: 10 * HOUR + 1, text: '10h', longRunningTimers: 1, subLabel: 'includes 1 long-running timer' });
       expect(data.flags.totalHours).toBe(true);
     });
 
@@ -210,7 +210,7 @@ describe('insights 05 Accounts and Projects: Night Blue payload', () => {
       const week = ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22'];
       const today = { kind: 'today' as const, key: '2026-11-19', from: '2026-11-19', to: '2026-11-19', series: { bucket: 'day' as const, keys: week } };
       const data = buildProjectsDashboard(input({ ...today, logs: [running(15)] })); // started 18 Nov
-      expect(data.kpis.totalHours).toEqual({ seconds: 0, longRunningTimers: 0, subLabel: null });
+      expect(data.kpis.totalHours).toEqual({ seconds: 0, text: '0h', longRunningTimers: 0, subLabel: null });
       expect(data.flags.totalHours).toBe(false);
     });
 

@@ -84,7 +84,7 @@ function kpisOf(data: WorkDashboardData | undefined, loading: boolean): Six<KpiC
     {
       icon: Clock3,
       label: 'Total Hours',
-      value: k ? formatHours(k.totalHours.seconds) : null,
+      value: k ? k.totalHours.text : null,
       subLabel: k ? k.totalHours.subLabel ?? 'Worker timers on tickets' : undefined,
       info: 'Worker timer hours on tickets started in the period; running timers count to now.',
       flagged: flags?.totalHours,

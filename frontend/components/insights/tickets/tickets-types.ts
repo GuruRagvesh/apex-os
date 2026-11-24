@@ -19,7 +19,7 @@ export type WorkChartKey =
 export interface WorkDashboardData {
   period: { kind: WorkPeriodKind; key: string; from: string; to: string; until: string };
   kpis: {
-    totalHours: { seconds: number; longRunningTimers: number; subLabel: string | null };
+    totalHours: { seconds: number; /** Shown as it is: the server's shared Total Hours text. */ text: string; longRunningTimers: number; subLabel: string | null };
     outputsDelivered: null;
     avgHoursPerOutput: null;
     pendingApproval: number;

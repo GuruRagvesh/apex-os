@@ -286,7 +286,7 @@ describe('I4N insights Work and Output Night Blue dashboard (PostgreSQL)', () =>
     it('company This month', async () => {
       const { data } = await insights.dashboard(viewer(ADM), { period: 'month' });
       expect(data!.kpis).toEqual({
-        totalHours: { seconds: 37.5 * H, longRunningTimers: 1, subLabel: 'includes 1 long-running timer' },
+        totalHours: { seconds: 37.5 * H, text: '37h 30m', longRunningTimers: 1, subLabel: 'includes 1 long-running timer' },
         outputsDelivered: null,
         avgHoursPerOutput: null,
         pendingApproval: 3,
@@ -301,7 +301,7 @@ describe('I4N insights Work and Output Night Blue dashboard (PostgreSQL)', () =>
     it('a timer running exactly 10 hours is not long-running; one over 10 hours is', async () => {
       const { data } = await insights.dashboard(viewer(TL), { period: 'month' });
       // E3: 1h closed + the running row of exactly 10h. Nothing over 10h.
-      expect(data!.kpis.totalHours).toEqual({ seconds: 11 * H, longRunningTimers: 0, subLabel: null });
+      expect(data!.kpis.totalHours).toEqual({ seconds: 11 * H, text: '11h', longRunningTimers: 0, subLabel: null });
       expect(data!.flags.totalHours).toBe(false);
     });
 
@@ -387,7 +387,7 @@ describe('I4N insights Work and Output Night Blue dashboard (PostgreSQL)', () =>
   describe('admin with a top-bar department (viewDepartmentId) plus page filters', () => {
     const topBar = (departmentId: string) => ({ ...viewer(ADM), viewDepartmentId: departmentId });
     const nobody = (data: any) => {
-      expect(data.kpis.totalHours).toEqual({ seconds: 0, longRunningTimers: 0, subLabel: null });
+      expect(data.kpis.totalHours).toEqual({ seconds: 0, text: '0h', longRunningTimers: 0, subLabel: null });
       expect(data.kpis.pendingApproval).toBe(0);
       expect(data.kpis.reworkRate).toEqual({ percent: null, reworked: 0, completed: 0 });
       expect(data.charts.hoursByDepartment).toEqual([]);

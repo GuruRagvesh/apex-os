@@ -3,7 +3,7 @@ import { TVAService } from '../../src/common/services/tva.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
 import { InsightsScopeService, type InsightsScope } from '../../src/modules/platform/insights/insights-scope.service';
-import { LONG_RUNNING_TIMER_HOURS, NO_DEPARTMENT_FILTER, isLongRunningTimer, longRunningTimersSubLabel } from '../../src/modules/platform/insights/insights-shared.definitions';
+import { LONG_RUNNING_TIMER_HOURS, NO_DEPARTMENT_FILTER, formatTrackedHours, isLongRunningTimer, longRunningTimersSubLabel } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { buildWorkDashboard, type WorkDashboardInput, type WorkLog } from '../../src/modules/platform/insights/tickets/tickets-dashboard';
 import { TicketsInsightsController } from '../../src/modules/platform/insights/tickets/tickets-insights.controller';
 import { TicketsInsightsService } from '../../src/modules/platform/insights/tickets/tickets-insights.service';
@@ -58,7 +58,7 @@ describe('Work and Output dashboard (Night Blue) payload', () => {
   it('six KPIs: Total Hours from timer rows started in the period; the output items are null ("—")', () => {
     const out = buildWorkDashboard(input());
     expect(out.kpis).toEqual({
-      totalHours: { seconds: 6.5 * H, longRunningTimers: 1, subLabel: 'includes 1 long-running timer' },
+      totalHours: { seconds: 6.5 * H, text: '6h 30m', longRunningTimers: 1, subLabel: 'includes 1 long-running timer' },
       outputsDelivered: null,
       avgHoursPerOutput: null,
       pendingApproval: 2,
@@ -66,7 +66,7 @@ describe('Work and Output dashboard (Night Blue) payload', () => {
       reworkRate: { percent: 50, reworked: 2, completed: 4 },
     });
     expect(out.flags.totalHours).toBe(true);
-    expect(buildWorkDashboard(input({ longRunningTimers: 0 })).kpis.totalHours).toEqual({ seconds: 6.5 * H, longRunningTimers: 0, subLabel: null });
+    expect(buildWorkDashboard(input({ longRunningTimers: 0 })).kpis.totalHours).toEqual({ seconds: 6.5 * H, text: '6h 30m', longRunningTimers: 0, subLabel: null });
   });
 
   it('chart 1: one bar per month of the financial year; months not reached are null, never 0', () => {
@@ -117,7 +117,7 @@ describe('Work and Output dashboard (Night Blue) payload', () => {
 
   it('no rows: zero hours, no sub-label, Rework Rate "—"', () => {
     const out = buildWorkDashboard(input({ logs: [], longRunningTimers: 0, monthSeconds: {}, completed: [], pendingApproval: 0 }));
-    expect(out.kpis.totalHours).toEqual({ seconds: 0, longRunningTimers: 0, subLabel: null });
+    expect(out.kpis.totalHours).toEqual({ seconds: 0, text: '0h', longRunningTimers: 0, subLabel: null });
     expect(out.kpis.reworkRate).toEqual({ percent: null, reworked: 0, completed: 0 });
     expect(out.charts.hoursByWorkType).toEqual([]);
     expect(Object.values(out.flags).some(Boolean)).toBe(false);
@@ -164,6 +164,16 @@ describe('Work and Output definitions', () => {
     expect(longRunningTimersSubLabel(0)).toBeNull();
     expect(longRunningTimersSubLabel(1)).toBe('includes 1 long-running timer');
     expect(longRunningTimersSubLabel(3)).toBe('includes 3 long-running timers');
+  });
+
+  it('Total Hours text: one shared formatter, whole minutes, "0m" left out', () => {
+    expect(formatTrackedHours(0)).toBe('0h');
+    expect(formatTrackedHours(59)).toBe('0h'); // under a minute
+    expect(formatTrackedHours(60)).toBe('0h 1m'); // was "0h" on Work and Output and "0h 1m" on Business Overview
+    expect(formatTrackedHours(600)).toBe('0h 10m');
+    expect(formatTrackedHours(3600)).toBe('1h');
+    expect(formatTrackedHours(3600 + 1799)).toBe('1h 29m'); // seconds are dropped, never rounded up
+    expect(formatTrackedHours(3209 * 3600 + 2 * 60)).toBe('3209h 2m');
   });
 
   it('Pending Approval: REVIEW with no finished review', () => {
@@ -345,7 +355,7 @@ describe('Work and Output queries stay bounded (review finding 6)', () => {
     });
     const { service } = build({ enabled: true, periodRows: [running(10.5), running(2)], runningRows: [running(10.5), running(2), running(40)] });
     const { data } = await service.dashboard(admin, { period: 'today' });
-    expect(data!.kpis.totalHours).toEqual({ seconds: 12.5 * H, longRunningTimers: 1, subLabel: 'includes 1 long-running timer' });
+    expect(data!.kpis.totalHours).toEqual({ seconds: 12.5 * H, text: '12h 30m', longRunningTimers: 1, subLabel: 'includes 1 long-running timer' });
     // November in the year chart: every running row of the month counted to now (the 40h one started on 17 Nov).
     expect(data!.charts.hoursByMonth.rows[7]).toEqual({ key: '2026-11', seconds: 52.5 * H });
   });

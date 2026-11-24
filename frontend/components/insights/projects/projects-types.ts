@@ -29,7 +29,7 @@ export interface ProjectsDashboardData {
   kpis: {
     activeAccounts: null;
     activeProjects: number;
-    totalHours: { seconds: number; longRunningTimers: number; subLabel: string | null };
+    totalHours: { seconds: number; /** Shown as it is: the server's shared Total Hours text. */ text: string; longRunningTimers: number; subLabel: string | null };
     outputsDelivered: null;
     /** percent: server percentOf(value, of), one decimal; null when there are no active projects. */
     projectsBehind: { value: number; of: number; percent: number | null };

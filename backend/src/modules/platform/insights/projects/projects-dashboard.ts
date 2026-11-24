@@ -1,4 +1,4 @@
-import { EMPTY_GROUP_LABEL, countLongRunningTimers, longRunningTimersSubLabel, percentOf } from '../insights-shared.definitions';
+import { EMPTY_GROUP_LABEL, countLongRunningTimers, formatTrackedHours, longRunningTimersSubLabel, percentOf } from '../insights-shared.definitions';
 import type { DashboardPeriodKind, DepartmentRef, SeriesBucket } from '../attendance/attendance-insights.types';
 import { PROJECTS_NOT_AVAILABLE, projectsFlags } from './projects.definitions';
 import type { DepartmentGroup, ProjectSplit, ProjectsDashboardData } from './projects-insights.types';
@@ -137,7 +137,7 @@ export function buildProjectsDashboard(input: ProjectsDashboardInput): Omit<Proj
     kpis: {
       activeAccounts: null,
       activeProjects: running.length,
-      totalHours: { seconds: totalSeconds, longRunningTimers, subLabel: longRunningTimersSubLabel(longRunningTimers) },
+      totalHours: { seconds: totalSeconds, text: formatTrackedHours(totalSeconds), longRunningTimers, subLabel: longRunningTimersSubLabel(longRunningTimers) },
       outputsDelivered: null,
       projectsBehind: { value: behind, of: running.length, percent: percentOf(behind, running.length) },
       unassignedHours: { seconds: total.noProjectSeconds, ofSeconds: totalSeconds, percent: percentOf(total.noProjectSeconds, totalSeconds) },

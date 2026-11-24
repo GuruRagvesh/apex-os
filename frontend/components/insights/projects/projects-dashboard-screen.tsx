@@ -110,7 +110,7 @@ function kpisOf(data: ProjectsDashboardData | undefined, loading: boolean): Six<
     {
       icon: Timer,
       label: 'Total Hours',
-      value: k ? secondsText(k.totalHours.seconds) : null,
+      value: k ? k.totalHours.text : null,
       subLabel: k ? k.totalHours.subLabel ?? periodText : undefined,
       info: 'Tracked ticket time (Elapsed Hours) started in the period. Running timers count to now.',
       flagged: flags?.totalHours,
