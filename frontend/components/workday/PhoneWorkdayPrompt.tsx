@@ -62,8 +62,20 @@ const OTHER_DIALOGS = [
   'body > div.fixed.inset-0',
   'body > section.fixed.inset-0',
 ].join(', ');
+/**
+ * Only a dialog that is actually showing counts. On a phone the closed
+ * navigation drawer keeps role="dialog" but is aria-hidden and invisible;
+ * counting it would hold the prompt back forever.
+ */
+function isShowing(el: Element) {
+  if (el.closest('[aria-hidden="true"]')) return false;
+  const style = getComputedStyle(el);
+  if (style.visibility === 'hidden' || style.display === 'none') return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
 function otherDialogOpen() {
-  return Boolean(document.querySelector(OTHER_DIALOGS));
+  return Array.from(document.querySelectorAll(OTHER_DIALOGS)).some(isShowing);
 }
 
 export function PhoneWorkdayPrompt() {
@@ -101,7 +113,7 @@ export function PhoneWorkdayPrompt() {
     const check = () => setBlockedByOverlay(otherDialogOpen());
     check();
     const observer = new MutationObserver(check);
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['role', 'aria-modal'] });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['role', 'aria-modal', 'aria-hidden', 'class'] });
     return () => observer.disconnect();
   }, [isPhone]);
 

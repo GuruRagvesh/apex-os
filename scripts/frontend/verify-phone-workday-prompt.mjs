@@ -176,6 +176,11 @@ if (!/\[role="dialog"\]/.test(prompt) || !/aria-modal="true"\]/.test(prompt) || 
 if (!/body > div\.fixed\.inset-0/.test(prompt)) {
   failures.push('PhoneWorkdayPrompt no longer waits for portaled workday modals (body > div.fixed.inset-0), so it can open over the punch camera.');
 }
+// The closed phone navigation drawer keeps role="dialog" (aria-hidden,
+// invisible). Counting it held the prompt back forever on every phone.
+if (!/aria-hidden="true"/.test(prompt) || !/visibility === 'hidden'/.test(prompt) || !/\.some\(isShowing\)/.test(prompt)) {
+  failures.push('PhoneWorkdayPrompt counts hidden dialogs as open (e.g. the closed navigation drawer), so it never appears on a phone.');
+}
 if (!/role="dialog"/.test(prompt) || !/aria-modal="true"/.test(prompt) || !/aria-labelledby=/.test(prompt)) {
   failures.push('PhoneWorkdayPrompt is not marked up as a labelled modal dialog.');
 }
