@@ -17,6 +17,7 @@
     "architecture:test": "node scripts/architecture/validate-boundaries.test.mjs",
     "frontend:verify-api-contract": "node scripts/frontend/verify-api-response-contract.mjs",
     "frontend:verify-workday-surface": "node scripts/frontend/verify-single-workday-surface.mjs",
+    "frontend:verify-phone-workday-prompt": "node scripts/frontend/verify-phone-workday-prompt.mjs",
     "frontend:verify-attendance-surface": "node scripts/frontend/verify-attendance-day-surface.mjs",
     "frontend:verify-exception-queue": "node scripts/frontend/verify-attendance-exception-queue.mjs",
     "frontend:verify-capture-paths": "node scripts/frontend/verify-punch-capture-paths.mjs",

@@ -19,3 +19,4 @@ export { formatDate } from './date';
 export { formatRelativeTime } from './date';
 export { getInitials } from './text';
 export { applyAppearanceForUser } from './appearance-preferences';
+export { useIsPhone, PHONE_MEDIA_QUERY } from './use-is-phone';

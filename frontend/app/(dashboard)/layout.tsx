@@ -20,6 +20,7 @@ import { WorkPauseGuard } from '@/components/workday/WorkPauseGuard';
 import { MeetingInviteCenter } from '@/components/workday/MeetingInviteCenter';
 import { AnnouncementOverlayGuard } from '@/components/announcements/AnnouncementOverlayGuard';
 import { BreakWarningCenter } from '@/components/notifications/BreakWarningCenter';
+import { PhoneWorkdayPrompt } from '@/components/workday/PhoneWorkdayPrompt';
 import { syncStoredOwner } from '@apex/operations-tickets-lifecycle/shared/ticket-nav-state';
 import {
   Ticket, CalendarDays, AlertTriangle, FolderKanban,
@@ -205,6 +206,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <LoginUnreadPanel />
       <AnnouncementOverlayGuard />
       <BreakWarningCenter />
+      {/* Phones only. Mounted last and waits while any dialog above is open. */}
+      <PhoneWorkdayPrompt />
     </div>
   );
 }

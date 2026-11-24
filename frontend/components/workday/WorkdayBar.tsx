@@ -15,6 +15,8 @@ import { PunchModal } from '../attendance/PunchModal';
 import { useAttendanceV2 } from '../attendance/useAttendanceV2';
 import { getMyAttendanceToday } from '../attendance/attendance-api';
 import { todaySummary } from '../attendance/attendance-status';
+import { readWorkdayView } from './workday-offer';
+import { clearWorkdayActionRequest, isWorkdayActionRequestExpired, useWorkdayActionRequest } from './workday-action-request';
 
 const STATUS_COLORS: Record<string, string> = {
   WORKING: 'bg-green-500',
@@ -80,9 +82,9 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
     staleTime: 0,
   });
 
-  const session = (todayData as any)?.session;
-  const status = session?.status ?? 'OFFLINE';
-  const startWorkAt = (todayData as any)?.firstStartTime ?? session?.startWorkAt;
+  // One reading of the payload, shared with the phone workday prompt so the
+  // prompt offers exactly what this bar offers.
+  const { session, status, startWorkAt, isStaleSession } = readWorkdayView(todayData);
   const totalBreakMinutes = (todayData as any)?.totalBreakMinutes ?? session?.totalBreakMinutes ?? 0;
   // Meeting time is reported independently and must not inflate focused work.
   const elapsedWorkMinutes = (todayData as any)?.focusedWorkMinutes ?? (todayData as any)?.elapsedWorkMinutes ?? 0;
@@ -127,15 +129,6 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
   const liveTotalBreakMinutes = status === 'ON_BREAK' ? totalBreakMinutes + Math.max(0, localDiffMins) : totalBreakMinutes;
   const liveMeetingMinutes = ((todayData as any)?.meetingMinutes ?? 0)
     + (status === 'ON_BREAK' && openBreak?.breakType === 'MEETING' ? Math.max(0, localDiffMins) : 0);
-
-  // Stale session: session started on a previous calendar day and never closed
-  const today = new Date().toDateString();
-  const sessionDate = startWorkAt ? new Date(startWorkAt).toDateString() : null;
-  const isStaleSession =
-    !!session &&
-    !['LOGGED_OUT', 'OFFLINE', 'ON_LEAVE'].includes(status) &&
-    sessionDate !== null &&
-    sessionDate !== today;
 
   const handleStartWork = async () => {
     // The capability answer decides which path this is. Starting the day
@@ -227,6 +220,33 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
   };
 
   const handleStartMeeting = () => setShowMeetingModal(true);
+
+  // The phone workday prompt asks this bar to run one of its own actions, so
+  // there is still exactly one place that starts, pauses or ends a workday.
+  // Wait for the workday and the punch capability to be known; then run the
+  // action only if this bar is offering it right now.
+  const pendingRequest = useWorkdayActionRequest();
+  const actionRequest = pendingRequest?.action ?? null;
+  useEffect(() => {
+    // An expired request is dropped unrun, even before the workday loads, so
+    // a tap from long ago can never fire when Home is next opened.
+    if (pendingRequest && isWorkdayActionRequestExpired(pendingRequest)) {
+      clearWorkdayActionRequest();
+      return;
+    }
+    if (!actionRequest || !todayData || punchStatusLoading || loading) return;
+    clearWorkdayActionRequest();
+    const offersStart = !isStaleSession && (!session || status === 'OFFLINE' || status === 'LOGGED_IN');
+    const offersWorking = !isStaleSession && status === 'WORKING';
+    const offersResume = !isStaleSession && status === 'ON_BREAK';
+    if (actionRequest === 'start' && offersStart) void handleStartWork();
+    else if (actionRequest === 'break' && offersWorking) setShowBreakModal(true);
+    else if (actionRequest === 'endDay' && offersWorking) openEndDay();
+    else if (actionRequest === 'resume' && offersResume) void handleEndBreak();
+    else toast('Your workday changed. Check the current status and try again.');
+    // The handlers are recreated every render; the request is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingRequest, actionRequest, todayData, punchStatusLoading, loading]);
 
   // PE-4: rendered by whichever branch owns the button that opened it. Null
   // whenever Attendance V2 punching is off, so the legacy layout is identical.
