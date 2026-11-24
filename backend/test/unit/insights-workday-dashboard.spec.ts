@@ -1,6 +1,6 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { TVAService } from '../../src/common/services/tva.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { LONG_RUNNING_TIMER_HOURS, NO_DEPARTMENT_FILTER, isLongRunningTimer, longRunningTimersSubLabel } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { WorkdayInsightsService } from '../../src/modules/platform/insights/workday/workday-insights.service';
@@ -275,7 +275,7 @@ describe('workday Night Blue dashboard: long-running timers (shared rule)', () =
 
   it('the service hands the builder its tracked rows: a timer started today on Last month is not flagged', async () => {
     const timers = [{ userId: 'e-1', startedAt: new Date(NOW.getTime() - tenHours - 3_600_000), endedAt: null, durationSeconds: null, countsAsWork: true }];
-    const { service, prisma } = build({ enabled: true, timers });
+    const { service, prisma } = build({ timers });
     const result = await service.dashboard(admin, { period: 'month', month: '2026-10' });
     expect(result.data!.kpis.avgHoursTracked.longRunningTimers).toBe(0);
     expect(result.data!.flags.avgHoursTracked).toBe(false);
@@ -285,10 +285,9 @@ describe('workday Night Blue dashboard: long-running timers (shared rule)', () =
 
 // ── Service and controller with a stand-in database ────────────────────────
 
-function build(opts: { enabled?: boolean; timers?: any[]; users?: any[] } = {}) {
-  const settings = { get: jest.fn().mockResolvedValue({ workday: opts.enabled ?? false }) };
+function build(opts: { timers?: any[]; users?: any[] } = {}) {
   const processing = { mode: jest.fn().mockResolvedValue({ mode: 'OFFICIAL' }) };
-  const availability = new InsightsAvailabilityService(settings as any, processing as any);
+  const availability = new InsightsAccessService(processing as any);
   const hierarchy = { visibleUserIds: jest.fn().mockResolvedValue({ userIds: ['e-1', 'e-2'] }) };
   const scopes = new InsightsScopeService(hierarchy as any);
   const tva = new TVAService({ get: () => undefined } as any);
@@ -313,11 +312,9 @@ const admin = { id: 'a-1', role: { name: 'ADMIN' }, isHR: false };
 const employee = { id: 'e-1', role: { name: 'EMPLOYEE' }, isHR: false };
 const lead = { id: 'tl-1', role: { name: 'TEAM_LEAD' }, isHR: false };
 
-describe('workday Night Blue dashboard: switch, roles, scope and filters', () => {
-  it('404 while the switch is off; 403 for an employee, whatever filter they send', async () => {
-    const off = build();
-    await expect(off.controller.dashboard(admin, {})).rejects.toBeInstanceOf(NotFoundException);
-    const on = build({ enabled: true });
+describe('workday Night Blue dashboard: roles, scope and filters', () => {
+  it('always on: 403 for an employee, whatever filter they send', async () => {
+    const on = build();
     await expect(on.controller.dashboard(employee, { personId: 'e-2', departmentId: 'd-1' })).rejects.toBeInstanceOf(ForbiddenException);
     await expect(on.service.dashboard(employee, { personId: 'e-2' })).rejects.toBeInstanceOf(ForbiddenException);
     expect(on.prisma.workSession.findMany).not.toHaveBeenCalled();
@@ -325,10 +322,10 @@ describe('workday Night Blue dashboard: switch, roles, scope and filters', () =>
   });
 
   it('a team lead reads only their people; a Person filter outside the team leaves nobody', async () => {
-    const { controller, where } = build({ enabled: true });
+    const { controller, where } = build();
     await controller.dashboard(lead, { period: 'week' });
     for (const w of where.filter((x) => x?.AND)) expect(w.AND[0]).toEqual({ userId: { in: ['e-1', 'e-2'] } });
-    const outside = build({ enabled: true });
+    const outside = build();
     await outside.controller.dashboard(lead, { period: 'week', personId: 'x-9' });
     for (const w of outside.where.filter((x) => x?.AND)) expect(w.AND[0]).toEqual({ userId: { in: [] } });
   });
@@ -338,7 +335,7 @@ describe('workday Night Blue dashboard: switch, roles, scope and filters', () =>
       { id: 'u-1', name: 'Bea Test', department: { id: 'd-1', name: 'Alpha' } },
       { id: 'u-2', name: 'Cal Test', department: null },
     ];
-    const { service, where } = build({ enabled: true, users });
+    const { service, where } = build({ users });
     const { data } = await service.dashboard(admin, { period: 'month', departmentId: NO_DEPARTMENT_FILTER });
     for (const w of where.filter((x) => x?.AND)) expect(w.AND[1]).toEqual({ user: { departmentId: null } });
     expect(data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
@@ -350,7 +347,7 @@ describe('workday Night Blue dashboard: switch, roles, scope and filters', () =>
   });
 
   it('periods: Today uses the last full day for hours and Monday-to-today for sessions; a future date is refused', async () => {
-    const { service } = build({ enabled: true });
+    const { service } = build();
     const today = await service.dashboard(admin, { period: 'today' });
     expect(today.data!.kpis.avgHoursPresent.span).toEqual({ from: '2026-11-18', to: '2026-11-18' });
     expect(today.data!.kpis.sessionsNotClosed.span).toEqual({ from: '2026-11-16', to: '2026-11-19' });

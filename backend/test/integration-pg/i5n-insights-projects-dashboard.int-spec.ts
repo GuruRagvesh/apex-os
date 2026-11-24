@@ -56,11 +56,11 @@ import { TicketTimingService } from '../../src/common/services/ticket-timing.ser
 import { AccessPolicyService } from '../../src/common/services/access-policy.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { ProjectsInsightsService } from '../../src/modules/platform/insights/projects/projects-insights.service';
 import { ProjectsInsightsController } from '../../src/modules/platform/insights/projects/projects-insights.controller';
 import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const NOW = new Date('2026-11-19T06:00:00.000Z');
@@ -133,7 +133,6 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
   let prisma: PrismaService;
   let insights: ProjectsInsightsService;
   let controllerOn: ProjectsInsightsController;
-  let controllerOff: ProjectsInsightsController;
 
   beforeAll(async () => {
     assertIsolatedDatabase();
@@ -144,16 +143,9 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     const tva = new TVAService({ get: () => undefined } as any);
     jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
     const scopes = new InsightsScopeService(new OperationalHierarchyScopeService(prisma));
-    const availability = new InsightsAvailabilityService(
-      { get: async () => ({ projects: true }) } as any,
-      { mode: async () => ({ mode: 'OFFICIAL' }) } as any,
-    );
+    const availability = new InsightsAccessService({ mode: async () => ({ mode: 'OFFICIAL' }) } as any);
     insights = new ProjectsInsightsService(prisma, tva, scopes, availability, new TicketTimingService(prisma, tva), new AccessPolicyService(prisma));
     controllerOn = new ProjectsInsightsController(insights, availability);
-    controllerOff = new ProjectsInsightsController(
-      insights,
-      new InsightsAvailabilityService({ get: async () => ({ projects: false }) } as any, { mode: async () => ({ mode: 'OFFICIAL' }) } as any),
-    );
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
@@ -396,7 +388,7 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
       expect(data!.kpis).toEqual({
         activeAccounts: null,
         activeProjects: 4, // P1 P2 P3 P8
-        totalHours: { seconds: 92400, longRunningTimers: 1, subLabel: 'includes 1 long-running timer' },
+        totalHours: { seconds: 92400, text: '25h 40m', longRunningTimers: 1, subLabel: 'includes 1 long-running timer' },
         outputsDelivered: null,
         projectsBehind: { value: 2, of: 4, percent: 50 }, // P1 (K1 overdue), P2 (end passed)
         unassignedHours: { seconds: 79200, ofSeconds: 92400, percent: 85.7 }, // L2 L3 L5 L6
@@ -432,11 +424,11 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     it('a timer running exactly at the threshold is not flagged; the 15.5 h one is', async () => {
       // Manager: E1 only (L1, L2, L3 this month).
       const mgr = await insights.dashboard(viewer(MGR), { period: 'month' });
-      expect(mgr.data!.kpis.totalHours).toEqual({ seconds: 7200 + 10800 + 55800, longRunningTimers: 1, subLabel: 'includes 1 long-running timer' });
+      expect(mgr.data!.kpis.totalHours).toEqual({ seconds: 7200 + 10800 + 55800, text: '20h 30m', longRunningTimers: 1, subLabel: 'includes 1 long-running timer' });
       expect(mgr.data!.flags.totalHours).toBe(true);
       // Team lead: E2's 2.5 h timer only.
       const tl = await insights.dashboard(viewer(TL), { period: 'today' });
-      expect(tl.data!.kpis.totalHours).toEqual({ seconds: 9000, longRunningTimers: 0, subLabel: null });
+      expect(tl.data!.kpis.totalHours).toEqual({ seconds: 9000, text: '2h 30m', longRunningTimers: 0, subLabel: null });
       expect(tl.data!.flags.totalHours).toBe(false);
     });
   });
@@ -531,14 +523,9 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     });
   });
 
-  describe('the switch (ported from the removed overview tests)', () => {
-    it('404 while the projects switch is off, for every role', async () => {
-      for (const id of [ADM, HR, MGR, TL, E1]) {
-        await expect(controllerOff.dashboard(viewer(id), {} as any)).rejects.toBeInstanceOf(NotFoundException);
-      }
-    });
-
-    it('an employee is refused when it is on', async () => {
+  describe('access (always on, by role)', () => {
+    it('admins, HR, managers and team leads get numbers; an employee is refused', async () => {
+      for (const id of [ADM, HR, MGR, TL]) await expect(controllerOn.dashboard(viewer(id), {} as any)).resolves.toHaveProperty('data');
       await expect(controllerOn.dashboard(viewer(E1), {} as any)).rejects.toBeInstanceOf(ForbiddenException);
     });
   });

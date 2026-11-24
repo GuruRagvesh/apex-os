@@ -1306,7 +1306,8 @@ export class TicketsService {
   // filtered through the existing canViewTicket() scope check: the same rule that
   // already governs who may see/act on the ticket, meaning this can never notify
   // someone who isn't actually allowed to review it. Always excludes the assignee.
-  private async resolveReviewNotificationRecipients(ticket: any): Promise<string[]> {
+  // Public so the overdue alerts reach exactly the same reviewers.
+  async resolveReviewNotificationRecipients(ticket: any): Promise<string[]> {
     try {
       if (this.ticketAccess.isSelfAssigned(ticket)) {
         if (ticket.approverId) return [ticket.approverId];

@@ -61,9 +61,10 @@ export function HeroBanner({ icon, title, aside, filters, kpis }: Omit<NightBlue
     >
       <div className="flex flex-wrap items-center gap-3">
         <IconSquare icon={icon} size={44} />
-        <h1 className="font-bold" style={{ fontSize: NB_TEXT.title, color: NB.onBrand }}>
+        {/* h2: the Insights page's own hero holds the page h1 ("Insights"). */}
+        <h2 className="font-bold" style={{ fontSize: NB_TEXT.title, color: NB.onBrand }}>
           {title}
-        </h1>
+        </h2>
         <div className="flex-1" />
         {aside && (
           <div className="flex flex-wrap items-center gap-3" style={{ fontSize: NB_TEXT.body, color: NB.onBrand }}>

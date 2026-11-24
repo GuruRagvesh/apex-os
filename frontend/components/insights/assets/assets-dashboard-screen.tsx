@@ -7,22 +7,22 @@
 // flag comes from the server; this file only formats them and maps them onto
 // the kit's six KPI cards and six chart cards.
 //
-// Period picks the rent month (Monthly Rent) and the financial year of the
-// rent and request charts. The other numbers are as things stand now.
+// Period picks the financial year of the rent and request charts. The KPI
+// numbers are as things stand now (Held by Leavers replaced Monthly Rent,
+// owner decision 24 Nov 2026; rent per month is on Rent by Month).
 import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Boxes, ClipboardList, IndianRupee, PackageCheck, PackageOpen, Wrench } from 'lucide-react';
+import { Boxes, ClipboardList, PackageCheck, PackageOpen, UserMinus, Wrench } from 'lucide-react';
 import { useActiveViewDepartmentName } from '@/components/layout/DefaultDepartment';
 import { ColumnChart, DepartmentColumnChart, DonutChart, HorizontalBarChart, LineChart, ScatterChart } from '../charts';
 import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layout';
 import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, formatDate, formatMonthLong, formatMonthShort, formatNumber, formatRupees, formatYearSpan } from '../format';
-import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
+import { InsightsQueryView } from '../insights-notes';
 import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { entryFor } from '../insights-nav';
 import { NB, NB_TEXT } from '../tokens';
-import { useInsightsAvailability } from '../use-insights-availability';
 import { assetsDashboardKey, getAssetsDashboard } from './assets-api';
 import type { AssetsDashboardData, AssetsDashboardQuery } from './assets-types';
 
@@ -61,7 +61,6 @@ function Chip({ children }: { children: ReactNode }) {
 function kpisOf(data: AssetsDashboardData | undefined, loading: boolean): Six<KpiCardProps> {
   const k = data?.kpis;
   const flags = data?.flags;
-  const rent = k?.monthlyRent;
   // Percentages come from the server (percentOf, one decimal); the page never works them out.
   const assignedPct = k?.assignedPercent ?? null;
   const sparePct = k?.sparePercent ?? null;
@@ -80,7 +79,7 @@ function kpisOf(data: AssetsDashboardData | undefined, loading: boolean): Six<Kp
       label: 'Assigned',
       value: k ? formatNumber(k.assigned) : null,
       subLabel: k
-        ? [assignedPct == null ? null : `${assignedPct}% of total`, k.heldByLeavers ? `${plural(k.heldByLeavers, 'item')} with leavers` : null].filter(Boolean).join(' · ') || undefined
+        ? assignedPct == null ? undefined : `${assignedPct}% of total`
         : undefined,
       info: 'Items handed out to one person right now.',
       flagged: flags?.assigned,
@@ -114,18 +113,12 @@ function kpisOf(data: AssetsDashboardData | undefined, loading: boolean): Six<Kp
       loading,
     },
     {
-      icon: IndianRupee,
-      label: 'Monthly Rent',
-      value: rent?.rupees == null ? null : formatRupees(rent.rupees),
-      subLabel: data
-        ? !rent
-          ? WHOLE_COMPANY_ONLY
-          : rent.records === 0
-            ? `No rent records for ${formatMonthShort(data.month.key)}`
-            : `${formatMonthShort(data.month.key)} · ${plural(rent.records, 'record')}, ${formatNumber(rent.paid)} paid`
-        : undefined,
-      info: 'Rent recorded for the chosen month, paid or not.',
-      flagged: flags?.monthlyRent,
+      icon: UserMinus,
+      label: 'Held by Leavers',
+      value: k ? formatNumber(k.heldByLeavers) : null,
+      subLabel: k ? (k.heldByLeavers > 0 ? 'Still handed out to people who have left' : 'None with people who have left') : undefined,
+      info: 'Items still handed out to people who have left.',
+      flagged: flags?.heldByLeavers,
       loading,
     },
   ];
@@ -309,11 +302,7 @@ function AssetsDashboard() {
   );
 }
 
-/** /insights/assets: waits for availability, then shows the dashboard or "Not available yet". */
+/** /insights/assets: the Insights tab for this dashboard; the tab row shows it only to roles that may open it. */
 export function AssetsDashboardScreen() {
-  const availability = useInsightsAvailability();
-  if (availability.isError) return <LoadFailed onRetry={() => void availability.refetch()} />;
-  if (!availability.data) return null;
-  if (availability.data.dashboards.assets !== true) return <NotAvailable />;
   return <AssetsDashboard />;
 }

@@ -4,7 +4,7 @@ import { TVAService } from '../../../../common/services/tva.service';
 import { TicketTimingService } from '../../../../common/services/ticket-timing.service';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { addDays, assertBusinessDate, daysBetween, financialYearPeriod, monthPeriod, reportingWeek } from '../insights-period';
 import type { DashboardPeriodKind, DepartmentRef, InsightsEnvelope, SeriesBucket } from '../attendance/attendance-insights.types';
 import { EMPTY_GROUP_LABEL, NO_DEPARTMENT_FILTER } from '../insights-shared.definitions';
@@ -89,7 +89,7 @@ export class ProjectsInsightsService {
     private readonly prisma: PrismaService,
     private readonly tva: TVAService,
     private readonly scopes: InsightsScopeService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly insightsAccess: InsightsAccessService,
     private readonly timing: TicketTimingService,
     // No longer read (Active Projects stopped using projectWhereForUser, 23 Nov 2026).
     // Kept so constructor callers (05 and 09 tests) stay unchanged; drop it together with them.
@@ -129,7 +129,7 @@ export class ProjectsInsightsService {
     const noDepartment = query.departmentId === NO_DEPARTMENT_FILTER;
     const scope = this.scopes.narrow(base, { departmentId: noDepartment ? null : query.departmentId, personId: query.personId });
     const period = this.dashboardPeriod(query);
-    const processing = await this.availability.processing();
+    const processing = await this.insightsAccess.processing();
     const now = this.tva.now();
     return {
       processing,

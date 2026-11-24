@@ -6,7 +6,7 @@ import { BusinessCalendarService } from '../../attendance/calendar/business-cale
 import { CompOffService } from '../../../operations/leave/comp-off.service';
 import { PolicyVersionService } from '../../attendance/policy/policy-version.service';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { NO_DEPARTMENT_FILTER } from '../insights-shared.definitions';
 import {
   addDays,
@@ -24,6 +24,7 @@ import { FORGOT_PUNCH_OUT_FLAG, NEEDS_REVIEW_STATE, OFF_STATUSES, OPEN_FIX_REQUE
 import type {
   AttendanceDashboardData,
   Audience,
+  Coverage,
   DashboardPeriodKind,
   DashboardSpan,
   DepartmentRef,
@@ -145,7 +146,7 @@ export class AttendanceInsightsService {
     private readonly prisma: PrismaService,
     private readonly tva: TVAService,
     private readonly scopes: InsightsScopeService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
     private readonly calendar: BusinessCalendarService,
     private readonly compOff: CompOffService,
     private readonly policies: PolicyVersionService,
@@ -155,7 +156,7 @@ export class AttendanceInsightsService {
 
   /**
    * The Night Blue dashboard: six KPIs and six charts for one period.
-   * Everyone with the switch on may open it; employees see only themselves.
+   * Everyone may open it (always on); employees see only themselves.
    * The Department and Person filters narrow the reader's scope, never widen it.
    */
   async dashboard(viewer: any, query: DashboardQuery = {}): Promise<InsightsEnvelope<AttendanceDashboardData>> {
@@ -171,7 +172,7 @@ export class AttendanceInsightsService {
   // ── Envelope and processing guard ───────────────────────────────────────
 
   private async envelope<T>(scope: InsightsScope, build: () => Promise<T>): Promise<InsightsEnvelope<T>> {
-    const processing = await this.availability.processing();
+    const processing = await this.access.processing();
     const audience: Audience = {
       kind: scope.audience,
       departmentId: scope.audience === 'COMPANY' ? scope.departmentId : null,
@@ -181,9 +182,11 @@ export class AttendanceInsightsService {
       processing,
       audience,
       generatedAt: this.tva.now().toISOString(),
-      // Stored attendance is only the official record in OFFICIAL mode. In any
-      // other mode no number is shown at all, rather than blanks or zeros.
-      data: processing.official ? await build() : null,
+      // Built from the stored day records in every processing mode, the same
+      // rows the attendance console counts (owner decision, 24 Nov 2026). Days
+      // with no record are "not evaluated"; the page shows coverage next to
+      // every rate. `processing` still says whether the records are official.
+      data: await build(),
     };
   }
 
@@ -254,7 +257,8 @@ export class AttendanceInsightsService {
       }),
       this.filterOptions(base),
     ]);
-    const noResultDays = await this.noResultDays(where, period.from, period.until, days);
+    // Over everything loaded (the Today period's week and day before too), so every part's coverage is exact.
+    const noResultDays = await this.noResultDays(where, period.load.from, period.until, days);
     const people = await this.people([
       ...new Set([...days, ...fixRequests, ...forgotPunchOut, ...(noResultDays ?? [])].map((row) => row.userId)),
     ]);
@@ -303,6 +307,22 @@ export class AttendanceInsightsService {
    * and nothing on the dashboard counts them, so they are not read (a year of
    * them would otherwise be loaded for nothing).
    */
+  /**
+   * Coverage of stored day records for a scope and span: expected person-days,
+   * and how many have a record (the rest are "not evaluated", as on the
+   * attendance console). Used by Leave's day-record parts. Reads only. Null
+   * when the company calendar could not be read.
+   */
+  async coverage(scope: InsightsScope, noDepartment: boolean, from: string, to: string): Promise<Coverage | null> {
+    if (to < from) return { recorded: 0, expected: 0 };
+    const where = dashboardWhere(this.scopes, scope, noDepartment);
+    const days = await this.loadDays(where, from, to);
+    const missing = await this.noResultDays(where, from, to, days);
+    if (missing == null) return null;
+    const recorded = days.filter((d) => d.facts.expected).length;
+    return { recorded, expected: recorded + missing.length };
+  }
+
   private async loadDays(where: DashboardWhere, from: string, to: string): Promise<Day[]> {
     const rows = (await this.prisma.dailyAttendance.findMany({
       where: {

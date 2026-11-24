@@ -10,7 +10,7 @@ export type WorkPeriodKind = 'today' | 'week' | 'month' | 'year';
 export interface WorkDashboardData {
   period: { kind: WorkPeriodKind; key: string; from: string; to: string; until: string };
   kpis: {
-    totalHours: { seconds: number; longRunningTimers: number; subLabel: string | null };
+    totalHours: { seconds: number; /** The card's text, from formatTrackedHours (shared by 04, 05 and 09). */ text: string; longRunningTimers: number; subLabel: string | null };
     /** Not available yet (WORK_NOT_AVAILABLE): always null. */
     outputsDelivered: null;
     avgHoursPerOutput: null;

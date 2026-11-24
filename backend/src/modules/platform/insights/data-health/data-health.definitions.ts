@@ -19,6 +19,7 @@ export type MissingKey =
   | 'MANAGER_NOT_FOUND'
   | 'SHIFT'
   | 'ATTENDANCE_SETUP'
+  | 'PROBATION_STATUS'
   | 'SIGN_IN_OFF_NO_END';
 
 /*
@@ -40,6 +41,8 @@ export interface PersonFacts {
   hasAttendanceSetup: boolean;
   /** True when the profile in effect now requires attendance and names no shift. */
   requiredWithoutShift: boolean;
+  /** True when the employment period covering today records a probation status (shared rule, ../shared/probation.ts). */
+  probationRecorded: boolean;
 }
 
 /** The details one active person is missing, in a fixed order. */
@@ -51,6 +54,7 @@ export function missingDetails(p: PersonFacts): MissingKey[] {
   if (p.managerTextUnmatched) out.push('MANAGER_NOT_FOUND');
   if (p.requiredWithoutShift) out.push('SHIFT');
   if (!p.hasAttendanceSetup) out.push('ATTENDANCE_SETUP');
+  if (!p.probationRecorded) out.push('PROBATION_STATUS');
   return out;
 }
 
@@ -238,7 +242,7 @@ export const DATA_HEALTH_DASHBOARD_NUMBERS: NumberDefinition[] = [
     id: 'peopleMissing',
     label: 'People Missing Details',
     info: 'Active people missing a joining date, department, manager, shift or setup.',
-    rule: 'Active people with at least one of: no joining date, no department, no manager, a typed manager nobody matches, no shift while attendance applies, no attendance setup (missingDetails). Also people whose sign-in is switched off and whose employment has no end date.',
+    rule: 'Active people with at least one of: no joining date, no department, no manager, a typed manager nobody matches, no shift while attendance applies, no attendance setup, no probation status on the employment period covering today (missingDetails). Also people whose sign-in is switched off and whose employment has no end date.',
   },
   {
     id: 'monthsNotClosed',
@@ -273,7 +277,12 @@ export const DATA_HEALTH_FLAG_RULES = {
   longTimersAbove: 0,
   /** Reviews Over 2 Days is flagged when there are more than this many. */
   slowReviewsAbove: 5,
-  /** People Missing Details is flagged when there are more than this many. */
+  /**
+   * People Missing Details is flagged when there are more than this many, or when
+   * anyone has a headcount gap (HEADCOUNT_GAP_KEYS: no joining date, no probation
+   * status, or sign-in off with no end date). The headcount-gap part moved here from
+   * People's Headcount and On Probation cards (owner decision, 24 Nov 2026).
+   */
   peopleMissingAbove: 10,
   /** Months Not Closed is flagged when more than this many ended months are open (the last one may still be closing). */
   monthsNotClosedAbove: 1,
@@ -288,7 +297,7 @@ export const DATA_HEALTH_FLAG_TEXT: Partial<Record<DataHealthKpiKey | DataHealth
   selfApprovals: 'At least one ticket was reviewed by its own assignee.',
   longTimers: 'At least one timer has run for more than 10 hours.',
   slowReviews: 'More than 5 reviews have waited over 2 days.',
-  peopleMissing: 'More than 10 people miss a detail.',
+  peopleMissing: 'More than 10 people miss a detail, or someone has no joining date, no probation status, or sign-in off with no end date.',
   monthsNotClosed: 'More than one ended month is not closed.',
   issuesByDepartment: 'A department has more than 20 issues.',
   openIssuesTrend: 'Open issues rose at the last month end.',
@@ -301,6 +310,8 @@ export interface DataHealthFlagInput {
   longTimers: number;
   slowReviews: number;
   peopleMissing: number;
+  /** People Missing Details entries with a headcount gap (any HEADCOUNT_GAP_KEYS). */
+  headcountGaps: number;
   monthsNotClosed: number | null;
   /** Issue total per department (chart 3). */
   departmentIssues: number[];
@@ -309,6 +320,9 @@ export interface DataHealthFlagInput {
   /** Self-approvals per department (chart 6). */
   departmentSelfApprovals: number[];
 }
+
+/** The missing details that once flagged People's Headcount and On Probation cards: they now flag People Missing Details. */
+export const HEADCOUNT_GAP_KEYS: readonly MissingKey[] = ['JOINING_DATE', 'PROBATION_STATUS', 'SIGN_IN_OFF_NO_END'];
 
 /** Applies DATA_HEALTH_FLAG_RULES. A number that is not known is never flagged. */
 export function dataHealthFlags(input: DataHealthFlagInput): Record<DataHealthKpiKey | DataHealthChartKey, boolean> {
@@ -322,7 +336,7 @@ export function dataHealthFlags(input: DataHealthFlagInput): Record<DataHealthKp
     selfApprovals: input.selfApprovals > r.selfApprovalsAbove,
     longTimers: input.longTimers > r.longTimersAbove,
     slowReviews: input.slowReviews > r.slowReviewsAbove,
-    peopleMissing: input.peopleMissing > r.peopleMissingAbove,
+    peopleMissing: input.peopleMissing > r.peopleMissingAbove || input.headcountGaps > 0,
     monthsNotClosed: input.monthsNotClosed != null && input.monthsNotClosed > r.monthsNotClosedAbove,
     issuesByMonth: false,
     issuesByType: false,

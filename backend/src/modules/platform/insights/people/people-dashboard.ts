@@ -1,5 +1,6 @@
 import { EMPTY_GROUP_LABEL, NO_DEPARTMENT_FILTER, percentOf } from '../insights-shared.definitions';
-import { addDays, businessDateOf } from '../insights-period';
+import { addDays } from '../insights-period';
+import { probationStatusOn } from '../shared/probation';
 import {
   PEOPLE_NOT_AVAILABLE,
   PROBATION,
@@ -67,10 +68,7 @@ export function leftUpTo(until: string, today: string): string {
 
 /** Probation status of the latest employment period covering `date` (P8), or null. */
 function probationOn(person: DashboardPerson, date: string): string | null {
-  const period = person.employmentPeriods
-    .filter((p) => businessDateOf(p.startDate) <= date && (p.endDate === null || businessDateOf(p.endDate) >= date))
-    .sort((a, b) => b.startDate.getTime() - a.startDate.getTime())[0];
-  return period?.probationStatus ?? null;
+  return probationStatusOn(person.employmentPeriods, date);
 }
 
 /**
@@ -185,11 +183,9 @@ export function buildPeopleDashboard(input: PeopleDashboardInput): Omit<PeopleDa
     notAvailable: { ...PEOPLE_NOT_AVAILABLE },
     flags: peopleFlags({
       headcount: counted.length,
-      leftOut: input.leftOutNoDates + signInOff,
       joined,
       left,
       servingNotice,
-      probationNotRecorded: onProbation?.notRecorded ?? null,
       noDepartment,
       noType,
       trend: months.map((m) => m.people),

@@ -17,12 +17,11 @@ import { ColumnChart, DepartmentColumnChart, DonutChart, HorizontalBarChart, Lin
 import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layout';
 import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, dayOfMonth, formatDate, formatDateWithDay, formatMinutes, formatMonthShort, formatNumber, weekdayShort } from '../format';
-import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
+import { InsightsQueryView } from '../insights-notes';
 import { NO_DEPARTMENT_FILTER, type Audience, type SeriesBucket } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { entryFor } from '../insights-nav';
 import { NB, NB_TEXT } from '../tokens';
-import { useInsightsAvailability } from '../use-insights-availability';
 import { getWorkdayDashboard, workdayDashboardKey } from './workday-api';
 import type { WorkdayDashboardData, WorkdayDashboardQuery } from './workday-types';
 
@@ -333,11 +332,7 @@ function WorkdayDashboard() {
   );
 }
 
-/** /insights/workday: team leads, managers, HR and admins (employees see "Not available yet"). */
+/** /insights/workday: team leads, managers, HR and admins (the tab row hides it from everyone else; the server answers 403). */
 export function WorkdayDashboardScreen() {
-  const availability = useInsightsAvailability();
-  if (availability.isError) return <LoadFailed onRetry={() => void availability.refetch()} />;
-  if (!availability.data) return null;
-  if (availability.data.dashboards.workday !== true || availability.data.audience === 'SELF') return <NotAvailable />;
   return <WorkdayDashboard />;
 }

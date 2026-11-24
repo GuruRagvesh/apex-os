@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { addDays, businessDateOf, dateOnly, financialYearPeriod, monthPeriod } from '../insights-period';
 import { EMPTY_GROUP_LABEL, NO_DEPARTMENT_FILTER } from '../insights-shared.definitions';
 import type { InsightsEnvelope } from '../attendance/attendance-insights.types';
@@ -37,7 +37,7 @@ export class AssetsInsightsService {
     private readonly prisma: PrismaService,
     private readonly tva: TVAService,
     private readonly scopes: InsightsScopeService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
   /**
@@ -63,7 +63,7 @@ export class AssetsInsightsService {
     const yearEnd = this.tva.companyInstantAt(addDays(year.to, 1), '00:00') as Date;
 
     const [processing, viewPeople, assets, waiting, yearRequests, repairs, rents, options] = await Promise.all([
-      this.availability.processing(),
+      this.access.processing(),
       this.prisma.user.findMany({ where: viewWhere, select: { id: true, isActive: true, department: { select: { id: true, name: true } } } }) as Promise<
         Array<{ id: string; isActive: boolean; department: { id: string; name: string } | null }>
       >,

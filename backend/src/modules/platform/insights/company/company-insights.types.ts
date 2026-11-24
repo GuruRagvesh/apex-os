@@ -18,6 +18,8 @@ export interface CompanyDashboardData {
     activeProjects: number;
     totalHours: {
       seconds: number;
+      /** The card's text, from formatTrackedHours (shared by 04, 05 and 09). */
+      text: string;
       /** Running timers in view open for more than LONG_RUNNING_TIMER_HOURS; their time is in `seconds`. */
       longRunningTimers: number;
       /** Sub-label from the shared definition, or null when there are none. */

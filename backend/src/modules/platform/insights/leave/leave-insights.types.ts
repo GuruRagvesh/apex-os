@@ -5,6 +5,7 @@
  *  - A number that cannot be worked out is null, never 0.
  *  - Percentages are sent by the server (percentOf), never worked out on the page.
  */
+import type { Coverage } from '../attendance/attendance-insights.types';
 import type { LeaveChartKey, LeaveKind, LeaveKpiKey } from './leave.definitions';
 
 export type LeavePeriodKind = 'week' | 'month' | 'year';
@@ -30,8 +31,10 @@ export interface LeaveDashboardData {
   nextWeek: { from: string; to: string };
   /** The financial year charts 1 and 5 cover (TVAService.financialYearBounds, so its start month is the company setting): the one holding the period's first day. */
   fy: { label: string; from: string; to: string };
-  /** True when stored day records are the official attendance record; the numbers that read them are null otherwise. */
+  /** True when stored day records are the official attendance record. The numbers that read them are sent either way (with coverage). */
   dayRecordsOfficial: boolean;
+  /** "N of M days have a record" for the day-record parts: the period (KPIs, department chart) and the year (month chart). Null when the calendar could not be read. */
+  dayRecordCoverage: { period: Coverage | null; year: Coverage | null };
   kpis: {
     onLeaveToday: { value: number; headcount: number };
     pendingRequests: { value: number; oldestWaitDays: number | null; manager: number; hr: number; proof: number };
@@ -48,13 +51,13 @@ export interface LeaveDashboardData {
     unpaidOfLeaveDays: number | null;
   };
   charts: {
-    /** One row per month of `fy`; null values for months not reached or with no records. Null when day records are not official. */
+    /** One row per month of `fy`; null values for months not reached or with no records.  */
     byMonth: Array<{ month: string; paid: number | null; unpaid: number | null }> | null;
     /** Measured days per kind; `unmeasured` requests are in no slice. */
     byType: { slices: Array<{ kind: LeaveKind; label: string; days: number }>; unmeasured: number };
-    /** Same days as the Leave Days and Unpaid Days KPIs. Null when day records are not official. */
+    /** Same days as the Leave Days and Unpaid Days KPIs.  */
     paidVsUnpaidByDepartment: Array<DepartmentGroup & { paid: number; unpaid: number }> | null;
-    /** leaveDays null when day records are not official. */
+    /** leaveDays from stored day records (see dayRecordCoverage.period). */
     leaveVsHeadcount: Array<DepartmentGroup & { leaveDays: number | null; headcount: number }>;
     approvalTimeTrend: Array<{ month: string; avgHours: number | null; approvals: number }>;
     pendingByDepartment: Array<DepartmentGroup & { manager: number; hr: number; proof: number; oldestWaitDays: number | null }>;

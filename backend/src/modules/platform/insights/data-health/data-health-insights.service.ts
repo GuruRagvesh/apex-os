@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { addDays, financialYearPeriod } from '../insights-period';
 import { CLOSED_MONTH_STATUSES } from '../attendance/attendance.definitions';
 import type { DepartmentRef, InsightsEnvelope } from '../attendance/attendance-insights.types';
@@ -19,6 +19,7 @@ import {
 } from './data-health.definitions';
 import type { DataHealthDashboardData, MissingPerson } from './data-health-insights.types';
 import { buildDataHealthDashboard, monthEndPoints } from './data-health-dashboard';
+import { probationStatusOn } from '../shared/probation';
 import { isSignInOffNoEndDate } from '../shared/sign-in-off';
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
@@ -51,7 +52,7 @@ export class DataHealthInsightsService {
     private readonly prisma: PrismaService,
     private readonly tva: TVAService,
     private readonly scopes: InsightsScopeService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
   // ── Night Blue dashboard ────────────────────────────────────────────────
@@ -71,7 +72,7 @@ export class DataHealthInsightsService {
     const people: UserWhere = noDepartment ? { AND: [this.scopes.userFilter(scope), { departmentId: null }] } : this.scopes.userFilter(scope);
     const fy = financialYearPeriod(this.tva, query.fy);
     if (fy.from > fy.today) throw new BadRequestException('fy cannot be in the future');
-    const processing = await this.availability.processing();
+    const processing = await this.access.processing();
     const data = await this.buildDashboard(base, people, fy);
     return {
       processing,
@@ -264,6 +265,7 @@ export class DataHealthInsightsService {
           teamLeadName: true,
           reportingManager: true,
           department: { select: { id: true, name: true } },
+          employmentPeriods: { select: { startDate: true, endDate: true, probationStatus: true } },
           attendanceProfiles: {
             // In effect now, or starting later with no end: either is "set up".
             where: { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
@@ -317,6 +319,7 @@ export class DataHealthInsightsService {
         managerTextUnmatched: managerTextUnmatched([u.teamLeadName, u.reportingManager], known),
         hasAttendanceSetup: u.attendanceProfiles.length > 0,
         requiredWithoutShift: current?.attendanceRequired === true && !current.assignedShiftId,
+        probationRecorded: probationStatusOn(u.employmentPeriods, today) != null,
       });
       if (missing.length) {
         out.push({ userId: u.id, name: u.name, department: { id: u.department?.id ?? null, name: u.department?.name ?? null }, missing });

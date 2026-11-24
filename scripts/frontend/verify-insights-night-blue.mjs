@@ -107,15 +107,35 @@ for (const screen of screens) {
   check(`${rel(screen)}: every flag comes from the server payload`, flagged.length === 12 && flagged.every((f) => /^flags\?\.\w+$/.test(f)), flagged.join(' | '));
 }
 
-// ── Registry: every switcher entry has a route ─────────────────────────────
+// ── Registry: every Insights tab has a route ────────────────────────────────
 const nav = read(path.join(kitDir, 'insights-nav.ts'));
 const entries = [...nav.matchAll(/\{ key: '(\w+)', number: '(\d\d)', label: '([^']+)', href: '([^']+)'/g)];
 check('registry: at least one dashboard', entries.length > 0);
+const numbers = entries.map((e) => e[2]);
+check('registry: Insights tabs in number order (01 to 10)', numbers.length === 10 && numbers.every((n, i) => Number(n) === i + 1), numbers.join(','));
+check('Total Hours shows the server text (one shared formatter) on 04, 05 and 09', ['tickets/tickets-dashboard-screen.tsx', 'projects/projects-dashboard-screen.tsx', 'company/company-dashboard-screen.tsx'].every((f) => read(path.join(kitDir, f)).includes('value: k ? k.totalHours.text : null')));
+// Plain zeros: the app font's 0 is slashed. Every insights page takes digits from
+// the plain-zero faces (NB_FONT on the insights root); nothing in the kit picks its own font.
+{
+  const tokensTs = read(path.join(kitDir, 'tokens.ts'));
+  const shell = read(path.join(kitDir, 'insights-shell.tsx'));
+  check('plain zeros: digit faces cover only 0-9', tokensTs.includes('unicode-range:U+0030-0039') && /NB_FONT = `'\$\{NB_DIGITS_FAMILY\}', 'Hyperlegible Sans'/.test(tokensTs));
+  check('plain zeros: the insights root uses NB_FONT and loads the digit faces', shell.includes('fontFamily: NB_FONT') && shell.includes("'--font-sans': NB_FONT") && shell.includes('{NB_DIGITS_FONT_FACES}'));
+  const ownFont = files.filter((f) => !f.endsWith('tokens.ts') && !f.endsWith('insights-shell.tsx') && /fontFamily\s*:|font-family\s*:|font-mono|slashed-zero|fontVariantNumeric|font-feature/.test(read(f)));
+  check('plain zeros: no other font, monospace or zero setting in the kit', ownFont.length === 0, ownFont.map(rel).join(', '));
+}
 for (const [, key, , , href] of entries) {
   const page = path.join(root, 'frontend/app/(dashboard)', href, 'page.tsx');
   check(`registry: ${key} has a page at ${href}`, fs.existsSync(page));
 }
-check('switcher lives in the insights layout', read(path.join(root, 'frontend/app/(dashboard)/insights/layout.tsx')).includes('InsightsShell') && read(path.join(kitDir, 'insights-shell.tsx')).includes('<DashboardSwitcher'));
+{
+  const shell = read(path.join(kitDir, 'insights-shell.tsx'));
+  check('Insights page: the layout uses InsightsShell with a hero titled "Insights" and a tab row', read(path.join(root, 'frontend/app/(dashboard)/insights/layout.tsx')).includes('InsightsShell') && shell.includes('data-nb="insights-hero"') && />\s*Insights\s*</.test(shell) && shell.includes('<TabRow'));
+  check('Insights page: tabs come from the role-based access (no switches)', shell.includes('useInsightsAccess') && shell.includes('tabEntries('));
+  check('Insights page: the tab row scrolls sideways on narrow screens', /data-nb="insights-tabs"[^>]*overflow-x-auto/.test(shell));
+  check('Insights page: /insights and old addresses open the first allowed tab', fs.existsSync(path.join(root, 'frontend/app/(dashboard)/insights/page.tsx')) && fs.existsSync(path.join(root, 'frontend/app/(dashboard)/insights/[...rest]/page.tsx')) && shell.includes('router.replace(target)'));
+  check('no left dashboard list and no switches screen', !fs.existsSync(path.join(kitDir, 'dashboard-switcher.tsx')) && !fs.existsSync(path.join(kitDir, 'switches')));
+}
 
 // ── Design rules ───────────────────────────────────────────────────────────
 const nonToken = files.filter((f) => !f.endsWith('tokens.ts'));
@@ -140,7 +160,7 @@ const textBlock = tokens.slice(tokens.indexOf('export const NB_TEXT'), tokens.in
 const under = [...textBlock.matchAll(/^\s*(\w+):\s*([\d.]+)/gm)].filter((m) => Number(m[2]) < 11.5).map((m) => `${m[1]}: ${m[2]}`);
 check('only axisFloor (10px, axis tick labels) is under 11.5px', under.length === 1 && under[0] === 'axisFloor: 10', under.join(', '));
 const floorUsers = files.filter((f) => !f.endsWith('tokens.ts') && read(f).includes('axisFloor')).map(rel);
-check('axisFloor is used only for department axis tick labels (wrapCategoryLabel in charts.tsx)', floorUsers.length === 1 && floorUsers[0].endsWith('components/insights/charts.tsx') && (read(path.join(kitDir, 'charts.tsx')).match(/axisFloor/g) ?? []).length === (read(path.join(kitDir, 'charts.tsx')).match(/wrapCategoryLabel\([^)]*NB_TEXT\.axisFloor\)/g) ?? []).length, floorUsers.join(', '));
+check('axisFloor is used only for department axis tick labels (wrapCategoryLabel / uprightCategoryLabel in charts.tsx)', floorUsers.length === 1 && floorUsers[0].endsWith('components/insights/charts.tsx') && (read(path.join(kitDir, 'charts.tsx')).match(/axisFloor/g) ?? []).length === (read(path.join(kitDir, 'charts.tsx')).match(/(wrap|upright)CategoryLabel\([^)]*NB_TEXT\.axisFloor\)/g) ?? []).length, floorUsers.join(', '));
 check('tokens: series colours in order', tokens.includes("['#0A1F5C', '#2447B8', '#22C3B6', '#7FA3F0', '#A7E8E1', '#D5D9E2']"));
 check('tokens: alert shadow as approved', tokens.includes("'0 0 0 4px rgba(229,72,77,.22), 0 0 26px 2px rgba(229,72,77,.7)'"));
 check('no green or amber status colours', !files.some((f) => /--(success|warning)-/.test(read(f))));
@@ -187,7 +207,7 @@ check('chart card: 5x16 brand marker and fixed height', read(path.join(kitDir, '
 // built-in estimate (textWidth), so the widths below are worked out the same way.
 {
   const source = stripTypeScriptTypes(read(path.join(kitDir, 'chart-layout.ts'))).replace(/^export /gm, '');
-  const { wrapCategoryLabel, textWidth } = new Function(`${source}\nreturn { wrapCategoryLabel, textWidth };`)();
+  const { wrapCategoryLabel, uprightCategoryLabel, textWidth } = new Function(`${source}\nreturn { wrapCategoryLabel, uprightCategoryLabel, textWidth };`)();
   const w = (s, size) => textWidth(s, size);
   const hyphenated = (r) => r.lines.some((l) => l.endsWith('-'));
   // 1. Two words that do not fit on one line: broken between them, size kept.
@@ -202,6 +222,14 @@ check('chart card: 5x16 brand marker and fixed height', read(path.join(kitDir, '
   // 4. Never dropped: every label keeps all its letters.
   r = wrapCategoryLabel('No department', w('No', 10), 12, 10);
   check('axis label: never dropped (all letters kept)', r.lines.join('').replace(/-/g, '').replace(/\s/g, '') === 'Nodepartment', JSON.stringify(r));
+  // 5. Upright labels (columns too narrow for a word across): one line, shrunk to 10px,
+  // then broken between words; never split inside a word.
+  r = uprightCategoryLabel('Corporate Training', w('Corporate Training', 12) + 1, 12, 10);
+  check('upright label: one line at full size when it fits', r.fontSize === 12 && r.lines.length === 1, JSON.stringify(r));
+  r = uprightCategoryLabel('Corporate Training', (w('Corporate Training', 12) + w('Corporate Training', 10)) / 2, 12, 10);
+  check('upright label: shrinks (10–12px) before it breaks', r.fontSize < 12 && r.fontSize >= 10 && r.lines.length === 1, JSON.stringify(r));
+  r = uprightCategoryLabel('Social Media Marketing', w('Social Media', 10) + 1, 12, 10);
+  check('upright label: too long at 10px breaks between words, at 10px', r.fontSize === 10 && r.lines.join('|') === 'Social Media|Marketing' && !hyphenated(r), JSON.stringify(r));
 }
 
 // ── Not-available register ─────────────────────────────────────────────────

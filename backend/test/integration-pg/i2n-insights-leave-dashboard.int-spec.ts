@@ -39,7 +39,8 @@ import { PrismaService } from '../../src/prisma/prisma.service';
 import { TVAService } from '../../src/common/services/tva.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
+import { AttendanceInsightsService } from '../../src/modules/platform/insights/attendance/attendance-insights.service';
 import { LeaveInsightsService } from '../../src/modules/platform/insights/leave/leave-insights.service';
 import { EMPTY_GROUP_LABEL, NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
@@ -128,10 +129,7 @@ describe('I2N insights leave Night Blue dashboard (PostgreSQL)', () => {
     const tva = new TVAService({ get: () => undefined } as any);
     jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
     const scopes = new InsightsScopeService(new OperationalHierarchyScopeService(prisma));
-    const availability = new InsightsAvailabilityService(
-      { get: async () => ({ leave: true }) } as any,
-      { mode: async () => ({ mode: 'OFFICIAL' }) } as any,
-    );
+    const availability = new InsightsAccessService({ mode: async () => ({ mode: 'OFFICIAL' }) } as any);
     const leaveBalance = {
       getLeaveBalance: async () => { throw new Error('must not be called'); },
       getDurationForRequest: async (start: Date, end: Date, isHalfDay: boolean) => {
@@ -144,7 +142,10 @@ describe('I2N insights leave Night Blue dashboard (PostgreSQL)', () => {
         return weekdayLength(tva, start, end);
       },
     };
-    insights = new LeaveInsightsService(prisma, tva, scopes, availability, leaveBalance as any);
+    // Coverage of stored day records comes from the Attendance insights service; its calendar
+    // is unavailable here, so coverage is null (I1N tests coverage against a calendar).
+    const attendance = new AttendanceInsightsService(prisma, tva, scopes, availability, { classifyMonth: async () => { throw new Error('no calendar in this suite'); } } as any, {} as any, {} as any);
+    insights = new LeaveInsightsService(prisma, tva, scopes, availability, leaveBalance as any, attendance);
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE

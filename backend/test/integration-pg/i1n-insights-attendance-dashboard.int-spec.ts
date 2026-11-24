@@ -19,7 +19,7 @@ import { PrismaService } from '../../src/prisma/prisma.service';
 import { TVAService } from '../../src/common/services/tva.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { AttendanceInsightsService } from '../../src/modules/platform/insights/attendance/attendance-insights.service';
 import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
@@ -86,6 +86,8 @@ function weekdaysOf(month: string): string[] {
 describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
   let prisma: PrismaService;
   let insights: AttendanceInsightsService;
+  /** The same service with attendance processing DISABLED (the setting itself is never written). */
+  let disabled: AttendanceInsightsService;
 
   beforeAll(async () => {
     assertIsolatedDatabase();
@@ -96,10 +98,7 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
     const tva = new TVAService({ get: () => undefined } as any);
     jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
     const scopes = new InsightsScopeService(new OperationalHierarchyScopeService(prisma));
-    const availability = new InsightsAvailabilityService(
-      { get: async () => ({ attendanceEnabled: true }) } as any,
-      { mode: async () => ({ mode: 'OFFICIAL' }) } as any,
-    );
+    const availability = new InsightsAccessService({ mode: async () => ({ mode: 'OFFICIAL' }) } as any);
     const calendar = {
       classifyMonth: async (year: number, month: number) => {
         const key = `${year}-${String(month).padStart(2, '0')}`;
@@ -119,6 +118,8 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
     const compOff = { listAvailable: async () => [{ id: 'c-1' }] };
     const policies = { listVersions: (_kind: string, where: any) => prisma.shiftPolicy.findMany({ where }) };
     insights = new AttendanceInsightsService(prisma, tva, scopes, availability, calendar as any, compOff as any, policies as any);
+    const processingOff = new InsightsAccessService({ mode: async () => ({ mode: 'DISABLED' }) } as any);
+    disabled = new AttendanceInsightsService(prisma, tva, scopes, processingOff, calendar as any, compOff as any, policies as any);
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
@@ -338,12 +339,12 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
         pendingApprovals: { value: 2, fixRequests: 1, forgotPunchOut: 1 },
         avgHours: { minutes: 407, days: 3, span: { from: '2026-11-18', to: '2026-11-18' } },
       });
-      expect(data!.charts.todayByStatus.status).toEqual({ in: 2, inLate: 1, leave: 1, notIn: 1, toCheck: 0, expected: 5 });
+      expect(data!.charts.todayByStatus.status).toEqual({ in: 2, inLate: 1, leave: 1, notIn: 1, toCheck: 0, notEvaluated: 0, expected: 5 });
       expect(data!.charts.presentVsExpected).toEqual([
         { id: DA, name: 'I1 Alpha', present: 3, expected: 4 },
         { id: DB, name: 'I1 Beta', present: 0, expected: 1 },
       ]);
-      expect(data!.charts.byDay.rows[3]).toEqual({ key: '2026-11-19', present: 3, leave: 1, absent: 1 });
+      expect(data!.charts.byDay.rows[3]).toEqual({ key: '2026-11-19', present: 3, leave: 1, absent: 1, notEvaluated: 0 });
       expect(data!.asOf).toBe('11:21');
     });
 
@@ -369,11 +370,13 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
       expect(data!.kpis.present).toEqual({ value: 5, of: 8, percent: 62.5, noResultDays: 1 });
     });
 
-    it('a past Today with missing records shows them as "to review" in the donut of that day', async () => {
+    it('a past Today with missing records shows them as "not evaluated" in the donut of that day', async () => {
       const { data } = await insights.dashboard(viewer(ADM), { period: 'today', date: '2026-11-16' });
       // 16 Nov: E2 settled absent (stored); E1 and MGR have no record.
       expect(data!.kpis.present).toEqual({ value: 0, of: 3, percent: 0, noResultDays: 2 });
-      expect(data!.charts.todayByStatus.status).toEqual({ in: 0, inLate: 0, leave: 0, notIn: 1, toCheck: 2, expected: 3 });
+      expect(data!.charts.todayByStatus.status).toEqual({ in: 0, inLate: 0, leave: 0, notIn: 1, toCheck: 0, notEvaluated: 2, expected: 3 });
+      // Coverage next to every rate: 1 of the 3 expected people has a record that day.
+      expect(data!.coverage.kpis).toEqual({ recorded: 1, expected: 3 });
     });
 
     it('flags come from the server: Present 3 of 5 is under 80%', async () => {
@@ -381,6 +384,37 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
       expect(data!.flags.present).toBe(true);
       expect(data!.flags.pendingApprovals).toBe(false);
       expect(data!.flags.presentVsExpected).toBe(true);
+    });
+  });
+
+  describe('processing DISABLED (owner decision, 24 Nov 2026): the same stored records, the same numbers', () => {
+    const cases: Array<[string, any]> = [
+      ['company Today', { period: 'today' }],
+      ['company This month', { period: 'month' }],
+      ['company This year', { period: 'year' }],
+      ['a past Today with missing records', { period: 'today', date: '2026-11-16' }],
+    ];
+    it.each(cases)('%s: numbers are sent, equal to OFFICIAL mode, with coverage', async (_label, query) => {
+      const [official, off] = await Promise.all([insights.dashboard(viewer(ADM), query), disabled.dashboard(viewer(ADM), query)]);
+      expect(off.processing).toEqual({ mode: 'DISABLED', official: false });
+      expect(off.data).not.toBeNull();
+      const { generatedAt: _a, ...offData } = off.data as any;
+      const { generatedAt: _b, ...officialData } = official.data as any;
+      expect(offData).toEqual(officialData);
+      expect(off.data.coverage.kpis).not.toBeNull();
+    });
+
+    it('This month: coverage says how many expected days have a record (the rest are not evaluated, never absent)', async () => {
+      const { data } = await disabled.dashboard(viewer(HR), { period: 'month' });
+      // present.of counts stored expected days plus the 4 working days with no record.
+      expect(data.coverage.kpis).toEqual({ recorded: data.kpis.present.of! - 4, expected: data.kpis.present.of });
+      expect(data.kpis.absent).toBe(2);
+    });
+
+    it('an employee still sees only themselves ("myself" view)', async () => {
+      const { audience, data } = await disabled.dashboard(viewer(E1), {});
+      expect(audience.kind).toBe('SELF');
+      expect(data.filters.people.map((p) => p.id)).toEqual([E1]);
     });
   });
 

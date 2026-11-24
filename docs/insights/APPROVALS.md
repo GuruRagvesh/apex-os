@@ -1,8 +1,8 @@
 # Insights dashboards: approval sheet
 
-This sheet lists every rule and "Needs attention" threshold on the ten insights dashboards that you have not yet approved. All ten dashboards are switched off: each has its own switch in the `insights` setting, and every switch is off by default, so no one sees any of these numbers until you turn a dashboard on. To answer, mark each row **Approve**, **Change** (write the new rule or number) or **Reject**. A row you reject keeps the behaviour described in "If you say no". Where the docs and the code disagreed, this sheet follows the code (see the note at the end).
+This sheet lists every rule and "Needs attention" threshold on the ten insights dashboards that you have not yet approved. The ten dashboards are always on, as tabs of the Insights page (owner decision, 24 Nov 2026: the per-dashboard switches were removed). Who sees each tab is decided by role only, on the server. To answer, mark each row **Approve**, **Change** (write the new rule or number) or **Reject**. A row you reject keeps the behaviour described in "If you say no". Where the docs and the code disagreed, this sheet follows the code (see the note at the end).
 
-> **Two different "My attendance" pages.** The insights view at `/insights/attendance/me` belongs to the switched-off insights dashboards. It is separate from the existing My Attendance page at `/attendance`. That page is untouched by this work and keeps everything it shows today.
+> **Two different "My attendance" pages.** The insights view at `/insights/attendance/me` belongs to the Insights page (the Attendance tab, about the reader only). It is separate from the existing My Attendance page at `/attendance`. That page is untouched by this work and keeps everything it shows today.
 
 Roles in this sheet: **Admin** (includes Super admin), **HR** (a flag on a person of any role), **Manager**, **Team lead**, **Employee** (includes interns).
 
@@ -14,6 +14,11 @@ Roles in this sheet: **Admin** (includes Super admin), **HR** (a flag on a perso
 - A timer running for more than 10 hours is "long-running".
 - A long-running timer is counted only on a day inside the hours being shown.
 - Working days with no stored record count as expected, never as absent.
+- The dashboards are always on, controlled only by roles; the switches page, API and defaults were removed (24 Nov 2026).
+- Attendance, and Leave's day-record parts, read the stored day records in every processing mode (the same rows the attendance console counts). Days with no record are "Not evaluated", and "N of M days have a record" sits next to every rate and percentage (24 Nov 2026).
+- People: Headcount and On Probation are never marked "Needs attention"; those two checks moved to Data Health, People Missing Details (24 Nov 2026).
+- Data Health: People Missing Details also lists "no probation status", and is marked when anyone has no joining date, no probation status, or sign-in off with no end date (24 Nov 2026).
+- Assets: "Held by Leavers" is its own card and carries the leavers flag; Assigned is never marked for it. It replaces the Monthly Rent card; rent per month stays on Rent by Month (24 Nov 2026).
 - Rework Rate is shown with one decimal.
 - Sales drops the count of follow-ups whose date is not written clearly.
 - Active Projects = projects with a member among the people the reader can see (old rule, on Accounts and Projects and on Business Overview).
@@ -71,7 +76,7 @@ Roles in this sheet: **Admin** (includes Super admin), **HR** (a flag on a perso
 | Needs attention: Self-approvals | Marks the card when someone approved their own ticket. | More than 0. | Admin, HR | The card, never marked. | Approve: any self-approval is worth a look. | HN9 |
 | Needs attention: Timers Over 10 Hours | Marks the card when a forgotten timer is running. | More than 0. | Admin, HR | The card, never marked. | Approve. | HN9 |
 | Needs attention: Reviews Over 2 Days | Marks the card when slow reviews pile up. | More than 5. | Admin, HR | The card, never marked. | Approve as a starting point; review after one month of real data. | HN9 |
-| Needs attention: People Missing Details | Marks the card when many profiles are incomplete. | More than 10 people. | Admin, HR | The card, never marked. | Approve as a starting point; review after one month of real data. | HN9 |
+| Needs attention: People Missing Details | Marks the card when many profiles are incomplete, or anyone is missing from headcount checks. | More than 10 people; or anyone with no joining date, no probation status, or sign-in off with no end date (that part approved 24 Nov 2026, moved from People). | Admin, HR | The card marked only above 10 people. | Approve the "more than 10" threshold as a starting point; review after one month of real data. | HN9 |
 | Needs attention: Months Not Closed | Marks the card when month close falls behind. | More than 1 ended month not closed (the last one may still be closing). | Admin, HR | The card, never marked. | Approve. | HN9 |
 | Needs attention: Issues by Department and Type | Marks the chart when one department has many issues. | A department with more than 20 issues. | Admin, HR | The chart, never marked. | Approve as a starting point; review after one month of real data. | HN9 |
 | Needs attention: Open Issues Trend | Marks the chart when open issues went up. | The last month-end point is higher than the one before (any rise, even 1). | Admin, HR | The chart, never marked. | Approve as a starting point; a rise of 1 will mark it, so review after one month. | HN9 |
@@ -103,9 +108,7 @@ Roles in this sheet: **Admin** (includes Super admin), **HR** (a flag on a perso
 
 | Item | What it is (one plain sentence) | Proposed rule or threshold (exact) | Who can see it (roles) | If you say no, readers would see… | Recommendation | Ref |
 |---|---|---|---|---|---|---|
-| Needs attention: Headcount | Marks the card when someone could not be counted. | Anyone left out (no dates, or sign-in off with no end date). | Admin, HR | The card, never marked; the "left out" line still shows. | Approve. | NP6 |
 | Needs attention: Left | Marks the card when the company shrank in the period. | More people left than joined. | Admin, HR | The card, never marked. | Approve as a starting point; review after one month of real data. | NP6 |
-| Needs attention: On Probation | Marks the card when probation status is missing. | Anyone counted has no probation status. | Admin, HR | The card, never marked. | Approve. | NP6 |
 | Needs attention: Serving Notice | Marks the card when many are leaving. | Over 5% of headcount. | Admin, HR | The card, never marked. | Approve as a starting point; review after one month of real data. | NP6 |
 | Needs attention: Headcount by Department | Marks the chart when people have no department. | "No department" has anyone. | Admin, HR | The chart, never marked. | Approve. | NP6 |
 | Needs attention: Staff Type by Department | Marks the chart when people have no staff type. | "No type" has anyone. | Admin, HR | The chart, never marked. | Approve. | NP6 |
@@ -154,17 +157,16 @@ Roles in this sheet: **Admin** (includes Super admin), **HR** (a flag on a perso
 
 | Item | What it is (one plain sentence) | Proposed rule or threshold (exact) | Who can see it (roles) | If you say no, readers would see… | Recommendation | Ref |
 |---|---|---|---|---|---|---|
-| Needs attention: Assigned | Marks the card when leavers still hold items. | More than 0 items with someone who has left. | Admin, HR | The card, never marked. | Approve. | AN7 |
+| Needs attention: Held by Leavers | Marks the card when leavers still hold items. | More than 0 items with someone who has left. (The card and moving the flag off Assigned were approved 24 Nov 2026; this row is the threshold.) | Admin, HR | The card, never marked. | Approve. | AN7 |
 | Needs attention: In Repair | Marks the card when a repair drags on. | Any item in repair more than 30 days. | Admin, HR | The card, never marked. | Approve as a starting point; review after one month of real data. | AN7 |
 | Needs attention: Pending Requests | Marks the card when a request waits too long. | Any request waiting more than 7 days. | Admin, HR | The card, never marked. | Approve as a starting point; review after one month of real data. | AN7 |
-| Needs attention: Monthly Rent | Marks the card when a past month has unpaid rent. | The shown month is past and has more than 0 rent records not marked paid. | Admin, HR | The card, never marked. | Approve. | AN7 |
 | Needs attention: Rent by Month | Marks the chart when any past month has unpaid rent. | Any month before this one in the shown year has more than 0 records not marked paid. | Admin, HR | The chart, never marked. | Approve. | AN7 |
 | Needs attention: Assets by Status | Marks the chart when items need review. | More than 0 items need review. | Admin, HR | The chart, never marked. | Approve. | AN7 |
 | Needs attention: Assets in Repair by Department | Marks the chart when one group has many repairs. | Any group with more than 3 items in repair. | Admin, HR | The chart, never marked. | Approve as a starting point; review after one month of real data. | AN7 |
-| Department or person view | What a narrowed view counts. | Only items handed out to linked people in the view; Spare and Monthly Rent show "—" ("Whole company only"); In Repair counts in-repair items those people hold. Replaces the earlier rule where Total and In Repair showed "—". | Admin, HR | Total Assets and In Repair as "—" in any narrowed view (old rule). | Approve. | AN2, S4 |
+| Department or person view | What a narrowed view counts. | Only items handed out to linked people in the view; Spare shows "—" ("Whole company only") and Rent by Month is not shown; In Repair counts in-repair items those people hold. Replaces the earlier rule where Total and In Repair showed "—". | Admin, HR | Total Assets and In Repair as "—" in any narrowed view (old rule). | Approve. | AN2, S4 |
 | "Being returned" counts as Assigned | Where an item marked return-pending sits. | With people (Assigned). | Admin, HR | These items would be "Needs review". | Approve. | S2 |
 | Holder matched by exact ID only | How a holder is linked to a person. | By user ID or employee code only; a typed name or unknown ID is "Holder not in Apex" and needs a check. No name matching. | Admin, HR | Guessed links by name, which can be wrong. | Approve; this may differ from the Inventory screen, which guesses by name. | S3 |
-| Monthly Rent | Which rent counts for a month. | The sum of rent records for that month, paid or not; "—" with no records. | Admin, HR | Paid rent only. | Approve. | S5 |
+| Rent for a month (Rent by Month) | Which rent counts for a month. | The sum of rent records for that month, paid or not; a gap with no records. | Admin, HR | Paid rent only. | Approve. | S5 |
 | Groups never dropped | How unheld items are grouped. | Each department, "No department", "Holder not in Apex", "Unassigned"; groups add up to Total Assets. | Admin, HR | Unheld items missing from the department chart. | Approve. | AN3 |
 | Pending Requests | Which requests are waiting. | Status Submitted only; Approved is not waiting. | Admin, HR | You would need another rule. | Approve. | S7 |
 
@@ -194,7 +196,7 @@ Roles in this sheet: **Admin** (includes Super admin), **HR** (a flag on a perso
 
 ## Who can open each dashboard
 
-From `mayRead` in `insights-dashboards.ts`. A dashboard also needs its switch on.
+From `mayRead` in `insights-dashboards.ts`, enforced on the server (403). There are no switches.
 
 | Item | What it is (one plain sentence) | Proposed rule or threshold (exact) | Who can see it (roles) | If you say no, readers would see… | Recommendation | Ref |
 |---|---|---|---|---|---|---|

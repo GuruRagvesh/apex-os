@@ -37,7 +37,7 @@ import { PrismaService } from '../../src/prisma/prisma.service';
 import { TVAService } from '../../src/common/services/tva.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { TicketsInsightsService } from '../../src/modules/platform/insights/tickets/tickets-insights.service';
 import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
@@ -103,10 +103,7 @@ describe('I4N insights Work and Output Night Blue dashboard (PostgreSQL)', () =>
     const tva = new TVAService({ get: () => undefined } as any);
     jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
     const scopes = new InsightsScopeService(new OperationalHierarchyScopeService(prisma));
-    const availability = new InsightsAvailabilityService(
-      { get: async () => ({ tickets: true }) } as any,
-      { mode: async () => ({ mode: 'OFFICIAL' }) } as any,
-    );
+    const availability = new InsightsAccessService({ mode: async () => ({ mode: 'OFFICIAL' }) } as any);
     insights = new TicketsInsightsService(prisma, tva, scopes, availability);
 
     await prisma.$executeRawUnsafe(`
@@ -286,7 +283,7 @@ describe('I4N insights Work and Output Night Blue dashboard (PostgreSQL)', () =>
     it('company This month', async () => {
       const { data } = await insights.dashboard(viewer(ADM), { period: 'month' });
       expect(data!.kpis).toEqual({
-        totalHours: { seconds: 37.5 * H, longRunningTimers: 1, subLabel: 'includes 1 long-running timer' },
+        totalHours: { seconds: 37.5 * H, text: '37h 30m', longRunningTimers: 1, subLabel: 'includes 1 long-running timer' },
         outputsDelivered: null,
         avgHoursPerOutput: null,
         pendingApproval: 3,
@@ -301,7 +298,7 @@ describe('I4N insights Work and Output Night Blue dashboard (PostgreSQL)', () =>
     it('a timer running exactly 10 hours is not long-running; one over 10 hours is', async () => {
       const { data } = await insights.dashboard(viewer(TL), { period: 'month' });
       // E3: 1h closed + the running row of exactly 10h. Nothing over 10h.
-      expect(data!.kpis.totalHours).toEqual({ seconds: 11 * H, longRunningTimers: 0, subLabel: null });
+      expect(data!.kpis.totalHours).toEqual({ seconds: 11 * H, text: '11h', longRunningTimers: 0, subLabel: null });
       expect(data!.flags.totalHours).toBe(false);
     });
 
@@ -387,7 +384,7 @@ describe('I4N insights Work and Output Night Blue dashboard (PostgreSQL)', () =>
   describe('admin with a top-bar department (viewDepartmentId) plus page filters', () => {
     const topBar = (departmentId: string) => ({ ...viewer(ADM), viewDepartmentId: departmentId });
     const nobody = (data: any) => {
-      expect(data.kpis.totalHours).toEqual({ seconds: 0, longRunningTimers: 0, subLabel: null });
+      expect(data.kpis.totalHours).toEqual({ seconds: 0, text: '0h', longRunningTimers: 0, subLabel: null });
       expect(data.kpis.pendingApproval).toBe(0);
       expect(data.kpis.reworkRate).toEqual({ percent: null, reworked: 0, completed: 0 });
       expect(data.charts.hoursByDepartment).toEqual([]);

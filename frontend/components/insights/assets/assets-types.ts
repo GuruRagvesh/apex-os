@@ -2,7 +2,7 @@
 // Night Blue). Mirrors backend/src/modules/platform/insights/assets/assets-insights.types.ts
 // (AssetsDashboardData); the frontend never imports backend files.
 
-export type AssetsKpiKey = 'totalAssets' | 'assigned' | 'spare' | 'inRepair' | 'pendingRequests' | 'monthlyRent';
+export type AssetsKpiKey = 'totalAssets' | 'assigned' | 'spare' | 'inRepair' | 'pendingRequests' | 'heldByLeavers';
 export type AssetsChartKey = 'rentByMonth' | 'assetsByStatus' | 'byDepartmentAndType' | 'assetsVsHeadcount' | 'requestsTrend' | 'repairByDepartment';
 
 export interface AssetsGroupRow {
@@ -29,7 +29,6 @@ export interface AssetsDashboardData {
     sparePercent: number | null;
     inRepair: number;
     pendingRequests: { value: number; oldest: string | null };
-    monthlyRent: { rupees: number | null; records: number; paid: number } | null;
     heldByLeavers: number;
     longestRepairDays: number | null;
   };

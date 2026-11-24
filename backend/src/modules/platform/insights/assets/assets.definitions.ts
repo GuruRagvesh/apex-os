@@ -125,7 +125,7 @@ export function kindLabel(name: string | null | undefined): string | null {
 // ── Night Blue dashboard (one layout, six KPIs, six charts) ──────────────────
 
 /** KPI keys of the Night Blue assets dashboard, in hero order. */
-export const ASSETS_KPI_KEYS = ['totalAssets', 'assigned', 'spare', 'inRepair', 'pendingRequests', 'monthlyRent'] as const;
+export const ASSETS_KPI_KEYS = ['totalAssets', 'assigned', 'spare', 'inRepair', 'pendingRequests', 'heldByLeavers'] as const;
 export type AssetsKpiKey = (typeof ASSETS_KPI_KEYS)[number];
 
 /** Chart keys of the Night Blue assets dashboard, in slot order 1-6. */
@@ -175,7 +175,7 @@ export const DASHBOARD_NUMBERS: NumberDefinition[] = [
   { id: 'spare', label: 'Spare', info: 'Items marked available that nobody holds.', rule: 'Items marked AVAILABLE with no open hand-out (the old "Available" rule). Whole company only.' },
   { id: 'inRepair', label: 'In Repair', info: 'Items marked in repair, even if someone still holds them.', rule: 'Items marked IN_REPAIR. In a narrower view: those still handed out to people in it.' },
   { id: 'pendingRequests', label: 'Pending Requests', info: 'Asset requests still waiting for a decision.', rule: 'AssetRequest rows with status SUBMITTED whose requester is in the view (whole company: all of them).' },
-  { id: 'monthlyRent', label: 'Monthly Rent', info: 'Rent recorded for the chosen month, paid or not.', rule: 'Sum of AssetRentalPayment.monthlyRent for the chosen month, paid or not (S5). Whole company only; no records = "—".' },
+  { id: 'heldByLeavers', label: 'Held by Leavers', info: 'Items still handed out to people who have left.', rule: 'Assigned items (one open hand-out) whose holder has left as of today (holderHasLeft). Replaces the Monthly Rent card (owner decision, 24 Nov 2026): rent stays on Rent by Month, whose current-month bar is the same figure.' },
 ];
 
 export const DASHBOARD_CHARTS: Array<{ id: AssetsChartKey; title: string; rule: string }> = [
@@ -194,13 +194,13 @@ export const DASHBOARD_CHARTS: Array<{ id: AssetsChartKey; title: string; rule: 
  * Status: PROPOSED, awaiting owner approval. The thresholds are a first proposal.
  */
 export const ASSETS_FLAG_RULES = {
-  /** Assigned is flagged when more than this many counted items are still with people who have left. */
+  /** Held by Leavers is flagged when more than this many counted items are still with people who have left (moved from Assigned, owner decision 24 Nov 2026). */
   heldByLeaversAbove: 0,
   /** In Repair is flagged when any counted item has been in repair more than this many days. */
   repairDaysAbove: 30,
   /** Pending Requests is flagged when any waiting request was raised more than this many days ago. */
   requestWaitingDaysAbove: 7,
-  /** Monthly Rent (shown month) and Rent by Month (shown year) are flagged when a month before this one has more than this many rent records not marked paid. */
+  /** Rent by Month (shown year) is flagged when a month before this one has more than this many rent records not marked paid. */
   unpaidPastRecordsAbove: 0,
   /** Assets by Status is flagged when more than this many items need review. */
   needsReviewAbove: 0,
@@ -214,8 +214,6 @@ export interface AssetsFlagInput {
   repairDays: number[];
   /** Days each waiting request in the view has waited. */
   requestWaitDays: number[];
-  /** Unpaid records of the shown month when it is before this month; null otherwise or when rent is not shown. */
-  unpaidShownPastMonth: number | null;
   /** Unpaid records in months before this one within the shown year; null when rent is not shown. */
   unpaidPastInYear: number | null;
   needsReview: number;
@@ -227,11 +225,11 @@ export function assetsFlags(input: AssetsFlagInput): Record<AssetsKpiKey | Asset
   const r = ASSETS_FLAG_RULES;
   return {
     totalAssets: false,
-    assigned: input.heldByLeavers > r.heldByLeaversAbove,
+    assigned: false,
     spare: false,
     inRepair: input.repairDays.some((d) => d > r.repairDaysAbove),
     pendingRequests: input.requestWaitDays.some((d) => d > r.requestWaitingDaysAbove),
-    monthlyRent: input.unpaidShownPastMonth != null && input.unpaidShownPastMonth > r.unpaidPastRecordsAbove,
+    heldByLeavers: input.heldByLeavers > r.heldByLeaversAbove,
     rentByMonth: input.unpaidPastInYear != null && input.unpaidPastInYear > r.unpaidPastRecordsAbove,
     assetsByStatus: input.needsReview > r.needsReviewAbove,
     byDepartmentAndType: false,

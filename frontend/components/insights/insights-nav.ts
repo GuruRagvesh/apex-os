@@ -1,19 +1,21 @@
-// The insights dashboard registry, and the app-sidebar items built from it.
+// The Insights tab registry, and the one app-sidebar item built from it.
 //
-// INSIGHTS_DASHBOARDS feeds the insights-only dashboard switcher (the side
-// list inside the insights layout). A new dashboard adds ONE entry here, in
-// stack order by its number; the switcher and the sidebar need no other edit.
-// Stack order: 01, 02, 10, 04, 06, 03, 05, 07, 08, 09 (each branch appends its own).
-import { BriefcaseBusiness, Building2, CalendarCheck, CalendarOff, CalendarRange, Clock, FolderKanban, Laptop, ShieldCheck, ToggleRight, TrendingUp, Users, type LucideIcon } from 'lucide-react';
-import type { Availability, AudienceKind, DashboardKeyName } from './insights-types';
+// INSIGHTS_DASHBOARDS lists the ten tabs of the Insights page in number order,
+// 01 to 10. Each tab keeps its own address (href), so it can be bookmarked.
+// A new dashboard adds ONE entry here, in its number's place. The dashboards
+// are always on: who sees which tab is decided by role only (GET /insights/access,
+// enforced on the server with 403).
+import { BriefcaseBusiness, Building2, CalendarCheck, CalendarOff, Clock, FolderKanban, Laptop, LayoutDashboard, ShieldCheck, TrendingUp, Users, type LucideIcon } from 'lucide-react';
+import type { DashboardKeyName, InsightsAccess } from './insights-types';
 
 export interface InsightsDashboardEntry {
-  /** The dashboard's switch key. */
+  /** The dashboard key (matches the server's DashboardKey). */
   key: DashboardKeyName;
   /** "01" … "10". */
   number: string;
-  /** Short name shown in the switcher and the hero. */
+  /** Short name shown on the tab and in the dashboard's own hero. */
   label: string;
+  /** The tab's own address. */
   href: string;
   /** Flat icon, drawn white on a brand square. */
   icon: LucideIcon;
@@ -22,20 +24,25 @@ export interface InsightsDashboardEntry {
 export const INSIGHTS_DASHBOARDS: InsightsDashboardEntry[] = [
   { key: 'attendance', number: '01', label: 'Attendance', href: '/insights/attendance', icon: CalendarCheck },
   { key: 'leave', number: '02', label: 'Leave', href: '/insights/leave', icon: CalendarOff },
-  { key: 'dataHealth', number: '10', label: 'Data Health', href: '/insights/data-health', icon: ShieldCheck },
-  { key: 'tickets', number: '04', label: 'Work and Output', href: '/insights/tickets', icon: BriefcaseBusiness },
-  { key: 'people', number: '06', label: 'People', href: '/insights/people', icon: Users },
   { key: 'workday', number: '03', label: 'Workday', href: '/insights/workday', icon: Clock },
+  { key: 'tickets', number: '04', label: 'Work and Output', href: '/insights/tickets', icon: BriefcaseBusiness },
   { key: 'projects', number: '05', label: 'Accounts and Projects', href: '/insights/projects', icon: FolderKanban },
+  { key: 'people', number: '06', label: 'People', href: '/insights/people', icon: Users },
   { key: 'assets', number: '07', label: 'Assets', href: '/insights/assets', icon: Laptop },
   { key: 'sales', number: '08', label: 'Sales', href: '/insights/sales', icon: TrendingUp },
   { key: 'company', number: '09', label: 'Business Overview', href: '/insights/company', icon: Building2 },
+  { key: 'dataHealth', number: '10', label: 'Data Health', href: '/insights/data-health', icon: ShieldCheck },
 ];
 
-/** Switcher entries this user may open: the switch is on and the role may read it. */
-export function switcherEntries(availability: Availability | null | undefined): InsightsDashboardEntry[] {
-  if (!availability) return [];
-  return INSIGHTS_DASHBOARDS.filter((entry) => availability.dashboards?.[entry.key] === true);
+/** The tabs this person's role may open, in number order. Empty while access is unknown. */
+export function tabEntries(access: InsightsAccess | null | undefined): InsightsDashboardEntry[] {
+  if (!access) return [];
+  return INSIGHTS_DASHBOARDS.filter((entry) => access.dashboards?.[entry.key] === true);
+}
+
+/** The tab an address belongs to ("/insights/attendance/me" is the Attendance tab); null for "/insights" itself or an unknown address. */
+export function tabForPath(pathname: string): InsightsDashboardEntry | null {
+  return INSIGHTS_DASHBOARDS.find((e) => pathname === e.href || pathname.startsWith(`${e.href}/`)) ?? null;
 }
 
 export function entryFor(key: DashboardKeyName): InsightsDashboardEntry {
@@ -44,7 +51,7 @@ export function entryFor(key: DashboardKeyName): InsightsDashboardEntry {
   return entry;
 }
 
-// ── App sidebar (unchanged behaviour) ───────────────────────────────────────
+// ── App sidebar ─────────────────────────────────────────────────────────────
 
 export interface InsightsNavItem {
   href: string;
@@ -52,45 +59,10 @@ export interface InsightsNavItem {
   icon: LucideIcon;
 }
 
-/** The switches screen (/insights/switches), in the sidebar's Admin section. Super Admin only: the sidebar shows it only to them. */
-export const INSIGHTS_SWITCHES_NAV_ITEM: InsightsNavItem = { href: '/insights/switches', label: 'Insights switches', icon: ToggleRight };
+/** The one "Insights" item in the sidebar's Main section; it opens the person's first allowed tab. */
+export const INSIGHTS_NAV_ITEM: InsightsNavItem = { href: '/insights', label: 'Insights', icon: LayoutDashboard };
 
-interface InsightsNavEntry extends InsightsNavItem {
-  dashboard: DashboardKeyName;
-  /** analytics = the existing "Analytics" section; main = the "Main" section. */
-  section: 'analytics' | 'main';
-  audiences: AudienceKind[];
-}
-
-const ENTRIES: InsightsNavEntry[] = [
-  { dashboard: 'attendance', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/attendance', label: 'Attendance overview', icon: CalendarRange },
-  { dashboard: 'attendance', section: 'main', audiences: ['SELF'], href: '/insights/attendance/me', label: 'My attendance overview', icon: CalendarRange },
-  { dashboard: 'leave', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/leave', label: 'Leave overview', icon: CalendarOff },
-  { dashboard: 'tickets', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/tickets', label: 'Work and Output', icon: BriefcaseBusiness },
-  { dashboard: 'workday', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/workday', label: 'Workday overview', icon: Clock },
-  { dashboard: 'projects', section: 'analytics', audiences: ['TEAM', 'COMPANY'], href: '/insights/projects', label: 'Projects overview', icon: FolderKanban },
-  { dashboard: 'people', section: 'analytics', audiences: ['COMPANY'], href: '/insights/people', label: 'People overview', icon: Users },
-  { dashboard: 'assets', section: 'analytics', audiences: ['COMPANY'], href: '/insights/assets', label: 'Assets overview', icon: Laptop },
-  // Admins only: the availability flag for `sales` is false for HR (readers: ADMIN), so HR never sees it.
-  { dashboard: 'sales', section: 'analytics', audiences: ['COMPANY'], href: '/insights/sales', label: 'Sales overview', icon: TrendingUp },
-  // Admins only: the availability flag for `company` is false for HR (readers: ADMIN), so HR never sees it.
-  { dashboard: 'company', section: 'analytics', audiences: ['COMPANY'], href: '/insights/company', label: 'Business overview', icon: Building2 },
-  { dashboard: 'dataHealth', section: 'analytics', audiences: ['COMPANY'], href: '/insights/data-health', label: 'Data health', icon: ShieldCheck },
-];
-
-/**
- * Items to show, by section. Nothing while availability is unknown or every
- * switch is off. When the sidebar does not show its "Analytics" section to
- * this user (an HR-flag employee, for example), analytics items move to Main.
- */
-export function insightsNavItems(availability: Availability | null | undefined, analyticsSectionShown = true): { analytics: InsightsNavItem[]; main: InsightsNavItem[] } {
-  const result = { analytics: [] as InsightsNavItem[], main: [] as InsightsNavItem[] };
-  if (!availability) return result;
-  for (const entry of ENTRIES) {
-    if (availability.dashboards?.[entry.dashboard] !== true) continue;
-    if (!entry.audiences.includes(availability.audience)) continue;
-    const section = entry.section === 'analytics' && !analyticsSectionShown ? 'main' : entry.section;
-    result[section].push({ href: entry.href, label: entry.label, icon: entry.icon });
-  }
-  return result;
+/** The sidebar item, shown to anyone who may open at least one tab; null otherwise (or while access is unknown). */
+export function insightsNavItem(access: InsightsAccess | null | undefined): InsightsNavItem | null {
+  return tabEntries(access).length > 0 ? INSIGHTS_NAV_ITEM : null;
 }

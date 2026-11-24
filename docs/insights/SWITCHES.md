@@ -1,4 +1,6 @@
-# Insights switches screen
+# Insights switches screen (removed)
+
+> **Removed on 24 Nov 2026 (owner decision).** The dashboards are always on, as tabs of the Insights page, and access is by role only (`insights-dashboards.ts`, enforced on the server with 403). The switches page, its API and module, the sidebar item, the availability check and the ten switch defaults were removed. The stored `insights` settings row and the existing `INSIGHTS_SWITCH_CHANGED` audit entries were left in place; nothing was deleted from the database. The rest of this page is kept as history.
 
 The admin screen that turns each of the ten insights dashboards on or off. Approved design: `claude/night-blue/SWITCH_DESIGN.md`, Option B, with the owner's choices of 23 Nov 2026 (DECISIONS SW1–SW5).
 

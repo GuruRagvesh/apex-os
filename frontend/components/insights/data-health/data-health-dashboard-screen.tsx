@@ -14,12 +14,11 @@ import { ColumnChart, DepartmentColumnChart, DonutChart, HorizontalBarChart, Lin
 import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layout';
 import type { FilterOption } from '../filter-bar';
 import { formatDate, formatMonthShort, formatNumber } from '../format';
-import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
+import { InsightsQueryView } from '../insights-notes';
 import { entryFor } from '../insights-nav';
 import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { NB, NB_TEXT } from '../tokens';
-import { useInsightsAvailability } from '../use-insights-availability';
 import { dataHealthDashboardKey, getDataHealthDashboard } from './data-health-api';
 import type { DataHealthDashboardData, DataHealthDashboardQuery } from './data-health-types';
 
@@ -99,8 +98,8 @@ function kpisOf(data: DataHealthDashboardData | undefined, loading: boolean): Si
       icon: UserX,
       label: 'People Missing Details',
       value: k ? formatNumber(k.peopleMissing) : null,
-      subLabel: k ? 'Joining date, department, manager, shift or setup' : undefined,
-      info: 'Active people missing a joining date, department, manager, shift or setup.',
+      subLabel: k ? 'Profile details, incl. probation status' : undefined,
+      info: 'Active people missing a joining date, department, manager, shift, setup or probation status; also sign-in off with no end date.',
       flagged: flags?.peopleMissing,
       loading,
     },
@@ -292,11 +291,7 @@ function DataHealthDashboard() {
   );
 }
 
-/** /insights/data-health: waits for availability, then shows the dashboard or "Not available yet". */
+/** /insights/data-health: the Insights tab for this dashboard; the tab row shows it only to roles that may open it. */
 export function DataHealthDashboardScreen() {
-  const availability = useInsightsAvailability();
-  if (availability.isError) return <LoadFailed onRetry={() => void availability.refetch()} />;
-  if (!availability.data) return null;
-  if (availability.data.dashboards.dataHealth !== true) return <NotAvailable />;
   return <DataHealthDashboard />;
 }

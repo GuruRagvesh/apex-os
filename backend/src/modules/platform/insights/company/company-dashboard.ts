@@ -1,4 +1,4 @@
-import { countLongRunningTimers, longRunningTimersSubLabel } from '../insights-shared.definitions';
+import { countLongRunningTimers, formatTrackedHours, longRunningTimersSubLabel } from '../insights-shared.definitions';
 import { isRunning, type ProjectRow } from '../projects/projects.definitions';
 import type { DepartmentRef } from '../attendance/attendance-insights.types';
 import type { CompanyDashboardData } from './company-insights.types';
@@ -94,7 +94,7 @@ export function buildCompanyDashboard(input: CompanyDashboardInput): Omit<Compan
       businesses: null,
       activeAccounts: null,
       activeProjects: input.projects.filter((p) => isRunning(p, input.today)).length,
-      totalHours: { seconds, longRunningTimers, subLabel: longRunningTimersSubLabel(longRunningTimers) },
+      totalHours: { seconds, text: formatTrackedHours(seconds), longRunningTimers, subLabel: longRunningTimersSubLabel(longRunningTimers) },
       outputsDelivered: null,
       pendingApproval: { value: pending.length, overWait },
     },

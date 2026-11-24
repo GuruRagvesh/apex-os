@@ -26,7 +26,7 @@ export interface ProjectsDashboardData {
     /** Always null: not available yet. */
     activeAccounts: null;
     activeProjects: number;
-    totalHours: { seconds: number; longRunningTimers: number; subLabel: string | null };
+    totalHours: { seconds: number; /** The card's text, from formatTrackedHours (shared by 04, 05 and 09). */ text: string; longRunningTimers: number; subLabel: string | null };
     /** Always null: not available yet. */
     outputsDelivered: null;
     /** percent: percentOf(value, of), one decimal; null when there are no active projects. */

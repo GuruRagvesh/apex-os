@@ -98,16 +98,16 @@ describe('attendance dashboard (Night Blue) payload', () => {
 
   it('chart 1 and 5 have one bucket per key; days after "until" are null, never 0', () => {
     const out = buildAttendanceDashboard(input());
-    expect(out.charts.byDay.rows[2]).toEqual({ key: '2026-11-18', present: 2, leave: 0, absent: 1 });
-    expect(out.charts.byDay.rows[3]).toEqual({ key: '2026-11-19', present: 2, leave: 1, absent: 0 });
-    expect(out.charts.byDay.rows[0]).toEqual({ key: '2026-11-16', present: null, leave: null, absent: null });
-    expect(out.charts.byDay.rows[4]).toEqual({ key: '2026-11-20', present: null, leave: null, absent: null });
+    expect(out.charts.byDay.rows[2]).toEqual({ key: '2026-11-18', present: 2, leave: 0, absent: 1, notEvaluated: 0 });
+    expect(out.charts.byDay.rows[3]).toEqual({ key: '2026-11-19', present: 2, leave: 1, absent: 0, notEvaluated: 0 });
+    expect(out.charts.byDay.rows[0]).toEqual({ key: '2026-11-16', present: null, leave: null, absent: null, notEvaluated: null });
+    expect(out.charts.byDay.rows[4]).toEqual({ key: '2026-11-20', present: null, leave: null, absent: null, notEvaluated: null });
     expect(out.charts.lateTrend.rows.map((r) => r.late)).toEqual([null, null, 1, 1, null, null, null]);
   });
 
   it('charts 2, 3, 4 and 6 come from the same rows', () => {
     const out = buildAttendanceDashboard(input());
-    expect(out.charts.todayByStatus).toEqual({ date: '2026-11-19', status: { in: 1, inLate: 1, leave: 1, notIn: 0, toCheck: 0, expected: 3 } });
+    expect(out.charts.todayByStatus).toEqual({ date: '2026-11-19', status: { in: 1, inLate: 1, leave: 1, notIn: 0, toCheck: 0, notEvaluated: 0, expected: 3 } });
     expect(out.charts.presentVsExpected).toEqual([
       { id: 'da', name: 'Alpha', present: 2, expected: 2 },
       { id: 'db', name: 'Beta', present: 0, expected: 1 },
@@ -153,9 +153,9 @@ describe('attendance dashboard (Night Blue) payload', () => {
       input({ kind: 'year', key: '2026-2027', from: '2026-04-01', to: '2027-03-31', series: { bucket: 'month', keys: ['2026-10', '2026-11', '2026-12'] } }),
     );
     expect(out.charts.byDay.rows).toEqual([
-      { key: '2026-10', present: null, leave: null, absent: null },
-      { key: '2026-11', present: 4, leave: 1, absent: 1 },
-      { key: '2026-12', present: null, leave: null, absent: null },
+      { key: '2026-10', present: null, leave: null, absent: null, notEvaluated: null },
+      { key: '2026-11', present: 4, leave: 1, absent: 1, notEvaluated: 0 },
+      { key: '2026-12', present: null, leave: null, absent: null, notEvaluated: null },
     ]);
   });
 
@@ -184,7 +184,11 @@ describe('attendance dashboard (Night Blue) payload', () => {
       { id: 'db', name: 'Beta', present: 0, expected: 2 },
       { id: null, name: null, present: 0, expected: 1 },
     ]);
-    expect(today.charts.todayByStatus.status).toEqual({ in: 1, inLate: 1, leave: 1, notIn: 0, toCheck: 2, expected: 5 });
+    // The two days with no record are "Not evaluated" (as on the attendance console), not "To review".
+    expect(today.charts.todayByStatus.status).toEqual({ in: 1, inLate: 1, leave: 1, notIn: 0, toCheck: 0, notEvaluated: 2, expected: 5 });
+    // Coverage next to every rate: 3 of the 5 expected people have a record today.
+    expect(today.coverage.kpis).toEqual({ recorded: 3, expected: 5 });
+    expect(today.coverage.lastDay).toEqual({ recorded: 3, expected: 5 });
     // 2 of 5 is under 80%: the flag that stored rows alone (2 of 3) also raise, now on the honest total.
     expect(today.flags.present).toBe(true);
     // Not absent: a day with no record has not been checked (words table, "Absent").
@@ -378,5 +382,27 @@ describe('AttendanceInsightsService day reads (bounded, results unchanged)', () 
     expect(offLookup.userId).toEqual({ in: ['u1'] });
     // Working days 16, 17, 18 (19 is today); 17 is a stored weekly off: 2 days with no record.
     expect(data!.kpis.present).toEqual({ value: 0, of: 2, percent: 0, noResultDays: 2 });
+  });
+});
+
+describe('attendance dashboard: coverage (owner decision, 24 Nov 2026)', () => {
+  it('every part says how many expected days have a record; a calendar that cannot be read gives null, never a guess', () => {
+    const noResultDays = [
+      { userId: 'b2', businessDate: '2026-11-19' },
+      { userId: 'a2', businessDate: '2026-11-17' },
+    ];
+    const week = buildAttendanceDashboard(
+      input({ kind: 'week', key: '2026-11-16', from: '2026-11-16', to: '2026-11-22', hoursSpan: { from: '2026-11-16', to: '2026-11-19' }, noResultDays }),
+    );
+    const recorded = (span: { from: string; to: string }) =>
+      input().days.filter((d: any) => d.facts.expected && d.businessDate >= span.from && d.businessDate <= span.to).length;
+    const weekRecorded = recorded({ from: '2026-11-16', to: '2026-11-19' });
+    expect(week.coverage.kpis).toEqual({ recorded: weekRecorded, expected: weekRecorded + 2 });
+    expect(week.coverage.series).toEqual({ recorded: weekRecorded, expected: weekRecorded + 2 });
+    // A bucket with only days that have no record still shows them as "Not evaluated".
+    expect(week.charts.byDay.rows.find((r) => r.key === '2026-11-17')!.notEvaluated).toBe(1);
+
+    const unknown = buildAttendanceDashboard(input({ noResultDays: null }));
+    expect(unknown.coverage).toEqual({ kpis: null, avgHours: null, series: null, scatter: null, lastDay: null });
   });
 });

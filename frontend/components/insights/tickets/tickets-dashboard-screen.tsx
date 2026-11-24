@@ -19,12 +19,11 @@ import { ColumnChart, DepartmentColumnChart, DonutChart, HorizontalBarChart, Lin
 import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layout';
 import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, formatDate, formatDateWithDay, formatMonthShort, formatNumber } from '../format';
-import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
+import { InsightsQueryView } from '../insights-notes';
 import { entryFor } from '../insights-nav';
 import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { NB, NB_TEXT } from '../tokens';
-import { useInsightsAvailability } from '../use-insights-availability';
 import { getWorkDashboard, workDashboardKey } from './tickets-api';
 import type { WorkDashboardData, WorkDashboardQuery } from './tickets-types';
 
@@ -84,7 +83,7 @@ function kpisOf(data: WorkDashboardData | undefined, loading: boolean): Six<KpiC
     {
       icon: Clock3,
       label: 'Total Hours',
-      value: k ? formatHours(k.totalHours.seconds) : null,
+      value: k ? k.totalHours.text : null,
       subLabel: k ? k.totalHours.subLabel ?? 'Worker timers on tickets' : undefined,
       info: 'Worker timer hours on tickets started in the period; running timers count to now.',
       flagged: flags?.totalHours,
@@ -276,11 +275,7 @@ function WorkDashboard() {
   );
 }
 
-/** /insights/tickets: Work and Output. Waits for availability, then shows the dashboard or "Not available yet". */
+/** /insights/tickets: Work and Output. The Insights tab for this dashboard; the tab row shows it only to roles that may open it. */
 export function WorkDashboardScreen() {
-  const availability = useInsightsAvailability();
-  if (availability.isError) return <LoadFailed onRetry={() => void availability.refetch()} />;
-  if (!availability.data) return null;
-  if (availability.data.dashboards.tickets !== true) return <NotAvailable />;
   return <WorkDashboard />;
 }

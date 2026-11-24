@@ -1,6 +1,6 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { TVAService } from '../../src/common/services/tva.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { LONG_RUNNING_TIMER_HOURS, NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import * as dataHealthDefinitions from '../../src/modules/platform/insights/data-health/data-health.definitions';
@@ -65,6 +65,7 @@ describe('data health dashboard: flag rules (each boundary)', () => {
     longTimers: 0,
     slowReviews: 0,
     peopleMissing: 0,
+    headcountGaps: 0,
     monthsNotClosed: 0,
     departmentIssues: [],
     trendTotals: [],
@@ -95,6 +96,10 @@ describe('data health dashboard: flag rules (each boundary)', () => {
   it('people missing details: more than 10; months not closed: more than 1, unknown never', () => {
     expect(flagged({ peopleMissing: 10 })).toEqual([]);
     expect(flagged({ peopleMissing: 11 })).toEqual(['peopleMissing']);
+    // A headcount gap (no joining date, no probation status, sign-in off with no end)
+    // flags it at any count: moved here from People's Headcount and On Probation.
+    expect(flagged({ peopleMissing: 1, headcountGaps: 1 })).toEqual(['peopleMissing']);
+    expect(flagged({ peopleMissing: 1, headcountGaps: 0 })).toEqual([]);
     expect(flagged({ monthsNotClosed: 1 })).toEqual([]);
     expect(flagged({ monthsNotClosed: 2 })).toEqual(['monthsNotClosed']);
     expect(flagged({ monthsNotClosed: null })).toEqual([]);
@@ -160,7 +165,7 @@ describe('data health dashboard: payload', () => {
         { personId: 'u-x', createdAt: new Date('2026-11-03T05:00:00Z'), missing: [] },
         { personId: 'u-b', createdAt: new Date('2026-11-04T05:00:00Z'), missing: [] },
       ],
-      missingPeople: [{ userId: 'u-x' }, { userId: 'u-x2' }, { userId: 'u-b' }],
+      missingPeople: [{ userId: 'u-x', missing: ['DEPARTMENT'] }, { userId: 'u-x2', missing: ['DEPARTMENT'] }, { userId: 'u-b', missing: ['DEPARTMENT'] }],
     }));
     expect(built.kpis.ticketsMissingFields).toEqual({ value: 2, of: 4 });
     expect(built.kpis.peopleMissing).toBe(3);
@@ -254,20 +259,28 @@ describe('data health dashboard: payload', () => {
     expect(buildDataHealthDashboard(input()).percents).toEqual({ ticketsMissingFields: null });
   });
 
+  it('People Missing Details: a person with no probation status flags it even when few miss details', () => {
+    const calm = buildDataHealthDashboard(input({ missingPeople: [{ userId: 'u-a', missing: ['SHIFT'] }] }));
+    expect(calm.flags.peopleMissing).toBe(false);
+    const gap = buildDataHealthDashboard(input({ missingPeople: [{ userId: 'u-a', missing: ['PROBATION_STATUS'] }] }));
+    expect(gap.flags.peopleMissing).toBe(true);
+    const signInOff = buildDataHealthDashboard(input({ missingPeople: [{ userId: 'u-a', missing: ['SIGN_IN_OFF_NO_END'] }] }));
+    expect(signInOff.flags.peopleMissing).toBe(true);
+  });
+
   it('issues by type: the six KPI counts', () => {
-    const built = buildDataHealthDashboard(input({ missingPeople: [{ userId: 'u-a' }] }));
+    const built = buildDataHealthDashboard(input({ missingPeople: [{ userId: 'u-a', missing: ['SHIFT'] }] }));
     expect(built.charts.issuesByType).toEqual({
       ticketsMissingFields: 0, selfApprovals: 0, longTimers: 0, slowReviews: 0, peopleMissing: 1, monthsNotClosed: 7,
     });
   });
 });
 
-// ── Service: switch, roles, scope and filters ────────────────────────────────
+// ── Service: roles, scope and filters ────────────────────────────────
 
-function build(opts: { enabled?: boolean } = {}) {
-  const settings = { get: jest.fn().mockResolvedValue({ dataHealth: opts.enabled ?? false }) };
+function build(opts: { } = {}) {
   const processing = { mode: jest.fn().mockResolvedValue({ mode: 'OFFICIAL' }) };
-  const availability = new InsightsAvailabilityService(settings as any, processing as any);
+  const availability = new InsightsAccessService(processing as any);
   const hierarchy = { visibleUserIds: jest.fn().mockResolvedValue({ userIds: ['e-1', 'e-2'] }) };
   const scopes = new InsightsScopeService(hierarchy as any);
   const tva = new TVAService({ get: () => undefined } as any);
@@ -294,17 +307,17 @@ const employee = { id: 'e-1', role: { name: 'EMPLOYEE' }, isHR: false };
 const lead = { id: 'tl-1', role: { name: 'TEAM_LEAD' }, isHR: false };
 const manager = { id: 'm-1', role: { name: 'MANAGER' }, isHR: false };
 
-describe('data health dashboard: switch, roles and scope', () => {
-  it('404 while the switch is off for every role; nothing is read', async () => {
+describe('data health dashboard: roles and scope', () => {
+  it('always on: 403 for managers, team leads and employees; nothing is read', async () => {
     const { controller, prisma } = build();
-    for (const user of [admin, hr, manager, lead, employee]) {
-      await expect(controller.dashboard(user, {})).rejects.toBeInstanceOf(NotFoundException);
+    for (const user of [manager, lead, employee]) {
+      await expect(controller.dashboard(user, {})).rejects.toBeInstanceOf(ForbiddenException);
     }
     expect(prisma.ticket.findMany).not.toHaveBeenCalled();
   });
 
   it('employee, team lead and manager get 403 (company view only), with any filter; the service refuses them too', async () => {
-    const { controller, prisma } = build({ enabled: true });
+    const { controller, prisma } = build();
     for (const user of [employee, lead, manager]) {
       await expect(controller.dashboard(user, { departmentId: 'd-1', personId: 'e-2' })).rejects.toBeInstanceOf(ForbiddenException);
       await expect((controller as any).dataHealth.dashboard(user, {})).rejects.toBeInstanceOf(ForbiddenException);
@@ -315,7 +328,7 @@ describe('data health dashboard: switch, roles and scope', () => {
 
   it('HR and admin: tickets belong to the assignee, else the creator; timers to their user; everyone non-system', async () => {
     for (const user of [hr, admin]) {
-      const { controller, where } = build({ enabled: true });
+      const { controller, where } = build();
       const { data, audience } = await controller.dashboard(user, {});
       expect(audience).toEqual({ kind: 'COMPANY', departmentId: null, currentReportsOnly: false });
       const people = { isSystemAccount: false };
@@ -329,7 +342,7 @@ describe('data health dashboard: switch, roles and scope', () => {
   });
 
   it('Department and Person filters only narrow; an admin\'s top-bar department stays applied', async () => {
-    const { controller, where } = build({ enabled: true });
+    const { controller, where } = build();
     const result = await controller.dashboard(deptAdmin, { departmentId: 'd-1', personId: 'p-1' });
     const dept = { OR: [{ departmentId: 'd-9' }, { managedDepts: { some: { departmentId: 'd-9' } } }, { id: 'a-2' }] };
     const narrowed = { isSystemAccount: false, ...dept, departmentId: 'd-1', id: 'p-1' };
@@ -343,19 +356,19 @@ describe('data health dashboard: switch, roles and scope', () => {
 
   it('"No department" (the shared NO_DEPARTMENT_FILTER) narrows to people with no department, on top of the scope', async () => {
     expect('NO_DEPARTMENT_FILTER' in dataHealthDefinitions).toBe(false);
-    const { controller, where } = build({ enabled: true });
+    const { controller, where } = build();
     const result = await controller.dashboard(admin, { departmentId: NO_DEPARTMENT_FILTER });
     expect(where.ticketTimeLog[0].user).toEqual({ AND: [{ isSystemAccount: false }, { departmentId: null }] });
     expect(result.data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
     // Under a top-bar department it is added with AND, never merged into the scope's keys.
-    const narrowed = build({ enabled: true });
+    const narrowed = build();
     await narrowed.controller.dashboard(deptAdmin, { departmentId: NO_DEPARTMENT_FILTER });
     const dept = { OR: [{ departmentId: 'd-9' }, { managedDepts: { some: { departmentId: 'd-9' } } }, { id: 'a-2' }] };
     expect(narrowed.where.ticketTimeLog[0].user).toEqual({ AND: [{ isSystemAccount: false, ...dept }, { departmentId: null }] });
   });
 
   it('self-approvals: only tickets with a review cycle dated in the chosen year are read (review end, else start, else created)', async () => {
-    const { controller, where } = build({ enabled: true });
+    const { controller, where } = build();
     await controller.dashboard(admin, {});
     const yearStart = new Date('2026-04-01T00:00:00+05:30');
     const untilEnd = new Date('2026-11-20T00:00:00+05:30');
@@ -373,7 +386,7 @@ describe('data health dashboard: switch, roles and scope', () => {
   });
 
   it('a future year is refused', async () => {
-    const { controller } = build({ enabled: true });
+    const { controller } = build();
     await expect(controller.dashboard(admin, { fy: '2030-2031' })).rejects.toBeInstanceOf(BadRequestException);
   });
 });

@@ -144,7 +144,6 @@ export function buildAssetsDashboard(input: AssetsDashboardInput): Omit<AssetsDa
     if (r.paid) entry.paid += 1;
     rentByMonth.set(r.month, entry);
   }
-  const shown = rentByMonth.get(input.month);
   const unpaidIn = (month: string) => {
     const entry = rentByMonth.get(month);
     return entry ? entry.records - entry.paid : 0;
@@ -218,7 +217,6 @@ export function buildAssetsDashboard(input: AssetsDashboardInput): Omit<AssetsDa
       sparePercent: spare == null ? null : percentOf(spare, items.length),
       inRepair: countState('IN_REPAIR'),
       pendingRequests: { value: waiting.length, oldest },
-      monthlyRent: input.wholeCompany ? { rupees: shown ? shown.paise / 100 : null, records: shown?.records ?? 0, paid: shown?.paid ?? 0 } : null,
       heldByLeavers,
       longestRepairDays: repairDays.length ? Math.max(...repairDays) : null,
     },
@@ -248,7 +246,6 @@ export function buildAssetsDashboard(input: AssetsDashboardInput): Omit<AssetsDa
       heldByLeavers,
       repairDays,
       requestWaitDays: waiting.map((r) => dayDiff(r.raised, input.today)),
-      unpaidShownPastMonth: input.wholeCompany && input.month < todayMonth ? unpaidIn(input.month) : null,
       unpaidPastInYear: input.wholeCompany ? input.yearMonths.filter((m) => m < todayMonth).reduce((n, m) => n + unpaidIn(m), 0) : null,
       needsReview,
       repairByGroup: repairByDepartment.map((r) => r.inRepair),

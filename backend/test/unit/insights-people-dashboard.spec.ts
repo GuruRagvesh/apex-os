@@ -1,6 +1,6 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { TVAService } from '../../src/common/services/tva.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { PeopleInsightsService } from '../../src/modules/platform/insights/people/people-insights.service';
 import { PeopleInsightsController } from '../../src/modules/platform/insights/people/people-insights.controller';
@@ -144,16 +144,17 @@ describe('people dashboard: empty groups ("No department", "No type")', () => {
 });
 
 describe('people dashboard: flag rules (proposed) at their boundaries', () => {
-  const base: PeopleFlagInput = { headcount: 100, leftOut: 0, joined: 3, left: 3, servingNotice: 5, probationNotRecorded: 0, noDepartment: 0, noType: 0, trend: [100, 100] };
+  const base: PeopleFlagInput = { headcount: 100, joined: 3, left: 3, servingNotice: 5, noDepartment: 0, noType: 0, trend: [100, 100] };
   const flags = (over: Partial<PeopleFlagInput>) => peopleFlags({ ...base, ...over });
 
   it('nothing is flagged on a calm month', () => {
     expect(Object.values(flags({})).some(Boolean)).toBe(false);
   });
 
-  it('headcount: flagged when anyone is left out', () => {
-    expect(flags({ leftOut: 0 }).headcount).toBe(false);
-    expect(flags({ leftOut: 1 }).headcount).toBe(true);
+  it('headcount and on probation: never flagged here (moved to Data Health, People Missing Details, 24 Nov 2026)', () => {
+    const all = flags({ left: 99, servingNotice: 99, noDepartment: 9, noType: 9, trend: [100, 1] });
+    expect(all.headcount).toBe(false);
+    expect(all.onProbation).toBe(false);
   });
 
   it('left: flagged only when more left than joined', () => {
@@ -169,11 +170,6 @@ describe('people dashboard: flag rules (proposed) at their boundaries', () => {
     expect(flags({ headcount: 0, servingNotice: 1 }).servingNotice).toBe(false);
   });
 
-  it('on probation: flagged when anyone counted has no probation status', () => {
-    expect(flags({ probationNotRecorded: 1 }).onProbation).toBe(true);
-    expect(flags({ probationNotRecorded: null }).onProbation).toBe(false);
-  });
-
   it('headcount trend: a drop of exactly 5% is not flagged, more is; months ahead are skipped', () => {
     expect(flags({ trend: [100, 95, null, null] }).headcountTrend).toBe(false);
     expect(flags({ trend: [100, 94, null, null] }).headcountTrend).toBe(true);
@@ -182,7 +178,7 @@ describe('people dashboard: flag rules (proposed) at their boundaries', () => {
   });
 
   it('not-available cards are never flagged', () => {
-    const all = flags({ leftOut: 9, left: 99, servingNotice: 99, probationNotRecorded: 9, noDepartment: 9, noType: 9, trend: [100, 1] });
+    const all = flags({ left: 99, servingNotice: 99, noDepartment: 9, noType: 9, trend: [100, 1] });
     expect(all.peopleOnThreePlusAccounts || all.accountsVsHoursByPerson || all.probationEndingByDepartment).toBe(false);
   });
 
@@ -205,10 +201,9 @@ describe('people dashboard: flag rules (proposed) at their boundaries', () => {
   });
 });
 
-function build(opts: { enabled?: boolean } = {}) {
-  const settings = { get: jest.fn().mockResolvedValue({ people: opts.enabled ?? false }) };
+function build(opts: { } = {}) {
   const processing = { mode: jest.fn().mockResolvedValue({ mode: 'SHADOW' }) };
-  const availability = new InsightsAvailabilityService(settings as any, processing as any);
+  const availability = new InsightsAccessService(processing as any);
   const hierarchy = { visibleUserIds: jest.fn().mockResolvedValue({ userIds: ['e-1', 'e-2'] }) };
   const scopes = new InsightsScopeService(hierarchy as any);
   const tva = new TVAService({ get: () => undefined } as any);
@@ -233,20 +228,17 @@ const employee = { id: 'e-1', role: { name: 'EMPLOYEE' }, isHR: false };
 const lead = { id: 'tl-1', role: { name: 'TEAM_LEAD' }, isHR: false };
 const manager = { id: 'm-1', role: { name: 'MANAGER' }, isHR: false };
 
-describe('people dashboard endpoint: switch, roles, filters', () => {
-  it('404 while the switch is off; 403 for employees, team leads and managers; nothing is read', async () => {
-    const off = build();
-    for (const user of [admin, hr, lead, manager, employee]) await expect(off.controller.dashboard(user, {})).rejects.toBeInstanceOf(NotFoundException);
-    const on = build({ enabled: true });
+describe('people dashboard endpoint: roles, filters', () => {
+  it('always on: 403 for employees, team leads and managers; nothing is read', async () => {
+    const on = build();
     for (const user of [employee, lead, manager]) {
       await expect(on.controller.dashboard(user, { personId: user.id })).rejects.toBeInstanceOf(ForbiddenException);
     }
-    expect(off.prisma.user.findMany).not.toHaveBeenCalled();
     expect(on.prisma.user.findMany).not.toHaveBeenCalled();
   });
 
   it('HR: every non-system person; the filter choices come from the unfiltered scope', async () => {
-    const { controller, where } = build({ enabled: true });
+    const { controller, where } = build();
     const result = await controller.dashboard(hr, { period: 'month' });
     expect(result.audience.kind).toBe('COMPANY');
     expect(where.user).toEqual([{ isSystemAccount: false }, { isSystemAccount: false }]);
@@ -255,18 +247,18 @@ describe('people dashboard endpoint: switch, roles, filters', () => {
   });
 
   it('the Department and Person filters narrow; "No department" keeps only people with none', async () => {
-    const { controller, where } = build({ enabled: true });
+    const { controller, where } = build();
     await controller.dashboard(admin, { departmentId: 'd-a', personId: 'p-1' });
     expect(where.user[0]).toEqual({ isSystemAccount: false, departmentId: 'd-a', id: 'p-1' });
     expect(where.exitCase[0].user).toEqual(where.user[0]);
-    const none = build({ enabled: true });
+    const none = build();
     await none.controller.dashboard(admin, { departmentId: NO_DEPARTMENT_FILTER });
     expect(none.where.user[0]).toEqual({ AND: [{ isSystemAccount: false }, { departmentId: null }] });
     expect(NO_DEPARTMENT_FILTER).toBe('none');
   });
 
   it('"No department" under a top-bar department is added with AND, so the top-bar view is kept whole', async () => {
-    const { controller, where } = build({ enabled: true });
+    const { controller, where } = build();
     await controller.dashboard(deptAdmin, { departmentId: NO_DEPARTMENT_FILTER });
     const view = { isSystemAccount: false, OR: [{ departmentId: 'd-1' }, { managedDepts: { some: { departmentId: 'd-1' } } }, { id: 'a-2' }] };
     expect(where.user[0]).toEqual({ AND: [view, { departmentId: null }] });
@@ -276,7 +268,7 @@ describe('people dashboard endpoint: switch, roles, filters', () => {
   });
 
   it('periods: last month counts to its last day and reads no exit cases; the future is refused', async () => {
-    const { controller, prisma } = build({ enabled: true });
+    const { controller, prisma } = build();
     const { data } = await controller.dashboard(admin, { period: 'month', month: '2026-10' });
     expect(data!.period.until).toBe('2026-10-31');
     expect(data!.reachesToday).toBe(false);

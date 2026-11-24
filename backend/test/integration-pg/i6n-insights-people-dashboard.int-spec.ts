@@ -31,7 +31,7 @@ import { PrismaService } from '../../src/prisma/prisma.service';
 import { TVAService } from '../../src/common/services/tva.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { PeopleInsightsService } from '../../src/modules/platform/insights/people/people-insights.service';
 import { OPEN_EXIT_STATES } from '../../src/modules/platform/insights/people/people.definitions';
 import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
@@ -101,10 +101,7 @@ describe('I6N insights people Night Blue dashboard (PostgreSQL)', () => {
     const tva = new TVAService({ get: () => undefined } as any);
     jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
     const scopes = new InsightsScopeService(new OperationalHierarchyScopeService(prisma));
-    const availability = new InsightsAvailabilityService(
-      { get: async () => ({ people: true }) } as any,
-      { mode: async () => ({ mode: 'SHADOW' }) } as any,
-    );
+    const availability = new InsightsAccessService({ mode: async () => ({ mode: 'SHADOW' }) } as any);
     insights = new PeopleInsightsService(prisma, tva, scopes, availability);
 
     await prisma.$executeRawUnsafe(`
@@ -302,10 +299,10 @@ describe('I6N insights people Night Blue dashboard (PostgreSQL)', () => {
         peopleOnThreePlusAccounts: null,
       });
       expect(data!.flags).toEqual({
-        headcount: true, // HARI (no dates), JAI and UMA (sign-in off, no end date) are left out
+        headcount: false, // HARI (no dates), JAI and UMA are left out, but the flag moved to Data Health (24 Nov 2026)
         joined: false,
         left: false,
-        onProbation: true, // GAURI: no probation status recorded
+        onProbation: false, // GAURI has no probation status; the flag moved to Data Health (24 Nov 2026)
         servingNotice: true, // 2 of 15 is over 5%
         peopleOnThreePlusAccounts: false,
         joinersLeaversByMonth: false,

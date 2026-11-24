@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { addDays, assertBusinessDate, businessDateOf, dateOnly, daysBetween, financialYearPeriod, monthPeriod, reportingWeek } from '../insights-period';
 import type { Audience, DashboardPeriodKind, DashboardSpan, InsightsEnvelope, SeriesBucket } from '../attendance/attendance-insights.types';
 import { EMPTY_GROUP_LABEL, NO_DEPARTMENT_FILTER } from '../insights-shared.definitions';
@@ -70,7 +70,7 @@ export class WorkdayInsightsService {
     private readonly prisma: PrismaService,
     private readonly tva: TVAService,
     private readonly scopes: InsightsScopeService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
   /**
@@ -85,7 +85,7 @@ export class WorkdayInsightsService {
     // "No department" narrows further, to people whose department is empty (never wider).
     const extra: Record<string, unknown> = noDepartment ? { user: { departmentId: null } } : {};
     const period = this.dashboardPeriod(query);
-    const processing = await this.availability.processing();
+    const processing = await this.access.processing();
     const audience: Audience = {
       kind: base.audience,
       departmentId: base.audience === 'COMPANY' ? base.departmentId : null,
