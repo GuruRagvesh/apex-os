@@ -44,20 +44,6 @@ const DEFAULTS: Record<string, any> = {
     automaticEvaluationEnabled: false,
     officialWriteEnabled: false,
   },
-  // Insights dashboards, one switch each. Off: no sidebar item, and the
-  // dashboard's /api/insights/* routes answer 404.
-  insights: {
-    attendance: false,
-    leave: false,
-    workday: false,
-    tickets: false,
-    projects: false,
-    people: false,
-    assets: false,
-    sales: false,
-    company: false,
-    dataHealth: false,
-  },
   sla: { URGENT: 4, HIGH: 8, MEDIUM: 24, LOW: 72 },
   review_sla: { URGENT: 2, HIGH: 4, MEDIUM: 24, LOW: 48 },
   smtp: { host: '', port: '587', email: '', password: '' },

@@ -2,17 +2,16 @@ import { Controller, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { DashboardQueryDto } from '../insights.controller';
 import { ProjectsInsightsService } from './projects-insights.service';
 
 /**
- * Dashboard 05 (Accounts and Projects; switch key `projects`).
+ * Dashboard 05 (Accounts and Projects; dashboard key `projects`).
  *
  * Its own controller under the same /insights path, so the shared
  * InsightsController's constructor (and the tests that build it) stay as
- * they are. Same rules: GET only, JwtAuthGuard, no-store, 404 while the
- * `projects` switch is off, 403 for readers the switch does not cover.
+ * they are. Same rules: GET only, JwtAuthGuard, no-store, always on, 403 for readers whose role may not open it.
  * Who is counted is decided on the server from the signed-in user; the
  * dashboard's Department and Person filters only narrow it.
  *
@@ -26,13 +25,13 @@ import { ProjectsInsightsService } from './projects-insights.service';
 export class ProjectsInsightsController {
   constructor(
     private readonly projects: ProjectsInsightsService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
   @Get('projects/dashboard')
   @Header('Cache-Control', 'no-store')
   async dashboard(@CurrentUser() user: any, @Query() query: DashboardQueryDto) {
-    await this.availability.assertAvailable('projects', user);
+    this.access.assertMayRead('projects', user);
     return this.projects.dashboard(user, query);
   }
 

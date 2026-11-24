@@ -25,12 +25,16 @@ export interface Audience {
   currentReportsOnly: boolean;
 }
 
-/** Wrapper every data endpoint returns. `data` is null whenever processing is not OFFICIAL. */
+/**
+ * Wrapper every data endpoint returns. `data` is always sent: day records are
+ * read in every processing mode; `processing.official` says whether they are
+ * the official record.
+ */
 export interface InsightsEnvelope<T> {
   processing: ProcessingInfo;
   audience: Audience;
   generatedAt: string;
-  data: T | null;
+  data: T;
 }
 
 export interface OfCount {
@@ -56,6 +60,12 @@ export interface DashboardSpan {
   to: string;
 }
 
+/** Expected person-days in a span, and how many of them have a stored day record. */
+export interface Coverage {
+  recorded: number;
+  expected: number;
+}
+
 export interface AttendanceDashboardData {
   period: {
     kind: DashboardPeriodKind;
@@ -69,6 +79,20 @@ export interface AttendanceDashboardData {
   };
   /** Newest evaluation time of the day records on `until`, 'HH:mm' company time. */
   asOf: string | null;
+  /**
+   * "N of M days have a record" for each part of the page: of the expected
+   * person-days in that part's span, how many have a stored day record (the
+   * rest are "not evaluated", as on the attendance console, never absent).
+   * Shown next to every rate and percentage. Null when the company calendar
+   * could not be read.
+   */
+  coverage: {
+    kpis: Coverage | null;
+    avgHours: Coverage | null;
+    series: Coverage | null;
+    scatter: Coverage | null;
+    lastDay: Coverage | null;
+  };
   kpis: {
     /**
      * People on the Today period; person-days on longer periods. `of` counts
@@ -87,8 +111,8 @@ export interface AttendanceDashboardData {
     avgHours: { minutes: number | null; days: number; span: DashboardSpan };
   };
   charts: {
-    byDay: { bucket: SeriesBucket; rows: Array<{ key: string; present: number | null; leave: number | null; absent: number | null }> };
-    todayByStatus: { date: string; status: { in: number; inLate: number; leave: number; notIn: number; toCheck: number; expected: number } | null };
+    byDay: { bucket: SeriesBucket; rows: Array<{ key: string; present: number | null; leave: number | null; absent: number | null; notEvaluated: number | null }> };
+    todayByStatus: { date: string; status: { in: number; inLate: number; leave: number; notIn: number; toCheck: number; notEvaluated: number; expected: number } | null };
     presentVsExpected: Array<DepartmentRef & { present: number; expected: number }>;
     hoursVsLate: { span: DashboardSpan; rows: Array<DepartmentRef & { avgMinutes: number | null; late: number; people: number }> };
     lateTrend: { bucket: SeriesBucket; rows: Array<{ key: string; late: number | null }> };
@@ -111,9 +135,10 @@ export type DashboardKeyName =
   | 'attendance' | 'leave' | 'workday' | 'tickets' | 'projects'
   | 'people' | 'assets' | 'sales' | 'company' | 'dataHealth';
 
-export interface Availability {
+/** GET /insights/access: what this reader's role may open (no switches: the dashboards are always on). */
+export interface InsightsAccess {
   /** Whose numbers this user sees on team-level pages. */
   audience: 'SELF' | 'TEAM' | 'COMPANY';
-  /** True when the dashboard's switch is on AND this user may open it. */
+  /** True when this user's role may open the dashboard (the server answers 403 otherwise). */
   dashboards: Record<DashboardKeyName, boolean>;
 }

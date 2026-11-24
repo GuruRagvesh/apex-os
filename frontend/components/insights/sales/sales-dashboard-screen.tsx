@@ -18,12 +18,11 @@ import { ColumnChart, DepartmentColumnChart, DonutChart } from '../charts';
 import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layout';
 import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, formatDate, formatDateWithDay, formatMonthLong, formatMonthShort, formatNumber } from '../format';
-import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
+import { InsightsQueryView } from '../insights-notes';
 import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { entryFor } from '../insights-nav';
 import { NB, NB_TEXT } from '../tokens';
-import { useInsightsAvailability } from '../use-insights-availability';
 import { getSalesDashboard, salesDashboardKey } from './sales-api';
 import type { SalesDashboardData, SalesDashboardQuery } from './sales-types';
 
@@ -269,11 +268,7 @@ function SalesDashboard() {
   );
 }
 
-/** /insights/sales: admins only. Waits for availability, then shows the dashboard or "Not available yet". */
+/** /insights/sales: admins only. The Insights tab for this dashboard; the tab row shows it only to roles that may open it. */
 export function SalesDashboardScreen() {
-  const availability = useInsightsAvailability();
-  if (availability.isError) return <LoadFailed onRetry={() => void availability.refetch()} />;
-  if (!availability.data) return null;
-  if (availability.data.dashboards.sales !== true) return <NotAvailable />;
   return <SalesDashboard />;
 }

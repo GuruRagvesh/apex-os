@@ -49,7 +49,7 @@ import { PrismaService } from '../../src/prisma/prisma.service';
 import { TVAService } from '../../src/common/services/tva.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { TicketTimingService } from '../../src/common/services/ticket-timing.service';
 import { AccessPolicyService } from '../../src/common/services/access-policy.service';
 import { CompanyInsightsService } from '../../src/modules/platform/insights/company/company-insights.service';
@@ -117,10 +117,7 @@ describe('I9N insights Business Overview Night Blue dashboard (PostgreSQL)', () 
     const tva = new TVAService({ get: () => undefined } as any);
     jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
     const scopes = new InsightsScopeService(new OperationalHierarchyScopeService(prisma));
-    const availability = new InsightsAvailabilityService(
-      { get: async () => ({ company: true }) } as any,
-      { mode: async () => ({ mode: 'OFFICIAL' }) } as any,
-    );
+    const availability = new InsightsAccessService({ mode: async () => ({ mode: 'OFFICIAL' }) } as any);
     projects = new ProjectsInsightsService(prisma, tva, scopes, availability, new TicketTimingService(prisma, tva), new AccessPolicyService(prisma));
     tickets = new TicketsInsightsService(prisma, tva, scopes, availability);
     company = new CompanyInsightsService(tva, scopes, availability, projects, prisma);

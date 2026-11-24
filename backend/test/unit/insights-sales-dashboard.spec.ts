@@ -1,6 +1,6 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { TVAService } from '../../src/common/services/tva.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { mayRead } from '../../src/modules/platform/insights/insights-dashboards';
 import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
@@ -203,10 +203,9 @@ describe('sales dashboard: counting (pure)', () => {
 
 // ── Service and controller, with an in-memory Prisma ───────────────────────
 
-function build(opts: { enabled?: boolean; leads?: any[]; owners?: any[]; followups?: any[]; config?: Record<string, string> } = {}) {
-  const settings = { get: jest.fn().mockResolvedValue({ sales: opts.enabled ?? false }) };
+function build(opts: { leads?: any[]; owners?: any[]; followups?: any[]; config?: Record<string, string> } = {}) {
   const processing = { mode: jest.fn().mockResolvedValue({ mode: 'SHADOW' }) };
-  const availability = new InsightsAvailabilityService(settings as any, processing as any);
+  const availability = new InsightsAccessService(processing as any);
   const scopes = new InsightsScopeService({ visibleUserIds: jest.fn().mockResolvedValue({ userIds: ['e-1'] }) } as any);
   const tva = new TVAService({ get: (key: string) => opts.config?.[key] } as any);
   jest.spyOn(tva, 'now').mockImplementation(() => NOW);
@@ -226,19 +225,18 @@ const employee = { id: 'e-1', role: { name: 'EMPLOYEE' }, isHR: false };
 const manager = { id: 'm-1', role: { name: 'MANAGER' }, isHR: false };
 
 describe('GET /insights/sales/dashboard', () => {
-  it('404 while the switch is off; 403 for anyone but admins; nothing is read', async () => {
-    const off = build();
-    await expect(off.controller.dashboard(admin, {})).rejects.toBeInstanceOf(NotFoundException);
-    const on = build({ enabled: true });
+  it('always on: 403 for anyone but admins; nothing is read', async () => {
+    const on = build();
     for (const user of [employee, manager, hr]) {
       await expect(on.controller.dashboard(user, {})).rejects.toBeInstanceOf(ForbiddenException);
     }
     expect(on.prisma.lead.findMany).not.toHaveBeenCalled();
     expect(on.prisma.followUp.findMany).not.toHaveBeenCalled();
+    await expect(on.controller.dashboard(admin, {})).resolves.toHaveProperty('data');
   });
 
   it('whole company: every stored lead; deals are never read; the year April to March', async () => {
-    const { controller, prisma } = build({ enabled: true });
+    const { controller, prisma } = build();
     const { data } = await controller.dashboard(admin, {});
     const calls = prisma.lead.findMany.mock.calls.map((c: any[]) => c[0]);
     const period = calls.find((c: any) => !c.distinct);
@@ -255,7 +253,7 @@ describe('GET /insights/sales/dashboard', () => {
   });
 
   it('the year follows the company financial-year setting, not a fixed April start', async () => {
-    const { controller, prisma } = build({ enabled: true, config: { FINANCIAL_YEAR_START_MONTH: '12' } });
+    const { controller, prisma } = build({ config: { FINANCIAL_YEAR_START_MONTH: '12' } });
     const { data } = await controller.dashboard(admin, {});
     // 19 Nov 2026 with a December start falls in December 2025 to November 2026.
     expect(data!.charts.leadsByMonth).toMatchObject({ fy: '2025-2026', from: '2025-12-01', to: '2026-11-30' });
@@ -267,7 +265,7 @@ describe('GET /insights/sales/dashboard', () => {
   });
 
   it('"No department" (the shared value) adds "owner has no department" on top of the scope; offered only when an owner has none', async () => {
-    const { controller, prisma } = build({ enabled: true, owners: [{ owner: zara }, { owner: arjun }] });
+    const { controller, prisma } = build({ owners: [{ owner: zara }, { owner: arjun }] });
     const { data } = await controller.dashboard(deptAdmin, { departmentId: NO_DEPARTMENT_FILTER });
     const calls = prisma.lead.findMany.mock.calls.map((c: any[]) => c[0]);
     const where = calls.find((c: any) => !c.distinct).where.owner;
@@ -278,13 +276,12 @@ describe('GET /insights/sales/dashboard', () => {
     expect((prisma.followUp.findMany.mock.calls[0] as any[])[0].where.lead).toEqual({ owner: where });
     expect(data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
     expect(data!.filters.departments).toEqual([{ id: 'd-1', name: 'Sales' }, { id: NO_DEPARTMENT_FILTER, name: 'No department' }]);
-    const noneWithout = await build({ enabled: true, owners: [{ owner: zara }] }).controller.dashboard(admin, {});
+    const noneWithout = await build({ owners: [{ owner: zara }] }).controller.dashboard(admin, {});
     expect(noneWithout.data!.filters.departments).toEqual([{ id: 'd-1', name: 'Sales' }]);
   });
 
   it('the Person and Department filters narrow through the scope helper; the choices keep the whole scope', async () => {
     const { controller, prisma } = build({
-      enabled: true,
       owners: [{ owner: zara }, { owner: arjun }],
     });
     const { data } = await controller.dashboard(deptAdmin, { departmentId: 'd-9', personId: 'u-1' });
@@ -300,7 +297,7 @@ describe('GET /insights/sales/dashboard', () => {
   });
 
   it('periods: a future month or date is refused; a year is April to March', async () => {
-    const { controller } = build({ enabled: true });
+    const { controller } = build();
     await expect(controller.dashboard(admin, { period: 'month', month: '2026-12' })).rejects.toBeInstanceOf(BadRequestException);
     await expect(controller.dashboard(admin, { period: 'today', date: '2026-11-20' })).rejects.toBeInstanceOf(BadRequestException);
     const year = await controller.dashboard(admin, { period: 'year' });

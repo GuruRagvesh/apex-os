@@ -1,7 +1,7 @@
 // Formatting only. Numbers are never worked out in the browser: these helpers
 // turn what the server sent into text. null always renders as "—", never 0.
 import { formatCompanyDate, getCompanyNow } from '@/lib/company-date';
-import type { OfCount } from './insights-types';
+import type { Coverage, OfCount } from './insights-types';
 
 export const DASH = '—';
 
@@ -136,4 +136,17 @@ export function currentMonthKey(): string {
 export function formatDays(value: number | null | undefined): string {
   if (value == null) return `${DASH} days`;
   return `${formatNumber(value)} ${value === 1 ? 'day' : 'days'}`;
+}
+
+/**
+ * Record coverage, shown next to every rate built from stored day records:
+ * "28 of 40 days have a record" (or "people", for one day). Days without a
+ * record are "not evaluated", as on the attendance console, never absent.
+ */
+export function formatCoverage(coverage: Coverage | null | undefined, unit: 'days' | 'people' = 'days'): string {
+  if (!coverage) return 'record coverage unknown';
+  // "1 of 1 person has", "3 of 40 people have", "1 of 2 days has" (the verb follows the count of records).
+  const noun = coverage.expected === 1 ? (unit === 'people' ? 'person' : 'day') : unit;
+  const verb = coverage.recorded === 1 ? 'has' : 'have';
+  return `${formatNumber(coverage.recorded)} of ${formatNumber(coverage.expected)} ${noun} ${verb} a record`;
 }

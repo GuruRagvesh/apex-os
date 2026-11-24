@@ -37,7 +37,7 @@ import { PrismaService } from '../../src/prisma/prisma.service';
 import { TVAService } from '../../src/common/services/tva.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { TicketsInsightsService } from '../../src/modules/platform/insights/tickets/tickets-insights.service';
 import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
@@ -103,10 +103,7 @@ describe('I4N insights Work and Output Night Blue dashboard (PostgreSQL)', () =>
     const tva = new TVAService({ get: () => undefined } as any);
     jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
     const scopes = new InsightsScopeService(new OperationalHierarchyScopeService(prisma));
-    const availability = new InsightsAvailabilityService(
-      { get: async () => ({ tickets: true }) } as any,
-      { mode: async () => ({ mode: 'OFFICIAL' }) } as any,
-    );
+    const availability = new InsightsAccessService({ mode: async () => ({ mode: 'OFFICIAL' }) } as any);
     insights = new TicketsInsightsService(prisma, tva, scopes, availability);
 
     await prisma.$executeRawUnsafe(`

@@ -4,9 +4,9 @@ import { IsIn, IsOptional, Matches } from 'class-validator';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { AttendanceInsightsService } from './attendance/attendance-insights.service';
-import { InsightsAvailabilityService } from './insights-availability.service';
+import { InsightsAccessService } from './insights-access.service';
 import { DASHBOARD_KEYS, mayRead, readerKinds } from './insights-dashboards';
-import type { Availability } from './attendance/attendance-insights.types';
+import type { InsightsAccess } from './attendance/attendance-insights.types';
 
 /**
  * A single optional day. Not used by any route on this branch; kept because
@@ -58,8 +58,8 @@ export class DashboardQueryDto {
  * server by InsightsScopeService from the signed-in user; no request
  * parameter can widen the scope (the dashboard's Department and Person
  * filters only narrow it, and "No department" adds "department is empty"
- * on top). Each dashboard's routes
- * answer 404 while its flag in the `insights` setting is off.
+ * on top). The dashboards are always on; each route answers 403 to a role
+ * that may not open it (insights-dashboards.ts).
  */
 @ApiTags('Insights')
 @Controller('insights')
@@ -68,18 +68,15 @@ export class DashboardQueryDto {
 export class InsightsController {
   constructor(
     private readonly attendance: AttendanceInsightsService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
-  /** Which dashboards this user may open right now. Never 404. */
-  @Get('availability')
+  /** Which dashboards this user's role may open (the Insights tabs). Never 404. */
+  @Get('access')
   @Header('Cache-Control', 'no-store')
-  async getAvailability(@CurrentUser() user: any): Promise<Availability> {
-    const switches = await this.availability.switches();
+  getAccess(@CurrentUser() user: any): InsightsAccess {
     const kinds = readerKinds(user);
-    const dashboards = Object.fromEntries(
-      DASHBOARD_KEYS.map((key) => [key, switches[key] && mayRead(user, key)]),
-    ) as Availability['dashboards'];
+    const dashboards = Object.fromEntries(DASHBOARD_KEYS.map((key) => [key, mayRead(user, key)])) as InsightsAccess['dashboards'];
     const audience = kinds.includes('COMPANY') ? 'COMPANY' : kinds.includes('TEAM') ? 'TEAM' : 'SELF';
     return { audience, dashboards };
   }
@@ -88,7 +85,7 @@ export class InsightsController {
   @Get('attendance/dashboard')
   @Header('Cache-Control', 'no-store')
   async dashboard(@CurrentUser() user: any, @Query() query: DashboardQueryDto) {
-    await this.availability.assertAvailable('attendance', user);
+    this.access.assertMayRead('attendance', user);
     return this.attendance.dashboard(user, query);
   }
 }

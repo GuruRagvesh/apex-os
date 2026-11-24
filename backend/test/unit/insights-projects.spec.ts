@@ -1,8 +1,8 @@
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { TVAService } from '../../src/common/services/tva.service';
 import { TicketTimingService } from '../../src/common/services/ticket-timing.service';
 import { AccessPolicyService } from '../../src/common/services/access-policy.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { ProjectsInsightsService } from '../../src/modules/platform/insights/projects/projects-insights.service';
 import { ProjectsInsightsController } from '../../src/modules/platform/insights/projects/projects-insights.controller';
@@ -51,10 +51,9 @@ describe('project rules', () => {
   });
 });
 
-function build(opts: { enabled?: boolean; managed?: string[]; projects?: any[]; people?: any[]; peopleInScope?: number } = {}) {
-  const settings = { get: jest.fn().mockResolvedValue({ projects: opts.enabled ?? false }) };
+function build(opts: { managed?: string[]; projects?: any[]; people?: any[]; peopleInScope?: number } = {}) {
   const processing = { mode: jest.fn().mockResolvedValue({ mode: 'DISABLED' }) };
-  const availability = new InsightsAvailabilityService(settings as any, processing as any);
+  const availability = new InsightsAccessService(processing as any);
   const hierarchy = { visibleUserIds: jest.fn().mockResolvedValue({ userIds: ['e-1', 'e-2'] }) };
   const scopes = new InsightsScopeService(hierarchy as any);
   const tva = new TVAService({ get: () => undefined } as any);
@@ -107,7 +106,7 @@ const TOP_BAR_D1 = { isSystemAccount: false, OR: [{ departmentId: 'd-1' }, { man
  */
 describe('Active Projects selection (activeProjectsWhere)', () => {
   const select = async (user: any, filter: { departmentId?: string; personId?: string } = {}, managed: string[] = []) => {
-    const { service, scopes, prisma } = build({ enabled: true, managed });
+    const { service, scopes, prisma } = build({ managed });
     const base = await scopes.resolve(user);
     const noDepartment = filter.departmentId === NO_DEPARTMENT_FILTER;
     const scope = scopes.narrow(base, { departmentId: noDepartment ? null : filter.departmentId, personId: filter.personId });
@@ -163,31 +162,29 @@ describe('Active Projects selection (activeProjectsWhere)', () => {
     expect(scopeOf(topBar.where)).toEqual(membersOf({ ...TOP_BAR_D1, id: 'p-1' }));
     const team = await select(lead, { personId: 'e-2' });
     expect(scopeOf(team.where)).toEqual(membersOf({ id: { in: ['e-2'] } }));
-    const { service, scopes, prisma } = build({ enabled: true, peopleInScope: 0 });
+    const { service, scopes, prisma } = build({ peopleInScope: 0 });
     const base = await scopes.resolve(admin);
     expect(await service.activeProjectsWhere(admin, base, scopes.narrow(base, { personId: 'p-9' }))).toBeNull();
     expect(prisma.user.count).toHaveBeenCalled();
   });
 });
 
-describe('projects dashboard: switch and reads', () => {
-  it('answers 404 while the projects switch is off, for every role', async () => {
+describe('projects dashboard: roles and reads', () => {
+  it('always on: 403 for an employee; nothing is read', async () => {
     const { controller, prisma } = build();
-    for (const user of [admin, hr, lead, manager, employee]) {
-      await expect(controller.dashboard(user, {})).rejects.toBeInstanceOf(NotFoundException);
-    }
+    await expect(controller.dashboard(employee, {})).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.project.findMany).not.toHaveBeenCalled();
   });
 
   it('overdue tickets: only open tickets of running projects are read, never every ticket', async () => {
-    const { controller, prisma, where } = build({ enabled: true, projects: [{ id: 'P1', status: 'ACTIVE', startDate: null, endDate: null, createdAt: NOW, department: null }] });
+    const { controller, prisma, where } = build({ projects: [{ id: 'P1', status: 'ACTIVE', startDate: null, endDate: null, createdAt: NOW, department: null }] });
     await controller.dashboard(admin, {});
     expect(prisma.ticket.findMany).toHaveBeenCalledTimes(1);
     expect(where.ticket[0]).toMatchObject({ projectId: { in: ['P1'] }, status: { in: [...OPEN_STATUSES] } });
   });
 
   it('no running project: no ticket read at all', async () => {
-    const { controller, prisma } = build({ enabled: true });
+    const { controller, prisma } = build();
     await controller.dashboard(admin, {});
     expect(prisma.ticket.findMany).not.toHaveBeenCalled();
   });
@@ -197,7 +194,7 @@ describe('projects dashboard: switch and reads', () => {
       { id: 'p-1', name: 'Ada', department: { id: 'd-1', name: 'Alpha' } },
       { id: 'p-2', name: 'Bo', department: null },
     ];
-    const { controller, where } = build({ enabled: true, people });
+    const { controller, where } = build({ people });
     const { data } = await controller.dashboard(deptAdmin, { departmentId: NO_DEPARTMENT_FILTER });
     expect(data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
     expect(data!.filters.departments).toEqual([{ id: 'd-1', name: 'Alpha' }, { id: NO_DEPARTMENT_FILTER, name: 'No department' }]);

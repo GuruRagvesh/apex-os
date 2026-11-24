@@ -56,7 +56,6 @@ import { EventsModule } from './modules/platform/events/events.module';
 import { AnalyticsModule } from './modules/platform/analytics/analytics.module';
 import { ReviewQueueModule } from './modules/platform/review-queue/review-queue.module';
 import { InsightsModule } from './modules/platform/insights/insights.module';
-import { InsightsSwitchesModule } from './modules/platform/insights/switches/insights-switches.module';
 
 import { AppThrottlerGuard } from './shared/guards/app-throttler.guard';
 
@@ -121,7 +120,6 @@ const isTest = process.env.NODE_ENV === 'test';
     AnalyticsModule,
     ReviewQueueModule,
     InsightsModule,
-    InsightsSwitchesModule,
   ],
 })
 export class AppModule {}

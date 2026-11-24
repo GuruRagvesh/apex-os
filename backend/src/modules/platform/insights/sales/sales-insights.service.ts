@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { mayRead } from '../insights-dashboards';
 import { addDays, assertBusinessDate, financialYearPeriod, monthPeriod, reportingWeek } from '../insights-period';
 import type { Audience, InsightsEnvelope } from '../attendance/attendance-insights.types';
@@ -41,7 +41,7 @@ export class SalesInsightsService {
     private readonly prisma: PrismaService,
     private readonly tva: TVAService,
     private readonly scopes: InsightsScopeService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
   /**
@@ -57,7 +57,7 @@ export class SalesInsightsService {
     const noDepartment = query.departmentId === NO_DEPARTMENT_FILTER;
     const scope = this.scopes.narrow(base, { departmentId: noDepartment ? null : query.departmentId, personId: query.personId });
     const period = this.dashboardPeriod(query);
-    const processing = await this.availability.processing();
+    const processing = await this.access.processing();
     const audience: Audience = { kind: 'COMPANY', departmentId: base.departmentId, currentReportsOnly: false };
 
     // "No department" only narrows: "owner has no department" is ANDed onto the scope, never merged into it.

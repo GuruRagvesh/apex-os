@@ -18,12 +18,11 @@ import { ColumnChart, DepartmentColumnChart, DonutChart, HorizontalBarChart, Lin
 import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layout';
 import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, formatDate, formatMonthLong, formatMonthShort, formatNumber, formatRupees, formatYearSpan } from '../format';
-import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
+import { InsightsQueryView } from '../insights-notes';
 import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { entryFor } from '../insights-nav';
 import { NB, NB_TEXT } from '../tokens';
-import { useInsightsAvailability } from '../use-insights-availability';
 import { assetsDashboardKey, getAssetsDashboard } from './assets-api';
 import type { AssetsDashboardData, AssetsDashboardQuery } from './assets-types';
 
@@ -303,11 +302,7 @@ function AssetsDashboard() {
   );
 }
 
-/** /insights/assets: waits for availability, then shows the dashboard or "Not available yet". */
+/** /insights/assets: the Insights tab for this dashboard; the tab row shows it only to roles that may open it. */
 export function AssetsDashboardScreen() {
-  const availability = useInsightsAvailability();
-  if (availability.isError) return <LoadFailed onRetry={() => void availability.refetch()} />;
-  if (!availability.data) return null;
-  if (availability.data.dashboards.assets !== true) return <NotAvailable />;
   return <AssetsDashboard />;
 }

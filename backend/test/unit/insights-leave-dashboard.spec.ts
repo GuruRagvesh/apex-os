@@ -1,6 +1,6 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { TVAService } from '../../src/common/services/tva.service';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { InsightsScopeService } from '../../src/modules/platform/insights/insights-scope.service';
 import { EMPTY_GROUP_LABEL, NO_DEPARTMENT_FILTER, percentOf } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { APPROVED_LEAVE_REASONS, OFF_STATUSES } from '../../src/modules/platform/insights/attendance/attendance.definitions';
@@ -275,12 +275,11 @@ describe('buildLeaveDashboard', () => {
   });
 });
 
-// ── Service and controller: switch, roles and scope ─────────────────────────
+// ── Service and controller: roles and scope ─────────────────────────
 
-function build(opts: { enabled?: boolean; leaveRows?: any[]; getDurationForRequest?: jest.Mock } = {}) {
-  const settings = { get: jest.fn().mockResolvedValue({ leave: opts.enabled ?? false }) };
+function build(opts: { leaveRows?: any[]; getDurationForRequest?: jest.Mock } = {}) {
   const processing = { mode: jest.fn().mockResolvedValue({ mode: 'OFFICIAL' }) };
-  const availability = new InsightsAvailabilityService(settings as any, processing as any);
+  const availability = new InsightsAccessService(processing as any);
   const hierarchy = { visibleUserIds: jest.fn().mockResolvedValue({ userIds: ['e-1', 'e-2'] }) };
   const scopes = new InsightsScopeService(hierarchy as any);
   const tva = new TVAService({ get: () => undefined } as any);
@@ -303,7 +302,9 @@ function build(opts: { enabled?: boolean; leaveRows?: any[]; getDurationForReque
     dailyAttendance: model('dailyAttendance'),
   };
   const leaveBalance = { getLeaveBalance: jest.fn(), getDurationForRequest: opts.getDurationForRequest ?? jest.fn() };
-  const service = new LeaveInsightsService(prisma as any, tva, scopes, availability, leaveBalance as any);
+  // Coverage of stored day records comes from the Attendance insights service (its own tests cover it).
+  const attendance = { coverage: jest.fn().mockResolvedValue({ recorded: 0, expected: 0 }) };
+  const service = new LeaveInsightsService(prisma as any, tva, scopes, availability, leaveBalance as any, attendance as any);
   const controller = new LeaveInsightsController(service, availability);
   return { controller, prisma, where, leaveBalance };
 }
@@ -312,18 +313,16 @@ const admin = { id: 'a-1', role: { name: 'ADMIN' }, isHR: false };
 const employee = { id: 'e-1', role: { name: 'EMPLOYEE' }, isHR: false };
 const lead = { id: 'tl-1', role: { name: 'TEAM_LEAD' }, isHR: false };
 
-describe('leave dashboard endpoint: switch, roles and scope', () => {
-  it('404 while the switch is off; 403 for an employee when it is on, whatever filter they send', async () => {
-    const off = build();
-    await expect(off.controller.dashboard(admin, {})).rejects.toBeInstanceOf(NotFoundException);
-    const on = build({ enabled: true });
+describe('leave dashboard endpoint: roles and scope', () => {
+  it('always on: 403 for an employee, whatever filter they send', async () => {
+    const on = build();
     await expect(on.controller.dashboard(employee, {})).rejects.toBeInstanceOf(ForbiddenException);
     await expect(on.controller.dashboard(employee, { personId: 'e-2' })).rejects.toBeInstanceOf(ForbiddenException);
     expect(on.prisma.leaveRequest.findMany).not.toHaveBeenCalled();
   });
 
   it('a team lead: every read is limited to their people; a Person filter outside the team leaves nobody', async () => {
-    const { controller, where } = build({ enabled: true });
+    const { controller, where } = build();
     await controller.dashboard(lead, { personId: 'x-9' });
     for (const w of [...where.leaveRequest, ...where.dailyAttendance]) expect(w.userId).toEqual({ in: [] });
     // the filter choices use the whole team; the headcount uses the narrowed one
@@ -331,7 +330,7 @@ describe('leave dashboard endpoint: switch, roles and scope', () => {
   });
 
   it('"No department" narrows every read to people with no department', async () => {
-    const { controller, where } = build({ enabled: true });
+    const { controller, where } = build();
     const { data } = await controller.dashboard(admin, { departmentId: NO_DEPARTMENT_FILTER });
     // Added with AND on top of the reader's scope, never spread over it.
     for (const w of [...where.leaveRequest, ...where.dailyAttendance]) {
@@ -343,7 +342,7 @@ describe('leave dashboard endpoint: switch, roles and scope', () => {
   });
 
   it('with nothing stored: request counts are 0, day-record numbers are "—", periods in company time', async () => {
-    const { controller } = build({ enabled: true });
+    const { controller } = build();
     const { data } = await controller.dashboard(admin, {});
     expect(data!.period).toEqual({ kind: 'month', key: '2026-11', from: '2026-11-01', to: '2026-11-30', until: '2026-11-18' });
     expect(data!.nextWeek).toEqual({ from: '2026-11-23', to: '2026-11-29' });
@@ -356,13 +355,13 @@ describe('leave dashboard endpoint: switch, roles and scope', () => {
   });
 
   it('refuses a future period', async () => {
-    const { controller } = build({ enabled: true });
+    const { controller } = build();
     await expect(controller.dashboard(admin, { period: 'month', month: '2026-12' })).rejects.toThrow('future');
     await expect(controller.dashboard(admin, { period: 'week', date: '2026-11-25' })).rejects.toThrow('future');
   });
 
   it('a top-bar department and "No department": both kept, combined with AND', async () => {
-    const { controller, where } = build({ enabled: true });
+    const { controller, where } = build();
     await controller.dashboard({ ...admin, viewDepartmentId: 'd-top' }, { departmentId: NO_DEPARTMENT_FILTER });
     for (const w of where.leaveRequest) {
       expect(w.AND[0].user.OR).toEqual(expect.arrayContaining([{ departmentId: 'd-top' }, { id: 'a-1' }]));
@@ -371,7 +370,7 @@ describe('leave dashboard endpoint: switch, roles and scope', () => {
   });
 
   it('day records: only leave rows are loaded; the other days are only counted per date', async () => {
-    const { controller, prisma } = build({ enabled: true });
+    const { controller, prisma } = build();
     await controller.dashboard(admin, { period: 'year' });
     expect(prisma.dailyAttendance.findMany).toHaveBeenCalledTimes(1);
     const rows = prisma.dailyAttendance.findMany.mock.calls[0][0].where;
@@ -405,7 +404,7 @@ describe('leave dashboard endpoint: switch, roles and scope', () => {
       ...Array.from({ length: 10 }, (_, i) => row(`x${i}`, `u${i + 2}`, '2026-11-03')),
       row('s1', 'u1', '2026-11-04', { paidDays: 1, unpaidDays: 0 }), // settled: never measured
     ];
-    const { controller } = build({ enabled: true, leaveRows, getDurationForRequest });
+    const { controller } = build({ leaveRows, getDurationForRequest });
     const { data } = await controller.dashboard(admin, {});
     expect(getDurationForRequest).toHaveBeenCalledTimes(12);
     expect(most).toBeLessThanOrEqual(4);
@@ -415,7 +414,7 @@ describe('leave dashboard endpoint: switch, roles and scope', () => {
   });
 
   it('never calls getLeaveBalance', async () => {
-    const { controller, leaveBalance } = build({ enabled: true });
+    const { controller, leaveBalance } = build();
     await controller.dashboard(admin, {});
     expect(leaveBalance.getLeaveBalance).not.toHaveBeenCalled();
   });

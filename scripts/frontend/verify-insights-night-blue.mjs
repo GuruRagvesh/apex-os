@@ -107,12 +107,12 @@ for (const screen of screens) {
   check(`${rel(screen)}: every flag comes from the server payload`, flagged.length === 12 && flagged.every((f) => /^flags\?\.\w+$/.test(f)), flagged.join(' | '));
 }
 
-// ── Registry: every switcher entry has a route ─────────────────────────────
+// ── Registry: every Insights tab has a route ────────────────────────────────
 const nav = read(path.join(kitDir, 'insights-nav.ts'));
 const entries = [...nav.matchAll(/\{ key: '(\w+)', number: '(\d\d)', label: '([^']+)', href: '([^']+)'/g)];
 check('registry: at least one dashboard', entries.length > 0);
 const numbers = entries.map((e) => e[2]);
-check('registry: switcher lists dashboards in number order (01 to 10)', numbers.length === 10 && numbers.every((n, i) => Number(n) === i + 1), numbers.join(','));
+check('registry: Insights tabs in number order (01 to 10)', numbers.length === 10 && numbers.every((n, i) => Number(n) === i + 1), numbers.join(','));
 check('Total Hours shows the server text (one shared formatter) on 04, 05 and 09', ['tickets/tickets-dashboard-screen.tsx', 'projects/projects-dashboard-screen.tsx', 'company/company-dashboard-screen.tsx'].every((f) => read(path.join(kitDir, f)).includes('value: k ? k.totalHours.text : null')));
 // Plain zeros: the app font's 0 is slashed. Every insights page takes digits from
 // the plain-zero faces (NB_FONT on the insights root); nothing in the kit picks its own font.
@@ -128,7 +128,14 @@ for (const [, key, , , href] of entries) {
   const page = path.join(root, 'frontend/app/(dashboard)', href, 'page.tsx');
   check(`registry: ${key} has a page at ${href}`, fs.existsSync(page));
 }
-check('switcher lives in the insights layout', read(path.join(root, 'frontend/app/(dashboard)/insights/layout.tsx')).includes('InsightsShell') && read(path.join(kitDir, 'insights-shell.tsx')).includes('<DashboardSwitcher'));
+{
+  const shell = read(path.join(kitDir, 'insights-shell.tsx'));
+  check('Insights page: the layout uses InsightsShell with a hero titled "Insights" and a tab row', read(path.join(root, 'frontend/app/(dashboard)/insights/layout.tsx')).includes('InsightsShell') && shell.includes('data-nb="insights-hero"') && />\s*Insights\s*</.test(shell) && shell.includes('<TabRow'));
+  check('Insights page: tabs come from the role-based access (no switches)', shell.includes('useInsightsAccess') && shell.includes('tabEntries('));
+  check('Insights page: the tab row scrolls sideways on narrow screens', /data-nb="insights-tabs"[^>]*overflow-x-auto/.test(shell));
+  check('Insights page: /insights and old addresses open the first allowed tab', fs.existsSync(path.join(root, 'frontend/app/(dashboard)/insights/page.tsx')) && fs.existsSync(path.join(root, 'frontend/app/(dashboard)/insights/[...rest]/page.tsx')) && shell.includes('router.replace(target)'));
+  check('no left dashboard list and no switches screen', !fs.existsSync(path.join(kitDir, 'dashboard-switcher.tsx')) && !fs.existsSync(path.join(kitDir, 'switches')));
+}
 
 // ── Design rules ───────────────────────────────────────────────────────────
 const nonToken = files.filter((f) => !f.endsWith('tokens.ts'));

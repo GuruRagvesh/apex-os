@@ -77,7 +77,7 @@ function average(values: number[]): number | null {
   return values.length ? round1(sum(values) / values.length) : null;
 }
 
-export function buildLeaveDashboard(input: LeaveDashboardInput): Omit<LeaveDashboardData, 'filters' | 'dayRecordsOfficial'> {
+export function buildLeaveDashboard(input: LeaveDashboardInput): Omit<LeaveDashboardData, 'filters' | 'dayRecordsOfficial' | 'dayRecordCoverage'> {
   const { period } = input;
   const headcount = input.people.length;
   const userDepartment = <T extends { userId: string }>(row: T) => input.departmentOf(row.userId);

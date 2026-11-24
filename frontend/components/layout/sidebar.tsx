@@ -19,8 +19,8 @@ import { useRouter } from 'next/navigation';
 import { UserAvatar } from '@apex/shared-ui/components/user-avatar';
 import { motion } from 'motion/react';
 import { markDeliberateSignOut } from '@/lib/return-path';
-import { useInsightsAvailability } from '@/components/insights/use-insights-availability';
-import { INSIGHTS_SWITCHES_NAV_ITEM, insightsNavItems } from '@/components/insights/insights-nav';
+import { useInsightsAccess } from '@/components/insights/use-insights-access';
+import { insightsNavItem } from '@/components/insights/insights-nav';
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -130,8 +130,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
     enabled: !!user,
   });
   const workStatus = (workdayData as any)?.session?.status ?? 'OFFLINE';
-  // Insights dashboards: nothing new shows while every switch is off.
-  const insightsAvailability = useInsightsAvailability().data;
+  // Insights: one Main-section item for anyone whose role may open at least one tab.
+  const insightsItem = insightsNavItem(useInsightsAccess().data);
   // The footer identity is a shortcut to the signed-in person's complete
   // Users & Roles record. Keep the personal dashboard as a safe hydration
   // fallback only until the user id is available.
@@ -227,7 +227,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   const showTeam      = isTeamLead;
   const showReports   = isTeamLead;
   const showAdminSect = isAdmin;
-  const insightsNav = insightsNavItems(insightsAvailability, showReports);
 
   // Workspace module switcher (HRMS / Sales CRM) — separate "rooms" from the main
   // Apex OS execution workspace, gated independently of the main nav above.
@@ -458,8 +457,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
       <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
         <SectionLabel>Main</SectionLabel>
 
-        {mainNav.map((item) => <NavItem key={item.href} {...item} />)}
-        {insightsNav.main.map((item) => <NavItem key={item.href} {...item} />)}
+        {(insightsItem ? [...mainNav, insightsItem] : mainNav).map((item) => <NavItem key={item.href} {...item} />)}
 
         {/* Team — team leads and above */}
         {showTeam && (
@@ -474,7 +472,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
           <>
             <SectionLabel>Analytics</SectionLabel>
             {MANAGER_NAV.map((item) => <NavItem key={item.href} {...item} />)}
-            {insightsNav.analytics.map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 
@@ -482,7 +479,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         {showAdminSect && (
           <>
             <SectionLabel>Admin</SectionLabel>
-            {(isSuperAdmin ? [...ADMIN_NAV, INSIGHTS_SWITCHES_NAV_ITEM] : ADMIN_NAV).map((item) => <NavItem key={item.href} {...item} />)}
+            {ADMIN_NAV.map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 

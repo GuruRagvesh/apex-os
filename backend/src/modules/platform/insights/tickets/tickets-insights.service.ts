@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { addDays, assertBusinessDate, financialYearPeriod, monthPeriod, reportingWeek } from '../insights-period';
 import { EMPTY_GROUP_LABEL, NO_DEPARTMENT_FILTER, countLongRunningTimers } from '../insights-shared.definitions';
 import { buildWorkDashboard, type WorkDashboardInput } from './tickets-dashboard';
@@ -48,7 +48,7 @@ export class TicketsInsightsService {
     private readonly prisma: PrismaService,
     private readonly tva: TVAService,
     private readonly scopes: InsightsScopeService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
   private instant(date: string): Date {
@@ -71,7 +71,7 @@ export class TicketsInsightsService {
     const noDepartment = query.departmentId === NO_DEPARTMENT_FILTER;
     const scope = this.scopes.narrow(base, { departmentId: noDepartment ? null : query.departmentId, personId: query.personId });
     const period = this.workPeriod(query);
-    const processing = await this.availability.processing();
+    const processing = await this.access.processing();
     const audience: Audience = {
       kind: scope.audience,
       departmentId: scope.audience === 'COMPANY' ? scope.departmentId : null,
