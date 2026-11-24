@@ -40,6 +40,48 @@ export interface AssetTicketItem {
   problem?: string;
   /** HR's per-item decision; absent until decided. */
   given?: boolean;
+  /** Asked for later, from the asset form ("Ask for one more asset"); HR decides it on its own. */
+  extra?: boolean;
+  requestedAt?: string;
+  decidedAt?: string;
+  decisionNote?: string | null;
+}
+
+/** A kind of asset still to be issued on a ticket: how many were approved, and how many are already on forms. */
+export interface IssueNeed { key: string; label: string; approved: number; picked: number; remaining: number }
+
+export const assetTypeKey = (name?: string | null) => String(name ?? '').trim().toUpperCase();
+
+/**
+ * What HR still has to issue for a new-asset or replacement ticket, per asset type.
+ * `onForms` counts the assets already on this ticket's live issuance forms (by type key).
+ */
+export function issueNeeds(kind: AssetTicketKind, items: AssetTicketItem[], onForms: Map<string, number>): IssueNeed[] {
+  if (kind === 'RETURN') return [];
+  const byKey = new Map<string, IssueNeed>();
+  for (const item of items) {
+    if (item.given !== true || !item.assetType) continue;
+    const key = assetTypeKey(item.assetType);
+    const need = byKey.get(key) ?? { key, label: item.assetType, approved: 0, picked: 0, remaining: 0 };
+    need.approved += kind === 'NEW' ? item.quantity ?? 1 : 1;
+    byKey.set(key, need);
+  }
+  return [...byKey.values()].map((need) => {
+    const picked = Math.min(need.approved, onForms.get(need.key) ?? 0);
+    return { ...need, picked, remaining: need.approved - picked };
+  });
+}
+
+/**
+ * True while an extra asset the employee asked for still holds the ticket open:
+ * HR hasn't decided it yet, or approved it after the last issuance form was sent.
+ */
+export function extraWaiting(items: AssetTicketItem[], forms: Array<Pick<StageForm, 'purpose' | 'status' | 'sentAt'>>): boolean {
+  const extras = items.filter((item) => item.extra);
+  if (!extras.length) return false;
+  if (extras.some((item) => item.given === undefined || item.given === null)) return true;
+  const lastSent = Math.max(0, ...forms.filter((form) => form.purpose === 'ASSIGN' && form.status !== 'CANCELLED').map((form) => new Date(form.sentAt).getTime()));
+  return extras.some((item) => item.given === true && item.decidedAt && new Date(item.decidedAt).getTime() > lastSent);
 }
 export interface AssetTicketPlan {
   kind: AssetTicketKind;
@@ -177,6 +219,8 @@ export function assetTicketStages(
   kind: AssetTicketKind,
   request: { createdAt: Date; decision: string | null; decidedAt: Date | null },
   forms: StageForm[],
+  /** An extra asset is still with HR (see extraWaiting): the ticket cannot complete yet. */
+  extraPending = false,
 ): { stages: Stage[]; completed: boolean; completedAt: Date | null } {
   const live = forms.filter((form) => form.status !== 'CANCELLED');
   const formFilledAt = (form: StageForm) => ['SUBMITTED', 'COMPLETED'].includes(form.status) ? form.submittedAt ?? form.verifiedAt ?? form.sentAt : null;
@@ -222,6 +266,11 @@ export function assetTicketStages(
       { key: 'FORM_FILLED', label: isReturn ? 'Handed over' : 'Form filled', at: form.filledAt, hint: 'Waiting for the employee' },
       { key: 'COMPLETED', label: isReturn ? 'Checked in' : 'Completed', at: form.doneAt, hint: isReturn ? 'HR to check the assets in' : 'HR to review the form' },
     ];
+  }
+
+  if (extraPending) {
+    const last = rest[rest.length - 1];
+    rest[rest.length - 1] = { ...last, at: null, hint: 'Extra asset request with HR' };
   }
 
   const stages: Stage[] = [requested, approval];

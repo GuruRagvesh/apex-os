@@ -7,8 +7,13 @@ import toast from 'react-hot-toast';
 import { Check, Send, X } from 'lucide-react';
 import { SendAssetFormDialog, type SendFormPreset } from '../../assets/send-asset-form-dialog';
 import { OpenAssetForm } from '../../assets/waiting-form-dialog';
+import { IssueNeed, IssuePicker } from './issue-picker';
 
-type Item = { assetType: string | null; quantity?: number; note?: string | null; assetId?: string; assetCode?: string; brandModel?: string | null; condition?: string; problem?: string; given?: boolean };
+type Item = {
+  assetType: string | null; quantity?: number; note?: string | null; assetId?: string; assetCode?: string; brandModel?: string | null; condition?: string; problem?: string; given?: boolean;
+  /** Asked for later from the asset form; HR decides it on its own. */
+  extra?: boolean; decisionNote?: string | null;
+};
 type Stage = { key: string; label: string; state: 'done' | 'current' | 'todo' | 'rejected'; at: string | null; hint?: string };
 export type AssetTicket = {
   id: string; kind: 'NEW' | 'RETURN' | 'REPLACE'; kindLabel: string; status: string; createdAt: string; items: Item[];
@@ -21,7 +26,10 @@ export type AssetTicket = {
   canDecide: boolean; canSendForms: boolean; formPurposes: Array<'ASSIGN' | 'HANDOVER'>;
   /** HR only: how many of each kind are free now (new asset and replacement tickets). */
   stock?: Array<{ key: string; label: string; available: number; total: number }>;
+  /** HR only: what is still to be picked from stock and issued, per type. */
+  needs?: IssueNeed[];
 };
+const undecided = (item: Item) => item.given === undefined || item.given === null;
 
 /** "3 free" beside a requested item, red when there aren't enough. HR only. */
 function FreeCount({ stock, type, needed }: { stock?: AssetTicket['stock']; type: string | null | undefined; needed: number }) {
@@ -55,6 +63,7 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
   const qc = useQueryClient();
   const [dialog, setDialog] = useState<null | 'PARTIAL' | 'REJECTED'>(null);
   const [preset, setPreset] = useState<SendFormPreset | null>(null);
+  const [rejectExtra, setRejectExtra] = useState<number | null>(null);
 
   const refresh = () => Promise.all([
     qc.invalidateQueries({ queryKey: ['asset-ticket'] }),
@@ -73,7 +82,17 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
     onError: (error: any) => toast.error(error?.response?.data?.message ?? 'Could not change the priority'),
   });
 
+  const approveExtra = useMutation({
+    mutationFn: (index: number) => r(api.post(`/asset-tickets/${data.id}/extra-decision`, { index, give: true })),
+    onSuccess: async () => { toast.success('Approved. Pick it below and send the form.'); await refresh(); await qc.invalidateQueries({ queryKey: ['asset-ticket-free'] }); },
+    onError: (error: any) => toast.error(error?.response?.data?.message ?? 'Could not approve'),
+  });
+
   const givenCount = data.items.filter((item) => item.given).length;
+  const waitingExtras = data.items.map((item, index) => ({ item, index })).filter(({ item }) => item.extra && undecided(item));
+  // HR picks the assets for the issuance form (pre-filled for the employee), unless nothing is left to pick.
+  const picking = data.canSendForms && Boolean(data.requester.id) && (data.needs ?? []).some((need) => need.remaining > 0);
+  const sendPurposes = data.formPurposes.filter((purpose) => !(purpose === 'ASSIGN' && (data.needs?.length ?? 0) > 0));
   const openForm = (purpose: 'ASSIGN' | 'HANDOVER') => setPreset({
     recipientId: data.requester.id!, recipientName: data.requester.name, purposes: [purpose],
     scope: (data.decision === 'PARTIAL' ? givenCount : data.items.length) > 1 || data.items.some((item) => (item.quantity ?? 1) > 1) ? 'MULTIPLE' : 'SINGLE',
@@ -125,10 +144,11 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
           {data.kind === 'NEW' ? (
             <div className="flex flex-wrap gap-2">
               {data.items.map((item, index) => (
-                <span key={index} title={item.note ?? undefined} className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-sm ${item.given === false ? 'border-dashed border-[var(--border-primary)] text-[var(--text-tertiary)] line-through' : 'border-[var(--border-primary)] text-[var(--text-primary)]'}`}>
+                <span key={index} title={[item.extra ? 'Asked for later' : null, item.note, item.given === false ? item.decisionNote : null].filter(Boolean).join(' · ') || undefined} className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-sm ${item.given === false ? 'border-dashed border-[var(--border-primary)] text-[var(--text-tertiary)] line-through' : item.extra && undecided(item) ? 'border-dashed border-[var(--accent)] text-[var(--text-primary)]' : 'border-[var(--border-primary)] text-[var(--text-primary)]'}`}>
                   {titleCase(item.assetType)}{(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ''}
+                  {item.extra && <span className="text-xs text-[var(--text-tertiary)]">· added later</span>}
                   {!data.completed && item.given !== false && <FreeCount stock={data.stock} type={item.assetType} needed={item.quantity ?? 1} />}
-                  {item.given === true && data.decision === 'PARTIAL' && <Check size={13} className="text-emerald-600" aria-label="approved" />}
+                  {item.given === true && (data.decision === 'PARTIAL' || item.extra) && <Check size={13} className="text-emerald-600" aria-label="approved" />}
                 </span>
               ))}
             </div>
@@ -175,9 +195,9 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
                     <span className="shrink-0 text-xs text-[var(--text-secondary)]">{formStatus(form.status)}</span>
                   </OpenAssetForm>
                 ))}
-                {data.canSendForms && data.requester.id && (
+                {data.canSendForms && data.requester.id && sendPurposes.length > 0 && (
                   <div className="flex flex-wrap gap-2 pt-2">
-                    {data.formPurposes.map((purpose) => (
+                    {sendPurposes.map((purpose) => (
                       <button key={purpose} type="button" onClick={() => openForm(purpose)} className="apex-btn apex-btn-primary inline-flex items-center gap-2 rounded-control">
                         <Send size={14} /> Send {FORM_LABEL[purpose].toLowerCase()}
                       </button>
@@ -185,6 +205,27 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
                   </div>
                 )}
               </div>
+            )}
+
+            {data.canSendForms && waitingExtras.length > 0 && (
+              <div className="mt-4 space-y-2">
+                <h3 className="text-sm font-medium text-[var(--text-primary)]">{data.requester.name} asked for more</h3>
+                {waitingExtras.map(({ item, index }) => (
+                  <div key={index} className="flex flex-wrap items-center gap-3 rounded-md border border-dashed border-[var(--accent)] px-3 py-2">
+                    <div className="min-w-0 flex-1 text-sm">
+                      <span className="font-medium text-[var(--text-primary)]">{titleCase(item.assetType)}{(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ''}</span>
+                      <FreeCount stock={data.stock} type={item.assetType} needed={item.quantity ?? 1} />
+                      {item.note && <span className="block text-xs text-[var(--text-secondary)]">{item.note}</span>}
+                    </div>
+                    <button type="button" disabled={approveExtra.isPending} onClick={() => approveExtra.mutate(index)} className="apex-btn apex-btn-primary rounded-control disabled:opacity-50">Approve</button>
+                    <button type="button" onClick={() => setRejectExtra(index)} className={`${BLUE_OUTLINE} rounded-control`}>Reject</button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {picking && (
+              <IssuePicker requestId={data.id} recipientId={data.requester.id!} onSent={refresh} onEmptyForm={() => openForm('ASSIGN')} />
             )}
           </div>
         </section>
@@ -223,9 +264,65 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
 
       {dialog && <DecisionDialog mode={dialog} ticketCode={ticket.ticketId} data={data} onClose={() => setDialog(null)} onDone={async () => { setDialog(null); await refresh(); }} />}
       {preset && <SendAssetFormDialog preset={preset} onClose={() => setPreset(null)} onSent={async () => { setPreset(null); await refresh(); }} />}
+      {rejectExtra !== null && <RejectExtraDialog data={data} index={rejectExtra} onClose={() => setRejectExtra(null)} onDone={async () => { setRejectExtra(null); await refresh(); }} />}
     </div>
   );
 
+}
+
+/** Reject one extra asset the employee asked for later: a reason from the list (Other needs a note). */
+function RejectExtraDialog({ data, index, onClose, onDone }: { data: AssetTicket; index: number; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const item = data.items[index];
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const save = useMutation({
+    mutationFn: () => r(api.post(`/asset-tickets/${data.id}/extra-decision`, { index, give: false, reason, note: note.trim() || undefined })),
+    onSuccess: () => { toast.success('Rejected'); onDone(); },
+    onError: (failure: any) => setError(failure?.response?.data?.message ?? 'Could not save the decision'),
+  });
+  const submit = () => {
+    if (!reason) return setError('Choose a reason.');
+    if (reason === 'OTHER' && !note.trim()) return setError('Add a note for "Other".');
+    setError('');
+    save.mutate();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="reject-extra-title" className="apex-modal w-full max-w-[440px] rounded-panel">
+        <div className="border-b border-[var(--border-subtle)] px-6 py-4">
+          <h2 id="reject-extra-title" className="text-base font-semibold text-[var(--text-primary)]">Reject {titleCase(item?.assetType ?? '')}{(item?.quantity ?? 1) > 1 ? ` ×${item?.quantity}` : ''}</h2>
+          <p className="mt-0.5 text-sm text-[var(--text-secondary)]">{data.requester.name} will see the reason.</p>
+        </div>
+        <div className="space-y-4 px-6 py-5">
+          <label className="grid gap-1.5">
+            <span className="apex-label">Reason</span>
+            <select value={reason} onChange={(event) => setReason(event.target.value)} className="apex-input">
+              <option value="">Select…</option>
+              {Object.entries(data.reasons).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1.5">
+            <span className="apex-label">Note{reason === 'OTHER' ? '' : ' (optional)'}</span>
+            <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} maxLength={500} className="apex-input resize-none" />
+          </label>
+          {error && <p role="alert" className="text-sm text-[var(--danger-text)]">{error}</p>}
+        </div>
+        <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
+          <button type="button" onClick={onClose} className={`${BLUE_OUTLINE} rounded-control`}>Cancel</button>
+          <button type="button" disabled={save.isPending} onClick={submit} className="apex-btn apex-btn-primary rounded-control disabled:opacity-50">{save.isPending ? 'Saving…' : 'Reject'}</button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /** Reject or Partially approve: a reason from the list (Other needs a note); partial also ticks the items given. */
