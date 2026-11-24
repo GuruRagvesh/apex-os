@@ -6,9 +6,10 @@
 // cardBoxStyle     white card box; with `flagged` the Needs-attention border and glow.
 // NeedsAttention   the small "Needs attention" label shown on a flagged box.
 // HiddenTable      a visually hidden table: the text alternative of a chart.
+// DashboardNumber  a dashboard's number ("01") in digits whose zero has no slash.
 import type { CSSProperties } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { NB, NB_ALERT_SHADOW, NB_RADIUS, NB_TEXT } from './tokens';
+import { NB, NB_ALERT_SHADOW, NB_DIGITS_FONT, NB_RADIUS, NB_TEXT } from './tokens';
 
 export function IconSquare({ icon: Icon, size = 36 }: { icon: LucideIcon; size?: number }) {
   return (
@@ -77,4 +78,13 @@ export function HiddenTable({ caption, columns, rows }: HiddenTableProps) {
       </table>
     </div>
   );
+}
+
+/**
+ * A dashboard's number ("01" … "10"). The app font draws its zero with a slash,
+ * which at label size reads as a mark drawn over the zero; these digits use a
+ * font with a plain zero. The text stays "01" (copy and screen readers unchanged).
+ */
+export function DashboardNumber({ number, style }: { number: string; style?: CSSProperties }) {
+  return <span style={{ fontFamily: NB_DIGITS_FONT, fontVariantNumeric: 'tabular-nums', ...style }}>{number}</span>;
 }

@@ -15,7 +15,7 @@ import { formatCompanyDate } from '@/lib/company-date';
 import { insightsKeys, isNotAvailableError } from '../insights-api';
 import { INSIGHTS_DASHBOARDS } from '../insights-nav';
 import { LoadFailed, NotAvailable } from '../insights-notes';
-import { cardBoxStyle, IconSquare } from '../kit-parts';
+import { cardBoxStyle, DashboardNumber, IconSquare } from '../kit-parts';
 import { NB, NB_GAP, NB_TEXT } from '../tokens';
 import { REASON_MAX, REASON_MIN, readersInWords, switchesApi, switchesKey, type SwitchRow } from './switches-api';
 
@@ -74,7 +74,7 @@ export function InsightsSwitchesScreen() {
               <div className="flex min-w-0 items-center gap-2.5">
                 <IconSquare icon={entry.icon} size={32} />
                 <span className="font-semibold" style={{ fontSize: NB_TEXT.kpiLabel }}>
-                  <span style={{ color: NB.muted }}>{entry.number}</span> {entry.label}
+                  <DashboardNumber number={entry.number} style={{ color: NB.muted }} /> {entry.label}
                 </span>
               </div>
               <Cell label="Who can open it when on">

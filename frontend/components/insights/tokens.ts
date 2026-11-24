@@ -54,6 +54,9 @@ export const NB_GAP = 12;
  * shrink to `axisFloor` before it is broken inside the word (owner's instruction;
  * wrapCategoryLabel only).
  */
+/** Digits for dashboard numbers: the app font's zero is slashed; Arial's is plain. */
+export const NB_DIGITS_FONT = 'Arial, Helvetica, sans-serif';
+
 export const NB_TEXT = {
   min: 11.5,
   axisFloor: 10,

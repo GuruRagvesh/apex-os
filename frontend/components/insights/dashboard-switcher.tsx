@@ -7,7 +7,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { switcherEntries } from './insights-nav';
-import { IconSquare } from './kit-parts';
+import { DashboardNumber, IconSquare } from './kit-parts';
 import { NB, NB_TEXT } from './tokens';
 import { useInsightsAvailability } from './use-insights-availability';
 
@@ -37,7 +37,7 @@ export function DashboardSwitcher() {
               >
                 <IconSquare icon={entry.icon} size={28} />
                 <span className="whitespace-nowrap">
-                  <span style={{ opacity: 0.75 }}>{entry.number}</span> {entry.label}
+                  <DashboardNumber number={entry.number} style={{ opacity: 0.75 }} /> {entry.label}
                 </span>
               </Link>
             </li>
