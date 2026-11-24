@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
 import { ROLES } from '../../../shared/constants/roles';
+import { viewDepartmentOf } from '../../../common/services/view-scope';
 import { CreateTeamDto } from './dto/create-team.dto';
 import { UpdateTeamDto } from './dto/update-team.dto';
 import { AddTeamMemberDto } from './dto/add-team-member.dto';
@@ -57,7 +58,9 @@ export class TeamsService {
     const roleName = this.access.roleName(user);
 
     if (this.access.isAdmin(user)) {
-      if (departmentId) where.departmentId = departmentId;
+      // The admin's top-bar department locks the department filter.
+      const scoped = viewDepartmentOf(user) ?? departmentId;
+      if (scoped) where.departmentId = scoped;
     } else if (roleName === ROLES.MANAGER) {
       const deptIds = await this.access.managedDepartmentIds(user);
       if (departmentId) {
@@ -141,6 +144,20 @@ export class TeamsService {
     });
     if (existing) {
       throw new ConflictException(`A team named "${dto.name}" already exists in this department`);
+    }
+
+    // A separate team needs at least one person who differs from every team
+    // already in the department; the same people again would only duplicate it.
+    const departmentTeams = await this.prisma.team.findMany({
+      where: { departmentId: dto.departmentId },
+      select: { name: true, members: { select: { userId: true } } },
+    });
+    const sameTeam = departmentTeams.find((team) =>
+      team.members.length === memberIds.length && team.members.every((m) => memberIds.includes(m.userId)));
+    if (sameTeam) {
+      throw new ConflictException(
+        `"${sameTeam.name}" already has exactly these members. Change at least one person to create a separate team.`,
+      );
     }
 
     return this.prisma.team.create({

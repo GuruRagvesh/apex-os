@@ -1,5 +1,6 @@
 'use client';
 
+import { usePageCrumbs } from '@apex/shared-ui';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, useMemo } from 'react';
@@ -157,6 +158,7 @@ export default function UserDetailPage() {
       { label: user?.name || 'Member', href: null },
     ];
   }, [fromContext, deptId, deptName, user]);
+  usePageCrumbs(breadcrumbs.map((crumb) => ({ label: crumb.label, href: crumb.href ?? undefined })));
 
   const handleBack = () => {
     if (fromContext === 'department' && deptId) {
@@ -194,34 +196,13 @@ export default function UserDetailPage() {
   const completedTickets = tickets.filter((t) => ['DONE', 'CLOSED'].includes(t.status)).length;
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      {/* Breadcrumbs */}
-      <nav className="flex items-center gap-1 text-xs text-slate-500 flex-wrap">
-        {breadcrumbs.map((crumb, i) => (
-          <span key={i} className="flex items-center gap-1">
-            {i > 0 && <ChevronRight className="w-3 h-3 text-slate-400" />}
-            {crumb.href ? (
-              <Link href={crumb.href} className="hover:text-indigo-600 transition-colors">
-                {crumb.label}
-              </Link>
-            ) : (
-              <span className="font-semibold text-slate-800">{crumb.label}</span>
-            )}
-          </span>
-        ))}
-      </nav>
+    <div className="max-w-5xl space-y-6">
 
       {/* Header & Back Button */}
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div className="flex items-center gap-3">
-          <button
-            onClick={handleBack}
-            className="p-2 hover:bg-slate-100 rounded-xl transition-all border border-slate-200 bg-white shadow-sm"
-          >
-            <ArrowLeft size={16} className="text-slate-600" />
-          </button>
           <div>
-            <h1 className="text-xl font-bold text-slate-800">Employee Directory</h1>
+            <h1 className="apex-page-title">Employee Directory</h1>
             <p className="text-xs text-slate-500">View and manage employee profile and operational metrics</p>
           </div>
         </div>

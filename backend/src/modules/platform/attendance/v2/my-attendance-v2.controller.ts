@@ -68,6 +68,19 @@ export class MyAttendanceV2Controller {
     return this.service.financialYear(userId, year);
   }
 
+  /**
+   * Today only, for the Today card.
+   *
+   * The same figures the overview carries in `today`, without evaluating the
+   * month, so the card can render while the calendar is still loading.
+   * Declared before ':date' so "today" is never read as a date.
+   */
+  @Get('today')
+  @ApiOperation({ summary: "The authenticated employee's own attendance for today" })
+  async today(@CurrentUser() user: any) {
+    return this.service.today(user?.id ?? user?.sub, this.tva.companyToday());
+  }
+
   /** One day in full detail, for the day drawer. */
   @Get(':date')
   @ApiOperation({ summary: "One day of the authenticated employee's own attendance" })

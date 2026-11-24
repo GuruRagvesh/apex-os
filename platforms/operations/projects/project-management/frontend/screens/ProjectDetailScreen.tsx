@@ -1,5 +1,6 @@
 'use client';
 
+import { usePageCrumbs } from '@apex/shared-ui';
 import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -18,7 +19,6 @@ import Link from 'next/link';
 import { CreateTicketLink } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
 import toast from 'react-hot-toast';
 import { TicketRow } from '@apex/operations-tickets-lifecycle/components/ticket-row';
-import { Breadcrumb } from '@apex/shared-ui/components/breadcrumb';
 
 const MEMBER_ROLES = ['OWNER', 'LEAD', 'DEVELOPER', 'REVIEWER', 'OBSERVER', 'MEMBER'];
 const memberRoleLabel = (r: string) => r.charAt(0) + r.slice(1).toLowerCase();
@@ -149,8 +149,9 @@ export default function ProjectDetailPage() {
   });
 
   const { data: departments } = useQuery({
-    queryKey: ['departments'],
-    queryFn: () => departmentsApi.getAll() as Promise<any[]>,
+    // Every department: forms may pick one outside the top-bar filter.
+    queryKey: ['departments', 'all-company'],
+    queryFn: () => departmentsApi.getAllCompany() as Promise<any[]>,
     enabled: editing,
   });
   const editDepartment = (Array.isArray(departments) ? departments : []).find((d: any) => d.id === form.departmentId)
@@ -191,6 +192,7 @@ export default function ProjectDetailPage() {
 
   // isPending, not isLoading: a retry paused in a background tab is still
   // "not known yet", never "could not be located".
+  usePageCrumbs(project ? [{ label: 'Projects', href: '/projects' }, { label: `${project.projectId} — ${project.name}` }] : null);
   if (isPending) return <div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" /></div>;
   if (isError) {
     const status = (error as any)?.status ?? (error as any)?.statusCode;
@@ -249,15 +251,8 @@ export default function ProjectDetailPage() {
 
 
   return (
-    <div className="max-w-5xl mx-auto space-y-5">
-      <Breadcrumb items={[
-        { label: 'Projects', href: '/projects' },
-        { label: `${project.projectId} — ${project.name}` },
-      ]} />
+    <div className="max-w-5xl space-y-5">
       <div className="flex items-start gap-3">
-        <Link href="/projects" className="p-2 hover:bg-slate-100 rounded-lg transition-colors">
-          <ArrowLeft size={18} className="text-slate-500" />
-        </Link>
         <div className="flex-1">
           <div className="flex items-center gap-2 mb-1">
             <span className="text-slate-400 font-mono text-sm">{project.projectId}</span>

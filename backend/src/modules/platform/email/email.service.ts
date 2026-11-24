@@ -381,6 +381,65 @@ export class EmailService {
     await this.sendEmail(to, `Assigned to you: ${ticketId}`, html);
   }
 
+  /** Asset form sent by HR. Returns whether the provider accepted the email. */
+  async sendAssetForm(to: string, input: {
+    recipientName: string; formCode: string; purpose: 'ASSIGN' | 'HANDOVER'; scope: 'SINGLE' | 'MULTIPLE'; sentByName: string; formUrl: string;
+  }): Promise<boolean> {
+    const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+    const isAssign = input.purpose === 'ASSIGN';
+    const kind = `${isAssign ? 'asset issuance' : 'asset handover'} form (${input.scope === 'SINGLE' ? 'single asset' : 'multiple assets'})`;
+    const html = this.buildHtml(
+      isAssign ? 'Fill in your asset issuance form' : 'Fill in your asset handover form',
+      `<p>Hi ${esc(input.recipientName)},</p>
+       <p><strong>${esc(input.sentByName)}</strong> sent you an ${kind}:</p>
+       <p style="background:#f8fafc;border-left:4px solid #2563eb;padding:12px 16px;border-radius:4px;margin:16px 0"><strong>${esc(input.formCode)}</strong></p>
+       <p>${isAssign ? 'Fill in your details and every asset you received' : 'Fill in your details and every asset you are handing back'}, tick the confirmation box and submit. You can fill it in at any time; you do not need to punch in. If Apex OS asks you to sign in, the form opens straight after.</p>`,
+      'Fill now',
+      input.formUrl,
+    );
+    return this.sendEmail(to, `${isAssign ? 'Asset issuance' : 'Asset handover'} form ${input.formCode}`, html);
+  }
+
+  /**
+   * A short summary email: a heading, a few lines and an optional button. Lines are
+   * plain text (escaped here). Used by asset tickets so HR, team leads and managers
+   * get one summary per event instead of one email per item.
+   */
+  async sendSummary(to: string, subject: string, input: { heading: string; intro: string; lines?: string[]; button?: { text: string; url: string } }): Promise<boolean> {
+    const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+    const list = input.lines?.length
+      ? `<ul style="margin:12px 0;padding-left:20px">${input.lines.map((line) => `<li style="margin:4px 0">${esc(line)}</li>`).join('')}</ul>`
+      : '';
+    const html = this.buildHtml(input.heading, `<p>${esc(input.intro)}</p>${list}`, input.button?.text, input.button?.url);
+    return this.sendEmail(to, subject, html);
+  }
+
+  /** True when an email provider is configured, so emails can actually go out. */
+  get canSend(): boolean {
+    return this.resendClient !== null;
+  }
+
+  /** Automatic reminder for an asset form the employee has not filled in yet. */
+  async sendAssetFormReminder(to: string, input: {
+    recipientName: string; formCode: string; purpose: 'ASSIGN' | 'HANDOVER'; sentByName: string; sentOn: string; formUrl: string;
+    reminderNumber: number; reminderLimit: number;
+  }): Promise<boolean> {
+    const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+    const kind = input.purpose === 'ASSIGN' ? 'asset issuance form' : 'asset handover form';
+    const last = input.reminderNumber >= input.reminderLimit;
+    const html = this.buildHtml(
+      `Reminder: please fill in your ${kind}`,
+      `<p>Hi ${esc(input.recipientName)},</p>
+       <p>This is a reminder that your ${kind} is still waiting for you. <strong>${esc(input.sentByName)}</strong> sent it on ${esc(input.sentOn)}.</p>
+       <p style="background:#f8fafc;border-left:4px solid #f59e0b;padding:12px 16px;border-radius:4px;margin:16px 0"><strong>${esc(input.formCode)}</strong></p>
+       <p>Open the form, fill in your details and the assets, tick the confirmation box and submit. It takes a few minutes and you do not need to punch in.</p>
+       ${last ? '<p>This is the last automatic reminder. If you have a problem with the form, please contact HR.</p>' : ''}`,
+      'Fill now',
+      input.formUrl,
+    );
+    return this.sendEmail(to, `Reminder: ${input.purpose === 'ASSIGN' ? 'asset issuance' : 'asset handover'} form ${input.formCode} is waiting for you`, html);
+  }
+
   async sendTicketResolved(to: string, ticketId: string, title: string, frontendUrl: string) {
     const html = this.buildHtml(
       `Ticket ${ticketId} resolved`,

@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service';
+import { EmployeeIdService } from './employee-id.service';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../shared/guards/roles.guard';
 import { Roles } from '../../../shared/decorators/roles.decorator';
@@ -18,6 +19,7 @@ export class UsersController {
   constructor(
     private usersService: UsersService,
     private onboarding: UserOnboardingService,
+    private employeeIds: EmployeeIdService,
   ) {}
 
   @Get('me')
@@ -89,7 +91,7 @@ export class UsersController {
 
   @Patch('me/preferences')
   async updatePreferences(@CurrentUser() user: any, @Body() body: any) {
-    return this.usersService.savePreferences(user.id ?? user.sub, body);
+    return this.usersService.savePreferences(user.id ?? user.sub, body, user);
   }
 
   /** Read-only setup health (Phase 1). Authority is checked in the service: Admin, Super Admin or isHR. */
@@ -207,6 +209,12 @@ export class UsersController {
   @Patch(':id/profile')
   updateProfile(@Param('id') id: string, @Request() req: any, @Body() dto: any) {
     return this.usersService.updateProfile(req.user.id ?? req.user.sub, id, dto);
+  }
+
+  /** Set or correct the company Employee ID (OWN + 4 digits). HR, admins and super admin; logged with a reason. */
+  @Patch(':id/employee-id')
+  changeEmployeeId(@Param('id') id: string, @Request() req: any, @Body() body: any) {
+    return this.employeeIds.change(req.user.id ?? req.user.sub, id, body);
   }
 
   @Patch(':id/admin-correction')

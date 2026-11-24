@@ -7,6 +7,7 @@ import { useAuthStore } from '@apex/core-identity';
 import { authApi } from '@apex/core-identity/api';
 import toast from 'react-hot-toast';
 import { clearAllStored } from '@apex/operations-tickets-lifecycle/shared/ticket-nav-state';
+import { rememberReturnPath, safeReturnPath } from '@/lib/return-path';
 
 function LoginForm() {
   const [email, setEmail] = useState('');
@@ -42,22 +43,23 @@ function LoginForm() {
       setAuth(res.user, res.accessToken);
       toast.success(`Welcome back, ${res.user.name}!`);
 
-      const roleName = res.user?.role?.name || res.user?.role || '';
       const mustChange = res.user?.mustChangePassword;
+      // The page they opened while signed out (e.g. "Fill now" in an asset form email).
+      const next = safeReturnPath(searchParams.get('next'));
+      rememberReturnPath(next);
 
       // Correct priority order:
       // 1. Force password change first — security above all
       // 2. Welcome page for first-timers
-      // 3. SUPER_ADMIN mode selection
-      // 4. Dashboard
+      // 3. The page they were opening, else the dashboard
+      // (change-password leads to welcome, and welcome picks up the remembered page.)
       if (mustChange) {
         router.push('/change-password');
       } else if (localStorage.getItem('apexWelcomeSeen') !== 'true') {
         router.push('/welcome');
-      } else if (roleName === 'SUPER_ADMIN') {
-        router.push('/select-mode');
       } else {
-        router.push('/dashboard');
+        rememberReturnPath(null);
+        router.push(next ?? '/dashboard');
       }
     } catch (err: any) {
       // Safe, specific messages: the server's own text for a rejected sign-in,

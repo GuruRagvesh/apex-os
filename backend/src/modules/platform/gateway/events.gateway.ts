@@ -11,6 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Server, Socket } from 'socket.io';
 import { resolveCorsOrigins } from '../../../shared/config/cors-origins';
+import { TicketAccessService } from '../../../common/services/ticket-access.service';
 
 // Keep Socket.IO and HTTP on the same exact-origin policy. A separate list
 // previously omitted the dedicated staging frontend, so ordinary API calls
@@ -38,6 +39,9 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     private jwtService: JwtService,
     private configService: ConfigService,
     @Optional() private prisma?: PrismaService,
+    // Global provider (CommonModule). Optional so a gateway built without it
+    // still works; ticket events then fail closed and go to nobody.
+    @Optional() private ticketAccess?: TicketAccessService,
   ) {}
 
   afterInit() {
@@ -105,14 +109,79 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     this.logger.log(`Disconnected: ${client.id}`);
   }
 
-  /** Broadcast to every connected client */
-  emitTicketCreated(ticket: any) {
-    this.server?.emit('ticket:created', { ticket });
+  // ── Ticket events go only to users who may VIEW the ticket ────────────────
+  //
+  // These used to be server.emit(...), so every signed-in socket received every
+  // new ticket (title, description, people, latest comment) and every status
+  // change, whatever the API would let that user see. The audience now comes
+  // from the same rule the API uses, TicketAccessService.canViewTicket; no
+  // visibility rule is restated here.
+
+  /** The user ids currently holding at least one authenticated socket. */
+  private connectedUserIds(): string[] {
+    const sockets = this.server?.sockets?.sockets;
+    if (!sockets) return [];
+    const ids = new Set<string>();
+    for (const [, client] of sockets) {
+      const userId = (client as Socket).data?.userId;
+      if (userId) ids.add(userId);
+    }
+    return [...ids];
   }
 
-  /** Broadcast status change to everyone (kanban/list pages update live) */
-  emitTicketStatusChanged(ticketId: string, newStatus: string, updatedBy: string) {
-    this.server?.emit('ticket:status_changed', { ticketId, newStatus, updatedBy });
+  /**
+   * The connected users allowed to view this ticket. Only connected users can
+   * receive anything, so this narrows the candidates; it never widens them.
+   * Fails closed: on any error nobody is told, and clients catch up through
+   * their normal refetches.
+   */
+  private async ticketAudience(ticketId: string): Promise<string[]> {
+    try {
+      if (!this.prisma || !this.ticketAccess) return [];
+      const userIds = this.connectedUserIds();
+      if (userIds.length === 0) return [];
+      // Same shape AccessPolicyService.hydrateUser loads for the API.
+      const users = await this.prisma.user.findMany({
+        where: { id: { in: userIds } },
+        include: { role: true, department: true },
+      });
+      const allowed: string[] = [];
+      // shortcut: one canViewTicket query per connected user per event; batch the scope check if live users reach several hundred.
+      for (const user of users) {
+        // One user's failed check skips only that user; the rest still hear.
+        try {
+          if (await this.ticketAccess.canViewTicket(user, ticketId)) allowed.push(user.id);
+        } catch (err: any) {
+          this.logger.warn(`Skipping user ${user.id} for ticket ${ticketId}: access check failed: ${err?.message}`);
+        }
+      }
+      return allowed;
+    } catch (err: any) {
+      this.logger.error(`Could not resolve the audience for ticket ${ticketId}; emitting to nobody: ${err?.message}`);
+      return [];
+    }
+  }
+
+  // Callers fire these without awaiting, so this must never reject.
+  private async emitToTicketAudience(ticketId: string, event: string, payload: any) {
+    try {
+      if (!ticketId) return;
+      for (const userId of await this.ticketAudience(ticketId)) {
+        this.server?.to(`user:${userId}`).emit(event, payload);
+      }
+    } catch (err: any) {
+      this.logger.error(`Failed to emit ${event} for ticket ${ticketId}: ${err?.message}`);
+    }
+  }
+
+  /** Sent only to users who may view this ticket. Payload unchanged. */
+  async emitTicketCreated(ticket: any) {
+    await this.emitToTicketAudience(ticket?.id, 'ticket:created', { ticket });
+  }
+
+  /** Sent only to users who may view this ticket. Payload unchanged. */
+  async emitTicketStatusChanged(ticketId: string, newStatus: string, updatedBy: string) {
+    await this.emitToTicketAudience(ticketId, 'ticket:status_changed', { ticketId, newStatus, updatedBy });
   }
 
   /** Send a notification only to the target user's room */
@@ -132,6 +201,11 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
   /** WP-20: the user's Sales CRM access changed; the client refreshes its entitlement. */
   emitSalesCrmAccessChanged(userId: string) {
     this.server?.to(`user:${userId}`).emit('sales-crm:access-changed', { v: 1 });
+  }
+
+  /** Keep a break alarm in sync across every open device for the same account. */
+  emitBreakWarningChanged(userId: string, breakLogId: string) {
+    this.server.to(`user:${userId}`).emit('break-warning:changed', { breakLogId });
   }
 
   /** Notify the leave owner about an approval/rejection decision */

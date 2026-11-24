@@ -9,6 +9,7 @@ import { AttendanceCategory, PolicyStatus, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes, randomUUID } from 'crypto';
 import { sanitizeChannels } from '../../operations/notifications/notification-channels';
+import { VIEW_SCOPE_PREF, isAdminRole, viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 import { RemediationException, buildRemediation } from '../../../common/remediation';
 import { SetupIssueCode, UserSetupIssuesService } from './user-setup-issues.service';
 import {
@@ -20,6 +21,7 @@ import { closeProfilesAt, reopenProfileFrom } from '../../platform/attendance/ti
 import { deactivateUser } from './employment-continuity';
 import { TransitionCapabilitiesService } from './transitions/capabilities.service';
 import { EventsGateway } from '../../platform/gateway/events.gateway';
+import { COMPANY_ID_PATTERN, normaliseCompanyId } from './employee-id.service';
 
 // documentType value the Documents & Verification UI sends for a profile photo.
 // Only this document type is allowed to update the user's avatar/photo.
@@ -377,6 +379,13 @@ export class UsersService {
     }
     if (query.departmentId) where.departmentId = query.departmentId;
     if (query.roleId) where.roleId = query.roleId;
+    // Top-bar department: its members, the managers who head it, and the admin.
+    const viewDept = viewDepartmentOf(requester);
+    if (viewDept) {
+      // The top-bar department replaces any page department filter.
+      delete where.departmentId;
+      where.AND = [...(where.AND ?? []), viewDepartmentPeopleWhere(viewDept, requester.id)];
+    }
 
     if (requester && !this.accessPolicy.isHrOrAdmin(requester)) {
       const roleName = this.accessPolicy.roleName(requester);
@@ -499,6 +508,8 @@ export class UsersService {
       roleId: string;
       departmentId?: string | null;
       joiningDate?: string | Date;
+      /** Company Employee ID (OWN0027); empty -> the next TE number. */
+      employeeId?: string | null;
     },
     actorId?: string,
     options: {
@@ -552,7 +563,15 @@ export class UsersService {
         },
         include: { role: true, department: true },
       });
-      const allocated = await tx.$queryRaw<Array<{ employeeId: string }>>`
+      // HR may type the company Employee ID (OWN0027); otherwise Apex gives the next TE number, which HR can change later.
+      const companyId = normaliseCompanyId(data.employeeId);
+      if (companyId) {
+        if (!COMPANY_ID_PATTERN.test(companyId)) throw new BadRequestException('Employee ID must be OWN followed by 4 digits, like OWN0027.');
+        const holder = await tx.user.findFirst({ where: { employeeId: companyId }, select: { name: true } });
+        if (holder) throw new BadRequestException(`${companyId} already belongs to ${holder.name.trim()}.`);
+        await tx.user.update({ where: { id: created.id }, data: { employeeId: companyId } });
+      }
+      const allocated = companyId ? [{ employeeId: companyId }] : await tx.$queryRaw<Array<{ employeeId: string }>>`
         SELECT "apex_assign_employee_id"(${created.id}, NULL) AS "employeeId"
       `;
       await tx.employmentPeriod.create({
@@ -1200,7 +1219,8 @@ export class UsersService {
       if (uniqueDeptIds.length === 0) return [];
       // Manually filter by dept since findAll doesn't support multi-dept
       const users = await this.prisma.user.findMany({
-        where: { departmentId: { in: uniqueDeptIds }, isActive: true, id: { not: userId } },
+        // The manager is listed too.
+        where: { OR: [{ departmentId: { in: uniqueDeptIds } }, { id: userId }], isActive: true },
         include: { role: true, department: true },
         orderBy: { name: 'asc' },
       });
@@ -1220,6 +1240,9 @@ export class UsersService {
   async getDirectory(requester?: any) {
     // Fetch all active users with role + dept
     const where: any = { isActive: true };
+    // Top-bar department: its members, the managers who head it, and the admin.
+    const viewDept = viewDepartmentOf(requester);
+    if (viewDept) where.AND = [viewDepartmentPeopleWhere(viewDept, requester.id)];
     if (requester && !this.accessPolicy.isHrOrAdmin(requester)) {
       const deptIds = await this.accessPolicy.managedDepartmentIds(requester);
       if (deptIds.length > 0) where.departmentId = { in: deptIds };
@@ -1350,7 +1373,7 @@ export class UsersService {
     const isOwnProfile = requesterId === targetUserId;
 
     if ('employeeId' in (dto ?? {}) && dto.employeeId !== target.employeeId) {
-      throw new BadRequestException('Employee ID is system-generated and cannot be changed. Rehires receive a new ID.');
+      throw new BadRequestException('Change the Employee ID with Change Employee ID on the profile; it needs a reason and is logged.');
     }
 
     const PAYROLL_FIELDS = ['ctcAnnual','basicSalary','salaryStructure','bankName',
@@ -1670,9 +1693,22 @@ export class UsersService {
     return row ? (row.value as any) : {};
   }
 
-  async savePreferences(userId: string, prefs: any): Promise<any> {
+  async savePreferences(userId: string, prefs: any, actor?: any): Promise<any> {
     if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) {
       throw new BadRequestException('Preferences must be an object');
+    }
+    if (VIEW_SCOPE_PREF in prefs) {
+      const scope = prefs[VIEW_SCOPE_PREF];
+      if (!isAdminRole(actor)) throw new ForbiddenException('Only Admins and Super Admins can set a default department');
+      if (!scope || typeof scope !== 'object' || typeof scope.enabled !== 'boolean' ||
+        !(scope.departmentId === null || typeof scope.departmentId === 'string') ||
+        (scope.enabled && !scope.departmentId)) {
+        throw new BadRequestException('Invalid default department setting');
+      }
+      if (scope.departmentId && !(await this.prisma.department.findUnique({ where: { id: scope.departmentId }, select: { id: true } }))) {
+        throw new BadRequestException('Department not found');
+      }
+      prefs = { ...prefs, [VIEW_SCOPE_PREF]: { enabled: scope.enabled, departmentId: scope.departmentId } };
     }
     // Phase 1: `channels` is validated, never stored as sent.
     if (prefs && typeof prefs === 'object' && 'channels' in prefs) {

@@ -20,6 +20,7 @@
     "frontend:verify-attendance-surface": "node scripts/frontend/verify-attendance-day-surface.mjs",
     "frontend:verify-exception-queue": "node scripts/frontend/verify-attendance-exception-queue.mjs",
     "frontend:verify-capture-paths": "node scripts/frontend/verify-punch-capture-paths.mjs",
+    "frontend:verify-camera-mirror": "node scripts/frontend/verify-camera-mirror.mjs",
     "frontend:verify-register": "node scripts/frontend/verify-attendance-register.mjs",
     "frontend:verify-employee-transitions": "node scripts/frontend/verify-employee-transitions.mjs",
     "backend:build": "npm --prefix backend run build",

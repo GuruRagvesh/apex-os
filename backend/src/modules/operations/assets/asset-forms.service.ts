@@ -1,0 +1,891 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { NotificationType, Prisma } from '@prisma/client';
+import { randomUUID } from 'crypto';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { EmailService } from '../../platform/email/email.service';
+import { NotificationEventService } from '../notifications/notification-event.service';
+import { nextAssetCode, typePrefix } from './asset-codes';
+import { hasLeftCompany, LEFT_COMPANY_STATUSES, leftCompanyMessage } from './asset-states';
+import { assetIssuers } from './asset-issuers';
+import { REMINDER_LIMIT, reminderDue } from './asset-form-reminders';
+import { AssetMailService } from './asset-mail.service';
+import { AssetTicketsService } from './asset-tickets.service';
+import { formPurposesFor, KIND_OF_REQUEST_TYPE } from './asset-ticket-rules';
+import { loadFreeAssets, loadIssueNeeds } from './asset-ticket-picks';
+
+/**
+ * Online asset forms (replace the paper issuance / handover forms).
+ *
+ * HR only sends the form: purpose (ASSIGN or HANDOVER), SINGLE or MULTIPLE, and
+ * the employee. The employee fills in every field, as on paper: their details,
+ * the asset types (circles), each asset (picked from the registry by Asset ID,
+ * details editable), who issued it, and the acknowledgement tick box.
+ *
+ *  ASSIGN    On submit, each asset that is free is assigned to the employee at
+ *            once. An asset Apex shows as held by someone else (or otherwise not
+ *            available) is flagged; HR reviews it and moves it or rejects it.
+ *  HANDOVER  On submit, each asset is Return pending. HR checks it in, which
+ *            closes the open assignment and frees the asset (or sends it to Repairs).
+ *
+ * People are Apex accounts (users.id). Every state change runs in one
+ * transaction together with its audit row.
+ */
+
+export type FormPurpose = 'ASSIGN' | 'HANDOVER';
+export type FormScope = 'SINGLE' | 'MULTIPLE';
+
+export const ACKNOWLEDGEMENT: Record<FormPurpose, (name: string) => string> = {
+  ASSIGN: (name) => `I, ${name}, confirm that the details above are correct and that I have received the asset(s) listed. I take responsibility for them, will use them responsibly, and will return them on resignation or termination.`,
+  HANDOVER: (name) => `I, ${name}, confirm that the details above are correct and that I have handed over the asset(s) listed to the company.`,
+};
+
+export const ENTITIES = ['Company', 'VRN', 'Dot & Dash'] as const;
+/** Rental entity on the form → vendor code in the registry (the reverse of entity()). */
+const VENDOR_CODES: Record<string, string> = { VRN: 'VRN', 'Dot & Dash': 'DAD' };
+const MAX_ITEMS = 25;
+const text = (value: unknown, max = 500) => {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, max) : null;
+};
+const isoDate = (value: unknown, field: string) => {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException(`${field} must be a date like 2026-11-12.`);
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) throw new BadRequestException(`${field} is not a real date.`);
+  return parsed;
+};
+/** Today's calendar date in the company time zone, stored as a DATE. */
+const todayUtc = () => new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())}T00:00:00.000Z`);
+const isAdminRole = (actor: any) => ['ADMIN', 'SUPER_ADMIN'].includes(actor?.role?.name ?? actor?.role);
+const uniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+const typeKey = (name?: string | null) => (name ?? 'OTHER').trim().toUpperCase();
+
+type Actor = { id: string; name: string; isManager: boolean };
+
+@Injectable()
+export class AssetFormsService {
+  private readonly logger = new Logger(AssetFormsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly email: EmailService,
+    private readonly notifications: NotificationEventService,
+    private readonly config: ConfigService,
+    @Optional() private readonly mail?: AssetMailService,
+    @Optional() private readonly assetTickets?: AssetTicketsService,
+  ) {}
+
+  // ── Access ────────────────────────────────────────────────────────────────
+
+  /** isHR is read from the database: older tokens may not carry it. */
+  async actor(user: any): Promise<Actor> {
+    const row = await this.prisma.user.findUnique({ where: { id: user?.id }, select: { id: true, name: true, isHR: true, isActive: true, role: { select: { name: true } } } });
+    if (!row || !row.isActive) throw new ForbiddenException('Your account cannot use asset forms.');
+    return { id: row.id, name: row.name.trim(), isManager: row.isHR || isAdminRole(row) };
+  }
+
+  private async manager(user: any): Promise<Actor> {
+    const actor = await this.actor(user);
+    if (!actor.isManager) throw new ForbiddenException('Only HR and admins can send or review asset forms.');
+    return actor;
+  }
+
+  /** The form's recipient or HR/admin may read it and its pick lists. */
+  private async viewer(user: any, id: string) {
+    const actor = await this.actor(user);
+    const form = await this.find(id);
+    if (form.recipientId !== actor.id && !actor.isManager) throw new ForbiddenException('This asset form was sent to someone else.');
+    return { actor, form };
+  }
+
+  // ── HR: send ──────────────────────────────────────────────────────────────
+
+  async recipients(user: any) {
+    await this.manager(user);
+    const people = await this.prisma.user.findMany({
+      where: { isActive: true, isSystemAccount: false, organizationParticipation: 'WORKFORCE' },
+      select: { id: true, name: true, employeeId: true, email: true, designation: true, department: { select: { id: true, name: true } } },
+      orderBy: { name: 'asc' },
+    });
+    return people.map((person) => ({
+      id: person.id, name: person.name.trim(), employeeCode: person.employeeId, email: person.email, designation: person.designation,
+      departmentId: person.department?.id ?? null, departmentName: person.department?.name ?? null,
+    }));
+  }
+
+  /** HR picks only the purpose, single/multiple and the employee. The employee fills in the rest. */
+  async send(user: any, body: any) {
+    const actor = await this.manager(user);
+    const purpose = this.purpose(body?.purpose);
+    const scope = this.scope(body?.scope);
+    const recipientId = text(body?.recipientId, 64);
+    if (!recipientId) throw new BadRequestException('Choose the employee to send the form to.');
+    const recipient = await this.prisma.user.findUnique({
+      where: { id: recipientId },
+      select: { id: true, name: true, email: true, employeeId: true, designation: true, reportingManager: true, isActive: true, isSystemAccount: true, department: { select: { name: true } } },
+    });
+    if (!recipient || !recipient.isActive || recipient.isSystemAccount) throw new BadRequestException('That employee is not an active Apex user.');
+    if (!recipient.email) throw new BadRequestException('That employee has no email address in Apex.');
+
+    const assetRequestId = body?.assetRequestId ? await this.assetTicketFor(text(body.assetRequestId, 64)!, recipient.id, purpose) : null;
+
+    // From an approved ticket HR may pick the exact assets: they are held (Reserved) for
+    // this employee and reach them already filled in, to check and confirm.
+    const assetIds: string[] = Array.isArray(body?.assetIds) ? body.assetIds.map((value: unknown) => text(value, 64)).filter(Boolean) : [];
+    if (assetIds.length) {
+      if (purpose !== 'ASSIGN' || !assetRequestId) throw new BadRequestException('Assets can be picked only for an issuance form sent from an asset ticket.');
+      if (new Set(assetIds).size !== assetIds.length) throw new BadRequestException('The same asset is picked twice.');
+      if (assetIds.length > MAX_ITEMS) throw new BadRequestException(`A form can hold at most ${MAX_ITEMS} assets.`);
+    }
+    const formScope: FormScope = assetIds.length ? (assetIds.length > 1 ? 'MULTIPLE' : 'SINGLE') : scope;
+
+    const formCode = `AF-${todayUtc().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().slice(0, 6).toUpperCase()}`;
+    let form: any;
+    try {
+      form = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.assetForm.create({
+          data: {
+            assetRequestId, formCode, purpose, scope: formScope, recipientId: recipient.id, recipientName: recipient.name.trim(), recipientEmployeeCode: recipient.employeeId,
+            recipientEmail: recipient.email, recipientDepartment: recipient.department?.name ?? null, recipientDesignation: recipient.designation,
+            recipientManager: await this.managerName(recipient.reportingManager), sentById: actor.id, sentByName: actor.name,
+          },
+          include: { items: true },
+        });
+        const picked = assetIds.length ? await this.holdPicked(tx, created, assetRequestId!, assetIds) : [];
+        await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: created.id, action: 'SENT', after: { formCode, purpose, scope: formScope, recipientId: recipient.id, ...(picked.length && { picked }) } } });
+        return created;
+      });
+    } catch (error) {
+      if (uniqueViolation(error)) throw new ConflictException('One of these assets was just put on another form. Refresh and pick again.');
+      throw error;
+    }
+    await this.deliver(form);
+    return this.find(form.id);
+  }
+
+  async resend(user: any, id: string) {
+    await this.manager(user);
+    const form = await this.find(id);
+    if (form.status !== 'SENT') throw new BadRequestException('Only a form that is still waiting for the employee can be sent again.');
+    const emailed = await this.deliver(form);
+    return { ...(await this.find(id)), emailed };
+  }
+
+  /**
+   * Daily job: email employees whose form is still unfilled (rules in asset-form-reminders.ts).
+   * Each reminder is claimed in the database before sending, so two servers never send the same one;
+   * if the email fails the claim is undone and the next run tries again.
+   */
+  async sendDueReminders(now = new Date()) {
+    if (!this.email.canSend) return { sent: 0, failed: 0, skipped: 'no email provider configured (RESEND_API_KEY / RESEND_FROM_EMAIL)' };
+    const waiting = await this.prisma.assetForm.findMany({
+      where: { status: 'SENT', reminderCount: { lt: REMINDER_LIMIT } },
+      select: { id: true, formCode: true, purpose: true, status: true, recipientId: true, recipientName: true, recipientEmail: true, sentByName: true, sentAt: true, emailSentAt: true, lastReminderAt: true, reminderCount: true },
+      orderBy: { sentAt: 'asc' },
+    });
+    const due = waiting.filter((form) => reminderDue(form, now));
+    if (!due.length) return { sent: 0, failed: 0 };
+    // People who have left (inactive or archived) are not chased.
+    const active = new Set((await this.prisma.user.findMany({
+      where: { id: { in: [...new Set(due.map((form) => form.recipientId))] }, isActive: true },
+      select: { id: true },
+    })).map((person) => person.id));
+    let sent = 0;
+    let failed = 0;
+    for (const form of due) {
+      if (!active.has(form.recipientId) || !form.recipientEmail) continue;
+      const number = form.reminderCount + 1;
+      const claimed = await this.prisma.assetForm.updateMany({
+        where: { id: form.id, status: 'SENT', reminderCount: form.reminderCount },
+        data: { reminderCount: number, lastReminderAt: now },
+      });
+      if (!claimed.count) continue;
+      let emailed = false;
+      try {
+        emailed = await this.email.sendAssetFormReminder(form.recipientEmail, {
+          recipientName: form.recipientName, formCode: form.formCode, purpose: form.purpose as 'ASSIGN' | 'HANDOVER', sentByName: form.sentByName,
+          sentOn: new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }).format(form.sentAt),
+          formUrl: this.formUrl(form.id), reminderNumber: number, reminderLimit: REMINDER_LIMIT,
+        });
+      } catch (error: any) {
+        this.logger.warn(`Asset form ${form.formCode} reminder failed: ${error?.message}`);
+      }
+      if (!emailed) {
+        await this.prisma.assetForm.updateMany({
+          where: { id: form.id, reminderCount: number },
+          data: { reminderCount: form.reminderCount, lastReminderAt: form.lastReminderAt },
+        });
+        failed += 1;
+        continue;
+      }
+      sent += 1;
+      await this.notifications.sendNotification(form.recipientId, 'assetForm', {
+        title: `Reminder: fill in your asset form (${form.formCode})`,
+        message: `${form.sentByName} is still waiting for this form.`,
+        type: NotificationType.WARNING, link: `/asset-forms/${form.id}`, entityId: form.id, entityType: 'AssetForm',
+        dedupeKey: `asset-form-reminder:${form.id}:${number}`,
+      }).catch(() => undefined);
+    }
+    return { sent, failed };
+  }
+
+  async cancel(user: any, id: string, body: any) {
+    const actor = await this.manager(user);
+    const reason = text(body?.reason, 300);
+    const result = await this.prisma.$transaction(async (tx) => {
+      const form = await tx.assetForm.findUnique({ where: { id }, include: { items: true } });
+      if (!form) throw new NotFoundException('Asset form not found.');
+      if (form.status !== 'SENT') throw new BadRequestException('Only a form the employee has not submitted yet can be cancelled.');
+      const claimed = await tx.assetForm.updateMany({ where: { id, status: 'SENT' }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: actor.id, cancelledByName: actor.name, cancelReason: reason } });
+      if (!claimed.count) throw new ConflictException('This form changed while you were cancelling it. Refresh and check it.');
+      // Forms sent before employees filled them in could already hold reserved assets.
+      for (const item of form.items) {
+        await tx.assetFormItem.update({ where: { id: item.id }, data: { active: false, outcome: 'CANCELLED' } });
+        if (item.assetId) await tx.companyAsset.updateMany({ where: { id: item.assetId, status: 'RESERVED' }, data: { status: item.priorAssetStatus } });
+      }
+      await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: id, action: 'CANCELLED', metadata: { reason } } });
+      return form;
+    });
+    await this.notifications.sendNotification(result.recipientId, 'assetForm', {
+      title: `Asset form ${result.formCode} was withdrawn`, message: 'HR cancelled this form. You don\'t need to fill it in.',
+      type: NotificationType.INFO, link: `/asset-forms/${id}`, entityId: id, entityType: 'AssetForm', dedupeKey: `asset-form-cancelled:${id}`,
+    }).catch(() => undefined);
+    return this.find(id);
+  }
+
+  // ── Lists and detail ────────────────────────────────────────────────────
+
+  async list(user: any) {
+    await this.manager(user);
+    return this.prisma.assetForm.findMany({ include: { items: { orderBy: { position: 'asc' } } }, orderBy: { sentAt: 'desc' }, take: 300 });
+  }
+
+  async mine(user: any) {
+    return this.prisma.assetForm.findMany({ where: { recipientId: user.id }, include: { items: { orderBy: { position: 'asc' } } }, orderBy: { sentAt: 'desc' } });
+  }
+
+  async detail(user: any, id: string) {
+    const { actor, form } = await this.viewer(user, id);
+    const isRecipient = form.recipientId === actor.id;
+    // "Ask for one more asset": an issuance form from the employee's own new-asset ticket, still open.
+    const ticket = isRecipient && form.status === 'SENT' && form.purpose === 'ASSIGN' && form.assetRequestId
+      ? await this.prisma.assetRequest.findUnique({ where: { id: form.assetRequestId }, select: { requestType: true, status: true, decision: true } })
+      : null;
+    return {
+      ...form,
+      canAskMore: Boolean(ticket && KIND_OF_REQUEST_TYPE[ticket.requestType] === 'NEW' && ticket.status !== 'COMPLETED' && ['ACCEPTED', 'PARTIAL'].includes(ticket.decision ?? '')),
+      acknowledgementPreview: ACKNOWLEDGEMENT[form.purpose as FormPurpose]('___'),
+      viewer: { isRecipient, canManage: actor.isManager },
+      // Only the person filling the form needs their profile; read it fresh, not from the send-time snapshot.
+      prefill: isRecipient && form.status === 'SENT' ? await this.prefill(form.recipientId) : null,
+    };
+  }
+
+  /**
+   * What Apex already knows about the employee, to start their details with.
+   * The manager is the org chart's supervisor (the hierarchy); the profile's
+   * reporting manager is only a fallback for people not on the chart. A value
+   * Apex doesn't know stays empty for the employee to type.
+   */
+  private async prefill(userId: string) {
+    const person = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        name: true, employeeId: true, designation: true, reportingManager: true, department: { select: { name: true } },
+        organizationReportsTo: { where: { scopeKey: 'PRIMARY' }, select: { supervisor: { select: { name: true, email: true } } } },
+      },
+    });
+    if (!person) return null;
+    const clean = (value: string | null | undefined) => value?.trim() || null;
+    const chart = clean(person.organizationReportsTo[0]?.supervisor.name);
+    let manager: string | null = chart ?? await this.managerName(clean(person.reportingManager));
+    // A raw email never goes in the "name" box.
+    if (manager?.includes('@')) manager = null;
+    return {
+      name: clean(person.name), employeeCode: clean(person.employeeId), department: clean(person.department?.name),
+      designation: clean(person.designation), manager,
+    };
+  }
+
+  // ── Employee: pick lists while filling in ───────────────────────────────
+
+  /** Asset types for the circles (case-insensitive: the registry has "LAPTOP" and "Laptop"). */
+  async types(user: any, id: string) {
+    await this.viewer(user, id);
+    const types = await this.prisma.assetType.findMany({ where: { isActive: true }, select: { name: true } });
+    return [...new Set(types.map((type) => typeKey(type.name)))].sort((a, b) => a.localeCompare(b));
+  }
+
+  /** HR: the Asset ID "Register as new asset" would give an asset of this type. */
+  async nextCode(user: any, id: string, typeRaw: unknown) {
+    await this.manager(user);
+    await this.find(id);
+    const prefix = await typePrefix(this.prisma, { name: typeof typeRaw === 'string' ? typeRaw : null });
+    return { prefix, assetCode: prefix ? await nextAssetCode(this.prisma, prefix) : null };
+  }
+
+  /** The people the employee can name as "issued by" / "received by" (asset-issuers.ts). */
+  async issuers(user: any, id: string) {
+    await this.viewer(user, id);
+    return (await assetIssuers(this.prisma)).map(({ id: personId, name }) => ({ id: personId, name }));
+  }
+
+  /**
+   * Registry search by Asset ID within one type. Says whether each asset is free,
+   * already the employee's, or held by someone else. Only HR sees whose.
+   */
+  async searchAssets(user: any, id: string, typeRaw: unknown, queryRaw: unknown) {
+    const { actor, form } = await this.viewer(user, id);
+    const type = typeKey(typeof typeRaw === 'string' ? typeRaw : null);
+    const query = (typeof queryRaw === 'string' ? queryRaw : '').trim().slice(0, 40);
+    const assets = await this.prisma.companyAsset.findMany({
+      where: {
+        assetType: { name: { equals: type, mode: 'insensitive' } },
+        status: { notIn: [...LEFT_COMPANY_STATUSES] },
+        ...(query && { OR: [{ assetCode: { contains: query, mode: 'insensitive' } }, { modelNumber: { contains: query, mode: 'insensitive' } }] }),
+      },
+      include: { allocations: { where: { returned: false }, take: 1 }, formItems: { where: { active: true }, select: { formId: true }, take: 1 } },
+      orderBy: { assetCode: 'asc' }, take: 25,
+    });
+    return assets.map((asset) => {
+      const open = asset.allocations[0];
+      const availability = asset.formItems.length && asset.formItems[0].formId !== form.id ? 'ON_OTHER_FORM'
+        : open && open.employeeId === form.recipientId ? 'HELD_BY_EMPLOYEE'
+          : open ? 'HELD_BY_OTHER'
+            : asset.status === 'AVAILABLE' ? 'AVAILABLE' : asset.status;
+      return {
+        id: asset.id, assetCode: asset.assetCode, brandModel: asset.brandModel, specification: asset.specification, serialNumber: asset.modelNumber,
+        ownership: asset.ownership, entityName: this.entity(asset), chargerIncluded: asset.chargerIncluded, availability,
+        heldBy: actor.isManager && open && open.employeeId !== form.recipientId ? open.employeeName : null,
+      };
+    });
+  }
+
+  // ── Employee: submit ─────────────────────────────────────────────────────
+
+  async submit(user: any, id: string, body: any) {
+    if (body?.acknowledged !== true) throw new BadRequestException('Tick the confirmation box before you submit the form.');
+    const details = this.details(body?.details);
+    // Section 4's date is the day the form is filled in; each asset keeps its own issue / return date.
+    const issuedDate = todayUtc();
+    const issuedById = text(body?.issuedById, 64);
+    const entries = Array.isArray(body?.items) ? body.items : [];
+    if (entries.length > MAX_ITEMS) throw new BadRequestException(`A form can hold at most ${MAX_ITEMS} assets.`);
+
+    let outcome: { form: any; pending: string[]; assigned: string[] };
+    try {
+      outcome = await this.prisma.$transaction(async (tx) => {
+        const form = await tx.assetForm.findUnique({ where: { id }, include: { items: { where: { active: true }, orderBy: { position: 'asc' } } } });
+        if (!form) throw new NotFoundException('Asset form not found.');
+        if (form.recipientId !== user.id) throw new ForbiddenException('Only the employee this form was sent to can submit it.');
+        if (form.status !== 'SENT') throw new BadRequestException(form.status === 'CANCELLED' ? 'HR withdrew this form.' : 'You already submitted this form.');
+        const purpose = form.purpose as FormPurpose;
+        if (!issuedById) throw new BadRequestException(purpose === 'ASSIGN' ? 'Choose the admin who issued the asset.' : 'Choose the admin you handed the asset to.');
+        const issuer = (await assetIssuers(tx)).find((person) => person.id === issuedById);
+        if (!issuer) throw new BadRequestException(purpose === 'ASSIGN' ? 'Choose who issued the asset from the list.' : 'Choose who took the asset back from the list.');
+
+        const now = new Date();
+        const acknowledgementText = ACKNOWLEDGEMENT[purpose](details.name);
+        const finish = async (pending: string[], assigned: string[]) => {
+          const claimed = await tx.assetForm.updateMany({
+            where: { id, status: 'SENT' },
+            data: {
+              status: pending.length ? 'SUBMITTED' : 'COMPLETED', submittedAt: now, acknowledgedAt: now, acknowledgementText,
+              enteredName: details.name, enteredEmployeeCode: details.employeeCode, enteredDepartment: details.department,
+              enteredDesignation: details.designation, enteredManager: details.manager,
+              issuedById: issuer.id, issuedByName: issuer.name.trim(), issuedDate,
+            },
+          });
+          if (!claimed.count) throw new ConflictException('This form changed while you were submitting it. Refresh and check it.');
+          await tx.assetAuditEvent.create({ data: { actorId: user.id, actorName: form.recipientName, entityType: 'ASSET_FORM', entityId: id, action: 'SUBMITTED', metadata: { assigned, pending, acknowledgementText } } });
+          return { form, pending, assigned };
+        };
+
+        // HR already picked the assets: the employee confirms each one, or says what is wrong.
+        const picked = form.items ?? [];
+        if (picked.length) {
+          if (entries.length) throw new BadRequestException('HR filled in the assets on this form. Use "Ask for one more asset" for anything else.');
+          const answers = new Map((Array.isArray(body?.confirm) ? body.confirm : []).map((answer: any) => [answer?.itemId, answer]));
+          const pending: string[] = [];
+          const assigned: string[] = [];
+          for (const item of picked) {
+            const answer: any = answers.get(item.id);
+            if (!answer || typeof answer.ok !== 'boolean') throw new BadRequestException(`Confirm ${item.assetCode}, or say what is wrong with it.`);
+            if (!answer.ok) {
+              const remark = text(answer.remark, 500);
+              if (!remark) throw new BadRequestException(`Say what is wrong with ${item.assetCode}.`);
+              // It stays held for this employee until HR decides.
+              await tx.assetFormItem.update({ where: { id: item.id }, data: { response: 'PROBLEM', employeeRemark: remark, employeeCondition: item.conditionAtIssue, outcome: 'PENDING_REVIEW' } });
+              pending.push(item.assetCode ?? 'asset');
+              continue;
+            }
+            const asset = item.assetId ? await tx.companyAsset.findUnique({ where: { id: item.assetId }, include: { allocations: { where: { returned: false }, take: 1 } } }) : null;
+            const open = asset?.allocations[0] ?? null;
+            if (!asset || asset.status !== 'RESERVED' || open) {
+              // Something moved it since HR picked it: HR decides.
+              await tx.assetFormItem.update({ where: { id: item.id }, data: { response: 'RECEIVED', employeeCondition: item.conditionAtIssue, heldByName: open && open.employeeId !== form.recipientId ? open.employeeName : null, conflictAllocationId: open?.id ?? null, outcome: 'PENDING_REVIEW' } });
+              pending.push(item.assetCode ?? 'asset');
+              continue;
+            }
+            const allocation = await tx.assetAllocation.create({ data: this.allocationData({ ...form, enteredManager: details.manager }, asset.id, {
+              date: item.issueDate ?? issuedDate, condition: item.conditionAtIssue, chargerIncluded: item.chargerIncluded, remark: null,
+            }, issuer.name, now) });
+            await tx.companyAsset.update({ where: { id: asset.id }, data: { status: 'ALLOCATED' } });
+            await tx.assetFormItem.update({ where: { id: item.id }, data: { response: 'RECEIVED', employeeCondition: item.conditionAtIssue, active: false, allocationId: allocation.id, outcome: 'ASSIGNED' } });
+            assigned.push(asset.assetCode);
+          }
+          return finish(pending, assigned);
+        }
+
+        if (!entries.length) throw new BadRequestException('Tick at least one asset type and fill in the asset.');
+        if (form.scope === 'SINGLE' && entries.length !== 1) throw new BadRequestException('This is a single-asset form: fill in exactly one asset.');
+        const items = entries.map((entry: any, index: number) => this.item(entry, index, purpose));
+        const assetIds = items.filter((item: any) => !item.unregistered).map((item: any) => item.assetId as string);
+        if (new Set(assetIds).size !== assetIds.length) throw new BadRequestException('The same asset is on the form twice.');
+        const assets = await tx.companyAsset.findMany({
+          where: { id: { in: assetIds } },
+          include: { assetType: true, allocations: { where: { returned: false } }, formItems: { where: { active: true }, select: { id: true } } },
+        });
+        const byId = new Map(assets.map((asset) => [asset.id, asset]));
+
+        const pending: string[] = [];
+        const assigned: string[] = [];
+        for (const [index, item] of items.entries()) {
+          if (item.unregistered) {
+            const label = await this.addUnregistered(tx, form, item, index);
+            pending.push(label);
+            continue;
+          }
+          const asset = byId.get(item.assetId);
+          if (!asset) throw new BadRequestException(`Asset ${index + 1} is not in Inventory. Pick it from the list.`);
+          if (asset.formItems.length) throw new ConflictException(`${asset.assetCode} is already on another open asset form. Ask HR about it.`);
+          const open = asset.allocations[0] ?? null;
+          const heldByOther = open && open.employeeId !== form.recipientId;
+          const base = {
+            formId: id, assetId: asset.id, position: index + 1, assetTypeName: asset.assetType?.name ?? null, assetCode: asset.assetCode,
+            brandModel: item.brandModel, specification: asset.specification, serialNumber: item.serialNumber, ownership: item.ownership,
+            entityName: item.entityName, chargerIncluded: /LAPTOP/i.test(asset.assetType?.name ?? '') ? item.chargerIncluded : null,
+            priorAssetStatus: asset.status, employeeRemark: item.remark, heldByName: heldByOther ? open.employeeName : null,
+          };
+
+          if (purpose === 'ASSIGN') {
+            const data = { ...base, issueDate: item.date, conditionAtIssue: item.condition, employeeCondition: item.condition, response: 'RECEIVED' };
+            if (open && open.employeeId === form.recipientId) {
+              // Already theirs in Apex: the form confirms it.
+              await tx.assetFormItem.create({ data: { ...data, active: false, allocationId: open.id, outcome: 'ASSIGNED' } });
+              await tx.assetAllocation.update({ where: { id: open.id }, data: { acknowledgedAt: now } });
+              assigned.push(asset.assetCode);
+            } else if (open || asset.status !== 'AVAILABLE') {
+              await tx.assetFormItem.create({ data: { ...data, active: true, conflictAllocationId: open?.id ?? null, outcome: 'PENDING_REVIEW' } });
+              pending.push(asset.assetCode);
+            } else {
+              const allocation = await tx.assetAllocation.create({ data: this.allocationData({ ...form, enteredManager: details.manager }, asset.id, item, issuer.name, now) });
+              await tx.companyAsset.update({ where: { id: asset.id }, data: { status: 'ALLOCATED', ...(base.chargerIncluded !== null && { chargerIncluded: base.chargerIncluded }) } });
+              await tx.assetFormItem.create({ data: { ...data, active: false, allocationId: allocation.id, outcome: 'ASSIGNED' } });
+              assigned.push(asset.assetCode);
+            }
+          } else {
+            if (open?.fromDate && item.date < open.fromDate) throw new BadRequestException(`The return date for ${asset.assetCode} is before it was issued.`);
+            await tx.assetFormItem.create({ data: {
+              ...base, active: true, issueDate: open?.fromDate ?? null, conditionAtIssue: open?.conditionAtIssue ?? null, returnDate: item.date,
+              employeeCondition: item.condition, response: 'HANDED_OVER', allocationId: open?.id ?? null, outcome: 'PENDING_REVIEW',
+            } });
+            await tx.companyAsset.update({ where: { id: asset.id }, data: { status: 'RETURN_PENDING' } });
+            if (open) await tx.assetAllocation.update({ where: { id: open.id }, data: { returnRequestedAt: now, workflowStatus: 'RETURN_PENDING' } });
+            pending.push(asset.assetCode);
+          }
+        }
+
+        return finish(pending, assigned);
+      });
+    } catch (error) {
+      if (uniqueViolation(error)) throw new ConflictException('One of these assets was just put on another form. Refresh and try again.');
+      throw error;
+    }
+
+    const { form, pending, assigned } = outcome;
+    const isAssign = form.purpose === 'ASSIGN';
+    await this.notifications.sendNotification(form.sentById, 'assetForm', {
+      title: isAssign ? `${form.recipientName} submitted ${form.formCode}` : `${form.recipientName} handed over assets (${form.formCode})`,
+      message: isAssign
+        ? [assigned.length ? `Assigned: ${assigned.join(', ')}.` : '', pending.length ? `Needs your review: ${pending.join(', ')}.` : ''].filter(Boolean).join(' ')
+        : 'Check the returned assets in to finish the handover.',
+      type: pending.length ? NotificationType.WARNING : NotificationType.SUCCESS, link: `/asset-forms/${id}`, entityId: id, entityType: 'AssetForm',
+      dedupeKey: `asset-form-submitted:${id}`,
+    }).catch(() => undefined);
+    if (!isAssign) await this.handoverToHr(form, id);
+    else if (!pending.length) await this.mail?.formCompleted(id).catch(() => undefined);
+    await this.syncAssetTicket(form, user);
+    return this.find(id);
+  }
+
+  // ── HR: review flagged assets on an assign form ──────────────────────────
+
+  async review(user: any, id: string, body: any) {
+    const actor = await this.manager(user);
+    const decisions = Array.isArray(body?.items) ? body.items : [];
+    const result = await this.prisma.$transaction(async (tx) => {
+      const form = await tx.assetForm.findUnique({ where: { id }, include: { items: { orderBy: { position: 'asc' } } } });
+      if (!form) throw new NotFoundException('Asset form not found.');
+      if (form.purpose !== 'ASSIGN' || form.status !== 'SUBMITTED') throw new BadRequestException('Only a submitted assign form with flagged assets can be reviewed.');
+      const pending = form.items.filter((item) => item.outcome === 'PENDING_REVIEW');
+      const byItem = new Map(decisions.map((decision: any) => [decision?.itemId, decision]));
+      const missing = pending.find((item) => !(item.unregistered && !item.assetId ? ['LINK', 'REGISTER', 'REJECT'] : ['ASSIGN', 'REJECT']).includes((byItem.get(item.id) as any)?.decision));
+      if (missing) {
+        throw new BadRequestException(missing.unregistered && !missing.assetId
+          ? `Choose whether to link, register or reject ${this.itemLabel(missing)}.`
+          : `Choose whether to assign or reject ${missing.assetCode}.`);
+      }
+      const claimed = await tx.assetForm.updateMany({ where: { id, status: 'SUBMITTED' }, data: { status: 'COMPLETED', verifiedAt: new Date(), verifiedById: actor.id, verifiedByName: actor.name, adminRemark: text(body?.adminRemark, 500) } });
+      if (!claimed.count) throw new ConflictException('Someone else just reviewed this form. Refresh to see it.');
+      const outcomes: string[] = [];
+      for (const item of pending) {
+        const decision: any = byItem.get(item.id);
+        if (decision.decision === 'REJECT') {
+          await tx.assetFormItem.update({ where: { id: item.id }, data: { active: false, outcome: 'REJECTED', verifiedCondition: text(decision.note, 200) } });
+          // An asset HR picked and held for this form goes back to stock.
+          if (item.assetId) await tx.companyAsset.updateMany({ where: { id: item.assetId, status: 'RESERVED' }, data: { status: item.priorAssetStatus === 'RESERVED' ? 'AVAILABLE' : item.priorAssetStatus } });
+          outcomes.push(`${this.itemLabel(item)} ${item.response === 'PROBLEM' ? 'taken back to stock' : 'rejected'}`);
+          continue;
+        }
+        // An asset the employee could not find: HR links it to Apex or registers it first.
+        const asset = item.assetId
+          ? { id: item.assetId, assetCode: item.assetCode as string }
+          : await this.resolveAsset(tx, form, item, decision, actor, 'ALLOCATED');
+        const open = await tx.assetAllocation.findFirst({ where: { assetId: asset.id, returned: false } });
+        if (open && open.employeeId === form.recipientId) {
+          // Linked to an asset Apex already shows as theirs: the form confirms it.
+          await tx.assetAllocation.update({ where: { id: open.id }, data: { acknowledgedAt: form.acknowledgedAt ?? new Date() } });
+          await tx.assetFormItem.update({ where: { id: item.id }, data: { assetId: asset.id, assetCode: asset.assetCode, active: false, allocationId: open.id, outcome: 'ASSIGNED' } });
+          outcomes.push(`${asset.assetCode} assigned`);
+          continue;
+        }
+        if (open) {
+          await tx.assetAllocation.update({ where: { id: open.id }, data: {
+            returned: true, toDate: item.issueDate ?? todayUtc(), workflowStatus: 'CLOSED',
+            remarks: [open.remarks, `Moved to ${form.recipientName} by ${actor.name} via form ${form.formCode}`].filter(Boolean).join(' · '),
+          } });
+        }
+        const allocation = await tx.assetAllocation.create({ data: this.allocationData(form, asset.id, {
+          date: item.issueDate ?? todayUtc(), condition: item.employeeCondition, chargerIncluded: item.chargerIncluded, remark: item.employeeRemark,
+        }, form.issuedByName, form.acknowledgedAt ?? new Date()) });
+        await tx.companyAsset.update({ where: { id: asset.id }, data: { status: 'ALLOCATED' } });
+        await tx.assetFormItem.update({ where: { id: item.id }, data: { assetId: asset.id, assetCode: asset.assetCode, active: false, allocationId: allocation.id, outcome: 'ASSIGNED' } });
+        outcomes.push(`${asset.assetCode} ${item.unregistered ? (decision.decision === 'REGISTER' ? 'registered and assigned' : 'linked and assigned') : 'assigned'}`);
+      }
+      await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: id, action: 'REVIEWED', metadata: { outcomes } } });
+      return { form, outcomes };
+    });
+    await this.notifications.sendNotification(result.form.recipientId, 'assetForm', {
+      title: `HR reviewed ${result.form.formCode}`, message: result.outcomes.join(', '),
+      type: NotificationType.INFO, link: `/asset-forms/${id}`, entityId: id, entityType: 'AssetForm', dedupeKey: `asset-form-reviewed:${id}`,
+    }).catch(() => undefined);
+    await this.mail?.formCompleted(id).catch(() => undefined);
+    await this.syncAssetTicket(result.form, user);
+    return this.find(id);
+  }
+
+  // ── HR: check a handover in ──────────────────────────────────────────────
+
+  async verify(user: any, id: string, body: any) {
+    const actor = await this.manager(user);
+    const checks = Array.isArray(body?.items) ? body.items : [];
+    const adminRemark = text(body?.adminRemark, 500);
+    const form = await this.prisma.$transaction(async (tx) => {
+      const current = await tx.assetForm.findUnique({ where: { id }, include: { items: { orderBy: { position: 'asc' } } } });
+      if (!current) throw new NotFoundException('Asset form not found.');
+      if (current.purpose !== 'HANDOVER' || current.status !== 'SUBMITTED') throw new BadRequestException('Only a submitted handover form can be checked in.');
+      const claimed = await tx.assetForm.updateMany({ where: { id, status: 'SUBMITTED' }, data: { status: 'COMPLETED', verifiedAt: new Date(), verifiedById: actor.id, verifiedByName: actor.name, adminRemark } });
+      if (!claimed.count) throw new ConflictException('Someone else just checked this form in. Refresh to see it.');
+      const byItem = new Map(checks.map((check: any) => [check?.itemId, check]));
+      for (const item of current.items) {
+        const check: any = byItem.get(item.id) ?? {};
+        const condition = text(check.condition, 120) ?? item.employeeCondition;
+        const needsRepair = check.needsRepair === true;
+        const backInStock = needsRepair ? 'IN_REPAIR' : 'AVAILABLE';
+        // An asset the employee could not find: HR links it, registers it, or rejects it.
+        if (!item.assetId && check.decision === 'REJECT') {
+          await tx.assetFormItem.update({ where: { id: item.id }, data: { active: false, outcome: 'REJECTED', verifiedCondition: text(check.note, 200) ?? condition } });
+          continue;
+        }
+        const asset = item.assetId
+          ? { id: item.assetId, assetCode: item.assetCode as string }
+          : await this.resolveAsset(tx, current, item, check, actor, backInStock);
+        // Close whichever assignment is open now (it may be an old, unlinked one).
+        const open = await tx.assetAllocation.findFirst({ where: { assetId: asset.id, returned: false } });
+        if (open) {
+          await tx.assetAllocation.update({ where: { id: open.id }, data: { returned: true, toDate: item.returnDate ?? todayUtc(), conditionAtReturn: condition, workflowStatus: 'CLOSED' } });
+        }
+        await tx.companyAsset.update({ where: { id: asset.id }, data: { status: backInStock } });
+        if (needsRepair) {
+          await tx.assetRepair.create({ data: {
+            assetId: asset.id, brand: item.brandModel, specification: item.specification,
+            issues: condition ?? 'Returned asset needs inspection.', reportedDate: item.returnDate ?? todayUtc(), status: 'REPORTED',
+            remarks: `Returned on form ${current.formCode}`,
+          } });
+        }
+        await tx.assetFormItem.update({ where: { id: item.id }, data: { assetId: asset.id, assetCode: asset.assetCode, active: false, allocationId: open?.id ?? item.allocationId, verifiedCondition: condition, outcome: needsRepair ? 'SENT_TO_REPAIR' : 'RETURNED' } });
+      }
+      await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: id, action: 'VERIFIED', metadata: { adminRemark } } });
+      return current;
+    });
+    await this.notifications.sendNotification(form.recipientId, 'assetForm', {
+      title: `Handover ${form.formCode} is complete`, message: `${actor.name} checked in the assets you returned.`,
+      type: NotificationType.SUCCESS, link: `/asset-forms/${id}`, entityId: id, entityType: 'AssetForm', dedupeKey: `asset-form-verified:${id}`,
+    }).catch(() => undefined);
+    await this.mail?.formCompleted(id).catch(() => undefined);
+    await this.syncAssetTicket(form, user);
+    return this.find(id);
+  }
+
+  // ── Helpers ──────────────────────────────────────────────────────────────
+
+  /**
+   * HR's picks for an issuance form sent from a ticket: each must be free now and of a type
+   * the ticket still needs. Each becomes a form item (waiting for the employee) and the
+   * asset is Reserved; cancelling the form, or HR taking a flagged one back, frees it again.
+   */
+  private async holdPicked(tx: Prisma.TransactionClient, form: { id: string }, requestId: string, assetIds: string[]) {
+    const request = await tx.assetRequest.findUnique({ where: { id: requestId } });
+    if (!request) throw new NotFoundException('Asset ticket not found.');
+    const needs = await loadIssueNeeds(tx, request);
+    const free = await loadFreeAssets(tx, [], assetIds);
+    const freeById = new Map(free.map((asset) => [asset.id, asset]));
+    const gone = assetIds.filter((assetId) => !freeById.has(assetId));
+    if (gone.length) {
+      const codes = (await tx.companyAsset.findMany({ where: { id: { in: gone } }, select: { assetCode: true } })).map((asset) => asset.assetCode);
+      throw new ConflictException(`${codes.join(', ') || 'An asset you picked'} ${codes.length > 1 ? 'are' : 'is'} no longer free. Refresh and pick again.`);
+    }
+    const counts = new Map<string, number>();
+    for (const asset of free) counts.set(asset.typeKey, (counts.get(asset.typeKey) ?? 0) + 1);
+    for (const [key, count] of counts) {
+      const need = needs.find((entry) => entry.key === key);
+      if (!need) throw new BadRequestException(`This ticket has no approved ${key.toLowerCase()} to issue.`);
+      if (count > need.remaining) throw new BadRequestException(`Pick at most ${need.remaining} ${need.label.toLowerCase()} for this ticket.`);
+    }
+    const issueDate = todayUtc();
+    for (const [index, assetId] of assetIds.entries()) {
+      const asset = freeById.get(assetId)!;
+      const held = await tx.companyAsset.updateMany({ where: { id: asset.id, status: 'AVAILABLE' }, data: { status: 'RESERVED' } });
+      if (!held.count) throw new ConflictException(`${asset.assetCode} is no longer free. Refresh and pick again.`);
+      await tx.assetFormItem.create({ data: {
+        formId: form.id, assetId: asset.id, position: index + 1, active: true, assetTypeName: asset.typeKey, assetCode: asset.assetCode,
+        brandModel: asset.brandModel, specification: asset.specification, serialNumber: asset.serialNumber, ownership: asset.ownership,
+        entityName: asset.entityName, chargerIncluded: /LAPTOP/.test(asset.typeKey) ? asset.chargerIncluded : null,
+        priorAssetStatus: 'AVAILABLE', issueDate, conditionAtIssue: 'Good',
+      } });
+    }
+    return free.map((asset) => asset.assetCode);
+  }
+
+  /** A form sent from an asset ticket moves the ticket's stages; the last one completes the ticket. */
+  private async syncAssetTicket(form: { assetRequestId?: string | null }, user: any) {
+    if (!form?.assetRequestId || !this.assetTickets) return;
+    await this.assetTickets.syncStage(form.assetRequestId, user).catch((error: any) => this.logger.warn(`Asset ticket stage update failed: ${error?.message}`));
+  }
+
+  /** A form sent from an asset ticket must go to the person who raised it, for the right purpose, after HR accepted it. */
+  private async assetTicketFor(requestId: string, recipientId: string, purpose: FormPurpose) {
+    const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
+    if (!request) throw new NotFoundException('Asset ticket not found.');
+    if (!['ACCEPTED', 'PARTIAL'].includes(request.decision ?? '')) throw new BadRequestException('Accept the asset ticket before sending a form for it.');
+    if (request.employeeId !== recipientId) throw new BadRequestException('Send the form to the person who raised the asset ticket.');
+    if (!formPurposesFor(KIND_OF_REQUEST_TYPE[request.requestType]).includes(purpose)) throw new BadRequestException('That form does not fit this asset ticket.');
+    return request.id;
+  }
+
+  /** Every handover reaches HR: an Apex notification to each asset ticket handler and one summary email. */
+  private async handoverToHr(form: any, id: string) {
+    if (!this.mail) return;
+    const handlers = await this.mail.handlers().catch(() => []);
+    for (const handler of handlers.filter((person) => person.id !== form.sentById)) {
+      await this.notifications.sendNotification(handler.id, 'assetForm', {
+        title: `${form.recipientName} handed over assets (${form.formCode})`, message: 'Check the returned assets in to finish the handover.',
+        type: NotificationType.INFO, link: `/asset-forms/${id}`, entityId: id, entityType: 'AssetForm', dedupeKey: `asset-form-handover-hr:${id}:${handler.id}`,
+      }).catch(() => undefined);
+    }
+    await this.mail.handoverSubmitted(id).catch(() => undefined);
+  }
+
+  private purpose(value: unknown): FormPurpose {
+    const purpose = String(value ?? '').toUpperCase();
+    if (purpose !== 'ASSIGN' && purpose !== 'HANDOVER') throw new BadRequestException('Choose Assign or Handover.');
+    return purpose;
+  }
+
+  private scope(value: unknown): FormScope {
+    const scope = String(value ?? '').toUpperCase();
+    if (scope !== 'SINGLE' && scope !== 'MULTIPLE') throw new BadRequestException('Choose a single-asset or multiple-asset form.');
+    return scope;
+  }
+
+  /** Sections 1-2 exactly as the employee typed them. */
+  private details(raw: any) {
+    const details = {
+      name: text(raw?.name, 120), employeeCode: text(raw?.employeeCode, 40), department: text(raw?.department, 120),
+      designation: text(raw?.designation, 120), manager: text(raw?.manager, 120),
+    };
+    const labels: Record<keyof typeof details, string> = { name: 'your name', employeeCode: 'your employee ID', department: 'your department', designation: 'your designation', manager: 'your reporting manager' };
+    const missing = (Object.keys(labels) as Array<keyof typeof details>).find((key) => !details[key]);
+    if (missing) throw new BadRequestException(`Enter ${labels[missing]}.`);
+    return details as { [K in keyof typeof details]: string };
+  }
+
+  /** One asset block as the employee filled it in. */
+  private item(entry: any, index: number, purpose: FormPurpose) {
+    const label = `asset ${index + 1}`;
+    // "My asset isn't in this list": typed details instead of a registry pick.
+    const unregistered = entry?.unregistered === true;
+    const assetId = unregistered ? null : text(entry?.assetId, 64);
+    if (!unregistered && !assetId) throw new BadRequestException(`Pick the Asset ID for ${label}.`);
+    const assetType = unregistered ? text(entry?.assetType, 60) : null;
+    const enteredAssetCode = unregistered ? text(entry?.enteredAssetCode, 40) : null;
+    const serial = text(entry?.serialNumber, 120);
+    if (unregistered && !assetType) throw new BadRequestException(`Tick the type of ${label}.`);
+    // The serial number is how HR finds or registers it; the sticker may be missing.
+    if (unregistered && !serial) throw new BadRequestException(`Enter the serial number of ${label}. It's on the label underneath, so HR can find it.`);
+    const brandModel = text(entry?.brandModel, 120);
+    if (!brandModel) throw new BadRequestException(`Enter the brand / model for ${label}.`);
+    const ownership = String(entry?.ownership ?? '').toUpperCase();
+    if (ownership !== 'OWNED' && ownership !== 'RENTED') throw new BadRequestException(`Choose Company or Rental for ${label}.`);
+    const entityName = text(entry?.entityName, 60) ?? (ownership === 'OWNED' ? 'Company' : null);
+    if (!entityName || !(ENTITIES as readonly string[]).includes(entityName)) throw new BadRequestException(`Choose the company / entity for ${label}.`);
+    const condition = text(entry?.condition, 120);
+    if (!condition) throw new BadRequestException(`Enter the condition of ${label}.`);
+    const date = isoDate(entry?.date, purpose === 'ASSIGN' ? `Issue date for ${label}` : `Return date for ${label}`);
+    if (!date) throw new BadRequestException(purpose === 'ASSIGN' ? `Enter the issue date for ${label}.` : `Enter the return date for ${label}.`);
+    return {
+      unregistered, assetId, assetType, enteredAssetCode, brandModel, ownership, entityName, condition, date, serialNumber: serial,
+      chargerIncluded: entry?.chargerIncluded === true ? true : entry?.chargerIncluded === false ? false : null, remark: text(entry?.remark, 500),
+    };
+  }
+
+  /** How an item is named in messages: its Asset ID, else what the employee typed. */
+  private itemLabel(item: { assetCode: string | null; enteredAssetCode?: string | null; assetTypeName?: string | null }) {
+    return item.assetCode ?? item.enteredAssetCode ?? `${(item.assetTypeName ?? 'asset').toLowerCase()} not in Apex`;
+  }
+
+  /**
+   * An asset the employee could not find in the list. It waits for HR, with a
+   * likely match when its serial number is already in the registry.
+   */
+  private async addUnregistered(tx: Prisma.TransactionClient, form: any, item: ReturnType<AssetFormsService['item']>, index: number) {
+    if (item.enteredAssetCode) {
+      const known = await tx.companyAsset.findFirst({ where: { assetCode: { equals: item.enteredAssetCode, mode: 'insensitive' } }, select: { assetCode: true } });
+      if (known) throw new BadRequestException(`${known.assetCode} is in Apex. Search for it in the list instead of typing it in.`);
+    }
+    const match = item.serialNumber
+      ? await tx.companyAsset.findFirst({ where: { modelNumber: { equals: item.serialNumber, mode: 'insensitive' } }, select: { id: true, assetCode: true } })
+      : null;
+    const isAssign = form.purpose === 'ASSIGN';
+    const type = typeKey(item.assetType);
+    await tx.assetFormItem.create({ data: {
+      formId: form.id, assetId: null, unregistered: true, position: index + 1, active: true, assetTypeName: type, assetCode: null,
+      enteredAssetCode: item.enteredAssetCode, suggestedAssetId: match?.id ?? null, suggestedAssetCode: match?.assetCode ?? null,
+      brandModel: item.brandModel, serialNumber: item.serialNumber, ownership: item.ownership, entityName: item.entityName,
+      chargerIncluded: /LAPTOP/.test(type) ? item.chargerIncluded : null, priorAssetStatus: 'NOT_REGISTERED', employeeRemark: item.remark,
+      employeeCondition: item.condition, outcome: 'PENDING_REVIEW',
+      ...(isAssign
+        ? { issueDate: item.date, conditionAtIssue: item.condition, response: 'RECEIVED' }
+        : { returnDate: item.date, response: 'HANDED_OVER' }),
+    } });
+    return item.enteredAssetCode ?? `${type.toLowerCase()} not in Apex`;
+  }
+
+  /**
+   * HR's answer for an unregistered item: link it to an asset already in Apex,
+   * or register it as a new asset (with `newStatus`). Returns the asset.
+   */
+  private async resolveAsset(tx: Prisma.TransactionClient, form: any, item: any, decision: any, actor: Actor, newStatus: string) {
+    const label = this.itemLabel(item);
+    if (decision?.decision === 'LINK') {
+      const assetId = text(decision.assetId, 64);
+      if (!assetId) throw new BadRequestException(`Pick the Apex asset to link ${label} to.`);
+      const asset = await tx.companyAsset.findUnique({
+        where: { id: assetId },
+        select: { id: true, assetCode: true, status: true, formItems: { where: { active: true, id: { not: item.id } }, select: { id: true }, take: 1 } },
+      });
+      if (!asset) throw new BadRequestException(`The asset you linked ${label} to is no longer in Apex.`);
+      if (hasLeftCompany(asset.status)) throw new BadRequestException(leftCompanyMessage(asset.assetCode));
+      if (asset.formItems.length) throw new ConflictException(`${asset.assetCode} is on another open asset form.`);
+      await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET', entityId: asset.id, action: 'LINKED_FROM_FORM', metadata: { formCode: form.formCode, entered: { assetCode: item.enteredAssetCode, serialNumber: item.serialNumber, brandModel: item.brandModel } } } });
+      return asset;
+    }
+    if (decision?.decision === 'REGISTER') {
+      const type = item.assetTypeName
+        ? await tx.assetType.findFirst({ where: { name: { equals: item.assetTypeName, mode: 'insensitive' } }, select: { id: true } })
+        : null;
+      // HR's ID, else the next one for the type (L-58 …). The sticker code is only a hint shown to HR.
+      const typed = text(decision.assetCode, 40)?.toUpperCase() ?? null;
+      const prefix = typed ? null : await typePrefix(tx, { name: item.assetTypeName });
+      if (!typed && !prefix) throw new BadRequestException(`Enter the Asset ID to register ${label} under. This asset type has no ID prefix yet.`);
+      const assetCode = typed ?? await nextAssetCode(tx, prefix as string);
+      const taken = await tx.companyAsset.findFirst({ where: { assetCode: { equals: assetCode, mode: 'insensitive' } }, select: { id: true } });
+      if (taken) throw new ConflictException(`${assetCode} is already in Apex. Link to it instead, or use another Asset ID.`);
+      const asset = await tx.companyAsset.create({ data: {
+        assetCode, assetTypeId: type?.id ?? null, brandModel: item.brandModel, specification: item.specification, modelNumber: item.serialNumber,
+        ownership: item.ownership, vendorName: VENDOR_CODES[item.entityName as string] ?? null, status: newStatus,
+        chargerIncluded: item.chargerIncluded ?? false, notes: `Registered by ${actor.name} from asset form ${form.formCode}`,
+      }, select: { id: true, assetCode: true } });
+      await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET', entityId: asset.id, action: 'REGISTERED_FROM_FORM', after: { assetCode, formCode: form.formCode, status: newStatus } } });
+      return asset;
+    }
+    throw new BadRequestException(`Choose whether to link, register or reject ${label}.`);
+  }
+
+  private allocationData(form: any, assetId: string, item: { date: Date; condition: string | null; chargerIncluded: boolean | null; remark: string | null }, issuedBy: string | null, acknowledgedAt: Date) {
+    return {
+      assetId, employeeId: form.recipientId, employeeName: form.recipientName, branch: form.recipientDepartment,
+      fromDate: item.date, conditionAtIssue: item.condition, hodManagerName: form.enteredManager ?? form.recipientManager,
+      accessories: item.chargerIncluded === null ? undefined : { charger: item.chargerIncluded }, workflowStatus: 'ACTIVE_ASSIGNMENT',
+      acknowledgedAt, remarks: [`Form ${form.formCode}`, issuedBy ? `issued by ${issuedBy}` : null, item.remark].filter(Boolean).join(' · '),
+    };
+  }
+
+  /** Profiles store the reporting manager as a name or as their email; the form shows a name. */
+  private async managerName(value: string | null) {
+    const raw = value?.trim();
+    if (!raw || !raw.includes('@')) return raw || null;
+    const manager = await this.prisma.user.findFirst({ where: { email: { equals: raw, mode: 'insensitive' } }, select: { name: true } });
+    return manager?.name.trim() ?? raw;
+  }
+
+  /** Who owns the asset: the company for owned stock, otherwise the rental vendor. */
+  private entity(asset: { ownership: string; vendorName: string | null }) {
+    if (asset.ownership !== 'RENTED') return 'Company';
+    if (asset.vendorName === 'DAD') return 'Dot & Dash';
+    if (asset.vendorName === 'VRN') return 'VRN';
+    return null;
+  }
+
+  private async find(id: string) {
+    const form = await this.prisma.assetForm.findUnique({ where: { id }, include: { items: { orderBy: { position: 'asc' } } } });
+    if (!form) throw new NotFoundException('Asset form not found.');
+    return form;
+  }
+
+  private formUrl(id: string) {
+    return `${this.config.get<string>('FRONTEND_URL', 'http://localhost:3000').replace(/\/$/, '')}/asset-forms/${id}`;
+  }
+
+  /** Email + in-app notification. Delivery failures never undo the form; HR can resend. */
+  private async deliver(form: any) {
+    let emailed = false;
+    try {
+      emailed = await this.email.sendAssetForm(form.recipientEmail, {
+        recipientName: form.recipientName, formCode: form.formCode, purpose: form.purpose, scope: form.scope, sentByName: form.sentByName, formUrl: this.formUrl(form.id),
+      });
+    } catch (error: any) {
+      this.logger.warn(`Asset form ${form.formCode} email failed: ${error?.message}`);
+    }
+    if (emailed) await this.prisma.assetForm.update({ where: { id: form.id }, data: { emailSentAt: new Date() } });
+    await this.notifications.sendNotification(form.recipientId, 'assetForm', {
+      title: form.purpose === 'ASSIGN' ? `Fill in your asset issuance form (${form.formCode})` : `Fill in your asset handover form (${form.formCode})`,
+      message: `${form.sentByName} sent you a ${form.scope === 'SINGLE' ? 'single-asset' : 'multiple-asset'} form to fill in.`,
+      type: NotificationType.INFO, link: `/asset-forms/${form.id}`, entityId: form.id, entityType: 'AssetForm',
+    }).catch(() => undefined);
+    return emailed;
+  }
+}

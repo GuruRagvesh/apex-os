@@ -13,6 +13,7 @@ import { ActiveWorkdayPolicyService } from '../../../common/services/active-work
 import { TVAService } from '../../../common/services/tva.service';
 import { TicketLedgerService, LEDGER_PAUSE_REASONS, LEDGER_STAGES, LEDGER_OWNER_TYPES, LEDGER_SOURCES } from './ticket-ledger.service';
 import { TicketImportService } from './ticket-import.service';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 
 function isUUID(str: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
@@ -233,6 +234,8 @@ type UpdateOptions = {
   withdrawal?: boolean;
   /** reject() only: the estimate for the rework cycle it opens. */
   reworkEstimatedMinutes?: number | null;
+  /** A system change allowed on an asset ticket's status (archiving its assignee closes it). */
+  bypassAssetStages?: boolean;
 };
 
 @Injectable()
@@ -581,8 +584,10 @@ export class TicketsService {
       throw new ForbiddenException('You do not have permission to assign Task tickets to other users');
     }
 
+    // Admin with a top-bar department: its people, the managers who head it, and the admin.
+    const viewDept = viewDepartmentOf(user);
     const users = await this.prisma.user.findMany({
-      where: { isActive: true },
+      where: { isActive: true, ...(viewDept ? viewDepartmentPeopleWhere(viewDept, user.id) : {}) },
       select: {
         id: true,
         name: true,
@@ -1301,7 +1306,8 @@ export class TicketsService {
   // filtered through the existing canViewTicket() scope check: the same rule that
   // already governs who may see/act on the ticket, meaning this can never notify
   // someone who isn't actually allowed to review it. Always excludes the assignee.
-  private async resolveReviewNotificationRecipients(ticket: any): Promise<string[]> {
+  // Public so the overdue alerts reach exactly the same reviewers.
+  async resolveReviewNotificationRecipients(ticket: any): Promise<string[]> {
     try {
       if (this.ticketAccess.isSelfAssigned(ticket)) {
         if (ticket.approverId) return [ticket.approverId];
@@ -1967,6 +1973,13 @@ export class TicketsService {
 
     if (existing.status === TicketStatus.CLOSED) {
       throw new BadRequestException('Cannot modify a closed ticket');
+    }
+
+    // An asset ticket (a Help ticket to HR with asset details) follows its own stages:
+    // approval, forms, completion. Its status is set only by the asset ticket service.
+    if (data.status !== undefined && !opts?.bypassAssetStages && existing.type === 'HELP') {
+      const assetRequest = await this.prisma.assetRequest.findUnique({ where: { ticketId: ticketDbId }, select: { id: true } });
+      if (assetRequest) throw new BadRequestException('Asset tickets move through their stages by themselves (approval, forms, completion).');
     }
 
     // The type decides the workflow (TASK / QUERY / HELP approval and routing
@@ -3592,7 +3605,8 @@ export class TicketsService {
     operationId: string,
   ) {
     const afterCommit: AfterCommit = [];
-    const opts: UpdateOptions = { suppressCompletionNotification: true };
+    // Archiving closes the person's open tickets, asset tickets included (their stages can't continue without them).
+    const opts: UpdateOptions = { suppressCompletionNotification: true, bypassAssetStages: true };
     const mark = (ticketId: string, field: string, oldValue: string | null, newValue: string | null) =>
       tx.ticketHistory.create({ data: { ticketId, field, oldValue, newValue, changedById: actor.id } });
 

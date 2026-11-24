@@ -6,8 +6,11 @@ import { useAuthStore } from '@/store/auth.store';
 import { useTheme } from '@apex/shared-utilities/use-theme';
 import { applyDisplayPreferences, readAppearancePreference, resolveTheme } from '@apex/shared-utilities/appearance-preferences';
 import { settingsApi } from '@/lib/api';
+import { loginUrlFor } from '@/lib/return-path';
 import { Sidebar } from '@/components/layout/sidebar';
 import { TopBar } from '@/components/layout/topbar';
+import { PageCrumbProvider } from '@apex/shared-ui';
+import { LoginUnreadPanel } from '@/components/notifications/LoginUnreadPanel';
 import { ColdStartBanner } from '@apex/apps-web/components/cold-start-banner';
 import { QuickActionPalette } from '@apex/shared-ui/components/QuickActionPalette';
 import { useTicketCreationGate } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
@@ -16,6 +19,7 @@ import { DesktopNotificationManager } from '@/components/notifications/DesktopNo
 import { WorkPauseGuard } from '@/components/workday/WorkPauseGuard';
 import { MeetingInviteCenter } from '@/components/workday/MeetingInviteCenter';
 import { AnnouncementOverlayGuard } from '@/components/announcements/AnnouncementOverlayGuard';
+import { BreakWarningCenter } from '@/components/notifications/BreakWarningCenter';
 import { syncStoredOwner } from '@apex/operations-tickets-lifecycle/shared/ticket-nav-state';
 import {
   Ticket, CalendarDays, AlertTriangle, FolderKanban,
@@ -38,7 +42,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // on first render the store is empty, so the old check fired /login before the
   // saved token loaded. Every other auth consumer in the app already waits on this flag.
   useEffect(() => {
-    if (hasHydrated && !isAuthenticated) router.replace('/login');
+    // Signed out on a deep link (e.g. "Fill now" in an asset form email): come back to it after sign-in.
+    if (hasHydrated && !isAuthenticated) router.replace(loginUrlFor(`${window.location.pathname}${window.location.search}`));
   }, [hasHydrated, isAuthenticated, router]);
 
   useEffect(() => {
@@ -187,7 +192,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <TopBar onOpenMenu={() => setMobileNavOpen(true)} menuOpen={mobileNavOpen} />
         {/* While the viewer's own review timer runs (from the ledger), on every page */}
         <ActiveReviewBanner />
-        <main id="apex-main-content" className="flex-1 overflow-y-auto p-3 sm:p-6">{children}</main>
+        {/* One frame for every page: the same side margins (16 / 24 / 32px) and the same left edge; content stops growing at 1600px. */}
+        <main id="apex-main-content" className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-6"><div className="apex-page-frame w-full max-w-[1600px]"><PageCrumbProvider>{children}</PageCrumbProvider></div></main>
       </div>
       <ColdStartBanner />
       {/* New command palette — Alt+K */}
@@ -200,7 +206,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <DesktopNotificationManager />
       <WorkPauseGuard />
       <MeetingInviteCenter />
+      {/* Right after sign-in: every unread notification, one below the other. */}
+      <LoginUnreadPanel />
       <AnnouncementOverlayGuard />
+      <BreakWarningCenter />
     </div>
   );
 }

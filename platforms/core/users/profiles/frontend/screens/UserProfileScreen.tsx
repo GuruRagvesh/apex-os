@@ -1,5 +1,6 @@
 'use client';
 
+import { usePageCrumbs } from '@apex/shared-ui';
 import { useState, useMemo, createContext, useContext } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -12,6 +13,7 @@ import { api, unwrap as r } from '@apex/shared-auth';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
 import { ChevronRight, Edit2, Upload, Building2, UsersRound, Package, X } from 'lucide-react';
+import { ChangeEmployeeIdDialog } from './ChangeEmployeeIdDialog';
 
 const fmtAssetDate = (value?: string | null) => value
   ? new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' }).format(new Date(value))
@@ -65,6 +67,12 @@ const inputCls = 'apex-profile-value w-full px-4 py-3 rounded-xl border border-[
 const labelCls = 'apex-profile-label block text-sm font-bold mb-2';
 const readCls = 'apex-profile-value w-full px-4 py-3 rounded-xl border border-[var(--border-primary)] bg-[var(--surface-sunken)] text-sm';
 const sectionCls = 'apex-section-border bg-[var(--surface-sunken)] rounded-xl p-6 border';
+/** One asset ticket on the profile's Asset Management tab. */
+type RequestedAsset = {
+  id: string; ticketId: string | null; code: string; kindLabel: string; createdAt: string;
+  items: Array<{ text: string; given: boolean | null; extra: boolean }>;
+  status: { state: 'OPEN' | 'COMPLETED' | 'REJECTED'; label: string };
+};
 const neutralButtonCls = 'border border-[var(--border-secondary)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]';
 const selectCls = 'apex-profile-value w-full px-4 py-3 rounded-xl border border-[var(--border-secondary)] bg-[var(--surface-card)] text-sm';
 const sectionHeadingCls = 'apex-profile-heading text-xl font-black';
@@ -130,6 +138,7 @@ export default function UserProfileScreen() {
   const [formData, setFormData] = useState<any>({});
   const [uploading, setUploading] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
+  const [changingId, setChangingId] = useState(false);
 
   const currentRoleName = (currentUser?.role as any)?.name ?? '';
   const isHR = (currentUser as any)?.isHR;
@@ -156,8 +165,9 @@ export default function UserProfileScreen() {
     staleTime: 5 * 60_000,
   });
   const { data: departmentOptions } = useQuery({
-    queryKey: ['departments'],
-    queryFn: () => (departmentsApi as any).getAll() as Promise<any[]>,
+    // Moving a person needs every department, whatever the top-bar department is.
+    queryKey: ['departments', 'all'],
+    queryFn: () => (departmentsApi as any).getAllCompany() as Promise<any[]>,
     enabled: canEditAccess,
     staleTime: 5 * 60_000,
   });
@@ -232,6 +242,19 @@ export default function UserProfileScreen() {
   const { data: assignedAssets = [], isLoading: assetsLoading } = useQuery({
     queryKey: ['user-assets', userId],
     queryFn: () => r<any[]>(api.get(`/assets/users/${userId}/allocations`)),
+    enabled: canSeeAssets && !!userId,
+    retry: false,
+  });
+  // Asset tickets the person raised, with where each one is (Requested assets).
+  const { data: requestedAssets = [] } = useQuery({
+    queryKey: ['user-asset-requests', userId],
+    queryFn: () => r<RequestedAsset[]>(api.get(`/asset-tickets/users/${userId}`)),
+    enabled: canSeeAssets && !!userId,
+    retry: false,
+  });
+  const { data: pastAssets = [] } = useQuery({
+    queryKey: ['user-asset-history', userId],
+    queryFn: () => r<any[]>(api.get(`/assets/users/${userId}/asset-history`)),
     enabled: canSeeAssets && !!userId,
     retry: false,
   });
@@ -349,6 +372,7 @@ export default function UserProfileScreen() {
       { label: profile?.name || 'Profile', href: null },
     ];
   }, [fromContext, deptId, deptName, profile]);
+  usePageCrumbs(breadcrumbs.map((crumb) => ({ label: crumb.label, href: crumb.href ?? undefined })));
 
   if (isLoading) {
     return (
@@ -379,22 +403,7 @@ export default function UserProfileScreen() {
   return (
     <ProfileFormContext.Provider value={{ editMode, formData, setFormData, profile }}>
       <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)]">
-        <div className="max-w-6xl mx-auto px-4 py-6">
-          {/* Breadcrumb */}
-          <nav className="flex items-center gap-1 text-sm text-[var(--text-secondary)] mb-6 flex-wrap">
-          {breadcrumbs.map((crumb, i) => (
-            <span key={i} className="flex items-center gap-1">
-              {i > 0 && <ChevronRight className="w-3 h-3" />}
-              {crumb.href ? (
-                <Link href={crumb.href} className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors">
-                  {crumb.label}
-                </Link>
-              ) : (
-                <span className="text-[var(--text-primary)] font-medium">{crumb.label}</span>
-              )}
-            </span>
-          ))}
-        </nav>
+        <div className="max-w-5xl">
 
         {/* Header */}
         <div className="apex-profile-hero relative overflow-hidden border rounded-2xl p-6 mb-6">
@@ -426,8 +435,10 @@ export default function UserProfileScreen() {
               </div>
               <div>
                 <h1 className="text-3xl font-black text-white drop-shadow-sm">{profile?.name}</h1>
-                {profile?.employeeId && (
-                  <p className="text-blue-100 text-sm font-semibold tracking-wide mt-1">EMP ID: {profile.employeeId}</p>
+                {(profile?.employeeId || canEditAll) && (
+                  <p className="text-blue-100 text-sm font-semibold tracking-wide mt-1 flex items-center gap-2">EMP ID: {profile?.employeeId || 'not set'}
+                    {canEditAll && <button type="button" onClick={() => setChangingId(true)} className="rounded-control px-2 py-0.5 text-xs font-semibold text-white ring-1 ring-inset ring-white/40 hover:bg-white/10">Change</button>}
+                  </p>
                 )}
                 <div className="flex items-center gap-2 mt-2 flex-wrap">
                   {authorityLabel && (
@@ -642,7 +653,7 @@ export default function UserProfileScreen() {
               </div>
               <div className={sectionCls}>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <Field label="Employee ID *" field="employeeId" readOnly={!canEditAll} />
+                  <Field label="Employee ID *" field="employeeId" readOnly />
                   <div><label className={labelCls}>Company</label><div className={readCls}>TechnoEdge Learning Solutions</div></div>
                   <div><label className={labelCls}>Department *</label><div className={readCls}>{profile?.department?.name || 'Not set'}</div></div>
                   <Field label="Designation *" field="designation" readOnly={!canEditAll} />
@@ -659,9 +670,53 @@ export default function UserProfileScreen() {
             </div>
           )}
 
+          {changingId && <ChangeEmployeeIdDialog userId={userId} name={profile?.name ?? ''} current={profile?.employeeId ?? null}
+            onClose={() => setChangingId(false)}
+            onDone={() => { setChangingId(false); qc.invalidateQueries({ queryKey: ['user-profile', userId] }); qc.invalidateQueries({ queryKey: ['users'] }); }} />}
+
           {/* Asset Management */}
           {activeTab === 'assets' && canSeeAssets && (
             <div>
+              {requestedAssets.length > 0 && (
+                <div className="mb-8">
+                  <div className="mb-4 flex items-start justify-between gap-4">
+                    <h2 className={sectionHeadingCls}>Requested Assets</h2>
+                    <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">{requestedAssets.filter((request) => request.status.state === 'OPEN').length} open</span>
+                  </div>
+                  <div className="apex-section-border overflow-x-auto rounded-xl border">
+                    <table className="w-full min-w-[640px] text-sm">
+                      <thead className="bg-[var(--surface-sunken)] text-left text-xs text-[var(--text-tertiary)]">
+                        <tr>
+                          <th scope="col" className="px-4 py-2.5 font-medium">Ticket</th>
+                          <th scope="col" className="px-4 py-2.5 font-medium">Request</th>
+                          <th scope="col" className="px-4 py-2.5 font-medium">Assets</th>
+                          <th scope="col" className="px-4 py-2.5 font-medium">Raised</th>
+                          <th scope="col" className="px-4 py-2.5 font-medium">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-primary)]">
+                        {requestedAssets.map((request) => (
+                          <tr key={request.id} className="hover:bg-[var(--surface-sunken)]">
+                            <td className="px-4 py-2.5 font-medium tabular-nums">
+                              {request.ticketId ? <Link href={`/tickets/${request.ticketId}`} className="text-[var(--accent-text)] hover:underline">{request.code}</Link> : request.code}
+                            </td>
+                            <td className="px-4 py-2.5 text-[var(--text-primary)]">{request.kindLabel}</td>
+                            <td className="px-4 py-2.5 text-[var(--text-secondary)]">
+                              {request.items.map((item, index) => (
+                                <span key={index} className={`block ${item.given === false ? 'line-through opacity-60' : ''}`}>{item.text}{item.extra ? ' · added later' : ''}</span>
+                              ))}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-secondary)]">{fmtAssetDate(request.createdAt)}</td>
+                            <td className="px-4 py-2.5">
+                              <span className={`${request.status.state === 'COMPLETED' ? 'apex-badge-success' : request.status.state === 'REJECTED' ? 'apex-badge-danger' : 'apex-badge-info'} whitespace-nowrap px-2 py-0.5 text-xs font-semibold`}>{request.status.label}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
               <div className="mb-6 flex items-start justify-between gap-4">
                 <div>
                   <h2 className={sectionHeadingCls}>Assigned Assets</h2>
@@ -699,6 +754,26 @@ export default function UserProfileScreen() {
                       </div>
                     </button>
                   ))}
+                </div>
+              )}
+
+              {/* Returned assets stay on the profile, including for inactive and archived people. */}
+              {pastAssets.length > 0 && (
+                <div className="mt-8">
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">Past assets</h3>
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]">Assets {isOwnProfile ? 'you' : profile?.name} returned.</p>
+                  <ul className="mt-3 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-xl border border-[var(--border-primary)]">
+                    {pastAssets.map((allocation: any) => (
+                      <li key={allocation.id}>
+                        <button type="button" onClick={() => setSelectedAsset(allocation)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left text-sm hover:bg-[var(--bg-tertiary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                          <span className="font-mono text-caption font-bold text-[var(--text-primary)]">{allocation.asset?.assetCode ?? 'NO ID'}</span>
+                          <span className="text-[var(--text-primary)]">{allocation.asset?.assetType?.name ?? 'Asset'}</span>
+                          <span className="text-[var(--text-secondary)]">{allocation.asset?.brandModel || ''}</span>
+                          <span className="ml-auto tabular-nums text-xs text-[var(--text-secondary)]">{fmtAssetDate(allocation.fromDate)} – {allocation.toDate ? fmtAssetDate(allocation.toDate) : 'date not recorded'}{allocation.conditionAtReturn ? ` · ${allocation.conditionAtReturn}` : ''}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
 

@@ -1,88 +1,285 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
+import { cleanPrefix, nextAssetCode, prefixOf, typePrefix } from './asset-codes';
+import { currentAllocationsWhere, historyAllocationsWhere, historyReason } from './asset-history';
+import { CHECK_WITH_HR, hasLeftCompany, leftCompanyMessage } from './asset-states';
+import { assetIssuers, saveAssetIssuers } from './asset-issuers';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { matchAllocationUser } from './asset-allocation-user-match';
+import { loadStock } from './asset-stock';
+import { viewDepartmentOf } from '../../../common/services/view-scope';
+
+/** Off: Inventory shows the whole company whatever top-bar department is chosen (as on staging). */
+const INVENTORY_FOLLOWS_DEPARTMENT_FILTER = false;
 
 const clean = (value: unknown) => typeof value === 'string' ? value.trim() || null : value ?? null;
-const date = (value: unknown) => value ? new Date(String(value)) : null;
+const date = (value: unknown) => {
+  if (!value) return null;
+  const parsed = new Date(String(value));
+  if (Number.isNaN(parsed.getTime())) throw new BadRequestException(`"${String(value)}" is not a valid date.`);
+  return parsed;
+};
 const bool = (value: unknown) => value === true || ['yes', 'true', '1', 'returned', 'paid'].includes(String(value).toLowerCase());
+/** Statuses that come from an assignment or an open asset form, never typed by hand. */
+const HELD_STATUSES = ['ALLOCATED', 'RESERVED', 'RETURN_PENDING'];
+/** Statuses HR can set on an asset nobody holds. */
+export const MANUAL_ASSET_STATUSES = ['AVAILABLE', 'IN_REPAIR', 'RETURNED_TO_VENDOR', 'SCRAPPED'];
+const REPAIR_STATUSES = ['REPORTED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'];
+/** A unique value (Asset ID, phone number, rental month) already used by another record. */
+const rethrowTaken = (error: unknown, message: string): never => {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException(message);
+  throw error;
+};
+/** Only the fields a request sends: undefined is "not sent", empty text clears it. */
+const pick = <T extends Record<string, unknown>>(body: any, fields: { [K in keyof T]: (value: unknown) => T[K] }) =>
+  Object.fromEntries(Object.entries(fields).filter(([key]) => body[key] !== undefined).map(([key, read]) => [key, (read as (v: unknown) => unknown)(body[key])])) as Partial<T>;
+const text = (value: unknown) => clean(value) as string | null;
+const money = (value: unknown) => {
+  const v = clean(value);
+  if (v === null) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) throw new BadRequestException('Amounts must be a number of 0 or more.');
+  return n as any;
+};
+const required = (label: string) => (value: unknown) => {
+  const v = String(value ?? '').trim();
+  if (!v) throw new BadRequestException(`${label} can’t be empty.`);
+  return v;
+};
 
 @Injectable()
 export class AssetsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async overview(section = 'registry') {
-    const result: Record<string, any[]> = {
-      assets: [], allocations: [], requests: [], rentals: [], mobile: [], repairs: [], types: [], imports: [], audit: [],
+  /**
+   * Inventory as the requester may see it. With an admin's top-bar department
+   * (view-scope.ts), only items assigned to that department's people are shown;
+   * unassigned stock stays visible. Assets carry no department of their own, so
+   * the link is the assigned employee (`employeeId` → User.departmentId).
+   */
+  async overview(section = 'registry', user?: any) {
+    const result: Record<string, any> = {
+      assets: [], allocations: [], requests: [], rentals: [], mobile: [], repairs: [], types: [], imports: [], audit: [], needsCheck: [],
     };
+    const scope = await this.departmentScope(user);
+    // Reminder on every Inventory tab: assignments whose record is unclear until HR confirms them.
+    result.needsCheck = await this.prisma.assetAllocation.findMany({
+      where: { returned: false, workflowStatus: CHECK_WITH_HR, ...(scope && { employeeId: { in: scope.employeeIds } }) },
+      select: {
+        id: true, employeeName: true, employeeId: true, fromDate: true, toDate: true, branch: true, hodManagerName: true, remarks: true,
+        asset: { select: { id: true, assetCode: true, brandModel: true, assetType: { select: { name: true } },
+          // Earlier holders, for the Resolve window.
+          allocations: { where: { returned: true }, select: { id: true, employeeName: true, fromDate: true, toDate: true, conditionAtReturn: true }, orderBy: { fromDate: 'desc' }, take: 5 } } },
+      },
+      orderBy: { fromDate: 'asc' },
+    }) ?? [];
+    // Badge on the Requests tab: asset tickets still waiting for HR's decision.
+    result.pendingAssetTickets = await this.prisma.assetRequest.count({ where: { ticketId: { not: null }, decision: null, status: 'SUBMITTED' } }).catch(() => 0);
 
     switch (section) {
       case 'allocations':
-        result.allocations = await this.prisma.assetAllocation.findMany({ include: { asset: true }, orderBy: { fromDate: 'desc' } });
+      case 'allocation-history': {
+        // Main list vs History: see asset-history.ts. Both are narrowed by the top-bar department.
+        const history = section === 'allocation-history';
+        const rule = history ? historyAllocationsWhere() : currentAllocationsWhere();
+        const rows = await this.prisma.assetAllocation.findMany({
+          where: scope ? { AND: [rule, { employeeId: { in: scope.employeeIds } }] } : rule,
+          include: { asset: true }, orderBy: history ? [{ toDate: { sort: 'desc', nulls: 'last' } }, { fromDate: 'desc' }] : { fromDate: 'desc' },
+        });
+        result.allocations = history ? rows.map((row) => ({ ...row, historyReason: historyReason(row) })) : rows;
         break;
+      }
       case 'requests':
-        result.requests = await this.prisma.assetRequest.findMany({ orderBy: { createdAt: 'desc' } });
+        result.requests = await this.prisma.assetRequest.findMany({
+          where: scope ? { employeeId: { in: scope.employeeIds } } : undefined,
+          orderBy: { createdAt: 'desc' },
+        });
         break;
       case 'rentals':
-        result.rentals = await this.prisma.assetRentalPayment.findMany({ include: { asset: true }, orderBy: { periodMonth: 'desc' } });
+        result.rentals = await this.prisma.assetRentalPayment.findMany({
+          where: scope ? { asset: scope.assetWhere } : undefined,
+          include: { asset: true }, orderBy: { periodMonth: 'desc' },
+        });
         break;
       case 'mobile':
-        result.mobile = await this.prisma.assetMobileSubscription.findMany({ include: { recharges: { orderBy: { billingMonth: 'desc' } } }, orderBy: { employeeName: 'asc' } });
+        result.mobile = await this.prisma.assetMobileSubscription.findMany({
+          where: scope ? { OR: [{ employeeId: null }, { employeeId: { in: scope.employeeIds } }] } : undefined,
+          include: { recharges: { orderBy: { billingMonth: 'desc' } } }, orderBy: { employeeName: 'asc' },
+        });
         break;
       case 'repairs':
-        result.repairs = await this.prisma.assetRepair.findMany({ include: { asset: true }, orderBy: { reportedDate: 'desc' } });
+        result.repairs = await this.prisma.assetRepair.findMany({
+          where: scope ? { asset: scope.assetWhere } : undefined,
+          include: { asset: true }, orderBy: { reportedDate: 'desc' },
+        });
         break;
       case 'activity':
         [result.imports, result.audit] = await Promise.all([
-          this.prisma.assetImportBatch.findMany({ orderBy: { createdAt: 'desc' }, take: 25 }),
-          this.prisma.assetAuditEvent.findMany({ orderBy: { createdAt: 'desc' }, take: 200 }),
+          // Workbook imports cover the whole company, so they are hidden while narrowed.
+          scope ? Promise.resolve([]) : this.prisma.assetImportBatch.findMany({ orderBy: { createdAt: 'desc' }, take: 25 }),
+          this.listAudit(user),
         ]);
         break;
       case 'registry':
       default: {
         const [assets, types] = await Promise.all([
-          this.prisma.companyAsset.findMany({ include: { assetType: true, allocations: { where: { returned: false }, take: 1 } }, orderBy: { assetCode: 'asc' } }),
+          this.prisma.companyAsset.findMany({
+            where: scope ? scope.assetWhere : undefined,
+            include: { assetType: true, allocations: { where: { returned: false }, take: 1 } }, orderBy: { assetCode: 'asc' },
+          }),
           this.prisma.assetType.findMany({ orderBy: { name: 'asc' } }),
         ]);
         result.assets = assets;
         result.types = types;
+        // What the company holds of each kind, for the summary above the Registry (company-wide).
+        result.stock = await loadStock(this.prisma, types).catch(() => []);
       }
     }
     return result;
+  }
+
+  /** Null for the whole company; otherwise the department's people and the matching asset filter. */
+  private async departmentScope(user?: any): Promise<{ employeeIds: string[]; assetWhere: any } | null> {
+    // Staging's top-bar department filter does not narrow Inventory: it always
+    // shows the whole company. Narrowing (below) stays off until that is decided.
+    if (!INVENTORY_FOLLOWS_DEPARTMENT_FILTER) return null;
+    const departmentId = viewDepartmentOf(user);
+    if (!departmentId) return null;
+    const people = await this.prisma.user.findMany({ where: { departmentId }, select: { id: true } });
+    const employeeIds = people.map((person) => person.id);
+    return {
+      employeeIds,
+      assetWhere: {
+        OR: [
+          // Unassigned stock: no open allocation.
+          { allocations: { none: { returned: false } } },
+          { allocations: { some: { returned: false, employeeId: { in: employeeIds } } } },
+        ],
+      },
+    };
+  }
+
+  /** An asset on an open asset form is handled by that form; the manual assign / return paths stay off it. */
+  private async assertNotOnOpenForm(assetId: string) {
+    const open = await this.prisma.assetFormItem.findFirst({ where: { assetId, active: true }, select: { form: { select: { formCode: true } } } });
+    if (open) throw new BadRequestException(`This asset is on open asset form ${open.form.formCode}. Finish or cancel that form first.`);
   }
 
   private async audit(user: any, entityType: string, entityId: string, action: string, before?: any, after?: any) {
     await this.prisma.assetAuditEvent.create({ data: { actorId: user.id, actorName: user.name, entityType, entityId, action, before: before ?? undefined, after: after ?? undefined } });
   }
 
-  listAudit() { return this.prisma.assetAuditEvent.findMany({ orderBy: { createdAt: 'desc' }, take: 200 }); }
+  /** Inventory audit trail; narrowed to the department's items and people under a top-bar department. */
+  async listAudit(user?: any) {
+    const scope = await this.departmentScope(user);
+    if (!scope) return this.prisma.assetAuditEvent.findMany({ orderBy: { createdAt: 'desc' }, take: 200 });
+    const [assets, allocations, requests, mobile] = await Promise.all([
+      this.prisma.companyAsset.findMany({ where: scope.assetWhere, select: { id: true } }),
+      this.prisma.assetAllocation.findMany({ where: { employeeId: { in: scope.employeeIds } }, select: { id: true } }),
+      this.prisma.assetRequest.findMany({ where: { employeeId: { in: scope.employeeIds } }, select: { id: true } }),
+      this.prisma.assetMobileSubscription.findMany({ where: { employeeId: { in: scope.employeeIds } }, select: { id: true } }),
+    ]);
+    const entityIds = [...assets, ...allocations, ...requests, ...mobile].map((row) => row.id);
+    return this.prisma.assetAuditEvent.findMany({
+      where: { OR: [{ entityId: { in: entityIds } }, { actorId: { in: scope.employeeIds } }] },
+      orderBy: { createdAt: 'desc' }, take: 200,
+    });
+  }
 
   async createType(user: any, body: any) {
     const name = String(body.name ?? '').trim().toUpperCase();
     if (!name) throw new BadRequestException('Asset type name is required.');
     const existing = await this.prisma.assetType.findUnique({ where: { name } });
-    const row = await this.prisma.assetType.upsert({ where: { name }, update: { isActive: body.isActive !== false }, create: { name, isActive: body.isActive !== false } });
+    const codePrefix = cleanPrefix(body.codePrefix);
+    const row = await this.prisma.assetType.upsert({
+      where: { name },
+      update: { isActive: body.isActive !== false, ...(codePrefix && { codePrefix }) },
+      create: { name, isActive: body.isActive !== false, codePrefix },
+    });
     await this.audit(user, 'ASSET_TYPE', row.id, existing ? 'REACTIVATED' : 'CREATED', existing ?? undefined, row);
     return row;
   }
 
+  /**
+   * HR records new stock (Register asset) as well as admins. isHR is a flag,
+   * not a role, so it is read from the database rather than checked by @Roles.
+   */
+  /** HR (the isHR flag), admins and super admin; read from the database, not the token. */
+  async assertCanRegister(user: any, doing = 'register assets') {
+    const row = await this.prisma.user.findUnique({ where: { id: user?.id }, select: { id: true, name: true, isActive: true, isHR: true, role: { select: { name: true } } } });
+    if (!row?.isActive || !(row.isHR || ['ADMIN', 'SUPER_ADMIN'].includes(row.role?.name ?? ''))) throw new ForbiddenException(`Only HR and admins can ${doing}.`);
+    return { ...user, id: row.id, name: row.name.trim() };
+  }
+
+  /** Who may be named as "Issued by" on asset forms, and everyone who could be added. */
+  async issuerSettings() {
+    const [issuers, people] = await Promise.all([
+      assetIssuers(this.prisma),
+      this.prisma.user.findMany({ where: { isActive: true, isSystemAccount: false }, select: { id: true, name: true, email: true, role: { select: { name: true } }, department: { select: { name: true } } }, orderBy: { name: 'asc' } }),
+    ]);
+    return { issuers, people: people.map((p) => ({ id: p.id, name: p.name.trim(), email: p.email, role: p.role?.name ?? null, department: p.department?.name ?? null })) };
+  }
+
+  /** Admins and super admin choose the issuers. */
+  async setIssuers(user: any, body: any) {
+    const actor = await this.prisma.user.findUnique({ where: { id: user?.id }, select: { id: true, isActive: true, role: { select: { name: true } } } });
+    if (!actor?.isActive || !['ADMIN', 'SUPER_ADMIN'].includes(actor.role?.name ?? '')) throw new ForbiddenException('Only admins can choose who issues assets.');
+    const ids = Array.isArray(body?.userIds) ? body.userIds.map(String).slice(0, 20) : [];
+    if (!ids.length) throw new BadRequestException('Choose at least one person.');
+    const issuers = await saveAssetIssuers(this.prisma, ids, actor);
+    await this.audit({ id: actor.id, name: user.name }, 'SETTING', 'assets.issuers', 'ISSUERS_CHANGED', undefined, { issuers: issuers.map((i) => i.name) });
+    return { issuers };
+  }
+
+  /** The Asset ID a new asset of this type would get, for the Register asset form. */
+  async nextCode(typeId: string | undefined) {
+    const prefix = typeId ? await typePrefix(this.prisma, { id: typeId }) : null;
+    return { prefix, assetCode: prefix ? await nextAssetCode(this.prisma, prefix) : null };
+  }
+
+  /**
+   * Register an asset. Leave the Asset ID empty to get the next one for its
+   * type (L-58, S-37 …); a typed ID is kept, and teaches a type with no prefix yet.
+   */
   async createAsset(user: any, body: any) {
-    const assetCode = String(body.assetCode ?? '').trim();
+    const typedCode = String(body.assetCode ?? '').trim().toUpperCase();
     const brandModel = String(body.brandModel ?? '').trim();
     const ownership = String(body.ownership ?? '').toUpperCase();
-    if (!assetCode || !brandModel || !['OWNED', 'RENTED'].includes(ownership)) throw new BadRequestException('Asset ID, brand/model and owned/rented are required.');
+    if (!brandModel || !['OWNED', 'RENTED'].includes(ownership)) throw new BadRequestException('Brand/model and owned/rented are required.');
     let assetTypeId = clean(body.assetTypeId) as string | null;
     const customTypeName = String(body.assetTypeName ?? '').trim().toUpperCase();
     if (customTypeName) {
+      const codePrefix = cleanPrefix(body.codePrefix) ?? (typedCode ? prefixOf(typedCode) : null);
       const existingType = await this.prisma.assetType.findUnique({ where: { name: customTypeName } });
       const assetType = await this.prisma.assetType.upsert({
         where: { name: customTypeName },
-        update: { isActive: true },
-        create: { name: customTypeName, isActive: true },
+        update: { isActive: true, ...(codePrefix && !existingType?.codePrefix && { codePrefix }) },
+        create: { name: customTypeName, isActive: true, codePrefix },
       });
       assetTypeId = assetType.id;
       if (!existingType) await this.audit(user, 'ASSET_TYPE', assetType.id, 'CREATED', undefined, assetType);
     }
+    const prefix = assetTypeId ? await typePrefix(this.prisma, { id: assetTypeId }) : null;
+    if (!typedCode && !prefix) throw new BadRequestException('This asset type has no Asset ID prefix yet. Type the Asset ID, like L-58; Apex will use its letters for the next ones.');
+    if (typedCode && !prefix && assetTypeId) {
+      const learned = prefixOf(typedCode);
+      if (learned) await this.prisma.assetType.update({ where: { id: assetTypeId }, data: { codePrefix: learned } });
+    }
+    // Two people registering at once can be handed the same next number: try the following one.
+    for (let attempt = 0; ; attempt += 1) {
+      const assetCode = typedCode || await nextAssetCode(this.prisma, prefix as string);
+      try {
+        return await this.registerAsset(user, body, { assetCode, brandModel, ownership, assetTypeId });
+      } catch (error) {
+        const taken = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+        if (taken && typedCode) throw new ConflictException(`${typedCode} is already in Apex. Leave the Asset ID empty to get the next free one.`);
+        if (!taken || attempt >= 4) throw error;
+      }
+    }
+  }
+
+  private async registerAsset(user: any, body: any, { assetCode, brandModel, ownership, assetTypeId }: { assetCode: string; brandModel: string; ownership: string; assetTypeId: string | null }) {
     const row = await this.prisma.companyAsset.create({ data: {
       assetCode, brandModel, ownership, assetTypeId,
       specification: clean(body.specification) as string | null, modelNumber: clean(body.modelNumber) as string | null,
@@ -98,8 +295,17 @@ export class AssetsService {
   async updateAsset(user: any, id: string, body: any) {
     const before = await this.prisma.companyAsset.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Asset not found.');
+    if (body.assetCode !== undefined && !String(body.assetCode).trim()) throw new BadRequestException('Asset ID can’t be empty.');
+    if (body.brandModel !== undefined && !String(body.brandModel).trim()) throw new BadRequestException('Brand / model can’t be empty.');
+    if (body.ownership !== undefined && !['OWNED', 'RENTED'].includes(String(body.ownership).toUpperCase())) throw new BadRequestException('Choose Owned or Rented.');
+    if (body.status !== undefined && String(body.status).toUpperCase() !== before.status) {
+      // Who holds an asset is set by Assign, Return and asset forms; a typed status would contradict them.
+      const next = String(body.status).toUpperCase();
+      if (HELD_STATUSES.includes(before.status) || HELD_STATUSES.includes(next)) throw new BadRequestException('This status follows the asset’s assignment. Use Assign, Return or an asset form to change it.');
+      if (!MANUAL_ASSET_STATUSES.includes(next)) throw new BadRequestException('Choose a valid status.');
+    }
     const row = await this.prisma.companyAsset.update({ where: { id }, data: {
-      ...(body.assetCode !== undefined && { assetCode: String(body.assetCode).trim() }),
+      ...(body.assetCode !== undefined && { assetCode: String(body.assetCode).trim().toUpperCase() }),
       ...(body.brandModel !== undefined && { brandModel: String(body.brandModel).trim() }),
       ...(body.assetTypeId !== undefined && { assetTypeId: clean(body.assetTypeId) as string | null }),
       ...(body.specification !== undefined && { specification: clean(body.specification) as string | null }),
@@ -108,12 +314,12 @@ export class AssetsService {
       ...(body.vendorName !== undefined && { vendorName: clean(body.vendorName) as string | null }),
       ...(body.acquisitionDate !== undefined && { acquisitionDate: date(body.acquisitionDate) }),
       ...(body.vendorReturnDate !== undefined && { vendorReturnDate: date(body.vendorReturnDate) }),
-      ...(body.purchaseCost !== undefined && { purchaseCost: clean(body.purchaseCost) as any }),
-      ...(body.monthlyRent !== undefined && { monthlyRent: clean(body.monthlyRent) as any }),
+      ...(body.purchaseCost !== undefined && { purchaseCost: money(body.purchaseCost) }),
+      ...(body.monthlyRent !== undefined && { monthlyRent: money(body.monthlyRent) }),
       ...(body.status !== undefined && { status: String(body.status).toUpperCase() }),
       ...(body.chargerIncluded !== undefined && { chargerIncluded: bool(body.chargerIncluded) }),
       ...(body.notes !== undefined && { notes: clean(body.notes) as string | null }),
-    }, include: { assetType: true } });
+    }, include: { assetType: true } }).catch(error => rethrowTaken(error, 'That Asset ID is already used by another asset.'));
     await this.audit(user, 'ASSET', id, 'UPDATED', before, row);
     return row;
   }
@@ -122,6 +328,9 @@ export class AssetsService {
     if (!body.assetId || !String(body.employeeName ?? '').trim() || !body.fromDate) throw new BadRequestException('Asset, employee name and from date are required.');
     const active = await this.prisma.assetAllocation.findFirst({ where: { assetId: body.assetId, returned: false } });
     if (active) throw new BadRequestException('This asset already has an active allocation.');
+    const target = await this.prisma.companyAsset.findUnique({ where: { id: body.assetId }, select: { assetCode: true, status: true } });
+    if (target && hasLeftCompany(target.status)) throw new BadRequestException(leftCompanyMessage(target.assetCode));
+    await this.assertNotOnOpenForm(body.assetId);
     const row = await this.prisma.$transaction(async tx => {
       const created = await tx.assetAllocation.create({ data: {
         assetId: body.assetId, employeeId: clean(body.employeeId) as string | null, employeeName: String(body.employeeName).trim(),
@@ -140,6 +349,7 @@ export class AssetsService {
     const before = await this.prisma.assetAllocation.findUnique({ where: { id }, include: { asset: true } });
     if (!before) throw new NotFoundException('Allocation not found.');
     if (before.returned) throw new BadRequestException('This allocation is already closed.');
+    await this.assertNotOnOpenForm(before.assetId);
     const needsRepair = bool(body.needsRepair);
     const returnedAt = date(body.toDate) ?? new Date();
     const row = await this.prisma.$transaction(async tx => {
@@ -168,6 +378,18 @@ export class AssetsService {
   }
 
   async listUserAllocations(requester: any, userId: string) {
+    return this.personAllocations(requester, userId, false);
+  }
+
+  /**
+   * Assets a person has returned, newest first: the full record that stays on
+   * the profile of an inactive or archived person too.
+   */
+  async listUserAssetHistory(requester: any, userId: string) {
+    return this.personAllocations(requester, userId, true);
+  }
+
+  private async personAllocations(requester: any, userId: string, returned: boolean) {
     const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(requester?.role?.name ?? requester?.role);
     if (!isAdmin && requester?.id !== userId) {
       throw new ForbiddenException('You can only view assets assigned to your own profile.');
@@ -177,9 +399,9 @@ export class AssetsService {
     const [users, allocations] = await Promise.all([
       this.prisma.user.findMany({ select: { id: true, employeeId: true, name: true, email: true } }),
       this.prisma.assetAllocation.findMany({
-        where: { returned: false },
+        where: { returned },
         include: { asset: { include: { assetType: true } } },
-        orderBy: { fromDate: 'desc' },
+        orderBy: returned ? [{ toDate: { sort: 'desc', nulls: 'last' } }, { fromDate: 'desc' }] : { fromDate: 'desc' },
       }),
     ]);
 
@@ -238,6 +460,7 @@ export class AssetsService {
   async updateRequest(user: any, id: string, body: any) {
     const before = await this.prisma.assetRequest.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Request not found.');
+    if (before.ticketId && body.status !== undefined) throw new BadRequestException('Approve or reject asset tickets on the ticket, so the reason is recorded and the employee is told.');
     const row = await this.prisma.assetRequest.update({ where: { id }, data: {
       ...(body.status !== undefined && { status: String(body.status).toUpperCase() }),
       ...(body.adminOwner !== undefined && { adminOwner: clean(body.adminOwner) as string | null }),
@@ -251,10 +474,14 @@ export class AssetsService {
   async updateRental(user: any, id: string, body: any) {
     const before = await this.prisma.assetRentalPayment.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Rental record not found.');
-    const row = await this.prisma.assetRentalPayment.update({ where: { id }, data: {
-      ...(body.paid !== undefined && { paid: bool(body.paid) }),
-      ...(body.approvedBy !== undefined && { approvedBy: clean(body.approvedBy) as string | null }),
-    }, include: { asset: true } });
+    const fields = pick(body, {
+      periodMonth: (v) => { const d = date(v); if (!d || Number.isNaN(d.getTime())) throw new BadRequestException('Choose the month.'); d.setUTCDate(1); return d; },
+      employeeName: text, branch: text, vendorName: text, specification: text, modelName: text,
+      monthlyRent: (v) => { const n = money(v); if (n === null) throw new BadRequestException('Monthly rent can’t be empty.'); return n; },
+      approvedBy: text, paid: bool,
+    });
+    const row = await this.prisma.assetRentalPayment.update({ where: { id }, data: fields, include: { asset: true } })
+      .catch(error => rethrowTaken(error, 'This asset already has a rental record for that month.'));
     await this.audit(user, 'RENTAL_PAYMENT', id, 'UPDATED', before, row);
     return row;
   }
@@ -263,12 +490,15 @@ export class AssetsService {
     const before = await this.prisma.assetRepair.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Repair record not found.');
     const status = body.status !== undefined ? String(body.status).toUpperCase() : undefined;
+    if (status && !REPAIR_STATUSES.includes(status)) throw new BadRequestException('Choose a valid repair status.');
+    const fields = pick(body, {
+      brand: required('Company / brand'), specification: text, issues: required('Issues'),
+      reportedDate: (v) => date(v) ?? before.reportedDate, repairingDate: date, expectedCompletionDate: date, completedDate: date,
+      estimatedCost: money, finalCost: money, repairVendor: text, outcome: text, responsibility: text, remarks: text,
+    });
     const row = await this.prisma.assetRepair.update({ where: { id }, data: {
-      ...(status && { status }), ...(body.repairVendor !== undefined && { repairVendor: clean(body.repairVendor) as string | null }),
-      ...(body.finalCost !== undefined && { finalCost: clean(body.finalCost) as any }),
-      ...(body.outcome !== undefined && { outcome: clean(body.outcome) as string | null }),
-      ...(body.responsibility !== undefined && { responsibility: clean(body.responsibility) as string | null }),
-      ...(status === 'COMPLETED' && { completedDate: date(body.completedDate) ?? new Date() }),
+      ...fields, ...(status && { status }),
+      ...(status === 'COMPLETED' && !before.completedDate && { completedDate: date(body.completedDate) ?? new Date() }),
     }, include: { asset: true } });
     if (row.assetId && status === 'COMPLETED') await this.prisma.companyAsset.update({ where: { id: row.assetId }, data: { status: 'AVAILABLE' } });
     await this.audit(user, 'REPAIR', id, 'UPDATED', before, row);
@@ -278,12 +508,13 @@ export class AssetsService {
   async updateMobile(user: any, id: string, body: any) {
     const before = await this.prisma.assetMobileSubscription.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Mobile/SIM record not found.');
-    const row = await this.prisma.assetMobileSubscription.update({ where: { id }, data: {
-      ...(body.status !== undefined && { status: String(body.status).toUpperCase() }),
-      ...(body.employeeName !== undefined && { employeeName: String(body.employeeName).trim() }),
-      ...(body.plan !== undefined && { plan: clean(body.plan) as string | null }),
-      ...(body.dueDate !== undefined && { dueDate: date(body.dueDate) }),
-    } });
+    const fields = pick(body, {
+      employeeName: required('Employee'), branch: text, model: text, simProvider: required('SIM provider'), phoneNumber: required('Assigned number'),
+      plan: text, amount: money, frequency: (v) => String(v ?? '').trim().toUpperCase() || 'MONTHLY', lastRechargeDate: date, dueDate: date,
+      status: (v) => { const s = String(v ?? '').toUpperCase(); if (!['ACTIVE', 'INACTIVE'].includes(s)) throw new BadRequestException('Choose Active or Inactive.'); return s; },
+    });
+    const row = await this.prisma.assetMobileSubscription.update({ where: { id }, data: fields })
+      .catch(error => rethrowTaken(error, 'That number is already on another Mobile & SIM record.'));
     await this.audit(user, 'MOBILE_SUBSCRIPTION', id, 'UPDATED', before, row);
     return row;
   }

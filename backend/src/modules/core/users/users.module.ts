@@ -14,11 +14,12 @@ import { UserInvitationsService } from './invitations/user-invitations.service';
 import { UserOnboardingService } from './invitations/user-onboarding.service';
 import { UserInvitationsAdminController, UserInvitationsPublicController } from './invitations/user-invitations.controller';
 import { SalesCrmAccessModule } from '../../business/sales-crm/access/sales-crm-access.module';
+import { EmployeeIdService } from './employee-id.service';
 
 @Module({
   imports: [forwardRef(() => NotificationsModule), EmailModule, BackupVaultModule, GatewayModule, forwardRef(() => SalesCrmAccessModule)],
-  providers: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService, UserOnboardingService],
+  providers: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService, UserOnboardingService, EmployeeIdService],
   controllers: [UsersController, ChangeRequestsController, UserInvitationsPublicController, UserInvitationsAdminController],
-  exports: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService],
+  exports: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService, EmployeeIdService],
 })
 export class UsersModule {}

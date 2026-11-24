@@ -32,6 +32,9 @@ export class AssetsController {
   @Get('users/:userId/allocations')
   @Roles(ROLES.ADMIN, ROLES.SUPER_ADMIN, ROLES.MANAGER, ROLES.TEAM_LEAD, ROLES.EMPLOYEE, ROLES.INTERN)
   userAllocations(@CurrentUser() user: any, @Param('userId') userId: string) { return this.assets.listUserAllocations(user, userId); }
+  @Get('users/:userId/asset-history')
+  @Roles(ROLES.ADMIN, ROLES.SUPER_ADMIN, ROLES.MANAGER, ROLES.TEAM_LEAD, ROLES.EMPLOYEE, ROLES.INTERN)
+  userAssetHistory(@CurrentUser() user: any, @Param('userId') userId: string) { return this.assets.listUserAssetHistory(user, userId); }
   @Post('requests')
   @Roles(ROLES.ADMIN, ROLES.SUPER_ADMIN, ROLES.MANAGER, ROLES.TEAM_LEAD, ROLES.EMPLOYEE, ROLES.INTERN)
   createRequest(@CurrentUser() user: any, @Body() body: any) { return this.assets.createRequest(user, body); }

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, ClipboardCheck, FileClock, FolderKanban, Ticket, Timer, type LucideIcon } from 'lucide-react';
 import { dashboardApi, type HomeKpiScope } from '../api';
 
+
 function Tile({
   label, value, sub, icon: Icon, onClick, children,
 }: {

@@ -17,6 +17,7 @@ export interface CreateUserInput {
   roleId: string;
   departmentId?: string | null;
   joiningDate?: string;
+  employeeId?: string | null;
   /** Optional Sales CRM section of the Create User form. */
   salesCrm?: SalesCrmAccessUpdateInput | null;
 }
@@ -52,6 +53,7 @@ export class UserOnboardingService {
         roleId: input?.roleId,
         departmentId: input?.departmentId,
         joiningDate: input?.joiningDate,
+        employeeId: input?.employeeId,
       },
       actorId,
       {

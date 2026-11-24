@@ -54,10 +54,21 @@ export const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
+// Pages the admin's top-bar department filter never narrows. Requests made
+// from them tell the server to ignore the filter (VIEW_SCOPE_HEADER, read by
+// the backend's JwtStrategy), so every figure on them stays company-wide.
+export const COMPANY_WIDE_PATHS = ['/attendance/payroll', '/analytics', '/assets', '/tickets/new'] as const;
+export const VIEW_SCOPE_HEADER = 'X-View-Scope';
+
+export function isCompanyWidePath(pathname: string): boolean {
+  return COMPANY_WIDE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+}
+
 api.interceptors.request.use((config) => {
   if (typeof window !== 'undefined') {
     const token = localStorage.getItem('apex_token');
     if (token) config.headers.Authorization = `Bearer ${token}`;
+    if (isCompanyWidePath(window.location.pathname)) config.headers[VIEW_SCOPE_HEADER] = 'company';
   }
   return config;
 });
@@ -70,7 +81,12 @@ api.interceptors.response.use(
       localStorage.removeItem('apex-auth');
       // Only redirect if not already on the login page
       if (!window.location.pathname.startsWith('/login')) {
-        window.location.href = '/login?expired=true';
+        // Come back to this page after signing in again (e.g. "Fill now" in an
+        // asset form email opened with an old session). The login page only
+        // follows same-site paths (frontend/lib/return-path.ts).
+        const here = `${window.location.pathname}${window.location.search}`;
+        const target = '/login?expired=true';
+        window.location.href = `${target}&next=${encodeURIComponent(here)}`;
       }
     }
     const data = error.response?.data;

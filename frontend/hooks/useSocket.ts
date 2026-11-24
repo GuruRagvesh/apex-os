@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { io } from 'socket.io-client';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { io, type Socket } from 'socket.io-client';
 import { onSocketReconnect } from '@apex/shared-auth';
 import { useAuthStore } from '@apex/core-identity';
 
@@ -34,6 +34,68 @@ export interface SocketEvents {
   onSalesCrmAccessChanged?: (envelope: SalesCrmAccessChangedEnvelope) => void;
   /** The transport reconnected after a drop. Carries nothing; the Sales CRM layout uses it to recover missed events. */
   onSocketReconnected?: () => void;
+  onBreakWarningChanged?: (data: { breakLogId: string }) => void;
+}
+
+const SOCKET_EVENTS: Array<[string, keyof SocketEvents]> = [
+  ['ticket:created', 'onTicketCreated'],
+  ['ticket:status_changed', 'onTicketStatusChanged'],
+  ['notification:new', 'onNotificationNew'],
+  ['leave:status_changed', 'onLeaveStatusChanged'],
+  ['break-warning:changed', 'onBreakWarningChanged'],
+];
+
+// One authenticated connection per tab, shared by every useSocket() caller.
+// Each caller only adds its handlers; the connection closes with the last one.
+let sharedSocket: Socket | null = null;
+let sharedToken: string | null = null;
+let reconnectClient: QueryClient | null = null;
+const subscribers = new Set<{ current: SocketEvents }>();
+
+function acquireSocket(token: string, queryClient: QueryClient): Socket {
+  reconnectClient = queryClient;
+  if (sharedSocket && sharedToken === token) return sharedSocket;
+  if (sharedSocket) sharedSocket.disconnect();
+
+  const socket = io(SOCKET_URL, {
+    auth: { token },
+    transports: ['websocket', 'polling'],
+    // Keep trying with capped backoff. A cap of 5 attempts (~10 s) meant a
+    // short backend restart ended live updates until the page was reloaded.
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 2000,
+    reconnectionDelayMax: 30000,
+  });
+
+  for (const [event, handler] of SOCKET_EVENTS) {
+    socket.on(event, (data) => {
+      subscribers.forEach((subscriber) => (subscriber.current[handler] as ((payload: any) => void) | undefined)?.(data));
+    });
+  }
+
+  socket.on('sales-crm:changed', (data: unknown) => {
+    const envelope = parseSalesCrmChanged(data);
+    if (envelope) subscribers.forEach((subscriber) => subscriber.current.onSalesCrmChanged?.(envelope));
+  });
+  socket.on('sales-crm:access-changed', (data: unknown) => {
+    const envelope = parseSalesCrmAccessChanged(data);
+    if (envelope) subscribers.forEach((subscriber) => subscriber.current.onSalesCrmAccessChanged?.(envelope));
+  });
+
+  socket.on('connect_error', (err) => {
+    console.debug('[Socket] connection error:', err.message);
+  });
+
+  // The backend is reachable again: retry, once, the reads on screen that had
+  // failed (their polling is backed off).
+  socket.io.on('reconnect', () => {
+    if (reconnectClient) void onSocketReconnect(reconnectClient);
+    subscribers.forEach((subscriber) => subscriber.current.onSocketReconnected?.());
+  });
+
+  sharedSocket = socket;
+  sharedToken = token;
+  return socket;
 }
 
 /** The only envelope version this client understands; any other value is dropped, never guessed at. */
@@ -79,53 +141,17 @@ export function useSocket(events: SocketEvents = {}): void {
     const token = storeToken || (typeof window !== 'undefined' ? localStorage.getItem('apex_token') : null);
     if (!token) return;
 
-    const socket = io(SOCKET_URL, {
-      auth: { token },
-      transports: ['websocket', 'polling'],
-      // Keep trying with capped backoff. A cap of 5 attempts (~10 s) meant a
-      // short backend restart ended live updates until the page was reloaded.
-      reconnectionAttempts: Infinity,
-      reconnectionDelay: 2000,
-      reconnectionDelayMax: 30000,
-    });
-
-    // Set when this socket is retired. A late event from it is ignored even if the transport delivers one.
-    let retired = false;
-    const live = <T,>(handle: (data: T) => void) => (data: T) => { if (!retired) handle(data); };
-
-    socket.on('ticket:created', live((data: any) => eventsRef.current.onTicketCreated?.(data)));
-    socket.on('ticket:status_changed', live((data: any) => eventsRef.current.onTicketStatusChanged?.(data)));
-    socket.on('notification:new', live((data: any) => eventsRef.current.onNotificationNew?.(data)));
-    socket.on('leave:status_changed', live((data: any) => eventsRef.current.onLeaveStatusChanged?.(data)));
-    socket.on('sales-crm:changed', live((data: unknown) => {
-      const envelope = parseSalesCrmChanged(data);
-      if (envelope) eventsRef.current.onSalesCrmChanged?.(envelope);
-    }));
-    socket.on('sales-crm:access-changed', live((data: unknown) => {
-      const envelope = parseSalesCrmAccessChanged(data);
-      if (envelope) eventsRef.current.onSalesCrmAccessChanged?.(envelope);
-    }));
-
-    socket.on('connect_error', (err) => {
-      console.debug('[Socket] connection error:', err.message);
-    });
-
-    // The backend is reachable again: retry, once, the reads on screen that had
-    // failed (their polling is backed off). Every useSocket() on the page
-    // reports to one shared coordinator, so staggered reconnects of the
-    // page's sockets start a single refetch, not one each.
-    const onReconnect = () => {
-      if (retired) return;
-      void onSocketReconnect(queryClient);
-      eventsRef.current.onSocketReconnected?.();
-    };
-    socket.io.on('reconnect', onReconnect);
+    subscribers.add(eventsRef);
+    acquireSocket(token, queryClient);
 
     return () => {
-      retired = true;
-      socket.io.off('reconnect', onReconnect);
-      socket.removeAllListeners();
-      socket.disconnect();
+      subscribers.delete(eventsRef);
+      if (subscribers.size === 0 && sharedSocket) {
+        sharedSocket.disconnect();
+        sharedSocket = null;
+        sharedToken = null;
+        reconnectClient = null;
+      }
     };
   }, [queryClient, storeToken, userId]);
 }

@@ -3,6 +3,7 @@ import { LeaveStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ROLES } from '../../shared/constants/roles';
 import { AccessPolicyService } from './access-policy.service';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from './view-scope';
 
 @Injectable()
 export class LeaveAccessService {
@@ -21,6 +22,16 @@ export class LeaveAccessService {
       if (query.dateFrom) filters.startDate.gte = new Date(query.dateFrom);
       if (query.dateTo) filters.startDate.lte = new Date(query.dateTo);
     }
+    // Admin with a top-bar department: the department's people (members and the
+    // managers who head it) plus the admin's own requests. "My requests" asks
+    // for the admin's own only.
+    const viewDept = viewDepartmentOf(user);
+    if (viewDept) {
+      const scope = query.userId && query.userId === user.id
+        ? { userId: user.id }
+        : { user: viewDepartmentPeopleWhere(viewDept, user.id) };
+      return this.andWhere(filters, scope);
+    }
     let scope = user ? await this.buildScope(user) : {};
     // Phase 3: a request's routed approver always sees it, even outside their
     // usual scope (a company fallback Manager, or HR acting at the HR tier).
@@ -36,6 +47,8 @@ export class LeaveAccessService {
       select: { id: true },
     });
     if (!existing) throw new NotFoundException('Leave request not found');
+    // The default department narrows lists only; HR and admins can still open any request directly.
+    if (this.access.isHrOrAdmin(user)) return this.prisma.leaveRequest.findUnique({ where: { id }, include });
     const where = await this.buildLeaveWhereForUser({}, user);
     const allowed = await this.prisma.leaveRequest.count({
       where: this.andWhere({ id }, where),
@@ -124,6 +137,8 @@ export class LeaveAccessService {
 
   private async buildScope(user: any): Promise<any> {
     const roleName = this.access.roleName(user);
+    const viewDept = viewDepartmentOf(user);
+    if (viewDept) return { user: viewDepartmentPeopleWhere(viewDept, user.id) };
     if (this.access.isHrOrAdmin(user)) return {};
     if ([ROLES.EMPLOYEE, ROLES.INTERN].includes(roleName as any)) return { userId: user.id };
     if ([ROLES.MANAGER, ROLES.TEAM_LEAD].includes(roleName as any)) {

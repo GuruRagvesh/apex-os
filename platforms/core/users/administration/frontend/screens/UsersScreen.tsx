@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { rolesApi } from '@apex/core-organization-roles/api';
 import { usersApi } from '@apex/core-users/api';
-import { departmentsApi } from '@apex/core-organization-departments/api';
+import { departmentsApi, lockedByTopBarHint, useTopBarDepartment } from '@apex/core-organization-departments/api';
 import { useAuthStore } from '@apex/core-identity';
 import { cn } from '@apex/shared-utilities';
 import {
@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
+import { ArchivedUsersPanel } from './ArchivedUsersPanel';
 import { ArchiveUserModal, PermanentDeleteModal, ReactivateUserModal, RehireUserModal, VerifiedArchiveModal, announceSetupWarnings, lifecycleSuccessText } from './UserLifecycleModals';
 import { RemediationDialog, useRemediation, withFormFixes } from '@apex/shared-remediation';
 import { createRemediationActionRunner } from '@apex/shared-remediation/api';
@@ -96,12 +97,19 @@ export default function UsersPage() {
   const qc = useQueryClient();
   const router = useRouter();
   const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(me?.role?.name ?? '');
+  // Archived users: admins and super admin (the people this screen loads its list for).
+  const canSeeArchive = isAdmin;
+  const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState('');
-  const [deptFilter, setDeptFilter] = useState('');
+  const [pickedDeptFilter, setDeptFilter] = useState('');
+  // The top-bar department locks the department filter.
+  const topBarDepartment = useTopBarDepartment(isAdmin);
+  const deptFilter = topBarDepartment?.id ?? pickedDeptFilter;
   const [roleFilter, setRoleFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  // Active people by default; inactive and archived ones stay one choice away.
+  const [statusFilter, setStatusFilter] = useState('active');
   const [showNew, setShowNew] = useState(false);
-  const [form, setForm] = useState({ name: '', email: '', password: '', roleId: '', departmentId: '', joiningDate: '' });
+  const [form, setForm] = useState({ name: '', email: '', password: '', roleId: '', departmentId: '', joiningDate: '', employeeId: '' });
   // Sales CRM section of Create User (optional; saved with the account).
   const [crmOpen, setCrmOpen] = useState(false);
   const [crmForm, setCrmForm] = useState<CrmFormValue>(EMPTY_CRM_FORM);
@@ -128,7 +136,15 @@ export default function UsersPage() {
 
   const { data: usersResponse, isLoading } = useQuery({
     queryKey: ['users', search],
-    queryFn: () => usersApi.getAll(search ? { search } : {}) as Promise<any>,
+    // The API pages at most 100 people; load every page so nobody past the first page is hidden.
+    queryFn: async () => {
+      const params = { ...(search ? { search } : {}), limit: 100 };
+      const first: any = await usersApi.getAll({ ...params, page: 1 });
+      const pages = Number(first?.totalPages ?? 1);
+      if (!Array.isArray(first?.users) || pages <= 1) return first;
+      const rest: any[] = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => usersApi.getAll({ ...params, page: i + 2 })));
+      return { ...first, users: [...first.users, ...rest.flatMap((r: any) => r?.users ?? [])], page: 1, limit: first.total };
+    },
     enabled: hasHydrated && isAdmin,
   });
   const userList: any[] = usersResponse?.users ?? (Array.isArray(usersResponse) ? usersResponse : []);
@@ -146,7 +162,9 @@ export default function UsersPage() {
   };
 
   const { data: roles } = useQuery({ queryKey: ['roles'], queryFn: () => rolesApi.getAll() as Promise<any[]>, enabled: hasHydrated && isAdmin });
-  const { data: departments } = useQuery({ queryKey: ['departments'], queryFn: () => departmentsApi.getAll() as Promise<any[]>, enabled: hasHydrated && isAdmin });
+  // Every department: the create/edit forms may place a person anywhere. The
+  // list filter remains locked to the top-bar department while one is set.
+  const { data: departments } = useQuery({ queryKey: ['departments', 'all'], queryFn: () => departmentsApi.getAllCompany() as Promise<any[]>, enabled: hasHydrated && isAdmin });
   const newRoleName = (Array.isArray(roles) ? roles : []).find((r: any) => r.id === form.roleId)?.name ?? '';
   const newRoleIsAdmin = newRoleName === 'ADMIN' || newRoleName === 'SUPER_ADMIN';
   const crmInput = crmOpen && !newRoleIsAdmin ? crmFormToInput(crmForm) : null;
@@ -166,7 +184,7 @@ export default function UsersPage() {
   const closeNew = () => {
     setShowNew(false);
     setEmailOutcome(null);
-    setForm({ name: '', email: '', password: '', roleId: '', departmentId: '', joiningDate: '' });
+    setForm({ name: '', email: '', password: '', roleId: '', departmentId: '', joiningDate: '', employeeId: '' });
     setCrmOpen(false);
     setCrmForm(EMPTY_CRM_FORM);
   };
@@ -269,10 +287,14 @@ export default function UsersPage() {
   const filteredUsers = userList.filter((u: any) => {
     const archived = isArchivedUser(u);
     const matchSearch = !search || u.name?.toLowerCase().includes(search.toLowerCase()) || u.email?.toLowerCase().includes(search.toLowerCase());
-    const matchDept = !deptFilter || u.departmentId === deptFilter;
+    // The top-bar department is applied by the server, which also keeps the
+    // managers who head it and the signed-in admin in the list.
+    const matchDept = Boolean(topBarDepartment) || !deptFilter || u.departmentId === deptFilter;
     const matchRole = !roleFilter || (u.role?.name ?? u.role) === roleFilter;
     let matchStatus: boolean;
-    if (statusFilter === 'archived') { matchStatus = archived; }
+    // Former people in one place: archived accounts and inactive ones, whose
+    // profiles keep their asset records (current and past).
+    if (statusFilter === 'archived') { matchStatus = archived || u.isActive === false; }
     else if (statusFilter === 'all') { matchStatus = true; }
     else if (statusFilter === 'active') { matchStatus = u.isActive !== false && !archived; }
     else if (statusFilter === 'inactive') { matchStatus = u.isActive === false && !archived; }
@@ -280,6 +302,7 @@ export default function UsersPage() {
     return matchSearch && matchDept && matchRole && matchStatus;
   });
   const archivedCount = userList.filter(isArchivedUser).length;
+  const archivedAndInactive = userList.filter((u: any) => !u.isSystemAccount && (isArchivedUser(u) || u.isActive === false)).length;
 
   if (!hasHydrated) {
     return (
@@ -309,10 +332,10 @@ export default function UsersPage() {
   }
 
   return (
-    <div className="space-y-5 max-w-7xl mx-auto">
+    <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="apex-page-title text-xl" style={{ color: 'var(--text-primary)' }}>Users</h2>
+          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Users</h2>
           <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>
             {filteredUsers.length} of {userList.length} team members
             {archivedCount > 0 && statusFilter !== 'archived' && statusFilter !== 'all' && (
@@ -322,13 +345,21 @@ export default function UsersPage() {
             )}
           </p>
         </div>
-        {isAdmin && (
-          <button onClick={() => setShowNew(true)} className="apex-btn-new-ticket">
-            <Plus size={16} />Add User
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canSeeArchive && (
+            <button type="button" onClick={() => setShowArchived((v) => !v)} aria-pressed={showArchived} className={`apex-btn ${showArchived ? 'apex-btn-primary' : 'apex-btn-secondary'} inline-flex items-center gap-2 rounded-control`}>
+              <Archive size={14} /> Archived users ({archivedAndInactive})
+            </button>
+          )}
+          {isAdmin && (
+            <button onClick={() => setShowNew(true)} className="apex-btn-new-ticket">
+              <Plus size={16} />Add User
+            </button>
+          )}
+        </div>
       </div>
 
+      {showArchived ? <ArchivedUsersPanel users={userList} isArchived={isArchivedUser} onBack={() => setShowArchived(false)} /> : <>
       {/* Search */}
       <div className="relative">
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-tertiary)' }} />
@@ -343,7 +374,14 @@ export default function UsersPage() {
 
       {/* Filter bar */}
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} className="apex-select">
+        <select
+          aria-label="Department"
+          value={deptFilter}
+          onChange={(e) => setDeptFilter(e.target.value)}
+          disabled={Boolean(topBarDepartment)}
+          title={topBarDepartment ? lockedByTopBarHint(topBarDepartment.name) : undefined}
+          className="apex-select"
+        >
           <option value="">All Departments</option>
           {Array.isArray(departments) && departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
@@ -355,12 +393,12 @@ export default function UsersPage() {
           <option value="">Active &amp; Inactive</option>
           <option value="active">Active only</option>
           <option value="inactive">Inactive only</option>
-          <option value="archived">Archived</option>
+          <option value="archived">Archived &amp; inactive</option>
           <option value="all">All users</option>
         </select>
-        {(deptFilter || roleFilter || statusFilter) && (
+        {(pickedDeptFilter || roleFilter || statusFilter !== 'active') && (
           <button
-            onClick={() => { setDeptFilter(''); setRoleFilter(''); setStatusFilter(''); }}
+            onClick={() => { setDeptFilter(''); setRoleFilter(''); setStatusFilter('active'); }}
             className="text-xs font-medium"
             style={{ color: 'var(--color-danger)' }}
           >
@@ -677,6 +715,7 @@ export default function UsersPage() {
           )}
         </div>
       )}
+      </>}
 
       {/* Edit User Modal */}
       {editUser && (
@@ -874,6 +913,17 @@ export default function UsersPage() {
                   onChange={(e) => setForm((f) => ({ ...f, joiningDate: e.target.value }))}
                   className="apex-input"
                 />
+              </div>
+              <div>
+                <label className="apex-label">Employee ID</label>
+                <input
+                  value={form.employeeId}
+                  onChange={(e) => setForm((f) => ({ ...f, employeeId: e.target.value.toUpperCase() }))}
+                  maxLength={7}
+                  placeholder="OWN0069"
+                  className="apex-input font-mono uppercase"
+                />
+                <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>The company ID, OWN + 4 digits. Leave empty and Apex gives a temporary TE number you can change later.</p>
               </div>
             </div>
             {!rehireCandidate && (

@@ -162,6 +162,7 @@ model User {
   reviewQueueAssignments ReviewQueueAssignment[] @relation("ReviewQueueAssignedReviewer")
   reviewQueueForwards    ReviewQueueAssignment[] @relation("ReviewQueueForwardedBy")
   reviewQueueSubjects    ReviewQueueAssignment[] @relation("ReviewQueueSubject")
+  policyAcknowledgements PolicyAcknowledgement[]
 
   // ── Sales CRM access (Phase 0B) ────────────────────────────────────────────
   salesCrmAccessProfile                SalesCrmAccessProfile?
@@ -223,6 +224,51 @@ model User {
   @@index([roleId])
   @@index([isActive])
   @@map("users")
+}
+
+/// Acknowledgement of an employee-safe, published Policy Center item.
+/// This is deliberately separate from operational policy configuration: reading
+/// or acknowledging a policy can never activate attendance, leave or payroll rules.
+model PolicyAcknowledgement {
+  id             String   @id @default(cuid())
+  userId         String
+  policyKey      String
+  policyVersion  Int
+  viewedAt       DateTime @default(now())
+  acknowledgedAt DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, policyKey, policyVersion])
+  @@index([userId, acknowledgedAt])
+  @@map("policy_acknowledgements")
+}
+
+/// Editable policy copy. Published rows are immutable; acknowledgements retain
+/// the exact version even after a later revision becomes effective.
+model PolicyDocumentRevision {
+  id             String    @id @default(cuid())
+  policyKey      String
+  domain         String
+  version        Int
+  status         String    @default("DRAFT")
+  title          String
+  summary        String
+  guidance       String
+  owner          String
+  content        Json
+  effectiveFrom  DateTime? @db.Date
+  createdById    String
+  publishedById  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  publishedAt    DateTime?
+
+  @@unique([policyKey, version])
+  @@index([domain, status, effectiveFrom])
+  @@index([policyKey, status])
+  @@map("policy_document_revisions")
 }
 
 model EmployeeDocument {
@@ -809,29 +855,37 @@ model WorkSession {
 }
 
 model BreakLog {
-  id               String          @id @default(cuid())
-  userId           String
-  workSessionId    String
-  breakType        String
-  estimatedMinutes Int?
-  plannedEndAt     DateTime?
-  startAt          DateTime
-  endAt            DateTime?
-  durationMinutes  Int?
-  autoDetected     Boolean         @default(false)
-  note             String?
-  createdAt        DateTime        @default(now())
-  reason           String?
-  source           String?
-  meetingId        String?
-  user             User            @relation(fields: [userId], references: [id])
-  workSession      WorkSession     @relation(fields: [workSessionId], references: [id])
-  ticketTimeLogs   TicketTimeLog[]
-  meeting          Meeting?        @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  id                 String          @id @default(cuid())
+  userId             String
+  workSessionId      String
+  breakType          String
+  estimatedMinutes   Int?
+  plannedEndAt       DateTime?
+  startAt            DateTime
+  endAt              DateTime?
+  durationMinutes    Int?
+  autoDetected       Boolean         @default(false)
+  note               String?
+  createdAt          DateTime        @default(now())
+  reason             String?
+  source             String?
+  meetingId          String?
+  /// Break alarm lifecycle: PENDING -> EARLY_ACTIVE -> FINAL_PENDING ->
+  /// FINAL_ACTIVE -> COMPLETE. Estimates of five minutes or less skip the
+  /// early stage. Meetings never leave PENDING because they have no plannedEndAt.
+  warningStage       String          @default("PENDING")
+  warningUpdatedAt   DateTime?
+  earlyWarningSentAt DateTime?
+  finalWarningSentAt DateTime?
+  user               User            @relation(fields: [userId], references: [id])
+  workSession        WorkSession     @relation(fields: [workSessionId], references: [id])
+  ticketTimeLogs     TicketTimeLog[]
+  meeting            Meeting?        @relation(fields: [meetingId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([workSessionId])
   @@index([meetingId])
+  @@index([endAt, warningStage, plannedEndAt])
   @@map("break_logs")
 }
 
@@ -4385,6 +4439,8 @@ model LeaveEvidence {
 model AssetType {
   id        String         @id @default(cuid())
   name      String         @unique
+  /// Asset ID prefix for this type (LAPTOP → L, MONITOR → S, DESKTOP → CPU). New assets get <prefix>-<next number>.
+  codePrefix String?
   isActive  Boolean        @default(true)
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
@@ -4415,6 +4471,7 @@ model CompanyAsset {
   allocations      AssetAllocation[]
   repairs          AssetRepair[]
   rentalPayments   AssetRentalPayment[]
+  formItems        AssetFormItem[]
 
   @@index([assetTypeId])
   @@index([status])
@@ -4558,6 +4615,21 @@ model AssetRequest {
   employeeRemark     String?
   managerRemark      String?
   adminRemark        String?
+  /// The Help ticket this request was raised as (asset tickets go to HR).
+  ticketId           String?   @unique
+  /// Return only: LEAVING | VENDOR | NOT_NEEDED.
+  returnReason       String?
+  /// Return because of leaving: the person's last working day, HR's deadline to collect everything.
+  lastWorkingDay     DateTime? @db.Date
+  /// HR's decision: ACCEPTED | PARTIAL | REJECTED. Per-item decisions live in requestedItems.
+  decision           String?
+  decisionNote       String?
+  decidedById        String?
+  decidedByName      String?
+  decidedAt          DateTime?
+  /// Reminder emails to HR while the ticket waits for a decision (at most 3).
+  hrReminderCount    Int       @default(0)
+  hrLastReminderAt   DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -5529,4 +5601,120 @@ model SalesCrmLeadMasterRecord {
   @@index([archivedAt])
   @@index([migrationBatchId])
   @@map("sales_crm_lead_master_records")
+}
+
+/// An online asset form HR sends to one employee: ASSIGN (company gives assets)
+/// or HANDOVER (employee gives them back), SINGLE (one asset) or MULTIPLE.
+/// The employee confirms it with a required acknowledgement tick box, which
+/// replaces the paper signature. Purpose, scope and status are CHECK-constrained
+/// in SQL. Person ids are plain ids (no FK), like AssetAllocation.employeeId, so
+/// the user lifecycle (archive / permanent delete) is never blocked by a form.
+model AssetForm {
+  id                    String          @id @default(cuid())
+  formCode              String          @unique
+  /// ASSIGN | HANDOVER
+  purpose               String
+  /// SINGLE | MULTIPLE
+  scope                 String
+  /// SENT -> SUBMITTED (handover awaiting HR check) -> COMPLETED, or CANCELLED
+  status                String          @default("SENT")
+  recipientId           String
+  recipientName         String
+  recipientEmployeeCode String?
+  recipientEmail        String
+  recipientDepartment   String?
+  recipientDesignation  String?
+  recipientManager      String?
+  /// What the employee typed in sections 1-2 (the recipient* fields above are the profile at send time).
+  enteredName           String?
+  enteredEmployeeCode   String?
+  enteredDepartment     String?
+  enteredDesignation    String?
+  enteredManager        String?
+  /// Section 4: the HR/admin user the employee says issued (or received) the assets, and the date.
+  issuedById            String?
+  issuedByName          String?
+  issuedDate            DateTime?       @db.Date
+  sentById              String
+  sentByName            String
+  sentAt                DateTime        @default(now())
+  emailSentAt           DateTime?
+  /// Automatic "please fill in your form" emails sent while the form is still SENT (max 3).
+  reminderCount         Int             @default(0)
+  lastReminderAt        DateTime?
+  submittedAt           DateTime?
+  acknowledgementText   String?
+  acknowledgedAt        DateTime?
+  verifiedById          String?
+  verifiedByName        String?
+  verifiedAt            DateTime?
+  adminRemark           String?
+  cancelledById         String?
+  cancelledByName       String?
+  cancelledAt           DateTime?
+  cancelReason          String?
+  /// The asset ticket (asset_requests row) this form fulfils, when it was sent from one.
+  assetRequestId        String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  items                 AssetFormItem[]
+
+  @@index([recipientId, status])
+  @@index([status])
+  @@index([sentAt])
+  @@index([assetRequestId])
+  @@map("asset_forms")
+}
+
+/// One asset on a form, with the asset details copied as they were when sent.
+/// `active` is true while the form is open; a partial unique index on assetId
+/// WHERE active keeps an asset on at most one open form (the Reserved hold).
+model AssetFormItem {
+  id                String       @id @default(cuid())
+  formId            String
+  /// Null while the employee's asset is not in Apex yet (unregistered); set when HR links or registers it.
+  assetId           String?
+  position          Int
+  active            Boolean      @default(true)
+  assetTypeName     String?
+  assetCode         String?
+  /// The employee said the asset is not in the Apex list and typed its details instead.
+  unregistered      Boolean      @default(false)
+  /// Asset ID the employee read off the sticker (unregistered items only).
+  enteredAssetCode  String?
+  /// A registry asset with the same serial number, shown to HR as a likely match.
+  suggestedAssetId  String?
+  suggestedAssetCode String?
+  brandModel        String
+  specification     String?
+  serialNumber      String?
+  ownership         String
+  entityName        String?
+  issueDate         DateTime?    @db.Date
+  conditionAtIssue  String?
+  chargerIncluded   Boolean?
+  /// Asset status before the form touched it; restored on cancel or not-received.
+  priorAssetStatus  String
+  /// HANDOVER: the open allocation being returned. ASSIGN: the allocation created on receipt.
+  allocationId      String?
+  /// Employee answer. ASSIGN: RECEIVED | NOT_RECEIVED. HANDOVER: HANDED_OVER.
+  response          String?
+  employeeCondition String?
+  employeeRemark    String?
+  returnDate        DateTime?    @db.Date
+  /// HR check of a handover: condition seen on receipt.
+  verifiedCondition String?
+  /// Set when Apex showed the asset as held by someone else at submit; HR decides.
+  heldByName        String?
+  conflictAllocationId String?
+  /// ASSIGNED | PENDING_REVIEW | REJECTED | RETURNED | SENT_TO_REPAIR | RELEASED | CANCELLED
+  outcome           String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  form              AssetForm    @relation(fields: [formId], references: [id], onDelete: Cascade)
+  asset             CompanyAsset? @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@unique([formId, position])
+  @@index([assetId])
+  @@map("asset_form_items")
 }

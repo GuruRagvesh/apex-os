@@ -55,6 +55,8 @@ export class NotificationEventService {
       entityId?: string;
       entityType?: string;
       dedupeKey?: string;
+      /** Critical alarms, such as an active break timer, bypass quiet hours and per-event channel switches. */
+      forceDelivery?: boolean;
     }
   ) {
     // 1. Fetch user preferences
@@ -62,7 +64,9 @@ export class NotificationEventService {
 
     // 2. Preferences decide the delivery channels only (spec §4). The
     //    Notification Center row below is created whatever they say.
-    const channels = effectiveChannels(resolvedPrefs, eventKey);
+    const channels = notificationData.forceDelivery
+      ? { popup: true, push: true }
+      : effectiveChannels(resolvedPrefs, eventKey);
 
     // 3. Create persistent notification in database
     let notification: any;
@@ -92,13 +96,13 @@ export class NotificationEventService {
     // 4. Check quiet hours for real-time socket delivery
     const inQuietHours = this.quietHoursNow(resolvedPrefs);
 
-    if (!inQuietHours && channels.popup) {
+    if ((!inQuietHours || notificationData.forceDelivery) && channels.popup) {
       // 5. Deliver real-time socket notification
       this.gateway.emitNotificationToUser(userId, notification);
     }
 
     if (channels.push && this.pushNotifications) {
-      try { await this.pushNotifications.deliver(notification); }
+      try { await this.pushNotifications.deliver(notification, notificationData.forceDelivery === true); }
       catch { /* Push failure never rolls back the durable in-app notification. */ }
     }
 
@@ -130,6 +134,10 @@ export class NotificationEventService {
     const quietTo = resolvedPrefs.quietTo || '08:00';
     const userTimezone = resolvedPrefs.timezone || 'Asia/Kolkata';
     return resolvedPrefs.quietHoursEnabled !== false && this.isInQuietHours(quietFrom, quietTo, userTimezone, this.tva.now());
+  }
+
+  emitBreakWarningChanged(userId: string, breakLogId: string) {
+    this.gateway.emitBreakWarningChanged(userId, breakLogId);
   }
 
   isInQuietHours(from: string, to: string, timezone: string, now: Date): boolean {

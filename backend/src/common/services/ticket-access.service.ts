@@ -3,6 +3,7 @@ import { Priority, TicketCategory, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ROLES } from '../../shared/constants/roles';
 import { AccessPolicyService } from './access-policy.service';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from './view-scope';
 import { HierarchyApprovalService } from './hierarchy-approval.service';
 import { fromZonedTime } from 'date-fns-tz';
 import { COMPANY_CRON_TIMEZONE } from '../constants/company-time.constants';
@@ -197,6 +198,12 @@ export class TicketAccessService {
 
   async buildTicketWhereForUser(filters: any = {}, user?: any): Promise<any> {
     const filterWhere = await this.buildFilterWhere(filters);
+    // Top-bar department: the page's locked department filter would match only
+    // tickets filed under the department. The scope below already means "the
+    // department's tickets" (filed under it, or assigned to or created by its
+    // people), so drop the narrower filter and every page counts the same way.
+    const viewDept = viewDepartmentOf(user);
+    if (viewDept && filterWhere.departmentId === viewDept) delete filterWhere.departmentId;
     const scopeWhere = await this.buildScopeWhere(user);
     return this.andWhere(filterWhere, scopeWhere);
   }
@@ -207,6 +214,8 @@ export class TicketAccessService {
       select: { id: true },
     });
     if (!existing) throw new NotFoundException('Ticket not found');
+    // The default department narrows lists only; an admin can still open any ticket directly.
+    if (this.access.isAdmin(user)) return this.prisma.ticket.findUnique({ where: { id: existing.id }, include });
     const where = await this.buildTicketWhereForUser({}, user);
     const allowed = await this.prisma.ticket.count({
       where: this.andWhere({ id: existing.id }, where),
@@ -494,6 +503,15 @@ export class TicketAccessService {
   }
 
   async visibleUserIdsForWorkload(user: any): Promise<string[] | null> {
+    // Admin with a top-bar department: that department's people, its heads and the admin.
+    const viewDept = viewDepartmentOf(user);
+    if (viewDept) {
+      const users = await this.prisma.user.findMany({
+        where: { isActive: true, ...viewDepartmentPeopleWhere(viewDept, user.id) },
+        select: { id: true },
+      });
+      return users.map((u) => u.id);
+    }
     if (this.access.isAdmin(user)) return null;
     const roleName = this.access.roleName(user);
     if ([ROLES.MANAGER, ROLES.TEAM_LEAD].includes(roleName as any)) {
@@ -549,7 +567,25 @@ export class TicketAccessService {
   private async buildScopeWhere(user?: any): Promise<any> {
     if (!user) return {};
     const roleName = this.access.roleName(user);
-    if (this.access.isAdmin(user)) return {};
+    const viewDept = viewDepartmentOf(user);
+    if (this.access.isAdmin(user) && !viewDept) return {};
+
+    if (viewDept) {
+      // Top-bar department: tickets filed under it, or assigned to or created by
+      // its people (members and the managers who head it), plus the admin's own.
+      const people = viewDepartmentPeopleWhere(viewDept);
+      return {
+        OR: [
+          { assignedToId: user.id },
+          { createdById: user.id },
+          { assignees: { some: { userId: user.id } } },
+          { departmentId: viewDept },
+          { assignedTo: people },
+          { createdBy: people },
+          { assignees: { some: { user: people } } },
+        ],
+      };
+    }
 
     if (roleName === ROLES.MANAGER || roleName === ROLES.TEAM_LEAD) {
       const deptIds = await this.access.managedDepartmentIds(user);

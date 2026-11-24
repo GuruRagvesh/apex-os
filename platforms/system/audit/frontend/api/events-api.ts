@@ -25,4 +25,6 @@ import { api, unwrap as r } from '@apex/shared-auth';
 
 export const eventsApi = {
   getAll: (params?: any) => r(api.get('/events', { params })),
+  // Inventory keeps its own audit history; this only reads it so the Activity Log can show it.
+  getInventoryActivity: () => r(api.get('/assets', { params: { section: 'activity' } })),
 };
