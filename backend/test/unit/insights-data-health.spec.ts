@@ -14,14 +14,16 @@ describe('data health rules', () => {
     managerTextUnmatched: false,
     hasAttendanceSetup: true,
     requiredWithoutShift: false,
+    probationRecorded: true,
   };
 
   it('missing details: nothing for a complete person; each gap in a fixed order', () => {
     expect(missingDetails(complete)).toEqual([]);
     expect(
-      missingDetails({ joiningDate: null, departmentId: null, hasReportingLine: false, managerTextUnmatched: true, hasAttendanceSetup: false, requiredWithoutShift: true }),
-    ).toEqual(['JOINING_DATE', 'DEPARTMENT', 'REPORTING_LINE', 'MANAGER_NOT_FOUND', 'SHIFT', 'ATTENDANCE_SETUP']);
+      missingDetails({ joiningDate: null, departmentId: null, hasReportingLine: false, managerTextUnmatched: true, hasAttendanceSetup: false, requiredWithoutShift: true, probationRecorded: false }),
+    ).toEqual(['JOINING_DATE', 'DEPARTMENT', 'REPORTING_LINE', 'MANAGER_NOT_FOUND', 'SHIFT', 'ATTENDANCE_SETUP', 'PROBATION_STATUS']);
     expect(missingDetails({ ...complete, requiredWithoutShift: true })).toEqual(['SHIFT']);
+    expect(missingDetails({ ...complete, probationRecorded: false })).toEqual(['PROBATION_STATUS']); // moved here from People's On Probation flag
   });
 
   it('typed manager text: found by employee ID, email or name, case and spaces ignored; empty text is fine', () => {

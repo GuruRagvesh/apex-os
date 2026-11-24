@@ -257,10 +257,12 @@ describe('I7N insights assets Night Blue dashboard (PostgreSQL)', () => {
         expect(k.spare).toBe(await one(`SELECT count(*) AS n FROM company_assets a WHERE upper(trim(a.status)) = 'AVAILABLE' AND ${OPEN()} = 0`));
         expect(k.inRepair).toBe(await one(`SELECT count(*) AS n FROM company_assets a WHERE upper(trim(a.status)) = 'IN_REPAIR'`));
         expect(k.pendingRequests.value).toBe(await one(`SELECT count(*) AS n FROM asset_requests WHERE status = 'SUBMITTED'`));
-        expect(k.monthlyRent!.rupees).toBe(await one(`SELECT sum("monthlyRent") AS n FROM asset_rental_payments WHERE "periodMonth" = DATE '2026-11-01'`));
-        expect(k.monthlyRent!.records).toBe(await one(`SELECT count(*) AS n FROM asset_rental_payments WHERE "periodMonth" = DATE '2026-11-01'`));
-        // Hand-checked too: 14 - L6; L1 L2 L3 L7 M2 N1 E1; L4 P2; P1 M1; R1 R2 R3 R6; 1500.50 + 999.50.
-        expect([k.totalAssets, k.assigned, k.spare, k.inRepair, k.pendingRequests.value, k.monthlyRent!.rupees]).toEqual([13, 7, 2, 2, 4, 2500]);
+        // Monthly Rent is no longer a card (Held by Leavers replaced it); this month's rent is the Rent by Month bar.
+        const novemberRent = data!.charts.rentByMonth!.find((m) => m.month === '2026-11')!.rupees;
+        expect(novemberRent).toBe(await one(`SELECT sum("monthlyRent") AS n FROM asset_rental_payments WHERE "periodMonth" = DATE '2026-11-01'`));
+        // Hand-checked too: 14 - L6; L1 L2 L3 L7 M2 N1 E1; L4 P2; P1 M1; R1 R2 R3 R6; 1500.50 + 999.50; Arjun and Meera have left.
+        expect([k.totalAssets, k.assigned, k.spare, k.inRepair, k.pendingRequests.value, novemberRent, k.heldByLeavers]).toEqual([13, 7, 2, 2, 4, 2500, 2]);
+        expect(data!.flags).toMatchObject({ heldByLeavers: true, assigned: false });
       }
     });
 
@@ -277,7 +279,6 @@ describe('I7N insights assets Night Blue dashboard (PostgreSQL)', () => {
       expect(k.pendingRequests.value).toBe(await one(waitingIn(view)));
       expect([k.totalAssets, k.assigned, k.inRepair, k.pendingRequests.value]).toEqual([4, 3, 1, 2]); // L1 L7 P1 E1; R1 R6
       expect(k.spare).toBeNull();
-      expect(k.monthlyRent).toBeNull();
       expect(data!.charts.rentByMonth).toBeNull();
     });
 
@@ -295,11 +296,10 @@ describe('I7N insights assets Night Blue dashboard (PostgreSQL)', () => {
       expect(none.charts.byDepartmentAndType.rows.map((r) => [r.label, r.total])).toEqual([['No department', 1]]);
     });
 
-    it("an earlier month: that month's rent and that year's charts; right-now numbers stay as today", async () => {
+    it("an earlier month: that year's charts; right-now numbers stay as today", async () => {
       const { data } = await insights.dashboard(viewer('ADM'), { month: '2025-12' });
       expect(data!.year).toEqual({ label: '2025-2026', from: '2025-04-01', to: '2026-03-31' });
-      expect(data!.kpis.monthlyRent).toEqual({ rupees: 1000, records: 1, paid: 0 });
-      expect(data!.kpis.monthlyRent!.rupees).toBe(await one(`SELECT sum("monthlyRent") AS n FROM asset_rental_payments WHERE "periodMonth" = DATE '2025-12-01'`));
+      expect(data!.charts.rentByMonth!.find((m) => m.month === '2025-12')!.rupees).toBe(await one(`SELECT sum("monthlyRent") AS n FROM asset_rental_payments WHERE "periodMonth" = DATE '2025-12-01'`));
       expect(data!.charts.rentByMonth!.find((m) => m.month === '2025-12')!.rupees).toBe(1000);
       expect(data!.kpis.totalAssets).toBe(13);
     });
@@ -349,10 +349,10 @@ describe('I7N insights assets Night Blue dashboard (PostgreSQL)', () => {
     it('whole company', async () => {
       const { data } = await insights.dashboard(viewer('ADM'));
       expect(data!.flags).toMatchObject({
-        assigned: true, // L2 (Arjun, sign-in off) and L7 (Meera, last day passed)
+        assigned: false, // the leaver flag moved to Held by Leavers (24 Nov 2026)
+        heldByLeavers: true, // L2 (Arjun, sign-in off) and L7 (Meera, last day passed)
         inRepair: false, // P1 since 12 Nov = 7 days
         pendingRequests: true, // R3 waiting since 20 Oct
-        monthlyRent: false, // November is this month
         rentByMonth: true, // October not paid
         assetsByStatus: true, // L5, M3 need review
         repairByDepartment: false,

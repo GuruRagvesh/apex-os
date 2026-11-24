@@ -65,6 +65,7 @@ describe('data health dashboard: flag rules (each boundary)', () => {
     longTimers: 0,
     slowReviews: 0,
     peopleMissing: 0,
+    headcountGaps: 0,
     monthsNotClosed: 0,
     departmentIssues: [],
     trendTotals: [],
@@ -95,6 +96,10 @@ describe('data health dashboard: flag rules (each boundary)', () => {
   it('people missing details: more than 10; months not closed: more than 1, unknown never', () => {
     expect(flagged({ peopleMissing: 10 })).toEqual([]);
     expect(flagged({ peopleMissing: 11 })).toEqual(['peopleMissing']);
+    // A headcount gap (no joining date, no probation status, sign-in off with no end)
+    // flags it at any count: moved here from People's Headcount and On Probation.
+    expect(flagged({ peopleMissing: 1, headcountGaps: 1 })).toEqual(['peopleMissing']);
+    expect(flagged({ peopleMissing: 1, headcountGaps: 0 })).toEqual([]);
     expect(flagged({ monthsNotClosed: 1 })).toEqual([]);
     expect(flagged({ monthsNotClosed: 2 })).toEqual(['monthsNotClosed']);
     expect(flagged({ monthsNotClosed: null })).toEqual([]);
@@ -160,7 +165,7 @@ describe('data health dashboard: payload', () => {
         { personId: 'u-x', createdAt: new Date('2026-11-03T05:00:00Z'), missing: [] },
         { personId: 'u-b', createdAt: new Date('2026-11-04T05:00:00Z'), missing: [] },
       ],
-      missingPeople: [{ userId: 'u-x' }, { userId: 'u-x2' }, { userId: 'u-b' }],
+      missingPeople: [{ userId: 'u-x', missing: ['DEPARTMENT'] }, { userId: 'u-x2', missing: ['DEPARTMENT'] }, { userId: 'u-b', missing: ['DEPARTMENT'] }],
     }));
     expect(built.kpis.ticketsMissingFields).toEqual({ value: 2, of: 4 });
     expect(built.kpis.peopleMissing).toBe(3);
@@ -254,8 +259,17 @@ describe('data health dashboard: payload', () => {
     expect(buildDataHealthDashboard(input()).percents).toEqual({ ticketsMissingFields: null });
   });
 
+  it('People Missing Details: a person with no probation status flags it even when few miss details', () => {
+    const calm = buildDataHealthDashboard(input({ missingPeople: [{ userId: 'u-a', missing: ['SHIFT'] }] }));
+    expect(calm.flags.peopleMissing).toBe(false);
+    const gap = buildDataHealthDashboard(input({ missingPeople: [{ userId: 'u-a', missing: ['PROBATION_STATUS'] }] }));
+    expect(gap.flags.peopleMissing).toBe(true);
+    const signInOff = buildDataHealthDashboard(input({ missingPeople: [{ userId: 'u-a', missing: ['SIGN_IN_OFF_NO_END'] }] }));
+    expect(signInOff.flags.peopleMissing).toBe(true);
+  });
+
   it('issues by type: the six KPI counts', () => {
-    const built = buildDataHealthDashboard(input({ missingPeople: [{ userId: 'u-a' }] }));
+    const built = buildDataHealthDashboard(input({ missingPeople: [{ userId: 'u-a', missing: ['SHIFT'] }] }));
     expect(built.charts.issuesByType).toEqual({
       ticketsMissingFields: 0, selfApprovals: 0, longTimers: 0, slowReviews: 0, peopleMissing: 1, monthsNotClosed: 7,
     });

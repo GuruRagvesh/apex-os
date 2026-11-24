@@ -1,10 +1,12 @@
 import { isLongRunningTimer, percentOf } from '../insights-shared.definitions';
 import type { DepartmentRef, OfCount } from '../attendance/attendance-insights.types';
 import {
+  HEADCOUNT_GAP_KEYS,
   PERSON_ISSUE_KEYS,
   dataHealthFlags,
   isSelfApproval,
   isSlowReview,
+  type MissingKey,
   type PersonIssueKey,
   type TicketFieldKey,
 } from './data-health.definitions';
@@ -38,7 +40,7 @@ export interface DataHealthDashboardInput {
   timers: Array<{ userId: string; startedAt: Date; endedAt: Date | null }>;
   /** Review cycles of tickets in scope with a start date, for the month-end trend. */
   reviewCycles: Array<{ start: Date; end: Date | null }>;
-  missingPeople: Array<{ userId: string }>;
+  missingPeople: Array<{ userId: string; missing: readonly MissingKey[] }>;
   monthsNotClosed: OfCount;
   departmentOf: (userId: string) => DepartmentRef;
 }
@@ -182,6 +184,7 @@ export function buildDataHealthDashboard(input: DataHealthDashboardInput): Built
       longTimers: kpis.longTimers,
       slowReviews: kpis.slowReviews,
       peopleMissing: kpis.peopleMissing,
+      headcountGaps: input.missingPeople.filter((p) => p.missing.some((k) => HEADCOUNT_GAP_KEYS.includes(k))).length,
       monthsNotClosed: kpis.monthsNotClosed.value,
       departmentIssues: issuesByDepartment.map((d) => d.total),
       trendTotals: openIssuesTrend.map((p) => (p.longTimers == null || p.slowReviews == null ? null : p.longTimers + p.slowReviews)),
