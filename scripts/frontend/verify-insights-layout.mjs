@@ -16,7 +16,10 @@
 //   (f) a department axis label split inside a word (hyphen) at more than 10px: the
 //       kit must first shrink that label, down to 10px, breaking only between words;
 //   (g) a donut whose ring is not drawn or is under 96px across (a long legend once
-//       squeezed the People department donut down to its centre number).
+//       squeezed the People department donut down to its centre number);
+//   (h) the dashboard list beside the page out of number order (01 to 10);
+//   (i) any digit on an insights page (list, KPI figures, chart labels, switches screen)
+//       drawn in the app font, whose zero is slashed, instead of the plain-zero digits.
 //
 // Explicitly not checked:
 //   - the visually hidden chart tables (`.sr-only`): hidden on purpose, for screen readers;
@@ -84,7 +87,7 @@ if (!CHROME) {
 }
 
 /** Runs inside the page. Returns a list of { kind, where, text }. */
-function inspectPage() {
+async function inspectPage() {
   const TOL = 1;
   const out = [];
   const root = document.querySelector('[data-nb="dashboard"]');
@@ -220,6 +223,28 @@ function inspectPage() {
   if (document.documentElement.scrollWidth > window.innerWidth + TOL) {
     out.push({ kind: 'horizontal scroll', where: 'window', text: `${document.documentElement.scrollWidth} > ${window.innerWidth}` });
   }
+
+  // (h) the dashboard list beside every insights page, in number order (01 to 10).
+  const shellRoot = document.querySelector('[data-nb="insights-root"]') ?? root;
+  const listed = [...shellRoot.querySelectorAll('aside a[href^="/insights/"]')].map((a) => a.textContent.match(/\b(\d\d)\b/)?.[1]).filter(Boolean);
+  if (listed.some((n, i) => i > 0 && Number(n) <= Number(listed[i - 1]))) {
+    out.push({ kind: 'dashboard list out of number order', where: 'dashboard list', text: listed.join(', ') });
+  }
+
+  // (i) plain zeros: the app font draws 0 with a slash. Every digit on an insights page
+  // (dashboard numbers, KPI figures, chart axes and labels, the switches screen) must be
+  // drawn with the plain-zero digit faces, and those faces must resolve on this device.
+  const loaded = await document.fonts.load('400 16px "NB Plain Digits"', '0');
+  if (!loaded.length) out.push({ kind: 'plain-zero digits not loaded', where: 'page', text: 'no "NB Plain Digits" face resolved' });
+  const slashed = new Map();
+  for (const el of shellRoot.querySelectorAll('*')) {
+    if (el.closest('.sr-only, select, option') || !visible(el)) continue;
+    const own = [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('');
+    if (!/\d/.test(own)) continue;
+    const first = getComputedStyle(el).fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
+    if (first !== 'NB Plain Digits') slashed.set(where(el), `${short(own)} (font: ${first})`);
+  }
+  for (const [at, text] of slashed) out.push({ kind: 'digits in the slashed-zero font', where: at, text });
   return out;
 }
 

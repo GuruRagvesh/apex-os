@@ -54,8 +54,21 @@ export const NB_GAP = 12;
  * shrink to `axisFloor` before it is broken inside the word (owner's instruction;
  * wrapCategoryLabel only).
  */
-/** Digits for dashboard numbers: the app font's zero is slashed; Arial's is plain. */
-export const NB_DIGITS_FONT = 'Arial, Helvetica, sans-serif';
+/**
+ * Insights pages only: the app font (Hyperlegible Sans) draws its zero with a slash,
+ * which reads as a smudge in "01", in KPI figures and on chart axes. This stack takes
+ * the digits 0-9 (and nothing else) from a system sans with a plain zero, and every
+ * other character from the app font. The app-wide font setting is not touched.
+ */
+export const NB_DIGITS_FAMILY = 'NB Plain Digits';
+export const NB_FONT = `'${NB_DIGITS_FAMILY}', 'Hyperlegible Sans', Arial, sans-serif`;
+/** Plain-zero digit faces (unicode-range: digits only), regular and bold, from fonts already on the device. */
+export const NB_DIGITS_FONT_FACES = [
+  [400, "local('Arial'), local('ArialMT'), local('Helvetica'), local('Roboto'), local('Roboto-Regular'), local('Liberation Sans'), local('DejaVu Sans')"],
+  [700, "local('Arial Bold'), local('Arial-BoldMT'), local('Helvetica Bold'), local('Helvetica-Bold'), local('Roboto Bold'), local('Roboto-Bold'), local('Liberation Sans Bold'), local('DejaVu Sans Bold')"],
+]
+  .map(([weight, src]) => `@font-face{font-family:'${NB_DIGITS_FAMILY}';src:${src};font-weight:${weight};font-style:normal;unicode-range:U+0030-0039;}`)
+  .join('');
 
 export const NB_TEXT = {
   min: 11.5,

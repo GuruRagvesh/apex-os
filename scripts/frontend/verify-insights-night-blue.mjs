@@ -112,9 +112,18 @@ const nav = read(path.join(kitDir, 'insights-nav.ts'));
 const entries = [...nav.matchAll(/\{ key: '(\w+)', number: '(\d\d)', label: '([^']+)', href: '([^']+)'/g)];
 check('registry: at least one dashboard', entries.length > 0);
 const numbers = entries.map((e) => e[2]);
-check('registry: switcher lists dashboards in number order (01 to 10)', numbers.join(',') === [...numbers].sort().join(','), numbers.join(','));
+check('registry: switcher lists dashboards in number order (01 to 10)', numbers.length === 10 && numbers.every((n, i) => Number(n) === i + 1), numbers.join(','));
 check('Total Hours shows the server text (one shared formatter) on 04, 05 and 09', ['tickets/tickets-dashboard-screen.tsx', 'projects/projects-dashboard-screen.tsx', 'company/company-dashboard-screen.tsx'].every((f) => read(path.join(kitDir, f)).includes('value: k ? k.totalHours.text : null')));
-check('dashboard numbers use DashboardNumber (a zero without a slash)', ['dashboard-switcher.tsx', 'switches/switches-screen.tsx'].every((f) => read(path.join(kitDir, f)).includes('<DashboardNumber') && !read(path.join(kitDir, f)).includes('{entry.number}</span>')));
+// Plain zeros: the app font's 0 is slashed. Every insights page takes digits from
+// the plain-zero faces (NB_FONT on the insights root); nothing in the kit picks its own font.
+{
+  const tokensTs = read(path.join(kitDir, 'tokens.ts'));
+  const shell = read(path.join(kitDir, 'insights-shell.tsx'));
+  check('plain zeros: digit faces cover only 0-9', tokensTs.includes('unicode-range:U+0030-0039') && /NB_FONT = `'\$\{NB_DIGITS_FAMILY\}', 'Hyperlegible Sans'/.test(tokensTs));
+  check('plain zeros: the insights root uses NB_FONT and loads the digit faces', shell.includes('fontFamily: NB_FONT') && shell.includes("'--font-sans': NB_FONT") && shell.includes('{NB_DIGITS_FONT_FACES}'));
+  const ownFont = files.filter((f) => !f.endsWith('tokens.ts') && !f.endsWith('insights-shell.tsx') && /fontFamily\s*:|font-family\s*:|font-mono|slashed-zero|fontVariantNumeric|font-feature/.test(read(f)));
+  check('plain zeros: no other font, monospace or zero setting in the kit', ownFont.length === 0, ownFont.map(rel).join(', '));
+}
 for (const [, key, , , href] of entries) {
   const page = path.join(root, 'frontend/app/(dashboard)', href, 'page.tsx');
   check(`registry: ${key} has a page at ${href}`, fs.existsSync(page));

@@ -38,7 +38,9 @@ export function measuredTextWidth(text: string, fontSize: number): number {
   if (typeof document === 'undefined') return textWidth(text, fontSize);
   if (measureCtx === undefined) measureCtx = document.createElement('canvas').getContext('2d');
   if (!measureCtx) return textWidth(text, fontSize);
-  measureCtx.font = `400 ${fontSize}px ${getComputedStyle(document.body).fontFamily}`;
+  // The insights font (plain-zero digits + app font, set on the insights root), as the labels are drawn.
+  const root = document.querySelector('[data-nb="insights-root"]') ?? document.body;
+  measureCtx.font = `400 ${fontSize}px ${getComputedStyle(root).fontFamily}`;
   return measureCtx.measureText(text).width * 1.03;
 }
 
