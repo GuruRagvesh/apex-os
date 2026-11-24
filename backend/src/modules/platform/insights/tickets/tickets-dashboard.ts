@@ -1,4 +1,4 @@
-import { EMPTY_GROUP_LABEL, longRunningTimersSubLabel } from '../insights-shared.definitions';
+import { EMPTY_GROUP_LABEL, formatTrackedHours, longRunningTimersSubLabel } from '../insights-shared.definitions';
 import { OTHER_WORK_TYPES, WORK_NOT_AVAILABLE, WORK_TYPE_SLICES, reworkRate, workFlags } from './tickets.definitions';
 import type { WorkDashboardData, WorkPeriodKind } from './tickets-insights.types';
 
@@ -90,7 +90,7 @@ export function buildWorkDashboard(input: WorkDashboardInput): WorkDashboardData
   return {
     period,
     kpis: {
-      totalHours: { seconds: totalSeconds, longRunningTimers, subLabel: longRunningTimersSubLabel(longRunningTimers) },
+      totalHours: { seconds: totalSeconds, text: formatTrackedHours(totalSeconds), longRunningTimers, subLabel: longRunningTimersSubLabel(longRunningTimers) },
       outputsDelivered: null,
       avgHoursPerOutput: null,
       pendingApproval: input.pendingApproval,

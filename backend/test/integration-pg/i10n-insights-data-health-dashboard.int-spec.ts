@@ -111,7 +111,7 @@ const sql = {
     LEFT JOIN LATERAL (SELECT * FROM review_cycle_logs c WHERE c."ticketId" = t.id ORDER BY c."cycleNo" DESC LIMIT 1) c ON true
     WHERE ${people} AND t.status = 'REVIEW' AND c.decision IS NULL
       AND COALESCE(c."reviewStartedAt", t."reviewStartedAt", t."submittedAt") < $1::timestamp - interval '2 days'`,
-  /** Valid here because every person has a line and a profile: only joining date and department can be missing. */
+  /** Valid here because every person has a line, a profile and a probation status: only joining date and department can be missing. */
   peopleMissing: (people: string) => `
     SELECT count(*) AS n FROM users u
     WHERE u."isSystemAccount" = false AND u."isActive" = true AND ${people}
@@ -188,6 +188,11 @@ describe('I10N insights data health dashboard (PostgreSQL)', () => {
     });
     await prisma.employeeAttendanceProfile.createMany({
       data: Object.keys(ROLE_OF).map((userId) => ({ userId, category: 'REGULAR_EMPLOYEE', attendanceRequired: false, effectiveFrom: ist('2026-01-01', '00:00') })) as any,
+    });
+    // Everyone has an employment period with a recorded probation status, so "no probation
+    // status" (moved here from People, 24 Nov 2026) is tested on its own below.
+    await prisma.employmentPeriod.createMany({
+      data: Object.keys(ROLE_OF).map((userId) => ({ id: `ep-${userId}`, userId, startDate: ist('2025-04-01', '00:00'), startReason: 'NEW_HIRE', probationStatus: 'CONFIRMED' })) as any,
     });
     // MGR also heads E1 directly (the manager's team would be E1; the page still refuses managers).
     await prisma.hierarchyAssignment.create({
@@ -268,10 +273,25 @@ describe('I10N insights data health dashboard (PostgreSQL)', () => {
       const { monthsNotClosed, ...rest } = k;
       expect(rest).toEqual(await sqlKpis('true'));
       expect(monthsNotClosed.value).toBe(7 - (await count(prisma, sql.monthsClosed)));
-      expect(data!.flags).toMatchObject({ ticketsMissingFields: true, selfApprovals: true, longTimers: true, slowReviews: false, peopleMissing: false, monthsNotClosed: true });
+      // People Missing Details: 2 is under the count threshold, but E2 has no joining date: a headcount gap flags it (moved from People, 24 Nov 2026).
+      expect(data!.flags).toMatchObject({ ticketsMissingFields: true, selfApprovals: true, longTimers: true, slowReviews: false, peopleMissing: true, monthsNotClosed: true });
     }
     // Read-only: nothing was written.
     expect(await rowCounts()).toEqual(before);
+  });
+
+  it('no probation status: counted under People Missing Details and flags it (moved from People On Probation, 24 Nov 2026)', async () => {
+    const before = (await insights.dashboard(viewer(ADM), { personId: E1 })).data!;
+    expect(before.kpis.peopleMissing).toBe(0);
+    expect(before.flags.peopleMissing).toBe(false);
+    await prisma.employmentPeriod.update({ where: { id: `ep-${E1}` }, data: { probationStatus: null } as any });
+    try {
+      const after = (await insights.dashboard(viewer(ADM), { personId: E1 })).data!;
+      expect(after.kpis.peopleMissing).toBe(1);
+      expect(after.flags.peopleMissing).toBe(true);
+    } finally {
+      await prisma.employmentPeriod.update({ where: { id: `ep-${E1}` }, data: { probationStatus: 'CONFIRMED' } as any });
+    }
   });
 
   it('long-running timer: the seeded 11-hour running timer is counted, the exactly-10-hour one is not', async () => {

@@ -14,7 +14,12 @@
 //       HorizontalBarChart y axis) showing fewer tick labels than it has categories;
 //   (e) horizontal scrolling of the page or of any box around the dashboard;
 //   (f) a department axis label split inside a word (hyphen) at more than 10px: the
-//       kit must first shrink that label, down to 10px, breaking only between words.
+//       kit must first shrink that label, down to 10px, breaking only between words;
+//   (g) a donut whose ring is not drawn or is under 96px across (a long legend once
+//       squeezed the People department donut down to its centre number);
+//   (h) the dashboard list beside the page out of number order (01 to 10);
+//   (i) any digit on an insights page (list, KPI figures, chart labels, switches screen)
+//       drawn in the app font, whose zero is slashed, instead of the plain-zero digits.
 //
 // Explicitly not checked:
 //   - the visually hidden chart tables (`.sr-only`): hidden on purpose, for screen readers;
@@ -22,7 +27,9 @@
 //   - time axes (days or months on ColumnChart and LineChart slots 1 and 5): recharts
 //     thins those labels on purpose (interval "preserveStartEnd"); (c) still fails
 //     them if two labels collide;
-//   - native <select> boxes (the browser draws their text).
+//   - native <select> boxes (the browser draws their text);
+//   - rows of a legend that scrolls on purpose (data-nb-scroll) while scrolled out of
+//     view; the scroll box itself must still sit inside its card.
 //
 // It needs a running local stack (backend + `next start`) with the insights switches
 // on and a user who can open every dashboard. No npm dependency: it drives Chrome
@@ -80,7 +87,7 @@ if (!CHROME) {
 }
 
 /** Runs inside the page. Returns a list of { kind, where, text }. */
-function inspectPage() {
+async function inspectPage() {
   const TOL = 1;
   const out = [];
   const root = document.querySelector('[data-nb="dashboard"]');
@@ -125,7 +132,9 @@ function inspectPage() {
       }
     }
     const card = el.closest('[data-nb="chart-card"], [data-nb="kpi-card"], [data-nb="hero"]');
-    if (card) {
+    // A legend that scrolls on purpose (data-nb-scroll): its rows may sit below the
+    // visible part; the scroll box itself is checked against the card below.
+    if (card && !el.closest('[data-nb-scroll]')) {
       const box = contentBox(card);
       for (const node of el.childNodes) {
         if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) continue;
@@ -138,6 +147,14 @@ function inspectPage() {
           }
         }
       }
+    }
+  }
+
+  // (b) for scrolling legends: the scroll box must sit inside its card.
+  for (const sc of root.querySelectorAll('[data-nb-scroll]')) {
+    const card = sc.closest('[data-nb="chart-card"]');
+    if (card && visible(sc) && outside(sc.getBoundingClientRect(), contentBox(card))) {
+      out.push({ kind: 'scrolling legend outside its card', where: where(sc), text: sc.getAttribute('aria-label') ?? '' });
     }
   }
 
@@ -181,6 +198,22 @@ function inspectPage() {
     }
   }
 
+  // (g) a donut whose ring is not drawn, or is too small to read. The drawing shares its
+  // card with the legend; a long legend (one row per department) used to squeeze the
+  // drawing to a sliver, so only the centre number showed. A donut is the drawing box
+  // that holds a centred overlay (the total); its ring must be drawn and at least
+  // DONUT_MIN px on its shorter side.
+  const DONUT_MIN = 96;
+  for (const box of root.querySelectorAll('[role="img"]')) {
+    if (!visible(box) || !box.querySelector(':scope > .pointer-events-none.absolute')) continue;
+    const r = box.getBoundingClientRect();
+    const ring = [...box.querySelectorAll('.recharts-pie-sector path, path.recharts-sector')].map((p) => p.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0);
+    const side = ring.length
+      ? Math.min(Math.max(...ring.map((b) => b.right)) - Math.min(...ring.map((b) => b.left)), Math.max(...ring.map((b) => b.bottom)) - Math.min(...ring.map((b) => b.top)))
+      : 0;
+    if (side < DONUT_MIN) out.push({ kind: 'donut not drawn or too small', where: where(box), text: `ring ${Math.round(side)}px (drawing box ${Math.round(r.width)}x${Math.round(r.height)}), needs ${DONUT_MIN}px` });
+  }
+
   // (e) horizontal scroll: the page, and every box from the dashboard up.
   for (let el = root; el; el = el.parentElement) {
     if (el.scrollWidth > el.clientWidth + TOL && (el === document.documentElement || ['auto', 'scroll'].includes(getComputedStyle(el).overflowX))) {
@@ -190,6 +223,28 @@ function inspectPage() {
   if (document.documentElement.scrollWidth > window.innerWidth + TOL) {
     out.push({ kind: 'horizontal scroll', where: 'window', text: `${document.documentElement.scrollWidth} > ${window.innerWidth}` });
   }
+
+  // (h) the dashboard list beside every insights page, in number order (01 to 10).
+  const shellRoot = document.querySelector('[data-nb="insights-root"]') ?? root;
+  const listed = [...shellRoot.querySelectorAll('aside a[href^="/insights/"]')].map((a) => a.textContent.match(/\b(\d\d)\b/)?.[1]).filter(Boolean);
+  if (listed.some((n, i) => i > 0 && Number(n) <= Number(listed[i - 1]))) {
+    out.push({ kind: 'dashboard list out of number order', where: 'dashboard list', text: listed.join(', ') });
+  }
+
+  // (i) plain zeros: the app font draws 0 with a slash. Every digit on an insights page
+  // (dashboard numbers, KPI figures, chart axes and labels, the switches screen) must be
+  // drawn with the plain-zero digit faces, and those faces must resolve on this device.
+  const loaded = await document.fonts.load('400 16px "NB Plain Digits"', '0');
+  if (!loaded.length) out.push({ kind: 'plain-zero digits not loaded', where: 'page', text: 'no "NB Plain Digits" face resolved' });
+  const slashed = new Map();
+  for (const el of shellRoot.querySelectorAll('*')) {
+    if (el.closest('.sr-only, select, option') || !visible(el)) continue;
+    const own = [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('');
+    if (!/\d/.test(own)) continue;
+    const first = getComputedStyle(el).fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
+    if (first !== 'NB Plain Digits') slashed.set(where(el), `${short(own)} (font: ${first})`);
+  }
+  for (const [at, text] of slashed) out.push({ kind: 'digits in the slashed-zero font', where: at, text });
   return out;
 }
 

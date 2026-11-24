@@ -157,13 +157,10 @@ export const PEOPLE_FLAG_RULES = {
 
 export interface PeopleFlagInput {
   headcount: number;
-  /** People left out of the headcount: no dates, or sign-in off with no end date. */
-  leftOut: number;
   joined: number;
   left: number;
   /** Null when the period does not reach today. */
   servingNotice: number | null;
-  probationNotRecorded: number | null;
   /** People in the "No department" / "No type" groups; null when the chart is not shown. */
   noDepartment: number | null;
   noType: number | null;
@@ -177,10 +174,11 @@ export function peopleFlags(input: PeopleFlagInput): Record<PeopleKpiKey | Peopl
   const counted = input.trend.filter((n): n is number => n != null);
   const [before, latest] = counted.slice(-2);
   return {
-    headcount: input.leftOut > 0,
+    // Moved to Data Health, People Missing Details (owner decision, 24 Nov 2026).
+    headcount: false,
     joined: false,
     left: input.left > input.joined,
-    onProbation: input.probationNotRecorded != null && input.probationNotRecorded > 0,
+    onProbation: false,
     servingNotice: input.servingNotice != null && input.headcount > 0 && input.servingNotice > input.headcount * r.servingNoticeAboveShare,
     peopleOnThreePlusAccounts: false,
     joinersLeaversByMonth: false,

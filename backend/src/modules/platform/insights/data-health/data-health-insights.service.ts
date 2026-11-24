@@ -19,6 +19,7 @@ import {
 } from './data-health.definitions';
 import type { DataHealthDashboardData, MissingPerson } from './data-health-insights.types';
 import { buildDataHealthDashboard, monthEndPoints } from './data-health-dashboard';
+import { probationStatusOn } from '../shared/probation';
 import { isSignInOffNoEndDate } from '../shared/sign-in-off';
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
@@ -264,6 +265,7 @@ export class DataHealthInsightsService {
           teamLeadName: true,
           reportingManager: true,
           department: { select: { id: true, name: true } },
+          employmentPeriods: { select: { startDate: true, endDate: true, probationStatus: true } },
           attendanceProfiles: {
             // In effect now, or starting later with no end: either is "set up".
             where: { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
@@ -317,6 +319,7 @@ export class DataHealthInsightsService {
         managerTextUnmatched: managerTextUnmatched([u.teamLeadName, u.reportingManager], known),
         hasAttendanceSetup: u.attendanceProfiles.length > 0,
         requiredWithoutShift: current?.attendanceRequired === true && !current.assignedShiftId,
+        probationRecorded: probationStatusOn(u.employmentPeriods, today) != null,
       });
       if (missing.length) {
         out.push({ userId: u.id, name: u.name, department: { id: u.department?.id ?? null, name: u.department?.name ?? null }, missing });

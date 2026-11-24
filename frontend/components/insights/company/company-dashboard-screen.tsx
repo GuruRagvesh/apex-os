@@ -17,7 +17,7 @@ import { useActiveViewDepartmentName } from '@/components/layout/DefaultDepartme
 import { HorizontalBarChart } from '../charts';
 import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layout';
 import type { FilterOption } from '../filter-bar';
-import { currentMonthKey, formatDate, formatDateWithDay, formatHoursShort, formatMinutes, formatNumber } from '../format';
+import { currentMonthKey, formatDate, formatDateWithDay, formatHoursShort, formatNumber } from '../format';
 import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
 import { entryFor } from '../insights-nav';
 import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
@@ -56,7 +56,6 @@ function spanText(from: string, to: string): string {
 }
 
 /** Seconds to "12h 30m"; hours are shown to the minute. */
-const hoursText = (seconds: number) => formatMinutes(Math.floor(seconds / 60));
 
 function scopeText(audience: Audience | undefined, topBarDepartment: string | null): string | null {
   if (!audience) return null;
@@ -112,7 +111,7 @@ function kpisOf(data: CompanyDashboardData | undefined, loading: boolean): Six<K
     {
       icon: Timer,
       label: 'Total Hours',
-      value: k ? hoursText(k.totalHours.seconds) : null,
+      value: k ? k.totalHours.text : null,
       subLabel: k ? k.totalHours.subLabel ?? (noProject > 0 ? `${formatHoursShort(Math.floor(noProject / 60))} on No project` : span) : undefined,
       info: 'Tracked work time on tickets in the period; running timers count to now.',
       flagged: flags?.totalHours,

@@ -85,7 +85,6 @@ const flagInput = (over: Partial<AssetsFlagInput> = {}): AssetsFlagInput => ({
   heldByLeavers: 0,
   repairDays: [],
   requestWaitDays: [],
-  unpaidShownPastMonth: null,
   unpaidPastInYear: null,
   needsReview: 0,
   repairByGroup: [],
@@ -174,7 +173,7 @@ describe('insights assets Night Blue dashboard (pure)', () => {
     expect(ASSETS_KPI_KEYS).toHaveLength(6);
     expect(ASSETS_CHART_KEYS).toHaveLength(6);
     expect(DASHBOARD_NUMBERS.map((d) => d.id)).toEqual([...ASSETS_KPI_KEYS]);
-    expect(DASHBOARD_NUMBERS.map((d) => d.label)).toEqual(['Total Assets', 'Assigned', 'Spare', 'In Repair', 'Pending Requests', 'Monthly Rent']);
+    expect(DASHBOARD_NUMBERS.map((d) => d.label)).toEqual(['Total Assets', 'Assigned', 'Spare', 'In Repair', 'Pending Requests', 'Held by Leavers']);
     expect(DASHBOARD_CHARTS.map((c) => c.id)).toEqual([...ASSETS_CHART_KEYS]);
     expect(DASHBOARD_CHARTS.map((c) => c.title)).toEqual([
       'Rent by Month',
@@ -203,7 +202,6 @@ describe('insights assets Night Blue dashboard (pure)', () => {
       sparePercent: 12.5,
       inRepair: 2,
       pendingRequests: { value: 2, oldest: '2026-11-12' },
-      monthlyRent: { rupees: 2500, records: 2, paid: 1 },
       heldByLeavers: 1,
       longestRepairDays: 30,
     });
@@ -261,11 +259,10 @@ describe('insights assets Night Blue dashboard (pure)', () => {
 
   it('a narrower view counts only items held by people in it; spare and rent are not shown', () => {
     const d = buildAssetsDashboard(input({ wholeCompany: false, inView: new Set(['a1', 'a2']) }));
-    expect(d.kpis).toMatchObject({ totalAssets: 2, assigned: 2, assignedPercent: 100, spare: null, sparePercent: null, inRepair: 0, monthlyRent: null, pendingRequests: { value: 1, oldest: '2026-11-12' } });
+    expect(d.kpis).toMatchObject({ totalAssets: 2, assigned: 2, assignedPercent: 100, spare: null, sparePercent: null, inRepair: 0, pendingRequests: { value: 1, oldest: '2026-11-12' } });
     expect(d.charts.rentByMonth).toBeNull();
     expect(d.charts.byDepartmentAndType.rows.map((r) => r.label)).toEqual(['Alpha']);
     expect(d.charts.requestsTrend.slice(0, 8).map((m) => m.raised)).toEqual([1, 0, 0, 0, 0, 0, 0, 1]);
-    expect(d.flags.monthlyRent).toBe(false);
     expect(d.flags.rentByMonth).toBe(false);
   });
 
@@ -285,25 +282,24 @@ describe('insights assets Night Blue dashboard (pure)', () => {
   it('flags from the payload: whole company', () => {
     const d = buildAssetsDashboard(input());
     expect(d.flags).toMatchObject({
-      assigned: true, // a2 has left
+      assigned: false, // the leaver flag moved to Held by Leavers (24 Nov 2026)
+      heldByLeavers: true, // a2 has left
       inRepair: false, // exactly 30 days
       pendingRequests: false, // exactly 7 days
-      monthlyRent: false, // November is the current month
       rentByMonth: false, // September is paid
       assetsByStatus: true, // one needs review
       repairByDepartment: false,
     });
     const past = buildAssetsDashboard(input({ month: '2026-09', rents: [{ month: '2026-09', paise: 100, paid: false }] }));
-    expect(past.flags.monthlyRent).toBe(true);
     expect(past.flags.rentByMonth).toBe(true);
   });
 });
 
 describe('assets flag rules: boundaries', () => {
   const r = ASSETS_FLAG_RULES;
-  it('Assigned: any item with a leaver', () => {
-    expect(assetsFlags(flagInput({ heldByLeavers: r.heldByLeaversAbove })).assigned).toBe(false);
-    expect(assetsFlags(flagInput({ heldByLeavers: r.heldByLeaversAbove + 1 })).assigned).toBe(true);
+  it('Held by Leavers: any item with a leaver; Assigned is never flagged for it', () => {
+    expect(assetsFlags(flagInput({ heldByLeavers: r.heldByLeaversAbove })).heldByLeavers).toBe(false);
+    expect(assetsFlags(flagInput({ heldByLeavers: r.heldByLeaversAbove + 1 }))).toMatchObject({ heldByLeavers: true, assigned: false });
   });
   it('In Repair: more than 30 days', () => {
     expect(assetsFlags(flagInput({ repairDays: [r.repairDaysAbove] })).inRepair).toBe(false);
@@ -313,10 +309,10 @@ describe('assets flag rules: boundaries', () => {
     expect(assetsFlags(flagInput({ requestWaitDays: [r.requestWaitingDaysAbove] })).pendingRequests).toBe(false);
     expect(assetsFlags(flagInput({ requestWaitDays: [r.requestWaitingDaysAbove + 1] })).pendingRequests).toBe(true);
   });
-  it('Monthly Rent and Rent by Month: unpaid past records; unknown is never flagged', () => {
-    expect(assetsFlags(flagInput({ unpaidShownPastMonth: 0, unpaidPastInYear: 0 }))).toMatchObject({ monthlyRent: false, rentByMonth: false });
-    expect(assetsFlags(flagInput({ unpaidShownPastMonth: 1, unpaidPastInYear: 1 }))).toMatchObject({ monthlyRent: true, rentByMonth: true });
-    expect(assetsFlags(flagInput({ unpaidShownPastMonth: null, unpaidPastInYear: null }))).toMatchObject({ monthlyRent: false, rentByMonth: false });
+  it('Rent by Month: unpaid past records; unknown is never flagged', () => {
+    expect(assetsFlags(flagInput({ unpaidPastInYear: 0 })).rentByMonth).toBe(false);
+    expect(assetsFlags(flagInput({ unpaidPastInYear: 1 })).rentByMonth).toBe(true);
+    expect(assetsFlags(flagInput({ unpaidPastInYear: null })).rentByMonth).toBe(false);
   });
   it('Assets by Status: any item needing review', () => {
     expect(assetsFlags(flagInput({ needsReview: r.needsReviewAbove })).assetsByStatus).toBe(false);
@@ -327,8 +323,8 @@ describe('assets flag rules: boundaries', () => {
     expect(assetsFlags(flagInput({ repairByGroup: [r.departmentRepairAbove + 1] })).repairByDepartment).toBe(true);
   });
   it('the other cards have no rule and are never flagged', () => {
-    const all = assetsFlags(flagInput({ heldByLeavers: 9, repairDays: [99], requestWaitDays: [99], unpaidShownPastMonth: 9, unpaidPastInYear: 9, needsReview: 9, repairByGroup: [9] }));
-    expect([all.totalAssets, all.spare, all.byDepartmentAndType, all.assetsVsHeadcount, all.requestsTrend]).toEqual([false, false, false, false, false]);
+    const all = assetsFlags(flagInput({ heldByLeavers: 9, repairDays: [99], requestWaitDays: [99], unpaidPastInYear: 9, needsReview: 9, repairByGroup: [9] }));
+    expect([all.totalAssets, all.assigned, all.spare, all.byDepartmentAndType, all.assetsVsHeadcount, all.requestsTrend]).toEqual([false, false, false, false, false, false]);
   });
 });
 

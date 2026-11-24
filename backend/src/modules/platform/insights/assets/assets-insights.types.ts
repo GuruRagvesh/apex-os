@@ -36,8 +36,7 @@ export interface AssetsDashboardData {
     sparePercent: number | null;
     inRepair: number;
     pendingRequests: { value: number; oldest: string | null };
-    /** Null outside the whole-company view; rupees null when the month has no rent records. */
-    monthlyRent: { rupees: number | null; records: number; paid: number } | null;
+    /** Assigned items whose holder has left as of today (the Held by Leavers card). */
     heldByLeavers: number;
     longestRepairDays: number | null;
   };

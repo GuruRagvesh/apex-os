@@ -24,6 +24,19 @@ export function isLongRunningTimer(startedAt: Date, now: Date): boolean {
   return now.getTime() - startedAt.getTime() > LONG_RUNNING_TIMER_HOURS * 3_600_000;
 }
 
+/**
+ * The Total Hours text every dashboard shows (Work and Output, Accounts and
+ * Projects, Business Overview): whole minutes, seconds dropped (never rounded
+ * up), "0m" left out. 0 → "0h", 60 → "0h 1m", 3600 → "1h", 3720 → "1h 2m".
+ * One formatter, so the same seconds always read the same on every card.
+ */
+export function formatTrackedHours(seconds: number): string {
+  const minutes = Math.floor(Math.max(0, seconds) / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
 /** The Total Hours sub-label when long-running timers are included, or null when there are none. */
 export function longRunningTimersSubLabel(count: number): string | null {
   if (count <= 0) return null;

@@ -55,7 +55,7 @@ import { AccessPolicyService } from '../../src/common/services/access-policy.ser
 import { CompanyInsightsService } from '../../src/modules/platform/insights/company/company-insights.service';
 import { ProjectsInsightsService } from '../../src/modules/platform/insights/projects/projects-insights.service';
 import { TicketsInsightsService } from '../../src/modules/platform/insights/tickets/tickets-insights.service';
-import { NO_DEPARTMENT_FILTER } from '../../src/modules/platform/insights/insights-shared.definitions';
+import { NO_DEPARTMENT_FILTER, formatTrackedHours } from '../../src/modules/platform/insights/insights-shared.definitions';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const NOW = new Date('2026-11-19T06:00:00.000Z');
@@ -304,7 +304,7 @@ describe('I9N insights Business Overview Night Blue dashboard (PostgreSQL)', () 
     it('company, This month', async () => {
       const { data } = await company.dashboard(viewer(ADM), { period: 'month' });
       expect(data!.kpis.activeProjects).toBe(4); // P1 P2 P5 P6
-      expect(data!.kpis.totalHours).toEqual({ seconds: 3600 + 1800 + 39600 + 7200 + 36000 + 600, longRunningTimers: 1, subLabel: 'includes 1 long-running timer' });
+      expect(data!.kpis.totalHours).toEqual({ seconds: 3600 + 1800 + 39600 + 7200 + 36000 + 600, text: '24h 40m', longRunningTimers: 1, subLabel: 'includes 1 long-running timer' });
       expect(data!.kpis.pendingApproval).toEqual({ value: 5, overWait: 1 }); // R1 R2 R3 R5 R6; R1 over 2 days
       expect(data!.hoursByProject).toEqual([
         { id: null, name: null, seconds: 1800 + 39600 + 7200 + 600 },
@@ -323,7 +323,7 @@ describe('I9N insights Business Overview Night Blue dashboard (PostgreSQL)', () 
 
     it('a running timer of exactly 10 hours is counted in the hours but not as long-running', async () => {
       const { data } = await company.dashboard(viewer(ADM), { personId: HR });
-      expect(data!.kpis.totalHours).toEqual({ seconds: 36000, longRunningTimers: 0, subLabel: null });
+      expect(data!.kpis.totalHours).toEqual({ seconds: 36000, text: '10h', longRunningTimers: 0, subLabel: null });
       expect(data!.flags.totalHours).toBe(false);
     });
 
@@ -443,7 +443,19 @@ describe('I9N insights Business Overview Night Blue dashboard (PostgreSQL)', () 
       expect(nine.data!.kpis.activeProjects).toBe(five.data!.kpis.activeProjects);
       expect(nine.data!.kpis.totalHours).toEqual(four.data!.kpis.totalHours);
       expect(nine.data!.kpis.totalHours).toEqual(five.data!.kpis.totalHours);
+      // The text each card shows (the screens render totalHours.text as it is).
+      expect(nine.data!.kpis.totalHours.text).toBe(formatTrackedHours(nine.data!.kpis.totalHours.seconds));
+      expect(four.data!.kpis.totalHours.text).toBe(nine.data!.kpis.totalHours.text);
+      expect(five.data!.kpis.totalHours.text).toBe(nine.data!.kpis.totalHours.text);
       expect(nine.data!.kpis.pendingApproval.value).toBe(four.data!.kpis.pendingApproval);
+    });
+
+    it('under an hour, all three cards show the same text (was "0h" on Work and Output, "0h 10m" here)', async () => {
+      const v = () => viewer(ADM, { viewDepartmentId: DA });
+      const q = { period: 'month', departmentId: NO_DEPARTMENT_FILTER } as any;
+      const [nine, four, five] = await Promise.all([company.dashboard(v(), q), tickets.dashboard(v(), q), projects.dashboard(v(), q)]);
+      expect(nine.data!.kpis.totalHours.seconds).toBe(600);
+      expect([nine, four, five].map((d) => d.data!.kpis.totalHours.text)).toEqual(['0h 10m', '0h 10m', '0h 10m']);
     });
 
     it('Department Alpha: a Beta project with an Alpha member is counted (the old Business Overview rule, NB9-10)', async () => {

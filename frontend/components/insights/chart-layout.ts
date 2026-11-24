@@ -38,7 +38,9 @@ export function measuredTextWidth(text: string, fontSize: number): number {
   if (typeof document === 'undefined') return textWidth(text, fontSize);
   if (measureCtx === undefined) measureCtx = document.createElement('canvas').getContext('2d');
   if (!measureCtx) return textWidth(text, fontSize);
-  measureCtx.font = `400 ${fontSize}px ${getComputedStyle(document.body).fontFamily}`;
+  // The insights font (plain-zero digits + app font, set on the insights root), as the labels are drawn.
+  const root = document.querySelector('[data-nb="insights-root"]') ?? document.body;
+  measureCtx.font = `400 ${fontSize}px ${getComputedStyle(root).fontFamily}`;
   return measureCtx.measureText(text).width * 1.03;
 }
 
@@ -96,6 +98,24 @@ export function wrapCategoryLabel(label: string, maxWidth: number, fontSize: num
     if (words.every((w) => measuredTextWidth(w, size) <= maxWidth)) return { lines: breakLines(label, maxWidth, size), fontSize: size };
   }
   return { lines: breakLines(label, maxWidth, floor), fontSize: floor };
+}
+
+/** Column width (px) below which category labels are drawn upright instead of wrapped across. */
+export const UPRIGHT_LABEL_BELOW = 40;
+/** Longest an upright label runs (px) before it shrinks, then breaks onto a second upright line. */
+export const UPRIGHT_LABEL_MAX = 120;
+
+/**
+ * A category label drawn upright (rotated to read bottom to top), for columns too
+ * narrow for any word across (13 departments on a phone): one line at `fontSize`,
+ * shrunk in 0.5px steps down to `floor` to stay within `maxLength`; only then broken
+ * between words into lines no longer than `maxLength` (at `floor`).
+ */
+export function uprightCategoryLabel(label: string, maxLength: number, fontSize: number, floor: number): WrappedLabel {
+  for (let size = fontSize; size >= floor; size -= 0.5) {
+    if (measuredTextWidth(label, size) <= maxLength) return { lines: [label], fontSize: size };
+  }
+  return { lines: breakLines(label, maxLength, floor), fontSize: floor };
 }
 
 /** Greedy line breaking between words; a word longer than a line is split with a hyphen. */

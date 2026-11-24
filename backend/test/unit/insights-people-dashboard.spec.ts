@@ -144,16 +144,17 @@ describe('people dashboard: empty groups ("No department", "No type")', () => {
 });
 
 describe('people dashboard: flag rules (proposed) at their boundaries', () => {
-  const base: PeopleFlagInput = { headcount: 100, leftOut: 0, joined: 3, left: 3, servingNotice: 5, probationNotRecorded: 0, noDepartment: 0, noType: 0, trend: [100, 100] };
+  const base: PeopleFlagInput = { headcount: 100, joined: 3, left: 3, servingNotice: 5, noDepartment: 0, noType: 0, trend: [100, 100] };
   const flags = (over: Partial<PeopleFlagInput>) => peopleFlags({ ...base, ...over });
 
   it('nothing is flagged on a calm month', () => {
     expect(Object.values(flags({})).some(Boolean)).toBe(false);
   });
 
-  it('headcount: flagged when anyone is left out', () => {
-    expect(flags({ leftOut: 0 }).headcount).toBe(false);
-    expect(flags({ leftOut: 1 }).headcount).toBe(true);
+  it('headcount and on probation: never flagged here (moved to Data Health, People Missing Details, 24 Nov 2026)', () => {
+    const all = flags({ left: 99, servingNotice: 99, noDepartment: 9, noType: 9, trend: [100, 1] });
+    expect(all.headcount).toBe(false);
+    expect(all.onProbation).toBe(false);
   });
 
   it('left: flagged only when more left than joined', () => {
@@ -169,11 +170,6 @@ describe('people dashboard: flag rules (proposed) at their boundaries', () => {
     expect(flags({ headcount: 0, servingNotice: 1 }).servingNotice).toBe(false);
   });
 
-  it('on probation: flagged when anyone counted has no probation status', () => {
-    expect(flags({ probationNotRecorded: 1 }).onProbation).toBe(true);
-    expect(flags({ probationNotRecorded: null }).onProbation).toBe(false);
-  });
-
   it('headcount trend: a drop of exactly 5% is not flagged, more is; months ahead are skipped', () => {
     expect(flags({ trend: [100, 95, null, null] }).headcountTrend).toBe(false);
     expect(flags({ trend: [100, 94, null, null] }).headcountTrend).toBe(true);
@@ -182,7 +178,7 @@ describe('people dashboard: flag rules (proposed) at their boundaries', () => {
   });
 
   it('not-available cards are never flagged', () => {
-    const all = flags({ leftOut: 9, left: 99, servingNotice: 99, probationNotRecorded: 9, noDepartment: 9, noType: 9, trend: [100, 1] });
+    const all = flags({ left: 99, servingNotice: 99, noDepartment: 9, noType: 9, trend: [100, 1] });
     expect(all.peopleOnThreePlusAccounts || all.accountsVsHoursByPerson || all.probationEndingByDepartment).toBe(false);
   });
 
