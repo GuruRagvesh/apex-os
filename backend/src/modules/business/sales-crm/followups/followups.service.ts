@@ -1,9 +1,10 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { SalesAccessService } from '../../../../common/services/sales-access.service';
 import { EventLoggerService, OperationalAction } from '../../../../common/services/event-logger.service';
 import { SalesCrmEventsService } from '../common/sales-crm-events.service';
 import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
+import { SalesCrmFileService } from '../common/sales-crm-file.service';
 import { lockFollowup, lockLead } from '../common/sales-crm-row-locks';
 import { recordActivityMonotonically } from '../leads/lead-activity-clock';
 import { LeadAccessPolicy } from '../leads/lead-access.policy';
@@ -15,8 +16,10 @@ import { UpdateFollowupDto } from './dto/update-followup.dto';
 import { FollowupLifecycleService } from './followup-lifecycle.service';
 import { recalculateNextFollowUpAt } from './followup-recalculate';
 import { istDate, istTime, parseIstDateTime } from './followup-time';
+import { CRM_PERSON } from '../common/sales-crm-person';
 
-const CREATED_BY = { select: { id: true, name: true } };
+const CREATED_BY = CRM_PERSON;
+const FOLLOWUP_INCLUDE = { createdBy: CREATED_BY, voiceNoteFile: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true } } };
 
 /**
  * Follow-up routes (WP-11a). Ported from the standalone CRM's addFollowup,
@@ -31,6 +34,8 @@ const CREATED_BY = { select: { id: true, name: true } };
  */
 @Injectable()
 export class FollowupsService {
+  private readonly logger = new Logger(FollowupsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: SalesAccessService,
@@ -38,6 +43,7 @@ export class FollowupsService {
     private readonly lifecycle: FollowupLifecycleService,
     private readonly events: SalesCrmEventsService,
     private readonly eventLogger: EventLoggerService,
+    private readonly files: SalesCrmFileService,
   ) {}
 
   async list(leadId: string, user: any) {
@@ -45,7 +51,7 @@ export class FollowupsService {
     const followups = await this.prisma.followUp.findMany({
       where: { leadId },
       orderBy: [{ dueAt: 'asc' }, { createdAt: 'asc' }],
-      include: { createdBy: CREATED_BY },
+      include: FOLLOWUP_INCLUDE,
     });
     const now = new Date();
     return followups.map((followup) => toFollowupView(followup, lead, user, this.policy, now));
@@ -92,7 +98,7 @@ export class FollowupsService {
           activityOccurredAt: now,
           containsSensitiveData: containsSensitiveText(`${nextAction ?? ''} ${note ?? ''}`),
         });
-        const followup = await tx.followUp.findUniqueOrThrow({ where: { id: result.createdFollowupId }, include: { createdBy: CREATED_BY } });
+        const followup = await tx.followUp.findUniqueOrThrow({ where: { id: result.createdFollowupId }, include: FOLLOWUP_INCLUDE });
         return { followup, envelopes: result.envelopes };
       });
     } catch (error: any) {
@@ -179,7 +185,7 @@ export class FollowupsService {
           after: { status: nextStatus, dueAt: effectiveDueAt?.toISOString() ?? null, nextAction: dto.nextAction?.trim() ?? existing.nextAction },
         },
       });
-      const followup = await tx.followUp.findUniqueOrThrow({ where: { id: followupId }, include: { createdBy: CREATED_BY } });
+      const followup = await tx.followUp.findUniqueOrThrow({ where: { id: followupId }, include: FOLLOWUP_INCLUDE });
       return { followup, envelopes };
     });
 
@@ -246,18 +252,18 @@ export class FollowupsService {
   async remove(leadId: string, followupId: string, user: any) {
     this.assertAdmin(user, 'Only an admin can delete follow-ups');
     await this.access.findAccessibleLead(leadId, user, undefined, 'write');
-    const envelopes = await this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx) => {
       const locked = await lockLead(tx, leadId);
       if (!locked || locked.deletedAt) throw new NotFoundException('Lead not found');
       const row = await lockFollowup(tx, followupId);
       if (!row || row.leadId !== leadId) throw new NotFoundException('Follow-up not found on this lead');
-      const existing = await tx.followUp.findUniqueOrThrow({ where: { id: followupId } });
+      const existing: any = await tx.followUp.findUniqueOrThrow({ where: { id: followupId }, include: { voiceNoteFile: { select: { id: true, storageKind: true, storageKey: true } } } } as any);
       const removed = await tx.followUp.deleteMany({ where: { id: followupId, leadId } });
       if (removed.count !== 1) {
         throw new ConflictException({ code: SALES_CRM_ERROR.FOLLOWUP_CONFLICT, message: 'The follow-up changed while you were deleting it. Reload and try again.' });
       }
       await recalculateNextFollowUpAt(tx, leadId);
-      return this.events.record(tx, {
+      const envelopes = await this.events.record(tx, {
         eventType: 'followup.deleted',
         aggregateId: followupId,
         actorId: user.id,
@@ -267,8 +273,10 @@ export class FollowupsService {
           removed: { type: existing.type, status: existing.status, dueAt: existing.dueAt?.toISOString() ?? null, nextAction: existing.nextAction, note: existing.note },
         },
       });
+      return { envelopes, voiceNoteFile: existing.voiceNoteFile };
     });
-    this.events.deliverAfterCommit(envelopes);
+    this.events.deliverAfterCommit(outcome.envelopes);
+    if (outcome.voiceNoteFile) await this.files.removeStored(outcome.voiceNoteFile).catch((error: any) => this.logger.error(`ORPHANED_VOICE_NOTE file=${outcome.voiceNoteFile.id} followup=${followupId}: object removal failed (${error?.message ?? 'unknown error'}); the sales_crm_files row is kept for reconciliation`));
     return { success: true };
   }
 
@@ -314,7 +322,7 @@ export class FollowupsService {
 
   /** Same token + same request = replay (returns the stored follow-up); same token + different request = 409. */
   private async findReplay(creationRequestId: string, leadId: string, actorId: string, dueAt: Date, type: string) {
-    const existing = await this.prisma.followUp.findUnique({ where: { creationRequestId }, include: { createdBy: CREATED_BY } });
+    const existing = await this.prisma.followUp.findUnique({ where: { creationRequestId }, include: FOLLOWUP_INCLUDE });
     if (!existing) return null;
     const same = existing.leadId === leadId && existing.createdById === actorId && existing.type === type && existing.dueAt?.getTime() === dueAt.getTime();
     if (!same) {

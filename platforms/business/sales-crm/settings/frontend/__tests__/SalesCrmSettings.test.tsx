@@ -90,6 +90,19 @@ describe("Sales CRM settings workspace (WP-18)", () => {
     expect(settingsApi.configuration).not.toHaveBeenCalled();
   });
 
+  it('approved Managers and the Team Lead (no Admin-only action) see Profile and Activity Logs only, and nothing loads from the configuration endpoints', async () => {
+    const MANAGER_ACTIONS = ['crm.workspace.open', 'leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.bulk', 'leads.activity.create', 'followups.manage', 'requirements.manage', 'deals.work', 'deals.amount.view', 'requirements.budget.view', 'sourcing.trainer_budget.view', 'clients.view', 'trainers.view', 'database.view', 'analytics.view', 'crm.audit.view'];
+    mockEntitlement = entitlement(MANAGER_ACTIONS);
+    renderSettings();
+    expect(within(nav()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Profile', 'Activity Logs']);
+    for (const hidden of ['Integrations', 'Import Data', 'Advanced Configuration', 'Communication Templates', 'User Management', 'Role Permissions']) {
+      expect(within(nav()).queryByRole('button', { name: hidden })).not.toBeInTheDocument();
+    }
+    expect(settingsApi.configuration).not.toHaveBeenCalled();
+    expect(settingsApi.companyProfile).not.toHaveBeenCalled();
+    expect(settingsApi.templates).not.toHaveBeenCalled();
+  });
+
   it("settings-only people see configuration, profile and templates but no activity log", async () => {
     mockEntitlement = entitlement(MANAGE);
     renderSettings();
@@ -250,7 +263,11 @@ describe("Sales CRM settings workspace (WP-18)", () => {
     await user.click(screen.getByRole("button", { name: /View details of Lead created 1/ }));
     const dialog = await screen.findByRole("dialog", { name: "Lead created 1" });
     expect(await within(dialog).findByText(/marks values your Sales CRM access does not show/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/"email": "\[HIDDEN\]"/)).toBeInTheDocument();
+    const changes = within(dialog).getByRole("table");
+    expect(within(changes).getByRole("rowheader", { name: "Email" })).toBeInTheDocument();
+    expect(within(changes).getByText("[HIDDEN]")).toBeInTheDocument(); // the value is withheld by the server and stays a marker
+    expect(within(changes).getByText("ok")).toBeInTheDocument();
+    expect(within(dialog).getByText("[REDACTED]")).toBeInTheDocument();
   });
 
   it("refuses a date range over 366 days before asking the server", async () => {
@@ -283,6 +300,13 @@ describe("Sales CRM settings workspace (WP-18)", () => {
     expect(communicationsApi.status).not.toHaveBeenCalled();
     await user.click(within(nav()).getByRole("button", { name: "Integrations" }));
     expect(await screen.findByText("Communication integrations")).toBeInTheDocument();
+    for (const heading of ["Outlook Email Integration", "WhatsApp Business", "Teams Internal Messaging"]) {
+      expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument();
+    }
+    expect(screen.getAllByText("Logged only — not sent")).toHaveLength(3);
+    expect(screen.getAllByText("Not available in this build")).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: /connect/i })).toBeNull();
+    expect(screen.queryByText(/MICROSOFT_|WEBHOOK|ACCESS_TOKEN|PHONE_NUMBER_ID/i)).toBeNull();
     expect(communicationsApi.status).toHaveBeenCalledTimes(1);
   });
 

@@ -42,7 +42,6 @@ export const SALES_CRM_TOPIC_RESOURCES: Readonly<Record<string, readonly string[
   leads: ['leads', 'lead'],
   'lead-owners': ['lead-owners'],
   followups: ['followups'],
-  ownership: ['ownership-requests', 'lead'],
   requirements: ['requirements', 'client-requirements', 'trainer-requirements'],
   deals: ['deals'],
   clients: ['clients', 'client', 'client-contacts'],

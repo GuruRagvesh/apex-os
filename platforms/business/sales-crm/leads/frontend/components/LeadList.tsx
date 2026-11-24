@@ -4,12 +4,14 @@ import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react
 import { createPortal } from "react-dom";
 import { Lead, LeadStage, ColumnConfig, useAuth, classifyCrmError } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
-import { MoreVertical, Mail, Phone, PhoneCall, PlusCircle, UserCog, MessageSquare } from "lucide-react";
+import { MoreVertical, Mail, Phone, PhoneCall, PlusCircle, UserCog, MessageSquare, Archive } from "lucide-react";
 import CallActionModal, { CallData } from "./CallActionModal";
 import MessageComposer from "./MessageComposer";
+import ArchiveLeadDialog from "./ArchiveLeadDialog";
 import { buildCallLogBody } from "../api/lead-actions";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
+import ProtectedValue from "./ProtectedValue";
 
 interface LeadListProps {
   leads: Lead[];
@@ -23,6 +25,21 @@ interface LeadListProps {
   onQuickAddActivity: (leadId: string) => void;
   /** People a lead can be handed to (WP-10a); empty when the signed-in person may not reassign. */
   assignableUsers?: { id: string; name: string }[];
+  /**
+   * Archives one lead through the page's single archive mutation (the same one the lead page uses). The row menu offers
+   * "Archive Lead" only when the person has leads.delete and this is supplied; the server decides again.
+   */
+  onArchiveLead?: (leadId: string) => void | Promise<void>;
+}
+
+/**
+ * Where the row menu is drawn. The CRM's spacing and colour tokens (--space-*, --color-*) and its light/dark theme live on the
+ * .salesCrmRoot wrapper, so a menu portaled to <body> sits outside them: its padding collapses to 0 and its surface goes
+ * transparent. It is portaled into the CRM root instead (position: fixed keeps it out of the table's overflow). Without a
+ * CRM root (an isolated render) it falls back to <body>.
+ */
+function popoverRoot(): HTMLElement {
+  return document.querySelector<HTMLElement>("[data-salescrm-theme]") ?? document.body;
 }
 
 export default function LeadList({
@@ -36,12 +53,14 @@ export default function LeadList({
   onToggleSelectAll,
   onQuickAddActivity,
   assignableUsers,
+  onArchiveLead,
 }: LeadListProps) {
   const { user } = useAuth();
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const ownerChoices = assignableUsers ?? [];
   const [callLead, setCallLead] = useState<Lead | null>(null);
   const [messageLead, setMessageLead] = useState<Lead | null>(null);
+  const [archiveLead, setArchiveLead] = useState<Lead | null>(null);
 
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [ownerChangeId, setOwnerChangeId] = useState<string | null>(null);
@@ -83,7 +102,9 @@ export default function LeadList({
   // What the server says the person may do with this lead (lead.access); the server checks again on every request.
   const canWriteLead = (lead: Lead) => Boolean(lead.access?.canEdit);
   const canSeeContact = (lead: Lead) => Boolean(lead.access?.canViewContact);
-  const canChangeOwner = (lead: Lead) => actions.includes("leads.reassign") && !lead.access?.isFormerOwner && ownerChoices.length > 0;
+  // Archiving is administrator-only on the server (leads.delete); the menu item is a convenience, not the check.
+  const canArchive = actions.includes("leads.delete") && Boolean(onArchiveLead);
+  const canChangeOwner = (lead: Lead) => actions.includes("leads.reassign") && canWriteLead(lead) && !lead.access?.isFormerOwner && ownerChoices.length > 0;
 
   const closeAll = useCallback(() => {
     setOpenMenuId(null);
@@ -112,11 +133,14 @@ export default function LeadList({
   // Close on Escape key
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeAll();
+      if (e.key !== "Escape") return;
+      const openFor = openMenuId;
+      closeAll();
+      if (openFor) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-lead-actions="${CSS.escape(openFor)}"]`)?.focus());
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [closeAll]);
+  }, [closeAll, openMenuId]);
 
   // Close on scroll or resize
   useEffect(() => {
@@ -160,9 +184,26 @@ export default function LeadList({
         el.style.top = `${boundedTop}px`;
         el.style.left = `${boundedLeft}px`;
         el.style.opacity = "1";
+        // Keyboard users land on the first available action.
+        el.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
       }
     }
   }, [openMenuId, menuPos, ownerChangeId]);
+
+  /** Arrow keys, Home and End move between the menu's enabled actions; Tab leaves the menu (it closes on outside focus). */
+  const handleMenuKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled)"));
+    if (items.length === 0) return;
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    let next = -1;
+    if (event.key === "ArrowDown") next = at < 0 ? 0 : (at + 1) % items.length;
+    else if (event.key === "ArrowUp") next = at <= 0 ? items.length - 1 : at - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = items.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    items[next].focus();
+  };
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -289,10 +330,10 @@ export default function LeadList({
         return (
           <>
             <span className={styles["lead-text-medium"]}>
-              {canViewContacts ? lead.poc : "Hidden"}
+              {lead.poc || "-"}
             </span>
             <div className={`${styles["lead-text-muted"]} ${styles["lead-text-sm"]}`}>
-              {canViewContacts ? lead.designation : "Hidden"}
+              {canViewContacts ? lead.designation : <ProtectedValue />}
             </div>
           </>
         );
@@ -300,10 +341,10 @@ export default function LeadList({
         return (
           <>
             <div className={styles["lead-text-primary"]}>
-              {canViewContacts ? lead.email : "Hidden"}
+              {canViewContacts ? lead.email : <ProtectedValue />}
             </div>
             <div className={styles["lead-text-primary"]}>
-              {canViewContacts ? lead.phone : "Hidden"}
+              {canViewContacts ? lead.phone : <ProtectedValue />}
             </div>
           </>
         );
@@ -380,12 +421,12 @@ export default function LeadList({
             </button>
           ))}
         </div>,
-        document.body
+        popoverRoot()
       );
     }
 
     return createPortal(
-      <div className={styles["lead-action-popover"]} ref={menuRef}>
+      <div className={styles["lead-action-popover"]} ref={menuRef} role="group" aria-label="Lead actions" onKeyDown={handleMenuKeys}>
         <button
           className={styles["lead-action-item"]}
           disabled={!hasContact}
@@ -466,8 +507,25 @@ export default function LeadList({
           <UserCog size={14} />
           <span>Change Owner</span>
         </button>
+        {canArchive && canWrite && (
+          <>
+            <div className={styles["lead-action-separator"]} role="separator" />
+            <button
+              className={`${styles["lead-action-item"]} ${styles["lead-action-item--danger"]}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setArchiveLead(lead);
+                closeAll();
+              }}
+              title="Archive this lead (it leaves the active lists; restoring is not currently available)"
+            >
+              <Archive size={14} />
+              <span>Archive Lead</span>
+            </button>
+          </>
+        )}
       </div>,
-      document.body
+      popoverRoot()
     );
   };
 
@@ -554,6 +612,17 @@ export default function LeadList({
       </table>
 
       {renderActionMenu()}
+      {archiveLead && onArchiveLead && (
+        <ArchiveLeadDialog
+          company={archiveLead.company}
+          onCancel={() => setArchiveLead(null)}
+          onConfirm={async () => {
+            const id = archiveLead.id;
+            await onArchiveLead(id);
+            setArchiveLead(null);
+          }}
+        />
+      )}
       {callLead && (
         <CallActionModal isOpen onClose={() => setCallLead(null)} lead={callLead} onLogCall={handleLogCall} onStartCall={(phone) => { window.location.href = `tel:${phone}`; }} />
       )}

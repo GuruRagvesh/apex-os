@@ -24,13 +24,13 @@ import { TrainersService } from '../../src/modules/business/sales-crm/trainers/t
 import { LeadOwnerEligibilityService } from '../../src/modules/business/sales-crm/leads/lead-owner-eligibility.service';
 import { FollowupsController } from '../../src/modules/business/sales-crm/followups/followups.controller';
 import { FollowupsService } from '../../src/modules/business/sales-crm/followups/followups.service';
-import { OwnershipTransferController } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.controller';
-import { OwnershipTransferService } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.service';
+import { FollowupVoiceNotesService } from '../../src/modules/business/sales-crm/followups/followup-voice-notes.service';
 import { SalesCrmAccessGuard, SALES_CRM_REQUIREMENTS } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
 import { SalesCrmAuthorizationService } from '../../src/modules/business/sales-crm/access/sales-crm-authorization.service';
 import { SalesCrmAccessAdminController, SalesCrmAccessUsersController, SalesCrmMyAccessController } from '../../src/modules/business/sales-crm/access/sales-crm-access.controller';
 import { SalesCrmAccessRequestsService } from '../../src/modules/business/sales-crm/access/sales-crm-access-requests.service';
 import { SalesCrmDepartmentAccessService } from '../../src/modules/business/sales-crm/access/sales-crm-department-access.service';
+import { SalesCrmMembershipService } from '../../src/modules/business/sales-crm/access/sales-crm-membership.service';
 import { evaluateSalesCrmEntitlement, EntitlementUserInput, EntitlementProfileInput } from '../../src/modules/business/sales-crm/access/sales-crm-entitlement';
 import { SalesAccessService } from '../../src/common/services/sales-access.service';
 
@@ -38,7 +38,7 @@ type Person = { user: EntitlementUserInput; profile?: EntitlementProfileInput | 
 
 const base = (over: Partial<EntitlementUserInput>): EntitlementUserInput => ({
   id: 'x', roleName: 'EMPLOYEE', departmentId: 'dept-ops', isActive: true, employmentState: 'ACTIVE',
-  accessEndsAt: null, isSystemAccount: false, departmentDefaultAccess: false, currentEmploymentPeriodId: 'p1', ...over,
+  accessEndsAt: null, isSystemAccount: false, crmMember: true, departmentDefaultAccess: false, currentEmploymentPeriodId: 'p1', ...over,
 });
 const grant = (functions: string[], over: Partial<EntitlementProfileInput> = {}): EntitlementProfileInput => ({
   mode: 'GRANT', startsAt: null, expiresAt: null, scopeLevel: null, scopeDepartmentIds: [], scopeTeamIds: [], functions,
@@ -53,14 +53,17 @@ function reset() {
     admin: { user: base({ id: 'admin', roleName: 'ADMIN' }) },
     superadmin: { user: base({ id: 'superadmin', roleName: 'SUPER_ADMIN' }) },
     outsider: { user: base({ id: 'outsider' }) },
-    workspaceOnly: { user: base({ id: 'workspaceOnly', departmentDefaultAccess: true }) },
-    presales: { user: base({ id: 'presales', departmentDefaultAccess: true }), profile: grant(['PRE_SALES'], { mode: 'DERIVED' }) },
+    nonMemberAdmin: { user: base({ id: 'nonMemberAdmin', roleName: 'ADMIN', crmMember: false, departmentDefaultAccess: true }) },
+    nonMemberSuper: { user: base({ id: 'nonMemberSuper', roleName: 'SUPER_ADMIN', crmMember: false, departmentDefaultAccess: true }) },
+    removedMember: { user: base({ id: 'removedMember', roleName: 'ADMIN', crmMember: false, departmentDefaultAccess: true }) },
+    workspaceOnly: { user: base({ id: 'workspaceOnly', crmMember: true, departmentDefaultAccess: true }) },
+    presales: { user: base({ id: 'presales', crmMember: true, departmentDefaultAccess: true }), profile: grant(['PRE_SALES'], { mode: 'DERIVED' }) },
     sourcing: { user: base({ id: 'sourcing' }), profile: grant(['SOURCING']) },
     sysadmin: { user: base({ id: 'sysadmin' }), profile: grant(['SYSTEM_ADMINISTRATION']) },
-    denied: { user: base({ id: 'denied', departmentDefaultAccess: true }), profile: grant([], { mode: 'DENY' }) },
+    denied: { user: base({ id: 'denied', crmMember: true, departmentDefaultAccess: true }), profile: grant([], { mode: 'DENY' }) },
     scheduled: { user: base({ id: 'scheduled' }), profile: grant(['SALES'], { startsAt: new Date(Date.now() + 86400000) }) },
     expired: { user: base({ id: 'expired' }), profile: grant(['SALES'], { expiresAt: new Date(Date.now() - 1000) }) },
-    manager: { user: base({ id: 'manager', roleName: 'MANAGER', departmentDefaultAccess: true }), profile: grant(['LEADERSHIP'], { mode: 'DERIVED' }) },
+    manager: { user: base({ id: 'manager', roleName: 'MANAGER', crmMember: true, departmentDefaultAccess: true }), profile: grant(['LEADERSHIP'], { mode: 'DERIVED' }) },
   });
 }
 
@@ -88,13 +91,12 @@ describe('Sales CRM — direct API authorization', () => {
   const notes = { add: jest.fn(async () => ({})) };
   const columns = { get: jest.fn(async () => ({ columns: [] })), update: jest.fn(async () => ({ columns: [] })) };
   const followups = { list: jest.fn(async () => []), create: jest.fn(async () => ({})), update: jest.fn(async () => ({})), remove: jest.fn(async () => ({ success: true })), complete: jest.fn(async () => ({})), updateById: jest.fn(async () => ({})) };
-  const ownership = { create: jest.fn(async () => ({})), list: jest.fn(async () => []), approve: jest.fn(async () => ({})), reject: jest.fn(async () => ({})) };
   const clients = { list: jest.fn(async () => ({})), options: jest.fn(async () => []), create: jest.fn(async () => ({})), detail: jest.fn(async () => ({})), update: jest.fn(async () => ({})), contacts: jest.fn(async () => []), listRequirements: jest.fn(async () => ({})) };
   const clientChildren = { addActivity: jest.fn(async () => ({})), addNote: jest.fn(async () => ({})), addFollowup: jest.fn(async () => ({})), completeFollowup: jest.fn(async () => ({})) };
   const trainers = { list: jest.fn(async () => ({})), options: jest.fn(async () => ({})), create: jest.fn(async () => ({})), detail: jest.fn(async () => ({})), update: jest.fn(async () => ({})), listRequirements: jest.fn(async () => ({})) };
   const trainerChildren = { addActivity: jest.fn(async () => ({})), addFeedback: jest.fn(async () => ({})), registerDocumentLink: jest.fn(async () => ({})) };
   const eligibleOwners = { listEligible: jest.fn(async () => []), assertEligible: jest.fn(async () => undefined), isEligible: jest.fn(async () => true) };
-  const allServiceCalls = () => [leads, stage, activities, callLogs, notes, columns, followups, ownership, eligibleOwners, clients, clientChildren, trainers, trainerChildren].flatMap((group) => Object.values(group)) as jest.Mock[];
+  const allServiceCalls = () => [leads, stage, activities, callLogs, notes, columns, followups, eligibleOwners, clients, clientChildren, trainers, trainerChildren].flatMap((group) => Object.values(group)) as jest.Mock[];
   const authz = {
     snapshot: jest.fn(async (id: string) => {
       const p = people[id];
@@ -117,7 +119,7 @@ describe('Sales CRM — direct API authorization', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController, SalesCrmMyAccessController, SalesCrmAccessAdminController, SalesCrmAccessUsersController],
+      controllers: [LeadsController, LeadOwnersController, FollowupsController, ClientsController, TrainersController, SalesCrmMyAccessController, SalesCrmAccessAdminController, SalesCrmAccessUsersController],
       providers: [
         { provide: LeadsService, useValue: leads },
         { provide: LeadStageService, useValue: stage },
@@ -126,15 +128,16 @@ describe('Sales CRM — direct API authorization', () => {
         { provide: LeadNotesService, useValue: notes },
         { provide: LeadColumnsService, useValue: columns },
         { provide: FollowupsService, useValue: followups },
+        { provide: FollowupVoiceNotesService, useValue: { upload: jest.fn(async () => ({})), remove: jest.fn(async () => ({ success: true })), read: jest.fn(async () => ({ buffer: Buffer.from('a'), fileName: 'v.webm', mimeType: 'audio/webm', sizeBytes: 1 })) } },
         { provide: LeadOwnerEligibilityService, useValue: eligibleOwners },
         { provide: ClientsService, useValue: clients },
         { provide: ClientChildrenService, useValue: clientChildren },
         { provide: TrainersService, useValue: trainers },
         { provide: TrainerChildrenService, useValue: trainerChildren },
-        { provide: OwnershipTransferService, useValue: ownership },
         { provide: SalesCrmAuthorizationService, useValue: authz },
         { provide: SalesCrmAccessRequestsService, useValue: requests },
         { provide: SalesCrmDepartmentAccessService, useValue: departments },
+        { provide: SalesCrmMembershipService, useValue: { list: jest.fn(), upsert: jest.fn(), remove: jest.fn() } },
         SalesCrmAccessGuard,
       ],
     }).overrideGuard(JwtAuthGuard).useClass(HeaderJwtGuard).compile();
@@ -172,14 +175,13 @@ describe('Sales CRM — direct API authorization', () => {
     ['get', '/sales-crm/lead-owners', 'leads.reassign'],
     // WP-11 additions
     ['get', '/sales-crm/leads/l1/followups', 'leads.view'],
+    ['post', '/sales-crm/leads/l1/followups/f1/voice-note', 'followups.manage'],
+    ['get', '/sales-crm/leads/l1/followups/f1/voice-note', 'leads.view'],
+    ['delete', '/sales-crm/leads/l1/followups/f1/voice-note', 'followups.manage'],
     ['patch', '/sales-crm/leads/l1/followups/f1', 'leads.sensitive.edit'],
     ['delete', '/sales-crm/leads/l1/followups/f1', 'leads.sensitive.edit'],
     ['post', '/sales-crm/leads/l1/followups/f1/complete', 'followups.manage'],
     ['patch', '/sales-crm/followups/f1', 'leads.sensitive.edit'],
-    ['post', '/sales-crm/leads/l1/ownership-requests', 'leads.reassign'],
-    ['get', '/sales-crm/ownership-requests', 'leads.view'],
-    ['post', '/sales-crm/ownership-requests/r1/approve', 'leads.owner.approve'],
-    ['post', '/sales-crm/ownership-requests/r1/reject', 'leads.owner.approve'],
     // WP-13 additions: clients
     ['get', '/sales-crm/clients', 'clients.view'],
     ['get', '/sales-crm/clients/options', 'clients.view'],
@@ -211,6 +213,20 @@ describe('Sales CRM — direct API authorization', () => {
     const res = await (http() as any)[method](url).set('x-test-user', 'outsider').expect(403);
     expect(res.body.code).toBe('SALES_CRM_ACCESS_DENIED');
     expect(allServiceCalls().every((fn) => fn.mock.calls.length === 0)).toBe(true);
+  });
+
+  it.each(['nonMemberAdmin', 'nonMemberSuper', 'removedMember'])('%s (a global admin / removed member without an ACTIVE CRM membership) is 403 on every CRM route and never reaches a service', async (who) => {
+    for (const [method, url] of ROUTES) {
+      const res = await (http() as any)[method](url).set('x-test-user', who).expect(403);
+      expect(res.body.code).toBe('SALES_CRM_ACCESS_DENIED');
+    }
+    expect(allServiceCalls().every((fn) => fn.mock.calls.length === 0)).toBe(true);
+  });
+
+  it.each(['nonMemberAdmin', 'nonMemberSuper'])('%s cannot use the membership administration routes either', async (who) => {
+    await http().get('/sales-crm/access/admin/members').set('x-test-user', who).expect(403);
+    await http().put('/sales-crm/access/admin/members/u1').set('x-test-user', who).send({ reason: 'self add' }).expect(403);
+    await http().delete('/sales-crm/access/admin/members/u1').set('x-test-user', who).send({ reason: 'remove' }).expect(403);
   });
 
   it.each(ROUTES)('%s %s from a workspace-only user (no functions) is 403', async (method, url) => {
@@ -327,6 +343,8 @@ describe('SalesAccessService — record scope from the entitlement', () => {
     salesCrmLeadAccessGrant: { findMany: jest.fn(async () => []) },
     teamMember: { findMany: jest.fn(async () => [{ userId: 'member-1' }, { userId: 'member-2' }]) },
     team: { findMany: jest.fn(async () => [{ teamLeadId: 'tl' }]) },
+    // Only ACTIVE CRM members survive team expansion: member-2 is not (or no longer) a member.
+    user: { findMany: jest.fn(async () => [{ id: 'member-1' }]) },
   };
   const service = new SalesAccessService(prisma, { isAdmin: () => false, roleName: () => 'EMPLOYEE' } as any);
   const scope = (user: any) => (service as any).buildScope(user);
@@ -350,7 +368,11 @@ describe('SalesAccessService — record scope from the entitlement', () => {
   });
   it('TEAM sees records owned by team members and the team lead', async () => {
     expect(await scope({ id: 'tl', salesCrmEntitlement: ent('tl', { level: 'TEAM', departmentIds: [], teamIds: ['t1'] }) }))
-      .toEqual({ ownerId: { in: ['tl', 'member-1', 'member-2'] } });
+      .toEqual({ ownerId: { in: ['tl', 'member-1'] } });
+  });
+  it('TEAM scope drops people who are not ACTIVE CRM members', async () => {
+    await scope({ id: 'tl', salesCrmEntitlement: ent('tl', { level: 'TEAM', departmentIds: [], teamIds: ['t1'] }) });
+    expect(prisma.user.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ salesCrmMember: { is: { state: 'ACTIVE' } } }) }));
   });
   it('OWN sees only owned records', async () => {
     expect(await scope({ id: 'e', salesCrmEntitlement: ent('e', { level: 'OWN', departmentIds: [], teamIds: [] }) })).toEqual({ ownerId: 'e' });

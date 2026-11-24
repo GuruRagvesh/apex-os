@@ -14,8 +14,9 @@ import { ClientOptionsQueryDto } from './dto/client-options-query.dto';
 import { ClientRequirementsQueryDto } from './dto/client-requirements-query.dto';
 import { CreateClientDto } from './dto/create-client.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
+import { CRM_PERSON } from '../common/sales-crm-person';
 
-const OWNER_SELECT = { select: { id: true, name: true } } as const;
+const OWNER_SELECT = CRM_PERSON;
 const CONTACT_ORDER = [{ isPrimary: 'desc' }, { createdAt: 'asc' }] as const;
 
 type DuplicateField = 'companyName' | 'pocEmail' | 'pocPhone' | 'gst';
@@ -374,6 +375,7 @@ export class ClientsService {
           availability: mapping.trainer.availability,
           // A trainer's rate follows the trainer rule even inside a client payload (D13-3).
           dailyRate: this.policy.canSeeTrainerRate(actor, mapping.trainer.ownerId) ? this.decimal(mapping.trainer.dailyRate) : null,
+          canViewRate: this.policy.canSeeTrainerRate(actor, mapping.trainer.ownerId),
         },
       })),
       activities: client.activities.map((activity: any) => ({ id: activity.id, activityType: activity.activityType, comment: activity.comment, occurredAt: activity.occurredAt, createdBy: activity.createdBy ?? null })),

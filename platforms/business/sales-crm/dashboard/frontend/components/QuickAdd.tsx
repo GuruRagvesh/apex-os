@@ -63,8 +63,8 @@ export default function QuickAdd({ userId, onClose }: { userId: string; onClose:
       ) : (
         <>
           <div role="group" aria-label="What to add" className={`${styles["dash-segmented-switch"]} ${styles["dash-qa-tabs"]}`}>
-            {canCreate && <button type="button" className={type === "lead" ? "active" : ""} aria-pressed={type === "lead"} onClick={() => setType("lead")}>New Lead</button>}
-            {canLog && <button type="button" className={type === "activity" ? "active" : ""} aria-pressed={type === "activity"} onClick={() => setType("activity")}>New Activity</button>}
+            {canCreate && <button type="button" className={type === "lead" ? styles["dash-segmented-active"] : ""} aria-pressed={type === "lead"} onClick={() => setType("lead")}>New Lead</button>}
+            {canLog && <button type="button" className={type === "activity" ? styles["dash-segmented-active"] : ""} aria-pressed={type === "activity"} onClick={() => setType("activity")}>New Activity</button>}
           </div>
           {type === "lead" ? (
             <p className={styles["dash-qa-text"]}>Create a new lead with full details.</p>

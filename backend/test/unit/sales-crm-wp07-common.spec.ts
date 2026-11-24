@@ -108,7 +108,9 @@ describe('WP-07 Sales CRM common services', () => {
       // The 19 source codes notify; the codes added in WP-09 (complete catalogue) are audit-only.
       const notifying = Object.values(SALES_CRM_LIFECYCLE_EVENTS).filter((config) => config.notifyAdmins || config.notifyStakeholders);
       expect(notifying).toHaveLength(19);
-      expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).toHaveLength(53); // 46 + four audit-only client and trainer events (WP-13) + two audit-only sourcing events (WP-12) + lead.communication_logged (WP-19)
+      expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).toHaveLength(50); // was 53: the three ownership-approval events (lead.owner_transfer_requested, _partially_approved, _rejected) were removed with the approval flow; direct transfer keeps lead.owner_changed
+      for (const removed of ['lead.owner_transfer_requested', 'lead.owner_transfer_partially_approved', 'lead.owner_transfer_rejected']) expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).not.toContain(removed);
+      expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).toContain('lead.owner_changed');
       const audit = { record: jest.fn() };
       const recipients = { resolve: jest.fn().mockResolvedValue(['u1']) };
       const notifications = { persistNewBatch: jest.fn().mockResolvedValue([{ userId: 'u1' }]), actorEcho: jest.fn((userId: string) => ({ userId, echo: true })), deliverAfterCommit: jest.fn() };

@@ -9,9 +9,7 @@ import { SalesCrmMasterDataModule } from './master-data/sales-crm-master-data.mo
 import { FollowupLifecycleService } from './followups/followup-lifecycle.service';
 import { FollowupsController } from './followups/followups.controller';
 import { FollowupsService } from './followups/followups.service';
-import { OwnershipApproverResolver } from './ownership/ownership-approver.resolver';
-import { OwnershipTransferController } from './ownership/ownership-transfer.controller';
-import { OwnershipTransferService } from './ownership/ownership-transfer.service';
+import { FollowupVoiceNotesService } from './followups/followup-voice-notes.service';
 import { LeadAccessPolicy } from './leads/lead-access.policy';
 import { LeadActivityService } from './leads/lead-activity.service';
 import { LeadCallLogService } from './leads/lead-call-log.service';
@@ -28,6 +26,8 @@ import { ClientsController } from './clients/clients.controller';
 import { ClientsService } from './clients/clients.service';
 import { RequirementAccessPolicy } from './requirements/requirement-access.policy';
 import { RequirementCreationService } from './requirements/requirement-creation.service';
+import { DatabaseLinkedDataController } from './master-data/database-linked-data.controller';
+import { DatabaseLinkedDataService } from './master-data/database-linked-data.service';
 import { SourcingOwnerEligibilityService } from './requirements/sourcing-owner-eligibility.service';
 import { RequirementsController } from './requirements/requirements.controller';
 import { RequirementsReadersProvider } from './requirements/requirements-readers.provider';
@@ -78,8 +78,7 @@ const LEAD_PROVIDERS = [
   LeadNotesService,
   LeadColumnsService,
   FollowupsService,
-  OwnershipApproverResolver,
-  OwnershipTransferService,
+  FollowupVoiceNotesService,
 ];
 
 const TRAINER_PROVIDERS = [
@@ -108,8 +107,8 @@ const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, 
 
 @Module({
   imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule, UploadsModule, forwardRef(() => NotificationsModule)],
-  controllers: [LeadsController, LeadOwnersController, FollowupsController, OwnershipTransferController, ClientsController, TrainersController, SourcingController, RequirementFilesController, DealsController, DashboardController, AnalyticsController, RequirementsController, SalesCrmImportsController, SalesCrmExportsController, SettingsController, TemplatesController, AuditController, CommunicationsController, CommunicationStatusController],
-  providers: [...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS, ...REQUIREMENT_PROVIDERS, ...DEAL_PROVIDERS, ...DASHBOARD_PROVIDERS, ...ANALYTICS_PROVIDERS, ...IMPORT_EXPORT_PROVIDERS, ...SETTINGS_PROVIDERS, ...COMMUNICATION_PROVIDERS, SalesCrmNotificationVisibilityProvider],
+  controllers: [LeadsController, LeadOwnersController, DatabaseLinkedDataController, FollowupsController, ClientsController, TrainersController, SourcingController, RequirementFilesController, DealsController, DashboardController, AnalyticsController, RequirementsController, SalesCrmImportsController, SalesCrmExportsController, SettingsController, TemplatesController, AuditController, CommunicationsController, CommunicationStatusController],
+  providers: [DatabaseLinkedDataService, ...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS, ...REQUIREMENT_PROVIDERS, ...DEAL_PROVIDERS, ...DASHBOARD_PROVIDERS, ...ANALYTICS_PROVIDERS, ...IMPORT_EXPORT_PROVIDERS, ...SETTINGS_PROVIDERS, ...COMMUNICATION_PROVIDERS, SalesCrmNotificationVisibilityProvider],
   // Later work packages (clients, requirements) build on these.
   exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService, SalesCrmExportsService],
 })

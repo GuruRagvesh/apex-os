@@ -7,7 +7,7 @@
 
 export { default as SalesCrmLeads } from './screens/SalesCrmLeads';
 
-export { getLeadsStats, filterAndSearchLeads, filterLeadsByDropdowns, matchesLeadKpiFilter, ownerOptionsFromLeads, DEFAULT_LEAD_SORT } from './api/lead-calculations';
+export { getLeadsStats, filterAndSearchLeads, filterLeadsByDropdowns, matchesLeadKpiFilter, DEFAULT_LEAD_SORT } from './api/lead-calculations';
 export type { LeadsStatsData, LeadFilterState, LeadSortState, LeadKpiFilter } from './api/lead-calculations';
 
 export {

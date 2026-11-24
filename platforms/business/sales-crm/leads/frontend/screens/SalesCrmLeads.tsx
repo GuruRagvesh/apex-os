@@ -6,7 +6,8 @@ import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { Settings2, RefreshCw } from "lucide-react";
 import { Lead, LeadStage, ColumnConfig, useAuth, classifyCrmError, LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
-import { getLeadsStats, filterAndSearchLeads, ownerOptionsFromLeads, DEFAULT_LEAD_SORT, LeadFilterState, LeadSortState, LeadKpiFilter } from "../api/lead-calculations";
+import { getLeadsStats, filterAndSearchLeads, LeadFilterState, LeadKpiFilter } from "../api/lead-calculations";
+import { EMPTY_LEAD_SELECTION, parseLeadFilters, sameLeadSelection, writeLeadFilters } from "../api/lead-filter-url";
 import { mapBackendLead, buildCreatePayload } from "../api/lead-adapter";
 import LeadCreate from "../components/LeadCreate";
 import LeadStats, { LeadKpiCardKey } from "../components/LeadStats";
@@ -14,7 +15,7 @@ import LeadFilters from "../components/LeadFilters";
 import LeadList from "../components/LeadList";
 import LeadDetail from "../components/LeadDetail";
 import ColumnManager from "../components/ColumnManager";
-import OwnershipPipeline from "../components/OwnershipPipeline";
+import ArchivedLeads from "../components/ArchivedLeads";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -29,7 +30,6 @@ const DEFAULT_COLUMNS: ColumnConfig[] = [
   { id: "action", label: "Action", visible: true },
 ];
 
-const KPI_VALUES = new Set<LeadKpiFilter>(["active", "pendingFollowups", "qualified"]);
 const BULK_STAGES: LeadStage[] = ["Created", "Cold", "Level 0", "Level 1", "Level 2", "Closed", "Invalid"];
 const NOTICE_MS = 4000;
 
@@ -47,15 +47,12 @@ function LeadsPageContent() {
   const canCreate = actions.includes("leads.create");
   const canBulk = actions.includes("leads.bulk");
   const canReassign = actions.includes("leads.reassign");
+  // Archived Leads is for the same administrators who may archive (leads.delete); the server enforces it on the list too.
+  const canSeeArchived = canView && actions.includes("leads.delete");
 
   const querySearch = searchParams.get("search") || "";
-  const queryOwner = searchParams.get("owner") || "";
-  const queryStage = searchParams.get("stage") || "";
-  const querySource = searchParams.get("source") || "";
-  const queryAlert = searchParams.get("alert") || "";
-  const queryOverdue = searchParams.get("overdue") === "1";
-  const queryKpiRaw = searchParams.get("kpi") || "";
-  const queryKpi = KPI_VALUES.has(queryKpiRaw as LeadKpiFilter) ? (queryKpiRaw as LeadKpiFilter) : undefined;
+  const urlSelection = parseLeadFilters(searchParams);
+  const queryOverdue = urlSelection.overdueOnly;
   const queryLeadId = searchParams.get("leadId") || "";
   const queryAction = searchParams.get("action") || "";
   const isAddLeadMode = queryAction === "add" || queryAction === "add-linkedin";
@@ -93,6 +90,15 @@ function LeadsPageContent() {
     queryFn: () => salesCrmLeadsApi.getEligibleOwners(),
   });
 
+  // Who the Owner filter offers: every eligible member inside the caller's scope, including people who own no lead yet.
+  const ownerFilterQuery = useQuery({
+    queryKey: ["sales-crm", "lead-owners", userId, "filter"],
+    enabled: Boolean(userId) && canView,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: () => salesCrmLeadsApi.getOwnerFilterOptions(),
+  });
+
   const columnsQuery = useQuery({
     queryKey: ["sales-crm", "lead-columns", userId],
     enabled: Boolean(userId) && canView,
@@ -113,16 +119,24 @@ function LeadsPageContent() {
   const partialList = partialRows?.rows;
   const leads = useMemo(() => ((loadedRows ?? partialList ?? []) as any[]).map(mapBackendLead), [loadedRows, partialList]);
   const eligibleOwners = ownersQuery.data ?? [];
-  const ownerFilterOptions = useMemo(() => ownerOptionsFromLeads(leads), [leads]);
+  const ownerFilterOptions = useMemo(() => ownerFilterQuery.data ?? [], [ownerFilterQuery.data]);
   const sourceChoices = useMemo(() => Array.from(new Set(leads.map((l) => l.leadSource).filter(Boolean))), [leads]);
   const columns: ColumnConfig[] = (columnsQuery.data as ColumnConfig[] | undefined)?.length ? (columnsQuery.data as ColumnConfig[]) : DEFAULT_COLUMNS;
 
-  const [filters, setFilters] = useState<LeadFilterState>({ owner: queryOwner, stage: queryStage, source: querySource, alert: queryAlert, kpi: queryKpi });
-  const [sortState, setSortState] = useState<LeadSortState>(DEFAULT_LEAD_SORT);
+  // The address is the source of truth; this state mirrors it so a change shows at once, and is re-read from the address
+  // whenever it changes underneath us (back/forward, a pasted link, another tab's navigation).
+  const [filters, setFilterState] = useState<LeadFilterState>(urlSelection.filters);
+  const urlKey = writeLeadFilters(new URLSearchParams(), urlSelection).toString();
+  useEffect(() => {
+    setFilterState((current) => (sameLeadSelection({ filters: current, overdueOnly: queryOverdue }, urlSelection) ? current : urlSelection.filters));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlKey]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [notice, setNotice] = useState<{ message: string; type: "error" | "success" } | null>(null);
   const [showColumnManager, setShowColumnManager] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  // Which list is showing. Switching only changes this: the Active filters (address and state) are left exactly as they were.
+  const [listView, setListView] = useState<"active" | "archived">("active");
 
   const showNotice = useCallback((message: string, type: "error" | "success") => {
     setNotice({ message, type });
@@ -138,12 +152,20 @@ function LeadsPageContent() {
     setNotice(null);
     setDeleteError("");
     setShowColumnManager(false);
+    setListView("active");
   }
   const invalidateLeads = useCallback(() => {
     void qc.invalidateQueries({ queryKey: ["sales-crm", "leads", userId] });
     void qc.invalidateQueries({ queryKey: ["sales-crm", "lead", userId] });
     void qc.invalidateQueries({ queryKey: ["sales-crm", "lead-owners", userId] });
   }, [qc, userId]);
+  // After an archive the lead moves between lists, and every number built from active leads changes.
+  const invalidateAfterArchive = useCallback(() => {
+    invalidateLeads();
+    void qc.invalidateQueries({ queryKey: ["sales-crm", "leads-archived"] });
+    void qc.invalidateQueries({ queryKey: ["sales-crm", "dashboard"] });
+    void qc.invalidateQueries({ queryKey: ["sales-crm", "analytics"] });
+  }, [qc, invalidateLeads]);
   // The import dialog (in the shell's top bar) tells this screen when an apply has added leads.
   useEffect(() => {
     window.addEventListener("salescrm:leads-imported", invalidateLeads);
@@ -174,38 +196,57 @@ function LeadsPageContent() {
     }
   };
 
+  /** Applies a new filter selection: state and address change together, as one history entry, other address keys kept. */
+  const applySelection = (nextFilters: LeadFilterState, overdueOnly: boolean) => {
+    setFilterState(nextFilters);
+    setSelectedIds([]);
+    const query = writeLeadFilters(new URLSearchParams(searchParams.toString()), { filters: nextFilters, overdueOnly }).toString();
+    router.push(query ? `${pathname}?${query}` : pathname);
+  };
+  const setFilters = (next: LeadFilterState) => applySelection(next, queryOverdue);
+
   const handleClearFilters = () => {
-    setFilters({ owner: "", stage: "", source: "", alert: "", kpi: undefined });
-    setSortState(DEFAULT_LEAD_SORT);
+    setFilterState(EMPTY_LEAD_SELECTION.filters);
+    setSelectedIds([]);
     router.push(pathname);
   };
 
+  // A KPI card is one more filter: it replaces the previously chosen card and nothing else.
   const handleSelectKpi = (kpi: LeadKpiCardKey) => {
     const next = kpi === "total" ? undefined : (kpi as LeadKpiFilter);
-    setFilters({ owner: "", stage: "", source: "", alert: "", kpi: next });
-    setSortState(DEFAULT_LEAD_SORT);
-    setSelectedIds([]);
-    router.replace(next ? `${pathname}?kpi=${next}` : pathname);
+    applySelection({ ...filters, kpi: next }, queryOverdue);
   };
 
-  const handleToggleOverdue = (next: boolean) => goTo((p) => { if (next) p.set("overdue", "1"); else p.delete("overdue"); }, "replace");
+  const handleToggleOverdue = (next: boolean) => applySelection(filters, next);
 
   const handleUpdateLead = (updated: Lead) => {
     void qc.invalidateQueries({ queryKey: ["sales-crm", "leads", userId] });
     void qc.invalidateQueries({ queryKey: ["sales-crm", "lead", userId, updated.id] });
   };
 
-  const handleDeleteLead = async (leadId: string) => {
-    setDeleteError("");
+  /** The one archive mutation (the lead page and the row menu both use it). Returns the failure message, or null on success. */
+  const archiveLead = async (leadId: string): Promise<string | null> => {
     try {
       await salesCrmLeadsApi.remove(leadId);
     } catch (err) {
-      setDeleteError(classifyCrmError(err).message);
-      return;
+      return classifyCrmError(err).message;
     }
-    invalidateLeads();
+    invalidateAfterArchive();
+    showNotice("Lead archived. It can now be reviewed in Archived Leads.", "success");
+    return null;
+  };
+
+  const handleDeleteLead = async (leadId: string) => {
+    setDeleteError("");
+    const failure = await archiveLead(leadId);
+    if (failure) { setDeleteError(failure); return; }
     handleBackToList();
-    showNotice("Lead archived.", "success");
+  };
+
+  const handleArchiveFromList = async (leadId: string) => {
+    const failure = await archiveLead(leadId);
+    if (failure) showNotice(`The lead was not archived: ${failure}`, "error");
+    setSelectedIds((ids) => ids.filter((id) => id !== leadId));
   };
 
   const handleSetColumns = (next: ColumnConfig[]) => {
@@ -214,8 +255,9 @@ function LeadsPageContent() {
   };
 
   const filteredLeads = useMemo(
-    () => filterAndSearchLeads(leads, querySearch, { ...filters, overdueOnly: queryOverdue }, sortState),
-    [leads, querySearch, filters, queryOverdue, sortState],
+    // One stable order for everyone: last activity (newest first), then created date, then id.
+    () => filterAndSearchLeads(leads, querySearch, { ...filters, overdueOnly: queryOverdue }),
+    [leads, querySearch, filters, queryOverdue],
   );
   const stats = useMemo(() => getLeadsStats(leads), [leads]);
 
@@ -281,11 +323,21 @@ function LeadsPageContent() {
   } else if (loadError && loadError.kind !== "cancelled" && leads.length === 0) {
     content = renderListError();
   } else {
-    content = (
+    const effectiveView = canSeeArchived ? listView : "active";
+    const viewSwitch = canSeeArchived ? (
+      <div role="group" aria-label="Leads list" className={styles["lead-view-switch"]}>
+        <button type="button" aria-pressed={effectiveView === "active"} onClick={() => setListView("active")}>Active</button>
+        <button type="button" aria-pressed={effectiveView === "archived"} onClick={() => setListView("archived")}>Archived</button>
+      </div>
+    ) : null;
+    content = effectiveView === "archived" ? (
       <>
-        {/* Familiar placement: approval work appears before the KPIs, filters and lead table. */}
-        <OwnershipPipeline key={userId} onOpenLead={handleSelectLead} />
-
+        {viewSwitch}
+        <ArchivedLeads userId={userId} />
+      </>
+    ) : (
+      <>
+        {viewSwitch}
         <div className={styles["lead-list-summary-row"]}>
           <LeadStats stats={stats} active={(filters.kpi as LeadKpiCardKey | undefined) ?? "total"} onSelect={handleSelectKpi} />
           <div className={styles["lead-list-toolbar"]}>
@@ -302,8 +354,6 @@ function LeadsPageContent() {
         <LeadFilters
           filters={filters}
           setFilters={setFilters}
-          sortState={sortState}
-          setSortState={setSortState}
           onClear={handleClearFilters}
           assignableUsers={ownerFilterOptions}
           overdueOnly={queryOverdue}
@@ -365,6 +415,7 @@ function LeadsPageContent() {
           onToggleSelect={handleToggleSelect}
           onToggleSelectAll={handleToggleSelectAll}
           assignableUsers={eligibleOwners}
+          onArchiveLead={canSeeArchived ? handleArchiveFromList : undefined}
           onQuickAddActivity={(leadId) => goTo((p) => { p.set("leadId", leadId); p.set("action", "add-activity"); })}
         />
         {leads.length === 0 && !leadsQuery.isFetching && !loadError && (

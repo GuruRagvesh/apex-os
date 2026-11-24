@@ -22,8 +22,6 @@ export { salesCrmLeadsApi, normalizeLeadPage, LEAD_PAGE_SIZE } from './sales-crm
 export type { SalesCrmLeadPage, SalesCrmLeadListOptions } from './sales-crm-leads-api';
 export { salesCrmFollowupsApi } from './sales-crm-followups-api';
 export type { SalesCrmFollowupCreateInput, SalesCrmFollowupUpdateInput } from './sales-crm-followups-api';
-export { salesCrmOwnershipApi } from './sales-crm-ownership-api';
-export type { SalesCrmOwnershipListOptions } from './sales-crm-ownership-api';
 export { salesCrmClientsApi } from './sales-crm-clients-api';
 export { salesCrmTrainersApi } from './sales-crm-trainers-api';
 export { salesCrmRequirementsApi } from './sales-crm-requirements-api';
@@ -31,6 +29,7 @@ export { salesCrmDealsApi } from './sales-crm-deals-api';
 export { salesCrmDashboardApi } from './sales-crm-dashboard-api';
 export { salesCrmAnalyticsApi } from './sales-crm-analytics-api';
 export { salesCrmMasterDataApi } from './sales-crm-master-data-api';
+export type { DatabaseLinkedResponse, DatabaseLinkedSummary, SalesCrmLinkedCollectionPath } from './sales-crm-master-data-api';
 export type { SalesCrmMasterCollectionPath, SalesCrmMasterPage } from './sales-crm-master-data-api';
 export { salesCrmImportExportApi } from './sales-crm-import-export-api';
 export type { SalesCrmImportBatch, SalesCrmImportRowResult } from './sales-crm-import-export-api';

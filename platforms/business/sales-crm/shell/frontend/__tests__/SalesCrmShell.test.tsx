@@ -93,9 +93,12 @@ describe("opening and closing the drawer", () => {
   it("focus moves to the first navigation link on open", () => {
     mount();
     fireEvent.click(hamburger());
-    const firstLink = within(sidebar()).getAllByRole("link")[0];
+    // The drawer opens on its first NAVIGATION link; "Back to Apex" sits above the navigation and is not where focus lands.
+    const nav = within(sidebar()).getByRole("navigation", { name: "Sales CRM pages" });
+    const firstLink = within(nav).getAllByRole("link")[0];
     expect(firstLink).toHaveFocus();
     expect(firstLink.textContent).toMatch(/Dashboard/);
+    expect(within(sidebar()).getByRole("link", { name: "Back to Apex" })).not.toHaveFocus();
   });
 
   it("Escape closes it and returns focus to the menu button", () => {

@@ -30,7 +30,7 @@ describe('WP-08 Sales CRM master data', () => {
     prisma = {
       salesCrmClient: clientDelegate,
       salesCrmContact: { ...clientDelegate }, salesCrmTrainer: { ...clientDelegate }, salesCrmVendor: { ...clientDelegate }, salesCrmServiceLine: { ...clientDelegate }, salesCrmLeadMasterRecord: { ...clientDelegate },
-      user: { findUnique: jest.fn(async () => ({ id: actor.id, isActive: true })) },
+      user: { findUnique: jest.fn(async () => ({ id: actor.id, isActive: true, isSystemAccount: false, salesCrmMember: { state: 'ACTIVE' } })) },
       lead: { findMany: jest.fn(async () => []) },
       $transaction: jest.fn(async (callback: any) => callback(prisma)),
     };

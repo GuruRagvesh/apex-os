@@ -51,7 +51,9 @@ export class AuthController {
     const profile = await this.authService.getProfile(user.id);
     // Safe Sales CRM summary from the central evaluator. The frontend reads
     // this instead of deriving CRM access from role or department itself.
-    const salesCrm = publicEntitlement(await this.salesCrmAuthorization.snapshot(user.id));
+    const entitlement = await this.salesCrmAuthorization.snapshot(user.id);
+    // The CRM display name travels with the CRM summary only; the Apex profile (name included) is returned unchanged.
+    const salesCrm = { ...publicEntitlement(entitlement), displayName: entitlement.hasWorkspaceAccess ? await this.salesCrmAuthorization.crmDisplayNameOf(user.id) : null };
     return { ...profile, salesCrm };
   }
 

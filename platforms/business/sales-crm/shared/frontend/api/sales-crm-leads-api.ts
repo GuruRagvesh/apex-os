@@ -71,11 +71,17 @@ export const salesCrmLeadsApi = {
   create: (data: any, idempotencyKey?: string) =>
     r(api.post('/sales-crm/leads', data, idempotencyKey ? { headers: { 'X-Idempotency-Key': idempotencyKey } } : undefined)),
   update: (id: string, data: any) => r(api.patch(`/sales-crm/leads/${id}`, data)),
+  /** Archives the lead (administrators). There is no restore. */
   remove: (id: string) => r(api.delete(`/sales-crm/leads/${id}`)),
+  /** The read-only Archived Leads list (administrators: leads.view + leads.delete). Paged and searchable. */
+  listArchived: (params: { search?: string; page?: number; pageSize?: number } = {}, signal?: AbortSignal) =>
+    r(api.get('/sales-crm/leads/archived', { params, signal })).then((response) => normalizeLeadPage(response)),
   reassignOwner: (id: string, ownerId: string, reason?: string) => r(api.patch(`/sales-crm/leads/${id}/owner`, { ownerId, ...(reason ? { reason } : {}) })),
   bulkUpdate: (data: { leadIds: string[]; ownerId?: string; leadStage?: string; reason?: string }) => r(api.patch('/sales-crm/leads/bulk', data)),
   /** People a lead can be handed to right now (id and name only). Needs leads.reassign. */
   getEligibleOwners: () => r<Array<{ id: string; name: string }>>(api.get('/sales-crm/lead-owners')),
+  /** The Owner filter's choices: the same eligible people, narrowed to the caller's scope (needs leads.view, not leads.reassign). */
+  getOwnerFilterOptions: () => r<Array<{ id: string; name: string }>>(api.get('/sales-crm/lead-owners/filter-options')),
 
   // ── stage, activities, calls, notes ─────────────────────────────────────
   changeStage: (id: string, data: { stage: string; comment: string; stageDetails?: Record<string, string>; followupDueAt?: string; followupType?: string; followupAction?: string; followupNote?: string; completedFollowupId?: string; stageChangeRequestId: string; expectedStage?: string }) =>

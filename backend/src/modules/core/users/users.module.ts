@@ -1,5 +1,6 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { UsersService } from './users.service';
+import { DepartmentMembershipSyncService } from '../hierarchy/department-membership-sync.service';
 import { UsersController } from './users.controller';
 import { ChangeRequestsService } from './change-requests.service';
 import { ChangeRequestsController } from './change-requests.controller';
@@ -18,8 +19,8 @@ import { EmployeeIdService } from './employee-id.service';
 
 @Module({
   imports: [forwardRef(() => NotificationsModule), EmailModule, BackupVaultModule, GatewayModule, forwardRef(() => SalesCrmAccessModule)],
-  providers: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService, UserOnboardingService, EmployeeIdService],
+  providers: [DepartmentMembershipSyncService, UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService, UserOnboardingService, EmployeeIdService],
   controllers: [UsersController, ChangeRequestsController, UserInvitationsPublicController, UserInvitationsAdminController],
-  exports: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService, EmployeeIdService],
+  exports: [DepartmentMembershipSyncService, UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService, EmployeeIdService],
 })
 export class UsersModule {}

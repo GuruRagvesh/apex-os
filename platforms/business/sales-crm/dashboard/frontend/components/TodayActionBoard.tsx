@@ -8,7 +8,7 @@ import { DashboardLinks, leadHref } from "../lib/dashboard-view";
 
 export default function TodayActionBoard({ data, links }: { data: DashboardActionBoard; links: DashboardLinks }) {
   return (
-    <div className={ui["ui-card"]}>
+    <div className={`${ui["ui-card"]} ${styles["dash-action-board"]}`}>
       <div className={ui["ui-card-header"]}>
         <div>
           <h3 className={ui["ui-card-title"]}>Today&apos;s Action Board</h3>
@@ -16,7 +16,7 @@ export default function TodayActionBoard({ data, links }: { data: DashboardActio
         </div>
       </div>
 
-      <div className={ui["ui-card-body"]}>
+      <div className={`${ui["ui-card-body"]} ${styles["dash-action-body"]}`}>
         <div className={styles["dash-action-grid"]}>
           <div className={styles["dash-action-box"]}><span className={styles["dash-action-count"]}>{data.summary.callsDue}</span><span className={styles["dash-action-label"]}>Calls Due</span></div>
           <div className={styles["dash-action-box"]}><span className={styles["dash-action-count"]}>{data.summary.followupsDue}</span><span className={styles["dash-action-label"]}>Follow-ups</span></div>
@@ -25,7 +25,7 @@ export default function TodayActionBoard({ data, links }: { data: DashboardActio
         </div>
         {data.summary.followupsOverdue > 0 && <p role="status" className={styles["dash-hidden"]}>{data.summary.followupsOverdue} overdue on leads you own</p>}
 
-        <div className={styles["dash-action-scroll"]}>
+        <div className={styles["dash-action-scroll"]} tabIndex={data.workList.length > 0 ? 0 : undefined} aria-label={data.workList.length > 0 ? "Today action list" : undefined}>
           {data.workList.length === 0 ? (
             <div className={`${ui["ui-empty-state"]} ${styles["dash-action-empty"]}`}><p>No scheduled actions for today.</p></div>
           ) : (

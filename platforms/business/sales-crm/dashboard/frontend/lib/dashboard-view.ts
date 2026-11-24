@@ -20,6 +20,16 @@ export function leadHref(leadId: string): string {
   return `/sales-crm/leads?leadId=${encodeURIComponent(leadId)}`;
 }
 
+/** Opens the Leads list with the exact stages represented by one dashboard funnel row. */
+export function funnelHref(stages?: readonly string[] | null): string {
+  const safeStages = Array.isArray(stages) ? stages.filter((stage) => typeof stage === "string" && stage.length > 0) : [];
+  const params = new URLSearchParams();
+  if (safeStages.length === 1) params.set("stage", safeStages[0]);
+  else if (safeStages.length > 1) params.set("stages", safeStages.join(","));
+  const query = params.toString();
+  return query ? `/sales-crm/leads?${query}` : "/sales-crm/leads";
+}
+
 /** Hidden money reads "Hidden", never ₹0. */
 export function moneyText(value: number | null | undefined): string {
   return value === null || value === undefined ? "Hidden" : formatMoney(value);

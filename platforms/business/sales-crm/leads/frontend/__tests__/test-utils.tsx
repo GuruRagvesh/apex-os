@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Lead, OwnershipTransferRequest } from "@apex/sales-crm-shared";
+import type { Lead } from "@apex/sales-crm-shared";
 
 /** A lead as the adapter produces it for an owner who may edit it. */
 export function makeLead(over: Partial<Lead> = {}): Lead {
@@ -49,6 +49,7 @@ export function api() {
     reassignOwner: jest.fn(async () => ({})),
     bulkUpdate: jest.fn(async () => ({ updated: 1, skipped: 0 })),
     getEligibleOwners: jest.fn(async () => []),
+    getOwnerFilterOptions: jest.fn(async () => []),
     changeStage: jest.fn(async () => ({})),
     addActivity: jest.fn(async () => ({})),
     updateActivity: jest.fn(async () => ({})),
@@ -62,8 +63,6 @@ export function api() {
     addDeal: jest.fn(async () => ({})),
   };
 }
-
-// ── WP-11b helpers ─────────────────────────────────────────────────────────
 
 /** Renders inside a fresh QueryClient (no retries, so a rejected request settles at once). */
 export function renderWithQuery(ui: ReactElement, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
@@ -79,15 +78,9 @@ export function followupsApi() {
     remove: jest.fn(async () => ({ success: true })),
     complete: jest.fn(async () => ({})),
     updateById: jest.fn(async () => ({})),
-  };
-}
-
-export function ownershipApi() {
-  return {
-    createRequest: jest.fn(async () => ({}) as any),
-    list: jest.fn(async () => [] as OwnershipTransferRequest[]),
-    approve: jest.fn(async () => ({}) as any),
-    reject: jest.fn(async () => ({}) as any),
+    uploadVoiceNote: jest.fn(async () => ({})),
+    downloadVoiceNote: jest.fn(async () => new Blob(["voice"], { type: "audio/webm" })),
+    removeVoiceNote: jest.fn(async () => ({ success: true })),
   };
 }
 
@@ -100,19 +93,4 @@ export function followupRow(over: Record<string, unknown> = {}) {
   };
 }
 
-/** An ownership request as GET /ownership-requests returns it. */
-export function makeRequest(over: Partial<OwnershipTransferRequest> = {}): OwnershipTransferRequest {
-  return {
-    id: "r1", leadId: "l1", lead: { id: "l1", company: "Acme Corp", leadStage: "Cold" },
-    requestedById: "u1", requestedBy: { id: "u1", name: "Omar Owner" },
-    fromOwnerId: "u1", fromOwner: { id: "u1", name: "Omar Owner" },
-    toOwnerId: "u2", toOwner: { id: "u2", name: "Tara Target" },
-    reason: "Moving accounts", status: "PENDING", crossDepartment: false,
-    createdAt: "2026-11-04T10:00:00.000Z", completedAt: null,
-    approvals: [{ id: "ap1", approverId: "mgr1", approver: { id: "mgr1", name: "Maya Manager" }, departmentId: "d1", department: { id: "d1", name: "Sales" }, decision: "PENDING", comment: null, decidedAt: null }],
-    ...over,
-  };
-}
-
-export const MANAGER_ACTIONS = ["leads.view", "leads.reassign", "leads.bulk", "leads.owner.approve"];
 export const REQUESTER_ACTIONS = [...OWNER_ACTIONS, "leads.reassign"];

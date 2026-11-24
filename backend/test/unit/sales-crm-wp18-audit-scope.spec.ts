@@ -8,7 +8,12 @@ import { SalesAccessService } from '../../src/common/services/sales-access.servi
 
 function prismaFake() {
   return {
-    user: { findMany: jest.fn(async ({ where }: any) => (where.departmentId.in.includes('d-sales') ? [{ id: 'm1' }, { id: 'e1' }, { id: 'e2' }] : [])) },
+    // Both expansions return only ACTIVE CRM members: by department (members whose CRM or Apex department is in scope) and by id list (team scope).
+    user: { findMany: jest.fn(async ({ where }: any) => {
+      if (where.id?.in) return where.id.in.map((id: string) => ({ id }));
+      const dept = where.salesCrmMember?.is?.OR?.[0]?.departmentId?.in ?? [];
+      return dept.includes('d-sales') ? [{ id: 'm1' }, { id: 'e1' }, { id: 'e2' }] : [];
+    }) },
     teamMember: { findMany: jest.fn(async () => [{ userId: 't1' }, { userId: 't2' }]) },
     team: { findMany: jest.fn(async () => [{ teamLeadId: 'lead1' }]) },
   };

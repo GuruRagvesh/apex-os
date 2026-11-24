@@ -30,6 +30,8 @@ const makeDeal = (over: Record<string, any> = {}) => ({
   expectedCloseAt: "2026-12-15T00:00:00.000Z", wonAt: null, lostAt: null, wonById: null, createdAt: "2026-11-10T10:00:00.000Z", updatedAt: "2026-11-12T10:00:00.000Z",
   lead: { id: "l1", company: "Acme Corp", stage: "Level 4", ownerId: "u1", ownerName: "Omar Owner" }, access: { canEdit: true, canViewMoney: true }, ...over,
 });
+/** The data rows of the deals table (the header row is excluded). */
+const dealRows = () => screen.getAllByRole("row").slice(1);
 const page = (items: any[], total = items.length) => ({ items, total, page: 1, pageSize: 25 });
 
 beforeEach(() => {
@@ -45,7 +47,7 @@ describe("Deals page (the real package, not the planned pane)", () => {
     expect(await screen.findByText("Acme Corp")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Deals" })).toBeInTheDocument();
     expect(screen.queryByText(/Not built yet|planned/i)).not.toBeInTheDocument();
-    const cards = screen.getAllByRole("listitem");
+    const cards = dealRows();
     expect(within(cards[0]).getByText("Negotiation")).toBeInTheDocument();
     expect(within(cards[0]).getByText("₹1,50,000.00")).toBeInTheDocument();
     expect(within(cards[1]).getByText("Hidden")).toBeInTheDocument();
@@ -56,7 +58,7 @@ describe("Deals page (the real package, not the planned pane)", () => {
   it("offers Edit deal only where the server says the person can edit", async () => {
     renderWithQuery(<DealsPage />);
     await screen.findByText("Globex");
-    const cards = screen.getAllByRole("listitem");
+    const cards = dealRows();
     expect(within(cards[0]).getByRole("button", { name: "Edit deal" })).toBeInTheDocument();
     expect(within(cards[1]).queryByRole("button", { name: "Edit deal" })).not.toBeInTheDocument();
   });
@@ -124,7 +126,7 @@ describe("Edit deal", () => {
   const open = async (user = userEvent.setup()) => {
     renderWithQuery(<DealsPage />);
     await screen.findByText("Acme Corp");
-    await user.click(within(screen.getAllByRole("listitem")[0]).getByRole("button", { name: "Edit deal" }));
+    await user.click(within(dealRows()[0]).getByRole("button", { name: "Edit deal" }));
     return { user, dialog: await screen.findByRole("dialog", { name: "Edit deal" }) };
   };
 
@@ -231,5 +233,82 @@ describe("deal vocabulary helpers", () => {
   it("date inputs take the date part of an instant", () => {
     expect(dateInputValue("2026-12-15T00:00:00.000Z")).toBe("2026-12-15");
     expect(dateInputValue(null)).toBe("");
+  });
+});
+
+describe("Deals table: the schema is always there", () => {
+  const COLUMNS = ["Company", "Stage", "Value", "Payment", "Status", "Expected close", "Action"];
+  const headers = () => screen.getAllByRole("columnheader").map((th) => th.textContent);
+
+  it("with no deals at all it still shows the table and every column header, with the empty message in one row below them", async () => {
+    mockList.mockResolvedValue(page([]));
+    renderWithQuery(<DealsPage />);
+    const message = await screen.findByText("No deals have been added yet.");
+    expect(screen.getByRole("table", { name: "Deal list" })).toBeInTheDocument();
+    expect(headers()).toEqual(COLUMNS);
+    expect(message.tagName).toBe("TD");
+    expect(message).toHaveAttribute("colspan", String(COLUMNS.length));
+    expect(screen.getAllByRole("row")).toHaveLength(2); // the header row and the single message row, never a made-up deal
+    expect(message.closest("tbody")).not.toBeNull();
+    expect(message.closest("table")!.querySelector("thead")!.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps Search, Stage, Payment and Status visible and holds their values when a filtered result is empty", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<DealsPage />);
+    await screen.findByText("Acme Corp");
+    mockList.mockResolvedValue(page([]));
+    await user.selectOptions(screen.getByLabelText("Stage"), "Won");
+    await user.selectOptions(screen.getByLabelText("Payment"), "Paid");
+    await user.selectOptions(screen.getByLabelText("Status"), "Closed");
+    await user.type(screen.getByLabelText("Search"), "zzz");
+    const message = await screen.findByText("No deals match these filters.");
+    expect(message).toHaveAttribute("colspan", "7");
+    expect(headers()).toEqual(COLUMNS);
+    expect(screen.getByLabelText("Stage")).toHaveValue("Won");
+    expect(screen.getByLabelText("Payment")).toHaveValue("Paid");
+    expect(screen.getByLabelText("Status")).toHaveValue("Closed");
+    expect(screen.getByLabelText("Search")).toHaveValue("zzz");
+  });
+
+  it("a populated result renders one row per deal under the same headers", async () => {
+    renderWithQuery(<DealsPage />);
+    await screen.findByText("Acme Corp");
+    expect(headers()).toEqual(COLUMNS);
+    expect(dealRows()).toHaveLength(2);
+    expect(within(dealRows()[0]).getByText("Acme Corp")).toBeInTheDocument();
+    expect(within(dealRows()[0]).getByText("Lead owner: Omar Owner")).toBeInTheDocument();
+    expect(within(dealRows()[0]).getByText("15 Dec 2026")).toBeInTheDocument();
+    expect(screen.queryByText(/No deals/)).not.toBeInTheDocument();
+  });
+
+  it("amount visibility stays gated: a hidden amount reads Hidden in the Value column and the number appears nowhere", async () => {
+    mockList.mockResolvedValue(page([makeDeal({ value: null, access: { canEdit: false, canViewMoney: false } })]));
+    renderWithQuery(<DealsPage />);
+    await screen.findByText("Acme Corp");
+    const row = dealRows()[0];
+    expect(within(row).getAllByRole("cell")[2]).toHaveTextContent("Hidden");
+    expect(document.body.textContent).not.toMatch(/₹|150000|1,50,000/);
+  });
+
+  it("only shows the table (and its header) once there is an answer: loading and errors do not draw an empty schema", async () => {
+    mockList.mockRejectedValueOnce(serverError(500, "Server exploded"));
+    renderWithQuery(<DealsPage />);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument(); // loading
+    expect(await screen.findByText("Deals could not be loaded")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument(); // failed
+  });
+
+  it("is styled only with theme tokens (so light and dark both follow the theme) and scrolls inside its own wrapper", () => {
+    const { readFileSync } = jest.requireActual("fs") as typeof import("fs");
+    const { join } = jest.requireActual("path") as typeof import("path");
+    const css = readFileSync(join(__dirname, "../styles/deals.module.css"), "utf8");
+    const table = css.slice(css.indexOf(".deal-table-wrap"), css.indexOf(".deal-actions"));
+    expect(table).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(|:\s*(?:black|white)\b/); // no fixed colours (white-space is a layout property, not a colour)
+    expect(table).toMatch(/var\(--color-border\)/);
+    expect(table).toMatch(/\.deal-table th \{[^}]*color: var\(--color-text-secondary\)/); // readable in light as well as dark (the muted token is ~2.6:1 on white)
+    expect(css).toMatch(/\.deal-table td\.deal-empty \{[^}]*color: var\(--color-text-secondary\)/);
+    expect(table).toMatch(/\.deal-table-wrap \{[^}]*overflow-x: auto/);
+    expect(css).not.toMatch(/\.deal-card|\.deal-list/);
   });
 });

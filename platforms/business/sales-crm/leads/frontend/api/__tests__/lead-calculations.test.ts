@@ -1,4 +1,4 @@
-import { DEFAULT_LEAD_SORT, filterAndSearchLeads, getLeadsStats, matchesLeadKpiFilter, ownerOptionsFromLeads } from "../lead-calculations";
+import { DEFAULT_LEAD_SORT, filterAndSearchLeads, getLeadsStats, matchesLeadKpiFilter } from "../lead-calculations";
 import { makeLead } from "../../__tests__/test-utils";
 
 const fu = (status: "Pending" | "Completed" | "Overdue") => ({ id: "f", followupDate: "2026-11-05", followupTime: "10:00", followupType: "Call", status, nextAction: "x", comment: "" });
@@ -27,6 +27,10 @@ describe("lead calculations (client side, over the loaded and already redacted s
     expect(filterAndSearchLeads(leads, "", { kpi: "qualified" }).map((l) => l.id).sort()).toEqual(["b", "d"]);
   });
 
+  it("filters a dashboard funnel group by every exact stage in that group", () => {
+    expect(filterAndSearchLeads(leads, "", { stages: ["Cold", "Level 3(A)"] }).map((lead) => lead.id)).toEqual(["b", "a"]);
+  });
+
   it("searches company, POC and owner id over what is loaded: hidden contact data cannot be matched", () => {
     expect(filterAndSearchLeads(leads, "alpha", {}).map((l) => l.id)).toEqual(["a"]);
     expect(filterAndSearchLeads(leads, "asha@acme.test", {}).map((l) => l.id).sort()).toEqual(["a", "b", "c"]);
@@ -45,8 +49,8 @@ describe("lead calculations (client side, over the loaded and already redacted s
     expect(filterAndSearchLeads([...tie].reverse(), "", {}, DEFAULT_LEAD_SORT).map((l) => l.id)).toEqual(once);
   });
 
-  it("owner filter choices come from the leads the person can already see, by name then id", () => {
-    expect(ownerOptionsFromLeads(leads)).toEqual([{ id: "u1", name: "Omar" }, { id: "u2", name: "Tara" }]);
-    expect(ownerOptionsFromLeads([])).toEqual([]);
+  it("has no owner-option helper derived from the loaded leads: the Owner filter is fed by the server", async () => {
+    const module = await import("../lead-calculations");
+    expect((module as Record<string, unknown>).ownerOptionsFromLeads).toBeUndefined();
   });
 });

@@ -16,6 +16,7 @@ import { leadAccessInclude } from './lead-includes';
 import { containsSensitiveText, toActivityView } from './lead-response.mapper';
 import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
 import { claimsCommunicationRecord, isCommunicationRecord, isReservedCommunicationActivityType } from '../communications/communication.constants';
+import { CRM_PERSON } from '../common/sales-crm-person';
 
 /** D-19.7: the generic route cannot create (or rename into) a communication type, nor fake a communication record. */
 function assertNotCommunicationForgery(activityType: string | undefined, stageDetails: unknown) {
@@ -51,7 +52,7 @@ export class LeadActivityService {
     const activities = await this.prisma.leadActivity.findMany({
       where: { leadId: id },
       orderBy: { occurredAt: 'desc' },
-      include: { createdBy: { select: { id: true, name: true } } },
+      include: { createdBy: CRM_PERSON },
     });
     return activities.map((activity) => toActivityView(activity, lead, user, this.policy));
   }
@@ -120,7 +121,7 @@ export class LeadActivityService {
           occurredAt,
           containsSensitiveData: containsSensitiveText([dto.comment, dto.message, dto.followupNote, dto.stageDetails ? JSON.stringify(dto.stageDetails) : undefined].filter(Boolean).join(' ')),
         },
-        include: { createdBy: { select: { id: true, name: true } } },
+        include: { createdBy: CRM_PERSON },
       });
 
       let followupId: string | undefined;
@@ -192,7 +193,7 @@ export class LeadActivityService {
           occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : existing.occurredAt,
           containsSensitiveData: containsSensitiveText([comment, message, stageDetails ? JSON.stringify(stageDetails) : undefined].filter(Boolean).join(' ')),
         },
-        include: { createdBy: { select: { id: true, name: true } } },
+        include: { createdBy: CRM_PERSON },
       });
       await recalculateLastActivityDate(tx, id);
       const envelopes = await this.events.record(tx, {

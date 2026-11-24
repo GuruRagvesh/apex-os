@@ -9,6 +9,7 @@ import {
   TrainerRequirementRow,
   TrainerRequirementsReader,
 } from './sales-crm-requirement-read.port';
+import { crmDisplayName } from './sales-crm-person';
 
 const SUMMARY_SELECT = {
   id: true,
@@ -19,7 +20,7 @@ const SUMMARY_SELECT = {
   ownerId: true,
   createdAt: true,
   client: { select: { companyName: true } },
-  owner: { select: { name: true } },
+  owner: { select: { name: true, salesCrmMember: { select: { displayName: true } } } },
 } as const;
 
 /**
@@ -46,7 +47,7 @@ export class SalesCrmRequirementReadDefaultProvider implements ClientRequirement
       clientId: row.clientId ?? null,
       clientName: row.client?.companyName ?? null,
       ownerId: row.ownerId ?? null,
-      ownerName: row.owner?.name ?? null,
+      ownerName: crmDisplayName(row.owner),
       createdAt: row.createdAt,
     };
   }

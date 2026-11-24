@@ -94,6 +94,20 @@ describe("Analytics workspace (WP-17)", () => {
     expect(screen.queryByText("₹0")).not.toBeInTheDocument();
   });
 
+  it("keeps company analysis and table schemas visible when no company data matches", async () => {
+    mockOverview.mockResolvedValue({
+      ...overview(),
+      companyAnalysis: [],
+      requirementContributors: [],
+      companyWiseLeads: [],
+    });
+    renderWithQuery(<AnalyticsWorkspace />);
+    expect(await screen.findByRole("heading", { name: "Company-based analysis" })).toBeInTheDocument();
+    expect(screen.getAllByText("No companies match the selected filters.").length).toBeGreaterThan(0);
+    expect(screen.getByRole("columnheader", { name: "Company" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Last requirement" })).toBeInTheDocument();
+  });
+
   it("loads the manager analysis and the lifecycle only when their view is opened", async () => {
     const user = userEvent.setup();
     renderWithQuery(<AnalyticsWorkspace />);
@@ -140,7 +154,7 @@ describe("Analytics workspace (WP-17)", () => {
     const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     renderWithQuery(<AnalyticsWorkspace />);
     await screen.findByText("New leads added");
-    await user.click(screen.getByRole("button", { name: /Export JSON/ }));
+    await user.click(screen.getByRole("button", { name: /Export report/ }));
     const dialog = await screen.findByRole("dialog", { name: "Export analytics" });
     expect(within(dialog).getByText(/no internal record ids/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Download JSON" }));
@@ -156,7 +170,7 @@ describe("Analytics workspace (WP-17)", () => {
     mockExport.mockRejectedValue({ status: 403, message: "Analytics view is not available" });
     renderWithQuery(<AnalyticsWorkspace />);
     await screen.findByText("New leads added");
-    await user.click(screen.getByRole("button", { name: /Export JSON/ }));
+    await user.click(screen.getByRole("button", { name: /Export report/ }));
     await user.click(await screen.findByRole("button", { name: "Download JSON" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Analytics view is not available");
     expect(screen.getByRole("dialog", { name: "Export analytics" })).toBeInTheDocument();
@@ -187,11 +201,119 @@ describe("Analytics workspace (WP-17)", () => {
     const user = userEvent.setup();
     const { again } = renderWithQuery(<AnalyticsWorkspace />);
     await screen.findByText("New leads added");
-    await user.click(screen.getByRole("button", { name: /Export JSON/ }));
+    await user.click(screen.getByRole("button", { name: /Export report/ }));
     await screen.findByRole("dialog", { name: "Export analytics" });
     mockEntitlement = entitlement(["crm.workspace.open"]);
     again(<AnalyticsWorkspace />);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText("Analytics is not part of your Sales CRM access")).toBeInTheDocument();
+  });
+
+  describe("Export report dialog", () => {
+    const openExport = async (user: ReturnType<typeof userEvent.setup>) => {
+      renderWithQuery(<AnalyticsWorkspace />);
+      await screen.findByText("New leads added");
+      await user.click(screen.getByRole("button", { name: /Export report/ }));
+      return screen.findByRole("dialog", { name: "Export analytics" });
+    };
+    const captureDownloads = () => {
+      const saved: Array<{ name: string; blob?: unknown }> = [];
+      (URL as any).createObjectURL = jest.fn((blob: unknown) => { saved.push({ name: "", blob }); return "blob:test"; });
+      const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved[saved.length - 1].name = this.download; });
+      return { saved, restore: () => click.mockRestore() };
+    };
+    const textOf = (blob: Blob) => new Promise<string>((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.readAsText(blob); });
+
+    it("offers the PDF as the primary action and the JSON as the secondary one, and explains both", async () => {
+      const user = userEvent.setup();
+      const dialog = await openExport(user);
+      const pdf = within(dialog).getByRole("button", { name: "Download PDF" });
+      const json = within(dialog).getByRole("button", { name: "Download JSON" });
+      expect(pdf.className).toContain("ui-btn-primary");
+      expect(json.className).toContain("ui-btn-secondary");
+      expect(json.className).not.toContain("ui-btn-primary");
+      expect(dialog).toHaveTextContent(/PDF is a formatted report/);
+      expect(dialog).toHaveTextContent(/JSON is the machine-readable export/);
+      expect(dialog).toHaveTextContent(/records the download in the export log/);
+      expect(screen.queryByRole("button", { name: /Export JSON/ })).not.toBeInTheDocument();
+    });
+
+    it("keeps the explanation notice as one flowing block, not separate flex columns", async () => {
+      const user = userEvent.setup();
+      const dialog = await openExport(user);
+      const notice = within(dialog).getByText(/PDF/, { selector: "strong" }).closest("[class*=ui-notice]") as HTMLElement;
+      expect(notice.children).toHaveLength(1); // a single text container, so the notice cannot lay its words out in flex columns
+      expect(notice.children[0].tagName).toBe("SPAN");
+      expect(notice).toHaveTextContent(/PDF is a formatted report for reading and sharing. JSON is the machine-readable export/);
+    });
+
+    it("builds the PDF from the applied filters, names the file, and never calls the audited JSON endpoint", async () => {
+      const user = userEvent.setup();
+      renderWithQuery(<AnalyticsWorkspace />);
+      await screen.findByText("New leads added");
+      await screen.findByRole("option", { name: "Omar Owner" });
+      await user.selectOptions(screen.getByLabelText("Owner"), "o1");
+      await user.click(screen.getByRole("button", { name: "Apply filters" }));
+      await waitFor(() => expect(mockOverview).toHaveBeenLastCalledWith(expect.objectContaining({ ownerId: "o1" }), expect.anything()));
+      const { saved, restore } = captureDownloads();
+      await user.click(screen.getByRole("button", { name: /Export report/ }));
+      await user.click(await screen.findByRole("button", { name: "Download PDF" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      for (const read of [mockOverview, mockManagers, mockLifecycle]) expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ ownerId: "o1" }));
+      expect(mockExport).not.toHaveBeenCalled();
+      expect(saved).toHaveLength(1);
+      expect(saved[0].name).toMatch(/^Sales_CRM_Analytics_Report_\d{4}-\d{2}-\d{2}\.pdf$/);
+      const blob = saved[0].blob as Blob;
+      expect(blob.type).toBe("application/pdf");
+      const text = await textOf(blob);
+      expect(text).toMatch(/^%PDF-1\.4/);
+      expect(text).toContain("Sales CRM Analytics Report");
+      expect(text).toContain("Omar Owner");
+      restore();
+    });
+
+    it("does not use filter changes that were not applied", async () => {
+      const user = userEvent.setup();
+      renderWithQuery(<AnalyticsWorkspace />);
+      await screen.findByText("New leads added");
+      await screen.findByRole("option", { name: "Omar Owner" });
+      await user.selectOptions(screen.getByLabelText("Owner"), "o1"); // chosen, not applied
+      const { restore } = captureDownloads();
+      await user.click(screen.getByRole("button", { name: /Export report/ }));
+      await user.click(await screen.findByRole("button", { name: "Download PDF" }));
+      await waitFor(() => expect(mockLifecycle).toHaveBeenCalled());
+      expect(mockLifecycle.mock.calls[0][0]).not.toHaveProperty("ownerId");
+      restore();
+    });
+
+    it("keeps the dialog open with a clear message when the PDF cannot be created, and downloads nothing", async () => {
+      const user = userEvent.setup();
+      const dialog = await openExport(user);
+      mockLifecycle.mockRejectedValue({ status: 500, message: "Lifecycle is unavailable" });
+      const { saved, restore } = captureDownloads();
+      await user.click(within(dialog).getByRole("button", { name: "Download PDF" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("The PDF report could not be created. Lifecycle is unavailable");
+      expect(screen.getByRole("dialog", { name: "Export analytics" })).toBeInTheDocument();
+      expect(saved).toHaveLength(0);
+      expect(within(dialog).getByRole("button", { name: "Download PDF" })).toBeEnabled();
+      restore();
+    });
+
+    it("still saves the server JSON under the server name, and a JSON refusal keeps the dialog open", async () => {
+      const user = userEvent.setup();
+      const dialog = await openExport(user);
+      const { saved, restore } = captureDownloads();
+      await user.click(within(dialog).getByRole("button", { name: "Download JSON" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(mockExport).toHaveBeenCalledTimes(1);
+      expect(saved[0].name).toBe("crm-analytics-2026-11-01-to-2026-11-16.json");
+      restore();
+      mockExport.mockRejectedValue({ status: 403, message: "Analytics view is not available" });
+      await user.click(screen.getByRole("button", { name: /Export report/ }));
+      await user.click(await screen.findByRole("button", { name: "Download JSON" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Analytics view is not available");
+      expect(screen.getByRole("dialog", { name: "Export analytics" })).toBeInTheDocument();
+    });
   });
 });

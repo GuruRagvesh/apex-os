@@ -23,6 +23,8 @@ import { RequirementCreationService } from './requirements/requirement-creation.
 import { RequirementPostCommitService } from './sourcing/requirement-post-commit.service';
 import { leadEntryType, normalizeIdentityText, phoneRows, validateLeadIdentity } from './leads/lead-identity';
 import { toLeadDetailView, toLeadView } from './leads/lead-response.mapper';
+import { CRM_PERSON, crmDisplayName } from './common/sales-crm-person';
+import { ArchivedLeadsQueryDto } from './leads/dto/archived-leads-query.dto';
 
 /** Scalar columns copied from a create or update body (trimmed; blank optional values become null). */
 const OPTIONAL_TEXT_FIELDS = [
@@ -59,12 +61,13 @@ export class LeadsService {
    * existing client keeps working; with either, the paged envelope.
    */
   async findAll(query: LeadListQueryDto, user: any) {
-    const where = await this.access.buildLeadWhereForUser(query ?? {}, user);
+    // Shared directory: every active lead for a leads.view holder. Rows outside the viewer's operational scope are redacted and read-only.
+    const where = await this.access.buildLeadReadWhereForUser(query ?? {}, user);
     const include = leadListInclude(user);
     const paged = query?.page !== undefined || query?.pageSize !== undefined;
     if (!paged) {
       const rows = await this.prisma.lead.findMany({ where, include, orderBy: { createdAt: 'desc' } });
-      return rows.map((lead: any) => toLeadView(lead, user, this.policy));
+      return this.viewRows(rows, user);
     }
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 25;
@@ -78,12 +81,51 @@ export class LeadsService {
       this.prisma.lead.findMany({ where, include, orderBy, skip: (page - 1) * pageSize, take: pageSize }),
       this.prisma.lead.count({ where }),
     ]);
-    return { items: rows.map((lead: any) => toLeadView(lead, user, this.policy)), total, page, pageSize };
+    return { items: await this.viewRows(rows, user), total, page, pageSize };
+  }
+
+  private async viewRows(rows: any[], user: any) {
+    const flags = await this.access.leadScopeFlags(rows.map((r) => r.id), user);
+    return rows.map((lead: any) => toLeadView(lead, user, this.policy, {}, { inRecordScope: flags.record.has(lead.id), inWriteScope: flags.write.has(lead.id) }));
+  }
+
+  /**
+   * The read-only Archived Leads list. Administrators only (the same rule that allows archiving: leads.delete); the caller's
+   * record scope still applies. Only the fields the table shows leave the server: no internal lifecycle, idempotency or audit
+   * ids, no contact details and no children. There is deliberately no restore and no way to open an archived lead for editing.
+   */
+  async listArchived(query: ArchivedLeadsQueryDto, user: any) {
+    await this.access.assertCanDeleteLead(user);
+    const where = await this.access.buildLeadWhereForUser({ search: query?.search?.trim() || undefined }, user, { includeGrants: false, archived: true });
+    const page = query?.page ?? 1;
+    const pageSize = query?.pageSize ?? 25;
+    const [rows, total] = await Promise.all([
+      this.prisma.lead.findMany({
+        where,
+        select: { id: true, company: true, poc: true, leadStage: true, deletedAt: true, owner: { select: CRM_PERSON.select } },
+        orderBy: [{ deletedAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.lead.count({ where }),
+    ]);
+    const items = rows.map((lead: any) => ({
+      id: lead.id,
+      company: lead.company,
+      poc: lead.poc,
+      formerOwner: crmDisplayName(lead.owner),
+      leadStage: lead.leadStage,
+      archivedAt: lead.deletedAt,
+      status: 'Archived' as const,
+    }));
+    return { items, total, page, pageSize };
   }
 
   async findOne(id: string, user: any) {
-    const lead = await this.access.findAccessibleLead(id, user, leadDetailInclude(user), 'read');
-    return toLeadDetailView(lead, user, this.policy);
+    // Shared directory detail (read only); child resources and every write keep their own scoped checks.
+    const lead = await this.access.findDirectoryLead(id, user, leadDetailInclude(user));
+    const flags = await this.access.leadScopeFlags([id], user);
+    return toLeadDetailView(lead, user, this.policy, new Date(), { inRecordScope: flags.record.has(id), inWriteScope: flags.write.has(id) });
   }
 
   async checkIdentity(dto: CheckLeadIdentityDto): Promise<{ duplicate: boolean }> {
@@ -312,7 +354,7 @@ export class LeadsService {
     return toLeadDetailView(detail, user, this.policy);
   }
 
-  /** Archives the lead (D09-8): admins only, children kept, no restore. */
+  /** Archives the lead (D09-8): admins only, children kept, no restore (the history stays reviewable in Archived Leads). */
   async remove(id: string, user: any) {
     const lead = await this.access.findAccessibleLead(id, user, undefined, 'write');
     await this.access.assertCanDeleteLead(user);
@@ -436,7 +478,7 @@ export class LeadsService {
     const { id: requirementId } = await this.creation.createForLead({ id: lead.id, company: lead.company, ownerId: lead.ownerId, clientId: lead.clientId }, dto, user);
     // Matching follows the commit, as for a stage capture; it never throws and is safe to repeat.
     await this.requirementPostCommit?.afterCreate(requirementId, user);
-    return this.prisma.requirement.findUnique({ where: { id: requirementId }, include: { owner: { select: { id: true, name: true } } } });
+    return this.prisma.requirement.findUnique({ where: { id: requirementId }, include: { owner: CRM_PERSON } });
   }
 
   /** Deals live in DealsService (WP-14); the route stays on the lead because the deal belongs to it. */

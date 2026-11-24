@@ -2,6 +2,7 @@ import { differenceInCalendarDays } from 'date-fns';
 import { MoneyRule, visibleSum } from '../dashboard/dashboard-formulas';
 import { ANALYTICS_ACTIVE_STAGES, ANALYTICS_STAGES } from './analytics.constants';
 import { isActiveDeal, isConnectedCall, isEngagementActivity, leadInformationCompleteness, normalizedCompanyKey, percentage } from './analytics-metrics';
+import { canonicalNewLeads } from './analytics-new-leads';
 import { Period, inPeriod } from './analytics-time';
 import { ADeal, ALead } from './analytics.types';
 
@@ -80,10 +81,11 @@ function businessComparison(leads: ALead[], period: Period, now: Date, rule: Mon
 }
 
 /** A01-A09. `leads` are the actor's scoped, non-archived leads after the request filters. */
-export function computeOverview(input: { leads: ALead[]; period: Period; now: Date; rule: MoneyRule; filters: unknown }) {
-  const { leads, period, now, rule, filters } = input;
+export function computeOverview(input: { leads: ALead[]; period: Period; now: Date; rule: MoneyRule; filters: unknown; creationActors?: ReadonlyMap<string, string | null>; employeeId?: string | null }) {
+  const { leads, period, now, rule, filters, creationActors, employeeId } = input;
   const inP = (date: Date) => inPeriod(date, period);
-  const leadsCreatedInPeriod = leads.filter((lead) => inP(lead.createdAt));
+  // The canonical "New leads added": the same distinct-lead rule the manager analysis uses, so the two always reconcile.
+  const leadsCreatedInPeriod = canonicalNewLeads({ leads, period, creationActors, employeeId }).map(({ lead }) => lead);
   const newLeadApproaches = leadsCreatedInPeriod.reduce(
     (sum, lead) => sum + lead.activities.filter((activity) => inP(activity.occurredAt) && isEngagementActivity(activity.activityType)).length,
     0,

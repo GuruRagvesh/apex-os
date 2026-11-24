@@ -1,4 +1,4 @@
-import { salesCrmFollowupsApi, salesCrmOwnershipApi } from "@apex/sales-crm-shared/api";
+import { salesCrmFollowupsApi } from "@apex/sales-crm-shared/api";
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -12,7 +12,7 @@ jest.mock("@apex/shared-auth", () => ({
 beforeEach(() => { mockGet.mockReset(); mockPost.mockReset(); mockPatch.mockReset(); mockDelete.mockReset(); });
 
 describe("follow-up API: the committed /api/sales-crm routes and nothing else", () => {
-  it("uses the six follow-up routes with the right methods and bodies", async () => {
+  it("uses the follow-up routes with the right methods and bodies", async () => {
     const controller = new AbortController();
     await salesCrmFollowupsApi.list("l1", controller.signal);
     expect(mockGet).toHaveBeenCalledWith("/sales-crm/leads/l1/followups", { signal: controller.signal });
@@ -26,28 +26,19 @@ describe("follow-up API: the committed /api/sales-crm routes and nothing else", 
     expect(mockPost).toHaveBeenLastCalledWith("/sales-crm/leads/l1/followups/f1/complete", { completionNote: "done" });
     await salesCrmFollowupsApi.updateById("f1", { note: "n" });
     expect(mockPatch).toHaveBeenLastCalledWith("/sales-crm/followups/f1", { note: "n" });
+    const voice = new File(["voice"], "note.webm", { type: "audio/webm" });
+    await salesCrmFollowupsApi.uploadVoiceNote("l1", "f1", voice, 12.2);
+    const uploadBody = mockPost.mock.calls.at(-1)?.[1] as FormData;
+    expect(mockPost.mock.calls.at(-1)?.[0]).toBe("/sales-crm/leads/l1/followups/f1/voice-note");
+    expect(uploadBody.get("file")).toBe(voice);
+    expect(uploadBody.get("durationSeconds")).toBe("13");
+    await salesCrmFollowupsApi.downloadVoiceNote("l1", "f1");
+    expect(mockGet).toHaveBeenLastCalledWith("/sales-crm/leads/l1/followups/f1/voice-note", { responseType: "blob" });
+    await salesCrmFollowupsApi.removeVoiceNote("l1", "f1");
+    expect(mockDelete).toHaveBeenLastCalledWith("/sales-crm/leads/l1/followups/f1/voice-note");
   });
 
   it("has no cancel call (there is no Cancelled status)", () => {
-    expect(Object.keys(salesCrmFollowupsApi).sort()).toEqual(["complete", "create", "list", "remove", "update", "updateById"]);
-  });
-});
-
-describe("ownership API: the committed routes, no cancel", () => {
-  it("creates, lists, approves and rejects on the four ownership routes", async () => {
-    await salesCrmOwnershipApi.createRequest("l1", { newOwnerId: "u2", reason: "r" });
-    expect(mockPost).toHaveBeenLastCalledWith("/sales-crm/leads/l1/ownership-requests", { newOwnerId: "u2", reason: "r" });
-    await salesCrmOwnershipApi.list();
-    expect(mockGet).toHaveBeenLastCalledWith("/sales-crm/ownership-requests", { params: {}, signal: undefined });
-    await salesCrmOwnershipApi.list({ status: "PENDING", leadId: "l1" });
-    expect(mockGet).toHaveBeenLastCalledWith("/sales-crm/ownership-requests", { params: { status: "PENDING", leadId: "l1" }, signal: undefined });
-    await salesCrmOwnershipApi.approve("r1", "ok");
-    expect(mockPost).toHaveBeenLastCalledWith("/sales-crm/ownership-requests/r1/approve", { comment: "ok" });
-    await salesCrmOwnershipApi.reject("r1");
-    expect(mockPost).toHaveBeenLastCalledWith("/sales-crm/ownership-requests/r1/reject", {});
-  });
-
-  it("exposes exactly four calls: no cancel, and no second direct owner-change route", () => {
-    expect(Object.keys(salesCrmOwnershipApi).sort()).toEqual(["approve", "createRequest", "list", "reject"]);
+    expect(Object.keys(salesCrmFollowupsApi).sort()).toEqual(["complete", "create", "downloadVoiceNote", "list", "remove", "removeVoiceNote", "update", "updateById", "uploadVoiceNote"]);
   });
 });

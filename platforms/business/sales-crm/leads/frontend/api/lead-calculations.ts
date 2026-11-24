@@ -25,7 +25,6 @@ export const matchesLeadKpiFilter = (lead: Lead, kpi?: LeadKpiFilter): boolean =
   if (kpi === "qualified") return isQualifiedLead(lead);
   return true;
 };
-
 export interface LeadsStatsData {
   totalLeads: number;
   activeLeads: number;
@@ -56,6 +55,8 @@ export const getLeadsStats = (leads: Lead[]): LeadsStatsData => {
 export interface LeadFilterState {
   owner?: string;
   stage?: string;
+  /** Funnel rows may represent several exact backend stages. */
+  stages?: string[];
   source?: string;
   alert?: string;
   dateFrom?: string;
@@ -104,6 +105,7 @@ export const filterLeadsByDropdowns = (
     // 2. Dropdown Filters
     if (filters.owner && lead.leadOwner !== filters.owner) return false;
     if (filters.stage && lead.leadStage !== filters.stage) return false;
+    if (filters.stages?.length && !filters.stages.includes(lead.leadStage)) return false;
     if (filters.source && lead.leadSource !== filters.source) return false;
     if (!matchesLeadKpiFilter(lead, filters.kpi)) return false;
 
@@ -211,16 +213,4 @@ export const filterAndSearchLeads = (
   }
 
   return filtered;
-};
-
-
-/** Owner choices for the list filter: distinct owners present in the leads the person is already allowed to see (D10-4). */
-export const ownerOptionsFromLeads = (leads: Lead[]): { id: string; name: string }[] => {
-  const seen = new Map<string, string>();
-  for (const lead of leads) {
-    if (lead.leadOwner && !seen.has(lead.leadOwner)) seen.set(lead.leadOwner, lead.leadOwnerName || lead.leadOwner);
-  }
-  return [...seen.entries()]
-    .map(([id, name]) => ({ id, name }))
-    .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || (a.id < b.id ? -1 : 1));
 };

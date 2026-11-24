@@ -37,7 +37,7 @@ describe("WP-19 integration status settings", () => {
     expect(await screen.findByText("Communication integrations")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Messages are logged in CRM and are not sent");
     const region = screen.getByLabelText("Communication channel status");
-    for (const label of ["Email", "WhatsApp", "Teams"]) {
+    for (const label of ["Outlook Email Integration", "WhatsApp Business", "Teams Internal Messaging"]) {
       const card = within(region).getByRole("heading", { name: label }).closest("section")!;
       expect(card).toHaveTextContent("Log only");
       expect(card).toHaveTextContent("Not available in this build");
@@ -71,9 +71,9 @@ describe("WP-19 integration status settings", () => {
     renderPanel();
     await screen.findByText("Communication integrations");
     expect(screen.getByRole("status")).toHaveTextContent("Messages are logged in CRM and are not sent");
-    expect(screen.getByText("Email")).toBeInTheDocument();
-    expect(screen.getByText("WhatsApp")).toBeInTheDocument();
-    expect(screen.getByText("Teams")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Outlook Email Integration" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "WhatsApp Business" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Teams Internal Messaging" })).toBeInTheDocument();
     expect(screen.queryByText("must-not-render")).toBeNull();
   });
 

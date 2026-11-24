@@ -122,7 +122,7 @@ describe('WP-09 API contract', () => {
     const proto = LeadsController.prototype as any;
     const actionOf = (method: string) => (Reflect.getMetadata(SALES_CRM_REQUIREMENTS, proto[method]) ?? []).flatMap((r: any) => r.actions ?? []);
     const expected: Record<string, string[]> = {
-      findAll: ['leads.view'], getColumns: ['leads.view'], updateColumns: ['leads.view'], checkIdentity: ['leads.create'], bulkUpdate: ['leads.bulk'],
+      findAll: ['leads.view'], listArchived: ['leads.view', 'leads.delete'], getColumns: ['leads.view'], updateColumns: ['leads.view'], checkIdentity: ['leads.create'], bulkUpdate: ['leads.bulk'],
       findOne: ['leads.view'], create: ['leads.create'], update: ['leads.update'], patch: ['leads.update'], remove: ['leads.delete'],
       changeStage: ['leads.update'], reassignOwner: ['leads.reassign'], activities: ['leads.view'], addActivity: ['leads.activity.create'],
       addCallLog: ['leads.activity.create'], updateActivity: ['leads.sensitive.edit'], deleteActivity: ['leads.sensitive.edit'], addNote: ['leads.activity.create'],

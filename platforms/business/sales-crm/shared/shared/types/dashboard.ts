@@ -18,6 +18,8 @@ export interface DashboardMeta {
 
 export interface DashboardFunnelGroup {
   groupName: string;
+  /** Exact backend stages counted in this row; used when opening the filtered Leads list. */
+  stages: string[];
   count: number;
   meaning: string;
   color: string;
@@ -34,6 +36,11 @@ export interface DashboardSummary {
   opportunityPipeline: number;
   opportunityValue: number | null;
   revenue: number | null;
+  /** Won revenue dated inside the server's current UTC calendar year. A null bucket is hidden by the money rule. */
+  revenueTrendYear: number;
+  revenueTrend: Array<{ label: string; value: number | null }>;
+  /** Won deals outside the chart year, or without wonAt, remain in total revenue but not in the chart. */
+  revenueTrendExcludedDeals: number;
   requirementsCaptured: { total: number; new: number; inProgress: number; converted: number };
   activeDeals: { count: number; value: number | null };
   leadFunnel: DashboardFunnelGroup[];

@@ -2,18 +2,22 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { ResolvedCrmScope, SalesAccessService } from '../../../../common/services/sales-access.service';
+import { CRM_ACTIVE_MEMBER_WHERE } from '../access/sales-crm-access.constants';
 import { MoneyRule } from '../dashboard/dashboard-formulas';
-import { ANALYTICS_STAGES, ANALYTICS_SYSTEM_ACTIVITY_TYPES } from './analytics.constants';
+import { ANALYTICS_STAGES, ANALYTICS_SYSTEM_ACTIVITY_TYPES, LEAD_CREATED_ACTIVITY_TYPES } from './analytics.constants';
+import { canonicalNewLeads } from './analytics-new-leads';
 import { computeDrilldown, computeLifecycle, DrilldownKind, LifecycleMove } from './analytics-lifecycle';
 import { computeManagers, ManagerActivity, ManagerFollowup, ManagerWonDeal } from './analytics-managers';
 import { computeOverview } from './analytics-overview';
 import { Period, analyticsTimezone, resolvePeriod } from './analytics-time';
 import { AActivity, ADeal, AFollowup, ALead, ARequirement, AnalyticsPerson } from './analytics.types';
 import { AnalyticsDrilldownQueryDto, AnalyticsQueryDto } from './dto/analytics-query.dto';
+import { crmDisplayName } from '../common/sales-crm-person';
+import { LeadOwnerEligibilityService } from '../leads/lead-owner-eligibility.service';
 
-const PERSON_SELECT = { id: true, name: true, departmentId: true, department: { select: { name: true } }, role: { select: { name: true } } } as const;
+const PERSON_SELECT = { id: true, name: true, salesCrmMember: { select: { displayName: true } }, departmentId: true, department: { select: { name: true } }, role: { select: { name: true } } } as const;
 type PersonRow = Prisma.UserGetPayload<{ select: typeof PERSON_SELECT }>;
-const toPerson = (row: PersonRow): AnalyticsPerson => ({ id: row.id, name: row.name, departmentId: row.departmentId, departmentName: row.department?.name ?? null, role: row.role?.name ?? null });
+const toPerson = (row: PersonRow): AnalyticsPerson => ({ id: row.id, name: crmDisplayName(row) ?? row.name, departmentId: row.departmentId, departmentName: row.department?.name ?? null, role: row.role?.name ?? null });
 
 /** Lead columns only: the children are read in their own bounded queries (below), never as nested includes. */
 const LEAD_SELECT = {
@@ -64,22 +68,27 @@ export class AnalyticsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: SalesAccessService,
+    private readonly leadOwners: LeadOwnerEligibilityService,
   ) {}
 
   async filterOptions(query: AnalyticsQueryDto, user: any) {
     const scope = await this.scope(user);
     const where = await this.scopedLeadWhere(user);
-    const [owners, sourceRows] = await Promise.all([
-      this.prisma.lead.findMany({ where, distinct: ['ownerId'], select: { owner: { select: { id: true, name: true, department: { select: { id: true, name: true } } } } } }),
+    const [owners, sourceRows, eligible] = await Promise.all([
+      this.prisma.lead.findMany({ where, distinct: ['ownerId'], select: { owner: { select: { id: true, name: true, salesCrmMember: { select: { displayName: true } }, department: { select: { id: true, name: true } } } } } }),
       this.prisma.lead.groupBy({ by: ['leadSource'], where }),
+      this.leadOwners.listForViewer(user),
     ]);
     const ownerMap = new Map<string, string>();
     const departments = new Map<string, string>();
+    // Owners are listed only when they are ACTIVE CRM members (scope.people is member-only); a lead owned by a non-member never makes them a filter option.
+    const memberIds = new Set(scope.people.map((person) => person.id));
     for (const row of owners) {
-      if (!row.owner) continue;
-      ownerMap.set(row.owner.id, row.owner.name);
+      if (!row.owner || !memberIds.has(row.owner.id)) continue;
       if (row.owner.department) departments.set(row.owner.department.id, row.owner.department.name);
     }
+    // The Owner choices are the people who may own leads inside the caller's scope (members only), whether or not they hold a lead yet.
+    for (const person of eligible) if (memberIds.has(person.id)) ownerMap.set(person.id, person.name);
     const sources = new Map<string, string>();
     for (const row of sourceRows) {
       for (const rawSource of (row.leadSource ?? '').split(',')) {
@@ -102,7 +111,8 @@ export class AnalyticsService {
 
   async overview(query: AnalyticsQueryDto, user: any) {
     const { leads, period, now } = await this.snapshot(query, user, { activities: 'overview', info: true, followups: 'completed', requirements: true, deals: true });
-    return computeOverview({ leads, period, now, rule: this.moneyRule(user), filters: query });
+    const creationActors = await this.creationActors(leads, period);
+    return computeOverview({ leads, period, now, rule: this.moneyRule(user), filters: query, creationActors, employeeId: query.employeeId ?? null });
   }
 
   async managers(query: AnalyticsQueryDto, user: any) {
@@ -168,7 +178,8 @@ export class AnalyticsService {
     const followups: ManagerFollowup[] = followupRows.map((row) => ({ id: row.id, status: row.status, dueAt: row.dueAt as Date, completedAt: row.completedAt, createdById: row.createdById, person: person(row.createdById) }));
     const wonDeals: ManagerWonDeal[] = wonRows.map((row) => ({ deal: { id: row.id, leadId: row.leadId, leadOwnerId: row.lead.ownerId, stage: row.stage, status: row.status, amount: row.valueNext, wonAt: row.wonAt }, person: person(row.wonById) }));
     // Leads scored 80 or more with an engagement activity in the period are read in the same parallel batch as the work rows, so no lead's activity list is loaded.
-    return computeManagers({ leads, period, now, timezone, rule: this.moneyRule(user), filters: query, trackedPeople, activities, followups, wonDeals, highScoreLeadIds: new Set(highScore.map((lead) => lead.id)) });
+    const creationActors = await this.creationActors(leads, period);
+    return computeManagers({ leads, period, now, timezone, rule: this.moneyRule(user), filters: query, trackedPeople, activities, followups, wonDeals, highScoreLeadIds: new Set(highScore.map((lead) => lead.id)), creationActors, employeeId: query.employeeId ?? null });
   }
 
   async lifecycle(query: AnalyticsQueryDto, user: any) {
@@ -225,7 +236,7 @@ export class AnalyticsService {
     const involved = { OR: [{ ownerId: key }, { createdById: key }, { activities: { some: { createdById: key } } }, { followups: { some: { createdById: key } } }, { requirements: { some: { createdById: key } } }] };
     const [involvedCount, person] = await Promise.all([
       this.prisma.lead.count({ where: { AND: [...filters, involved] } }),
-      this.prisma.user.findFirst({ where: { id: key, isActive: true }, select: { id: true, name: true } }),
+      this.prisma.user.findFirst({ where: { id: key, isActive: true }, select: { id: true, name: true, salesCrmMember: { select: { displayName: true } } } }),
     ]);
     if (!involvedCount || !person) throw new NotFoundException('Person not found');
     const rows = await this.prisma.lead.findMany({
@@ -234,10 +245,28 @@ export class AnalyticsService {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     const owners = await this.peopleByIds(rows.map((row) => row.ownerId), []);
-    return { kind: query.kind, title: person.name, records: rows.map((lead) => ({ leadId: lead.id, company: lead.company, poc: lead.poc, owner: owners.get(lead.ownerId as string)?.name ?? 'Unassigned', stage: lead.leadStage })) };
+    return { kind: query.kind, title: crmDisplayName(person) ?? person.name, records: rows.map((lead) => ({ leadId: lead.id, company: lead.company, poc: lead.poc, owner: owners.get(lead.ownerId as string)?.name ?? 'Unassigned', stage: lead.leadStage })) };
   }
 
   // ── scope and loaders ─────────────────────────────────────────────────────
+
+  /**
+   * The creator of each period-created lead's earliest creation activity, read only for leads whose own `createdById` is
+   * missing (the documented fallback of "New leads added"). One bounded query per chunk; leads with a creator cost nothing.
+   */
+  private async creationActors(leads: ALead[], period: Period): Promise<Map<string, string | null>> {
+    const actors = new Map<string, string | null>();
+    const needing = canonicalNewLeads({ leads, period }).filter(({ lead }) => !lead.createdById).map(({ lead }) => lead.id);
+    for (let i = 0; i < needing.length; i += 5000) {
+      const rows = await this.prisma.leadActivity.findMany({
+        where: { leadId: { in: needing.slice(i, i + 5000) }, activityType: { in: [...LEAD_CREATED_ACTIVITY_TYPES] }, createdById: { not: null } },
+        select: { leadId: true, createdById: true },
+        orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+      });
+      for (const row of rows) if (!actors.has(row.leadId)) actors.set(row.leadId, row.createdById);
+    }
+    return actors;
+  }
 
   private moneyRule(user: any): MoneyRule {
     const actions: string[] = user?.salesCrmEntitlement?.actions ?? [];
@@ -296,7 +325,8 @@ export class AnalyticsService {
     if (!resolved) throw new ForbiddenException('Sales CRM access is required');
     const unrestricted = resolved.level === 'COMPANY';
     const rows = await this.prisma.user.findMany({
-      where: unrestricted ? { isActive: true } : { isActive: true, id: { in: resolved.userIds } },
+      // Only active CRM members are ever listed or totalled; the wider Apex directory never reaches Analytics.
+      where: unrestricted ? { isActive: true, isSystemAccount: false, ...CRM_ACTIVE_MEMBER_WHERE } : { isActive: true, isSystemAccount: false, id: { in: resolved.userIds }, ...CRM_ACTIVE_MEMBER_WHERE },
       select: PERSON_SELECT,
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });

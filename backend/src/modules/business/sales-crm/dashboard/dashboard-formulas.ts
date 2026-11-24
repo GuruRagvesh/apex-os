@@ -21,7 +21,7 @@ import { clockTime, todayBounds } from './dashboard-time';
  */
 
 export interface DashLead { id: string; ownerId: string | null; ownerName: string | null; company: string; poc: string; leadStage: string; createdAt: Date }
-export interface DashDeal { id: string; leadId: string; leadOwnerId: string | null; stage: string; amount: Prisma.Decimal }
+export interface DashDeal { id: string; leadId: string; leadOwnerId: string | null; stage: string; amount: Prisma.Decimal; wonAt?: Date | null }
 export interface DashRequirement { id: string; leadId: string; status: string; createdById: string | null; createdByName: string | null }
 export interface DashFollowup { id: string; leadId: string; type: string; nextAction: string | null; status: string; dueAt: Date; createdById: string | null; createdByName: string | null }
 
@@ -31,7 +31,7 @@ export interface MoneyRule {
   actorId: string;
 }
 
-const UNASSIGNED_ID = 'unassigned';
+export const UNASSIGNED_ID = 'unassigned';
 const UNASSIGNED_NAME = 'Unassigned';
 
 const isActiveDeal = (deal: { stage: string }) => !(TERMINAL_DEAL_STAGES as readonly string[]).includes(deal.stage);
@@ -55,6 +55,14 @@ export function computeSummary(input: { leads: DashLead[]; deals: DashDeal[]; re
   const sevenDaysAgo = subDays(now, 7);
   const opportunityValue = visibleSum(activeDeals, rule);
   const revenue = visibleSum(wonDeals, rule);
+  const revenueTrendYear = now.getUTCFullYear();
+  const revenueTrend = Array.from({ length: 4 }, (_unused, index) => {
+    const quarterDeals = wonDeals.filter((deal) => deal.wonAt
+      && deal.wonAt.getUTCFullYear() === revenueTrendYear
+      && Math.floor(deal.wonAt.getUTCMonth() / 3) === index);
+    return { label: `Q${index + 1}`, value: visibleSum(quarterDeals, rule) };
+  });
+  const revenueTrendExcludedDeals = wonDeals.filter((deal) => !deal.wonAt || deal.wonAt.getUTCFullYear() !== revenueTrendYear).length;
   const convertedLeads = leads.filter((lead) => leadsWithWon.has(lead.id)).length;
 
   return {
@@ -67,6 +75,9 @@ export function computeSummary(input: { leads: DashLead[]; deals: DashDeal[]; re
     opportunityPipeline: activeDeals.length,
     opportunityValue,
     revenue,
+    revenueTrendYear,
+    revenueTrend,
+    revenueTrendExcludedDeals,
     requirementsCaptured: {
       total: leads.filter((lead) => leadsWithRequirements.has(lead.id) || lead.leadStage === 'Level 4(A)').length,
       // TQ-12 (approved): requirements are created as "Requirement Received", so they count as in progress, never new.
@@ -84,6 +95,7 @@ export function computeSummary(input: { leads: DashLead[]; deals: DashDeal[]; re
 export function computeFunnel(leads: DashLead[]) {
   const result = FUNNEL_GROUPS.map(([groupName, stages, meaning, color]) => ({
     groupName,
+    stages: [...stages],
     count: leads.filter((lead) => (stages as readonly string[]).includes(lead.leadStage)).length,
     meaning,
     color,

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorPanel, LoadingSkeleton, classifyCrmError } from "@apex/sales-crm-shared";
 import { salesCrmRequirementsApi } from "@apex/sales-crm-shared/api";
 import { formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
+import { trainerRateKind } from "@apex/sales-crm-shared/lib/trainer-rate";
 import { mappingStatusLabel } from "../lib/requirement-view";
 import styles from "../styles/requirements.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -51,7 +52,7 @@ export default function TrainerMatches({ requirementId, userId, mappedIds, onCha
                 {match.missingTechnologies.length > 0 ? ` · Missing: ${match.missingTechnologies.join(", ")}` : ""}
               </div>
               <div className={styles["req-muted"]}>
-                Rate: {match.trainer.dailyRate === null ? <span className={styles["req-hidden"]}>Hidden</span> : formatMoney(match.trainer.dailyRate)}
+                Rate: {(() => { const kind = trainerRateKind(match.trainer.canViewRate, match.trainer.dailyRate); return kind === "value" ? formatMoney(match.trainer.dailyRate as string) : <span className={styles[kind === "hidden" ? "req-hidden" : "req-muted"]}>{kind === "hidden" ? "Hidden" : "Not recorded"}</span>; })()}
                 {match.previouslyEmpaneledForClient ? " · Empanelled for this client" : ""}
               </div>
             </div>

@@ -12,7 +12,7 @@ import { evaluateSalesCrmEntitlement, EntitlementUserInput } from '../../src/mod
 const NOW = new Date('2026-11-02T06:30:00.000Z');
 const u = (over: Partial<EntitlementUserInput> = {}): EntitlementUserInput => ({
   id: 'emp', roleName: 'EMPLOYEE', departmentId: 'sales', isActive: true, employmentState: 'ACTIVE',
-  accessEndsAt: null, isSystemAccount: false, departmentDefaultAccess: false, currentEmploymentPeriodId: 'p1', ...over,
+  accessEndsAt: null, isSystemAccount: false, crmMember: true, departmentDefaultAccess: false, currentEmploymentPeriodId: 'p1', ...over,
 });
 const ent = (over: Partial<EntitlementUserInput> = {}, profile: any = null) =>
   evaluateSalesCrmEntitlement(u(over), profile, { managedDepartmentIds: [], ledTeamIds: [] }, NOW);
@@ -220,7 +220,7 @@ describe('Sales CRM access reconciler (lifecycle notices)', () => {
   it('a transfer into a flagged department notifies once, and a second run is silent', async () => {
     const h = reconcilerHarness();
     await h.svc.reconcileOne('emp', NOW);
-    h.set(ent({ departmentDefaultAccess: true }));
+    h.set(ent({ crmMember: true, departmentDefaultAccess: true }));
     expect(await h.svc.reconcileOne('emp', NOW)).toBe(true);
     expect(h.authz.sendAccessMessage).toHaveBeenCalledWith('emp', expect.objectContaining({ kind: 'GAINED' }), expect.anything());
     expect(await h.svc.reconcileOne('emp', NOW)).toBe(false);
@@ -229,18 +229,18 @@ describe('Sales CRM access reconciler (lifecycle notices)', () => {
 
   it('a transfer out of the department tells the person access was removed', async () => {
     const h = reconcilerHarness();
-    h.set(ent({ departmentDefaultAccess: true }));
+    h.set(ent({ crmMember: true, departmentDefaultAccess: true }));
     await h.svc.reconcileOne('emp', NOW);
-    h.set(ent({ departmentDefaultAccess: false }));
+    h.set(ent({ crmMember: true, departmentDefaultAccess: false }));
     await h.svc.reconcileOne('emp', NOW);
     expect(h.authz.sendAccessMessage).toHaveBeenLastCalledWith('emp', expect.objectContaining({ kind: 'LOST' }), expect.anything());
   });
 
   it('deactivation sends no CRM notice (the account change is the message)', async () => {
     const h = reconcilerHarness();
-    h.set(ent({ departmentDefaultAccess: true }));
+    h.set(ent({ crmMember: true, departmentDefaultAccess: true }));
     await h.svc.reconcileOne('emp', NOW);
-    h.set(ent({ departmentDefaultAccess: true, isActive: false, employmentState: 'DEACTIVATED' }));
+    h.set(ent({ crmMember: true, departmentDefaultAccess: true, isActive: false, employmentState: 'DEACTIVATED' }));
     expect(await h.svc.reconcileOne('emp', NOW)).toBe(false);
     expect(h.authz.sendAccessMessage).not.toHaveBeenCalled();
   });
@@ -282,7 +282,7 @@ describe('Department Sales CRM default (by id, with reason and preview)', () => 
       now: () => NOW,
       requireReason: (r: any, m: string) => { if (typeof r !== 'string' || r.trim().length < 3) throw new BadRequestException(m); return r.trim(); },
       load: jest.fn(async (_db: any, id: string) => ({
-        user: u({ id, departmentDefaultAccess: dept.salesCrmDefaultAccess }),
+        user: u({ id, crmMember: true, departmentDefaultAccess: dept.salesCrmDefaultAccess }),
         profile: id === 'denied' ? { mode: 'DENY', startsAt: null, expiresAt: null, scopeLevel: null, scopeDepartmentIds: [], scopeTeamIds: [], functions: [], actionOverrides: [], reason: 'no', endedAt: null, employmentPeriodId: 'p1', version: 1 } : null,
         ctx: { managedDepartmentIds: [], ledTeamIds: [] },
       })),

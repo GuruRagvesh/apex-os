@@ -51,7 +51,7 @@ describe("ClientDetail: profile and commercial redaction (D13-3)", () => {
 
   it("a trainer's rate inside the client page follows the trainer rule: Hidden when withheld", async () => {
     const user = userEvent.setup();
-    mockApi.get.mockResolvedValue(makeDetail({ trainers: [{ id: "m1", status: "ACTIVE", empanelledAt: null, trainer: { id: "t1", firstName: "Ravi", lastName: "Kumar", technologies: ["Java"], availability: "AVAILABLE", dailyRate: null } }] }));
+    mockApi.get.mockResolvedValue(makeDetail({ trainers: [{ id: "m1", status: "ACTIVE", empanelledAt: null, trainer: { id: "t1", firstName: "Ravi", lastName: "Kumar", technologies: ["Java"], availability: "AVAILABLE", dailyRate: null, canViewRate: false } }] }));
     renderWithQuery(<ClientDetail />);
     await screen.findByRole("heading", { name: "Acme Corp" });
     await user.click(screen.getByRole("button", { name: "Show all" }));

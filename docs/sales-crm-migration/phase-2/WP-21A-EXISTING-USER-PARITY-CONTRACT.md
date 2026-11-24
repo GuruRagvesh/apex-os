@@ -1,6 +1,6 @@
 # WP-21A existing-user experience parity contract
 
-Status: updated through Slice 5. This document records the 18 supplied screenshots against the Slice 1 baseline at
+Status: WP-21A parity closed through Slice 7. This document records the 18 supplied screenshots against the Slice 1 baseline at
 `5710ead6`, then tracks each approved parity repair. It does not approve a database write, schema change, provider call,
 deployment, staging movement or source-CRM edit. Later WP-21A slices must update the gap state and tests when they
 implement a repair.
@@ -37,8 +37,8 @@ implement a repair.
 | 14 | Add User | Apex user administration | Completed in Slice 5 |
 | 15 | Role Permissions matrix | Evaluated Sales CRM access in Apex Users & Roles | Completed in Slice 5 |
 | 16 | Activity Logs | Scoped, merged and redacted CRM audit reader | Preserved and hardened |
-| 17 | Integrations | Read-only Email/WhatsApp/Teams communication status | Honest capability difference G7 |
-| 18 | Communication Templates | Server templates, preview, revisions, history and status | Preserved with default-template gap G6 |
+| 17 | Integrations | Familiar channel headings with honest read-only communication status | Completed in Slice 6 |
+| 18 | Communication Templates | Server templates, preview, revisions, history and status | Continuity manifest completed in Slice 6; application remains G8 |
 
 ## Completed parity gaps
 
@@ -60,13 +60,35 @@ implement a repair.
   Permissions, Activity Logs, Integrations, Import Data, Advanced Configuration and Communication Templates. Profile,
   password, users and access link to their canonical Apex owners; company profile and the secured CRM settings remain
   server-backed. No legacy browser-only identity, role, password or settings store is mounted.
+- **G6 — Template continuity (Slice 6):** the exact six committed-source defaults are recorded as deterministic,
+  server-validated WP-22 bootstrap records with stable source ids, channels, categories, subjects, bodies and active
+  status. The manifest performs no database write. Existing no-hard-delete, one-pass server rendering and immutable
+  history remain authoritative. Browser-only source role lists are not carried forward; evaluated Sales CRM actions
+  remain the only authority over the company-wide catalogue.
+- **G7 — Integration continuity (Slice 6):** Outlook Email Integration, WhatsApp Business and Teams Internal Messaging
+  retain their familiar headings. Every channel reports its real disabled or log-only state; live delivery remains
+  unavailable, and no browser connection control, provider secret or environment-variable name is exposed.
+
+## Slice 7 closure evidence
+
+- **Personas:** controlled local browser sessions covered a full company-scope administrator, an own-scope sales user,
+  a department-scope sourcing user, an own-scope audit reader and an explicitly denied user. Navigation and header
+  actions followed evaluated actions only; denied access failed closed. Account labels showed name and position, never
+  the entitlement's functions or actions.
+- **Responsive browser matrix:** the live production frontend was checked at 375, 768 and 1280 px. The shell, Settings,
+  sourcing summary and integration continuity surfaces had no settled page overflow. Touch-sized shell controls were at
+  least 44 by 44 px below 1024 px. Mobile navigation exposed only the current persona's permitted pages and closed with
+  Escape while returning focus through the existing drawer contract.
+- **Regression:** 87 backend Sales CRM suites (2,153 tests) and 77 frontend suites (1,093 tests) passed. Backend and
+  frontend typechecks, an isolated backend emit, the Next.js 16.4.6 production build (53 pages), Prisma validation,
+  architecture tests (308/308), the boundary check, changed-file lint and `git diff --check` passed. The ordinary backend
+  build command reached Prisma generation but could not replace its Windows query-engine DLL because an existing local
+  process held it; no process was stopped, and Prisma validation plus the isolated backend emit independently passed.
+- **Isolation:** browser identities and API responses were synthetic and localhost-only. No shared database, provider,
+  deployment, staging branch or standalone CRM checkout was changed.
 
 ## Open parity gaps
 
-- **G6 — Template continuity:** audit the six committed-source defaults and prepare deterministic, validated WP-22
-  bootstrap records. Keep no-hard-delete, server rendering and immutable history.
-- **G7 — Integration continuity:** retain familiar channel headings but show honest status. Outbound delivery stays off;
-  fake browser connection controls and provider environment names do not return.
 - **G8 — Delivery:** WP-22 apply/reconciliation/files/rollback, WP-23 contract and WP-24 staging acceptance remain
   separate gates. Feature parity does not claim that legacy data has moved or that the release is deployed.
 

@@ -7,10 +7,11 @@ import { CheckCircle2, BriefcaseBusiness, LayoutGrid, List, Plus, Star, UsersRou
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, type TrainerAvailabilityValue, type TrainerRecord } from "@apex/sales-crm-shared";
 import { salesCrmTrainersApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import StatStrip from "@apex/sales-crm-shared/components/StatStrip";
-import { formatMoney, initialsOf } from "@apex/sales-crm-shared/lib/crm-format";
+import { initialsOf } from "@apex/sales-crm-shared/lib/crm-format";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
 import { useSalesCrmShellSearch } from "@apex/sales-crm-shared";
 import TrainerForm from "../components/TrainerForm";
+import { RateText } from "../components/RateText";
 import { AVAILABILITY_OPTIONS, availabilityLabel, availabilityTone, experienceText, ratingText, trainerName } from "../lib/trainer-view";
 import styles from "../styles/trainers.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -38,28 +39,26 @@ function TrainerListContent({ userId }: { userId: string }) {
   const canManage = actions.includes("trainers.manage");
 
   const [search, setSearch] = useSalesCrmShellSearch("/sales-crm/trainers");
-  const [technology, setTechnology] = useState("");
   const [availability, setAvailability] = useState<"" | TrainerAvailabilityValue>("");
   const [sort, setSort] = useState<(typeof SORTS)[number]["value"]>("name:asc");
   const [view, setView] = useState<"grid" | "list">("grid");
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState<{ id: string; name: string } | null>(null);
   const term = useDebounce(search.trim(), 300);
-  const tech = useDebounce(technology.trim(), 300);
   // The page belongs to the filters it was chosen for: changing any of them starts on page 1 (no effect needed).
   const [pager, setPager] = useState({ key: "", page: 1 });
-  const filterKey = `${term}|${tech}|${availability}|${sort}`;
+  const filterKey = `${term}|${availability}|${sort}`;
   const page = pager.key === filterKey ? pager.page : 1;
   const sortChoice = SORTS.find((item) => item.value === sort) ?? SORTS[0];
 
   const query = useQuery({
-    queryKey: ["sales-crm", "trainers", userId, term, tech, availability, sort, page],
+    queryKey: ["sales-crm", "trainers", userId, term, availability, sort, page],
     enabled: Boolean(userId) && canView,
     retry: false,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
-      salesCrmTrainersApi.list({ page, pageSize: PAGE_SIZE, search: term, technology: tech, availability: availability || undefined, sortBy: sortChoice.sortBy, sortDirection: sortChoice.sortDirection }, signal),
+      salesCrmTrainersApi.list({ page, pageSize: PAGE_SIZE, search: term, availability: availability || undefined, sortBy: sortChoice.sortBy, sortDirection: sortChoice.sortDirection }, signal),
   });
 
   if (!canView) return <div className={styles["trainers-page"]}><ForbiddenPanel title="Trainers are not part of your Sales CRM access" message="Ask your manager or an administrator if you need to see trainer profiles." /></div>;
@@ -68,7 +67,7 @@ function TrainerListContent({ userId }: { userId: string }) {
   const stats = data?.stats;
   const failure = query.isError ? classifyCrmError(query.error) : null;
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
-  const filtered = Boolean(term || tech || availability);
+  const filtered = Boolean(term || availability);
 
   const created = (trainer: TrainerRecord) => {
     setCreating(false);
@@ -108,35 +107,30 @@ function TrainerListContent({ userId }: { userId: string }) {
 
       <section className={styles["trainers-panel"]} aria-label="Trainer directory">
         <header className={styles["trainers-panel-head"]}>
-          <h2>Trainer directory</h2>
-          <div className={styles["trainers-view-toggle"]} role="group" aria-label="Trainer directory view">
-            <button type="button" aria-pressed={view === "grid"} aria-label="Grid view" onClick={() => setView("grid")}><LayoutGrid size={15} aria-hidden="true" /></button>
-            <button type="button" aria-pressed={view === "list"} aria-label="List view" onClick={() => setView("list")}><List size={15} aria-hidden="true" /></button>
+          <div className={styles["trainers-directory-controls"]}>
+            <div className={styles["trainers-directory-search"]}>
+              <label className={ui["ui-label"]} htmlFor="trainer-search">Search</label>
+              <input id="trainer-search" type="search" className={ui["ui-input"]} placeholder="Name, email or phone" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
+            </div>
+            <div>
+              <label className={ui["ui-label"]} htmlFor="trainer-availability">Availability</label>
+              <select id="trainer-availability" className={ui["ui-select"]} value={availability} onChange={(e) => setAvailability(e.target.value as typeof availability)}>
+                <option value="">All</option>
+                {AVAILABILITY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={ui["ui-label"]} htmlFor="trainer-sort">Sort by</label>
+              <select id="trainer-sort" className={ui["ui-select"]} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+                {SORTS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+              </select>
+            </div>
+            <div className={styles["trainers-view-toggle"]} role="group" aria-label="Trainer directory view">
+              <button type="button" aria-pressed={view === "grid"} aria-label="Grid view" onClick={() => setView("grid")}><LayoutGrid size={15} aria-hidden="true" /></button>
+              <button type="button" aria-pressed={view === "list"} aria-label="List view" onClick={() => setView("list")}><List size={15} aria-hidden="true" /></button>
+            </div>
           </div>
         </header>
-        <div className={`${styles["trainers-panel-body"]} ${styles["trainers-filter-row"]}`}>
-          <div>
-            <label className={ui["ui-label"]} htmlFor="trainer-search">Search</label>
-            <input id="trainer-search" type="search" className={ui["ui-input"]} placeholder="Name, email or phone" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          <div>
-            <label className={ui["ui-label"]} htmlFor="trainer-technology">Technology</label>
-            <input id="trainer-technology" type="search" className={ui["ui-input"]} placeholder="For example Java" value={technology} maxLength={200} onChange={(e) => setTechnology(e.target.value)} />
-          </div>
-          <div>
-            <label className={ui["ui-label"]} htmlFor="trainer-availability">Availability</label>
-            <select id="trainer-availability" className={ui["ui-select"]} value={availability} onChange={(e) => setAvailability(e.target.value as typeof availability)}>
-              <option value="">All</option>
-              {AVAILABILITY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className={ui["ui-label"]} htmlFor="trainer-sort">Sort by</label>
-            <select id="trainer-sort" className={ui["ui-select"]} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
-              {SORTS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-            </select>
-          </div>
-        </div>
 
         {query.isPending && <div className={styles["trainers-panel-body"]}><LoadingSkeleton rows={6} label="Loading trainers" /></div>}
         {failure && failure.kind !== "cancelled" && (
@@ -144,9 +138,37 @@ function TrainerListContent({ userId }: { userId: string }) {
             {failure.kind === "forbidden" ? <ForbiddenPanel message={failure.message} /> : <ErrorPanel title="Trainers could not be loaded" message={failure.message} onRetry={() => void query.refetch()} />}
           </div>
         )}
-        {data && data.items.length === 0 && <div className={styles["trainers-empty"]}>{filtered ? "No trainers match these filters." : "No trainers have been added yet."}</div>}
-        {data && data.items.length > 0 && (
-          <div className={`${styles["trainers-card-grid"]} ${view === "list" ? styles["trainers-card-grid-list"] : ""}`}>
+        {data && view === "list" && (
+          <table className={styles["trainers-table"]}>
+            <thead>
+              <tr><th scope="col">Trainer</th><th scope="col">Technologies</th><th scope="col">Experience</th><th scope="col">Availability</th><th scope="col">Rating</th><th scope="col">Daily rate</th><th scope="col">Action</th></tr>
+            </thead>
+            <tbody>
+              {data.items.length === 0 && (
+                <tr><td className={styles["trainers-empty"]} colSpan={7}>{filtered ? "No trainers match these filters." : "No trainers have been added yet."}</td></tr>
+              )}
+              {data.items.map((trainer) => (
+                <tr key={trainer.id}>
+                  <td data-label="Trainer">
+                    <div className={styles["trainers-name-cell"]}>
+                      <span className={styles["trainers-initials"]} aria-hidden="true">{initialsOf(trainerName(trainer))}</span>
+                      <div><Link className={styles["trainers-link"]} href={`/sales-crm/trainers/${trainer.id}`}>{trainerName(trainer)}</Link><div className={styles["trainers-muted"]}>{trainer.location || "Location not recorded"}</div></div>
+                    </div>
+                  </td>
+                  <td data-label="Technologies"><div className={styles["trainers-tags"]}>{trainer.technologies.slice(0, 3).map((item) => <span className={styles["trainers-tag"]} key={item}>{item}</span>)}{trainer.technologies.length > 3 && <span className={styles["trainers-tag"]}>+{trainer.technologies.length - 3}</span>}</div></td>
+                  <td data-label="Experience">{experienceText(trainer.experienceYears)}</td>
+                  <td data-label="Availability"><span className={`${styles["trainers-chip"]} ${styles[`trainers-chip-${availabilityTone(trainer.availability)}`]}`}>{availabilityLabel(trainer.availability)}</span></td>
+                  <td data-label="Rating"><span className={styles["trainers-rating"]}>{ratingText(trainer.averageRating, trainer.reviewCount)}</span></td>
+                  <td data-label="Daily rate"><RateText canViewRate={trainer.canViewRate} dailyRate={trainer.dailyRate} /></td>
+                  <td data-label="Action"><Link className={styles["trainers-link"]} href={`/sales-crm/trainers/${trainer.id}`}>View profile</Link></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {data && data.items.length === 0 && view === "grid" && <div className={styles["trainers-empty"]}>{filtered ? "No trainers match these filters." : "No trainers have been added yet."}</div>}
+        {data && data.items.length > 0 && view === "grid" && (
+          <div className={styles["trainers-card-grid"]}>
             {data.items.map((trainer) => (
               <article className={styles["trainers-card"]} key={trainer.id}>
                 <div className={styles["trainers-card-heading"]}>
@@ -166,7 +188,7 @@ function TrainerListContent({ userId }: { userId: string }) {
                   {trainer.technologies.length > 4 && <span className={styles["trainers-tag"]}>+{trainer.technologies.length - 4}</span>}
                 </div>
                 <div className={styles["trainers-card-footer"]}>
-                  <span>Daily rate: {trainer.dailyRate === null ? <span className={styles["trainers-hidden"]}>Hidden</span> : <strong>{formatMoney(trainer.dailyRate)}</strong>}</span>
+                  <span>Daily rate: <RateText canViewRate={trainer.canViewRate} dailyRate={trainer.dailyRate} /></span>
                   <Link className={styles["trainers-link"]} href={`/sales-crm/trainers/${trainer.id}`}>View profile</Link>
                 </div>
               </article>

@@ -146,6 +146,16 @@
   margin: 0;
 }
 
+.lead-archive-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  min-height: 44px;
+}
+
+.lead-archive-control .lead-field-error-text { margin-right: auto; }
+
 @media (min-width: 1024px) {
   .lead-detail-layout {
     grid-template-columns: minmax(360px, 420px) minmax(0, 1fr);
@@ -174,20 +184,31 @@
 .lead-tabs-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 0;
   min-width: 0;
 }
 
-.lead-tabs-panel :global(.ui-card-header),
-.lead-tabs-panel :global(.ui-card-body) {
+.lead-tabs-panel :global(.ui-card-header) {
   padding: 12px;
+}
+
+.lead-tabs-panel :global(.ui-card-body) {
+  padding: var(--space-1) 12px 12px;
 }
 
 .lead-tab-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-1);
+}
+.lead-tab-header > :only-child { margin-left: auto; }
+
+.lead-followup-tab .lead-tab-header { margin-bottom: 0; }
+.lead-followup-tab .lead-timeline { padding-top: 0; }
+.lead-followup-tab .lead-timeline-date {
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) 0 var(--space-1) var(--lead-timeline-inset);
 }
 
 .lead-tab-title {
@@ -243,28 +264,47 @@
 .lead-field-grid {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  min-width: 0;
 }
 
+/* One label/value row: a fixed label column and a shrinkable value column, rows separated by a hairline. The label and the
+   value share one line-height and align on their first baseline, so a wrapped label or value never pushes the other off. */
 .lead-field-row {
   display: grid;
-  grid-template-columns: 120px 1fr;
-  gap: var(--space-3);
-  align-items: start;
+  grid-template-columns: var(--lead-field-label-width, 128px) minmax(0, 1fr);
+  column-gap: var(--space-3);
+  align-items: baseline;
+  min-height: 36px;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border-light);
+}
+
+.lead-field-row:last-child {
+  border-bottom: 0;
 }
 
 .lead-field-label {
   font-size: var(--text-sm);
+  line-height: 1.4;
   color: var(--color-text-muted);
   font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* Nothing recorded: a plain muted value, not a warning. */
+.lead-field-value.lead-field-empty {
+  color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .lead-field-value {
+  min-width: 0;
   font-size: var(--text-sm);
   color: var(--color-text-primary);
   font-weight: 500;
   overflow-wrap: anywhere;
   word-break: break-word;
+  line-height: 1.4;
 }
 
 .lead-field-edit-sm {
@@ -420,8 +460,8 @@
 }
 
 .lead-field-reminder {
-  background: var(--color-danger-soft);
-  border: 1px solid color-mix(in srgb, var(--color-danger) 52%, transparent);
+  background: var(--color-warning-soft);
+  border: 1px dashed color-mix(in srgb, var(--color-warning) 55%, var(--color-border));
 }
 
 .lead-field-value.lead-field-reminder {
@@ -432,6 +472,10 @@
   border-radius: var(--radius-md);
   padding: var(--space-1) var(--space-2);
   color: var(--color-text-primary);
+}
+
+@media (max-width: 480px) {
+  .lead-field-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); align-items: stretch; }
 }
 
 .lead-multiselect {
@@ -544,9 +588,20 @@
 .lead-w-40 { width: 40px; }
 .lead-tag-container { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
 .lead-tag { padding: 0 4px; }
-.lead-tab-custom-container { display: flex; gap: var(--space-2); margin-bottom: var(--space-4); border-bottom: 1px solid var(--color-border); padding-bottom: var(--space-2); }
+.lead-activity-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-1); border-bottom: 1px solid var(--color-border); padding-bottom: var(--space-1); min-width: 0; }
+.lead-tab-custom-container { display: flex; align-items: center; gap: var(--space-2); min-width: 0; overflow-x: auto; }
+.lead-activity-actions { display: flex; align-items: center; gap: var(--space-2); flex: 0 0 auto; }
 .lead-tab-custom { padding: 4px 12px; border: none; background: transparent; border-radius: var(--radius-sm); cursor: pointer; color: var(--color-text-primary); }
 .lead-tab-custom.active { background: var(--color-surface-hover); }
+
+@media (max-width: 720px) {
+  .lead-activity-toolbar { align-items: stretch; flex-direction: column; }
+  .lead-activity-actions { justify-content: flex-end; }
+}
+.lead-activity-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-2); padding: var(--space-3); background: var(--color-bg-elevated); border-radius: var(--radius-md); margin: var(--space-2) 0; border: 1px solid var(--color-border); }
+.lead-activity-detail { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lead-activity-detail-label { font-size: var(--text-xs); color: var(--color-text-muted); font-weight: 500; overflow-wrap: anywhere; }
+.lead-activity-detail-value { font-size: var(--text-sm); color: var(--color-text-primary); overflow-wrap: anywhere; }
 /* Bulk Actions */
 .lead-bulk-action-bar {
   padding: 8px 16px;
@@ -668,6 +723,8 @@
   min-width: 0;
   padding-top: 8px;
 }
+
+.lead-profile-heading input { width: 100%; }
 
 .lead-profile-heading .lead-company {
   line-height: 1.15;
@@ -861,7 +918,9 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
-  padding: var(--space-1) 0;
+  /* Breathing room: the menu pads its items and the items are separated, so they never touch each other or the edge. */
+  padding: var(--space-2);
+  gap: var(--space-1);
   display: flex;
   flex-direction: column;
   opacity: 0;
@@ -872,6 +931,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: 36px;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
   padding: var(--space-2) var(--space-3);
   background: transparent;
   border: none;
@@ -887,10 +949,36 @@
   background-color: var(--color-surface-hover);
 }
 
+.lead-action-item:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+  background-color: var(--color-surface-hover);
+}
+
 .lead-action-item:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* The archive action: visibly different, from theme tokens only. */
+.lead-action-item--danger { color: var(--color-error); }
+.lead-action-item--danger:hover:not(:disabled),
+.lead-action-item--danger:focus-visible { background-color: var(--color-danger-soft); }
+.lead-action-separator { height: 1px; margin: var(--space-1) 0; background: var(--color-border); flex: 0 0 auto; }
+
+/* Active / Archived switch and the read-only archived view */
+.lead-view-switch { display: inline-flex; width: fit-content; align-self: flex-start; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); margin-bottom: var(--space-4); }
+.lead-view-switch button { min-height: 36px; padding: var(--space-1) var(--space-4); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-text-secondary); font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
+.lead-view-switch button[aria-pressed="true"] { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; }
+.lead-view-switch button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.lead-archived-view { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.lead-archived-note { margin: 0; color: var(--color-text-secondary); font-size: var(--text-sm); }
+.lead-archived-search { max-width: 420px; }
+.lead-archived-search input { width: 100%; }
+.lead-archived-table { min-width: 720px; }
+.lead-archived-row { cursor: default; }
+.lead-archived-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); color: var(--color-text-secondary); font-size: var(--text-sm); }
+.lead-archived-pager-buttons { display: flex; gap: var(--space-2); }
 
 .lead-action-item--active {
   background-color: var(--color-primary-soft);
@@ -1008,6 +1096,9 @@
    ============================================================ */
 
 .lead-timeline {
+  /* The marker column and its gap. The date heading is inset by the same amount so it lines up with the activity cards. */
+  --lead-timeline-marker: 24px;
+  --lead-timeline-inset: calc(var(--lead-timeline-marker) + var(--space-4));
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
@@ -1027,7 +1118,7 @@
   position: sticky;
   top: 0;
   background-color: var(--color-surface);
-  padding: var(--space-2) 0;
+  padding: var(--space-2) 0 var(--space-2) var(--lead-timeline-inset);
   z-index: 5;
 }
 
@@ -1044,7 +1135,7 @@
   position: absolute;
   top: var(--space-2);
   bottom: 0;
-  left: 11px;
+  left: calc(var(--lead-timeline-marker) / 2 - 1px);
   width: 2px;
   background-color: var(--color-border);
   z-index: 1;
@@ -1058,8 +1149,8 @@
 }
 
 .lead-timeline-marker {
-  width: 24px;
-  height: 24px;
+  width: var(--lead-timeline-marker);
+  height: var(--lead-timeline-marker);
   border-radius: 50%;
   background-color: var(--color-surface);
   border: 2px solid var(--color-border);
@@ -1466,6 +1557,7 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
+  justify-content: flex-end;
   margin-top: var(--space-2);
 }
 
@@ -1549,6 +1641,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
   margin-top: var(--space-3);
 }
 
@@ -1562,6 +1656,28 @@
   color: var(--color-success);
   font-size: var(--text-sm);
 }
+
+.lead-voice-recorder,
+.lead-voice-player {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hover);
+}
+.lead-voice-heading,
+.lead-voice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.lead-voice-heading { justify-content: space-between; font-weight: 600; color: var(--color-text-primary); }
+.lead-voice-heading small { color: var(--color-text-muted); font-weight: 400; }
+.lead-voice-controls audio { width: min(100%, 360px); height: 36px; }
+.lead-voice-controls button { display: inline-flex; align-items: center; gap: 6px; }
 
 .ownership-pipeline {
   margin-top: var(--space-5);

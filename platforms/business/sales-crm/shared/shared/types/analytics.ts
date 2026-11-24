@@ -70,7 +70,7 @@ export interface OverviewAnalytics {
 
 export interface ManagerAnalytics {
   filters: AnalyticsFilters;
-  kpis: { newLeadsAdded: number; callCount: number; connectedCalls: number; engagements: number; stageChanges: number; informationAdded: number };
+  kpis: { newLeadsAdded: number; newLeadsUnassigned?: number; callCount: number; connectedCalls: number; engagements: number; stageChanges: number; informationAdded: number };
   attentionCounts: { overdueTasks: number; missedTasks: number; pendingTasks: number; leadsWithNoTask: number; highScoreEngagements: number; informationAdded: number };
   followups: {
     onTime: number;

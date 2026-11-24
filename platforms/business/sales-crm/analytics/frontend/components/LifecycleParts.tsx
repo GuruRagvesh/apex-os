@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { LifecycleAnalytics } from "@apex/sales-crm-shared";
 import styles from "../styles/analytics-production.module.css";
 import { ANALYTICS_STAGES } from "../lib/analytics-view";
+import { HEATMAP_CELL_WIDTH, HEATMAP_LABEL_COLUMN, HEATMAP_STRONG_FROM, heatmapIntensity, heatmapTableWidth } from "../lib/heatmap-geometry";
 import { CardState } from "./AnalyticsCommon";
 
 export function LifecycleGrid({
@@ -65,31 +66,42 @@ export function LifecycleGrid({
     ...Array.from(lookup.values()).map((movement) => movement.count),
     1,
   );
+  const tableWidth = heatmapTableWidth(stages.length);
   return (
-    <div className={styles.heatmapScroll}>
-      <table className={`${styles.heatmap} ${styles.numericHeatmap}`}>
+    <div className={styles.heatmapScroll} role="region" aria-label="Stage movement heatmap" tabIndex={0}>
+      <table className={`${styles.heatmap} ${styles.numericHeatmap}`} style={{ width: tableWidth }}>
+        <caption className={styles.srOnly}>
+          Stage movements. Each row is the previous stage and each column is the new stage; a cell holds the number of movements and its share of that row&apos;s outgoing movements. The table scrolls sideways inside this region when it is wider than the page.
+        </caption>
+        <colgroup>
+          <col style={{ width: HEATMAP_LABEL_COLUMN }} />
+          {stages.map((stage) => (
+            <col key={stage} style={{ width: HEATMAP_CELL_WIDTH }} />
+          ))}
+          <col style={{ width: HEATMAP_CELL_WIDTH }} />
+        </colgroup>
         <thead>
           <tr>
-            <th>
+            <th scope="col">
               Previous stage ↓<br />
               New stage →
             </th>
             {stages.map((stage) => (
-              <th key={stage}>{stage}</th>
+              <th key={stage} scope="col">{stage}</th>
             ))}
-            <th className={styles.heatmapTotalHeading}>Total out</th>
+            <th scope="col" className={styles.heatmapTotalHeading}>Total out</th>
           </tr>
         </thead>
         <tbody>
           {stages.map((previous) => (
             <tr key={previous}>
-              <th>{previous}</th>
+              <th scope="row">{previous}</th>
               {stages.map((next) => {
                 const movement = lookup.get(`${previous}|${next}`);
                 const count = movement?.count ?? 0;
                 const rowTotal = rowTotals.get(previous) ?? 0;
                 const share = rowTotal ? (count / rowTotal) * 100 : 0;
-                const alpha = count ? 0.16 + (count / max) * 0.84 : 0;
+                const intensity = heatmapIntensity(count, max);
                 const direction = movement
                   ? movement.backward > movement.forward
                     ? "backward"
@@ -99,7 +111,9 @@ export function LifecycleGrid({
                   <td key={next}>
                     <button
                       disabled={!count}
-                      className={
+                      className={[
+                        count ? styles.heatmapHot : styles.heatmapZero,
+                        count && intensity >= HEATMAP_STRONG_FROM ? styles.heatmapStrong : "",
                         count
                           ? direction === "backward"
                             ? styles.heatmapBackward
@@ -109,15 +123,10 @@ export function LifecycleGrid({
                               ? styles.heatmapExit
                               : next === "Level 5" || next === "Level 6"
                                 ? styles.heatmapConversion
-                                : undefined
-                          : undefined
-                      }
-                      style={{
-                        backgroundColor: count
-                          ? `rgba(37, 99, 235, ${alpha})`
-                          : "#f3f7fc",
-                        color: alpha > 0.55 ? "#fff" : "#172033",
-                      }}
+                                : ""
+                          : "",
+                      ].filter(Boolean).join(" ")}
+                      style={count ? ({ "--hm-intensity": `${intensity}%` } as React.CSSProperties) : undefined}
                       onClick={() => onCell(previous, next)}
                       aria-label={`${previous} to ${next}: ${count} movements, ${share.toFixed(1)} percent of outgoing movements`}
                     >
@@ -134,7 +143,7 @@ export function LifecycleGrid({
             </tr>
           ))}
           <tr className={styles.heatmapTotalsRow}>
-            <th>Total in</th>
+            <th scope="row">Total in</th>
             {stages.map((stage) => (
               <td key={stage} className={styles.heatmapTotalCell}>
                 <strong>{columnTotals.get(stage) ?? 0}</strong>

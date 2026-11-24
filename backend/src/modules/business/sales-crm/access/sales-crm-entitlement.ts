@@ -37,6 +37,16 @@ export interface EntitlementUserInput {
   departmentDefaultAccess: boolean;
   /** The user's current open employment period, if any. */
   currentEmploymentPeriodId: string | null;
+  /**
+   * Sales CRM membership (allowlist): true only when the person has an ACTIVE sales_crm_members row. Required for everyone,
+   * ADMIN and SUPER_ADMIN included. Anything other than `true` (absent, false, unresolved) means no access: fail closed.
+   */
+  crmMember?: boolean;
+  /**
+   * The CRM-only department from the membership row. Replaces the global department for CRM scope only; it never changes the
+   * Apex profile and never grants access (membership plus the canonical role / department default still decide that).
+   */
+  crmDepartmentId?: string | null;
 }
 
 export interface EntitlementProfileInput {
@@ -135,7 +145,8 @@ function profileIsLive(profile: EntitlementProfileInput | null | undefined, user
 function roleScope(user: EntitlementUserInput, ctx: EntitlementScopeContext): SalesCrmScopeSnapshot {
   if (ADMIN_ROLES.includes(user.roleName)) return { level: 'COMPANY', departmentIds: [], teamIds: [], overridden: false };
   if (user.roleName === 'MANAGER') {
-    const ids = [...new Set([...(user.departmentId ? [user.departmentId] : []), ...ctx.managedDepartmentIds])];
+    const home = user.crmDepartmentId ?? user.departmentId;
+    const ids = [...new Set([...(home ? [home] : []), ...ctx.managedDepartmentIds])];
     return { level: 'DEPARTMENT', departmentIds: ids, teamIds: [], overridden: false };
   }
   if (user.roleName === 'TEAM_LEAD') {
@@ -182,6 +193,8 @@ export function evaluateSalesCrmEntitlement(
   now: Date,
 ): SalesCrmEntitlement {
   if (isAccountInactive(user, now)) return denied(user, now, 'ACCOUNT_INACTIVE', 'NONE', 'account.inactive');
+  // Membership is decided before role, so a global ADMIN / SUPER_ADMIN who is not a CRM member has no CRM access.
+  if (user.crmMember !== true) return denied(user, now, 'NOT_GRANTED', 'NONE', 'membership.not_member');
 
   if (ADMIN_ROLES.includes(user.roleName)) {
     return {

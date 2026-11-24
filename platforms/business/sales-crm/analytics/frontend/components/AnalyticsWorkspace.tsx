@@ -136,7 +136,7 @@ function AnalyticsContent({ userId }: { userId: string }) {
             className={styles.secondaryButton}
             onClick={() => setExportOpen(true)}
           >
-            <Download size={17} /> Export JSON
+            <Download size={17} /> Export report
           </button>
           <button
             className={styles.primaryButton}
@@ -667,7 +667,7 @@ function AnalyticsContent({ userId }: { userId: string }) {
           onLead={(id) => router.push(`/sales-crm/leads?leadId=${encodeURIComponent(id)}`)}
         />
       )}
-      {exportOpen && <ExportAnalyticsDialog filters={filters} onClose={() => setExportOpen(false)} />}
+      {exportOpen && <ExportAnalyticsDialog filters={filters} options={options} onClose={() => setExportOpen(false)} />}
     </main>
   );
 }

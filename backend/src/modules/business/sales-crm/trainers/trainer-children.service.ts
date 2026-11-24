@@ -12,8 +12,9 @@ import { CreateTrainerActivityDto } from './dto/create-trainer-activity.dto';
 import { CreateTrainerFeedbackDto } from './dto/create-trainer-feedback.dto';
 import { RegisterTrainerDocumentDto } from './dto/register-trainer-document.dto';
 import { TrainerAccessPolicy } from './trainer-access.policy';
+import { CRM_PERSON } from '../common/sales-crm-person';
 
-const CREATED_BY = { select: { id: true, name: true } } as const;
+const CREATED_BY = CRM_PERSON;
 
 /**
  * Trainer activities, feedback and document links (WP-13 slice 5), ported from the standalone CRM's TrainersService

@@ -235,7 +235,14 @@ export function CompanyPowerBiChart({
   const ticks = [0, 0.25, 0.5, 0.75, 1];
 
   if (!rows.length)
-    return <CardState message="No companies match the selected filters." />;
+    return (
+      <section className={`${styles.chartCard} ${styles.companyBiCard}`}>
+        <div className={styles.cardHeader}>
+          <div><h3>Company-based analysis</h3></div>
+        </div>
+        <CardState message="No companies match the selected filters." />
+      </section>
+    );
 
   return (
     <section className={`${styles.chartCard} ${styles.companyBiCard}`}>
@@ -453,12 +460,8 @@ export function CompanyTables({
         </div>
       </div>
       {mode === "requirements" ? (
-        <>
-          {!data.requirementContributors.length ? (
-            <CardState message="No requirements match the selected filters." />
-          ) : (
-            <div className={styles.tableScroll}>
-              <table>
+        <div className={styles.tableScroll}>
+          <table>
                 <thead>
                   <tr>
                     <th>Company</th>
@@ -472,6 +475,9 @@ export function CompanyTables({
                   </tr>
                 </thead>
                 <tbody>
+                  {!data.requirementContributors.length && (
+                    <tr><td colSpan={8}><CardState message="No requirements match the selected filters." /></td></tr>
+                  )}
                   {visibleRequirements.map((row) => (
                     <tr key={row.companyId}>
                       <td>
@@ -502,17 +508,11 @@ export function CompanyTables({
                     </tr>
                   ))}
                 </tbody>
-              </table>
-            </div>
-          )}
-        </>
+          </table>
+        </div>
       ) : (
-        <>
-          {!data.companyWiseLeads.length ? (
-            <CardState message="No companies match the selected filters." />
-          ) : (
-            <div className={styles.tableScroll}>
-              <table>
+        <div className={styles.tableScroll}>
+          <table>
                 <thead>
                   <tr>
                     <th>Company</th>
@@ -524,6 +524,9 @@ export function CompanyTables({
                   </tr>
                 </thead>
                 <tbody>
+                  {!data.companyWiseLeads.length && (
+                    <tr><td colSpan={6}><CardState message="No companies match the selected filters." /></td></tr>
+                  )}
                   {visibleCompanies.map((row) => (
                     <tr key={row.companyId}>
                       <td>
@@ -546,10 +549,8 @@ export function CompanyTables({
                     </tr>
                   ))}
                 </tbody>
-              </table>
-            </div>
-          )}
-        </>
+          </table>
+        </div>
       )}
     </section>
   );

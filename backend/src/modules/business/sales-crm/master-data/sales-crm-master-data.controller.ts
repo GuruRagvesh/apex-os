@@ -16,7 +16,7 @@ export class SalesCrmMasterDataController {
 
   @Get()
   @RequireSalesCrmAction('database.view')
-  list(@Param('collection') value: string, @Query() query: SalesCrmMasterListQueryDto) { return this.service.list(this.collection(value), query); }
+  list(@Param('collection') value: string, @Query() query: SalesCrmMasterListQueryDto, @CurrentUser() actor: any) { return this.service.list(this.collection(value), query, actor); }
 
   @Post()
   @RequireSalesCrmAction('database.manage')

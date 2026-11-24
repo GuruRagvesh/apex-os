@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, type RequirementQueueView } from "@apex/sales-crm-shared";
@@ -17,14 +17,14 @@ const PAGE_SIZE = 25;
 export const requirementHref = (id: string) => `/sales-crm/requirements-sourcing/${id}`;
 
 /** The sourcing queue (`sourcing.work`). Budgets and rates are shown exactly as the server sent them: "Hidden" when null. */
-export default function SourcingQueue() {
+export default function SourcingQueue({ headerActions }: { headerActions?: ReactNode }) {
   const { user } = useAuth();
   const userId = user?.id ?? "";
   // Keyed by person: an account switch drops the cached rows and the filters of the previous person.
-  return <SourcingQueueContent key={userId} userId={userId} />;
+  return <SourcingQueueContent key={userId} userId={userId} headerActions={headerActions} />;
 }
 
-function SourcingQueueContent({ userId }: { userId: string }) {
+function SourcingQueueContent({ userId, headerActions }: { userId: string; headerActions?: ReactNode }) {
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const canWork = actions.includes("sourcing.work");
   const [view, setView] = useState<RequirementQueueView>("all");
@@ -58,13 +58,6 @@ function SourcingQueueContent({ userId }: { userId: string }) {
 
   return (
     <div className={styles["req-page"]}>
-      <div className={styles["req-header"]}>
-        <div>
-          <h1 className={styles["req-title"]}>Requirements &amp; Sourcing</h1>
-          <p className={styles["req-subtitle"]}>Requirements waiting for trainers, and the trainers under review</p>
-        </div>
-      </div>
-
       <section className={styles["req-sourcing-summary"]} aria-label="Sourcing summary" aria-busy={query.isPending}>
         {summaryCards.map((card) => (
           <button key={card.view} type="button" className={styles["req-summary-card"]} aria-pressed={view === card.view} onClick={() => setView(card.view)} disabled={!data}>
@@ -74,36 +67,45 @@ function SourcingQueueContent({ userId }: { userId: string }) {
         ))}
       </section>
 
-      <section className={styles["req-panel"]} aria-label="Sourcing queue">
-        <div className={`${styles["req-panel-body"]} ${styles["req-filter-row"]}`}>
-          <div>
+      <section className={styles["req-queue-toolbar"]} aria-label="Sourcing queue controls">
+        <div className={styles["req-queue-filters"]}>
+          <div className={styles["req-filter-search"]}>
+            <label className={ui["ui-label"]} htmlFor="requirement-search">Search</label>
+            <input id="requirement-search" type="search" className={ui["ui-input"]} placeholder="Title or code" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <div className={styles["req-filter-status"]}>
             <label className={ui["ui-label"]} htmlFor="requirement-status-filter">Status</label>
             <select id="requirement-status-filter" className={ui["ui-select"]} value={view} onChange={(event) => setView(event.target.value as RequirementQueueView)}>
               {QUEUE_VIEWS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </div>
-          <div>
-            <label className={ui["ui-label"]} htmlFor="requirement-search">Search</label>
-            <input id="requirement-search" type="search" className={ui["ui-input"]} placeholder="Title or code" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          <div role="group" aria-label="Queue layout" className={styles["req-view-toggle"]}>
-            <button type="button" aria-pressed={layout === "table"} onClick={() => setLayout("table")}>Table</button>
-            <button type="button" aria-pressed={layout === "cards"} onClick={() => setLayout("cards")}>Cards</button>
-          </div>
         </div>
+        {headerActions && <div className={styles["req-queue-navigation"]}>{headerActions}</div>}
+        <div role="group" aria-label="Queue layout" className={styles["req-view-toggle"]}>
+          <button type="button" aria-pressed={layout === "table"} onClick={() => setLayout("table")}>Table</button>
+          <button type="button" aria-pressed={layout === "cards"} onClick={() => setLayout("cards")}>Cards</button>
+        </div>
+      </section>
 
+      <section className={styles["req-panel"]} aria-label="Sourcing queue">
         {query.isPending && <div className={styles["req-panel-body"]}><LoadingSkeleton rows={6} label="Loading requirements" /></div>}
         {failure && failure.kind !== "cancelled" && (
           <div className={styles["req-panel-body"]}>
             {failure.kind === "forbidden" ? <ForbiddenPanel message={failure.message} /> : <ErrorPanel title="The queue could not be loaded" message={failure.message} onRetry={() => void query.refetch()} />}
           </div>
         )}
-        {data && data.items.length === 0 && <div className={styles["req-empty"]}>{term || view !== "all" ? "No requirements match these filters." : "Nothing is waiting for sourcing."}</div>}
-        {data && data.items.length > 0 && layout === "table" && (
+        {data && layout === "table" && (
           <div className={styles["req-table-wrap"]}>
             <table className={styles["req-table"]}>
               <thead><tr><th>Requirement</th><th>Client / POC</th><th>Trainer selection</th><th>PO</th><th>Status</th><th>Decision</th></tr></thead>
               <tbody>
+                {data.items.length === 0 && (
+                  <tr>
+                    <td className={styles["req-empty"]} colSpan={6}>
+                      {term || view !== "all" ? "No requirements match these filters." : "Nothing is waiting for sourcing."}
+                    </td>
+                  </tr>
+                )}
                 {data.items.map((item) => {
                   const profileCount = item.trainerCounts.selected + item.trainerCounts.reviewing + item.trainerCounts.approved;
                   const displayedStatus = item.isDelayed ? "Delayed" : item.sourcingStatus;
@@ -122,6 +124,7 @@ function SourcingQueueContent({ userId }: { userId: string }) {
             </table>
           </div>
         )}
+        {data && data.items.length === 0 && layout === "cards" && <div className={styles["req-empty"]}>{term || view !== "all" ? "No requirements match these filters." : "Nothing is waiting for sourcing."}</div>}
         {data && data.items.length > 0 && layout === "cards" && (
           <div className={styles["req-list"]}>
             {data.items.map((item) => (

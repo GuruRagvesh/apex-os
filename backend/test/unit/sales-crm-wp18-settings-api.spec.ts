@@ -57,8 +57,8 @@ describe('WP-18 settings API: validation and wiring (the access guard has its ow
     });
 
     it.each([
-      ['getConfiguration', 'crm.workspace.open'],
-      ['getCompanyProfile', 'crm.workspace.open'],
+      ['getConfiguration', 'crm.settings.manage'],
+      ['getCompanyProfile', 'crm.settings.manage'],
       ['updateConfiguration', 'crm.settings.manage'],
       ['configurationVersions', 'crm.settings.manage'],
       ['configurationVersion', 'crm.settings.manage'],

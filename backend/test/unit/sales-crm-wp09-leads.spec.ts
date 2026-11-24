@@ -5,7 +5,7 @@ import { SalesCrmIdempotencyService } from '../../src/modules/business/sales-crm
 import { LeadOwnershipRecorder } from '../../src/modules/business/sales-crm/leads/lead-ownership.recorder';
 import { admin, crmUser, leadPolicy, leadRow } from '../helpers/sales-crm-wp09-fixtures';
 
-function build(options: { lead?: any; phoneRow?: any; legacyPhoneLead?: any; others?: any[]; candidate?: any; ownerUser?: any; clientExists?: boolean; updateCount?: number } = {}) {
+function build(options: { lead?: any; phoneRow?: any; legacyPhoneLead?: any; others?: any[]; candidate?: any; ownerUser?: any; clientExists?: boolean; updateCount?: number; eligible?: boolean } = {}) {
   const lead = options.lead ?? leadRow();
   const calls: string[] = [];
   const tx: any = {
@@ -40,16 +40,20 @@ function build(options: { lead?: any; phoneRow?: any; legacyPhoneLead?: any; oth
   const access: any = {
     buildLeadWhereForUser: jest.fn(async () => ({ deletedAt: null })),
     findAccessibleLead: jest.fn(async () => lead),
+    buildLeadReadWhereForUser: jest.fn(async () => ({ deletedAt: null })),
+    findDirectoryLead: jest.fn(async () => lead),
+    leadScopeFlags: jest.fn(async (ids: string[]) => ({ record: new Set(ids), write: new Set(ids) })),
     assertCanDeleteLead: jest.fn(async (user: any) => { if (!['ADMIN', 'SUPER_ADMIN'].includes(user.role.name)) throw new ForbiddenException('Only admins can delete leads'); }),
     assertCanChangeLeadOwner: jest.fn(async () => undefined),
     assertCanBulkManageLeads: jest.fn(async () => undefined),
   };
   const eventLogger: any = { log: jest.fn(async () => undefined) };
   const events: any = { record: jest.fn(async () => [{ userId: 'n1' }]), deliverAfterCommit: jest.fn(() => calls.push('deliver')) };
+  const eligibility = { assertEligible: jest.fn(async () => { if (options.eligible === false) throw new BadRequestException({ code: 'SALES_CRM_OWNER_NOT_ELIGIBLE', message: 'New owner cannot own leads' }); }) };
   const recorder = new LeadOwnershipRecorder();
   const recorderSpy = jest.spyOn(recorder, 'record').mockResolvedValue(undefined);
-  const service = new LeadsService(prisma, access, new AccessPolicyService(prisma), eventLogger, leadPolicy(), events, recorder, { assertEligible: jest.fn(async () => undefined) } as any, new SalesCrmIdempotencyService(prisma as any));
-  return { service, prisma, tx, access, events, eventLogger, recorderSpy, calls, lead };
+  const service = new LeadsService(prisma, access, new AccessPolicyService(prisma), eventLogger, leadPolicy(), events, recorder, eligibility as any, new SalesCrmIdempotencyService(prisma as any));
+  return { service, prisma, tx, access, events, eventLogger, recorderSpy, calls, lead, eligibility };
 }
 
 const standard = { company: 'Acme', poc: 'Asha', email: 'Asha@Acme.test', phone: '+91 90000 00001' };
@@ -82,19 +86,19 @@ describe('WP-09 leads service', () => {
       await ctx.service.findAll({ page: 1, sortBy: 'leadScore' }, owner);
       expect(ctx.prisma.lead.findMany.mock.calls[2][0].orderBy[0]).toEqual({ score: { sort: 'desc', nulls: 'last' } });
     });
-    it('asks the scope service for the where clause with the caller and the filters, and redacts the rows', async () => {
+    it('asks the shared-directory builder for the where clause with the caller and the filters, and redacts the rows', async () => {
       const ctx = build();
       const result: any = await ctx.service.findAll({ leadStage: 'Cold' } as any, crmUser('u9'));
-      expect(ctx.access.buildLeadWhereForUser).toHaveBeenCalledWith({ leadStage: 'Cold' }, expect.objectContaining({ id: 'u9' }));
+      expect(ctx.access.buildLeadReadWhereForUser).toHaveBeenCalledWith({ leadStage: 'Cold' }, expect.objectContaining({ id: 'u9' }));
       expect(result[0].email).toBeNull();
     });
   });
 
   describe('detail', () => {
-    it('reads with the read intent (404 when hidden) and shapes the detail view', async () => {
+    it('reads through the shared directory (404 when hidden) and shapes the detail view', async () => {
       const ctx = build();
       const view: any = await ctx.service.findOne('l1', owner);
-      expect(ctx.access.findAccessibleLead).toHaveBeenCalledWith('l1', owner, expect.anything(), 'read');
+      expect(ctx.access.findDirectoryLead).toHaveBeenCalledWith('l1', owner, expect.anything());
       expect(view.id).toBe('l1');
     });
   });
@@ -278,6 +282,71 @@ describe('WP-09 leads service', () => {
       const ctx = build();
       ctx.access.assertCanChangeLeadOwner.mockRejectedValueOnce(new ForbiddenException('You do not have permission to reassign this lead'));
       await expect(ctx.service.reassignOwner('l1', { ownerId: 'u2' }, crmUser('u9'))).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  describe('direct ownership transfer (the approval flow was removed on purpose)', () => {
+    it('checks authority on the lead first, so an unauthorised caller changes nothing and is never asked about eligibility', async () => {
+      const ctx = build();
+      ctx.access.assertCanChangeLeadOwner.mockRejectedValueOnce(new ForbiddenException('nope'));
+      await expect(ctx.service.reassignOwner('l1', { ownerId: 'u2' }, crmUser('u9'))).rejects.toBeInstanceOf(ForbiddenException);
+      expect(ctx.eligibility.assertEligible).not.toHaveBeenCalled();
+      expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+      expect(ctx.eventLogger.log).not.toHaveBeenCalled();
+    });
+    it('asks the eligibility service about the new owner and refuses an ineligible one with nothing written', async () => {
+      const ctx = build({ eligible: false });
+      const error: any = await ctx.service.reassignOwner('l1', { ownerId: 'u2' }, admin()).catch((e) => e);
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect(error.getResponse().code).toBe('SALES_CRM_OWNER_NOT_ELIGIBLE');
+      expect(ctx.eligibility.assertEligible).toHaveBeenCalledWith('u2', 'New owner');
+      expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+      expect(ctx.recorderSpy).not.toHaveBeenCalled();
+      expect(ctx.events.record).not.toHaveBeenCalled();
+      expect(ctx.eventLogger.log).not.toHaveBeenCalled();
+    });
+    it('takes effect at once: no pending request, one transaction, history in it, delivery only after commit', async () => {
+      const ctx = build();
+      await ctx.service.reassignOwner('l1', { ownerId: 'u2', reason: 'Territory change' }, admin());
+      expect(ctx.calls).toEqual(['begin', 'commit', 'deliver']);
+      expect(ctx.tx.lead.updateMany).toHaveBeenCalledTimes(1);
+      expect(ctx.recorderSpy).toHaveBeenCalledTimes(1);
+    });
+    it('notifies only the new owner and writes the operational audit entry with both ends of the move', async () => {
+      const ctx = build();
+      await ctx.service.reassignOwner('l1', { ownerId: 'u2' }, admin());
+      expect(ctx.events.record).toHaveBeenCalledWith(ctx.tx, expect.objectContaining({
+        eventType: 'lead.owner_changed', explicitTargetUserIds: ['u2'], metadata: { fromOwnerId: 'u1', toOwnerId: 'u2' },
+      }));
+      expect(ctx.eventLogger.log).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'admin', entityType: 'Lead', entityId: 'l1', fromState: 'u1', toState: 'u2' }));
+    });
+    it('creates no ownership-approval request, approval row or approval event (single and bulk)', async () => {
+      const single = build();
+      await single.service.reassignOwner('l1', { ownerId: 'u2', reason: 'Territory change' }, admin());
+      const bulk = build();
+      await bulk.service.bulkUpdate({ leadIds: ['a', 'b'], ownerId: 'u2' }, admin());
+      for (const ctx of [single, bulk]) {
+        const types = ctx.events.record.mock.calls.map((call: any[]) => call[1].eventType);
+        expect(types.length).toBeGreaterThan(0);
+        expect(new Set(types)).toEqual(new Set(['lead.owner_changed']));
+        expect(types.some((t: string) => t.includes('owner_transfer'))).toBe(false);
+        expect(Object.keys(ctx.tx).filter((key) => /ownership|approval|transferRequest/i.test(key))).toEqual([]);
+        expect(Object.keys(ctx.prisma).filter((key) => /ownership|approval|transferRequest/i.test(key))).toEqual([]);
+      }
+    });
+    it('bulk reassignment writes history and a new-owner-only event for every lead it moves', async () => {
+      const ctx = build();
+      ctx.prisma.lead.findMany.mockResolvedValueOnce([{ id: 'a', ownerId: 'u1', leadStage: 'Created' }, { id: 'b', ownerId: 'u1', leadStage: 'Created' }]);
+      await ctx.service.bulkUpdate({ leadIds: ['a', 'b'], ownerId: 'u2', reason: 'Bulk move' }, admin());
+      expect(ctx.recorderSpy).toHaveBeenCalledTimes(2);
+      expect(ctx.events.record).toHaveBeenCalledTimes(2);
+      for (const call of ctx.events.record.mock.calls) expect(call[1]).toMatchObject({ eventType: 'lead.owner_changed', explicitTargetUserIds: ['u2'] });
+      expect(ctx.eventLogger.log).toHaveBeenCalledTimes(2);
+    });
+    it('the bulk route applies the same eligibility gate before writing', async () => {
+      const ctx = build({ eligible: false });
+      await expect(ctx.service.bulkUpdate({ leadIds: ['l1'], ownerId: 'u2' }, admin())).rejects.toBeInstanceOf(BadRequestException);
+      expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
     });
   });
 

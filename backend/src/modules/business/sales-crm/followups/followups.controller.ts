@@ -1,11 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
 import { RequireSalesCrmAccess, RequireSalesCrmAction } from '../access/sales-crm-access.guard';
 import { CompleteFollowupDto } from './dto/complete-followup.dto';
 import { CreateFollowupDto } from './dto/create-followup.dto';
 import { UpdateFollowupDto } from './dto/update-followup.dto';
 import { FollowupsService } from './followups.service';
+import { FollowupVoiceNotesService } from './followup-voice-notes.service';
 
 // Authentication and Sales CRM workspace access apply to the whole class; each
 // route adds its typed action. Record scope and owner/admin rules live in
@@ -16,7 +19,7 @@ import { FollowupsService } from './followups.service';
 @RequireSalesCrmAccess()
 @Controller('sales-crm')
 export class FollowupsController {
-  constructor(private readonly followups: FollowupsService) {}
+  constructor(private readonly followups: FollowupsService, private readonly voiceNotes: FollowupVoiceNotesService) {}
 
   @Get('leads/:id/followups')
   @RequireSalesCrmAction('leads.view')
@@ -46,6 +49,28 @@ export class FollowupsController {
   @RequireSalesCrmAction('followups.manage')
   complete(@Param('id') id: string, @Param('followupId') followupId: string, @Body() dto: CompleteFollowupDto, @CurrentUser() user: any) {
     return this.followups.complete(id, followupId, dto, user);
+  }
+
+  @Post('leads/:id/followups/:followupId/voice-note')
+  @RequireSalesCrmAction('followups.manage')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 2, parts: 4 } }))
+  uploadVoiceNote(@Param('id') id: string, @Param('followupId') followupId: string, @UploadedFile() file: Express.Multer.File | undefined, @Body('durationSeconds') durationSeconds: string | undefined, @CurrentUser() user: any) {
+    return this.voiceNotes.upload(id, followupId, file, durationSeconds, user);
+  }
+
+  @Get('leads/:id/followups/:followupId/voice-note')
+  @RequireSalesCrmAction('leads.view')
+  async readVoiceNote(@Param('id') id: string, @Param('followupId') followupId: string, @CurrentUser() user: any, @Res({ passthrough: true }) response: Response) {
+    const result = await this.voiceNotes.read(id, followupId, user);
+    response.set({ 'Content-Type': result.mimeType, 'Content-Length': String(result.sizeBytes), 'Content-Disposition': `inline; filename="${result.fileName.replace(/["\\\r\n]/g, '_')}"`, 'Cache-Control': 'private, no-store' });
+    return new StreamableFile(result.buffer);
+  }
+
+  @Delete('leads/:id/followups/:followupId/voice-note')
+  @RequireSalesCrmAction('followups.manage')
+  removeVoiceNote(@Param('id') id: string, @Param('followupId') followupId: string, @CurrentUser() user: any) {
+    return this.voiceNotes.remove(id, followupId, user);
   }
 
   @Patch('followups/:id')

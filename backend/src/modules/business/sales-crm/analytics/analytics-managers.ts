@@ -1,6 +1,7 @@
 import { MoneyRule } from '../dashboard/dashboard-formulas';
 import { ANALYTICS_ACTIVE_STAGES, FOLLOWUP_OVERDUE_MS } from './analytics.constants';
-import { classifyFollowup, completedFollowupId, informationAddedCount, isConnectedCall, isEngagementActivity, isLeadCreation, leader, percentage } from './analytics-metrics';
+import { classifyFollowup, completedFollowupId, informationAddedCount, isConnectedCall, isEngagementActivity, leader, percentage } from './analytics-metrics';
+import { UNASSIGNED_PERSON_ID, UNASSIGNED_PERSON_NAME, canonicalNewLeads, newLeadsByCreator } from './analytics-new-leads';
 import { money } from './analytics-overview';
 import { Period, bucketOfDay, inPeriod, localDateKey, patternGranularity } from './analytics-time';
 import { AActivity, ADeal, AFollowup, ALead, AnalyticsPerson } from './analytics.types';
@@ -61,8 +62,11 @@ export function computeManagers(input: {
   wonDeals: ManagerWonDeal[];
   /** Leads scored 80+ with an engagement in the period, when the caller already asked the database; otherwise read from each lead's activities. */
   highScoreLeadIds?: Set<string>;
+  /** Creator of each lead's earliest creation activity, for leads whose own creator is missing (see `canonicalNewLeads`). */
+  creationActors?: ReadonlyMap<string, string | null>;
+  employeeId?: string | null;
 }) {
-  const { leads, period, now, timezone, rule, filters, trackedPeople, activities, followups, wonDeals, highScoreLeadIds } = input;
+  const { leads, period, now, timezone, rule, filters, trackedPeople, activities, followups, wonDeals, highScoreLeadIds, creationActors, employeeId } = input;
   const inP = (date: Date) => inPeriod(date, period);
   const performance = new Map<string, PerfRow>();
   const pipelineDeals = new Map<string, ADeal[]>();
@@ -79,6 +83,7 @@ export function computeManagers(input: {
     return created;
   };
   trackedPeople.forEach(ensure);
+  const trackedIds = new Set(trackedPeople.map((person) => person.id));
 
   const recentPattern = new Map<string, PatternRow>();
   const granularity = patternGranularity(period);
@@ -93,7 +98,6 @@ export function computeManagers(input: {
   for (const activity of activities) {
     const row = ensure(activity.person);
     const pattern = patternRow(activity.occurredAt);
-    if (isLeadCreation(activity.activityType)) { row.newLeads++; pattern.newLeads++; }
     if (activity.activityType === 'Call') {
       row.calls++; pattern.calls++;
       if (isConnectedCall(activity.stageDetails)) { row.connectedCalls++; pattern.connectedCalls++; }
@@ -109,6 +113,12 @@ export function computeManagers(input: {
       pattern.informationAdded += additions;
     }
   }
+
+  // New leads are distinct lead records (never creation activities), dated by the lead's own createdAt, credited to the lead's creator.
+  const newLeads = canonicalNewLeads({ leads, period, creationActors, employeeId });
+  const attributed = newLeadsByCreator(newLeads, trackedIds);
+  for (const [personId, count] of attributed.byPerson) { const row = performance.get(personId); if (row) row.newLeads += count; }
+  for (const { lead } of newLeads) patternRow(lead.createdAt).newLeads++;
 
   for (const { deal, person } of wonDeals) {
     ensure(person);
@@ -172,7 +182,11 @@ export function computeManagers(input: {
     timeline.set(date, bucket);
   }
 
-  const people = [...performance.values()]
+  const unassignedRow: PerfRow[] = attributed.unassigned > 0 ? [{
+    personId: UNASSIGNED_PERSON_ID, personName: UNASSIGNED_PERSON_NAME, role: null, department: null, newLeads: attributed.unassigned, calls: 0, connectedCalls: 0, stageChanges: 0, informationAdded: 0,
+    engagementActivities: 0, onTimeFollowups: 0, completedLateFollowups: 0, pendingFollowups: 0, overdueFollowups: 0, missedFollowups: 0, conversionsPerformed: 0, currentLeadPortfolio: 0,
+  }] : [];
+  const people = [...performance.values(), ...unassignedRow]
     .map((row) => ({
       ...row,
       pipelineOwned: money(pipelineDeals.get(row.personId) ?? [], rule),
@@ -181,7 +195,8 @@ export function computeManagers(input: {
       connectionRate: percentage(row.connectedCalls, row.calls),
       totalActivity: row.newLeads + row.engagementActivities + row.stageChanges + row.informationAdded,
     }))
-    .sort((a, b) => b.totalActivity - a.totalActivity || a.personName.localeCompare(b.personName));
+    .sort((a, b) => Number(a.personId === UNASSIGNED_PERSON_ID) - Number(b.personId === UNASSIGNED_PERSON_ID) || b.totalActivity - a.totalActivity || a.personName.localeCompare(b.personName));
+  const namedPeople = people.filter((row) => row.personId !== UNASSIGNED_PERSON_ID);
   const totals = people.reduce(
     (sum, row) => ({
       newLeadsAdded: sum.newLeadsAdded + row.newLeads,
@@ -197,7 +212,7 @@ export function computeManagers(input: {
 
   return {
     filters,
-    kpis: { ...totals },
+    kpis: { ...totals, newLeadsUnassigned: attributed.unassigned },
     attentionCounts: { overdueTasks, missedTasks, pendingTasks, leadsWithNoTask, highScoreEngagements, informationAdded: totals.informationAdded },
     followups: {
       onTime, completedLate, missed, overdue, pending,
@@ -209,10 +224,10 @@ export function computeManagers(input: {
       timeline: [...recentPattern].map(([date, values]) => ({ date, ...values })).sort((a, b) => a.date.localeCompare(b.date)),
     },
     leaders: {
-      leadGeneration: leader(people, 'newLeads'),
-      calling: leader(people, 'calls'),
-      stageMovement: leader(people, 'stageChanges'),
-      information: leader(people, 'informationAdded'),
+      leadGeneration: leader(namedPeople, 'newLeads'),
+      calling: leader(namedPeople, 'calls'),
+      stageMovement: leader(namedPeople, 'stageChanges'),
+      information: leader(namedPeople, 'informationAdded'),
     },
     personPerformance: people,
   };

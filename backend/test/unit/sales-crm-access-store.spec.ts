@@ -34,7 +34,7 @@ const { useAuthStore } = jest.requireActual('../../../frontend/store/auth.store'
 const NOW = new Date();
 const person = (id: string, over: Partial<EntitlementUserInput> = {}): EntitlementUserInput => ({
   id, roleName: 'EMPLOYEE', departmentId: 'corporate-training', isActive: true, employmentState: 'ACTIVE', accessEndsAt: null,
-  isSystemAccount: false, departmentDefaultAccess: false, currentEmploymentPeriodId: 'p1', ...over,
+  isSystemAccount: false, crmMember: true, departmentDefaultAccess: false, currentEmploymentPeriodId: 'p1', ...over,
 });
 // What GET /auth/me returns for a person: their profile plus the evaluator's summary.
 const me = (u: EntitlementUserInput) => ({
@@ -100,7 +100,7 @@ describe('Workspace menu follows the backend entitlement', () => {
 
   it('12. department defaults being off does not affect ADMIN or SUPER_ADMIN role access', () => {
     for (const u of [SUBRAT, ADMIN]) {
-      expect(me({ ...u, departmentDefaultAccess: false }).salesCrm).toMatchObject({ hasWorkspaceAccess: true, accessSource: 'ROLE' });
+      expect(me({ ...u, crmMember: true, departmentDefaultAccess: false }).salesCrm).toMatchObject({ hasWorkspaceAccess: true, accessSource: 'ROLE' });
       expect(me({ ...u, departmentId: null as any }).salesCrm.hasWorkspaceAccess).toBe(true);
     }
     // An inactive Super Admin still gets nothing: the role is not a bypass.

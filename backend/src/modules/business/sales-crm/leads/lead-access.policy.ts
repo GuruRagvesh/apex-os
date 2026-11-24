@@ -35,9 +35,19 @@ export class LeadAccessPolicy {
     return Boolean(user?.id) && Boolean(lead.accessGrants?.some((grant) => grant.userId === user.id && !grant.revokedAt));
   }
 
-  /** Owner or Admin / Super Admin. A former owner is read-only. */
+  /**
+   * A MANAGER holding `leads.update` works the leads of their effective CRM scope. Every caller loads the lead through
+   * `findAccessibleLead`, so a lead outside the manager's department scope never reaches this rule. Contact details are not
+   * part of it (see `canViewContact`).
+   */
+  private isScopedManager(user: any): boolean {
+    const actions: string[] = user?.salesCrmEntitlement?.actions ?? [];
+    return user?.role?.name === 'MANAGER' && actions.includes('leads.update');
+  }
+
+  /** Owner, a scoped Manager, or Admin / Super Admin. A former owner is read-only. */
   canMutate(lead: LeadAccessRecord, user: any): boolean {
-    return this.isAdmin(user) || this.isOwner(lead, user);
+    return this.isAdmin(user) || this.isOwner(lead, user) || this.isScopedManager(user);
   }
 
   private hasContactAction(user: any): boolean {

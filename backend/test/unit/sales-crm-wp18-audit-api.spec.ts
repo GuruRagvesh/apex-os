@@ -79,3 +79,21 @@ describe('WP-18 audit API: validation and wiring (the access guard has its own s
     }
   });
 });
+
+describe('WP-18 audit actor options', () => {
+  it('asks the CRM entitlement service for actors instead of exposing the Apex directory', async () => {
+    const prisma = {
+      user: { findMany: jest.fn() },
+      salesCrmLegacyUserMap: { findMany: jest.fn(async () => []) },
+    } as any;
+    const access = { resolveAuditScope: jest.fn(async () => ({ level: 'COMPANY', userIds: [], departmentIds: [], teamIds: [] })) } as any;
+    const authorization = { workspaceUsers: jest.fn(async () => [{ id: 'crm-1', name: 'CRM User' }]) } as any;
+    const service = new AuditReaderService(prisma, access, authorization);
+
+    const result = await service.filterOptions({ id: 'admin' });
+
+    expect(authorization.workspaceUsers).toHaveBeenCalledWith(undefined, 1000);
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+    expect(result.actors).toContainEqual({ kind: 'apex', id: 'crm-1', name: 'CRM User' });
+  });
+});

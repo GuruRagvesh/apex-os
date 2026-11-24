@@ -6,7 +6,7 @@ let mockActions: string[] = ADMIN_ACTIONS;
 jest.mock("@apex/sales-crm-shared/api", () => ({
   useSalesCrmAccess: (selector: (state: any) => unknown) => selector({ entitlement: { actions: mockActions } }),
 }));
-jest.mock("../LeadInfoPanel", () => ({ __esModule: true, default: () => <div data-testid="info-panel" /> }));
+jest.mock("../LeadInfoPanel", () => ({ __esModule: true, default: ({ archiveControl }: { archiveControl?: React.ReactNode }) => <div data-testid="info-panel"><div>Lead Properties</div>{archiveControl}</div> }));
 jest.mock("../LeadTabs", () => ({ __esModule: true, default: () => <div data-testid="tabs" /> }));
 
 beforeEach(() => { mockActions = ADMIN_ACTIONS; });
@@ -18,6 +18,14 @@ describe("LeadDetail", () => {
     mockActions = OWNER_ACTIONS;
     rerender(<LeadDetail lead={makeLead()} onBack={jest.fn()} onUpdate={jest.fn()} onDelete={jest.fn()} />);
     expect(screen.queryByRole("button", { name: "Archive Lead" })).not.toBeInTheDocument();
+  });
+
+  it("places Archive Lead inside the profile column after Lead Properties", () => {
+    render(<LeadDetail lead={makeLead()} onBack={jest.fn()} onUpdate={jest.fn()} onDelete={jest.fn()} />);
+    const properties = screen.getByText("Lead Properties");
+    const archive = screen.getByRole("button", { name: "Archive Lead" });
+    expect(screen.getByTestId("info-panel")).toContainElement(archive);
+    expect(properties.compareDocumentPosition(archive) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("does not offer Archive when no handler is given", () => {

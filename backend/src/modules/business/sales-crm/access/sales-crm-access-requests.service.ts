@@ -5,6 +5,7 @@ import { NotificationsService } from '../../../operations/notifications/notifica
 import { SalesCrmAuthorizationService, SalesCrmAccessUpdateInput } from './sales-crm-authorization.service';
 import { publicEntitlement, SalesCrmEntitlement } from './sales-crm-entitlement';
 import { functionLabels } from './sales-crm-access-messages';
+import { crmDisplayName } from '../common/sales-crm-person';
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 const REQUESTER_ROLES = ['MANAGER', 'TEAM_LEAD'];
@@ -242,8 +243,12 @@ export class SalesCrmAccessRequestsService {
     });
     if (!row) throw new NotFoundException('Request not found');
     const ids = [row.targetUserId, row.requestedById, row.decidedById, row.cancelledById].filter(Boolean) as string[];
-    const people = await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, employeeId: true } });
-    const person = (id: string | null) => (id ? people.find((p) => p.id === id) ?? { id, name: 'Unknown', employeeId: null } : null);
+    const people = await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, employeeId: true, salesCrmMember: { select: { displayName: true } } } });
+    const person = (id: string | null) => {
+      if (!id) return null;
+      const found = people.find((p) => p.id === id);
+      return found ? { id: found.id, name: crmDisplayName(found) ?? found.name, employeeId: found.employeeId } : { id, name: 'Unknown', employeeId: null };
+    };
     return {
       id: row.id,
       status: row.status,

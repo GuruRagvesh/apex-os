@@ -20,7 +20,7 @@ export class SettingsController {
   ) {}
 
   @Get('configuration')
-  @RequireSalesCrmAction('crm.workspace.open')
+  @RequireSalesCrmAction('crm.settings.manage')
   getConfiguration() {
     return this.configuration.get();
   }
@@ -55,7 +55,7 @@ export class SettingsController {
   }
 
   @Get('company-profile')
-  @RequireSalesCrmAction('crm.workspace.open')
+  @RequireSalesCrmAction('crm.settings.manage')
   getCompanyProfile() {
     return this.companyProfile.get();
   }

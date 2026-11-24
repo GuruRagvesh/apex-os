@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { SalesAccessService } from '../../../../common/services/sales-access.service';
+import { CRM_ACTIVE_MEMBER_WHERE } from '../access/sales-crm-access.constants';
 import { SalesCrmAuditService } from '../common/sales-crm-audit.service';
 import { normalizeCompanyName } from '../common/sales-crm-normalization';
 import { SALES_CRM_MASTER_ALLOWED_FIELDS, SalesCrmMasterCollection } from './sales-crm-master-data.constants';
@@ -25,7 +26,7 @@ export class SalesCrmMasterDataService {
     this.audit = audit;
   }
 
-  async list(collection: SalesCrmMasterCollection, query: SalesCrmMasterListQueryDto) {
+  async list(collection: SalesCrmMasterCollection, query: SalesCrmMasterListQueryDto, actor?: any) {
     const where = {
       ...(query.includeArchived ? {} : { archivedAt: null }),
       ...this.searchWhere(collection, query.search?.trim()),
@@ -36,7 +37,7 @@ export class SalesCrmMasterDataService {
       delegate.count({ where }),
     ]);
     return {
-      items: items.map((item: Row) => this.toApiRow(collection, item)),
+      items: items.map((item: Row) => this.forActor(collection, this.toApiRow(collection, item), item, actor)),
       pagination: { page: query.page, pageSize: query.pageSize, total, totalPages: Math.ceil(total / query.pageSize) },
     };
   }
@@ -50,7 +51,7 @@ export class SalesCrmMasterDataService {
       return await this.prisma.$transaction(async (tx) => {
         const created = await this.createRecord(tx, collection, clean);
         await this.audit.record({ actorId: actor.id, action: 'crm.master_data.created', entityType: `sales_crm.${collection}`, entityId: created.id, after: this.toApiRow(collection, created) }, tx);
-        return this.toApiRow(collection, created);
+        return this.forActor(collection, this.toApiRow(collection, created), created, actor);
       });
     } catch (error) {
       this.rethrow(error);
@@ -114,7 +115,7 @@ export class SalesCrmMasterDataService {
       return await this.prisma.$transaction(async (tx) => {
         const updated = await this.updateRecord(tx, collection, id, clean);
         await this.audit.record({ actorId: actor.id, action: 'crm.master_data.updated', entityType: `sales_crm.${collection}`, entityId: id, before: this.toApiRow(collection, before), after: this.toApiRow(collection, updated) }, tx);
-        return this.toApiRow(collection, updated);
+        return this.forActor(collection, this.toApiRow(collection, updated), updated, actor);
       });
     } catch (error) {
       this.rethrow(error);
@@ -127,7 +128,7 @@ export class SalesCrmMasterDataService {
     return this.prisma.$transaction(async (tx) => {
       const updated = await this.delegate(collection, tx).update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });
       await this.audit.record({ actorId: actor.id, action: archived ? 'crm.master_data.archived' : 'crm.master_data.restored', entityType: `sales_crm.${collection}`, entityId: id, before: this.toApiRow(collection, before), after: this.toApiRow(collection, updated) }, tx);
-      return this.toApiRow(collection, updated);
+      return this.forActor(collection, this.toApiRow(collection, updated), updated, actor);
     });
   }
 
@@ -210,8 +211,22 @@ export class SalesCrmMasterDataService {
   private async assertOwnerExists(value: unknown) {
     const ownerId = this.optional(value);
     if (!ownerId) return;
-    const owner = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { id: true, isActive: true } });
-    if (!owner?.isActive) throw new BadRequestException('Owner must be an active Apex user');
+    const owner = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { id: true, isActive: true, isSystemAccount: true, salesCrmMember: { select: { state: true } } } });
+    if (!owner?.isActive || owner.isSystemAccount) throw new BadRequestException('Owner must be an active Apex user');
+    if (owner.salesCrmMember?.state !== 'ACTIVE') throw new BadRequestException('Owner must be an active Sales CRM member');
+  }
+
+  /**
+   * What the caller may see of a record. A trainer's `daily_rate` follows the one trainer-rate rule used by Trainers, Clients and
+   * Sourcing (`sourcing.trainer_budget.view`, the trainer's owner, Admin / Super Admin): otherwise it is withheld
+   * and `can_view_rate` is false. Audit payloads are built from the unredacted row and are redacted by the audit reader.
+   */
+  private forActor(collection: SalesCrmMasterCollection, canonical: Row, raw: Row, actor: any): Row {
+    if (collection !== 'trainers') return canonical;
+    const actions: string[] = actor?.salesCrmEntitlement?.actions ?? [];
+    const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(actor?.role?.name);
+    const canViewRate = isAdmin || actions.includes('sourcing.trainer_budget.view') || (Boolean(actor?.id) && Boolean(raw.ownerId) && actor.id === raw.ownerId);
+    return { ...canonical, daily_rate: canViewRate ? canonical.daily_rate : null, can_view_rate: canViewRate };
   }
 
   private toApiRow(collection: SalesCrmMasterCollection, row: Row): Row {

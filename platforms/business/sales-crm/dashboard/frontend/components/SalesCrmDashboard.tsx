@@ -1,17 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, type DashboardData, type DashboardMode, type DashboardRange } from "@apex/sales-crm-shared";
 import { salesCrmDashboardApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import ExportModal from "@apex/sales-crm-shared/components/ExportModal";
 import Toast from "@apex/sales-crm-shared/components/Toast";
+import { localToday } from "@apex/sales-crm-shared/lib/crm-format";
 import { ReportArtifact, createSharePackage, downloadReportExport } from "@apex/sales-crm-shared/lib/report-output";
 import styles from "@apex/sales-crm-shared/styles/dashboard.module.css";
 import DashboardHeader from "./DashboardHeader";
 import QuickAdd from "./QuickAdd";
 import SalesDashboard from "./SalesDashboard";
 import ShareModal from "./ShareModal";
+import { buildDashboardArtifact, dashboardReportFileName } from "../lib/dashboard-report";
 import { linksFor, moneyText } from "../lib/dashboard-view";
 
 const MODE_KEY = "salescrm_default_dashboard";
@@ -31,6 +33,12 @@ function readSavedMode(): DashboardMode {
   try { return window.localStorage.getItem(MODE_KEY) === "team" ? "team" : "personal"; } catch { return "personal"; }
 }
 
+const subscribeToDashboardPreference = (notify: () => void) => {
+  window.addEventListener("storage", notify);
+  return () => window.removeEventListener("storage", notify);
+};
+const subscribeToHydration = () => () => undefined;
+
 function DashboardContent({ userId, userName }: { userId: string; userName: string }) {
   const qc = useQueryClient();
   const entitlement = useSalesCrmAccess((state) => state.entitlement);
@@ -39,7 +47,11 @@ function DashboardContent({ userId, userName }: { userId: string; userName: stri
   const canSeeTeam = allowed && entitlement?.scope?.level !== "OWN";
   const links = linksFor(actions);
 
-  const [savedMode, setSavedMode] = useState<DashboardMode>(readSavedMode);
+  // useSyncExternalStore keeps the server snapshot deterministic, then safely restores the browser preference at hydration.
+  const storedMode = useSyncExternalStore<DashboardMode>(subscribeToDashboardPreference, readSavedMode, () => "personal");
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const [selectedMode, setSelectedMode] = useState<DashboardMode | null>(null);
+  const savedMode = selectedMode ?? storedMode;
   const mode: DashboardMode = canSeeTeam ? savedMode : "personal";
   const [dateRange, setDateRange] = useState<DashboardRange>("all");
   const [dashboardType, setDashboardType] = useState("Sales");
@@ -49,13 +61,13 @@ function DashboardContent({ userId, userName }: { userId: string; userName: stri
   const openDialog = allowed ? dialog : null;
 
   const changeMode = (next: DashboardMode) => {
-    setSavedMode(next);
+    setSelectedMode(next);
     try { window.localStorage.setItem(MODE_KEY, next); } catch { /* the saved choice is a convenience only */ }
   };
 
   const params = { mode, dateRange };
   const base = ["sales-crm", "dashboard", userId, mode, dateRange] as const;
-  const common = { enabled: Boolean(userId) && allowed, retry: false, refetchOnWindowFocus: false, placeholderData: keepPreviousData } as const;
+  const common = { enabled: Boolean(userId) && allowed && hydrated, retry: false, refetchOnWindowFocus: false, placeholderData: keepPreviousData } as const;
   const summary = useQuery({ ...common, queryKey: [...base, "summary"], queryFn: ({ signal }) => salesCrmDashboardApi.summary(params, signal) });
   const actionBoard = useQuery({ ...common, queryKey: [...base, "action-board"], queryFn: ({ signal }) => salesCrmDashboardApi.actionBoard(params, signal) });
   const ownerPerformance = useQuery({ ...common, queryKey: [...base, "owner-performance"], queryFn: ({ signal }) => salesCrmDashboardApi.ownerPerformance(params, signal) });
@@ -97,30 +109,7 @@ function DashboardContent({ userId, userName }: { userId: string; userName: stri
     ? { summary: summary.data, actionBoard: actionBoard.data, ownerPerformance: ownerPerformance.data, needsAttention: needsAttention.data }
     : null;
 
-  const buildArtifact = (): ReportArtifact | null => {
-    if (!data) return null;
-    const { summary: s, actionBoard: board } = data;
-    return {
-      title: `${dashboardType} Dashboard`,
-      subtitle: "Sales CRM dashboard snapshot",
-      generatedBy: userName || "Sales CRM",
-      generatedAt: new Date().toISOString(),
-      context: { dashboardType, dashboardMode: mode, dateRange, timezone: s.meta.timezone },
-      summary: {
-        totalLeads: s.totalLeads, activeLeads: s.activeLeads, activeLeadsPercentage: `${s.activeLeadsPercentage}%`, newLeads: s.newLeads, conversionRate: `${s.conversionRate}%`,
-        opportunityPipeline: s.opportunityPipeline, opportunityValue: moneyText(s.opportunityValue), revenue: moneyText(s.revenue), activeDeals: s.activeDeals.count, activeDealValue: moneyText(s.activeDeals.value),
-      },
-      filters: { dateRange, dashboardMode: mode },
-      sections: [
-        { title: "Requirements Captured", rows: [{ ...s.requirementsCaptured }] },
-        { title: "Lead Funnel", rows: s.leadFunnel.map((row) => ({ ...row })) },
-        { title: "Action Board Summary", rows: [{ ...board.summary }] },
-        { title: "Action Board Worklist", rows: board.workList.map((row) => ({ ...row })) },
-        { title: "Owner Performance", rows: data.ownerPerformance.map((row) => ({ ...row })) },
-        { title: "Needs Attention", rows: data.needsAttention.map((row) => ({ ...row })) },
-      ],
-    };
-  };
+  const buildArtifact = (): ReportArtifact | null => (data ? buildDashboardArtifact({ data, dashboardType, mode, dateRange, userName, generatedAt: new Date().toISOString() }) : null);
 
   const empty = data && data.summary.totalLeads === 0 && data.ownerPerformance.length === 0 && data.actionBoard.workList.length === 0 && data.needsAttention.length === 0;
 
@@ -140,6 +129,7 @@ function DashboardContent({ userId, userName }: { userId: string; userName: stri
       {openDialog === "export" && (
         <ExportModal
           onClose={() => setDialog(null)}
+          defaultFileName={dashboardReportFileName(localToday())}
           onExport={async (action) => {
             const artifact = buildArtifact();
             if (!artifact) { setToast("Dashboard data is still loading."); return; }

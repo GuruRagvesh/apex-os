@@ -32,11 +32,14 @@ function clean<T extends object>(params: T): Partial<T> {
   return Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined && value !== null && !(typeof value === 'string' && value.trim() === ''))) as Partial<T>;
 }
 
+/** The server rejects a picker request for more than this many clients (CLIENT_OPTIONS_MAX): never ask for more. */
+export const CLIENT_OPTIONS_MAX_LIMIT = 50;
+
 export const salesCrmClientsApi = {
   /** GET /sales-crm/clients (clients.view): paged, filtered, stat strip included. */
   list: (options: ClientListOptions = {}, signal?: AbortSignal) => r<ClientListPage>(api.get('/sales-crm/clients', { params: clean(options), signal })),
   /** GET /sales-crm/clients/options (clients.view): the light picker list, active clients only. */
-  options: (params: { search?: string; limit?: number } = {}, signal?: AbortSignal) => r<ClientOption[]>(api.get('/sales-crm/clients/options', { params: clean(params), signal })),
+  options: (params: { search?: string; limit?: number } = {}, signal?: AbortSignal) => r<ClientOption[]>(api.get('/sales-crm/clients/options', { params: clean({ ...params, ...(params.limit === undefined ? {} : { limit: Math.min(Math.max(Math.trunc(params.limit) || 1, 1), CLIENT_OPTIONS_MAX_LIMIT) }) }), signal })),
   /** GET /sales-crm/clients/:id (clients.view). `paymentTerms` and `logisticsValue` are `null` when hidden from this person. */
   get: (id: string, signal?: AbortSignal) => r<ClientDetail>(api.get(`/sales-crm/clients/${id}`, { signal })),
   /** GET /sales-crm/clients/:id/contacts (clients.view). */

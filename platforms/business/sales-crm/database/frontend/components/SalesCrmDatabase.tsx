@@ -3,9 +3,10 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@apex/sales-crm-shared";
-import { SALES_CRM_DATABASE_CHANGED_EVENT, salesCrmImportExportApi, salesCrmMasterDataApi, type SalesCrmMasterCollectionPath, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { SALES_CRM_DATABASE_CHANGED_EVENT, salesCrmImportExportApi, salesCrmMasterDataApi, type SalesCrmLinkedCollectionPath, type SalesCrmMasterCollectionPath, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { CollectionType, DatabaseRecord } from "../lib/database-schema";
-import DatabaseSection from "./DatabaseSection";
+import { activeRecordCount } from "../lib/database-utils";
+import DatabaseSection, { type LinkedDataState } from "./DatabaseSection";
 import DatabaseModal from "./DatabaseModal";
 import ImportDataModal from "./ImportDataModal";
 import styles from "../styles/database.module.css";
@@ -23,6 +24,9 @@ const DATASETS: Array<{ name: CollectionType; code: string; description: string 
   { name: "Service Database", code: "SD", description: "Service catalog" },
 ];
 const EMPTY: Record<string, DatabaseRecord[]> = Object.fromEntries(DATASETS.map(({ name }) => [name, []]));
+/** The collections whose rows have a Linked Data column, and the server path that summarises them. */
+const LINKED_PATHS: Partial<Record<CollectionType, SalesCrmLinkedCollectionPath>> = { Clients: "clients", Trainers: "trainers", Vendors: "vendors" };
+const LINKED_LOADING: Record<string, LinkedDataState> = Object.fromEntries(Object.keys(LINKED_PATHS).map((name) => [name, { state: "loading", response: null }]));
 
 function sectionFromQuery(value: string | null): CollectionType {
   if (value === "trainers") return "Trainers";
@@ -48,6 +52,14 @@ function DatabasePageContent() {
   const canImport = actions.has("database.import");
   const canExport = actions.has("database.export");
   const [records, setRecords] = useState<Record<string, DatabaseRecord[]>>(EMPTY);
+  const [linked, setLinked] = useState<Record<string, LinkedDataState>>(LINKED_LOADING);
+  // The linked summary is a separate, read-only call: if it fails the table still shows, with a dash and the reason on hover.
+  const loadLinked = useCallback(async (collection: CollectionType) => {
+    const path = LINKED_PATHS[collection];
+    if (!path) return;
+    try { const response = await salesCrmMasterDataApi.linkedSummary(path); setLinked((current) => ({ ...current, [collection]: { state: "ready", response } })); }
+    catch { setLinked((current) => ({ ...current, [collection]: { state: "error", response: null } })); }
+  }, []);
   const [selectedDataset, setSelectedDataset] = useState<CollectionType>(() => sectionFromQuery(searchParams.get("section")));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -67,12 +79,13 @@ function DatabasePageContent() {
   const load = useCallback(async (background = false) => {
     if (!background) { setLoading(true); setError(null); }
     try {
-      const entries = await Promise.all(DATASETS.map(async ({ name }) => [name, await salesCrmMasterDataApi.listAll<DatabaseRecord>(PATHS[name])] as const));
+      const entries = await Promise.all(DATASETS.map(async ({ name }) => [name, await salesCrmMasterDataApi.listAll<DatabaseRecord>(PATHS[name], true)] as const));
       setRecords(Object.fromEntries(entries));
       if (background) setError(null);
+      void Promise.all((Object.keys(LINKED_PATHS) as CollectionType[]).map((name) => loadLinked(name)));
     } catch (loadError) { if (!background) setError(messageFrom(loadError)); }
     finally { if (!background) setLoading(false); }
-  }, []);
+  }, [loadLinked]);
   // The first read starts a microtask after the effect, so the effect body itself sets no state.
   useEffect(() => { void Promise.resolve().then(() => load()); }, [load]);
   // Realtime (WP-20 S5): this screen keeps its data in component state, so the workspace tells it, with no detail, that the
@@ -106,8 +119,9 @@ function DatabasePageContent() {
   }, [canImport, setImportOpen]);
 
   const refreshCollection = async (collection: CollectionType) => {
-    const next = await salesCrmMasterDataApi.listAll<DatabaseRecord>(PATHS[collection]);
+    const next = await salesCrmMasterDataApi.listAll<DatabaseRecord>(PATHS[collection], true);
     setRecords((current) => ({ ...current, [collection]: next }));
+    void loadLinked(collection);
   };
   const handleAdd = (collection: CollectionType) => {
     if (!canManage) return setNotice("You do not have permission to add master-data records.");
@@ -130,10 +144,10 @@ function DatabasePageContent() {
     } catch (saveError) { setError(messageFrom(saveError)); }
     finally { setMutationBusy(false); }
   };
-  const handleArchive = async (collection: CollectionType, recordId: string) => {
+  const handleArchive = async (collection: CollectionType, recordId: string, archived: boolean) => {
     if (!canArchive || mutationBusy) return setNotice("You do not have permission to archive master-data records.");
     setMutationBusy(true); setError(null);
-    try { await salesCrmMasterDataApi.archive(PATHS[collection], recordId, true); await refreshCollection(collection); setNotice("Record archived."); }
+    try { await salesCrmMasterDataApi.archive(PATHS[collection], recordId, archived); await refreshCollection(collection); setNotice(archived ? "Record archived." : "Record restored."); }
     catch (archiveError) { setError(messageFrom(archiveError)); }
     finally { setMutationBusy(false); }
   };
@@ -148,11 +162,11 @@ function DatabasePageContent() {
       </div>
       <div className={styles["db-switcher-container"]}><div className={styles["db-switcher"]}>{DATASETS.map((item) => (
         <button key={item.name} className={`${styles["db-switch-button"]} ${selectedDataset === item.name ? styles["db-switch-button-active"] : ""}`} onClick={() => setSelectedDataset(item.name)}>
-          <span className={styles["db-switch-code"]}>{item.code}</span><span className={styles["db-switch-copy"]}><span className={styles["db-switch-label"]}>{item.name}</span><span className={styles["db-switch-meta"]}>{item.description}</span></span><span className={styles["db-switch-count"]}>{records[item.name]?.length ?? 0}</span>
+          <span className={styles["db-switch-code"]}>{item.code}</span><span className={styles["db-switch-copy"]}><span className={styles["db-switch-label"]}>{item.name}</span><span className={styles["db-switch-meta"]}>{item.description}</span></span><span className={styles["db-switch-count"]}>{activeRecordCount(records[item.name])}</span>
         </button>))}</div></div>
       {loading ? <div className={ui["ui-notice"]}>Loading live master data…</div> : error ? (
         <div className={`${ui["ui-notice"]} ${ui["ui-notice-error"]}`}><span>{error}</span> <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void load()}>Retry</button></div>
-      ) : <DatabaseSection title={selectedDataset} records={selectedRecords} canAdd={canManage && !mutationBusy} canEditRecord={() => canManage && !mutationBusy} canArchive={canArchive && !mutationBusy} onAdd={handleAdd} onUpdate={handleUpdate} onArchive={(collection, id) => void handleArchive(collection, id)} />}
+      ) : <DatabaseSection title={selectedDataset} records={selectedRecords} linked={linked[selectedDataset]} canAdd={canManage && !mutationBusy} canEditRecord={() => canManage && !mutationBusy} canArchive={canArchive && !mutationBusy} onAdd={handleAdd} onUpdate={handleUpdate} onArchive={(collection, id, archived) => void handleArchive(collection, id, archived)} />}
       {modalCollection && <DatabaseModal collection={modalCollection} record={modalRecord} onClose={() => { if (!mutationBusy) { setModalCollection(null); setModalRecord(null); } }} onSave={(record) => void handleSave(record)} />}
       {importOpen && <ImportDataModal initialCollection={selectedDataset} onClose={() => setImportOpen(false)} onApplied={(collection) => void refreshCollection(collection)} />}
       {notice && <div className={ui["ui-modal-overlay"]}><div className={`${ui["ui-modal"]} ${styles["db-modal-sm"]} ${styles["db-modal-center"]}`}><h3 className={ui["ui-modal-header"]}>Notice</h3><div className={ui["ui-modal-body"]}><p>{notice}</p></div><div className={ui["ui-modal-footer"]}><button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setNotice(null)}>Close</button></div></div></div>}

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { ResolvedCrmScope, SalesAccessService } from '../../../../common/services/sales-access.service';
@@ -20,6 +20,7 @@ import {
 } from './audit-catalogue';
 import { AuditFieldVisibility, redactAuditPayload, visibilityFromActions } from './audit-redaction';
 import { AuditQueryDto } from './dto/audit-query.dto';
+import { SalesCrmAuthorizationService } from '../access/sales-crm-authorization.service';
 
 export const AUDIT_TOTAL_CAP = 10_000;
 const MAX_RANGE_DAYS = 366;
@@ -103,7 +104,11 @@ const CURSOR_AT = (column: Prisma.Sql) => Prisma.sql`to_char(${column} AT TIME Z
  */
 @Injectable()
 export class AuditReaderService {
-  constructor(private readonly prisma: PrismaService, private readonly access: SalesAccessService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: SalesAccessService,
+    @Optional() private readonly authorization?: SalesCrmAuthorizationService,
+  ) {}
 
   async list(query: AuditQueryDto, user: any) {
     const scope = await this.scopeFor(user);
@@ -152,12 +157,9 @@ export class AuditReaderService {
     const scope = await this.scopeFor(user);
     const company = scope.level === 'COMPANY';
     const ids = company ? null : this.actorIds(scope, user.id);
-    const users = await this.prisma.user.findMany({
-      where: ids ? { id: { in: ids }, isSystemAccount: false } : { isSystemAccount: false },
-      select: { id: true, name: true },
-      orderBy: { name: 'asc' },
-      take: FILTER_ACTOR_LIMIT,
-    });
+    const users = this.authorization
+      ? await this.authorization.workspaceUsers(ids ?? undefined, FILTER_ACTOR_LIMIT)
+      : []; // Without the membership-aware resolver there is no safe list: never fall back to the whole Apex directory.
     const legacyActors = company
       ? await this.prisma.salesCrmLegacyUserMap.findMany({ where: { apexUserId: null }, select: { legacyUserId: true, legacyFullName: true }, orderBy: { legacyFullName: 'asc' }, take: FILTER_ACTOR_LIMIT })
       : [];
@@ -246,8 +248,9 @@ export class AuditReaderService {
     return Prisma.sql`
       SELECT 'apex'::text AS source, a."id", ${CURSOR_AT(Prisma.sql`(a."createdAt" AT TIME ZONE 'UTC')`)} AS cursor_at,
              (a."createdAt" AT TIME ZONE 'UTC') AS occurred_at, a."action", a."entityType" AS entity_type, a."entityId" AS entity_id,
-             NULL::text AS status, a."userId" AS actor_id, u."name" AS actor_name, NULL::text AS legacy_user_id, NULL::text AS legacy_name ${extra}
+             NULL::text AS status, a."userId" AS actor_id, COALESCE(NULLIF(btrim(sm."displayName"), ''), u."name") AS actor_name, NULL::text AS legacy_user_id, NULL::text AS legacy_name ${extra}
       FROM "activity_logs" a LEFT JOIN "users" u ON u."id" = a."userId"
+      LEFT JOIN "sales_crm_members" sm ON sm."userId" = u."id"
       WHERE ${where} AND ${keyset}
       ORDER BY a."createdAt" DESC, a."id" COLLATE "C" DESC
       ${limit ? Prisma.sql`LIMIT ${limit}` : Prisma.empty}`;
@@ -257,9 +260,10 @@ export class AuditReaderService {
     return Prisma.sql`
       SELECT 'legacy'::text AS source, l."id", ${CURSOR_AT(Prisma.sql`l."createdAt"`)} AS cursor_at,
              l."createdAt" AS occurred_at, l."action", l."collection" AS entity_type, l."entityId" AS entity_id,
-             l."status" AS status, l."userId" AS actor_id, u."name" AS actor_name, l."legacyUserId" AS legacy_user_id, m."legacyFullName" AS legacy_name ${extra}
+             l."status" AS status, l."userId" AS actor_id, COALESCE(NULLIF(btrim(sm."displayName"), ''), u."name") AS actor_name, l."legacyUserId" AS legacy_user_id, m."legacyFullName" AS legacy_name ${extra}
       FROM "sales_crm_legacy_audit_logs" l
       LEFT JOIN "users" u ON u."id" = l."userId"
+      LEFT JOIN "sales_crm_members" sm ON sm."userId" = u."id"
       LEFT JOIN "sales_crm_legacy_user_maps" m ON m."legacyUserId" = l."legacyUserId"
       WHERE ${where} AND ${keyset}
       ORDER BY l."createdAt" DESC, l."id" COLLATE "C" DESC

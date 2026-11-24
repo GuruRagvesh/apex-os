@@ -87,6 +87,9 @@ describe("SourcingQueue", () => {
     mockApi.queue.mockResolvedValue(makeQueuePage([]));
     const first = renderWithQuery(<SourcingQueue />);
     expect(await screen.findByText("Nothing is waiting for sourcing.")).toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Requirement" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Decision" })).toBeInTheDocument();
     first.unmount();
     mockApi.queue.mockRejectedValueOnce(serverError(500, "Server unavailable"));
     renderWithQuery(<SourcingQueue />);
@@ -121,6 +124,17 @@ describe("FulfilledRequirements", () => {
     expect(await screen.findByRole("link", { name: "AWS bootcamp" })).toBeInTheDocument();
     expect(screen.getByText("₹7,50,000")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /New requirement/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps search and fulfilled actions together in the first panel row", async () => {
+    mockActions = MANAGER_ACTIONS;
+    renderWithQuery(<FulfilledRequirements headerActions={<div role="group" aria-label="Requirements view"><button>Sourcing queue</button><button>Fulfilled</button></div>} />);
+    const panel = screen.getByLabelText("Fulfilled requirements");
+    expect(await within(panel).findByRole("link", { name: "AWS bootcamp" })).toBeInTheDocument();
+    expect(within(panel).getByLabelText("Search")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Sourcing queue" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Fulfilled" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: /New requirement/ })).toBeInTheDocument();
   });
 
   it("is forbidden without delivery.work or requirements.manage", async () => {

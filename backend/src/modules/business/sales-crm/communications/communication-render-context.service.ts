@@ -9,6 +9,7 @@ import { containsSensitiveText } from '../leads/lead-response.mapper';
 import { PLACEHOLDER_BY_KEY, PlaceholderSensitivity } from '../templates/template-catalog';
 import { CommunicationChannel } from './communication.constants';
 import { ResolvedDestination } from './communication-destination';
+import { crmDisplayName } from '../common/sales-crm-person';
 
 /**
  * Real-data placeholder values per viewer (plan 8.2, D-19.10, D-19.11). Every value is decided here, per placeholder
@@ -114,8 +115,8 @@ export class CommunicationRenderContextService {
     set('lead_name', lead.company);
     set('company_name', lead.company);
     set('contact_person', lead.poc);
-    set('lead_owner', owner?.name);
-    set('owner_name', owner?.name);
+    set('lead_owner', crmDisplayName(owner as any) ?? undefined);
+    set('owner_name', crmDisplayName(owner as any) ?? undefined);
     setContact('email', lead.email);
     setContact('phone', lead.phone);
     setContact('alternate_phone', lead.alternatePhone);
@@ -123,7 +124,7 @@ export class CommunicationRenderContextService {
     setContact('owner_email', owner?.email);
     set('lead_stage', lead.leadStage);
     set('service_interest', lead.serviceInterest);
-    set('sender_name', sender?.name ?? viewer?.name);
+    set('sender_name', crmDisplayName(sender as any) ?? viewer?.name);
     set('sender_email', sender?.email);
     set('follow_up_date', formatDate(input.followupDueAt ?? lead.nextFollowUpAt));
     set('current_date', formatDate(input.now ?? new Date()));
@@ -153,7 +154,7 @@ export class CommunicationRenderContextService {
 
   private async loadUser(db: Db, id: string | null | undefined): Promise<{ name: string; email: string } | null> {
     if (!id) return null;
-    return db.user.findUnique({ where: { id }, select: { name: true, email: true } });
+    return db.user.findUnique({ where: { id }, select: { name: true, email: true, salesCrmMember: { select: { displayName: true } } } });
   }
 
   /** The latest active deal on the lead, else the latest deal. */

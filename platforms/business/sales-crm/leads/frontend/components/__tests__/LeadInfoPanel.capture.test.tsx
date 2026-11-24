@@ -1,13 +1,11 @@
 import { screen, fireEvent, waitFor } from "@testing-library/react";
 import LeadInfoPanel from "../LeadInfoPanel";
-import { OWNER_ACTIONS, api, makeLead, ownershipApi, renderWithQuery as render, serverError } from "../../__tests__/test-utils";
+import { OWNER_ACTIONS, api, makeLead, renderWithQuery as render, serverError } from "../../__tests__/test-utils";
 
 const mockApi = api();
-const mockOwnership = ownershipApi();
 let mockActions: string[] = OWNER_ACTIONS;
 jest.mock("@apex/sales-crm-shared/api", () => ({
   salesCrmLeadsApi: new Proxy({}, { get: (_t, key: string) => (mockApi as any)[key] }),
-  salesCrmOwnershipApi: new Proxy({}, { get: (_t, key: string) => (mockOwnership as any)[key] }),
   salesCrmRequirementsApi: { sourcingOwners: async () => [{ id: "u9", name: "Uma Sourcing", department: "Sourcing" }] },
   useSalesCrmAccess: (selector: (state: any) => unknown) => selector({ entitlement: { actions: mockActions } }),
 }));

@@ -37,6 +37,9 @@ const MASTER_DATA_ACTIONS = ['created', 'updated', 'archived', 'restored'].map((
 export const APEX_ACTIONS: readonly CatalogueAction[] = [
   ...LIFECYCLE_ACTIONS,
   ...MASTER_DATA_ACTIONS,
+  apex('crm.followup.voice_note_uploaded', 'followup', 'Follow-up voice note uploaded'),
+  apex('crm.followup.voice_note_replaced', 'followup', 'Follow-up voice note replaced'),
+  apex('crm.followup.voice_note_removed', 'followup', 'Follow-up voice note removed'),
   apex('crm.export.generated', 'export', 'Export generated'),
   apex('crm.import.validated', 'import_batch', 'Import validated'),
   apex('crm.import.failed', 'import_batch', 'Import failed'),

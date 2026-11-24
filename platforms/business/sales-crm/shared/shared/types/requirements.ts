@@ -153,7 +153,7 @@ export interface RequirementMatch {
   experienceYears: number | null;
   previouslyEmpaneledForClient: boolean;
   mappingStatus: RequirementTrainerStatus | null;
-  trainer: { id: string; firstName: string; lastName: string; technologies: string[]; availability: string; location: string | null; dailyRate: string | null };
+  trainer: { id: string; firstName: string; lastName: string; technologies: string[]; availability: string; location: string | null; dailyRate: string | null; canViewRate: boolean };
 }
 
 /** One person who may be named the fulfilment (sourcing) owner of a requirement. Nothing else about them is exposed. */

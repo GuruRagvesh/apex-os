@@ -6,6 +6,7 @@ import { SalesCrmAdmin } from './sales-crm-access.guard';
 import { SalesCrmAuthorizationService } from './sales-crm-authorization.service';
 import { SalesCrmAccessRequestsService } from './sales-crm-access-requests.service';
 import { SalesCrmDepartmentAccessService } from './sales-crm-department-access.service';
+import { SalesCrmMembershipService } from './sales-crm-membership.service';
 import { publicEntitlement } from './sales-crm-entitlement';
 import { SALES_CRM_ACTIONS, SALES_CRM_FUNCTIONS, SALES_CRM_FUNCTION_LABEL, ADMIN_ONLY_ACTIONS } from './sales-crm-access.constants';
 
@@ -67,7 +68,24 @@ export class SalesCrmAccessAdminController {
   constructor(
     private readonly authz: SalesCrmAuthorizationService,
     private readonly departments: SalesCrmDepartmentAccessService,
+    private readonly members: SalesCrmMembershipService,
   ) {}
+
+  /** Membership allowlist. Administrator-only (the guard requires crm.access.admin); every change is audited. */
+  @Get('members')
+  listMembers(@Query('state') state?: string) {
+    return this.members.list(state);
+  }
+
+  @Put('members/:userId')
+  upsertMember(@Param('userId') userId: string, @Body() body: any, @CurrentUser() actor: any) {
+    return this.members.upsert(actor.id, userId, body ?? {});
+  }
+
+  @Delete('members/:userId')
+  removeMember(@Param('userId') userId: string, @Body() body: any, @CurrentUser() actor: any) {
+    return this.members.remove(actor.id, userId, body?.reason);
+  }
 
   @Get('departments')
   listDepartments() {

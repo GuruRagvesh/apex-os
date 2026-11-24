@@ -129,15 +129,17 @@ function ClientListContent({ userId }: { userId: string }) {
             {failure.kind === "forbidden" ? <ForbiddenPanel message={failure.message} /> : <ErrorPanel title="Clients could not be loaded" message={failure.message} onRetry={() => void query.refetch()} />}
           </div>
         )}
-        {data && data.items.length === 0 && (
-          <div className={styles["clients-empty"]}>{term ? "No clients match your search." : "No client accounts have been added yet."}</div>
-        )}
-        {data && data.items.length > 0 && view === "list" && (
+        {data && view === "list" && (
           <table className={styles["clients-table"]}>
             <thead>
               <tr><th scope="col">Client</th><th scope="col">Requirements</th><th scope="col">Locations</th><th scope="col">Account owner</th><th scope="col">Empanelment</th></tr>
             </thead>
             <tbody>
+              {data.items.length === 0 && (
+                <tr>
+                  <td className={styles["clients-empty"]} colSpan={5}>{term ? "No clients match your search." : "No client accounts have been added yet."}</td>
+                </tr>
+              )}
               {data.items.map((row) => {
                 const locations = uniqueLocations(row.operatingLocations);
                 return (
@@ -166,6 +168,9 @@ function ClientListContent({ userId }: { userId: string }) {
               })}
             </tbody>
           </table>
+        )}
+        {data && data.items.length === 0 && view === "grid" && (
+          <div className={styles["clients-empty"]}>{term ? "No clients match your search." : "No client accounts have been added yet."}</div>
         )}
         {data && data.items.length > 0 && view === "grid" && (
           <div className={styles["clients-card-grid"]}>

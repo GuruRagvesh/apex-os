@@ -27,18 +27,14 @@ export default function RequirementsHub() {
   const requested = params?.get("view");
   const view: View = requested === "fulfilled" && canFulfilled ? "fulfilled" : requested === "sourcing" && canSource ? "sourcing" : canSource ? "sourcing" : "fulfilled";
   const choose = (next: View) => router.replace(next === "fulfilled" ? `${pathname}?view=fulfilled` : pathname);
+  const viewTabs = canSource && canFulfilled ? (
+    <div role="group" aria-label="Requirements view" className={styles["req-view-tabs"]}>
+      <button type="button" aria-pressed={view === "sourcing"} onClick={() => choose("sourcing")}>Sourcing queue</button>
+      <button type="button" aria-pressed={view === "fulfilled"} onClick={() => choose("fulfilled")}>Fulfilled</button>
+    </div>
+  ) : null;
 
   return (
-    <div>
-      {canSource && canFulfilled && (
-        <div className={styles["req-page"]}>
-          <div role="group" aria-label="Requirements view" className={styles["req-view-tabs"]}>
-            <button type="button" aria-pressed={view === "sourcing"} onClick={() => choose("sourcing")}>Sourcing queue</button>
-            <button type="button" aria-pressed={view === "fulfilled"} onClick={() => choose("fulfilled")}>Fulfilled</button>
-          </div>
-        </div>
-      )}
-      {view === "fulfilled" ? <FulfilledRequirements /> : <SourcingQueue />}
-    </div>
+    <div>{view === "fulfilled" ? <FulfilledRequirements headerActions={viewTabs} /> : <SourcingQueue headerActions={viewTabs} />}</div>
   );
 }

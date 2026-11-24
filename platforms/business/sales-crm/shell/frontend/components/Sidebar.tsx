@@ -4,8 +4,9 @@
 // classes, and behavior are ported as-is; only the nav hrefs (real /sales-crm/*
 // routes instead of intern's bare routes) and the active-path check (extended
 // to also treat /sales-crm as the Dashboard item, since that route renders the
-// same dashboard) were adapted. No "back to Apex Home" link — the strict
-// containment rules for this step forbid linking to root /dashboard.
+// same dashboard) were adapted. The approved "Back to Apex" control (top of the
+// sidebar, before the branding) is the one deliberate link out of the CRM, to the
+// canonical Apex dashboard, through the router (same tab, session untouched).
 // Phase 0E: the list comes from CRM_ROUTES filtered by the backend
 // entitlement's actions (lib/crm-routes.ts), not a fixed array.
 
@@ -25,6 +26,7 @@ import {
   GraduationCap,
   Database,
   Settings,
+  ArrowLeft,
   PanelLeftClose,
   PanelLeftOpen,
   GitBranch,
@@ -53,6 +55,9 @@ interface SidebarProps {
 /** The id the Topbar's menu button controls. */
 export const SIDEBAR_ID = 'sales-crm-sidebar';
 
+/** The canonical Apex home: the one destination "Back to Apex" has. */
+export const BACK_TO_APEX_HREF = '/dashboard';
+
 export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, entitlement = null }: SidebarProps) {
   const pathname = usePathname();
   const [pipelineOpen, setPipelineOpen] = useState(true);
@@ -62,6 +67,18 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, e
 
   return (
     <aside id={SIDEBAR_ID} className={styles.sidebar} aria-label="Sales CRM navigation">
+      {/* Back to Apex: first control in the sidebar, before the branding. Always named; icon only when collapsed. */}
+      <Link
+        href={BACK_TO_APEX_HREF}
+        className={styles['sidebar-back']}
+        aria-label="Back to Apex"
+        title={collapsed ? 'Back to Apex' : undefined}
+        onClick={onNavItemClick}
+      >
+        <span className={styles['sidebar-back-icon']}><ArrowLeft size={18} aria-hidden="true" /></span>
+        <span className={styles['sidebar-back-label']}>Back to Apex</span>
+      </Link>
+
       {/* Logo */}
       <div className={styles['sidebar-logo']}>
         <div className={styles['sidebar-logo-icon']}>S</div>

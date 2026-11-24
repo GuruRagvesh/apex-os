@@ -12,8 +12,9 @@ import { recordActivityMonotonically } from '../leads/lead-activity-clock';
 import { DEAL_STAGES } from './deal.constants';
 import { canViewDealMoney, toDealRowView } from './deal-view';
 import { CreateDealDto, DealListQueryDto, UpdateDealDto } from './dto/deal.dto';
+import { CRM_PERSON } from '../common/sales-crm-person';
 
-const LEAD_FOR_ROW = { select: { id: true, company: true, ownerId: true, leadStage: true, owner: { select: { id: true, name: true } } } } as const;
+const LEAD_FOR_ROW = { select: { id: true, company: true, ownerId: true, leadStage: true, owner: CRM_PERSON } } as const;
 
 /** Round to two decimals the way the numeric(15,2) column does (the DTO already rejects more than two). */
 const money = (value: number) => new Prisma.Decimal(value.toFixed(2));

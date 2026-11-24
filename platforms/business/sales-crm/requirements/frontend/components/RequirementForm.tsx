@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { classifyCrmError, type RequirementDetail } from "@apex/sales-crm-shared";
 import { salesCrmClientsApi, salesCrmRequirementsApi } from "@apex/sales-crm-shared/api";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
@@ -13,6 +13,10 @@ import {
 } from "../lib/requirement-view";
 import styles from "../styles/requirements.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
+
+/** The client picker asks the server for at most this many matches (the server's own cap) and searches by name from there. */
+const CLIENT_PICKER_LIMIT = 50; // = the server's CLIENT_OPTIONS_MAX; the API layer also clamps to it
+const CLIENT_SEARCH_DELAY_MS = 250;
 
 interface BaseProps {
   onClose: () => void;
@@ -54,7 +58,30 @@ export default function RequirementForm(props: CreateProps | EditProps) {
   const [serverError, setServerError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const clients = useQuery({ queryKey: ["sales-crm", "requirement-form", "clients"], enabled: !editing && !fixedClient, retry: false, refetchOnWindowFocus: false, queryFn: ({ signal }) => salesCrmClientsApi.options({ limit: 100 }, signal) });
+  // Clients are searched on the server by name, never narrowed from a first page held in the browser. The typed text is kept while
+  // results load, and the previous results stay on screen until the new ones arrive.
+  const [clientSearch, setClientSearch] = useState("");
+  const [clientTerm, setClientTerm] = useState("");
+  const [chosenClient, setChosenClient] = useState<{ id: string; companyName: string } | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setClientTerm(clientSearch.trim()), clientSearch.trim() === clientTerm ? 0 : CLIENT_SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [clientSearch, clientTerm]);
+  const clients = useQuery({
+    queryKey: ["sales-crm", "requirement-form", "clients", clientTerm],
+    enabled: !editing && !fixedClient,
+    retry: false,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => salesCrmClientsApi.options({ search: clientTerm || undefined, limit: CLIENT_PICKER_LIMIT }, signal),
+  });
+  const clientOptions = clients.data ?? [];
+  const chosenMissing = clientId && chosenClient && chosenClient.id === clientId && !clientOptions.some((client) => client.id === clientId);
+  let clientStatus: string | null = null;
+  if (clients.isError) clientStatus = null;
+  else if (clients.isFetching) clientStatus = "Loading clients…";
+  else if (clients.data && clients.data.length === 0) clientStatus = clientTerm ? `No client matches “${clientTerm}”.` : "There are no clients yet. Add a client first, then record the requirement.";
+  else if (clients.data && clients.data.length >= CLIENT_PICKER_LIMIT) clientStatus = `Showing the first ${CLIENT_PICKER_LIMIT}. Type a name to narrow the list.`;
   const contacts = useQuery({ queryKey: ["sales-crm", "requirement-form", "contacts", clientId], enabled: !editing && Boolean(clientId), retry: false, refetchOnWindowFocus: false, queryFn: ({ signal }) => salesCrmClientsApi.contacts(clientId, signal) });
 
   // The client's primary contact (or its only one) is the default; the person can change it.
@@ -123,10 +150,48 @@ export default function RequirementForm(props: CreateProps | EditProps) {
               {(field) => fixedClient ? (
                 <input {...field} type="text" readOnly aria-readonly="true" value={fixedClient.name} />
               ) : (
-                <select {...field} data-autofocus className={ui["ui-select"]} value={clientId} disabled={saving || clients.isPending} onChange={(e) => { setClientId(e.target.value); setPocId(""); setErrors((c) => ({ ...c, client: undefined })); }}>
-                  <option value="">{clients.isPending ? "Loading clients…" : "Choose a client"}</option>
-                  {(clients.data ?? []).map((client) => <option key={client.id} value={client.id}>{client.companyName}</option>)}
-                </select>
+                <>
+                  <input
+                    id={`${id}-client-search`}
+                    type="search"
+                    className={ui["ui-input"]}
+                    placeholder="Search clients by name"
+                    aria-label="Search clients"
+                    autoComplete="off"
+                    maxLength={200}
+                    data-autofocus
+                    value={clientSearch}
+                    disabled={saving}
+                    onChange={(e) => setClientSearch(e.target.value)}
+                  />
+                  <select
+                    {...field}
+                    style={{ marginTop: 8 }}
+                    className={ui["ui-select"]}
+                    value={clientId}
+                    aria-busy={clients.isFetching}
+                    disabled={saving || (clients.isPending && !clientId)}
+                    onChange={(e) => {
+                      const picked = clientOptions.find((client) => client.id === e.target.value) ?? null;
+                      setChosenClient(picked ? { id: picked.id, companyName: picked.companyName } : null);
+                      setClientId(e.target.value);
+                      setPocId("");
+                      setErrors((c) => ({ ...c, client: undefined }));
+                    }}
+                  >
+                    <option value="">{clients.isPending ? "Loading clients…" : "Choose a client"}</option>
+                    {chosenMissing ? <option value={clientId}>{chosenClient!.companyName}</option> : null}
+                    {clientOptions.map((client) => <option key={client.id} value={client.id}>{client.companyName}</option>)}
+                  </select>
+                  <div aria-live="polite" data-testid="client-picker-status">
+                    {clients.isError ? (
+                      <div className={styles["req-hint"]} data-testid="client-picker-error">
+                        The list of clients could not be loaded.{" "}
+                        <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void clients.refetch()}>Try again</button>
+                      </div>
+                    ) : clientStatus ? <div className={styles["req-hint"]}>{clientStatus}</div> : null}
+                  </div>
+                </>
               )}
             </RequirementField>
             <RequirementField id={`${id}-f-poc`} label="Client contact" required error={errors.poc}>

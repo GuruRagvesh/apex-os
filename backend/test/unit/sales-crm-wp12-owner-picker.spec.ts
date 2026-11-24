@@ -95,7 +95,7 @@ describe('SourcingOwnerEligibilityService (logic with a stubbed entitlement serv
   it('asks the database for active non-system people only, ordered by name then id, with the optional name filter', async () => {
     const { service, prisma } = build([], {});
     await service.listEligible({ search: ' ann ' });
-    expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { isActive: true, isSystemAccount: false, name: { contains: 'ann', mode: 'insensitive' } }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }));
+    expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { isActive: true, isSystemAccount: false, salesCrmMember: { is: { state: 'ACTIVE' } }, name: { contains: 'ann', mode: 'insensitive' } }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }));
   });
 
   it('keeps only ACTIVE workspace access that holds sourcing.work; the role or department is never consulted', async () => {

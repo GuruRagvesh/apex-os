@@ -7,6 +7,7 @@ import { LeadAccessPolicy } from './lead-access.policy';
 import { recordActivityMonotonically } from './lead-activity-clock';
 import { leadAccessInclude } from './lead-includes';
 import { containsSensitiveText, toNoteView } from './lead-response.mapper';
+import { CRM_PERSON } from '../common/sales-crm-person';
 
 /** Lead notes (ported from the standalone CRM's addNote): the note and a matching "Note" activity. */
 @Injectable()
@@ -26,7 +27,7 @@ export class LeadNotesService {
     const outcome = await this.prisma.$transaction(async (tx) => {
       const note = await tx.salesCrmLeadNote.create({
         data: { leadId: id, body, createdById: user.id },
-        include: { createdBy: { select: { id: true, name: true } } },
+        include: { createdBy: CRM_PERSON },
       });
       await tx.leadActivity.create({
         data: { leadId: id, activityType: 'Note', comment: body, stage: lead.leadStage, createdById: user.id, occurredAt: now, containsSensitiveData: containsSensitiveText(body) },

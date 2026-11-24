@@ -1,6 +1,7 @@
 import { LeadAccessPolicy } from '../leads/lead-access.policy';
 import { toActivityView } from '../leads/lead-response.mapper';
 import { COMMUNICATION_STATUS, COMMUNICATION_STATUS_LABEL, CommunicationChannel, channelForActivityType } from './communication.constants';
+import { crmDisplayName } from '../common/sales-crm-person';
 
 export interface CommunicationRecordView {
   id: string;
@@ -47,7 +48,7 @@ export function toCommunicationRecord(activity: any, lead: any, user: any, polic
     template: { id: details?.templateId ?? null, revision: details?.templateRevision ?? null, edited: Boolean(details?.templateEdited), available: Boolean(details?.templateId) && (!knownTemplateIds || knownTemplateIds.has(details.templateId)) },
     contentHash: details?.contentHash ?? null,
     followupId: details?.followupId ?? null,
-    actor: { id: activity.createdBy?.id ?? activity.createdById ?? null, name: activity.createdBy?.name ?? null },
+    actor: { id: activity.createdBy?.id ?? activity.createdById ?? null, name: crmDisplayName(activity.createdBy) },
     loggedAt: (activity.occurredAt instanceof Date ? activity.occurredAt : new Date(activity.occurredAt)).toISOString(),
     redacted,
   };

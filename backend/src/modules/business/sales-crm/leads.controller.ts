@@ -3,6 +3,7 @@ import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { LeadsService } from './leads.service';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { RequireSalesCrmAccess, RequireSalesCrmAction } from './access/sales-crm-access.guard';
+import { ArchivedLeadsQueryDto } from './leads/dto/archived-leads-query.dto';
 import { CheckLeadIdentityDto } from './leads/dto/check-lead-identity.dto';
 import { CreateActivityDto } from './leads/dto/create-activity.dto';
 import { CreateCallLogDto } from './leads/dto/create-call-log.dto';
@@ -44,6 +45,13 @@ export class LeadsController {
   @RequireSalesCrmAction('leads.view')
   findAll(@Query() query: LeadListQueryDto, @CurrentUser() user: any) {
     return this.leadsService.findAll(query, user);
+  }
+
+  // Static route: must stay above ":id". Needs leads.view AND the archive-administration action (leads.delete).
+  @Get('archived')
+  @RequireSalesCrmAction('leads.view', 'leads.delete')
+  listArchived(@Query() query: ArchivedLeadsQueryDto, @CurrentUser() user: any) {
+    return this.leadsService.listArchived(query, user);
   }
 
   @Get('columns')

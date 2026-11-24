@@ -111,7 +111,7 @@ export default function ConfigurationTab({ userId }: { userId: string }) {
         <legend className={styles["wp18-legend"]}>SLA hours</legend>
         <div className={styles["wp18-sla-grid"]}>
           {SLA_FIELDS.map((field) => (
-            <div key={field.key} className={ui["ui-form-group"]}>
+            <div key={field.key} className={`${ui["ui-form-group"]} ${styles["wp18-field"]}`}>
               <label className={ui["ui-label"]} htmlFor={`sla-${field.key}`}>{field.label} (hours)</label>
               <input id={`sla-${field.key}`} type="number" min={1} max={720} className={ui["ui-input"]} value={draft[field.key]} onChange={(event) => set(field.key, Number(event.target.value))} />
             </div>
@@ -127,7 +127,7 @@ export default function ConfigurationTab({ userId }: { userId: string }) {
         <legend className={styles["wp18-legend"]}>Templates</legend>
         <div className={styles["wp18-sla-grid"]}>
           {(["form_templates", "proposal_templates"] as const).map((name) => (
-            <div key={name} className={ui["ui-form-group"]}>
+            <div key={name} className={`${ui["ui-form-group"]} ${styles["wp18-field"]}`}>
               <label className={ui["ui-label"]} htmlFor={`cfg-${name}`}>{name === "form_templates" ? "Form templates" : "Proposal templates"} (comma separated)</label>
               <input id={`cfg-${name}`} className={ui["ui-input"]} value={draft[name].join(", ")} onChange={(event) => set(name, splitList(event.target.value))} />
             </div>
@@ -139,7 +139,7 @@ export default function ConfigurationTab({ userId }: { userId: string }) {
         <legend className={styles["wp18-legend"]}>Invoice settings</legend>
         <div className={styles["wp18-sla-grid"]}>
           {([["prefix", "Prefix", "text"], ["next_number", "Next number", "number"], ["tax_rate", "Tax rate (%)", "number"], ["currency", "Currency", "text"], ["payment_terms", "Payment terms", "text"]] as const).map(([name, label, type]) => (
-            <div key={name} className={ui["ui-form-group"]}>
+            <div key={name} className={`${ui["ui-form-group"]} ${styles["wp18-field"]}`}>
               <label className={ui["ui-label"]} htmlFor={`inv-${name}`}>{label}</label>
               <input
                 id={`inv-${name}`}

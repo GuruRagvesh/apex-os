@@ -20,7 +20,7 @@ const OPS_DEPT = 'dept-company-operations';
 function user(over: Partial<EntitlementUserInput> = {}): EntitlementUserInput {
   return {
     id: 'u1', roleName: 'EMPLOYEE', departmentId: OPS_DEPT, isActive: true, isSystemAccount: false,
-    employmentState: 'ACTIVE', accessEndsAt: null, departmentDefaultAccess: false, currentEmploymentPeriodId: PERIOD,
+    employmentState: 'ACTIVE', accessEndsAt: null, crmMember: true, departmentDefaultAccess: false, currentEmploymentPeriodId: PERIOD,
     ...over,
   };
 }
@@ -38,7 +38,7 @@ const evalFor = (u: EntitlementUserInput, p?: EntitlementProfileInput | null, ct
 
 describe('Sales CRM entitlement — workspace access', () => {
   it('grants access from a department flagged salesCrmDefaultAccess', () => {
-    const e = evalFor(user({ departmentId: SALES_DEPT, departmentDefaultAccess: true }));
+    const e = evalFor(user({ departmentId: SALES_DEPT, crmMember: true, departmentDefaultAccess: true }));
     expect(e.hasWorkspaceAccess).toBe(true);
     expect(e.accessSource).toBe('DEPARTMENT_DEFAULT');
     expect(e.policySource).toBe('department.salesCrmDefaultAccess');
@@ -52,7 +52,7 @@ describe('Sales CRM entitlement — workspace access', () => {
   });
 
   it.each(['ADMIN', 'SUPER_ADMIN'])('%s has full access regardless of department', (roleName) => {
-    const e = evalFor(user({ roleName, departmentDefaultAccess: false }));
+    const e = evalFor(user({ roleName, crmMember: true, departmentDefaultAccess: false }));
     expect(e.hasWorkspaceAccess).toBe(true);
     expect(e.accessSource).toBe('ROLE');
     expect(e.scope.level).toBe('COMPANY');
@@ -72,13 +72,13 @@ describe('Sales CRM entitlement — workspace access', () => {
   });
 
   it('an explicit denial overrides the department default', () => {
-    const e = evalFor(user({ departmentDefaultAccess: true }), profile({ mode: 'DENY' }));
+    const e = evalFor(user({ crmMember: true, departmentDefaultAccess: true }), profile({ mode: 'DENY' }));
     expect(e.hasWorkspaceAccess).toBe(false);
     expect(e.status).toBe('EXPLICIT_DENY');
   });
 
   it('a denial scheduled for the future does not apply yet', () => {
-    const e = evalFor(user({ departmentDefaultAccess: true }), profile({ mode: 'DENY', startsAt: new Date('2026-12-01T00:00:00Z') }));
+    const e = evalFor(user({ crmMember: true, departmentDefaultAccess: true }), profile({ mode: 'DENY', startsAt: new Date('2026-12-01T00:00:00Z') }));
     expect(e.hasWorkspaceAccess).toBe(true);
   });
 
@@ -102,7 +102,7 @@ describe('Sales CRM entitlement — workspace access', () => {
       expect(e.status).toBe('EXPIRED');
     });
     it('after expiry in an eligible department falls back to the department default without the grant functions', () => {
-      const e = evalFor(user({ departmentDefaultAccess: true }), p, CTX, new Date('2026-11-06T00:00:00Z'));
+      const e = evalFor(user({ crmMember: true, departmentDefaultAccess: true }), p, CTX, new Date('2026-11-06T00:00:00Z'));
       expect(e.hasWorkspaceAccess).toBe(true);
       expect(e.accessSource).toBe('DEPARTMENT_DEFAULT');
       expect(e.functions).toEqual([]);
@@ -132,7 +132,7 @@ describe('Sales CRM entitlement — account state', () => {
     ['system account', { isSystemAccount: true }],
   ];
   it.each(cases)('%s users have no access even with a grant and an eligible department', (_label, over) => {
-    const e = evalFor(user({ departmentDefaultAccess: true, ...over }), profile({ functions: ['SALES'] }));
+    const e = evalFor(user({ crmMember: true, departmentDefaultAccess: true, ...over }), profile({ functions: ['SALES'] }));
     expect(e.hasWorkspaceAccess).toBe(false);
     expect(e.status).toBe('ACCOUNT_INACTIVE');
   });
@@ -142,26 +142,26 @@ describe('Sales CRM entitlement — account state', () => {
   });
 
   it('access-end in the future still allows access today', () => {
-    expect(evalFor(user({ departmentDefaultAccess: true, accessEndsAt: new Date('2026-12-01T00:00:00Z') })).hasWorkspaceAccess).toBe(true);
+    expect(evalFor(user({ crmMember: true, departmentDefaultAccess: true, accessEndsAt: new Date('2026-12-01T00:00:00Z') })).hasWorkspaceAccess).toBe(true);
   });
 });
 
 describe('Sales CRM entitlement — lifecycle', () => {
   it('transfer into a flagged department grants derived access (pure recomputation)', () => {
-    expect(evalFor(user({ departmentId: SALES_DEPT, departmentDefaultAccess: true })).accessSource).toBe('DEPARTMENT_DEFAULT');
+    expect(evalFor(user({ departmentId: SALES_DEPT, crmMember: true, departmentDefaultAccess: true })).accessSource).toBe('DEPARTMENT_DEFAULT');
   });
 
   it('transfer out removes only the derived access', () => {
-    expect(evalFor(user({ departmentId: OPS_DEPT, departmentDefaultAccess: false })).hasWorkspaceAccess).toBe(false);
+    expect(evalFor(user({ departmentId: OPS_DEPT, crmMember: true, departmentDefaultAccess: false })).hasWorkspaceAccess).toBe(false);
   });
 
   it('transfer out keeps an explicit grant', () => {
-    const e = evalFor(user({ departmentDefaultAccess: false }), profile({ functions: ['SALES'] }));
+    const e = evalFor(user({ crmMember: true, departmentDefaultAccess: false }), profile({ functions: ['SALES'] }));
     expect(e.accessSource).toBe('EXPLICIT_GRANT');
   });
 
   it('an explicit denial still overrides after transfer into a flagged department', () => {
-    expect(evalFor(user({ departmentDefaultAccess: true }), profile({ mode: 'DENY' })).status).toBe('EXPLICIT_DENY');
+    expect(evalFor(user({ crmMember: true, departmentDefaultAccess: true }), profile({ mode: 'DENY' })).status).toBe('EXPLICIT_DENY');
   });
 
   it('deactivate → reactivate in the same employment period keeps a still-valid grant', () => {
@@ -177,7 +177,7 @@ describe('Sales CRM entitlement — lifecycle', () => {
   });
 
   it('rehire does not restore an old explicit denial either (fresh policy evaluation)', () => {
-    const e = evalFor(user({ currentEmploymentPeriodId: 'period-2', departmentDefaultAccess: true }), profile({ mode: 'DENY' }));
+    const e = evalFor(user({ currentEmploymentPeriodId: 'period-2', crmMember: true, departmentDefaultAccess: true }), profile({ mode: 'DENY' }));
     expect(e.accessSource).toBe('DEPARTMENT_DEFAULT');
   });
 
@@ -189,7 +189,7 @@ describe('Sales CRM entitlement — lifecycle', () => {
 
 describe('Sales CRM entitlement — functions and actions', () => {
   it('workspace access with no functions opens the landing page only', () => {
-    const e = evalFor(user({ departmentDefaultAccess: true }));
+    const e = evalFor(user({ crmMember: true, departmentDefaultAccess: true }));
     expect(e.actions).toEqual(['crm.workspace.open']);
     expect(hasSalesCrmAction(e, 'leads.view')).toBe(false);
   });
@@ -208,18 +208,10 @@ describe('Sales CRM entitlement — functions and actions', () => {
     expect(a).not.toContain('leads.view');
   });
 
-  it('System Administration grants CRM settings, never access administration', () => {
+  it('System Administration grants only audit visibility: every administrative action is reserved for Admin / Super Admin', () => {
     const a = actionsFor('EMPLOYEE', ['SYSTEM_ADMINISTRATION']);
-    expect(a).toEqual([
-      'crm.workspace.open',
-      'crm.settings.manage',
-      'database.manage',
-      'database.archive',
-      'database.import',
-      'crm.audit.view',
-    ]);
-    expect(a).not.toContain('crm.access.admin');
-    expect(a).not.toContain('database.export');
+    expect(a).toEqual(['crm.workspace.open', 'crm.audit.view']);
+    for (const reserved of ['crm.settings.manage', 'crm.access.admin', 'database.manage', 'database.archive', 'database.import', 'database.export']) expect(a).not.toContain(reserved);
   });
 
   it('Deal Closing grants deal amount visibility but never delete for an employee', () => {
@@ -241,7 +233,6 @@ describe('Sales CRM entitlement — functions and actions', () => {
     expect(actionsFor('MANAGER', [])).toEqual(expect.arrayContaining([
       'leads.view',
       'requirements.manage',
-      'leads.owner.approve',
       'analytics.view',
       'deals.amount.view',
       'requirements.budget.view',
@@ -283,17 +274,17 @@ describe('Sales CRM entitlement — functions and actions', () => {
 
 describe('Sales CRM entitlement — visibility scope', () => {
   it('Manager: authorized Apex department plus ManagerDeptAccess departments', () => {
-    const e = evalFor(user({ roleName: 'MANAGER', departmentId: SALES_DEPT, departmentDefaultAccess: true }), null, { managedDepartmentIds: ['dept-extra'], ledTeamIds: [] });
+    const e = evalFor(user({ roleName: 'MANAGER', departmentId: SALES_DEPT, crmMember: true, departmentDefaultAccess: true }), null, { managedDepartmentIds: ['dept-extra'], ledTeamIds: [] });
     expect(e.scope).toEqual({ level: 'DEPARTMENT', departmentIds: [SALES_DEPT, 'dept-extra'], teamIds: [], overridden: false });
   });
 
   it('Team Lead: the teams they lead', () => {
-    const e = evalFor(user({ roleName: 'TEAM_LEAD', departmentDefaultAccess: true }), null, { managedDepartmentIds: [], ledTeamIds: ['team-a'] });
+    const e = evalFor(user({ roleName: 'TEAM_LEAD', crmMember: true, departmentDefaultAccess: true }), null, { managedDepartmentIds: [], ledTeamIds: ['team-a'] });
     expect(e.scope).toEqual({ level: 'TEAM', departmentIds: [], teamIds: ['team-a'], overridden: false });
   });
 
   it.each(['EMPLOYEE', 'INTERN'])('%s: own records', (roleName) => {
-    expect(evalFor(user({ roleName, departmentDefaultAccess: true })).scope.level).toBe('OWN');
+    expect(evalFor(user({ roleName, crmMember: true, departmentDefaultAccess: true })).scope.level).toBe('OWN');
   });
 
   it('a function never widens scope', () => {
@@ -302,7 +293,7 @@ describe('Sales CRM entitlement — visibility scope', () => {
   });
 
   it('Tejas case: Company / Operations Manager with a Sales & Delivery DEPARTMENT scope override', () => {
-    const tejas = user({ id: 'tejas', roleName: 'MANAGER', departmentId: OPS_DEPT, departmentDefaultAccess: false });
+    const tejas = user({ id: 'tejas', roleName: 'MANAGER', departmentId: OPS_DEPT, crmMember: true, departmentDefaultAccess: false });
     const e = evalFor(tejas, profile({ functions: ['LEADERSHIP'], scopeLevel: 'DEPARTMENT', scopeDepartmentIds: [SALES_DEPT] }), { managedDepartmentIds: [], ledTeamIds: [] });
     expect(e.hasWorkspaceAccess).toBe(true);
     expect(e.scope).toEqual({ level: 'DEPARTMENT', departmentIds: [SALES_DEPT], teamIds: [], overridden: true });

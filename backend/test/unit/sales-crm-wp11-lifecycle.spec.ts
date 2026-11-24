@@ -23,8 +23,8 @@ describe('WP-11 user lifecycle: ownership data survives account removal', () => 
   });
 });
 
-describe('WP-11 events: requests and decisions are audit-only (D11-6)', () => {
-  const codes = ['lead.owner_changed', 'lead.owner_transfer_requested', 'lead.owner_transfer_partially_approved', 'lead.owner_transfer_rejected', 'followup.updated', 'followup.deleted'] as const;
+describe('WP-11 events: direct owner changes and follow-up edits are audit-only', () => {
+  const codes = ['lead.owner_changed', 'followup.updated', 'followup.deleted'] as const;
   it.each(codes)('%s writes an audit record but notifies nobody', (code) => {
     expect(SALES_CRM_LIFECYCLE_EVENTS[code]).toMatchObject({ notifyAdmins: false, notifyStakeholders: false, includeActor: false });
   });

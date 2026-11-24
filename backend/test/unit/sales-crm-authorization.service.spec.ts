@@ -32,7 +32,9 @@ function makeDb() {
         const u = state.users[where.id];
         if (!u) return null;
         const profile = Object.values(state.profiles).find((p: any) => p.userId === u.id);
-        return { ...u, department: u.departmentId ? { salesCrmDefaultAccess: state.departments[u.departmentId]?.salesCrmDefaultAccess ?? false } : null, salesCrmAccessProfile: profileWithRelations(profile) ?? null };
+        return { ...u, department: u.departmentId ? { salesCrmDefaultAccess: state.departments[u.departmentId]?.salesCrmDefaultAccess ?? false } : null, salesCrmAccessProfile: profileWithRelations(profile) ?? null,
+          // Everyone in these fixtures is an ACTIVE CRM member unless a case sets `salesCrmMember` itself (null = not a member).
+          salesCrmMember: u.salesCrmMember === undefined ? { state: 'ACTIVE', displayName: null, departmentId: null } : u.salesCrmMember };
       }),
       findMany: jest.fn(async () => Object.values(state.users).map((u: any) => ({ id: u.id, name: u.name }))),
     },

@@ -28,7 +28,7 @@ export function trainerApi() {
 export function makeListItem(over: Partial<TrainerListItem> = {}): TrainerListItem {
   return {
     id: "t1", firstName: "Ravi", lastName: "Kumar", email: "ravi@trainers.test", phone: "+919000000010", status: "Active", availability: "AVAILABLE", location: "Pune",
-    technologies: ["Java", "Spring", "Kafka", "Docker", "Kubernetes"], experienceYears: 8, dailyRate: "15000.00", owner: { id: "u1", name: "Omar Owner" },
+    technologies: ["Java", "Spring", "Kafka", "Docker", "Kubernetes"], experienceYears: 8, dailyRate: "15000.00", canViewRate: true, owner: { id: "u1", name: "Omar Owner" },
     averageRating: 4.3, reviewCount: 3, createdAt: T0, updatedAt: T0, ...over,
   };
 }
@@ -41,7 +41,7 @@ export function makeDetail(over: Partial<TrainerDetail> = {}): TrainerDetail {
   return {
     id: "t1", firstName: "Ravi", lastName: "Kumar", email: "ravi@trainers.test", phone: "+919000000010", status: "Active", trainerCode: "TR-001", availability: "AVAILABLE",
     location: "Pune", technologies: ["Java", "Spring", "Kafka", "Docker", "Kubernetes", "Go", "Rust", "Python"], trainingTopics: ["Microservices"], certifications: [], education: "B.Tech",
-    experienceYears: 8, trainingExperienceYears: 5, dailyRate: "15000.00", deliveryModes: ["Online"], preferredLocations: [], availableFrom: null, previousClients: [],
+    experienceYears: 8, trainingExperienceYears: 5, dailyRate: "15000.00", canViewRate: true, deliveryModes: ["Online"], preferredLocations: [], availableFrom: null, previousClients: [],
     owner: { id: "u1", name: "Omar Owner" }, ownerId: "u1", createdAt: T0, updatedAt: T0, access: { canEdit: true },
     averageRating: 4, clients: [{ id: "m1", status: "ACTIVE", empanelledAt: null, client: { id: "c1", companyName: "Acme Corp" } }],
     activities: [{ id: "a1", activityType: "Screening call", comment: "Strong on Spring", occurredAt: T0, createdBy: { id: "u1", name: "Omar Owner" } }],

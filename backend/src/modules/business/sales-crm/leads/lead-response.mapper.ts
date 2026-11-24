@@ -25,9 +25,18 @@ export interface LeadView {
   [key: string]: unknown;
 }
 
-export function toLeadView(lead: any, user: any, policy: LeadAccessPolicy, extra: Record<string, unknown> = {}): LeadView {
-  const canViewContact = policy.canViewContact(lead, user);
-  const canEdit = policy.canMutate(lead, user);
+/**
+ * Where the viewer stands relative to the lead's operational scope. Absent means "in scope" (every pre-directory caller).
+ * `false` marks a lead the viewer sees only through the shared directory: no `leads.contact.view` shortcut, no edit rights.
+ */
+export interface LeadScopeFlags { inRecordScope?: boolean; inWriteScope?: boolean }
+
+export function toLeadView(lead: any, user: any, policy: LeadAccessPolicy, extra: Record<string, unknown> = {}, flags: LeadScopeFlags = {}): LeadView {
+  const shared = flags.inRecordScope === false;
+  const canViewContact = shared
+    ? policy.isAdmin(user) || policy.isOwner(lead, user) || policy.isFormerOwner(lead, user)
+    : policy.canViewContact(lead, user);
+  const canEdit = policy.canMutate(lead, user) && flags.inWriteScope !== false && !shared;
   const isFormerOwner = policy.isFormerOwner(lead, user);
   const view: LeadView = { ...lead, ...extra };
   for (const key of INTERNAL_LEAD_FIELDS) delete view[key];
@@ -37,8 +46,16 @@ export function toLeadView(lead: any, user: any, policy: LeadAccessPolicy, extra
     view.email = null;
     view.phone = null;
     view.alternatePhone = null;
+    view.linkedin = null;
   }
-  view.access = { canViewContact, canEdit, isFormerOwner, isReadOnly: !canEdit };
+  if (shared && !canViewContact) {
+    // Free text and custom columns can carry contact details; they stay server-side for a shared, non-contact viewer.
+    if (containsSensitiveText(view.initialNotes as string)) view.initialNotes = REDACTED;
+    view.customFields = null;
+    // The contact person's name (poc) stays: it identifies the lead in the shared directory. Their role is withheld.
+    view.designation = null;
+  }
+  view.access = { canViewContact, canEdit, isFormerOwner, isReadOnly: !canEdit, ...(shared ? { isSharedOnly: true } : {}) };
   // Deal money is redacted server-side (WP-14): deals.amount.view or the lead's owner; the Float and migration columns never leave.
   if (Array.isArray(lead.deals)) view.deals = lead.deals.map((deal: any) => toDealView(deal, lead, user, policy));
   return view;
@@ -64,6 +81,17 @@ export function toFollowupView(followup: any, lead: any, user: any, policy: Lead
   delete view.legacyCreatedById;
   delete view.legacyId;
   delete view.migrationBatchId;
+  delete view.voiceNoteFileId;
+  const voiceFile = followup.voiceNoteFile;
+  delete view.voiceNoteFile;
+  delete view.voiceNoteDurationSec;
+  // Voice recordings follow the same redaction rule as the follow-up text: no availability hint for other viewers.
+  view.voiceNote = voiceFile && canSeeSensitive ? {
+    fileName: voiceFile.fileName,
+    mimeType: voiceFile.mimeType,
+    sizeBytes: Number(voiceFile.sizeBytes),
+    durationSeconds: followup.voiceNoteDurationSec ?? null,
+  } : null;
   view.isOverdue = followup.dueAt ? isFollowupOverdue({ status: followup.status, dueAt: followup.dueAt }, now) : false;
   if (!canSeeSensitive) {
     if (containsSensitiveText(followup.note)) view.note = REDACTED;
@@ -82,12 +110,17 @@ export function toNoteView(note: any, lead: any, user: any, policy: LeadAccessPo
 }
 
 /** Detail view: the lead plus its redacted children. */
-export function toLeadDetailView(lead: any, user: any, policy: LeadAccessPolicy, now = new Date()): LeadView {
-  const view = toLeadView(lead, user, policy);
+export function toLeadDetailView(lead: any, user: any, policy: LeadAccessPolicy, now = new Date(), flags: LeadScopeFlags = {}): LeadView {
+  const view = toLeadView(lead, user, policy, {}, flags);
+  if (flags.inRecordScope === false) {
+    // Shared directory detail: no commercial children (requirement budgets, deal values) leave the server.
+    delete view.requirements;
+    delete view.deals;
+  }
   if (Array.isArray(lead.activities)) view.activities = lead.activities.map((a: any) => toActivityView(a, lead, user, policy));
   if (Array.isArray(lead.followups)) view.followups = lead.followups.map((f: any) => toFollowupView(f, lead, user, policy, now));
   if (Array.isArray(lead.notes)) view.notes = lead.notes.map((n: any) => toNoteView(n, lead, user, policy));
-  if (policy.canViewContact(lead, user) && Array.isArray(lead.phones)) {
+  if ((view.access as any).canViewContact && Array.isArray(lead.phones)) {
     view.phones = lead.phones.map((p: any) => ({ type: p.type, normalizedPhone: p.normalizedPhone }));
   }
   return view;

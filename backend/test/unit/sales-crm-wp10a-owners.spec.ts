@@ -17,7 +17,7 @@ import { admin, leadPolicy, leadRow } from '../helpers/sales-crm-wp09-fixtures';
 type Person = { user: EntitlementUserInput; profile?: EntitlementProfileInput | null; name: string; email: string };
 const base = (over: Partial<EntitlementUserInput>): EntitlementUserInput => ({
   id: 'x', roleName: 'EMPLOYEE', departmentId: 'd1', isActive: true, employmentState: 'ACTIVE', accessEndsAt: null,
-  isSystemAccount: false, departmentDefaultAccess: false, currentEmploymentPeriodId: 'p1', ...over,
+  isSystemAccount: false, crmMember: true, departmentDefaultAccess: false, currentEmploymentPeriodId: 'p1', ...over,
 });
 const grant = (functions: string[], over: Partial<EntitlementProfileInput> = {}): EntitlementProfileInput => ({
   mode: 'GRANT', startsAt: null, expiresAt: null, scopeLevel: null, scopeDepartmentIds: [], scopeTeamIds: [], functions,
@@ -34,12 +34,12 @@ function reset() {
   };
   add('admin', 'Asha Admin', { roleName: 'ADMIN' });
   add('super', 'Zed Super', { roleName: 'SUPER_ADMIN' });
-  add('mgr', 'Maya Manager', { roleName: 'MANAGER', departmentDefaultAccess: true }, grant(['LEADERSHIP', 'SALES'], { mode: 'DERIVED' }));
-  add('leadonly', 'Lena Leadership', { roleName: 'MANAGER', departmentDefaultAccess: true }, grant(['LEADERSHIP'], { mode: 'DERIVED' })); // can view and reassign, cannot update leads
-  add('sales', 'Sam Sales', { departmentDefaultAccess: true }, grant(['SALES'], { mode: 'DERIVED' }));
+  add('mgr', 'Maya Manager', { roleName: 'MANAGER', crmMember: true, departmentDefaultAccess: true }, grant(['LEADERSHIP', 'SALES'], { mode: 'DERIVED' }));
+  add('leadonly', 'Lena Leadership', { roleName: 'TEAM_LEAD', crmMember: true, departmentDefaultAccess: true }, grant(['LEADERSHIP'], { mode: 'DERIVED' })); // a Team Lead with Leadership alone can view and reassign but cannot update leads (a Manager now can, by role baseline)
+  add('sales', 'Sam Sales', { crmMember: true, departmentDefaultAccess: true }, grant(['SALES'], { mode: 'DERIVED' }));
   add('sales2', 'Sam Sales', {}, grant(['SALES'])); // same name as `sales`: order falls back to id
   add('viewer', 'Vera Viewer', {}, grant(['FOLLOW_UP'])); // leads.view but not leads.update
-  add('denied', 'Dan Denied', { departmentDefaultAccess: true }, grant([], { mode: 'DENY' }));
+  add('denied', 'Dan Denied', { crmMember: true, departmentDefaultAccess: true }, grant([], { mode: 'DENY' }));
   add('expired', 'Eve Expired', {}, grant(['SALES'], { expiresAt: new Date(Date.now() - 1000) }));
   add('future', 'Finn Future', {}, grant(['SALES'], { startsAt: new Date(Date.now() + day) }));
   add('none', 'Nina None', {});
@@ -63,7 +63,8 @@ function build() {
       findMany: jest.fn(async ({ where }: any) => Object.values(people).filter((p) => p.user.isActive === where.isActive && Boolean(p.user.isSystemAccount) === where.isSystemAccount).map((p) => ({ id: p.user.id, name: p.name }))),
     },
   };
-  return { service: new LeadOwnerEligibilityService(prisma, authz), prisma, authz };
+  const access: any = { resolveEffectiveScope: jest.fn(async () => null) }; // these cases exercise listEligible/isEligible only
+  return { service: new LeadOwnerEligibilityService(prisma, authz, access), prisma, authz };
 }
 
 describe('WP-10a eligible lead owners', () => {
@@ -100,7 +101,7 @@ describe('WP-10a eligible lead owners', () => {
       const ids = (await build().service.listEligible()).map((o) => o.id);
       expect(ids).not.toContain('viewer');
       expect(ids).not.toContain('none');
-      expect(ids).not.toContain('leadonly'); // Leadership alone grants leads.view and leads.reassign but not leads.update
+      expect(ids).not.toContain('leadonly'); // Leadership alone (Team Lead) grants leads.view and leads.reassign but not leads.update
     });
     it('does not derive eligibility from role or department alone', async () => {
       const { service } = build();
@@ -117,10 +118,10 @@ describe('WP-10a eligible lead owners', () => {
       for (const owner of result) expect(Object.keys(owner).sort()).toEqual(['id', 'name']);
       expect(JSON.stringify(result)).not.toContain('secret.example');
     });
-    it('only asks the database for id and name of active, non-system accounts', async () => {
+    it('only asks the database for id, name and CRM display name of active, non-system, ACTIVE-member accounts', async () => {
       const probe = build();
       await probe.service.listEligible();
-      expect(probe.prisma.user.findMany).toHaveBeenCalledWith({ where: { isActive: true, isSystemAccount: false }, select: { id: true, name: true } });
+      expect(probe.prisma.user.findMany).toHaveBeenCalledWith({ where: { isActive: true, isSystemAccount: false, salesCrmMember: { is: { state: 'ACTIVE' } } }, select: { id: true, name: true, salesCrmMember: { select: { displayName: true } } } });
     });
     it('9. is ordered by name and then id, identically on every call', async () => {
       const first = await build().service.listEligible();

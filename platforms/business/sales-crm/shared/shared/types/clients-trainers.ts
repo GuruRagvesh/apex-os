@@ -148,7 +148,7 @@ export interface ClientTrainerMapping {
   id: string;
   status: string;
   empanelledAt: string | null;
-  trainer: { id: string; firstName: string; lastName: string; technologies: string[]; availability: string; dailyRate: string | null };
+  trainer: { id: string; firstName: string; lastName: string; technologies: string[]; availability: string; dailyRate: string | null; /** Server-decided: may this person see rates? `dailyRate` null + true = not recorded; false = hidden. */ canViewRate: boolean };
 }
 
 export interface ClientDetail extends ClientRecord {
@@ -239,8 +239,10 @@ export interface TrainerListItem {
   location: string | null;
   technologies: string[];
   experienceYears: number | null;
-  /** A decimal string, or `null` when the server hid it from this person. */
+  /** A decimal string, or `null` when it is hidden from this person (`canViewRate` false) or not recorded (`canViewRate` true). */
   dailyRate: string | null;
+  /** Decided by the server from the person's entitlement and the trainer's owner; never inferred in the browser. */
+  canViewRate: boolean;
   owner: CrmPerson | null;
   averageRating: number | null;
   reviewCount: number;
@@ -294,8 +296,10 @@ export interface TrainerRecord {
   education: string | null;
   experienceYears: number | null;
   trainingExperienceYears: number | null;
-  /** A decimal string, or `null` when the server hid it from this person. */
+  /** A decimal string, or `null` when it is hidden from this person (`canViewRate` false) or not recorded (`canViewRate` true). */
   dailyRate: string | null;
+  /** Decided by the server from the person's entitlement and the trainer's owner; never inferred in the browser. */
+  canViewRate: boolean;
   deliveryModes: string[];
   preferredLocations: string[];
   availableFrom: string | null;

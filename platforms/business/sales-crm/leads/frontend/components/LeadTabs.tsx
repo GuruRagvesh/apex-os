@@ -68,7 +68,7 @@ export default function LeadTabs({ lead, onUpdate, onBack }: { lead: Lead, onUpd
               className={`${ui["ui-tab"]} ${activeTab === "Followup" ? ui["ui-tab-active"] : ""}`}
               onClick={() => setActiveTab("Followup")}
             >
-              Followup
+              Follow-up
             </button>
             <button
               role="tab"

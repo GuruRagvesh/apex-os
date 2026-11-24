@@ -19,6 +19,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Sidebar, { SIDEBAR_ID } from './Sidebar';
 import Topbar from './Topbar';
 import { ThemeProvider, useTheme } from '../lib/theme';
+import { useCrmCanvas } from '../lib/canvas';
 import tokens from '../styles/tokens.module.css';
 import shell from '../styles/shell.module.css';
 import type { CrmEntitlementLike } from '../lib/crm-routes';
@@ -46,6 +47,8 @@ export default function SalesCrmShell({ children, entitlement = null, notificati
 
 function SalesCrmShellInner({ children, entitlement, notificationBell }: { children: React.ReactNode; entitlement: CrmEntitlementLike | null; notificationBell: React.ReactNode }) {
   const { theme } = useTheme();
+  // The page behind the CRM follows the CRM theme while this shell is mounted, and is released when it unmounts.
+  useCrmCanvas(theme);
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem(COLLAPSE_KEY) === 'true';

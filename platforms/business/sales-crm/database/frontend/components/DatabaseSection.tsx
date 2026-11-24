@@ -2,26 +2,32 @@
 
 import { useState, useMemo } from "react";
 import { CollectionType, DatabaseRecord } from "../lib/database-schema";
-import { computeLinkedData } from "../lib/database-utils";
+import type { DatabaseLinkedResponse } from "@apex/sales-crm-shared/api";
+import { linkedDataText } from "../lib/database-utils";
 import { UserCog, Archive } from "lucide-react";
 import styles from "../styles/database.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import { useSalesCrmShellSearch } from "@apex/sales-crm-shared";
 
+/** The server's real, scoped linked-record summary for this collection (null until it has loaded or if it could not). */
+export interface LinkedDataState { state: "loading" | "ready" | "error"; response: DatabaseLinkedResponse | null }
+
 interface DatabaseSectionProps {
   title: CollectionType;
   records: DatabaseRecord[];
+  linked?: LinkedDataState;
   canAdd: boolean;
   canEditRecord: (record: DatabaseRecord) => boolean;
   canArchive: boolean;
   onAdd: (collection: CollectionType) => void;
   onUpdate: (collection: CollectionType, record: DatabaseRecord) => void;
-  onArchive: (collection: CollectionType, recordId: string) => void;
+  onArchive: (collection: CollectionType, recordId: string, archived: boolean) => void;
 }
 
 export default function DatabaseSection({
   title,
   records,
+  linked,
   canAdd,
   canEditRecord,
   canArchive,
@@ -31,22 +37,30 @@ export default function DatabaseSection({
 }: DatabaseSectionProps) {
   const [search, setSearch] = useSalesCrmShellSearch("/sales-crm/database");
   const [isExpanded, setIsExpanded] = useState(false);
-  const [archiveConfirm, setArchiveConfirm] = useState<{ collection: CollectionType; recordId: string } | null>(null);
+  const [recordView, setRecordView] = useState<"active" | "archived">("active");
+  const [archiveConfirm, setArchiveConfirm] = useState<{ collection: CollectionType; recordId: string; archived: boolean } | null>(null);
 
-  const activeRecords = useMemo(() => {
-    return records.filter((r) => r.archived !== "Yes");
-  }, [records]);
+  const visibleRecords = useMemo(() => records.filter((record) => recordView === "archived" ? record.archived === "Yes" : record.archived !== "Yes"), [recordView, records]);
 
   const filteredRecords = useMemo(() => {
-    if (!search.trim()) return activeRecords;
+    if (!search.trim()) return visibleRecords;
 
     const lowerSearch = search.toLowerCase();
-    return activeRecords.filter((r) => {
+    return visibleRecords.filter((r) => {
       return Object.values(r).some((val) => String(val).toLowerCase().includes(lowerSearch));
     });
-  }, [activeRecords, search]);
+  }, [visibleRecords, search]);
 
   const displayedRecords = isExpanded ? filteredRecords : filteredRecords.slice(0, 3);
+
+  const linkedById = useMemo(() => new Map((linked?.response?.items ?? []).map((item) => [item.id, item])), [linked]);
+  // Only what the server returned is shown. Until it has loaded (or if it could not) the cell is a dash with the reason on hover, never a guess.
+  const linkedCell = (record: DatabaseRecord) => {
+    const response = linked?.response ?? null;
+    const text = linkedDataText(title, response ? { supported: response.supported, permitted: response.permitted, summary: linkedById.get(String(record.id)) } : null);
+    const note = linked?.state === "error" ? "Linked data could not be loaded" : linked?.state === "loading" ? "Loading linked data" : undefined;
+    return <td className={styles["db-table-cell-wrap"]} data-testid="linked-data" title={note} aria-busy={linked?.state === "loading" || undefined}>{text}</td>;
+  };
 
   let addText = "";
   let showAdd = canAdd;
@@ -220,7 +234,7 @@ export default function DatabaseSection({
             <td className={styles["db-table-cell-truncate"]} title={String(record.country || "")}>
               {String(record.country || "")}
             </td>
-            <td className={styles["db-table-cell-wrap"]}>{computeLinkedData("Clients")}</td>
+            {linkedCell(record)}
             {renderActions(record)}
           </tr>
         );
@@ -271,7 +285,7 @@ export default function DatabaseSection({
             <td>
               <span className={`${ui["ui-badge"]} ui-badge-outline`}>{String(record.vendor_status || "")}</span>
             </td>
-            <td className={styles["db-table-cell-wrap"]}>{computeLinkedData("Trainers")}</td>
+            {linkedCell(record)}
             {renderActions(record)}
           </tr>
         );
@@ -291,7 +305,7 @@ export default function DatabaseSection({
             <td className={styles["db-table-cell-truncate"]} title={String(record.email || "")}>
               {String(record.email || "")}
             </td>
-            <td className={styles["db-table-cell-wrap"]}>{computeLinkedData("Vendors")}</td>
+            {linkedCell(record)}
             {renderActions(record)}
           </tr>
         );
@@ -331,18 +345,28 @@ export default function DatabaseSection({
             <UserCog size={16} />
           </button>
         )}
-        {canArchive && (
+        {canArchive && recordView === "active" && (
           <button
             className={`${ui["ui-btn"]} ui-btn-outline ${ui["ui-btn-sm"]} ${styles["db-icon-button"]} ${styles["db-icon-button-archive"]}`}
             title="Archive"
             aria-label="Archive"
             onClick={() => {
               if (record.id) {
-                setArchiveConfirm({ collection: title, recordId: record.id });
+                setArchiveConfirm({ collection: title, recordId: record.id, archived: true });
               }
             }}
           >
             <Archive size={16} />
+          </button>
+        )}
+        {canArchive && recordView === "archived" && (
+          <button
+            className={`${ui["ui-btn"]} ui-btn-outline ${ui["ui-btn-sm"]} ${styles["db-icon-button"]}`}
+            title="Restore"
+            aria-label="Restore"
+            onClick={() => { if (record.id) setArchiveConfirm({ collection: title, recordId: record.id, archived: false }); }}
+          >
+            Restore
           </button>
         )}
       </div>
@@ -366,6 +390,10 @@ export default function DatabaseSection({
             </h2>
           </div>
           <div className={styles["db-section-toolbar"]}>
+            <div role="group" aria-label="Record status" className={styles["db-record-view"]}>
+              <button type="button" aria-pressed={recordView === "active"} onClick={() => { setRecordView("active"); setIsExpanded(false); }}>Active</button>
+              <button type="button" aria-pressed={recordView === "archived"} onClick={() => { setRecordView("archived"); setIsExpanded(false); }}>Archived</button>
+            </div>
             <input
               type="text"
               placeholder={`Search ${title.toLowerCase()}...`}
@@ -411,9 +439,9 @@ export default function DatabaseSection({
       {archiveConfirm && (
         <div className={ui["ui-modal-overlay"]}>
           <div className={`${ui["ui-modal"]} ${styles["db-modal-sm"]} ${styles["db-modal-center"]}`}>
-            <h3 className={ui["ui-modal-header"]}>Confirm Archive</h3>
+            <h3 className={ui["ui-modal-header"]}>{archiveConfirm.archived ? "Confirm Archive" : "Confirm Restore"}</h3>
             <div className={ui["ui-modal-body"]}>
-              <p>Are you sure you want to archive this record?</p>
+              <p>Are you sure you want to {archiveConfirm.archived ? "archive" : "restore"} this record?</p>
             </div>
             <div className={`${ui["ui-modal-footer"]} ${styles["db-action-row"]}`}>
               <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setArchiveConfirm(null)}>
@@ -422,11 +450,11 @@ export default function DatabaseSection({
               <button
                 className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]} ${styles["db-danger-button"]}`}
                 onClick={() => {
-                  onArchive(archiveConfirm.collection, archiveConfirm.recordId);
+                  onArchive(archiveConfirm.collection, archiveConfirm.recordId, archiveConfirm.archived);
                   setArchiveConfirm(null);
                 }}
               >
-                Archive
+                {archiveConfirm.archived ? "Archive" : "Restore"}
               </button>
             </div>
           </div>

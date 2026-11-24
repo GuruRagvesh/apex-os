@@ -370,6 +370,7 @@ export class SourcingService {
       trainer: {
         id: row.trainer.id, firstName: row.trainer.firstName, lastName: row.trainer.lastName, technologies: row.trainer.technologies, availability: row.trainer.availability, location: row.trainer.location,
         dailyRate: this.policy.canSeeTrainerRates(actor, requirement, row.trainer.ownerId) && row.trainer.dailyRate !== null ? row.trainer.dailyRate.toString() : null,
+        canViewRate: this.policy.canSeeTrainerRates(actor, requirement, row.trainer.ownerId),
       },
     }));
   }

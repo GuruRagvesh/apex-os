@@ -87,7 +87,7 @@
 .clients-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); font-size: var(--text-sm); color: var(--color-text-secondary); }
 .clients-pager-buttons { display: flex; gap: var(--space-2); }
 
-.clients-empty { padding: var(--space-6); text-align: center; color: var(--color-text-muted); }
+.clients-empty, .clients-table td.clients-empty { padding: var(--space-6); text-align: center; color: var(--color-text-muted); }
 
 /* Detail */
 .clients-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }

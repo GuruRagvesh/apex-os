@@ -36,7 +36,7 @@ export default function RuleListEditor({ kind, rules, disabled, onChange }: Rule
                 );
               }
               return (
-                <div key={field.key} className={ui["ui-form-group"]}>
+                <div key={field.key} className={`${ui["ui-form-group"]} ${styles["wp18-field"]}`}>
                   <label className={ui["ui-label"]} htmlFor={id}>{field.label}</label>
                   {field.type === "select" ? (
                     <select id={id} className={ui["ui-select"]} value={String(value ?? "")} onChange={(event) => update(index, field.key, event.target.value)}>

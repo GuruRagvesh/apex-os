@@ -154,6 +154,22 @@ describe('F-U7 coalescing and active-only refetch', () => {
   });
 });
 
+describe('owner lists', () => {
+  it('one lead-owners event refreshes both the assignment list and the Owner filter list through the shared prefix, and nothing else', async () => {
+    const h = setup();
+    const assignment = await h.query(['sales-crm', 'lead-owners', UID], true);
+    const filter = await h.query(['sales-crm', 'lead-owners', UID, 'filter'], true);
+    const leads = await h.query(['sales-crm', 'leads', UID], true);
+    h.realtime.applySalesCrmRealtime(envelope(['lead-owners']));
+    jest.advanceTimersByTime(SALES_CRM_COALESCE_MS);
+    await settle();
+    expect(assignment).toHaveBeenCalledTimes(1);
+    expect(filter).toHaveBeenCalledTimes(1);
+    expect(leads).not.toHaveBeenCalled();
+    h.stop();
+  });
+});
+
 describe('topics', () => {
   it.each([['nonsense'], ['constructor'], ['__proto__'], ['toString'], ['hasOwnProperty'], ['']])('an unknown topic (%p) does nothing', (topic) => {
     const h = setup();
@@ -180,7 +196,7 @@ describe('topics', () => {
 
   it('known topics map as the plan says', () => {
     expect(SALES_CRM_TOPIC_RESOURCES).toMatchObject({
-      leads: ['leads', 'lead'], 'lead-owners': ['lead-owners'], followups: ['followups'], ownership: ['ownership-requests', 'lead'],
+      leads: ['leads', 'lead'], 'lead-owners': ['lead-owners'], followups: ['followups'],
       deals: ['deals'], clients: ['clients', 'client', 'client-contacts'], trainers: ['trainers', 'trainer'], dashboard: ['dashboard'],
       analytics: ['analytics'], settings: ['settings', 'lead-columns'], audit: ['audit'],
     });

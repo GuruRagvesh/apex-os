@@ -39,7 +39,6 @@ export default function RequirementTab({ lead, onUpdate }: { lead: Lead, onUpdat
   return (
     <div>
       <div className={styles["lead-tab-header"]}>
-        <h3 className={styles["lead-tab-title"]}>Requirement records</h3>
         {canAdd && (
           <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setShowForm(true)}>
           + Add Requirement

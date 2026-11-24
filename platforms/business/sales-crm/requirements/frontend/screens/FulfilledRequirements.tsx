@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQueryClient, keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
@@ -17,17 +17,20 @@ import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
 const PAGE_SIZE = 25;
 
+/** The fields every fulfilled requirement shows (the same ones the result cards carry). The empty state keeps this schema. */
+export const FULFILLED_COLUMNS = ["Requirement", "Client", "Owner", "Training dates", "Value", "Status"] as const;
+
 /**
  * Fulfilled requirements (`delivery.work` or `requirements.manage`). Direct entry needs `requirements.manage`. The
  * client "New requirement" button and the lead stage capture are separate controls that stay off until activation.
  */
-export default function FulfilledRequirements() {
+export default function FulfilledRequirements({ headerActions }: { headerActions?: ReactNode }) {
   const { user } = useAuth();
   const userId = user?.id ?? "";
-  return <FulfilledContent key={userId} userId={userId} />;
+  return <FulfilledContent key={userId} userId={userId} headerActions={headerActions} />;
 }
 
-function FulfilledContent({ userId }: { userId: string }) {
+function FulfilledContent({ userId, headerActions }: { userId: string; headerActions?: ReactNode }) {
   const qc = useQueryClient();
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const canView = actions.includes("delivery.work") || actions.includes("requirements.manage");
@@ -56,20 +59,17 @@ function FulfilledContent({ userId }: { userId: string }) {
 
   return (
     <div className={styles["req-page"]}>
-      <div className={styles["req-header"]}>
-        <div>
-          <h1 className={styles["req-title"]}>Fulfilled requirements</h1>
-          <p className={styles["req-subtitle"]}>Requirements that have moved on to delivery</p>
-        </div>
-        {canCreate && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" /> New requirement</button>}
-      </div>
       {notice && <div role="status" className={`${ui["ui-notice"]} ${ui["ui-notice-success"]}`}>{notice.title} was created. <Link className={styles["req-link"]} href={requirementHref(notice.id)}>Open it</Link></div>}
 
       <section className={styles["req-panel"]} aria-label="Fulfilled requirements">
-        <div className={`${styles["req-panel-body"]} ${styles["req-filter-row"]}`}>
-          <div>
+        <div className={styles["req-fulfilled-toolbar"]}>
+          <div className={styles["req-fulfilled-search"]}>
             <label className={ui["ui-label"]} htmlFor="fulfilled-search">Search</label>
             <input id="fulfilled-search" type="search" className={ui["ui-input"]} placeholder="Title or code" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <div className={styles["req-fulfilled-actions"]}>
+            {headerActions}
+            {canCreate && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" /> New requirement</button>}
           </div>
         </div>
         {query.isPending && <div className={styles["req-panel-body"]}><LoadingSkeleton rows={6} label="Loading requirements" /></div>}
@@ -78,7 +78,18 @@ function FulfilledContent({ userId }: { userId: string }) {
             {failure.kind === "forbidden" ? <ForbiddenPanel message={failure.message} /> : <ErrorPanel title="Fulfilled requirements could not be loaded" message={failure.message} onRetry={() => void query.refetch()} />}
           </div>
         )}
-        {data && data.items.length === 0 && <div className={styles["req-empty"]}>{term ? "No requirements match this search." : "No requirements have been fulfilled yet."}</div>}
+        {data && data.items.length === 0 && (
+          <div className={styles["req-table-wrap"]}>
+            <table className={styles["req-table"]} aria-label="Fulfilled requirements">
+              <thead><tr>{FULFILLED_COLUMNS.map((name) => <th key={name} scope="col">{name}</th>)}</tr></thead>
+              <tbody>
+                <tr>
+                  <td className={styles["req-empty"]} colSpan={FULFILLED_COLUMNS.length}>{term ? "No requirements match this search." : "No requirements have been fulfilled yet."}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
         {data && data.items.length > 0 && (
           <div className={styles["req-list"]}>
             {data.items.map((item) => (

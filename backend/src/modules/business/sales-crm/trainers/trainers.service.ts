@@ -13,8 +13,9 @@ import { TrainerRequirementsQueryDto } from './dto/trainer-requirements-query.dt
 import { UpdateTrainerDto } from './dto/update-trainer.dto';
 import { TrainerAccessPolicy } from './trainer-access.policy';
 import { RESTRICTED_TRAINER_DOCUMENT_TYPES, TRAINER_COMMERCIAL_FIELDS } from './trainers.constants';
+import { CRM_PERSON } from '../common/sales-crm-person';
 
-const OWNER_SELECT = { select: { id: true, name: true } } as const;
+const OWNER_SELECT = CRM_PERSON;
 
 type DuplicateField = 'email' | 'phone';
 const DUPLICATE_MESSAGE: Record<DuplicateField, string> = {
@@ -78,6 +79,8 @@ export class TrainersService {
         technologies: row.technologies,
         experienceYears: row.experienceYears,
         dailyRate: this.policy.canSeeRate(actor, row.ownerId) ? this.decimal(row.dailyRate) : null,
+        // Whether THIS person may see the rate. `dailyRate: null` with `canViewRate: true` means "not recorded"; with false it means "withheld".
+        canViewRate: this.policy.canSeeRate(actor, row.ownerId),
         owner: row.owner,
         averageRating: ratings[row.id]?.average ?? null,
         reviewCount: ratings[row.id]?.count ?? 0,
@@ -309,6 +312,7 @@ export class TrainersService {
         experienceYears: trainer.experienceYears,
         trainingExperienceYears: trainer.trainingExperienceYears,
         dailyRate: this.decimal(trainer.dailyRate),
+        canViewRate: this.policy.canSeeRate(actor, trainer.ownerId),
         deliveryModes: trainer.deliveryModes,
         preferredLocations: trainer.preferredLocations,
         availableFrom: trainer.availableFrom,

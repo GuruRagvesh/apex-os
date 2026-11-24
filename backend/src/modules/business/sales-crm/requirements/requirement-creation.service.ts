@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
+import { CRM_ACTIVE_MEMBER_WHERE } from '../access/sales-crm-access.constants';
 import { SalesCrmDeliveryEnvelope } from '../common/sales-crm-common.types';
 import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
 import { SalesCrmEventsService } from '../common/sales-crm-events.service';
@@ -175,8 +176,9 @@ export class RequirementCreationService {
     return this.sourcingOwners.assertEligible(userId, 'The sourcing lead');
   }
 
+  /** An internal assignee must be an active, non-system Apex account that is also an ACTIVE Sales CRM member (never the wider Apex directory). */
   async assertActiveUser(tx: Prisma.TransactionClient, userId: string, field: string): Promise<void> {
-    const user = await tx.user.findFirst({ where: { id: userId, isActive: true }, select: { id: true } });
-    if (!user) throw new BadRequestException(`${field} must be an active user`);
+    const user = await tx.user.findFirst({ where: { id: userId, isActive: true, isSystemAccount: false, ...CRM_ACTIVE_MEMBER_WHERE }, select: { id: true } });
+    if (!user) throw new BadRequestException(`${field} must be an active Sales CRM member`);
   }
 }

@@ -7,6 +7,7 @@ import { EmailService } from '../../../platform/email/email.service';
 import { NotificationType } from '@prisma/client';
 import { AccessChangeMessage, EntitlementLike, describeAccessChange, escapeHtml, frontendBaseUrl, functionLabels, toLike } from './sales-crm-access-messages';
 import { fromZonedTime } from 'date-fns-tz';
+import { crmDisplayName } from '../common/sales-crm-person';
 import {
   ADMIN_ONLY_ACTIONS,
   SALES_CRM_SCOPE_LEVELS,
@@ -85,7 +86,13 @@ export class SalesCrmAuthorizationService {
 
   async snapshot(userOrId: string | { id: string }, now: Date = this.now()): Promise<SalesCrmEntitlement> {
     const userId = typeof userOrId === 'string' ? userOrId : userOrId?.id;
-    const loaded = userId ? await this.load(this.prisma, userId) : null;
+    let loaded: Awaited<ReturnType<SalesCrmAuthorizationService['load']>> = null;
+    try {
+      loaded = userId ? await this.load(this.prisma, userId) : null;
+    } catch (error: any) {
+      // Membership (or anything else the answer depends on) could not be resolved: no access, never a guess.
+      this.logger.error(`Sales CRM entitlement could not be resolved; denying (${error?.message ?? 'unknown error'})`);
+    }
     if (!loaded) {
       return evaluateSalesCrmEntitlement(
         { id: userId ?? '', roleName: '', departmentId: null, isActive: false, departmentDefaultAccess: false, currentEmploymentPeriodId: null },
@@ -93,6 +100,75 @@ export class SalesCrmAuthorizationService {
       );
     }
     return evaluateSalesCrmEntitlement(loaded.user, loaded.profile, loaded.ctx, now);
+  }
+
+  /**
+   * Active people who can open Sales CRM right now. This is deliberately
+   * evaluated with the same entitlement policy as the guard so pickers never
+   * expose the wider Apex directory by accident.
+   */
+  /** The person's CRM display name (ACTIVE membership with a name set), or null: the caller then uses the Apex name. Presentation only. */
+  async crmDisplayNameOf(userId: string): Promise<string | null> {
+    if (!userId) return null;
+    const row = await this.prisma.salesCrmMember.findUnique({ where: { userId }, select: { state: true, displayName: true } });
+    const name = row?.state === 'ACTIVE' && typeof row.displayName === 'string' ? row.displayName.trim() : '';
+    return name || null;
+  }
+
+  async workspaceUsers(userIds?: string[], limit = 1000): Promise<Array<{ id: string; name: string }>> {
+    if (userIds && userIds.length === 0) return [];
+    const now = this.now();
+    const rows = await this.prisma.user.findMany({
+      where: {
+        ...(userIds ? { id: { in: userIds } } : {}),
+        isSystemAccount: false,
+      },
+      select: {
+        id: true,
+        name: true,
+        isActive: true,
+        isSystemAccount: true,
+        employmentState: true,
+        accessEndsAt: true,
+        departmentId: true,
+        role: { select: { name: true } },
+        department: { select: { salesCrmDefaultAccess: true } },
+        employmentPeriods: { orderBy: { startDate: 'desc' }, take: 1, select: { id: true } },
+        salesCrmAccessProfile: { include: PROFILE_INCLUDE },
+        salesCrmMember: { select: { state: true, displayName: true, departmentId: true } },
+      },
+      orderBy: { name: 'asc' },
+      take: Math.min(Math.max(limit, 1), 1000),
+    });
+    return rows.filter((row) => {
+      const profile = row.salesCrmAccessProfile;
+      return evaluateSalesCrmEntitlement({
+        id: row.id,
+        roleName: row.role?.name ?? '',
+        departmentId: row.departmentId,
+        isActive: row.isActive,
+        isSystemAccount: row.isSystemAccount,
+        employmentState: row.employmentState,
+        accessEndsAt: row.accessEndsAt,
+        departmentDefaultAccess: Boolean(row.department?.salesCrmDefaultAccess),
+        currentEmploymentPeriodId: row.employmentPeriods[0]?.id ?? null,
+        crmMember: row.salesCrmMember?.state === 'ACTIVE',
+        crmDepartmentId: row.salesCrmMember?.state === 'ACTIVE' ? row.salesCrmMember.departmentId ?? null : null,
+      }, profile ? {
+        mode: profile.mode,
+        startsAt: profile.startsAt,
+        expiresAt: profile.expiresAt,
+        scopeLevel: profile.scopeLevel,
+        scopeDepartmentIds: profile.scopeDepartments.map((item) => item.departmentId),
+        scopeTeamIds: profile.scopeTeams.map((item) => item.teamId),
+        functions: profile.functions.map((item) => item.function),
+        actionOverrides: profile.actionOverrides.map((item) => ({ action: item.action, effect: item.effect })),
+        reason: profile.reason,
+        endedAt: profile.endedAt,
+        employmentPeriodId: profile.employmentPeriodId,
+        version: profile.version,
+      } : null, { managedDepartmentIds: [], ledTeamIds: [] }, now).hasWorkspaceAccess;
+    }).map((row) => ({ id: row.id, name: row.salesCrmMember?.displayName || row.name }));
   }
 
   // ── Administration (ADMIN / SUPER_ADMIN only; enforced by the guard) ──────
@@ -114,8 +190,8 @@ export class SalesCrmAuthorizationService {
       where: { userId: targetUserId }, orderBy: { createdAt: 'desc' }, take: Math.min(Math.max(limit, 1), 500),
     });
     const actorIds = [...new Set(rows.map((r) => r.actorId).filter(Boolean) as string[])];
-    const actors = actorIds.length ? await this.prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } }) : [];
-    const actorName = new Map(actors.map((a) => [a.id, a.name]));
+    const actors = actorIds.length ? await this.prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true, salesCrmMember: { select: { displayName: true } } } }) : [];
+    const actorName = new Map(actors.map((a) => [a.id, crmDisplayName(a) ?? a.name]));
     return rows.map((r) => ({ ...r, actorName: r.actorId ? actorName.get(r.actorId) ?? null : null }));
   }
 
@@ -282,7 +358,8 @@ export class SalesCrmAuthorizationService {
       actionOverrides: clean.actionOverrides as any, reason: clean.reason, endedAt: null, employmentPeriodId: 'new', version: 1,
     } : null;
     return evaluateSalesCrmEntitlement(
-      { id: 'new', roleName: role.name, departmentId, isActive: true, departmentDefaultAccess: Boolean(dept?.salesCrmDefaultAccess), currentEmploymentPeriodId: 'new' },
+      // Membership is managed separately, so the form's preview shows the access as configured.
+      { id: 'new', roleName: role.name, departmentId, isActive: true, departmentDefaultAccess: Boolean(dept?.salesCrmDefaultAccess), currentEmploymentPeriodId: 'new', crmMember: true },
       profile, { managedDepartmentIds: [], ledTeamIds: [] }, now,
     );
   }
@@ -297,6 +374,7 @@ export class SalesCrmAuthorizationService {
         role: { select: { name: true } },
         department: { select: { salesCrmDefaultAccess: true } },
         salesCrmAccessProfile: { include: PROFILE_INCLUDE },
+        salesCrmMember: { select: { state: true, departmentId: true } },
       },
     });
     if (!row) return null;
@@ -318,6 +396,8 @@ export class SalesCrmAuthorizationService {
         accessEndsAt: row.accessEndsAt,
         departmentDefaultAccess: Boolean(row.department?.salesCrmDefaultAccess),
         currentEmploymentPeriodId: period?.id ?? null,
+        crmMember: row.salesCrmMember?.state === 'ACTIVE',
+        crmDepartmentId: row.salesCrmMember?.state === 'ACTIVE' ? row.salesCrmMember.departmentId ?? null : null,
       },
       profile: p ? {
         mode: p.mode,

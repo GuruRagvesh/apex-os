@@ -1,13 +1,11 @@
 import { screen, fireEvent, waitFor } from "@testing-library/react";
 import LeadInfoPanel from "../LeadInfoPanel";
-import { ADMIN_ACTIONS, OWNER_ACTIONS, api, makeLead, ownershipApi, renderWithQuery as render, serverError } from "../../__tests__/test-utils";
+import { ADMIN_ACTIONS, OWNER_ACTIONS, api, makeLead, renderWithQuery as render, serverError } from "../../__tests__/test-utils";
 
 const mockApi = api();
-const mockOwnership = ownershipApi();
 let mockActions: string[] = OWNER_ACTIONS;
 jest.mock("@apex/sales-crm-shared/api", () => ({
   salesCrmLeadsApi: new Proxy({}, { get: (_t, key: string) => (mockApi as any)[key] }),
-  salesCrmOwnershipApi: new Proxy({}, { get: (_t, key: string) => (mockOwnership as any)[key] }),
   useSalesCrmAccess: (selector: (state: any) => unknown) => selector({ entitlement: { actions: mockActions } }),
 }));
 jest.mock("@apex/sales-crm-shared", () => ({
@@ -46,10 +44,11 @@ describe("LeadInfoPanel: what the server says the person may do", () => {
     expect(screen.getByText("asha@acme.test")).toBeInTheDocument(); // the grant carries contact visibility
   });
 
-  it("someone in scope who is not the owner sees the server's redaction as Hidden, and a read-only banner", () => {
+  it("someone in scope who is not the owner sees the server's redaction as ******, and a read-only banner", () => {
     const lead = makeLead({ email: "", phone: "", access: { canViewContact: false, canEdit: false, isFormerOwner: false, isReadOnly: true } });
     render(<LeadInfoPanel lead={lead} onUpdate={jest.fn()} />);
-    expect(screen.getAllByText("Hidden").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("******").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText("Hidden")).not.toBeInTheDocument();
     expect(screen.queryByText("asha@acme.test")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("belongs to someone else");
   });

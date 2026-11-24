@@ -98,4 +98,24 @@ describe("ActivityTab: logged communication records", () => {
     expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
     expect(screen.queryByText("destination")).not.toBeInTheDocument();
   });
+
+  it("never renders internal activity identifiers or idempotency keys", () => {
+    render(
+      <ActivityTab
+        currentStage={"Cold" as any}
+        activities={[{
+          ...base,
+          id: "n2",
+          activityType: "Created",
+          stageDetails: { idempotencyKey: "secret-key", completedFollowupId: "followup-internal", businessContext: "Visible detail" } as any,
+        }]}
+      />,
+    );
+    expect(screen.queryByText("idempotencyKey")).not.toBeInTheDocument();
+    expect(screen.queryByText("secret-key")).not.toBeInTheDocument();
+    expect(screen.queryByText("completedFollowupId")).not.toBeInTheDocument();
+    expect(screen.queryByText("followup-internal")).not.toBeInTheDocument();
+    expect(screen.getByText("businessContext")).toBeInTheDocument();
+    expect(screen.getByText("Visible detail")).toBeInTheDocument();
+  });
 });

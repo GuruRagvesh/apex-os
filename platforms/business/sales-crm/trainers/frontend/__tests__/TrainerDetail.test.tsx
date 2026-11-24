@@ -42,7 +42,7 @@ describe("TrainerDetail: profile and rate redaction (D13-3)", () => {
 
   it("writes 'Hidden' where the server withheld the rate, never 0 or blank", async () => {
     mockActions = VIEWER_ACTIONS;
-    mockApi.get.mockResolvedValue(makeDetail({ dailyRate: null, access: { canEdit: false } }));
+    mockApi.get.mockResolvedValue(makeDetail({ dailyRate: null, canViewRate: false, access: { canEdit: false } }));
     renderWithQuery(<TrainerDetail />);
     const aside = await screen.findByRole("complementary", { name: "Trainer profile" });
     expect(within(aside).getByText("Hidden")).toBeInTheDocument();
@@ -335,7 +335,7 @@ describe("TrainerDetail: account switch", () => {
     await user.click(screen.getByRole("button", { name: /Add feedback/ }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     mockUserId = "u2";
-    mockApi.get.mockResolvedValue(makeDetail({ dailyRate: null }));
+    mockApi.get.mockResolvedValue(makeDetail({ dailyRate: null, canViewRate: false }));
     rerenderWithQuery(<TrainerDetail />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const aside = await screen.findByRole("complementary", { name: "Trainer profile" });

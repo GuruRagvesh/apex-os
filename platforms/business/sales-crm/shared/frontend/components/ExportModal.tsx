@@ -3,18 +3,22 @@
 import { useState } from "react";
 import { Download, FileText } from "lucide-react";
 import CrmDialog from "./CrmDialog";
+import { localToday } from "../lib/crm-format";
+import { reportFileName } from "../lib/display-safe";
 import styles from "../styles/dashboard.module.css";
 import ui from "../styles/primitives.module.css";
 
 interface ExportModalProps {
   onClose: () => void;
+  /** The name offered first (without the extension). Defaults to "Sales_CRM_Report_<today>". */
+  defaultFileName?: string;
   onExport: (action: { format: "excel" | "pdf"; fileName: string }) => void | Promise<void>;
 }
 
 /** Export Report, on the shared accessible dialog shell (focus trap, Escape, focus return, closes when access is revoked). */
-export default function ExportModal({ onClose, onExport }: ExportModalProps) {
+export default function ExportModal({ onClose, onExport, defaultFileName }: ExportModalProps) {
   const [format, setFormat] = useState<"excel" | "pdf">("pdf");
-  const [fileName, setFileName] = useState("Analytics_Export");
+  const [fileName, setFileName] = useState(() => defaultFileName || reportFileName("Sales CRM Report", localToday()));
   const [isExporting, setIsExporting] = useState(false);
 
   const handleExport = async () => {

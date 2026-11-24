@@ -1,4 +1,5 @@
 import { LeadAccessPolicy } from '../leads/lead-access.policy';
+import { crmDisplayName } from '../common/sales-crm-person';
 
 /**
  * What a deal looks like to the client (WP-14). The money is `value_next` (numeric(15,2), read as a number); the Float column,
@@ -30,6 +31,6 @@ export function toDealView(deal: any, lead: { ownerId?: string | null; id?: stri
 export function toDealRowView(deal: any, user: any, policy: LeadAccessPolicy): DealView {
   const lead = deal.lead ?? {};
   const view = toDealView(deal, lead, user, policy);
-  view.lead = { id: lead.id ?? deal.leadId, company: lead.company ?? null, stage: lead.leadStage ?? null, ownerId: lead.ownerId ?? null, ownerName: lead.owner?.name ?? null };
+  view.lead = { id: lead.id ?? deal.leadId, company: lead.company ?? null, stage: lead.leadStage ?? null, ownerId: lead.ownerId ?? null, ownerName: crmDisplayName(lead.owner) };
   return view;
 }

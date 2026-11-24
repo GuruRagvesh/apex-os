@@ -28,8 +28,8 @@ export default function DashboardHeader({ canSeeTeam, dashboardMode, setDashboar
       <div className={styles["dash-header-left"]}>
         {canSeeTeam && (
           <div role="group" aria-label="Dashboard scope" className={styles["dash-segmented-switch"]}>
-            <button type="button" className={dashboardMode === "personal" ? "active" : ""} aria-pressed={dashboardMode === "personal"} onClick={() => setDashboardMode("personal")}>Personal</button>
-            <button type="button" className={dashboardMode === "team" ? "active" : ""} aria-pressed={dashboardMode === "team"} onClick={() => setDashboardMode("team")}>Team</button>
+            <button type="button" className={dashboardMode === "personal" ? styles["dash-segmented-active"] : ""} aria-pressed={dashboardMode === "personal"} onClick={() => setDashboardMode("personal")}>Personal</button>
+            <button type="button" className={dashboardMode === "team" ? styles["dash-segmented-active"] : ""} aria-pressed={dashboardMode === "team"} onClick={() => setDashboardMode("team")}>Team</button>
           </div>
         )}
       </div>

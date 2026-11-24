@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException, Optional } from '@nestjs/common';
+import { DepartmentMembershipSyncService } from '../hierarchy/department-membership-sync.service';
 import { Workbook } from 'exceljs';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
@@ -42,7 +43,18 @@ export class UsersService {
     @Optional() private setupIssues?: UserSetupIssuesService,
     @Optional() private capabilities?: TransitionCapabilitiesService,
     @Optional() private gateway?: EventsGateway,
+    @Optional() private membershipSync?: DepartmentMembershipSyncService,
   ) {}
+
+  /**
+   * Aligns the organisation projection (primary department membership and primary role assignment) with User.departmentId inside
+   * the CALLER'S transaction. Every writer of User.departmentId calls this in the same unit of work, so a failed alignment rolls
+   * the department change back. Writes and audits nothing when the projection already matches.
+   */
+  private syncDepartment(tx: Prisma.TransactionClient, userId: string, actorId: string, operation: string, reason: string) {
+    if (!this.membershipSync) this.membershipSync = new DepartmentMembershipSyncService();
+    return this.membershipSync.sync(tx, userId, { actorId, operation, reason });
+  }
 
   /**
    * Setup health for one person (Phase 1, read-only). Admin, Super Admin and HR
@@ -603,6 +615,7 @@ export class UsersService {
         });
       }
       if (onboarding.setupPending) await this.recordAttendanceSetupPending(tx, created.id, actorId, onboarding.reasonCodes);
+      if (departmentId) await this.syncDepartment(tx, created.id, actorId ?? created.id, 'USER_CREATED', 'Initial department membership for a new user.');
       if (options.inTransaction) await options.inTransaction(tx, { id: created.id });
       return { ...created, employeeId: allocated[0]?.employeeId ?? created.employeeId ?? null };
     }).catch((error) => this.translateCommitError(error, data.roleId, departmentId));
@@ -675,6 +688,7 @@ export class UsersService {
         },
         include: { role: true, department: true },
       });
+      if (departmentId) await this.syncDepartment(tx, userId, actorId, 'USER_REACTIVATED', 'Department membership aligned on reactivation.');
       // Phase 3: a new attendance profile from the return date, continuing the
       // last one's assignments. Nothing covers the days they were inactive.
       if (!joinsLater) {
@@ -839,6 +853,7 @@ export class UsersService {
           },
           include: { role: true, department: true },
         });
+        if (departmentId) await this.syncDepartment(tx, userId, actorId, 'USER_REHIRED', 'Department membership aligned on rehire.');
         if (defaults) await tx.employeeAttendanceProfile.create({
           data: {
             userId,
@@ -1053,9 +1068,11 @@ export class UsersService {
     // impact preview, effective dating and rerouting -- never a field edit --
     // once the transfer workflow is enabled. Until then the legacy edit stays,
     // so departments can still be corrected during the rollout window.
+    let departmentChanged = false;
     if (clean.departmentId !== undefined || clean.roleId !== undefined) {
       const current = await this.prisma.user.findUnique({ where: { id }, select: { departmentId: true, roleId: true } });
       const deptChanged = clean.departmentId !== undefined && (clean.departmentId || null) !== (current?.departmentId ?? null);
+      departmentChanged = deptChanged;
       const roleChanged = clean.roleId !== undefined && clean.roleId !== current?.roleId;
       if ((deptChanged || roleChanged) && this.capabilities && (await this.capabilities.isEnabled('transfer'))) {
         throw new ConflictException({
@@ -1104,11 +1121,19 @@ export class UsersService {
       }
     }
 
-    const user = await this.prisma.user.update({
-      where: { id },
-      data: clean,
-      include: { role: true, department: true },
-    });
+    // A department change also aligns the organisation projection, in the same transaction. Other edits are unchanged.
+    // An unchanged department performs no membership or audit write.
+    const user = departmentChanged
+      ? await this.prisma.$transaction(async (tx) => {
+          const row = await tx.user.update({ where: { id }, data: clean, include: { role: true, department: true } });
+          if (row.departmentId) await this.syncDepartment(tx, id, actorId ?? id, 'USER_DEPARTMENT_EDITED', 'Department membership aligned after a department edit.');
+          return row;
+        })
+      : await this.prisma.user.update({
+          where: { id },
+          data: clean,
+          include: { role: true, department: true },
+        });
 
     // Granting or removing HR authority is a privilege change, not an edit, and
     // is recorded as one so it is findable in the audit trail later.

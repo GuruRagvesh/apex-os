@@ -40,4 +40,12 @@ export const salesCrmFollowupsApi = {
     r(api.post(`/sales-crm/leads/${leadId}/followups/${followupId}/complete`, { completionNote })),
   /** PATCH /sales-crm/followups/:id: the same edit when only the follow-up's id is known. */
   updateById: (followupId: string, data: SalesCrmFollowupUpdateInput) => r(api.patch(`/sales-crm/followups/${followupId}`, data)),
+  uploadVoiceNote: (leadId: string, followupId: string, file: File, durationSeconds: number) => {
+    const body = new FormData();
+    body.append('file', file);
+    body.append('durationSeconds', String(Math.ceil(durationSeconds)));
+    return r(api.post(`/sales-crm/leads/${leadId}/followups/${followupId}/voice-note`, body, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }));
+  },
+  downloadVoiceNote: (leadId: string, followupId: string) => r<Blob>(api.get(`/sales-crm/leads/${leadId}/followups/${followupId}/voice-note`, { responseType: 'blob' })),
+  removeVoiceNote: (leadId: string, followupId: string) => r(api.delete(`/sales-crm/leads/${leadId}/followups/${followupId}/voice-note`)),
 };

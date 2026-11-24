@@ -33,6 +33,9 @@ export function ratingText(average: number | null | undefined, count?: number): 
   return count === undefined ? base : `${base} (${count} ${count === 1 ? "review" : "reviews"})`;
 }
 
+/** What a profile row shows when nothing is recorded: a plain muted value, never a dash, a warning or a blank. */
+export const NOT_RECORDED = "Not recorded";
+
 export function experienceText(years: number | null | undefined): string {
   return years === null || years === undefined ? "Experience not recorded" : `${years}+ years`;
 }

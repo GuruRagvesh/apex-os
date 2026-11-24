@@ -1,4 +1,5 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, UseGuards, applyDecorators } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, UseGuards, UseInterceptors, applyDecorators } from '@nestjs/common';
+import { SalesCrmPersonNameInterceptor } from '../common/sales-crm-person';
 import { Reflector } from '@nestjs/core';
 import { JwtAuthGuard } from '../../../../shared/guards/jwt-auth.guard';
 import { SALES_CRM_ERROR, SalesCrmAction, SalesCrmFunctionId } from './sales-crm-access.constants';
@@ -83,7 +84,8 @@ export class SalesCrmAccessGuard implements CanActivate {
 
 /** Class-level: authenticated + Sales CRM workspace access. */
 export function RequireSalesCrmAccess() {
-  return applyDecorators(UseGuards(JwtAuthGuard, SalesCrmAccessGuard), appendRequirement({ workspace: true }));
+  // The interceptor applies the one CRM person-name rule (display name, else the Apex name) to every response of the controller.
+  return applyDecorators(UseGuards(JwtAuthGuard, SalesCrmAccessGuard), UseInterceptors(SalesCrmPersonNameInterceptor), appendRequirement({ workspace: true }));
 }
 
 /** At least one of the listed functions. */

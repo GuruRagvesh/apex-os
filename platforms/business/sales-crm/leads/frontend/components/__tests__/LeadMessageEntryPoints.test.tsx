@@ -1,12 +1,11 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import LeadList from "../LeadList";
 import LeadInfoPanel from "../LeadInfoPanel";
-import { OWNER_ACTIONS, api, makeLead, ownershipApi, renderWithQuery as render } from "../../__tests__/test-utils";
+import { OWNER_ACTIONS, api, makeLead, renderWithQuery as render } from "../../__tests__/test-utils";
 
 // WP-19 entry points: one "Message" action in the lead list and one in the lead panel, shown only with
 // leads.activity.create; the existing call and activity actions keep working.
 const mockApi = api();
-const mockOwnership = ownershipApi();
 const mockComms = {
   context: jest.fn(async () => ({ mode: "LOG_ONLY", statusLabel: "Logged only — not sent", canDispatch: true, channels: [], destinations: { email: [] }, teamsRecipientsAllowed: true })),
   templates: jest.fn(async () => ({ templates: [] })),
@@ -19,7 +18,6 @@ let mockActions: string[] = OWNER_ACTIONS;
 jest.mock("@apex/sales-crm-shared/api", () => ({
   ...jest.requireActual("@apex/sales-crm-shared/api"),
   salesCrmLeadsApi: new Proxy({}, { get: (_t, key: string) => (mockApi as any)[key] }),
-  salesCrmOwnershipApi: new Proxy({}, { get: (_t, key: string) => (mockOwnership as any)[key] }),
   salesCrmCommunicationsApi: new Proxy({}, { get: (_t, key: string) => (mockComms as any)[key] }),
   useSalesCrmAccess: (selector: (state: any) => unknown) => selector({ entitlement: { actions: mockActions }, userId: "u1" }),
 }));

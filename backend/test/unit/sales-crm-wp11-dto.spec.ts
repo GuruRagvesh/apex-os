@@ -3,8 +3,6 @@ import { ValidationPipe } from '@nestjs/common';
 import { CompleteFollowupDto } from '../../src/modules/business/sales-crm/followups/dto/complete-followup.dto';
 import { CreateFollowupDto } from '../../src/modules/business/sales-crm/followups/dto/create-followup.dto';
 import { UpdateFollowupDto } from '../../src/modules/business/sales-crm/followups/dto/update-followup.dto';
-import { CreateOwnershipRequestDto } from '../../src/modules/business/sales-crm/ownership/dto/create-ownership-request.dto';
-import { OwnershipDecisionDto, OwnershipRequestListQueryDto } from '../../src/modules/business/sales-crm/ownership/dto/ownership-decision.dto';
 
 // The same pipe options as main.ts: unknown properties are rejected.
 const pipe = new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true });
@@ -70,34 +68,6 @@ describe('WP-11 DTO validation', () => {
       await bad(CompleteFollowupDto, {});
       await bad(CompleteFollowupDto, { completionNote: '   ' });
       await bad(CompleteFollowupDto, { completionNote: 'x'.repeat(5001) });
-    });
-  });
-
-  describe('CreateOwnershipRequestDto', () => {
-    it('takes a cuid newOwnerId and a trimmed reason of 1 to 1,000 characters', async () => {
-      const dto: any = await run(CreateOwnershipRequestDto, { newOwnerId: 'cm9abc123xyz', reason: '  Moving accounts ' });
-      expect(dto.reason).toBe('Moving accounts');
-    });
-    it('rejects a missing or odd id, a blank or oversized reason, and approver fields', async () => {
-      await bad(CreateOwnershipRequestDto, { reason: 'x' });
-      await bad(CreateOwnershipRequestDto, { newOwnerId: 'bad id!', reason: 'x' }, 'valid record id');
-      await bad(CreateOwnershipRequestDto, { newOwnerId: 'u2', reason: '   ' });
-      await bad(CreateOwnershipRequestDto, { newOwnerId: 'u2', reason: 'x'.repeat(1001) });
-      await bad(CreateOwnershipRequestDto, { newOwnerId: 'u2', reason: 'x', approverId: 'me', fromOwnerId: 'me' });
-    });
-  });
-
-  describe('OwnershipDecisionDto and the list query', () => {
-    it('allows an empty body or a comment up to 1,000 characters', async () => {
-      await ok(OwnershipDecisionDto, {});
-      await ok(OwnershipDecisionDto, { comment: 'Approved' });
-      await bad(OwnershipDecisionDto, { comment: 'x'.repeat(1001) });
-      await bad(OwnershipDecisionDto, { decision: 'APPROVED' });
-    });
-    it('accepts the PENDING, APPROVED and REJECTED status filters only', async () => {
-      await ok(OwnershipRequestListQueryDto, { status: 'PENDING', leadId: 'l1' }, 'query');
-      await bad(OwnershipRequestListQueryDto, { status: 'CANCELLED' }, undefined, 'query');
-      await bad(OwnershipRequestListQueryDto, { surprise: '1' }, undefined, 'query');
     });
   });
 });

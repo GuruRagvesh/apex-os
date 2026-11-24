@@ -22,7 +22,6 @@ const PATH = {
   dashboardActions: 'platforms/business/sales-crm/dashboard/frontend/components/TodayActionBoard.tsx',
   leads: 'platforms/business/sales-crm/leads/frontend/screens/SalesCrmLeads.tsx',
   leadStats: 'platforms/business/sales-crm/leads/frontend/components/LeadStats.tsx',
-  ownership: 'platforms/business/sales-crm/leads/frontend/components/OwnershipPipeline.tsx',
   requirements: 'platforms/business/sales-crm/requirements/frontend/screens/SourcingQueue.tsx',
   requirementDialogs: 'platforms/business/sales-crm/requirements/frontend/components/RequirementDialogs.tsx',
   clients: 'platforms/business/sales-crm/clients/frontend/screens/ClientList.tsx',
@@ -36,6 +35,7 @@ const PATH = {
   audit: 'platforms/business/sales-crm/settings/frontend/components/audit/AuditTab.tsx',
   integrations: 'platforms/business/sales-crm/settings/frontend/components/Integrations.tsx',
   templates: 'platforms/business/sales-crm/settings/frontend/components/templates/TemplatesTab.tsx',
+  templateContinuity: 'backend/src/modules/business/sales-crm/templates/template-continuity.ts',
   apexSettings: 'frontend/components/settings/SettingsCenter.tsx',
   users: 'platforms/core/users/administration/frontend/screens/UsersScreen.tsx',
   deals: 'platforms/business/sales-crm/deals/frontend/screens/DealsPage.tsx',
@@ -79,12 +79,11 @@ describe('WP-21A preserved operational surfaces', () => {
     expect(source.dashboardActions).toContain("Today&apos;s Action Board");
   });
 
-  it('keeps Leads figures, filters, LinkedIn creation, columns and ownership approvals', () => {
+  it('keeps Leads figures, filters, LinkedIn creation and columns without the retired approval pipeline', () => {
     for (const marker of ['Total Leads', 'Active Leads', 'Pending Follow-ups', 'Qualified Leads']) expect(source.leadStats).toContain(marker);
     for (const marker of ['Add LinkedIn Lead', 'Add Lead']) expect(source.topbar).toContain(marker);
     for (const marker of ['Columns', '<LeadFilters', '<LeadList']) expect(source.leads).toContain(marker);
-    expect(source.ownership).toContain('Ownership Approval Pipeline');
-    expect(source.leads.indexOf('<OwnershipPipeline')).toBeLessThan(source.leads.indexOf('<LeadStats'));
+    expect(source.leads).not.toContain('OwnershipPipeline');
     expect(source.topbar).toContain("entitlement.actions.includes('leads.create')");
   });
 
@@ -102,7 +101,7 @@ describe('WP-21A preserved operational surfaces', () => {
   });
 
   it('keeps the sourcing operations with the restored familiar summary and default table', () => {
-    for (const marker of ['Requirements &amp; Sourcing', 'Sourcing summary', 'Sourcing queue', 'Unsourced Requirements', 'Profiles Under Review', 'Approved Profiles', 'Delayed Requirements', 'trainerCounts']) expect(source.requirements).toContain(marker);
+    for (const marker of ['Sourcing summary', 'Sourcing queue', 'Unsourced Requirements', 'Profiles Under Review', 'Approved Profiles', 'Delayed Requirements', 'trainerCounts']) expect(source.requirements).toContain(marker);
     expect(source.requirements).toContain('useState<"table" | "cards">("table")');
     expect(source.requirements).toContain('<th>Trainer selection</th><th>PO</th><th>Status</th><th>Decision</th>');
     for (const marker of ['Select trainers', 'Approve trainer', 'Reject trainer']) expect(source.requirementDialogs).toContain(marker);
@@ -177,6 +176,18 @@ describe('WP-21A slice completion matches the current implementation', () => {
     expect(source.contract).toMatch(/G5 — Settings familiarity \(Slice 5\)/);
     expect(source.contract).toContain('No legacy browser-only identity, role, password or settings store is mounted');
     expect(source.contract).not.toMatch(/Open parity gaps[\s\S]*G5 — Settings familiarity:/);
+  });
+
+  it('records deterministic template and honest integration continuity as complete', () => {
+    expect(source.contract).toMatch(/G6 — Template continuity \(Slice 6\)/);
+    expect(source.contract).toMatch(/G7 — Integration continuity \(Slice 6\)/);
+    for (const name of ['Lead Handoff', 'Payment Escalation', 'Follow-up Reminder', 'Proposal Submission', 'Quick Follow-up', 'Payment Reminder']) {
+      expect(source.templateContinuity).toContain(name);
+    }
+    for (const heading of ['Outlook Email Integration', 'WhatsApp Business', 'Teams Internal Messaging']) {
+      expect(source.integrations).toContain(heading);
+    }
+    expect(source.contract).not.toMatch(/Open parity gaps[\s\S]*G[67] —/);
   });
 });
 

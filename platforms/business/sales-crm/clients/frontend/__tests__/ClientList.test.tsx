@@ -79,6 +79,9 @@ describe("ClientList: loading, data and states", () => {
     renderWithQuery(<ClientList />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading clients");
     expect(await screen.findByText("No client accounts have been added yet.")).toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Client" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Empanelment" })).toBeInTheDocument();
     await user.type(screen.getByLabelText("Search clients"), "zzz");
     expect(await screen.findByText("No clients match your search.")).toBeInTheDocument();
   });

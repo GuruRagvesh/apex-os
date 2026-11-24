@@ -128,12 +128,6 @@ export function notificationScopeWhere(userId: string, targetField = 'targetUser
   return { [targetField]: userId };
 }
 
-/** Ownership requests: requester, current owner, proposed owner, assigned approver; Admin/Super Admin all. */
-export function ownershipRequestScopeWhere(userId: string, isAdmin: boolean): any {
-  if (isAdmin) return {};
-  return { OR: [{ requestedById: userId }, { fromOwnerId: userId }, { toOwnerId: userId }, { approvals: { some: { approverId: userId } } }] };
-}
-
 @Injectable()
 export class SalesAccessService {
   constructor(
@@ -142,14 +136,55 @@ export class SalesAccessService {
   ) {}
 
   /**
+   * SHARED LEAD DIRECTORY (read only). Every ACTIVE Sales CRM member holding `leads.view` sees every active, non-archived lead,
+   * whatever the owner and whatever their OWN / TEAM / DEPARTMENT scope. Only the ordinary filters and the contact-search
+   * protection (see buildFilterWhere) apply. It fails closed without a valid entitlement from the guard that holds `leads.view`.
+   *
+   * It must feed ONLY the Leads-page list and the shared detail. Every change and every child resource keeps the scope-aware
+   * `buildLeadWhereForUser` / `findAccessibleLead` below, and response mappers still redact contact, money and sensitive text.
+   */
+  async buildLeadReadWhereForUser(filters: any = {}, user?: any): Promise<any> {
+    const entitlement = this.entitlementFor(user);
+    if (!entitlement || !(entitlement.actions ?? []).includes('leads.view')) return NO_RECORDS;
+    return this.andWhere(this.buildFilterWhere(filters, user), { deletedAt: null });
+  }
+
+  /** A lead in the shared directory (read only). Missing, archived or no `leads.view` entitlement answers 404. */
+  async findDirectoryLead(id: string, user: any, include?: any): Promise<any> {
+    const where = await this.buildLeadReadWhereForUser({}, user);
+    const allowed = await this.prisma.lead.count({ where: this.andWhere({ id }, where) });
+    if (!allowed) throw new NotFoundException('Lead not found');
+    return this.prisma.lead.findUnique({ where: { id }, include });
+  }
+
+  /**
+   * Of these lead ids, the ones inside the caller's operational (mutation) scope: `record` includes former-owner grants,
+   * `write` does not. Used to mark shared rows the caller can read but not work.
+   */
+  async leadScopeFlags(ids: string[], user: any): Promise<{ record: Set<string>; write: Set<string> }> {
+    if (!ids.length) return { record: new Set(), write: new Set() };
+    const [record, write] = await Promise.all([
+      this.buildLeadWhereForUser({}, user),
+      this.buildLeadWhereForUser({}, user, { includeGrants: false }),
+    ]);
+    const [r, w] = await Promise.all([
+      this.prisma.lead.findMany({ where: this.andWhere({ id: { in: ids } }, record), select: { id: true } }),
+      this.prisma.lead.findMany({ where: this.andWhere({ id: { in: ids } }, write), select: { id: true } }),
+    ]);
+    return { record: new Set(r.map((x: any) => x.id)), write: new Set(w.map((x: any) => x.id)) };
+  }
+
+  /**
+   * MUTATION / OPERATIONAL scope (every write path, child resource, deal, requirement, dashboard and analytics caller).
    * Leads the caller may reach: filters AND record scope AND not archived.
    * `includeGrants: false` drops live former-owner grants, which give
    * read-only access (used by every write path).
    */
-  async buildLeadWhereForUser(filters: any = {}, user?: any, options: { includeGrants?: boolean } = {}): Promise<any> {
+  async buildLeadWhereForUser(filters: any = {}, user?: any, options: { includeGrants?: boolean; archived?: boolean } = {}): Promise<any> {
     const filterWhere = this.buildFilterWhere(filters, user);
     const scopeWhere = await this.buildScope(user, options.includeGrants !== false);
-    return this.andWhere(filterWhere, scopeWhere, { deletedAt: null });
+    // `archived` is only for the administrator's read-only Archived Leads list; every other caller keeps the active-only rule.
+    return this.andWhere(filterWhere, scopeWhere, options.archived ? { deletedAt: { not: null } } : { deletedAt: null });
   }
 
   /**
@@ -331,17 +366,30 @@ export class SalesAccessService {
         this.prisma.teamMember.findMany({ where: { teamId: { in: scope.teamIds }, team: { isActive: true } }, select: { userId: true } }),
         this.prisma.team.findMany({ where: { id: { in: scope.teamIds }, isActive: true }, select: { teamLeadId: true } }),
       ]);
-      const ids = [...new Set([userId, ...members.map((m) => m.userId), ...(teams.map((t) => t.teamLeadId).filter(Boolean) as string[])])];
+      const ids = await this.activeMembersOnly(userId, [userId, ...members.map((m) => m.userId), ...(teams.map((t) => t.teamLeadId).filter(Boolean) as string[])]);
       return { level: 'TEAM', departmentIds: [], userIds: ids };
     }
     if (scope.level === 'DEPARTMENT' && scope.departmentIds.length) {
       if (!departmentUsers) return { level: 'DEPARTMENT', departmentIds: scope.departmentIds, userIds: [userId] };
-      const users = await this.prisma.user.findMany({ where: { departmentId: { in: scope.departmentIds } }, select: { id: true } });
+      // Members only. A member's CRM department (when set) decides where they sit for CRM scope; otherwise their Apex department does.
+      const inDept = { in: scope.departmentIds };
+      const users = await this.prisma.user.findMany({
+        where: { salesCrmMember: { is: { state: 'ACTIVE', OR: [{ departmentId: inDept }, { departmentId: null, user: { departmentId: inDept } }] } } },
+        select: { id: true },
+      });
       return { level: 'DEPARTMENT', departmentIds: scope.departmentIds, userIds: [...new Set([userId, ...users.map((u) => u.id)])] };
     }
     if (scope.level === 'COMPANY') return { level: 'COMPANY', departmentIds: [], userIds: [userId] };
     // TEAM or DEPARTMENT with no ids, and OWN: own records only.
     return { level: 'OWN', departmentIds: [], userIds: [userId] };
+  }
+
+  /** Keeps the caller (already entitled, so already a member) and every other ACTIVE CRM member in the list. */
+  private async activeMembersOnly(callerId: string, ids: string[]): Promise<string[]> {
+    const unique = [...new Set(ids)];
+    const rows = await this.prisma.user.findMany({ where: { id: { in: unique }, salesCrmMember: { is: { state: 'ACTIVE' } } }, select: { id: true } });
+    const active = new Set(rows.map((row) => row.id));
+    return unique.filter((id) => id === callerId || active.has(id));
   }
 
   private async isLeadInUserScope(user: any, lead: any): Promise<boolean> {

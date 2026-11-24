@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton } from "@apex/sales-crm-shared";
 import { salesCrmAuditApi } from "@apex/sales-crm-shared/api";
+import { recordTypeLabel, safePersonName } from "@apex/sales-crm-shared/lib/display-safe";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import styles from "../../styles/settings.module.css";
 import { formatWhen, settingsFailure } from "../../lib/settings-ui";
@@ -62,9 +63,9 @@ export default function AuditTab({ userId }: { userId: string }) {
               {items.map((item) => (
                 <tr key={item.recordId}>
                   <td data-label="When">{formatWhen(item.occurredAt)}</td>
-                  <td data-label="Who">{item.actor.name}{item.actor.kind === "legacy" ? " (former CRM)" : ""}</td>
+                  <td data-label="Who">{safePersonName(item.actor.name)}{item.actor.kind === "legacy" ? " (former CRM)" : ""}</td>
                   <td data-label="Action">{item.actionLabel}{item.source === "legacy" && <span className={`${ui["ui-badge"]} ${ui["ui-badge-info"]} ${styles["wp18-inline-badge"]}`}>Former CRM</span>}</td>
-                  <td data-label="Record">{item.entityType}{item.entityId ? ` · ${item.entityId}` : ""}</td>
+                  <td data-label="Record">{recordTypeLabel(item.entityType)}</td>
                   <td><button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${styles["wp18-touch"]}`} onClick={() => setOpenId(item.recordId)} aria-label={`View details of ${item.actionLabel} at ${formatWhen(item.occurredAt)}`}>View</button></td>
                 </tr>
               ))}

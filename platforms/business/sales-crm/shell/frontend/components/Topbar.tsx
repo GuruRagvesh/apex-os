@@ -37,8 +37,22 @@ import {
   Building2,
   GraduationCap,
   User,
+  MapPin,
   LogOut,
 } from 'lucide-react';
+
+type LocationRefreshState =
+  | { status: 'idle'; message: '' }
+  | { status: 'loading'; message: 'Finding your location…' }
+  | { status: 'success'; message: string }
+  | { status: 'error'; message: string };
+
+export const locationErrorMessage = (code?: number) => {
+  if (code === 1) return 'Location permission was denied.';
+  if (code === 2) return 'Your location is currently unavailable.';
+  if (code === 3) return 'Location lookup timed out. Try again.';
+  return 'Location could not be refreshed.';
+};
 
 const PAGE_ICONS: Record<string, LucideIcon> = {
   '/sales-crm/dashboard': LayoutDashboard,
@@ -136,6 +150,7 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
   const menuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const menuId = useId();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [locationRefresh, setLocationRefresh] = useState<LocationRefreshState>({ status: 'idle', message: '' });
   // Which menu item to focus once the menu is open (set by the key or click that opened it). A ref: it is read by an effect
   // after the menu renders and never drives rendering itself.
   const focusRequest = useRef<'first' | 'last' | null>(null);
@@ -182,7 +197,38 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
   };
 
   // Identity belongs here, not authorization. Never expose the entitlement's function/action list in the account label.
-  const positionLabel = user.designation?.trim() || 'Position not set';
+  // The position is the Apex-resolved value (/auth/me `position`), never a CRM role label. Blank or missing reads "Position not set".
+  const positionLabel = user.position?.trim() || 'Position not set';
+
+  const refreshLocation = () => {
+    const geolocation = globalThis.navigator?.geolocation;
+    if (!geolocation?.getCurrentPosition) {
+      setLocationRefresh({ status: 'error', message: 'Location is not available in this browser.' });
+      return;
+    }
+
+    setLocationRefresh({ status: 'loading', message: 'Finding your location…' });
+    geolocation.getCurrentPosition(
+      (position) => {
+        const capturedAt = new Date().toISOString();
+        setLocationRefresh({
+          status: 'success',
+          message: `Location refreshed · accuracy ${Math.round(position.coords.accuracy)} m`,
+        });
+        // Session-only hand-off for a live consumer on this page. Coordinates are never written to browser storage.
+        window.dispatchEvent(new CustomEvent('salescrm:location-refreshed', {
+          detail: {
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracy: position.coords.accuracy,
+            capturedAt,
+          },
+        }));
+      },
+      (error) => setLocationRefresh({ status: 'error', message: locationErrorMessage(error.code) }),
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
+    );
+  };
 
   // Find current page info
   const pageKey = isDashboardPath
@@ -330,20 +376,33 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
             </div>
             <div className={shell['topbar-user-details']}>
               <span className={shell['topbar-user-name']}>{user.name}</span>
-              <span className={shell['topbar-user-role']} style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
+              <span className={shell['topbar-user-role']} title={positionLabel} style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
                 {positionLabel}
               </span>
             </div>
           </button>
 
           {isProfileOpen && (
-            <div className={ui['ui-card']} style={{ position: 'absolute', right: 0, top: '110%', width: 260, zIndex: 60 }}>
-              <div className={ui['ui-card-body']} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <p style={{ fontWeight: 600, color: 'var(--color-text-primary)', margin: 0 }}>{user.name}</p>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', margin: 0 }}>{user.email}</p>
+            <div className={`${ui['ui-card']} ${shell['topbar-account-menu']}`}>
+              <div className={`${ui['ui-card-body']} ${shell['topbar-account-summary']}`}>
+                <span className={shell['topbar-account-eyebrow']}>Profile</span>
+                <p className={shell['topbar-account-name']}>{user.name}</p>
+                <p className={shell['topbar-account-position']} title={positionLabel}>{positionLabel}</p>
               </div>
 
-              <div id={menuId} role="menu" aria-label="Account" onKeyDown={onMenuKeyDown} style={{ borderTop: '1px solid var(--color-border)', padding: 'var(--space-2)' }}>
+              <div className={shell['topbar-account-appearance']} aria-label="Appearance">
+                <span className={shell['topbar-account-eyebrow']}>Appearance</span>
+                <div className={shell['topbar-account-theme-options']}>
+                  <button type="button" className={`${ui['ui-btn']} ${ui['ui-btn-sm']} ${theme === 'light' ? ui['ui-btn-primary'] : ui['ui-btn-secondary']}`} onClick={() => setTheme('light')} aria-pressed={theme === 'light'}>
+                    <Sun size={16} aria-hidden="true" /> Light
+                  </button>
+                  <button type="button" className={`${ui['ui-btn']} ${ui['ui-btn-sm']} ${theme === 'dark' ? ui['ui-btn-primary'] : ui['ui-btn-secondary']}`} onClick={() => setTheme('dark')} aria-pressed={theme === 'dark'}>
+                    <Moon size={16} aria-hidden="true" /> Dark
+                  </button>
+                </div>
+              </div>
+
+              <div id={menuId} role="menu" aria-label="Account" onKeyDown={onMenuKeyDown} className={shell['topbar-account-actions']}>
                 <button role="menuitem" tabIndex={-1} ref={(el) => { menuItemRefs.current[0] = el; }} className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`} onClick={() => { closeProfile(false); router.push('/profile'); }}>
                   <User size={16} /> My Profile
                 </button>
@@ -352,6 +411,22 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
                   role="menuitem"
                   tabIndex={-1}
                   ref={(el) => { menuItemRefs.current[1] = el; }}
+                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
+                  onClick={refreshLocation}
+                  disabled={locationRefresh.status === 'loading'}
+                >
+                  <MapPin size={16} /> {locationRefresh.status === 'loading' ? 'Refreshing Location…' : 'Refresh Location'}
+                </button>
+                {locationRefresh.status !== 'idle' && (
+                  <p className={`${shell['topbar-location-status']} ${locationRefresh.status === 'error' ? shell['topbar-location-status--error'] : ''}`} role="status">
+                    {locationRefresh.message}
+                  </p>
+                )}
+
+                <button
+                  role="menuitem"
+                  tabIndex={-1}
+                  ref={(el) => { menuItemRefs.current[2] = el; }}
                   className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
                   onClick={() => {
                     closeProfile(false);
@@ -365,7 +440,7 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
                 <button
                   role="menuitem"
                   tabIndex={-1}
-                  ref={(el) => { menuItemRefs.current[2] = el; }}
+                  ref={(el) => { menuItemRefs.current[3] = el; }}
                   className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
                   onClick={() => {
                     closeProfile(false);
@@ -378,7 +453,7 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
                 <button
                   role="menuitem"
                   tabIndex={-1}
-                  ref={(el) => { menuItemRefs.current[3] = el; }}
+                  ref={(el) => { menuItemRefs.current[4] = el; }}
                   className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
                   style={{ color: 'var(--color-danger)' }}
                   onClick={() => {

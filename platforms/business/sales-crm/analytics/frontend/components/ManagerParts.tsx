@@ -2,7 +2,7 @@
 
 import type { ManagerAnalytics } from "@apex/sales-crm-shared";
 import styles from "../styles/analytics-production.module.css";
-import { compactCurrency } from "../lib/analytics-view";
+import { UNASSIGNED_PERSON_ID, compactCurrency } from "../lib/analytics-view";
 import { CardState } from "./AnalyticsCommon";
 
 export function FollowupChart({ data }: { data: ManagerAnalytics["followups"] }) {
@@ -124,6 +124,7 @@ export function ManagerChart({
           <button
             className={styles.managerColumn}
             key={row.personId}
+            disabled={row.personId === UNASSIGNED_PERSON_ID}
             onClick={() => onPerson(row.personId)}
           >
             <b className={styles.managerTotal}>{row.totalActivity}</b>
@@ -257,12 +258,16 @@ export function EmployeePerformanceTable({
               {data.personPerformance.map((row) => (
                 <tr key={row.personId}>
                   <td>
-                    <button
-                      className={styles.textButton}
-                      onClick={() => onPerson(row.personId)}
-                    >
-                      {row.personName}
-                    </button>
+                    {row.personId === UNASSIGNED_PERSON_ID ? (
+                      <span title="New leads with no creator on record, or created by someone outside this view">{row.personName}</span>
+                    ) : (
+                      <button
+                        className={styles.textButton}
+                        onClick={() => onPerson(row.personId)}
+                      >
+                        {row.personName}
+                      </button>
+                    )}
                   </td>
                   <td>{row.newLeads}</td>
                   <td>{row.calls}</td>

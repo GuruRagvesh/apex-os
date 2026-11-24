@@ -1,0 +1,2554 @@
+diff --git a/backend/src/modules/business/sales-crm/common/sales-crm-errors.ts b/backend/src/modules/business/sales-crm/common/sales-crm-errors.ts
+index 8f5b92fb..1f83eb88 100644
+--- a/backend/src/modules/business/sales-crm/common/sales-crm-errors.ts
++++ b/backend/src/modules/business/sales-crm/common/sales-crm-errors.ts
+@@ -6,6 +6,13 @@ export const SALES_CRM_ERROR = {
+   EXTERNAL_LINK_INVALID: 'SALES_CRM_EXTERNAL_LINK_INVALID',
+   REQUIREMENT_CAPTURE_PENDING: 'SALES_CRM_REQUIREMENT_CAPTURE_PENDING',
+   STAGE_CONFLICT: 'SALES_CRM_STAGE_CONFLICT',
++  FOLLOWUP_CONFLICT: 'SALES_CRM_FOLLOWUP_CONFLICT',
++  OWNERSHIP_STALE: 'SALES_CRM_OWNERSHIP_STALE',
++  OWNERSHIP_REQUEST_PENDING: 'SALES_CRM_OWNERSHIP_REQUEST_PENDING',
++  OWNERSHIP_REQUEST_CONFLICT: 'SALES_CRM_OWNERSHIP_REQUEST_CONFLICT',
++  OWNERSHIP_INVALID_TRANSITION: 'SALES_CRM_OWNERSHIP_INVALID_TRANSITION',
++  NO_ELIGIBLE_APPROVER: 'SALES_CRM_NO_ELIGIBLE_APPROVER',
++  OWNERSHIP_SELF_APPROVAL: 'SALES_CRM_OWNERSHIP_SELF_APPROVAL',
+ } as const;
+ 
+ export const SALES_CRM_TIMEZONE = 'Asia/Kolkata';
+diff --git a/backend/src/modules/business/sales-crm/followups/followup-lifecycle.service.ts b/backend/src/modules/business/sales-crm/followups/followup-lifecycle.service.ts
+index 1056ebcf..1d835f11 100644
+--- a/backend/src/modules/business/sales-crm/followups/followup-lifecycle.service.ts
++++ b/backend/src/modules/business/sales-crm/followups/followup-lifecycle.service.ts
+@@ -16,6 +16,12 @@ export interface FollowupLifecycleParams {
+   type?: string;
+   nextAction?: string;
+   note?: string;
++  /** Client-supplied idempotency token, stored on the follow-up (unique). */
++  creationRequestId?: string;
++  /** Legacy-body callers that sent a date without a time keep followupTime empty. */
++  omitLegacyTime?: boolean;
++  /** The caller already validated dueAt (legacy date-only bodies may be due today at 00:00 IST). */
++  dueAtValidated?: boolean;
+   source: 'MANUAL' | 'STAGE_CHANGE' | 'ACTIVITY' | 'CALL_LOG' | 'COMPLETION' | 'UPDATE';
+   sourceStage?: string;
+   activityType: string;
+@@ -69,7 +75,7 @@ export class FollowupLifecycleService {
+     // 2. Creation: the due instant is authoritative; the legacy strings are derived.
+     let createdFollowupId: string | undefined;
+     if (params.dueAt) {
+-      if (params.dueAt.getTime() < now.getTime()) throw new BadRequestException('Follow-up date and time must be in the future');
++      if (!params.dueAtValidated && params.dueAt.getTime() < now.getTime()) throw new BadRequestException('Follow-up date and time must be in the future');
+       if (!params.type) throw new BadRequestException('Follow-up type is required when dueAt is provided');
+       const followup = await tx.followUp.create({
+         data: {
+@@ -79,7 +85,8 @@ export class FollowupLifecycleService {
+           note: params.note?.trim() || undefined,
+           dueAt: params.dueAt,
+           followupDate: istDate(params.dueAt),
+-          followupTime: istTime(params.dueAt),
++          followupTime: params.omitLegacyTime ? undefined : istTime(params.dueAt),
++          creationRequestId: params.creationRequestId,
+           status: 'Pending',
+           createdById: params.actor.id,
+         },
+diff --git a/backend/src/modules/business/sales-crm/leads.controller.ts b/backend/src/modules/business/sales-crm/leads.controller.ts
+index 34d2ffb6..7fa88a25 100644
+--- a/backend/src/modules/business/sales-crm/leads.controller.ts
++++ b/backend/src/modules/business/sales-crm/leads.controller.ts
+@@ -23,6 +23,7 @@ import { LeadStageService } from './leads/lead-stage.service';
+ // level), plus the typed action for that operation. Record scope is applied in
+ // SalesAccessService from the same entitlement snapshot the guard evaluated.
+ // Static segments (columns, identity-check, bulk) are declared before ":id".
++// Follow-up routes (including POST :id/followups) live in FollowupsController.
+ @ApiTags('Sales CRM — Leads')
+ @ApiBearerAuth()
+ @RequireSalesCrmAccess()
+@@ -145,12 +146,6 @@ export class LeadsController {
+     return this.notesService.add(id, dto, user);
+   }
+ 
+-  @Post(':id/followups')
+-  @RequireSalesCrmAction('followups.manage')
+-  addFollowup(@Param('id') id: string, @Body() body: any, @CurrentUser() user: any) {
+-    return this.leadsService.addFollowup(id, body, user);
+-  }
+-
+   @Post(':id/requirements')
+   @RequireSalesCrmAction('requirements.manage')
+   addRequirement(@Param('id') id: string, @Body() body: any, @CurrentUser() user: any) {
+diff --git a/backend/src/modules/business/sales-crm/leads.service.ts b/backend/src/modules/business/sales-crm/leads.service.ts
+index 55d8d661..8327fa8d 100644
+--- a/backend/src/modules/business/sales-crm/leads.service.ts
++++ b/backend/src/modules/business/sales-crm/leads.service.ts
+@@ -6,8 +6,6 @@ import { AccessPolicyService } from '../../../common/services/access-policy.serv
+ import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
+ import { SalesCrmEventsService } from './common/sales-crm-events.service';
+ import { SalesCrmDeliveryEnvelope } from './common/sales-crm-common.types';
+-import { recalculateNextFollowUpAt } from './followups/followup-recalculate';
+-import { parseIstDateTime } from './followups/followup-time';
+ import { CheckLeadIdentityDto } from './leads/dto/check-lead-identity.dto';
+ import { CreateLeadDto } from './leads/dto/create-lead.dto';
+ import { LeadListQueryDto } from './leads/dto/lead-list-query.dto';
+@@ -331,35 +329,7 @@ export class LeadsService {
+     return { updated: inScopeIds.length, skipped: ids.length - inScopeIds.length };
+   }
+ 
+-  // ── Existing routes kept as they were (WP-11 / WP-12 / WP-14 own their upgrades) ──
+-
+-  /** Existing route, same body. Also writes dueAt (dual-write) and refreshes the lead's next follow-up. */
+-  async addFollowup(id: string, body: any, user: any) {
+-    await this.access.findAccessibleLead(id, user);
+-    if (!body?.followupDate) throw new BadRequestException('followupDate is required');
+-
+-    const dueAt = parseIstDateTime(body.followupDate, body.followupTime);
+-    const followup = await this.prisma.$transaction(async (tx) => {
+-      const created = await tx.followUp.create({
+-        data: {
+-          leadId: id,
+-          type: body.type || 'General',
+-          note: body.note || undefined,
+-          followupDate: body.followupDate,
+-          followupTime: body.followupTime || undefined,
+-          dueAt: dueAt ?? undefined,
+-          status: body.status || 'Pending',
+-          createdById: user.id,
+-        },
+-        include: { createdBy: { select: { id: true, name: true } } },
+-      });
+-      if (dueAt) await recalculateNextFollowUpAt(tx, id);
+-      return created;
+-    });
+-
+-    this.eventLogger.log({ actorId: user.id, entityType: 'Lead', entityId: id, action: OperationalAction.LEAD_FOLLOWUP_ADDED }).catch(() => {});
+-    return followup;
+-  }
++  // ── Existing routes kept as they were (WP-12 / WP-14 own their upgrades; follow-ups moved to FollowupsService in WP-11) ──
+ 
+   async addRequirement(id: string, body: any, user: any) {
+     await this.access.findAccessibleLead(id, user);
+diff --git a/backend/src/modules/business/sales-crm/sales-crm.module.ts b/backend/src/modules/business/sales-crm/sales-crm.module.ts
+index aa51c5ee..996b002e 100644
+--- a/backend/src/modules/business/sales-crm/sales-crm.module.ts
++++ b/backend/src/modules/business/sales-crm/sales-crm.module.ts
+@@ -5,6 +5,11 @@ import { SalesCrmAccessModule } from './access/sales-crm-access.module';
+ import { SalesCrmCommonModule } from './common/sales-crm-common.module';
+ import { SalesCrmMasterDataModule } from './master-data/sales-crm-master-data.module';
+ import { FollowupLifecycleService } from './followups/followup-lifecycle.service';
++import { FollowupsController } from './followups/followups.controller';
++import { FollowupsService } from './followups/followups.service';
++import { OwnershipApproverResolver } from './ownership/ownership-approver.resolver';
++import { OwnershipTransferController } from './ownership/ownership-transfer.controller';
++import { OwnershipTransferService } from './ownership/ownership-transfer.service';
+ import { LeadAccessPolicy } from './leads/lead-access.policy';
+ import { LeadActivityService } from './leads/lead-activity.service';
+ import { LeadCallLogService } from './leads/lead-call-log.service';
+@@ -23,13 +28,16 @@ const LEAD_PROVIDERS = [
+   LeadCallLogService,
+   LeadNotesService,
+   LeadColumnsService,
++  FollowupsService,
++  OwnershipApproverResolver,
++  OwnershipTransferService,
+ ];
+ 
+ @Module({
+   imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule],
+-  controllers: [LeadsController],
++  controllers: [LeadsController, FollowupsController, OwnershipTransferController],
+   providers: LEAD_PROVIDERS,
+-  // Later work packages (WP-11 follow-ups and ownership) build on these.
+-  exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, FollowupLifecycleService],
++  // Later work packages (clients, requirements) build on these.
++  exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, FollowupLifecycleService, FollowupsService],
+ })
+ export class SalesCrmModule {}
+diff --git a/backend/test/unit/sales-crm-access-guard.spec.ts b/backend/test/unit/sales-crm-access-guard.spec.ts
+index 45834c1c..4d5f17ca 100644
+--- a/backend/test/unit/sales-crm-access-guard.spec.ts
++++ b/backend/test/unit/sales-crm-access-guard.spec.ts
+@@ -14,6 +14,10 @@ import { LeadActivityService } from '../../src/modules/business/sales-crm/leads/
+ import { LeadCallLogService } from '../../src/modules/business/sales-crm/leads/lead-call-log.service';
+ import { LeadNotesService } from '../../src/modules/business/sales-crm/leads/lead-notes.service';
+ import { LeadColumnsService } from '../../src/modules/business/sales-crm/leads/lead-columns.service';
++import { FollowupsController } from '../../src/modules/business/sales-crm/followups/followups.controller';
++import { FollowupsService } from '../../src/modules/business/sales-crm/followups/followups.service';
++import { OwnershipTransferController } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.controller';
++import { OwnershipTransferService } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.service';
+ import { SalesCrmAccessGuard, SALES_CRM_REQUIREMENTS } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
+ import { SalesCrmAuthorizationService } from '../../src/modules/business/sales-crm/access/sales-crm-authorization.service';
+ import { SalesCrmAccessAdminController, SalesCrmAccessUsersController, SalesCrmMyAccessController } from '../../src/modules/business/sales-crm/access/sales-crm-access.controller';
+@@ -67,7 +71,7 @@ describe('Sales CRM — direct API authorization', () => {
+   const leads = {
+     findAll: jest.fn(async () => []), findOne: jest.fn(async () => ({})), create: jest.fn(async () => ({})),
+     update: jest.fn(async () => ({})), bulkUpdate: jest.fn(async () => ({})), reassignOwner: jest.fn(async () => ({})),
+-    addActivity: jest.fn(async () => ({})), addFollowup: jest.fn(async () => ({})), addRequirement: jest.fn(async () => ({})),
++    addActivity: jest.fn(async () => ({})), addRequirement: jest.fn(async () => ({})),
+     addDeal: jest.fn(async () => ({})), remove: jest.fn(async () => ({})), checkIdentity: jest.fn(async () => ({ duplicate: false })),
+   };
+   const stage = { changeStage: jest.fn(async () => ({})) };
+@@ -75,7 +79,9 @@ describe('Sales CRM — direct API authorization', () => {
+   const callLogs = { add: jest.fn(async () => ({})) };
+   const notes = { add: jest.fn(async () => ({})) };
+   const columns = { get: jest.fn(async () => ({ columns: [] })), update: jest.fn(async () => ({ columns: [] })) };
+-  const allServiceCalls = () => [leads, stage, activities, callLogs, notes, columns].flatMap((group) => Object.values(group)) as jest.Mock[];
++  const followups = { list: jest.fn(async () => []), create: jest.fn(async () => ({})), update: jest.fn(async () => ({})), remove: jest.fn(async () => ({ success: true })), complete: jest.fn(async () => ({})), updateById: jest.fn(async () => ({})) };
++  const ownership = { create: jest.fn(async () => ({})), list: jest.fn(async () => []), approve: jest.fn(async () => ({})), reject: jest.fn(async () => ({})) };
++  const allServiceCalls = () => [leads, stage, activities, callLogs, notes, columns, followups, ownership].flatMap((group) => Object.values(group)) as jest.Mock[];
+   const authz = {
+     snapshot: jest.fn(async (id: string) => {
+       const p = people[id];
+@@ -98,7 +104,7 @@ describe('Sales CRM — direct API authorization', () => {
+ 
+   beforeAll(async () => {
+     const moduleRef = await Test.createTestingModule({
+-      controllers: [LeadsController, SalesCrmMyAccessController, SalesCrmAccessAdminController, SalesCrmAccessUsersController],
++      controllers: [LeadsController, FollowupsController, OwnershipTransferController, SalesCrmMyAccessController, SalesCrmAccessAdminController, SalesCrmAccessUsersController],
+       providers: [
+         { provide: LeadsService, useValue: leads },
+         { provide: LeadStageService, useValue: stage },
+@@ -106,6 +112,8 @@ describe('Sales CRM — direct API authorization', () => {
+         { provide: LeadCallLogService, useValue: callLogs },
+         { provide: LeadNotesService, useValue: notes },
+         { provide: LeadColumnsService, useValue: columns },
++        { provide: FollowupsService, useValue: followups },
++        { provide: OwnershipTransferService, useValue: ownership },
+         { provide: SalesCrmAuthorizationService, useValue: authz },
+         { provide: SalesCrmAccessRequestsService, useValue: requests },
+         { provide: SalesCrmDepartmentAccessService, useValue: departments },
+@@ -142,6 +150,16 @@ describe('Sales CRM — direct API authorization', () => {
+     ['patch', '/sales-crm/leads/l1/activities/a1', 'leads.sensitive.edit'],
+     ['delete', '/sales-crm/leads/l1/activities/a1', 'leads.sensitive.edit'],
+     ['post', '/sales-crm/leads/l1/notes', 'leads.activity.create'],
++    // WP-11 additions
++    ['get', '/sales-crm/leads/l1/followups', 'leads.view'],
++    ['patch', '/sales-crm/leads/l1/followups/f1', 'leads.sensitive.edit'],
++    ['delete', '/sales-crm/leads/l1/followups/f1', 'leads.sensitive.edit'],
++    ['post', '/sales-crm/leads/l1/followups/f1/complete', 'followups.manage'],
++    ['patch', '/sales-crm/followups/f1', 'leads.sensitive.edit'],
++    ['post', '/sales-crm/leads/l1/ownership-requests', 'leads.reassign'],
++    ['get', '/sales-crm/ownership-requests', 'leads.view'],
++    ['post', '/sales-crm/ownership-requests/r1/approve', 'leads.owner.approve'],
++    ['post', '/sales-crm/ownership-requests/r1/reject', 'leads.owner.approve'],
+   ];
+ 
+   it.each(ROUTES)('%s %s without a session is 401', async (method, url) => {
+diff --git a/backend/test/unit/sales-crm-wp09-api.spec.ts b/backend/test/unit/sales-crm-wp09-api.spec.ts
+index 44cd7256..79354f3f 100644
+--- a/backend/test/unit/sales-crm-wp09-api.spec.ts
++++ b/backend/test/unit/sales-crm-wp09-api.spec.ts
+@@ -24,7 +24,7 @@ describe('WP-09 API contract', () => {
+   const leads = {
+     findAll: jest.fn(async () => []), findOne: jest.fn(async () => ({ id: 'l1' })), create: jest.fn(async () => ({ id: 'n1' })), update: jest.fn(async () => ({})),
+     remove: jest.fn(async () => ({ success: true })), checkIdentity: jest.fn(async () => ({ duplicate: false })), bulkUpdate: jest.fn(async () => ({})),
+-    reassignOwner: jest.fn(async () => ({})), addFollowup: jest.fn(async () => ({})), addRequirement: jest.fn(async () => ({})), addDeal: jest.fn(async () => ({})),
++    reassignOwner: jest.fn(async () => ({})), addRequirement: jest.fn(async () => ({})), addDeal: jest.fn(async () => ({})),
+   };
+   const stage = { changeStage: jest.fn(async () => ({ id: 'l1' })) };
+   const activities = { list: jest.fn(async () => []), add: jest.fn(async () => ({})), update: jest.fn(async () => ({})), remove: jest.fn(async () => undefined) };
+@@ -92,8 +92,7 @@ describe('WP-09 API contract', () => {
+       await http().put('/sales-crm/leads/columns').send({ columns: [{ id: 'company' }] }).expect(200);
+       await http().post('/sales-crm/leads/identity-check').send({ phone: '+919000000001' }).expect(201);
+     });
+-    it('keeps the existing routes\' free-form bodies (follow-up, requirement, deal, owner, bulk) untouched', async () => {
+-      await http().post('/sales-crm/leads/l1/followups').send({ followupDate: '2026-11-05', type: 'Call', anything: 1 }).expect(201);
++    it('keeps the existing routes\' free-form bodies (requirement, deal, owner, bulk) untouched', async () => {
+       await http().post('/sales-crm/leads/l1/requirements').send({ title: 't', whatever: true }).expect(201);
+       await http().post('/sales-crm/leads/l1/deals').send({ stage: 'Won', value: 5 }).expect(201);
+       await http().patch('/sales-crm/leads/l1/owner').send({ ownerId: 'u2' }).expect(200);
+@@ -126,7 +125,7 @@ describe('WP-09 API contract', () => {
+       findOne: ['leads.view'], create: ['leads.create'], update: ['leads.update'], patch: ['leads.update'], remove: ['leads.delete'],
+       changeStage: ['leads.update'], reassignOwner: ['leads.reassign'], activities: ['leads.view'], addActivity: ['leads.activity.create'],
+       addCallLog: ['leads.activity.create'], updateActivity: ['leads.sensitive.edit'], deleteActivity: ['leads.sensitive.edit'], addNote: ['leads.activity.create'],
+-      addFollowup: ['followups.manage'], addRequirement: ['requirements.manage'], addDeal: ['deals.work'],
++      addRequirement: ['requirements.manage'], addDeal: ['deals.work'],
+     };
+     const methods = Object.getOwnPropertyNames(proto).filter((m) => m !== 'constructor');
+     expect(methods.sort()).toEqual(Object.keys(expected).sort());
+diff --git a/backend/test/unit/sales-crm-wp09-leads.spec.ts b/backend/test/unit/sales-crm-wp09-leads.spec.ts
+index 5a124f81..db23b036 100644
+--- a/backend/test/unit/sales-crm-wp09-leads.spec.ts
++++ b/backend/test/unit/sales-crm-wp09-leads.spec.ts
+@@ -313,24 +313,5 @@ describe('WP-09 leads service', () => {
+     });
+   });
+ 
+-  describe('existing follow-up route (dual write)', () => {
+-    it('keeps the legacy body and also stores dueAt and refreshes the next follow-up', async () => {
+-      const ctx = build();
+-      ctx.tx.followUp = { create: jest.fn(async ({ data }: any) => ({ id: 'f1', ...data })) };
+-      ctx.tx.followUp.findFirst = jest.fn(async () => ({ dueAt: new Date('2026-11-05T05:00:00Z') }));
+-      await ctx.service.addFollowup('l1', { followupDate: '2026-11-05', followupTime: '10:30', type: 'Call', note: 'ring' }, owner);
+-      const data = ctx.tx.followUp.create.mock.calls[0][0].data;
+-      expect(data).toMatchObject({ followupDate: '2026-11-05', followupTime: '10:30', type: 'Call', note: 'ring', status: 'Pending', createdById: 'u1' });
+-      expect(data.dueAt.toISOString()).toBe('2026-11-05T05:00:00.000Z');
+-      expect(ctx.tx.lead.update).toHaveBeenCalledWith({ where: { id: 'l1' }, data: { nextFollowUpAt: new Date('2026-11-05T05:00:00Z') } });
+-    });
+-    it('stores no dueAt for an unreadable legacy date and still requires followupDate', async () => {
+-      const ctx = build();
+-      ctx.tx.followUp = { create: jest.fn(async ({ data }: any) => ({ id: 'f1', ...data })), findFirst: jest.fn() };
+-      await ctx.service.addFollowup('l1', { followupDate: 'tomorrow' }, owner);
+-      expect(ctx.tx.followUp.create.mock.calls[0][0].data.dueAt).toBeUndefined();
+-      expect(ctx.tx.followUp.findFirst).not.toHaveBeenCalled();
+-      await expect(build().service.addFollowup('l1', {}, owner)).rejects.toThrow('followupDate is required');
+-    });
+-  });
++  // The follow-up create route moved to FollowupsService in WP-11 (sales-crm-wp11-followups.spec.ts).
+ });
+diff --git a/backend/src/modules/business/sales-crm/common/sales-crm-row-locks.ts b/backend/src/modules/business/sales-crm/common/sales-crm-row-locks.ts
+new file mode 100644
+index 00000000..587288d7
+--- /dev/null
++++ b/backend/src/modules/business/sales-crm/common/sales-crm-row-locks.ts
+@@ -0,0 +1,49 @@
++import { Prisma } from '@prisma/client';
++
++/**
++ * Transaction-scoped row locks for the WP-11 workflows. Every helper must run
++ * inside `prisma.$transaction`: the lock is held until that transaction ends,
++ * so a competing transaction waits and then reads the committed result.
++ *
++ * Lock order used by WP-11 (never reversed, so no deadlock cycle):
++ *   lead -> follow-up            (follow-up routes)
++ *   lead                         (ownership request creation)
++ *   ownership request -> lead    (ownership decision)
++ * Request creation only inserts a new request row, it never locks an existing one.
++ */
++
++export interface LockedLead {
++  id: string;
++  ownerId: string | null;
++  deletedAt: Date | null;
++}
++
++/** Locks the lead row (FOR UPDATE) and returns its current owner and archive state, or null when missing. */
++export async function lockLead(tx: Prisma.TransactionClient, leadId: string): Promise<LockedLead | null> {
++  const rows = await tx.$queryRaw<LockedLead[]>`SELECT id, "ownerId", "deletedAt" FROM "sales_leads" WHERE id = ${leadId} FOR UPDATE`;
++  return rows[0] ?? null;
++}
++
++export interface LockedFollowup {
++  id: string;
++  leadId: string;
++  status: string;
++}
++
++/** Locks a follow-up row (FOR UPDATE) and returns its current lead and status, or null when missing. */
++export async function lockFollowup(tx: Prisma.TransactionClient, followupId: string): Promise<LockedFollowup | null> {
++  const rows = await tx.$queryRaw<LockedFollowup[]>`SELECT id, "leadId", status FROM "sales_followups" WHERE id = ${followupId} FOR UPDATE`;
++  return rows[0] ?? null;
++}
++
++export interface LockedOwnershipRequest {
++  id: string;
++  leadId: string;
++  status: string;
++}
++
++/** Locks an ownership request (FOR UPDATE) and returns its current lead and status, or null when missing. */
++export async function lockOwnershipRequest(tx: Prisma.TransactionClient, requestId: string): Promise<LockedOwnershipRequest | null> {
++  const rows = await tx.$queryRaw<LockedOwnershipRequest[]>`SELECT id, "leadId", status::text AS status FROM "sales_crm_ownership_transfer_requests" WHERE id = ${requestId} FOR UPDATE`;
++  return rows[0] ?? null;
++}
+diff --git a/backend/src/modules/business/sales-crm/followups/dto/complete-followup.dto.ts b/backend/src/modules/business/sales-crm/followups/dto/complete-followup.dto.ts
+new file mode 100644
+index 00000000..8e8aa66a
+--- /dev/null
++++ b/backend/src/modules/business/sales-crm/followups/dto/complete-followup.dto.ts
+@@ -0,0 +1,9 @@
++import { Transform } from 'class-transformer';
++import { IsString, MaxLength, MinLength } from 'class-validator';
++
++// Ported from the standalone CRM (backend/src/leads/dto/complete-followup.dto.ts).
++export class CompleteFollowupDto {
++  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
++  @IsString() @MinLength(1) @MaxLength(5000)
++  completionNote!: string;
++}
+diff --git a/backend/src/modules/business/sales-crm/followups/dto/create-followup.dto.ts b/backend/src/modules/business/sales-crm/followups/dto/create-followup.dto.ts
+new file mode 100644
+index 00000000..7d746c0d
+--- /dev/null
++++ b/backend/src/modules/business/sales-crm/followups/dto/create-followup.dto.ts
+@@ -0,0 +1,25 @@
++import { Transform } from 'class-transformer';
++import { IsDateString, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
++import { ZONED_DATE_TIME_MESSAGE, ZONED_DATE_TIME_PATTERN } from '../../leads/dto/date-time.constants';
++
++const blankToUndefined = ({ value }: { value: unknown }) => (typeof value === 'string' && value.trim() === '' ? undefined : value);
++
++/**
++ * Follow-up creation. Two ways to say when (exactly one is required):
++ *  - `dueAt`, a zoned instant (the standalone CRM's shape);
++ *  - the legacy Apex body `followupDate` (YYYY-MM-DD) with an optional
++ *    `followupTime` (HH:mm), read as Asia/Kolkata local time.
++ * The existing client sends only type, note, followupDate and followupTime, so
++ * `type` and `nextAction` are optional (defaults 'General' and 'Follow up').
++ */
++export class CreateFollowupDto {
++  @IsOptional() @Transform(blankToUndefined) @IsString() @MinLength(1) @MaxLength(100) type?: string;
++  @IsOptional() @Transform(blankToUndefined) @IsString() @MinLength(1) @MaxLength(500) nextAction?: string;
++  @IsOptional() @Transform(blankToUndefined) @IsString() @MaxLength(5000) note?: string;
++  @IsOptional() @IsDateString() @Matches(ZONED_DATE_TIME_PATTERN, { message: `dueAt ${ZONED_DATE_TIME_MESSAGE}` }) dueAt?: string;
++  @IsOptional() @Transform(blankToUndefined) @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'followupDate must be YYYY-MM-DD' }) followupDate?: string;
++  @IsOptional() @Transform(blankToUndefined) @Matches(/^\d{2}:\d{2}$/, { message: 'followupTime must be HH:mm' }) followupTime?: string;
++  /** Accepted for the existing client; a new follow-up is always Pending. */
++  @IsOptional() @IsIn(['Pending']) status?: string;
++  @IsOptional() @IsString() @MinLength(1) @MaxLength(100) creationRequestId?: string;
++}
+diff --git a/backend/src/modules/business/sales-crm/followups/dto/update-followup.dto.ts b/backend/src/modules/business/sales-crm/followups/dto/update-followup.dto.ts
+new file mode 100644
+index 00000000..464510ee
+--- /dev/null
++++ b/backend/src/modules/business/sales-crm/followups/dto/update-followup.dto.ts
+@@ -0,0 +1,14 @@
++import { IsDateString, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
++import { ZONED_DATE_TIME_MESSAGE, ZONED_DATE_TIME_PATTERN } from '../../leads/dto/date-time.constants';
++
++export const FOLLOWUP_STATUSES = ['Pending', 'Completed'] as const;
++
++// Ported from the standalone CRM (backend/src/leads/dto/update-followup.dto.ts).
++// There is no Cancelled status (D11-8); removal is deletion. At least one
++// field is required, which the service checks.
++export class UpdateFollowupDto {
++  @IsOptional() @IsIn(FOLLOWUP_STATUSES) status?: (typeof FOLLOWUP_STATUSES)[number];
++  @IsOptional() @IsDateString() @Matches(ZONED_DATE_TIME_PATTERN, { message: `dueAt ${ZONED_DATE_TIME_MESSAGE}` }) dueAt?: string;
++  @IsOptional() @IsString() @MinLength(1) @MaxLength(500) nextAction?: string;
++  @IsOptional() @IsString() @MaxLength(5000) note?: string;
++}
+diff --git a/backend/src/modules/business/sales-crm/followups/followups.controller.ts b/backend/src/modules/business/sales-crm/followups/followups.controller.ts
+new file mode 100644
+index 00000000..fdb8aad0
+--- /dev/null
++++ b/backend/src/modules/business/sales-crm/followups/followups.controller.ts
+@@ -0,0 +1,56 @@
++import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
++import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
++import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
++import { RequireSalesCrmAccess, RequireSalesCrmAction } from '../access/sales-crm-access.guard';
++import { CompleteFollowupDto } from './dto/complete-followup.dto';
++import { CreateFollowupDto } from './dto/create-followup.dto';
++import { UpdateFollowupDto } from './dto/update-followup.dto';
++import { FollowupsService } from './followups.service';
++
++// Authentication and Sales CRM workspace access apply to the whole class; each
++// route adds its typed action. Record scope and owner/admin rules live in
++// FollowupsService. Edit and delete use `leads.sensitive.edit`, which only
++// Admin and Super Admin can hold.
++@ApiTags('Sales CRM — Follow-ups')
++@ApiBearerAuth()
++@RequireSalesCrmAccess()
++@Controller('sales-crm')
++export class FollowupsController {
++  constructor(private readonly followups: FollowupsService) {}
++
++  @Get('leads/:id/followups')
++  @RequireSalesCrmAction('leads.view')
++  list(@Param('id') id: string, @CurrentUser() user: any) {
++    return this.followups.list(id, user);
++  }
++
++  @Post('leads/:id/followups')
++  @RequireSalesCrmAction('followups.manage')
++  create(@Param('id') id: string, @Body() dto: CreateFollowupDto, @CurrentUser() user: any) {
++    return this.followups.create(id, dto, user);
++  }
++
++  @Patch('leads/:id/followups/:followupId')
++  @RequireSalesCrmAction('leads.sensitive.edit')
++  update(@Param('id') id: string, @Param('followupId') followupId: string, @Body() dto: UpdateFollowupDto, @CurrentUser() user: any) {
++    return this.followups.update(id, followupId, dto, user);
++  }
++
++  @Delete('leads/:id/followups/:followupId')
++  @RequireSalesCrmAction('leads.sensitive.edit')
++  remove(@Param('id') id: string, @Param('followupId') followupId: string, @CurrentUser() user: any) {
++    return this.followups.remove(id, followupId, user);
++  }
++
++  @Post('leads/:id/followups/:followupId/complete')
++  @RequireSalesCrmAction('followups.manage')
++  complete(@Param('id') id: string, @Param('followupId') followupId: string, @Body() dto: CompleteFollowupDto, @CurrentUser() user: any) {
++    return this.followups.complete(id, followupId, dto, user);
++  }
++
++  @Patch('followups/:id')
++  @RequireSalesCrmAction('leads.sensitive.edit')
++  updateById(@Param('id') id: string, @Body() dto: UpdateFollowupDto, @CurrentUser() user: any) {
++    return this.followups.updateById(id, dto, user);
++  }
++}
+diff --git a/backend/src/modules/business/sales-crm/followups/followups.service.ts b/backend/src/modules/business/sales-crm/followups/followups.service.ts
+new file mode 100644
+index 00000000..5d584637
+--- /dev/null
++++ b/backend/src/modules/business/sales-crm/followups/followups.service.ts
+@@ -0,0 +1,334 @@
++import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
++import { PrismaService } from '../../../../prisma/prisma.service';
++import { SalesAccessService } from '../../../../common/services/sales-access.service';
++import { EventLoggerService, OperationalAction } from '../../../../common/services/event-logger.service';
++import { SalesCrmEventsService } from '../common/sales-crm-events.service';
++import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
++import { lockFollowup, lockLead } from '../common/sales-crm-row-locks';
++import { recordActivityMonotonically } from '../leads/lead-activity-clock';
++import { LeadAccessPolicy } from '../leads/lead-access.policy';
++import { leadAccessInclude } from '../leads/lead-includes';
++import { containsSensitiveText, toActivityView, toFollowupView } from '../leads/lead-response.mapper';
++import { CompleteFollowupDto } from './dto/complete-followup.dto';
++import { CreateFollowupDto } from './dto/create-followup.dto';
++import { UpdateFollowupDto } from './dto/update-followup.dto';
++import { FollowupLifecycleService } from './followup-lifecycle.service';
++import { recalculateNextFollowUpAt } from './followup-recalculate';
++import { istDate, istTime, parseIstDateTime } from './followup-time';
++
++const CREATED_BY = { select: { id: true, name: true } };
++
++/**
++ * Follow-up routes (WP-11a). Ported from the standalone CRM's addFollowup,
++ * followups, updateFollowup, completeFollowup and deleteFollowup.
++ *
++ * Every mutation runs in one transaction that first takes the lead row lock
++ * (so the lead's nextFollowUpAt recalculation is serialised), then the
++ * follow-up row lock, and re-reads state under the lock. Reads that decide the
++ * outcome are never taken before the lock. Create and complete reuse the WP-09
++ * FollowupLifecycleService; edit and delete are Admin / Super Admin only
++ * (D11-7, C-6) and removal is deletion, there is no Cancelled status (D11-8).
++ */
++@Injectable()
++export class FollowupsService {
++  constructor(
++    private readonly prisma: PrismaService,
++    private readonly access: SalesAccessService,
++    private readonly policy: LeadAccessPolicy,
++    private readonly lifecycle: FollowupLifecycleService,
++    private readonly events: SalesCrmEventsService,
++    private readonly eventLogger: EventLoggerService,
++  ) {}
++
++  async list(leadId: string, user: any) {
++    const lead = await this.access.findAccessibleLead(leadId, user, leadAccessInclude(user), 'read');
++    const followups = await this.prisma.followUp.findMany({
++      where: { leadId },
++      orderBy: [{ dueAt: 'asc' }, { createdAt: 'asc' }],
++      include: { createdBy: CREATED_BY },
++    });
++    const now = new Date();
++    return followups.map((followup) => toFollowupView(followup, lead, user, this.policy, now));
++  }
++
++  async create(leadId: string, dto: CreateFollowupDto, user: any) {
++    const now = new Date();
++    const { dueAt, omitLegacyTime } = this.resolveDueAt(dto, now);
++    const lead = await this.access.findAccessibleLead(leadId, user, leadAccessInclude(user), 'write');
++    if (!this.policy.canMutate(lead, user)) {
++      throw new ForbiddenException('Only the lead owner or an admin can add follow-ups');
++    }
++
++    const type = (dto.type ?? 'General').trim();
++    const nextAction = dto.nextAction?.trim();
++    const note = dto.note?.trim();
++
++    if (dto.creationRequestId) {
++      const replayed = await this.findReplay(dto.creationRequestId, leadId, user.id, dueAt, type);
++      if (replayed) return toFollowupView(replayed, lead, user, this.policy);
++    }
++
++    let outcome;
++    try {
++      outcome = await this.prisma.$transaction(async (tx) => {
++        const locked = await lockLead(tx, leadId);
++        if (!locked || locked.deletedAt) throw new NotFoundException('Lead not found');
++        await recordActivityMonotonically(tx, leadId, now);
++        const result = await this.lifecycle.processLifecycle(tx, {
++          leadId,
++          actor: { id: user.id, name: user.name },
++          leadCompany: lead.company,
++          dueAt,
++          dueAtValidated: true,
++          type,
++          nextAction,
++          note,
++          creationRequestId: dto.creationRequestId,
++          omitLegacyTime,
++          source: 'MANUAL',
++          sourceStage: lead.leadStage,
++          activityType: 'Follow-up Added',
++          activityComment: nextAction ?? note ?? type,
++          activityMessage: `${type} scheduled for ${dueAt.toISOString()}`,
++          activityOccurredAt: now,
++          containsSensitiveData: containsSensitiveText(`${nextAction ?? ''} ${note ?? ''}`),
++        });
++        const followup = await tx.followUp.findUniqueOrThrow({ where: { id: result.createdFollowupId }, include: { createdBy: CREATED_BY } });
++        return { followup, envelopes: result.envelopes };
++      });
++    } catch (error: any) {
++      // Two simultaneous requests with the same creationRequestId: the loser re-reads the winner.
++      if (error?.code === 'P2002' && dto.creationRequestId) {
++        const replayed = await this.findReplay(dto.creationRequestId, leadId, user.id, dueAt, type);
++        if (replayed) return toFollowupView(replayed, lead, user, this.policy);
++      }
++      throw error;
++    }
++
++    this.events.deliverAfterCommit(outcome.envelopes);
++    this.eventLogger.log({ actorId: user.id, entityType: 'Lead', entityId: leadId, action: OperationalAction.LEAD_FOLLOWUP_ADDED }).catch(() => {});
++    return toFollowupView(outcome.followup, lead, user, this.policy);
++  }
++
++  /** Edit or reschedule (Admin / Super Admin). */
++  async update(leadId: string, followupId: string, dto: UpdateFollowupDto, user: any) {
++    this.assertAdmin(user, 'Only an admin can edit follow-ups');
++    if (dto.status === undefined && dto.dueAt === undefined && dto.nextAction === undefined && dto.note === undefined) {
++      throw new BadRequestException('Provide at least one of status, dueAt, nextAction or note');
++    }
++    const lead = await this.access.findAccessibleLead(leadId, user, leadAccessInclude(user), 'write');
++    const requestedDueAt = dto.dueAt !== undefined ? this.parseInstant(dto.dueAt) : undefined;
++
++    const outcome = await this.prisma.$transaction(async (tx) => {
++      const locked = await lockLead(tx, leadId);
++      if (!locked || locked.deletedAt) throw new NotFoundException('Lead not found');
++      const row = await lockFollowup(tx, followupId);
++      if (!row || row.leadId !== leadId) throw new NotFoundException('Follow-up not found on this lead');
++      const existing = await tx.followUp.findUniqueOrThrow({ where: { id: followupId } });
++
++      const nextStatus = dto.status ?? existing.status;
++      const reopening = existing.status === 'Completed' && nextStatus === 'Pending';
++      const effectiveDueAt = requestedDueAt ?? existing.dueAt;
++      const now = new Date();
++      if (nextStatus === 'Pending' && (requestedDueAt !== undefined || reopening)) {
++        if (!effectiveDueAt || effectiveDueAt.getTime() <= now.getTime()) {
++          throw new BadRequestException('Pending follow-up date must be in the future');
++        }
++      }
++
++      const data: Record<string, unknown> = {};
++      if (dto.status !== undefined) {
++        data.status = dto.status;
++        if (dto.status === 'Completed' && existing.status !== 'Completed') data.completedAt = now;
++        if (dto.status === 'Pending') data.completedAt = null;
++      }
++      if (requestedDueAt !== undefined) {
++        data.dueAt = requestedDueAt;
++        data.followupDate = istDate(requestedDueAt);
++        data.followupTime = istTime(requestedDueAt);
++      }
++      if (dto.nextAction !== undefined) data.nextAction = dto.nextAction.trim();
++      if (dto.note !== undefined) data.note = dto.note.trim() || null;
++
++      // Compare-and-set on the status we validated against; the row lock makes a miss impossible, this is defence in depth.
++      const updated = await tx.followUp.updateMany({ where: { id: followupId, leadId, status: existing.status }, data });
++      if (updated.count !== 1) {
++        throw new ConflictException({ code: SALES_CRM_ERROR.FOLLOWUP_CONFLICT, message: 'The follow-up changed while you were saving. Reload and try again.' });
++      }
++      await recalculateNextFollowUpAt(tx, leadId);
++      await recordActivityMonotonically(tx, leadId, now);
++      await tx.leadActivity.create({
++        data: {
++          leadId,
++          activityType: 'Follow-up Updated',
++          comment: dto.nextAction?.trim() ?? `Follow-up status changed to ${nextStatus}`,
++          stage: lead.leadStage,
++          createdById: user.id,
++          containsSensitiveData: containsSensitiveText(`${dto.nextAction ?? ''} ${dto.note ?? ''}`),
++          occurredAt: now,
++        },
++      });
++      const envelopes = await this.events.record(tx, {
++        eventType: 'followup.updated',
++        aggregateId: followupId,
++        actorId: user.id,
++        leadId,
++        followupId,
++        title: 'Follow-up updated',
++        message: `A follow-up on ${lead.company} was updated`,
++        metadata: {
++          followupId,
++          before: { status: existing.status, dueAt: existing.dueAt?.toISOString() ?? null, nextAction: existing.nextAction },
++          after: { status: nextStatus, dueAt: effectiveDueAt?.toISOString() ?? null, nextAction: dto.nextAction?.trim() ?? existing.nextAction },
++        },
++      });
++      const followup = await tx.followUp.findUniqueOrThrow({ where: { id: followupId }, include: { createdBy: CREATED_BY } });
++      return { followup, envelopes };
++    });
++
++    this.events.deliverAfterCommit(outcome.envelopes);
++    return toFollowupView(outcome.followup, lead, user, this.policy);
++  }
++
++  /** PATCH /followups/:id: the same edit, addressed by follow-up id only. */
++  async updateById(followupId: string, dto: UpdateFollowupDto, user: any) {
++    this.assertAdmin(user, 'Only an admin can edit follow-ups');
++    const existing = await this.prisma.followUp.findUnique({ where: { id: followupId }, select: { leadId: true } });
++    if (!existing) throw new NotFoundException('Follow-up not found');
++    return this.update(existing.leadId, followupId, dto, user);
++  }
++
++  async complete(leadId: string, followupId: string, dto: CompleteFollowupDto, user: any) {
++    const lead = await this.access.findAccessibleLead(leadId, user, leadAccessInclude(user), 'write');
++    if (!this.policy.canMutate(lead, user)) {
++      throw new ForbiddenException('Only the lead owner or an admin can complete follow-ups');
++    }
++    const seen = await this.prisma.followUp.findUnique({ where: { id: followupId }, select: { leadId: true, status: true } });
++    if (!seen || seen.leadId !== leadId) throw new NotFoundException('Follow-up not found on this lead');
++    if (seen.status !== 'Pending') throw new BadRequestException('Follow-up is already completed');
++
++    const now = new Date();
++    const outcome = await this.prisma.$transaction(async (tx) => {
++      const locked = await lockLead(tx, leadId);
++      if (!locked || locked.deletedAt) throw new NotFoundException('Lead not found');
++      const row = await lockFollowup(tx, followupId);
++      if (!row || row.leadId !== leadId) throw new NotFoundException('Follow-up not found on this lead');
++      // We saw it Pending; if it is not Pending now somebody else completed it first.
++      if (row.status !== 'Pending') {
++        throw new ConflictException({ code: SALES_CRM_ERROR.FOLLOWUP_CONFLICT, message: 'Follow-up was already completed by another request' });
++      }
++      await recordActivityMonotonically(tx, leadId, now);
++      const result = await this.lifecycle.processLifecycle(tx, {
++        leadId,
++        actor: { id: user.id, name: user.name },
++        leadCompany: lead.company,
++        completedFollowupId: followupId,
++        source: 'COMPLETION',
++        sourceStage: lead.leadStage,
++        activityType: 'Follow-up Done',
++        activityComment: dto.completionNote,
++        activityStageDetails: { completedFollowupId: followupId },
++        activityOccurredAt: now,
++        containsSensitiveData: containsSensitiveText(dto.completionNote),
++      });
++      const envelopes = await this.events.record(tx, {
++        eventType: 'followup.completed',
++        aggregateId: followupId,
++        actorId: user.id,
++        leadId,
++        followupId,
++        title: 'Follow-up Completed',
++        message: `${user.name ?? 'A user'} completed a follow-up for ${lead.company}`,
++        actionUrl: `/sales-crm/leads/${leadId}`,
++        metadata: { activityId: result.activity.id },
++      });
++      const activity = await tx.leadActivity.findUniqueOrThrow({ where: { id: result.activity.id }, include: { createdBy: CREATED_BY } });
++      return { activity, envelopes: [...result.envelopes, ...envelopes] };
++    });
++
++    this.events.deliverAfterCommit(outcome.envelopes);
++    return toActivityView(outcome.activity, lead, user, this.policy);
++  }
++
++  async remove(leadId: string, followupId: string, user: any) {
++    this.assertAdmin(user, 'Only an admin can delete follow-ups');
++    const lead = await this.access.findAccessibleLead(leadId, user, undefined, 'write');
++    const envelopes = await this.prisma.$transaction(async (tx) => {
++      const locked = await lockLead(tx, leadId);
++      if (!locked || locked.deletedAt) throw new NotFoundException('Lead not found');
++      const row = await lockFollowup(tx, followupId);
++      if (!row || row.leadId !== leadId) throw new NotFoundException('Follow-up not found on this lead');
++      const existing = await tx.followUp.findUniqueOrThrow({ where: { id: followupId } });
++      const removed = await tx.followUp.deleteMany({ where: { id: followupId, leadId } });
++      if (removed.count !== 1) {
++        throw new ConflictException({ code: SALES_CRM_ERROR.FOLLOWUP_CONFLICT, message: 'The follow-up changed while you were deleting it. Reload and try again.' });
++      }
++      await recalculateNextFollowUpAt(tx, leadId);
++      return this.events.record(tx, {
++        eventType: 'followup.deleted',
++        aggregateId: followupId,
++        actorId: user.id,
++        leadId,
++        title: 'Follow-up removed',
++        message: `A follow-up on ${lead.company} was removed`,
++        metadata: {
++          followupId,
++          removed: { type: existing.type, status: existing.status, dueAt: existing.dueAt?.toISOString() ?? null, nextAction: existing.nextAction, note: existing.note },
++        },
++      });
++    });
++    this.events.deliverAfterCommit(envelopes);
++    return { success: true };
++  }
++
++  // ── Helpers ────────────────────────────────────────────────────────────────
++
++  private assertAdmin(user: any, message: string): void {
++    if (!this.policy.isAdmin(user)) throw new ForbiddenException(message);
++  }
++
++  private parseInstant(value: string): Date {
++    const date = new Date(value);
++    if (Number.isNaN(date.getTime())) throw new BadRequestException('dueAt is not a valid date-time');
++    return date;
++  }
++
++  /**
++   * Exactly one of `dueAt` or the legacy `followupDate` (+ `followupTime`).
++   * A legacy body that gives a time must resolve to a future instant; one that
++   * gives only a date may be due today (it is stored as 00:00 Asia/Kolkata,
++   * the same rule the WP-05 backfill used) but not on an earlier day.
++   */
++  private resolveDueAt(dto: CreateFollowupDto, now: Date): { dueAt: Date; omitLegacyTime: boolean } {
++    const hasInstant = dto.dueAt !== undefined;
++    const hasLegacy = dto.followupDate !== undefined || dto.followupTime !== undefined;
++    if (hasInstant && hasLegacy) throw new BadRequestException('Provide either dueAt or followupDate/followupTime, not both');
++    if (!hasInstant && !hasLegacy) throw new BadRequestException('followupDate is required');
++
++    if (hasInstant) {
++      const dueAt = this.parseInstant(dto.dueAt as string);
++      if (dueAt.getTime() <= now.getTime()) throw new BadRequestException('Follow-up date and time must be in the future');
++      return { dueAt, omitLegacyTime: false };
++    }
++    if (!dto.followupDate) throw new BadRequestException('followupDate is required');
++    const dueAt = parseIstDateTime(dto.followupDate, dto.followupTime);
++    if (!dueAt) throw new BadRequestException('followupDate/followupTime is not a valid Asia/Kolkata date and time');
++    if (dto.followupTime) {
++      if (dueAt.getTime() <= now.getTime()) throw new BadRequestException('Follow-up date and time must be in the future');
++    } else if (istDate(dueAt) < istDate(now)) {
++      throw new BadRequestException('Follow-up date must not be in the past');
++    }
++    return { dueAt, omitLegacyTime: !dto.followupTime };
++  }
++
++  /** Same token + same request = replay (returns the stored follow-up); same token + different request = 409. */
++  private async findReplay(creationRequestId: string, leadId: string, actorId: string, dueAt: Date, type: string) {
++    const existing = await this.prisma.followUp.findUnique({ where: { creationRequestId }, include: { createdBy: CREATED_BY } });
++    if (!existing) return null;
++    const same = existing.leadId === leadId && existing.createdById === actorId && existing.type === type && existing.dueAt?.getTime() === dueAt.getTime();
++    if (!same) {
++      throw new ConflictException({ code: SALES_CRM_ERROR.IDEMPOTENCY_CONFLICT, message: 'creationRequestId was already used for a different follow-up' });
++    }
++    return existing;
++  }
++}
+diff --git a/backend/src/modules/business/sales-crm/ownership/dto/create-ownership-request.dto.ts b/backend/src/modules/business/sales-crm/ownership/dto/create-ownership-request.dto.ts
+new file mode 100644
+index 00000000..0b04fd42
+--- /dev/null
++++ b/backend/src/modules/business/sales-crm/ownership/dto/create-ownership-request.dto.ts
+@@ -0,0 +1,13 @@
++import { Transform } from 'class-transformer';
++import { IsString, MaxLength, MinLength } from 'class-validator';
++import { IsCrmId } from '../../leads/dto/crm-id.decorator';
++
++// Ported from the standalone CRM (backend/src/leads/dto/create-ownership-request.dto.ts);
++// @IsUUID becomes @IsCrmId because Apex ids are cuids.
++export class CreateOwnershipRequestDto {
++  @IsCrmId() newOwnerId!: string;
++
++  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
++  @IsString() @MinLength(1) @MaxLength(1000)
++  reason!: string;
++}
+diff --git a/backend/src/modules/business/sales-crm/ownership/dto/ownership-decision.dto.ts b/backend/src/modules/business/sales-crm/ownership/dto/ownership-decision.dto.ts
+new file mode 100644
+index 00000000..e9506417
+--- /dev/null
++++ b/backend/src/modules/business/sales-crm/ownership/dto/ownership-decision.dto.ts
+@@ -0,0 +1,19 @@
++import { Transform } from 'class-transformer';
++import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
++import { IsCrmId } from '../../leads/dto/crm-id.decorator';
++
++// Ported from the standalone CRM (backend/src/leads/dto/ownership-decision.dto.ts).
++export class OwnershipDecisionDto {
++  @IsOptional()
++  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
++  @IsString() @MaxLength(1000)
++  comment?: string;
++}
++
++export const OWNERSHIP_STATUS_FILTERS = ['PENDING', 'APPROVED', 'REJECTED'] as const;
++
++/** Optional filters for the request list. */
++export class OwnershipRequestListQueryDto {
++  @IsOptional() @IsIn(OWNERSHIP_STATUS_FILTERS) status?: (typeof OWNERSHIP_STATUS_FILTERS)[number];
++  @IsOptional() @IsCrmId() leadId?: string;
++}
+diff --git a/backend/src/modules/business/sales-crm/ownership/ownership-approver.resolver.ts b/backend/src/modules/business/sales-crm/ownership/ownership-approver.resolver.ts
+new file mode 100644
+index 00000000..6b4b97a4
+--- /dev/null
++++ b/backend/src/modules/business/sales-crm/ownership/ownership-approver.resolver.ts
+@@ -0,0 +1,60 @@
++import { BadRequestException, Injectable } from '@nestjs/common';
++import { PrismaService } from '../../../../prisma/prisma.service';
++import { SalesCrmAuthorizationService } from '../access/sales-crm-authorization.service';
++import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
++
++export const OWNERSHIP_APPROVE_ACTION = 'leads.owner.approve';
++
++export interface ResolvedApprover {
++  departmentId: string;
++  approverId: string;
++}
++
++/**
++ * Chooses who must approve an ownership transfer (D11-5).
++ *
++ * Separation of duties: the requester/current owner and the proposed owner are never
++ * candidates, whatever their role, so nobody approves their own transfer.
++ *
++ * Source rule: the first active MANAGER of each affected department, oldest
++ * account first. Apex adds the entitlement check the source did not need: that
++ * manager must currently hold Sales CRM workspace access and the
++ * `leads.owner.approve` action, otherwise the next manager (oldest first, then
++ * by id so ties are deterministic) is tried. When a department has nobody
++ * eligible the whole request is refused with 400 before anything is written.
++ */
++@Injectable()
++export class OwnershipApproverResolver {
++  constructor(
++    private readonly prisma: PrismaService,
++    private readonly authz: SalesCrmAuthorizationService,
++  ) {}
++
++  async resolveForDepartment(departmentId: string, excludeUserIds: string[] = []): Promise<string | null> {
++    const managers = await this.prisma.user.findMany({
++      where: { departmentId, isActive: true, role: { name: 'MANAGER' }, ...(excludeUserIds.length ? { id: { notIn: excludeUserIds } } : {}) },
++      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
++      select: { id: true },
++    });
++    for (const manager of managers) {
++      const entitlement = await this.authz.snapshot(manager.id);
++      if (entitlement.hasWorkspaceAccess && entitlement.actions.includes(OWNERSHIP_APPROVE_ACTION)) return manager.id;
++    }
++    return null;
++  }
++
++  async resolve(departmentIds: string[], excludeUserIds: string[] = []): Promise<ResolvedApprover[]> {
++    const approvers: ResolvedApprover[] = [];
++    for (const departmentId of departmentIds) {
++      const approverId = await this.resolveForDepartment(departmentId, excludeUserIds);
++      if (!approverId) {
++        throw new BadRequestException({
++          code: SALES_CRM_ERROR.NO_ELIGIBLE_APPROVER,
++          message: 'Each affected department must have an active Manager with Sales CRM access, other than the requester and the proposed owner, to approve ownership transfers',
++        });
++      }
++      approvers.push({ departmentId, approverId });
++    }
++    return approvers;
++  }
++}
+diff --git a/backend/src/modules/business/sales-crm/ownership/ownership-transfer.controller.ts b/backend/src/modules/business/sales-crm/ownership/ownership-transfer.controller.ts
+new file mode 100644
+index 00000000..93c56e43
+--- /dev/null
++++ b/backend/src/modules/business/sales-crm/ownership/ownership-transfer.controller.ts
+@@ -0,0 +1,44 @@
++import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
++import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
++import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
++import { RequireSalesCrmAccess, RequireSalesCrmAction } from '../access/sales-crm-access.guard';
++import { CreateOwnershipRequestDto } from './dto/create-ownership-request.dto';
++import { OwnershipDecisionDto, OwnershipRequestListQueryDto } from './dto/ownership-decision.dto';
++import { OwnershipTransferService } from './ownership-transfer.service';
++
++// Authentication and Sales CRM workspace access apply to the whole class. The
++// typed action is the first gate (`leads.reassign` for the owner to request,
++// `leads.owner.approve` for Manager/Admin to decide); the request's own
++// approver list is the second, checked in the service. The existing
++// PATCH /sales-crm/leads/:id/owner stays the only direct owner-change route.
++@ApiTags('Sales CRM — Ownership')
++@ApiBearerAuth()
++@RequireSalesCrmAccess()
++@Controller('sales-crm')
++export class OwnershipTransferController {
++  constructor(private readonly ownership: OwnershipTransferService) {}
++
++  @Post('leads/:id/ownership-requests')
++  @RequireSalesCrmAction('leads.reassign')
++  create(@Param('id') id: string, @Body() dto: CreateOwnershipRequestDto, @CurrentUser() user: any) {
++    return this.ownership.create(id, dto, user);
++  }
++
++  @Get('ownership-requests')
++  @RequireSalesCrmAction('leads.view')
++  list(@Query() query: OwnershipRequestListQueryDto, @CurrentUser() user: any) {
++    return this.ownership.list(query, user);
++  }
++
++  @Post('ownership-requests/:id/approve')
++  @RequireSalesCrmAction('leads.owner.approve')
++  approve(@Param('id') id: string, @Body() dto: OwnershipDecisionDto, @CurrentUser() user: any) {
++    return this.ownership.approve(id, dto, user);
++  }
++
++  @Post('ownership-requests/:id/reject')
++  @RequireSalesCrmAction('leads.owner.approve')
++  reject(@Param('id') id: string, @Body() dto: OwnershipDecisionDto, @CurrentUser() user: any) {
++    return this.ownership.reject(id, dto, user);
++  }
++}
+diff --git a/backend/src/modules/business/sales-crm/ownership/ownership-transfer.service.ts b/backend/src/modules/business/sales-crm/ownership/ownership-transfer.service.ts
+new file mode 100644
+index 00000000..51f37051
+--- /dev/null
++++ b/backend/src/modules/business/sales-crm/ownership/ownership-transfer.service.ts
+@@ -0,0 +1,300 @@
++import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
++import { Prisma } from '@prisma/client';
++import { PrismaService } from '../../../../prisma/prisma.service';
++import { ownershipRequestScopeWhere, SalesAccessService } from '../../../../common/services/sales-access.service';
++import { EventLoggerService, OperationalAction } from '../../../../common/services/event-logger.service';
++import { SalesCrmEventsService } from '../common/sales-crm-events.service';
++import { SalesCrmDeliveryEnvelope } from '../common/sales-crm-common.types';
++import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
++import { lockLead, lockOwnershipRequest } from '../common/sales-crm-row-locks';
++import { LeadAccessPolicy } from '../leads/lead-access.policy';
++import { recordActivityMonotonically } from '../leads/lead-activity-clock';
++import { LeadOwnershipRecorder } from '../leads/lead-ownership.recorder';
++import { CreateOwnershipRequestDto } from './dto/create-ownership-request.dto';
++import { OwnershipDecisionDto, OwnershipRequestListQueryDto } from './dto/ownership-decision.dto';
++import { OwnershipApproverResolver } from './ownership-approver.resolver';
++
++type Decision = 'APPROVED' | 'REJECTED';
++
++const REQUEST_INCLUDE = {
++  lead: { select: { id: true, company: true, leadStage: true, deletedAt: true } },
++  requestedBy: { select: { id: true, name: true } },
++  fromOwner: { select: { id: true, name: true, departmentId: true } },
++  toOwner: { select: { id: true, name: true, departmentId: true } },
++  approvals: {
++    include: { approver: { select: { id: true, name: true } }, department: { select: { id: true, name: true } } },
++    orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
++  },
++} satisfies Prisma.SalesCrmOwnershipTransferRequestInclude;
++
++const LIST_LIMIT = 500;
++
++/** Ownership request shape returned by every route: migration columns are internal and are removed. */
++export function toOwnershipRequestView(request: any) {
++  const { legacyId, legacyRequestedById, legacyFromOwnerId, legacyToOwnerId, migrationBatchId, ...rest } = request;
++  void legacyId; void legacyRequestedById; void legacyFromOwnerId; void legacyToOwnerId; void migrationBatchId;
++  return {
++    ...rest,
++    leadArchived: Boolean(request.lead?.deletedAt),
++    lead: request.lead ? { id: request.lead.id, company: request.lead.company, leadStage: request.lead.leadStage } : request.lead,
++    approvals: (request.approvals ?? []).map((approval: any) => {
++      const { legacyId: approvalLegacyId, legacyApproverId, migrationBatchId: approvalBatch, ...approvalRest } = approval;
++      void approvalLegacyId; void legacyApproverId; void approvalBatch;
++      return approvalRest;
++    }),
++  };
++}
++
++/**
++ * Ownership-transfer approval workflow (WP-11a). Ported from the standalone
++ * CRM's OwnershipTransferService with three deliberate differences:
++ *
++ *  - Request creation takes the lead row lock before checking for a pending
++ *    request, so two simultaneous requests serialise and only one becomes
++ *    PENDING (the source read-then-wrote and could create both).
++ *  - A decision takes the request row lock first. Two approvers deciding at the
++ *    same moment run one after the other, so the last approval always sees the
++ *    first one and completes the request (the source could leave it PENDING
++ *    forever). Reject and final approval take the same lock, so they cannot race.
++ *  - Final approval re-checks, under the lock, that the lead is not archived,
++ *    still belongs to the requested-from owner and that the proposed owner is
++ *    still active; otherwise 409 and nothing changes (D11-2). There is no
++ *    cancellation (D11-2) and no new direct-change route (D11-3).
++ *
++ * Admin and Super Admin may decide a request they are not assigned to; that
++ * decides every remaining approval and is audited as an override (D11-4), unless
++ * they are the requester, current owner or proposed owner (separation of duties).
++ * Requests and decisions are audit-only events (D11-6).
++ */
++@Injectable()
++export class OwnershipTransferService {
++  constructor(
++    private readonly prisma: PrismaService,
++    private readonly access: SalesAccessService,
++    private readonly policy: LeadAccessPolicy,
++    private readonly resolver: OwnershipApproverResolver,
++    private readonly recorder: LeadOwnershipRecorder,
++    private readonly events: SalesCrmEventsService,
++    private readonly eventLogger: EventLoggerService,
++  ) {}
++
++  async create(leadId: string, dto: CreateOwnershipRequestDto, user: any) {
++    const lead = await this.access.findAccessibleLead(leadId, user, { owner: { select: { id: true, departmentId: true } } }, 'read');
++    if (lead.ownerId !== user.id) {
++      throw new ForbiddenException('Only the current owner can request an ownership transfer');
++    }
++    if (dto.newOwnerId === lead.ownerId) throw new BadRequestException('The selected user already owns this lead');
++
++    const target = await this.prisma.user.findUnique({ where: { id: dto.newOwnerId }, select: { id: true, isActive: true, departmentId: true } });
++    if (!target || !target.isActive) throw new BadRequestException('New owner is not active');
++    if (!lead.owner?.departmentId || !target.departmentId) {
++      throw new BadRequestException('Both owners must belong to a department before transfer');
++    }
++    const departmentIds = [lead.owner.departmentId];
++    if (target.departmentId !== lead.owner.departmentId) departmentIds.push(target.departmentId);
++
++    // Nothing is written until every affected department has an eligible approver.
++    const approvers = await this.resolver.resolve(departmentIds, [...new Set([lead.ownerId, user.id, target.id])]);
++    const reason = dto.reason.trim();
++    const now = new Date();
++
++    const outcome = await this.prisma.$transaction(async (tx) => {
++      const locked = await lockLead(tx, leadId);
++      if (!locked || locked.deletedAt) throw new NotFoundException('Lead not found');
++      if (locked.ownerId !== user.id) {
++        throw new ConflictException({ code: SALES_CRM_ERROR.OWNERSHIP_STALE, message: 'The lead owner changed. Reload the lead and try again.' });
++      }
++      const stillActive = await tx.user.findUnique({ where: { id: target.id }, select: { isActive: true } });
++      if (!stillActive?.isActive) throw new BadRequestException('New owner is not active');
++
++      const pending = await tx.salesCrmOwnershipTransferRequest.findFirst({ where: { leadId, status: 'PENDING' }, select: { id: true } });
++      if (pending) {
++        throw new ConflictException({ code: SALES_CRM_ERROR.OWNERSHIP_REQUEST_PENDING, message: 'A pending ownership transfer already exists for this lead' });
++      }
++
++      const created = await tx.salesCrmOwnershipTransferRequest.create({
++        data: {
++          leadId,
++          requestedById: user.id,
++          fromOwnerId: lead.ownerId,
++          toOwnerId: target.id,
++          reason,
++          crossDepartment: departmentIds.length === 2,
++          approvals: { create: approvers },
++        },
++        include: REQUEST_INCLUDE,
++      });
++      await recordActivityMonotonically(tx, leadId, now);
++      await tx.leadActivity.create({
++        data: { leadId, activityType: 'Ownership Transfer Requested', comment: reason, stage: lead.leadStage, createdById: user.id, occurredAt: now },
++      });
++      const envelopes = await this.events.record(tx, {
++        eventType: 'lead.owner_transfer_requested',
++        aggregateId: leadId,
++        actorId: user.id,
++        leadId,
++        title: 'Ownership transfer requested',
++        message: `An ownership transfer was requested for ${lead.company}`,
++        metadata: { requestId: created.id, fromOwnerId: lead.ownerId, toOwnerId: target.id, approverIds: approvers.map((a) => a.approverId) },
++      });
++      return { created, envelopes };
++    });
++
++    this.events.deliverAfterCommit(outcome.envelopes);
++    return toOwnershipRequestView(outcome.created);
++  }
++
++  async list(query: OwnershipRequestListQueryDto, user: any) {
++    const scope = ownershipRequestScopeWhere(user.id, this.policy.isAdmin(user));
++    const filters: Prisma.SalesCrmOwnershipTransferRequestWhereInput[] = [scope];
++    if (query?.status) filters.push({ status: query.status });
++    if (query?.leadId) filters.push({ leadId: query.leadId });
++    const requests = await this.prisma.salesCrmOwnershipTransferRequest.findMany({
++      where: { AND: filters },
++      include: REQUEST_INCLUDE,
++      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
++      take: LIST_LIMIT,
++    });
++    return requests.map(toOwnershipRequestView);
++  }
++
++  approve(id: string, dto: OwnershipDecisionDto, user: any) {
++    return this.decide(id, 'APPROVED', dto, user);
++  }
++
++  reject(id: string, dto: OwnershipDecisionDto, user: any) {
++    return this.decide(id, 'REJECTED', dto, user);
++  }
++
++  private async decide(id: string, decision: Decision, dto: OwnershipDecisionDto, user: any) {
++    // 1. Visibility and authority, from a plain read. Everything that decides the
++    //    outcome is checked again under the row lock below.
++    const isAdmin = this.policy.isAdmin(user);
++    const scope = ownershipRequestScopeWhere(user.id, isAdmin);
++    const seen = await this.prisma.salesCrmOwnershipTransferRequest.findFirst({ where: { AND: [{ id }, scope] }, include: { approvals: true } });
++    if (!seen) throw new NotFoundException('Ownership request not found');
++    // Separation of duties: the requester, the current owner and the proposed owner can never decide
++    // this request, not even as an Admin / Super Admin override.
++    if ([seen.requestedById, seen.fromOwnerId, seen.toOwnerId].includes(user.id)) {
++      throw new ForbiddenException({
++        code: SALES_CRM_ERROR.OWNERSHIP_SELF_APPROVAL,
++        message: 'You cannot approve or reject an ownership transfer you requested, currently own or would receive',
++      });
++    }
++    const ownApproval = seen.approvals.find((approval) => approval.approverId === user.id);
++    const override = !ownApproval && isAdmin;
++    if (!ownApproval && !override) {
++      throw new ForbiddenException('Only an assigned approver can decide this request');
++    }
++    if (seen.status !== 'PENDING') {
++      throw new BadRequestException({ code: SALES_CRM_ERROR.OWNERSHIP_INVALID_TRANSITION, message: 'Ownership request is no longer pending' });
++    }
++    if (ownApproval && ownApproval.decision !== 'PENDING') {
++      throw new BadRequestException({ code: SALES_CRM_ERROR.OWNERSHIP_INVALID_TRANSITION, message: 'This approval has already been decided' });
++    }
++
++    const comment = dto.comment?.trim() || undefined;
++    const outcome = await this.prisma.$transaction(async (tx) => {
++      // 2. Serialise every decision on this request.
++      const locked = await lockOwnershipRequest(tx, id);
++      if (!locked) throw new NotFoundException('Ownership request not found');
++      if (locked.status !== 'PENDING') {
++        throw new ConflictException({ code: SALES_CRM_ERROR.OWNERSHIP_REQUEST_CONFLICT, message: 'The ownership request was decided by someone else. Reload and check its outcome.' });
++      }
++      const request = await tx.salesCrmOwnershipTransferRequest.findUniqueOrThrow({ where: { id }, include: { approvals: true } });
++      const mine = request.approvals.find((approval) => approval.approverId === user.id);
++      const targets = mine ? [mine] : request.approvals.filter((approval) => approval.decision === 'PENDING');
++      if (targets.length === 0 || targets.some((approval) => approval.decision !== 'PENDING')) {
++        throw new ConflictException({ code: SALES_CRM_ERROR.OWNERSHIP_REQUEST_CONFLICT, message: 'This approval was already decided. Reload and check its outcome.' });
++      }
++
++      const now = new Date();
++      const marked = await tx.salesCrmOwnershipTransferApproval.updateMany({
++        where: { id: { in: targets.map((approval) => approval.id) }, decision: 'PENDING' },
++        data: { decision, comment, decidedAt: now },
++      });
++      if (marked.count !== targets.length) {
++        throw new ConflictException({ code: SALES_CRM_ERROR.OWNERSHIP_REQUEST_CONFLICT, message: 'This approval was already decided. Reload and check its outcome.' });
++      }
++      const meta = { requestId: id, override, ...(override ? { originalApproverIds: targets.map((approval) => approval.approverId) } : {}) };
++
++      let envelopes: SalesCrmDeliveryEnvelope[];
++      let ownerChange: { from: string; to: string } | undefined;
++      if (decision === 'REJECTED') {
++        await this.closeRequest(tx, id, 'REJECTED', now);
++        envelopes = await this.events.record(tx, {
++          eventType: 'lead.owner_transfer_rejected', aggregateId: request.leadId, actorId: user.id, leadId: request.leadId,
++          title: 'Ownership transfer rejected', message: 'An ownership transfer request was rejected', metadata: meta,
++        });
++      } else {
++        const remaining = await tx.salesCrmOwnershipTransferApproval.count({ where: { requestId: id, decision: { not: 'APPROVED' } } });
++        if (remaining > 0) {
++          envelopes = await this.events.record(tx, {
++            eventType: 'lead.owner_transfer_partially_approved', aggregateId: request.leadId, actorId: user.id, leadId: request.leadId,
++            title: 'Ownership transfer partially approved', message: 'An ownership transfer request was approved by one department', metadata: meta,
++          });
++        } else {
++          const completed = await this.complete(tx, request, user.id, now, meta);
++          envelopes = completed.envelopes;
++          ownerChange = completed.ownerChange;
++        }
++      }
++      const result = await tx.salesCrmOwnershipTransferRequest.findUniqueOrThrow({ where: { id }, include: REQUEST_INCLUDE });
++      return { result, envelopes, ownerChange, leadId: request.leadId };
++    });
++
++    this.events.deliverAfterCommit(outcome.envelopes);
++    if (outcome.ownerChange) {
++      this.eventLogger.log({
++        actorId: user.id, entityType: 'Lead', entityId: outcome.leadId, action: OperationalAction.LEAD_OWNER_CHANGED,
++        fromState: outcome.ownerChange.from, toState: outcome.ownerChange.to,
++      }).catch(() => {});
++    }
++    return toOwnershipRequestView(outcome.result);
++  }
++
++  /** Final approval: stale checks, owner change, history, former-owner grant, activity, request status. Runs under the request lock. */
++  private async complete(
++    tx: Prisma.TransactionClient,
++    request: { id: string; leadId: string; fromOwnerId: string | null; toOwnerId: string | null; reason: string },
++    actorId: string,
++    now: Date,
++    meta: Record<string, unknown>,
++  ) {
++    const stale = (message: string) => new ConflictException({ code: SALES_CRM_ERROR.OWNERSHIP_STALE, message });
++
++    if (!request.fromOwnerId || !request.toOwnerId) throw stale('This request has no current or proposed owner and cannot be approved');
++    const lockedLead = await lockLead(tx, request.leadId);
++    if (!lockedLead || lockedLead.deletedAt) throw stale('The lead was archived');
++    if (lockedLead.ownerId !== request.fromOwnerId) throw stale('The lead owner changed since this request was made');
++    const toOwner = await tx.user.findUnique({ where: { id: request.toOwnerId }, select: { id: true, isActive: true, departmentId: true } });
++    if (!toOwner || !toOwner.isActive) throw stale('The proposed owner is no longer active');
++
++    const lead = await tx.lead.findUniqueOrThrow({ where: { id: request.leadId }, select: { company: true, leadStage: true } });
++    const moved = await tx.lead.updateMany({
++      where: { id: request.leadId, ownerId: request.fromOwnerId, deletedAt: null },
++      data: { ownerId: toOwner.id, departmentId: toOwner.departmentId },
++    });
++    if (moved.count !== 1) throw stale('The lead owner changed since this request was made');
++
++    await this.recorder.record(tx, {
++      leadId: request.leadId, fromOwnerId: request.fromOwnerId, toOwnerId: toOwner.id, actorId,
++      reason: request.reason, stage: lead.leadStage, transferRequestId: request.id, occurredAt: now,
++    });
++    await recordActivityMonotonically(tx, request.leadId, now);
++    await this.closeRequest(tx, request.id, 'APPROVED', now);
++    const envelopes = await this.events.record(tx, {
++      eventType: 'lead.owner_changed', aggregateId: request.leadId, actorId, leadId: request.leadId,
++      title: 'Lead owner changed', message: `${lead.company} was reassigned`,
++      metadata: { ...meta, transferRequestId: request.id, fromOwnerId: request.fromOwnerId, toOwnerId: toOwner.id },
++    });
++    return { envelopes, ownerChange: { from: request.fromOwnerId, to: toOwner.id } };
++  }
++
++  private async closeRequest(tx: Prisma.TransactionClient, id: string, status: Decision, now: Date) {
++    const closed = await tx.salesCrmOwnershipTransferRequest.updateMany({ where: { id, status: 'PENDING' }, data: { status, completedAt: now } });
++    if (closed.count !== 1) {
++      throw new ConflictException({ code: SALES_CRM_ERROR.OWNERSHIP_REQUEST_CONFLICT, message: 'The ownership request was decided by someone else. Reload and check its outcome.' });
++    }
++  }
++}
+diff --git a/backend/test/helpers/sales-crm-wp11-fixtures.ts b/backend/test/helpers/sales-crm-wp11-fixtures.ts
+new file mode 100644
+index 00000000..f2461dba
+--- /dev/null
++++ b/backend/test/helpers/sales-crm-wp11-fixtures.ts
+@@ -0,0 +1,123 @@
++import { FollowupsService } from '../../src/modules/business/sales-crm/followups/followups.service';
++import { OwnershipTransferService } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.service';
++import { leadPolicy, leadRow } from './sales-crm-wp09-fixtures';
++
++/**
++ * Builders for the WP-11 service specs. `$queryRaw` is a tagged template, so the
++ * mock reads the SQL text to decide which locked row to answer with.
++ */
++export interface LockRows {
++  lead?: { id: string; ownerId: string | null; deletedAt: Date | null } | null;
++  followup?: { id: string; leadId: string; status: string } | null;
++  request?: { id: string; leadId: string; status: string } | null;
++}
++
++export function lockingTx(rows: LockRows, order: string[] = []) {
++  return jest.fn(async (strings: TemplateStringsArray) => {
++    const sql = strings.join('?');
++    if (sql.includes('"sales_leads"')) { order.push('lock:lead'); return rows.lead ? [rows.lead] : []; }
++    if (sql.includes('"sales_followups"')) { order.push('lock:followup'); return rows.followup ? [rows.followup] : []; }
++    if (sql.includes('"sales_crm_ownership_transfer_requests"')) { order.push('lock:request'); return rows.request ? [rows.request] : []; }
++    return [];
++  });
++}
++
++export function followupRow(over: Record<string, any> = {}) {
++  return {
++    id: 'f1', leadId: 'l1', type: 'Call', note: null, followupDate: '2026-11-05', followupTime: '10:30', status: 'Pending', createdById: 'u1',
++    dueAt: new Date(Date.now() + 86_400_000), nextAction: 'Ring', completedAt: null, creationRequestId: null, createdBy: { id: 'u1', name: 'User u1' }, ...over,
++  };
++}
++
++export function buildFollowups(opts: { lead?: any; locks?: LockRows; followup?: any; accessError?: Error } = {}) {
++  const order: string[] = [];
++  const lead = opts.lead ?? leadRow();
++  const locks: LockRows = { lead: { id: 'l1', ownerId: lead.ownerId, deletedAt: null }, followup: { id: 'f1', leadId: 'l1', status: 'Pending' }, ...opts.locks };
++  const existing = opts.followup ?? followupRow();
++  const tx: any = {
++    $queryRaw: lockingTx(locks, order),
++    followUp: {
++      findUniqueOrThrow: jest.fn(async () => existing),
++      updateMany: jest.fn(async () => { order.push('followup.updateMany'); return { count: 1 }; }),
++      deleteMany: jest.fn(async () => { order.push('followup.deleteMany'); return { count: 1 }; }),
++      findFirst: jest.fn(async () => null),
++    },
++    leadActivity: {
++      create: jest.fn(async ({ data }: any) => { order.push('activity'); return { id: 'a1', ...data }; }),
++      findUniqueOrThrow: jest.fn(async () => ({ id: 'a1', activityType: 'Follow-up Done', comment: 'done', containsSensitiveData: false, createdBy: { id: 'u1', name: 'User u1' } })),
++    },
++    lead: { update: jest.fn(async () => { order.push('recalc'); return {}; }), updateMany: jest.fn(async () => ({ count: 1 })) },
++  };
++  const prisma: any = {
++    followUp: { findMany: jest.fn(async () => [existing]), findUnique: jest.fn(async () => existing) },
++    $transaction: jest.fn(async (cb: any) => { order.push('tx:begin'); const out = await cb(tx); order.push('tx:commit'); return out; }),
++  };
++  const access: any = {
++    findAccessibleLead: jest.fn(async () => { if (opts.accessError) throw opts.accessError; return lead; }),
++  };
++  const lifecycle: any = {
++    processLifecycle: jest.fn(async (_tx: any, params: any) => { order.push(`lifecycle:${params.source}`); return { activity: { id: 'a1' }, createdFollowupId: params.dueAt ? 'f-new' : undefined, completedFollowupId: params.completedFollowupId, envelopes: [{ userId: 'n1' }] }; }),
++  };
++  const events: any = {
++    record: jest.fn(async (_tx: any, input: any) => { order.push(`event:${input.eventType}`); return []; }),
++    deliverAfterCommit: jest.fn(() => { order.push('deliver'); }),
++  };
++  const eventLogger: any = { log: jest.fn(async () => undefined) };
++  const service = new FollowupsService(prisma, access, leadPolicy(), lifecycle, events, eventLogger);
++  return { service, prisma, tx, access, lifecycle, events, eventLogger, order, lead, existing, locks };
++}
++
++export function requestRow(over: Record<string, any> = {}) {
++  return {
++    id: 'r1', leadId: 'l1', requestedById: 'u1', fromOwnerId: 'u1', toOwnerId: 'u2', reason: 'Moving accounts', status: 'PENDING', crossDepartment: false, completedAt: null,
++    approvals: [{ id: 'ap1', requestId: 'r1', approverId: 'mgr1', departmentId: 'd1', decision: 'PENDING', comment: null }], ...over,
++  };
++}
++
++export function buildOwnership(opts: {
++  lead?: any; locks?: LockRows; seen?: any; inside?: any; approvers?: any[]; resolveError?: Error; target?: any; pending?: any; toOwner?: any; moveCount?: number; remaining?: number;
++} = {}) {
++  const order: string[] = [];
++  const lead = opts.lead ?? leadRow({ owner: { id: 'u1', departmentId: 'd1' } });
++  const locks: LockRows = {
++    lead: { id: 'l1', ownerId: 'u1', deletedAt: null }, request: { id: 'r1', leadId: 'l1', status: 'PENDING' }, ...opts.locks,
++  };
++  const seen = opts.seen === undefined ? requestRow() : opts.seen;
++  const inside = opts.inside ?? seen;
++  const tx: any = {
++    $queryRaw: lockingTx(locks, order),
++    user: { findUnique: jest.fn(async () => opts.toOwner === undefined ? { id: 'u2', isActive: true, departmentId: 'd1' } : opts.toOwner) },
++    lead: {
++      findUniqueOrThrow: jest.fn(async () => ({ company: 'Acme', leadStage: 'Created' })),
++      updateMany: jest.fn(async () => { order.push('lead.updateMany'); return { count: opts.moveCount ?? 1 }; }),
++    },
++    leadActivity: { create: jest.fn(async () => { order.push('activity'); return { id: 'a1' }; }) },
++    salesCrmOwnershipTransferRequest: {
++      findFirst: jest.fn(async () => opts.pending ?? null),
++      create: jest.fn(async ({ data }: any) => { order.push('request.create'); return { id: 'r-new', status: 'PENDING', ...data, approvals: (data.approvals?.create ?? []).map((a: any, i: number) => ({ id: `ap${i}`, decision: 'PENDING', ...a })) }; }),
++      findUniqueOrThrow: jest.fn(async (args: any) => (args.include?.lead ? { ...inside, status: 'DONE', lead: { id: 'l1', company: 'Acme', leadStage: 'Created', deletedAt: null } } : inside)),
++      updateMany: jest.fn(async () => { order.push('request.close'); return { count: 1 }; }),
++    },
++    salesCrmOwnershipTransferApproval: {
++      updateMany: jest.fn(async ({ where }: any) => { order.push('approval.updateMany'); return { count: where.id.in.length }; }),
++      count: jest.fn(async () => opts.remaining ?? 0),
++    },
++  };
++  const prisma: any = {
++    user: { findUnique: jest.fn(async () => opts.target === undefined ? { id: 'u2', isActive: true, departmentId: 'd1' } : opts.target) },
++    salesCrmOwnershipTransferRequest: { findFirst: jest.fn(async () => seen), findMany: jest.fn(async () => (seen ? [seen] : [])) },
++    $transaction: jest.fn(async (cb: any) => { order.push('tx:begin'); const out = await cb(tx); order.push('tx:commit'); return out; }),
++  };
++  const access: any = { findAccessibleLead: jest.fn(async () => lead) };
++  const resolver: any = {
++    resolve: jest.fn(async (ids: string[]) => { if (opts.resolveError) throw opts.resolveError; return opts.approvers ?? ids.map((departmentId, i) => ({ departmentId, approverId: `mgr${i + 1}` })); }),
++  };
++  const recorder: any = { record: jest.fn(async () => { order.push('recorder'); }) };
++  const events: any = {
++    record: jest.fn(async (_tx: any, input: any) => { order.push(`event:${input.eventType}`); return []; }),
++    deliverAfterCommit: jest.fn(),
++  };
++  const eventLogger: any = { log: jest.fn(async () => undefined) };
++  const service = new OwnershipTransferService(prisma, access, leadPolicy(), resolver, recorder, events, eventLogger);
++  return { service, prisma, tx, access, resolver, recorder, events, eventLogger, order, lead, seen };
++}
+diff --git a/backend/test/unit/sales-crm-wp11-api.spec.ts b/backend/test/unit/sales-crm-wp11-api.spec.ts
+new file mode 100644
+index 00000000..936b7638
+--- /dev/null
++++ b/backend/test/unit/sales-crm-wp11-api.spec.ts
+@@ -0,0 +1,116 @@
++import 'reflect-metadata';
++import { CanActivate, INestApplication, ValidationPipe } from '@nestjs/common';
++import { Test } from '@nestjs/testing';
++import * as request from 'supertest';
++import { JwtAuthGuard } from '../../src/shared/guards/jwt-auth.guard';
++import { SalesCrmAccessGuard, SALES_CRM_REQUIREMENTS } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
++import { FollowupsController } from '../../src/modules/business/sales-crm/followups/followups.controller';
++import { FollowupsService } from '../../src/modules/business/sales-crm/followups/followups.service';
++import { OwnershipTransferController } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.controller';
++import { OwnershipTransferService } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.service';
++
++const allow: CanActivate = { canActivate: () => true };
++
++/**
++ * API contract: boots the real WP-11 controllers with the production validation
++ * pipe options and checks what a client can rely on.
++ */
++describe('WP-11 API contract', () => {
++  let app: INestApplication;
++  const followups = {
++    list: jest.fn(async () => []), create: jest.fn(async () => ({ id: 'f1' })), update: jest.fn(async () => ({ id: 'f1' })),
++    remove: jest.fn(async () => ({ success: true })), complete: jest.fn(async () => ({ id: 'a1' })), updateById: jest.fn(async () => ({ id: 'f1' })),
++  };
++  const ownership = {
++    create: jest.fn(async () => ({ id: 'r1' })), list: jest.fn(async () => []), approve: jest.fn(async () => ({ id: 'r1' })), reject: jest.fn(async () => ({ id: 'r1' })),
++  };
++
++  beforeAll(async () => {
++    const moduleRef = await Test.createTestingModule({
++      controllers: [FollowupsController, OwnershipTransferController],
++      providers: [{ provide: FollowupsService, useValue: followups }, { provide: OwnershipTransferService, useValue: ownership }],
++    }).overrideGuard(JwtAuthGuard).useValue(allow).overrideGuard(SalesCrmAccessGuard).useValue(allow).compile();
++    app = moduleRef.createNestApplication();
++    app.use((req: any, _res: any, next: () => void) => { req.user = { id: 'u1', role: { name: 'ADMIN' } }; next(); });
++    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
++    await app.init();
++  });
++  afterAll(async () => { await app?.close(); });
++  beforeEach(() => jest.clearAllMocks());
++  const http = () => request(app.getHttpServer());
++
++  describe('follow-ups', () => {
++    it('keeps accepting the legacy create body and answers 201', async () => {
++      await http().post('/sales-crm/leads/l1/followups').send({ type: 'Call', note: 'ring', followupDate: '2026-11-05', followupTime: '10:30' }).expect(201);
++      await http().post('/sales-crm/leads/l1/followups').send({ followupDate: '2026-11-05', followupTime: '', type: 'Call', note: '' }).expect(201);
++      expect(followups.create).toHaveBeenCalledTimes(2);
++      expect((followups.create.mock.calls[0] as any[])[0]).toBe('l1');
++    });
++    it('accepts the source body and rejects unknown fields and malformed values with 400 before the service is reached', async () => {
++      await http().post('/sales-crm/leads/l1/followups').send({ type: 'Meeting', nextAction: 'Demo', dueAt: '2026-11-05T05:00:00Z' }).expect(201);
++      await http().post('/sales-crm/leads/l1/followups').send({ followupDate: '2026-11-05', ownerId: 'x' }).expect(400);
++      await http().post('/sales-crm/leads/l1/followups').send({ dueAt: '2026-11-05T05:00:00' }).expect(400);
++      expect(followups.create).toHaveBeenCalledTimes(1);
++    });
++    it('lists, edits, completes and deletes with the documented verbs and statuses', async () => {
++      await http().get('/sales-crm/leads/l1/followups').expect(200);
++      await http().patch('/sales-crm/leads/l1/followups/f1').send({ nextAction: 'Send deck' }).expect(200);
++      await http().post('/sales-crm/leads/l1/followups/f1/complete').send({ completionNote: 'Done' }).expect(201);
++      await http().delete('/sales-crm/leads/l1/followups/f1').expect(200);
++      await http().patch('/sales-crm/followups/f1').send({ status: 'Pending', dueAt: '2026-11-05T05:00:00Z' }).expect(200);
++      expect(followups.update).toHaveBeenCalledWith('l1', 'f1', { nextAction: 'Send deck' }, expect.objectContaining({ id: 'u1' }));
++      expect(followups.complete).toHaveBeenCalledWith('l1', 'f1', { completionNote: 'Done' }, expect.objectContaining({ id: 'u1' }));
++      expect(followups.remove).toHaveBeenCalledWith('l1', 'f1', expect.objectContaining({ id: 'u1' }));
++      expect(followups.updateById).toHaveBeenCalledWith('f1', expect.objectContaining({ status: 'Pending' }), expect.objectContaining({ id: 'u1' }));
++    });
++    it('rejects a completion without a note, a Cancelled status and an empty edit body field', async () => {
++      await http().post('/sales-crm/leads/l1/followups/f1/complete').send({}).expect(400);
++      await http().patch('/sales-crm/leads/l1/followups/f1').send({ status: 'Cancelled' }).expect(400);
++      expect(followups.complete).not.toHaveBeenCalled();
++      expect(followups.update).not.toHaveBeenCalled();
++    });
++  });
++
++  describe('ownership', () => {
++    it('creates a request for the lead in the path and never reads the owner or approver from the body', async () => {
++      await http().post('/sales-crm/leads/l1/ownership-requests').send({ newOwnerId: 'u2', reason: 'Moving accounts' }).expect(201);
++      expect(ownership.create).toHaveBeenCalledWith('l1', { newOwnerId: 'u2', reason: 'Moving accounts' }, expect.objectContaining({ id: 'u1' }));
++      await http().post('/sales-crm/leads/l1/ownership-requests').send({ newOwnerId: 'u2', reason: 'x', fromOwnerId: 'u9' }).expect(400);
++      await http().post('/sales-crm/leads/l1/ownership-requests').send({ reason: 'x' }).expect(400);
++      expect(ownership.create).toHaveBeenCalledTimes(1);
++    });
++    it('lists with optional filters and rejects unknown query parameters', async () => {
++      await http().get('/sales-crm/ownership-requests?status=PENDING&leadId=l1').expect(200);
++      expect((ownership.list.mock.calls[0] as any[])[0]).toMatchObject({ status: 'PENDING', leadId: 'l1' });
++      await http().get('/sales-crm/ownership-requests?status=CANCELLED').expect(400);
++      await http().get('/sales-crm/ownership-requests?surprise=1').expect(400);
++    });
++    it('approves and rejects by request id with an optional comment and no other body fields', async () => {
++      await http().post('/sales-crm/ownership-requests/r1/approve').send({ comment: 'ok' }).expect(201);
++      await http().post('/sales-crm/ownership-requests/r1/reject').send({}).expect(201);
++      await http().post('/sales-crm/ownership-requests/r1/approve').send({ decision: 'APPROVED' }).expect(400);
++      expect(ownership.approve).toHaveBeenCalledWith('r1', { comment: 'ok' }, expect.objectContaining({ id: 'u1' }));
++      expect(ownership.reject).toHaveBeenCalledTimes(1);
++    });
++    it('has no cancel route and no second direct owner-change route', async () => {
++      await http().post('/sales-crm/ownership-requests/r1/cancel').send({}).expect(404);
++      await http().post('/sales-crm/leads/l1/owner').send({ ownerId: 'u2' }).expect(404);
++    });
++  });
++
++  it('declares the planned typed Sales CRM action on every WP-11 route', () => {
++    const actionOf = (proto: any, method: string) => (Reflect.getMetadata(SALES_CRM_REQUIREMENTS, proto[method]) ?? []).flatMap((r: any) => r.actions ?? []);
++    const followupExpected: Record<string, string[]> = {
++      list: ['leads.view'], create: ['followups.manage'], update: ['leads.sensitive.edit'], remove: ['leads.sensitive.edit'], complete: ['followups.manage'], updateById: ['leads.sensitive.edit'],
++    };
++    const ownershipExpected: Record<string, string[]> = {
++      create: ['leads.reassign'], list: ['leads.view'], approve: ['leads.owner.approve'], reject: ['leads.owner.approve'],
++    };
++    for (const [controller, expected] of [[FollowupsController, followupExpected], [OwnershipTransferController, ownershipExpected]] as const) {
++      const proto = controller.prototype as any;
++      const methods = Object.getOwnPropertyNames(proto).filter((m) => m !== 'constructor');
++      expect(methods.sort()).toEqual(Object.keys(expected).sort());
++      for (const [method, actions] of Object.entries(expected)) expect([method, actionOf(proto, method)]).toEqual([method, actions]);
++    }
++  });
++});
+diff --git a/backend/test/unit/sales-crm-wp11-approver.spec.ts b/backend/test/unit/sales-crm-wp11-approver.spec.ts
+new file mode 100644
+index 00000000..2ea2948e
+--- /dev/null
++++ b/backend/test/unit/sales-crm-wp11-approver.spec.ts
+@@ -0,0 +1,82 @@
++import { OwnershipApproverResolver } from '../../src/modules/business/sales-crm/ownership/ownership-approver.resolver';
++
++function build(managersByDepartment: Record<string, string[]>, entitlements: Record<string, { hasWorkspaceAccess: boolean; actions: string[] }>) {
++  const prisma: any = {
++    user: { findMany: jest.fn(async ({ where }: any) => (managersByDepartment[where.departmentId] ?? []).filter((id) => !(where.id?.notIn ?? []).includes(id)).map((id) => ({ id }))) },
++  };
++  const authz: any = {
++    snapshot: jest.fn(async (id: string) => entitlements[id] ?? { hasWorkspaceAccess: false, actions: [] }),
++  };
++  return { resolver: new OwnershipApproverResolver(prisma, authz), prisma, authz };
++}
++const eligible = { hasWorkspaceAccess: true, actions: ['leads.view', 'leads.owner.approve'] };
++
++describe('WP-11 approver resolution (D11-5)', () => {
++  it('asks for active MANAGERs of the department, oldest account first and then by id', async () => {
++    const { resolver, prisma } = build({ d1: ['m1'] }, { m1: eligible });
++    await resolver.resolveForDepartment('d1');
++    expect(prisma.user.findMany).toHaveBeenCalledWith({
++      where: { departmentId: 'd1', isActive: true, role: { name: 'MANAGER' } },
++      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
++      select: { id: true },
++    });
++  });
++
++  it('picks the first manager who has workspace access and leads.owner.approve', async () => {
++    const { resolver } = build({ d1: ['m1', 'm2', 'm3'] }, {
++      m1: { hasWorkspaceAccess: false, actions: ['leads.owner.approve'] },
++      m2: { hasWorkspaceAccess: true, actions: ['leads.view'] },
++      m3: eligible,
++    });
++    expect(await resolver.resolveForDepartment('d1')).toBe('m3');
++  });
++
++  it('stops at the first eligible manager and does not evaluate the rest', async () => {
++    const { resolver, authz } = build({ d1: ['m1', 'm2'] }, { m1: eligible, m2: eligible });
++    expect(await resolver.resolveForDepartment('d1')).toBe('m1');
++    expect(authz.snapshot).toHaveBeenCalledTimes(1);
++  });
++
++  describe('separation of duties', () => {
++    it('asks the database to leave out the requester and the proposed owner', async () => {
++      const { resolver, prisma } = build({ d1: ['m1'] }, { m1: eligible });
++      await resolver.resolveForDepartment('d1', ['owner', 'target']);
++      expect(prisma.user.findMany.mock.calls[0][0].where).toEqual({ departmentId: 'd1', isActive: true, role: { name: 'MANAGER' }, id: { notIn: ['owner', 'target'] } });
++    });
++    it('skips a conflicted manager (the owner) and a conflicted proposed owner, then picks the next eligible manager', async () => {
++      const { resolver, authz } = build({ d1: ['owner-mgr', 'target-mgr', 'm3', 'm4'] }, { 'owner-mgr': eligible, 'target-mgr': eligible, m3: eligible, m4: eligible });
++      expect(await resolver.resolveForDepartment('d1', ['owner-mgr', 'target-mgr'])).toBe('m3');
++      expect(authz.snapshot).not.toHaveBeenCalledWith('owner-mgr');
++      expect(authz.snapshot).not.toHaveBeenCalledWith('target-mgr');
++    });
++    it('still skips an ineligible independent manager before choosing the next one', async () => {
++      const { resolver } = build({ d1: ['owner-mgr', 'm2', 'm3'] }, { 'owner-mgr': eligible, m2: { hasWorkspaceAccess: false, actions: [] }, m3: eligible });
++      expect(await resolver.resolveForDepartment('d1', ['owner-mgr'])).toBe('m3');
++    });
++    it('returns null and refuses with 400 when the only managers are the conflicted users', async () => {
++      const { resolver } = build({ d1: ['owner-mgr'], d2: ['target-mgr'] }, { 'owner-mgr': eligible, 'target-mgr': eligible });
++      expect(await resolver.resolveForDepartment('d1', ['owner-mgr', 'target-mgr'])).toBeNull();
++      const error: any = await resolver.resolve(['d1', 'd2'], ['owner-mgr', 'target-mgr']).catch((e) => e);
++      expect(error.getStatus()).toBe(400);
++      expect(error.getResponse()).toMatchObject({ code: 'SALES_CRM_NO_ELIGIBLE_APPROVER' });
++    });
++  });
++
++  it('returns null when nobody is eligible', async () => {
++    const { resolver } = build({ d1: ['m1'], d2: [] }, { m1: { hasWorkspaceAccess: true, actions: [] } });
++    expect(await resolver.resolveForDepartment('d1')).toBeNull();
++    expect(await resolver.resolveForDepartment('d2')).toBeNull();
++  });
++
++  it('resolves one approver per department, in order', async () => {
++    const { resolver } = build({ d1: ['m1'], d2: ['m2'] }, { m1: eligible, m2: eligible });
++    expect(await resolver.resolve(['d1', 'd2'])).toEqual([{ departmentId: 'd1', approverId: 'm1' }, { departmentId: 'd2', approverId: 'm2' }]);
++  });
++
++  it('refuses with 400 SALES_CRM_NO_ELIGIBLE_APPROVER when any department has none', async () => {
++    const { resolver } = build({ d1: ['m1'], d2: [] }, { m1: eligible });
++    const error: any = await resolver.resolve(['d1', 'd2']).catch((e) => e);
++    expect(error.getStatus()).toBe(400);
++    expect(error.getResponse()).toMatchObject({ code: 'SALES_CRM_NO_ELIGIBLE_APPROVER' });
++  });
++});
+diff --git a/backend/test/unit/sales-crm-wp11-dto.spec.ts b/backend/test/unit/sales-crm-wp11-dto.spec.ts
+new file mode 100644
+index 00000000..c15dcf4b
+--- /dev/null
++++ b/backend/test/unit/sales-crm-wp11-dto.spec.ts
+@@ -0,0 +1,103 @@
++import 'reflect-metadata';
++import { ValidationPipe } from '@nestjs/common';
++import { CompleteFollowupDto } from '../../src/modules/business/sales-crm/followups/dto/complete-followup.dto';
++import { CreateFollowupDto } from '../../src/modules/business/sales-crm/followups/dto/create-followup.dto';
++import { UpdateFollowupDto } from '../../src/modules/business/sales-crm/followups/dto/update-followup.dto';
++import { CreateOwnershipRequestDto } from '../../src/modules/business/sales-crm/ownership/dto/create-ownership-request.dto';
++import { OwnershipDecisionDto, OwnershipRequestListQueryDto } from '../../src/modules/business/sales-crm/ownership/dto/ownership-decision.dto';
++
++// The same pipe options as main.ts: unknown properties are rejected.
++const pipe = new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true });
++const run = (metatype: any, value: any, type: 'body' | 'query' = 'body') => pipe.transform(value, { type, metatype });
++const ok = async (metatype: any, value: any, type: 'body' | 'query' = 'body') => run(metatype, value, type);
++const bad = async (metatype: any, value: any, message?: string, type: 'body' | 'query' = 'body') => {
++  let caught: any;
++  try { await run(metatype, value, type); } catch (error) { caught = error; }
++  expect(caught).toBeDefined();
++  if (message) expect(JSON.stringify(caught.getResponse())).toContain(message);
++};
++
++describe('WP-11 DTO validation', () => {
++  const future = new Date(Date.now() + 86_400_000).toISOString();
++
++  describe('CreateFollowupDto', () => {
++    it('accepts the exact body the existing client sends', async () => {
++      await ok(CreateFollowupDto, { type: 'Call', note: 'ring', followupDate: '2026-11-05', followupTime: '10:30' });
++      await ok(CreateFollowupDto, { followupDate: '2026-11-05', followupTime: '', type: 'Call', note: '' });
++    });
++    it('turns blank optional strings into absent values, so the legacy empty time and note still work', async () => {
++      const dto: any = await run(CreateFollowupDto, { followupDate: '2026-11-05', followupTime: '', note: '  ' });
++      expect(dto.followupTime).toBeUndefined();
++      expect(dto.note).toBeUndefined();
++    });
++    it('accepts the source body (dueAt) with the optional idempotency token', async () => {
++      await ok(CreateFollowupDto, { type: 'Meeting', nextAction: 'Demo', note: 'n', dueAt: future, creationRequestId: 'req-1' });
++    });
++    it('rejects a dueAt without a zone, a malformed legacy date or time, and an oversized field', async () => {
++      await bad(CreateFollowupDto, { dueAt: '2026-11-05T10:30:00' }, 'dueAt must be an ISO date-time containing Z');
++      await bad(CreateFollowupDto, { followupDate: '05/11/2026' }, 'followupDate must be YYYY-MM-DD');
++      await bad(CreateFollowupDto, { followupDate: '2026-11-05', followupTime: '9am' }, 'followupTime must be HH:mm');
++      await bad(CreateFollowupDto, { followupDate: '2026-11-05', type: 'x'.repeat(101) });
++      await bad(CreateFollowupDto, { followupDate: '2026-11-05', nextAction: 'x'.repeat(501) });
++      await bad(CreateFollowupDto, { followupDate: '2026-11-05', note: 'x'.repeat(5001) });
++      await bad(CreateFollowupDto, { followupDate: '2026-11-05', creationRequestId: 'x'.repeat(101) });
++    });
++    it('accepts only the Pending status and rejects unknown fields', async () => {
++      await ok(CreateFollowupDto, { followupDate: '2026-11-05', status: 'Pending' });
++      await bad(CreateFollowupDto, { followupDate: '2026-11-05', status: 'Completed' });
++      await bad(CreateFollowupDto, { followupDate: '2026-11-05', createdById: 'someone' });
++    });
++  });
++
++  describe('UpdateFollowupDto', () => {
++    it('accepts status, dueAt, nextAction and note, each on its own', async () => {
++      await ok(UpdateFollowupDto, { status: 'Completed' });
++      await ok(UpdateFollowupDto, { status: 'Pending', dueAt: future });
++      await ok(UpdateFollowupDto, { nextAction: 'Send deck' });
++      await ok(UpdateFollowupDto, { note: '' });
++    });
++    it('rejects Cancelled (there is no such status), a zoneless dueAt, an empty nextAction and unknown fields', async () => {
++      await bad(UpdateFollowupDto, { status: 'Cancelled' });
++      await bad(UpdateFollowupDto, { dueAt: '2026-11-05T10:30:00' }, 'dueAt must be an ISO date-time');
++      await bad(UpdateFollowupDto, { nextAction: '' });
++      await bad(UpdateFollowupDto, { leadId: 'other' });
++    });
++  });
++
++  describe('CompleteFollowupDto', () => {
++    it('requires a completion note and trims it', async () => {
++      expect(((await run(CompleteFollowupDto, { completionNote: '  Spoke  ' })) as any).completionNote).toBe('Spoke');
++      await bad(CompleteFollowupDto, {});
++      await bad(CompleteFollowupDto, { completionNote: '   ' });
++      await bad(CompleteFollowupDto, { completionNote: 'x'.repeat(5001) });
++    });
++  });
++
++  describe('CreateOwnershipRequestDto', () => {
++    it('takes a cuid newOwnerId and a trimmed reason of 1 to 1,000 characters', async () => {
++      const dto: any = await run(CreateOwnershipRequestDto, { newOwnerId: 'cm9abc123xyz', reason: '  Moving accounts ' });
++      expect(dto.reason).toBe('Moving accounts');
++    });
++    it('rejects a missing or odd id, a blank or oversized reason, and approver fields', async () => {
++      await bad(CreateOwnershipRequestDto, { reason: 'x' });
++      await bad(CreateOwnershipRequestDto, { newOwnerId: 'bad id!', reason: 'x' }, 'valid record id');
++      await bad(CreateOwnershipRequestDto, { newOwnerId: 'u2', reason: '   ' });
++      await bad(CreateOwnershipRequestDto, { newOwnerId: 'u2', reason: 'x'.repeat(1001) });
++      await bad(CreateOwnershipRequestDto, { newOwnerId: 'u2', reason: 'x', approverId: 'me', fromOwnerId: 'me' });
++    });
++  });
++
++  describe('OwnershipDecisionDto and the list query', () => {
++    it('allows an empty body or a comment up to 1,000 characters', async () => {
++      await ok(OwnershipDecisionDto, {});
++      await ok(OwnershipDecisionDto, { comment: 'Approved' });
++      await bad(OwnershipDecisionDto, { comment: 'x'.repeat(1001) });
++      await bad(OwnershipDecisionDto, { decision: 'APPROVED' });
++    });
++    it('accepts the PENDING, APPROVED and REJECTED status filters only', async () => {
++      await ok(OwnershipRequestListQueryDto, { status: 'PENDING', leadId: 'l1' }, 'query');
++      await bad(OwnershipRequestListQueryDto, { status: 'CANCELLED' }, undefined, 'query');
++      await bad(OwnershipRequestListQueryDto, { surprise: '1' }, undefined, 'query');
++    });
++  });
++});
+diff --git a/backend/test/unit/sales-crm-wp11-followups.spec.ts b/backend/test/unit/sales-crm-wp11-followups.spec.ts
+new file mode 100644
+index 00000000..e86f80d9
+--- /dev/null
++++ b/backend/test/unit/sales-crm-wp11-followups.spec.ts
+@@ -0,0 +1,232 @@
++import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
++import { istDate } from '../../src/modules/business/sales-crm/followups/followup-time';
++import { admin, crmUser } from '../helpers/sales-crm-wp09-fixtures';
++import { buildFollowups, followupRow } from '../helpers/sales-crm-wp11-fixtures';
++
++const owner = crmUser('u1');
++const colleague = crmUser('u9', { role: 'MANAGER' });
++const inFuture = (ms = 86_400_000) => new Date(Date.now() + ms).toISOString();
++const day = (offsetDays: number) => istDate(new Date(Date.now() + offsetDays * 86_400_000));
++
++describe('WP-11 follow-ups: create (route 2)', () => {
++  it('keeps the legacy body (followupDate + followupTime), writes dueAt and runs inside the lead lock', async () => {
++    const ctx = buildFollowups();
++    await ctx.service.create('l1', { type: 'Call', note: 'ring', followupDate: day(2), followupTime: '10:30' }, owner);
++    const params = ctx.lifecycle.processLifecycle.mock.calls[0][1];
++    expect(params).toMatchObject({ leadId: 'l1', type: 'Call', note: 'ring', source: 'MANUAL', activityType: 'Follow-up Added', omitLegacyTime: false, dueAtValidated: true });
++    expect(istDate(params.dueAt)).toBe(day(2));
++    expect(ctx.order.slice(0, 3)).toEqual(['tx:begin', 'lock:lead', 'lifecycle:MANUAL']);
++    expect(ctx.events.deliverAfterCommit).toHaveBeenCalledWith([{ userId: 'n1' }]);
++    expect(ctx.order.indexOf('tx:commit')).toBeLessThan(ctx.order.indexOf('deliver'));
++  });
++
++  it('defaults the type to General and keeps followupTime empty for a date-only legacy body', async () => {
++    const ctx = buildFollowups();
++    await ctx.service.create('l1', { followupDate: day(3) }, owner);
++    expect(ctx.lifecycle.processLifecycle.mock.calls[0][1]).toMatchObject({ type: 'General', omitLegacyTime: true, nextAction: undefined });
++  });
++
++  it('accepts a date-only body for today but not for an earlier day', async () => {
++    await expect(buildFollowups().service.create('l1', { followupDate: day(0) }, owner)).resolves.toBeDefined();
++    await expect(buildFollowups().service.create('l1', { followupDate: day(-1) }, owner)).rejects.toThrow('must not be in the past');
++  });
++
++  it('accepts the source body (dueAt) and rejects a past instant', async () => {
++    const ctx = buildFollowups();
++    await ctx.service.create('l1', { type: 'Meeting', nextAction: ' Demo ', dueAt: inFuture() }, owner);
++    expect(ctx.lifecycle.processLifecycle.mock.calls[0][1]).toMatchObject({ type: 'Meeting', nextAction: 'Demo', omitLegacyTime: false });
++    await expect(buildFollowups().service.create('l1', { dueAt: inFuture(-60_000) }, owner)).rejects.toThrow('must be in the future');
++  });
++
++  it('rejects a body with both forms, neither form, a time without a date, a past time today, or an impossible date', async () => {
++    const svc = () => buildFollowups().service;
++    await expect(svc().create('l1', { dueAt: inFuture(), followupDate: day(2) }, owner)).rejects.toThrow('not both');
++    await expect(svc().create('l1', {}, owner)).rejects.toThrow('followupDate is required');
++    await expect(svc().create('l1', { followupTime: '10:00' }, owner)).rejects.toThrow('followupDate is required');
++    await expect(svc().create('l1', { followupDate: '2026-02-31' }, owner)).rejects.toThrow('not a valid Asia/Kolkata date');
++    await expect(svc().create('l1', { followupDate: day(0), followupTime: '00:00' }, owner)).rejects.toThrow('must be in the future');
++    await expect(svc().create('l1', { dueAt: 'not a date' }, owner)).rejects.toBeInstanceOf(BadRequestException);
++  });
++
++  it('lets the owner and Admin add follow-ups; a colleague in scope gets 403 and nothing is written', async () => {
++    await expect(buildFollowups().service.create('l1', { followupDate: day(2) }, admin())).resolves.toBeDefined();
++    const ctx = buildFollowups();
++    await expect(ctx.service.create('l1', { followupDate: day(2) }, colleague)).rejects.toBeInstanceOf(ForbiddenException);
++    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
++  });
++
++  it('uses the write intent, so a hidden lead is 404 and a former owner is refused before any write', async () => {
++    const ctx = buildFollowups({ accessError: new NotFoundException('Lead not found') });
++    await expect(ctx.service.create('l1', { followupDate: day(2) }, owner)).rejects.toBeInstanceOf(NotFoundException);
++    expect(ctx.access.findAccessibleLead).toHaveBeenCalledWith('l1', owner, expect.anything(), 'write');
++    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
++  });
++
++  it('answers 404 and writes nothing when the lead was archived after the access check', async () => {
++    const ctx = buildFollowups({ locks: { lead: { id: 'l1', ownerId: 'u1', deletedAt: new Date() } } });
++    await expect(ctx.service.create('l1', { followupDate: day(2) }, owner)).rejects.toBeInstanceOf(NotFoundException);
++    expect(ctx.lifecycle.processLifecycle).not.toHaveBeenCalled();
++    expect(ctx.events.deliverAfterCommit).not.toHaveBeenCalled();
++  });
++
++  describe('creationRequestId', () => {
++    it('replays the stored follow-up without a new transaction when the same request is repeated', async () => {
++      const dueAt = new Date(Date.now() + 2 * 86_400_000);
++      const stored = followupRow({ creationRequestId: 'req-1', dueAt, type: 'Call' });
++      const ctx = buildFollowups();
++      ctx.prisma.followUp.findUnique.mockResolvedValueOnce(stored);
++      const result: any = await ctx.service.create('l1', { type: 'Call', dueAt: dueAt.toISOString(), creationRequestId: 'req-1' }, owner);
++      expect(result.id).toBe('f1');
++      expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
++    });
++    it('answers 409 SALES_CRM_IDEMPOTENCY_CONFLICT when the token was used for different work', async () => {
++      const ctx = buildFollowups();
++      ctx.prisma.followUp.findUnique.mockResolvedValueOnce(followupRow({ creationRequestId: 'req-1', type: 'Meeting' }));
++      const error: any = await ctx.service.create('l1', { type: 'Call', dueAt: inFuture(), creationRequestId: 'req-1' }, owner).catch((e) => e);
++      expect(error).toBeInstanceOf(ConflictException);
++      expect(error.getResponse()).toMatchObject({ code: 'SALES_CRM_IDEMPOTENCY_CONFLICT' });
++    });
++    it('treats a unique-constraint loss against a simultaneous identical request as a replay', async () => {
++      const dueAt = new Date(Date.now() + 2 * 86_400_000);
++      const ctx = buildFollowups();
++      ctx.prisma.followUp.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(followupRow({ creationRequestId: 'req-2', dueAt, type: 'Call' }));
++      ctx.prisma.$transaction.mockRejectedValueOnce(Object.assign(new Error('unique'), { code: 'P2002' }));
++      const result: any = await ctx.service.create('l1', { type: 'Call', dueAt: dueAt.toISOString(), creationRequestId: 'req-2' }, owner);
++      expect(result.id).toBe('f1');
++    });
++  });
++});
++
++describe('WP-11 follow-ups: list (route 1)', () => {
++  it('reads with the read intent, orders by due time and flags overdue follow-ups', async () => {
++    const ctx = buildFollowups({ followup: followupRow({ dueAt: new Date(Date.now() - 10 * 60_000) }) });
++    const result: any[] = await ctx.service.list('l1', owner);
++    expect(ctx.access.findAccessibleLead).toHaveBeenCalledWith('l1', owner, expect.anything(), 'read');
++    expect(ctx.prisma.followUp.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { leadId: 'l1' }, orderBy: [{ dueAt: 'asc' }, { createdAt: 'asc' }] }));
++    expect(result[0].isOverdue).toBe(true);
++  });
++  it('does not flag a follow-up that is only a few minutes late, or a completed one', async () => {
++    const recent = buildFollowups({ followup: followupRow({ dueAt: new Date(Date.now() - 2 * 60_000) }) });
++    expect(((await recent.service.list('l1', owner)) as any[])[0].isOverdue).toBe(false);
++    const done = buildFollowups({ followup: followupRow({ status: 'Completed', dueAt: new Date(Date.now() - 3_600_000) }) });
++    expect(((await done.service.list('l1', owner)) as any[])[0].isOverdue).toBe(false);
++  });
++  it('is 404 for a hidden lead and writes nothing', async () => {
++    const ctx = buildFollowups({ accessError: new NotFoundException('Lead not found') });
++    await expect(ctx.service.list('l1', owner)).rejects.toBeInstanceOf(NotFoundException);
++    expect(ctx.prisma.followUp.findMany).not.toHaveBeenCalled();
++  });
++  it('redacts sensitive note text for a reader who is neither the owner, an admin nor the creator', async () => {
++    const ctx = buildFollowups({ followup: followupRow({ note: 'call me on +919000000001', createdById: 'someone' }) });
++    const view: any[] = await ctx.service.list('l1', colleague);
++    expect(view[0].note).toBe('******');
++    const own: any[] = await buildFollowups({ followup: followupRow({ note: 'call me on +919000000001' }) }).service.list('l1', owner);
++    expect(own[0].note).toBe('call me on +919000000001');
++  });
++});
++
++describe('WP-11 follow-ups: edit and reschedule (routes 3 and 6, Admin only)', () => {
++  it('refuses everyone but Admin and Super Admin with 403 before reading anything', async () => {
++    const ctx = buildFollowups();
++    await expect(ctx.service.update('l1', 'f1', { note: 'x' }, owner)).rejects.toBeInstanceOf(ForbiddenException);
++    await expect(ctx.service.updateById('f1', { note: 'x' }, colleague)).rejects.toBeInstanceOf(ForbiddenException);
++    await expect(ctx.service.remove('l1', 'f1', owner)).rejects.toBeInstanceOf(ForbiddenException);
++    expect(ctx.access.findAccessibleLead).not.toHaveBeenCalled();
++    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
++  });
++  it('requires at least one field', async () => {
++    await expect(buildFollowups().service.update('l1', 'f1', {}, admin())).rejects.toThrow('at least one');
++  });
++  it('reschedules under the lead and follow-up locks, dual-writes the date strings, recalculates and audits', async () => {
++    const ctx = buildFollowups();
++    const dueAt = new Date(Date.now() + 3 * 86_400_000);
++    await ctx.service.update('l1', 'f1', { dueAt: dueAt.toISOString(), nextAction: ' New plan ' }, admin());
++    expect(ctx.order).toEqual(['tx:begin', 'lock:lead', 'lock:followup', 'followup.updateMany', 'recalc', 'activity', 'event:followup.updated', 'tx:commit', 'deliver']);
++    const call = ctx.tx.followUp.updateMany.mock.calls[0][0];
++    expect(call.where).toEqual({ id: 'f1', leadId: 'l1', status: 'Pending' });
++    expect(call.data).toMatchObject({ dueAt, followupDate: istDate(dueAt), nextAction: 'New plan' });
++    expect(call.data.followupTime).toMatch(/^\d{2}:\d{2}$/);
++    expect(ctx.events.record.mock.calls[0][1]).toMatchObject({ eventType: 'followup.updated', actorId: 'admin', metadata: { followupId: 'f1' } });
++  });
++  it('allows a note-only correction on an overdue Pending follow-up but rejects a past reschedule', async () => {
++    const overdue = followupRow({ dueAt: new Date(Date.now() - 86_400_000) });
++    await expect(buildFollowups({ followup: overdue }).service.update('l1', 'f1', { note: 'fix typo' }, admin())).resolves.toBeDefined();
++    await expect(buildFollowups({ followup: overdue }).service.update('l1', 'f1', { dueAt: inFuture(-60_000) }, admin())).rejects.toThrow('must be in the future');
++  });
++  it('reopens a completed follow-up only with a future due time and clears completedAt', async () => {
++    const completed = followupRow({ status: 'Completed', dueAt: new Date(Date.now() - 86_400_000), completedAt: new Date() });
++    await expect(buildFollowups({ followup: completed, locks: { followup: { id: 'f1', leadId: 'l1', status: 'Completed' } } }).service.update('l1', 'f1', { status: 'Pending' }, admin())).rejects.toThrow('must be in the future');
++    const ctx = buildFollowups({ followup: completed, locks: { followup: { id: 'f1', leadId: 'l1', status: 'Completed' } } });
++    await ctx.service.update('l1', 'f1', { status: 'Pending', dueAt: inFuture() }, admin());
++    expect(ctx.tx.followUp.updateMany.mock.calls[0][0].data).toMatchObject({ status: 'Pending', completedAt: null });
++    expect(ctx.tx.followUp.updateMany.mock.calls[0][0].where.status).toBe('Completed');
++  });
++  it('marks a follow-up Completed through an edit and stamps completedAt', async () => {
++    const ctx = buildFollowups();
++    await ctx.service.update('l1', 'f1', { status: 'Completed' }, admin());
++    expect(ctx.tx.followUp.updateMany.mock.calls[0][0].data.completedAt).toBeInstanceOf(Date);
++  });
++  it('is 404 for a follow-up on another lead or a missing one, and 409 when the guarded update loses', async () => {
++    await expect(buildFollowups({ locks: { followup: { id: 'f1', leadId: 'other', status: 'Pending' } } }).service.update('l1', 'f1', { note: 'x' }, admin())).rejects.toBeInstanceOf(NotFoundException);
++    await expect(buildFollowups({ locks: { followup: null } }).service.update('l1', 'f1', { note: 'x' }, admin())).rejects.toBeInstanceOf(NotFoundException);
++    const lost = buildFollowups();
++    lost.tx.followUp.updateMany.mockResolvedValueOnce({ count: 0 });
++    const error: any = await lost.service.update('l1', 'f1', { note: 'x' }, admin()).catch((e) => e);
++    expect(error.getStatus()).toBe(409);
++    expect(error.getResponse()).toMatchObject({ code: 'SALES_CRM_FOLLOWUP_CONFLICT' });
++    expect(lost.events.deliverAfterCommit).not.toHaveBeenCalled();
++  });
++  it('PATCH /followups/:id resolves the lead from the follow-up and is 404 when it does not exist', async () => {
++    const ctx = buildFollowups();
++    await ctx.service.updateById('f1', { note: 'x' }, admin());
++    expect(ctx.access.findAccessibleLead).toHaveBeenCalledWith('l1', expect.anything(), expect.anything(), 'write');
++    const missing = buildFollowups();
++    missing.prisma.followUp.findUnique.mockResolvedValueOnce(null);
++    await expect(missing.service.updateById('nope', { note: 'x' }, admin())).rejects.toBeInstanceOf(NotFoundException);
++  });
++});
++
++describe('WP-11 follow-ups: complete (route 5)', () => {
++  const note = { completionNote: 'Spoke to Asha' };
++  it('completes through the shared lifecycle service, records the notifying event and delivers after commit', async () => {
++    const ctx = buildFollowups();
++    await ctx.service.complete('l1', 'f1', note, owner);
++    expect(ctx.lifecycle.processLifecycle.mock.calls[0][1]).toMatchObject({ completedFollowupId: 'f1', source: 'COMPLETION', activityType: 'Follow-up Done', activityComment: 'Spoke to Asha', activityStageDetails: { completedFollowupId: 'f1' } });
++    expect(ctx.events.record.mock.calls[0][1]).toMatchObject({ eventType: 'followup.completed', aggregateId: 'f1', followupId: 'f1' });
++    expect(ctx.order).toEqual(['tx:begin', 'lock:lead', 'lock:followup', 'lifecycle:COMPLETION', 'event:followup.completed', 'tx:commit', 'deliver']);
++  });
++  it('403 for a colleague, 404 for another lead\'s follow-up, 400 when already completed', async () => {
++    await expect(buildFollowups().service.complete('l1', 'f1', note, colleague)).rejects.toBeInstanceOf(ForbiddenException);
++    const other = buildFollowups();
++    other.prisma.followUp.findUnique.mockResolvedValueOnce({ leadId: 'other', status: 'Pending' });
++    await expect(other.service.complete('l1', 'f1', note, owner)).rejects.toBeInstanceOf(NotFoundException);
++    const done = buildFollowups();
++    done.prisma.followUp.findUnique.mockResolvedValueOnce({ leadId: 'l1', status: 'Completed' });
++    await expect(done.service.complete('l1', 'f1', note, owner)).rejects.toThrow('already completed');
++    expect(done.prisma.$transaction).not.toHaveBeenCalled();
++  });
++  it('409 SALES_CRM_FOLLOWUP_CONFLICT when somebody completed it between the read and the lock', async () => {
++    const ctx = buildFollowups({ locks: { followup: { id: 'f1', leadId: 'l1', status: 'Completed' } } });
++    const error: any = await ctx.service.complete('l1', 'f1', note, owner).catch((e) => e);
++    expect(error.getStatus()).toBe(409);
++    expect(error.getResponse()).toMatchObject({ code: 'SALES_CRM_FOLLOWUP_CONFLICT' });
++    expect(ctx.lifecycle.processLifecycle).not.toHaveBeenCalled();
++    expect(ctx.events.record).not.toHaveBeenCalled();
++  });
++});
++
++describe('WP-11 follow-ups: delete (route 4)', () => {
++  it('deletes under both locks, recalculates the next follow-up and records an audit-only event with the removed values', async () => {
++    const ctx = buildFollowups();
++    const result = await ctx.service.remove('l1', 'f1', admin());
++    expect(result).toEqual({ success: true });
++    expect(ctx.order).toEqual(['tx:begin', 'lock:lead', 'lock:followup', 'followup.deleteMany', 'recalc', 'event:followup.deleted', 'tx:commit', 'deliver']);
++    expect(ctx.events.record.mock.calls[0][1]).toMatchObject({ eventType: 'followup.deleted', aggregateId: 'f1', metadata: { followupId: 'f1', removed: { type: 'Call', status: 'Pending' } } });
++  });
++  it('is 404 for a follow-up that is not on the lead and writes nothing', async () => {
++    const ctx = buildFollowups({ locks: { followup: { id: 'f1', leadId: 'other', status: 'Pending' } } });
++    await expect(ctx.service.remove('l1', 'f1', admin())).rejects.toBeInstanceOf(NotFoundException);
++    expect(ctx.tx.followUp.deleteMany).not.toHaveBeenCalled();
++    expect(ctx.events.record).not.toHaveBeenCalled();
++  });
++});
+diff --git a/backend/test/unit/sales-crm-wp11-lifecycle.spec.ts b/backend/test/unit/sales-crm-wp11-lifecycle.spec.ts
+new file mode 100644
+index 00000000..6b99c67c
+--- /dev/null
++++ b/backend/test/unit/sales-crm-wp11-lifecycle.spec.ts
+@@ -0,0 +1,93 @@
++import { FollowupLifecycleService } from '../../src/modules/business/sales-crm/followups/followup-lifecycle.service';
++import { isFollowupOverdue } from '../../src/modules/business/sales-crm/followups/followup-logic';
++import { recalculateNextFollowUpAt } from '../../src/modules/business/sales-crm/followups/followup-recalculate';
++import { SALES_CRM_LIFECYCLE_EVENTS } from '../../src/modules/business/sales-crm/common/sales-crm-lifecycle-events';
++import { HANDLERS } from '../../src/modules/core/users/lifecycle/dependency-matrix';
++
++describe('WP-11 user lifecycle: ownership data survives account removal', () => {
++  const reassigned = [
++    'SalesCrmOwnershipTransferRequest.requestedById',
++    'SalesCrmOwnershipTransferRequest.fromOwnerId',
++    'SalesCrmOwnershipTransferRequest.toOwnerId',
++    'SalesCrmOwnershipTransferApproval.approverId',
++    'SalesCrmLeadOwnershipHistory.previousOwnerId',
++    'SalesCrmLeadOwnershipHistory.newOwnerId',
++    'SalesCrmLeadOwnershipHistory.changedById',
++    'FollowUp.createdById',
++  ];
++  it.each(reassigned)('%s moves to the Deleted account principal, so requests, decisions and history stay readable', (key) => {
++    expect(HANDLERS.find((handler) => handler.key === key)?.action).toBe('REASSIGN');
++  });
++  it('a former owner\'s access grant ends with their account', () => {
++    expect(HANDLERS.find((handler) => handler.key === 'SalesCrmLeadAccessGrant.userId')?.action).toBe('DEL');
++  });
++});
++
++describe('WP-11 events: requests and decisions are audit-only (D11-6)', () => {
++  const codes = ['lead.owner_changed', 'lead.owner_transfer_requested', 'lead.owner_transfer_partially_approved', 'lead.owner_transfer_rejected', 'followup.updated', 'followup.deleted'] as const;
++  it.each(codes)('%s writes an audit record but notifies nobody', (code) => {
++    expect(SALES_CRM_LIFECYCLE_EVENTS[code]).toMatchObject({ notifyAdmins: false, notifyStakeholders: false, includeActor: false });
++  });
++  it('follow-up creation and completion still notify, as in the source', () => {
++    expect(SALES_CRM_LIFECYCLE_EVENTS['followup.created'].notifyStakeholders).toBe(true);
++    expect(SALES_CRM_LIFECYCLE_EVENTS['followup.completed'].notifyStakeholders).toBe(true);
++  });
++});
++
++describe('WP-11 follow-up logic', () => {
++  it('overdue starts exactly five minutes after the due time', () => {
++    const now = new Date('2026-11-05T10:00:00Z');
++    expect(isFollowupOverdue({ status: 'Pending', dueAt: new Date('2026-11-05T09:55:00Z') }, now)).toBe(true);
++    expect(isFollowupOverdue({ status: 'Pending', dueAt: new Date('2026-11-05T09:55:01Z') }, now)).toBe(false);
++    expect(isFollowupOverdue({ status: 'Completed', dueAt: new Date('2026-11-01T00:00:00Z') }, now)).toBe(false);
++  });
++
++  describe('nextFollowUpAt recalculation', () => {
++    const tx = (next: Date | null) => ({ followUp: { findFirst: jest.fn(async () => (next ? { dueAt: next } : null)) }, lead: { update: jest.fn(async () => ({})) } }) as any;
++    it('is null when no Pending follow-up remains', async () => {
++      const t = tx(null);
++      expect(await recalculateNextFollowUpAt(t, 'l1')).toBeNull();
++      expect(t.lead.update).toHaveBeenCalledWith({ where: { id: 'l1' }, data: { nextFollowUpAt: null } });
++    });
++    it('is the earliest Pending dueAt, ignoring rows with no dueAt', async () => {
++      const due = new Date('2026-11-06T04:30:00Z');
++      const t = tx(due);
++      expect(await recalculateNextFollowUpAt(t, 'l1')).toEqual(due);
++      expect(t.followUp.findFirst).toHaveBeenCalledWith({ where: { leadId: 'l1', status: 'Pending', dueAt: { not: null } }, orderBy: { dueAt: 'asc' }, select: { dueAt: true } });
++    });
++  });
++
++  describe('shared lifecycle service, WP-11 additions', () => {
++    const build = () => {
++      const tx: any = {
++        followUp: { updateMany: jest.fn(), findUnique: jest.fn(), create: jest.fn(async ({ data }: any) => ({ id: 'fu1', ...data })), findFirst: jest.fn(async () => null) },
++        leadActivity: { create: jest.fn(async ({ data }: any) => ({ id: 'a1', ...data })) },
++        lead: { update: jest.fn() },
++      };
++      const events: any = { record: jest.fn(async () => []) };
++      return { tx, service: new FollowupLifecycleService(events) };
++    };
++    const base = { leadId: 'l1', actor: { id: 'u1' }, leadCompany: 'Acme', source: 'MANUAL' as const, activityType: 'Follow-up Added', activityComment: 'c', type: 'Call' };
++
++    it('stores the idempotency token and leaves followupTime empty for a date-only legacy body', async () => {
++      const { tx, service } = build();
++      await service.processLifecycle(tx, { ...base, dueAt: new Date(Date.now() + 86_400_000), creationRequestId: 'req-1', omitLegacyTime: true });
++      const data = tx.followUp.create.mock.calls[0][0].data;
++      expect(data.creationRequestId).toBe('req-1');
++      expect(data.followupTime).toBeUndefined();
++      expect(data.followupDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
++    });
++    it('still writes both legacy strings next to dueAt by default', async () => {
++      const { tx, service } = build();
++      await service.processLifecycle(tx, { ...base, dueAt: new Date('2099-01-01T05:00:00Z') });
++      const data = tx.followUp.create.mock.calls[0][0].data;
++      expect(data).toMatchObject({ followupDate: '2099-01-01', followupTime: '10:30', status: 'Pending' });
++    });
++    it('refuses a past dueAt unless the caller already validated it', async () => {
++      const { tx, service } = build();
++      const past = new Date(Date.now() - 60_000);
++      await expect(service.processLifecycle(tx, { ...base, dueAt: past })).rejects.toThrow('must be in the future');
++      await expect(service.processLifecycle(tx, { ...base, dueAt: past, dueAtValidated: true })).resolves.toBeDefined();
++    });
++  });
++});
+diff --git a/backend/test/unit/sales-crm-wp11-ownership.spec.ts b/backend/test/unit/sales-crm-wp11-ownership.spec.ts
+new file mode 100644
+index 00000000..20895d60
+--- /dev/null
++++ b/backend/test/unit/sales-crm-wp11-ownership.spec.ts
+@@ -0,0 +1,315 @@
++import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
++import { ownershipRequestScopeWhere } from '../../src/common/services/sales-access.service';
++import { admin, crmUser, leadRow } from '../helpers/sales-crm-wp09-fixtures';
++import { buildOwnership, requestRow } from '../helpers/sales-crm-wp11-fixtures';
++
++const owner = crmUser('u1');
++const mgr1 = crmUser('mgr1', { role: 'MANAGER' });
++const mgr2 = crmUser('mgr2', { role: 'MANAGER' });
++const code = (error: any) => error.getResponse().code;
++const twoApprovals = [
++  { id: 'ap1', requestId: 'r1', approverId: 'mgr1', departmentId: 'd1', decision: 'PENDING', comment: null },
++  { id: 'ap2', requestId: 'r1', approverId: 'mgr2', departmentId: 'd2', decision: 'PENDING', comment: null },
++];
++
++describe('WP-11 ownership: request creation (route 7)', () => {
++  const dto = { newOwnerId: 'u2', reason: '  Moving accounts  ' };
++
++  it('creates a PENDING request with one approval per affected department, an activity and an audit-only event', async () => {
++    const ctx = buildOwnership();
++    const result: any = await ctx.service.create('l1', dto, owner);
++    expect(ctx.resolver.resolve).toHaveBeenCalledWith(['d1'], ['u1', 'u2']); // requester/owner and proposed owner are excluded
++    const data = ctx.tx.salesCrmOwnershipTransferRequest.create.mock.calls[0][0].data;
++    expect(data).toMatchObject({ leadId: 'l1', requestedById: 'u1', fromOwnerId: 'u1', toOwnerId: 'u2', reason: 'Moving accounts', crossDepartment: false });
++    expect(data.approvals.create).toEqual([{ departmentId: 'd1', approverId: 'mgr1' }]);
++    expect(ctx.tx.leadActivity.create.mock.calls[0][0].data).toMatchObject({ activityType: 'Ownership Transfer Requested', comment: 'Moving accounts', createdById: 'u1' });
++    expect(ctx.events.record.mock.calls[0][1]).toMatchObject({ eventType: 'lead.owner_transfer_requested', aggregateId: 'l1', actorId: 'u1' });
++    expect(ctx.order).toEqual(['tx:begin', 'lock:lead', 'request.create', 'lead.updateMany', 'activity', 'event:lead.owner_transfer_requested', 'tx:commit']);
++    expect(result.status).toBe('PENDING');
++    expect(result).not.toHaveProperty('legacyId');
++  });
++
++  it('adds a second approval and sets crossDepartment when the proposed owner is in another department', async () => {
++    const ctx = buildOwnership({ target: { id: 'u2', isActive: true, departmentId: 'd2' } });
++    await ctx.service.create('l1', dto, owner);
++    expect(ctx.resolver.resolve).toHaveBeenCalledWith(['d1', 'd2'], ['u1', 'u2']);
++    const data = ctx.tx.salesCrmOwnershipTransferRequest.create.mock.calls[0][0].data;
++    expect(data.crossDepartment).toBe(true);
++    expect(data.approvals.create).toHaveLength(2);
++  });
++
++  it('only the current owner may ask: Admin who is not the owner, a colleague and a former owner all get 403', async () => {
++    await expect(buildOwnership().service.create('l1', dto, admin())).rejects.toBeInstanceOf(ForbiddenException);
++    await expect(buildOwnership().service.create('l1', dto, crmUser('u9'))).rejects.toBeInstanceOf(ForbiddenException);
++    const ctx = buildOwnership();
++    await expect(ctx.service.create('l1', dto, crmUser('u9'))).rejects.toThrow('Only the current owner');
++    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
++  });
++
++  it('reads the lead with the read intent: hidden or archived is 404, never a 403', async () => {
++    const ctx = buildOwnership();
++    ctx.access.findAccessibleLead.mockRejectedValueOnce(new NotFoundException('Lead not found'));
++    await expect(ctx.service.create('l1', dto, owner)).rejects.toBeInstanceOf(NotFoundException);
++    expect(ctx.access.findAccessibleLead).toHaveBeenCalledWith('l1', owner, expect.anything(), 'read');
++  });
++
++  it('rejects the same owner, an inactive or missing proposed owner, and owners without a department', async () => {
++    await expect(buildOwnership().service.create('l1', { ...dto, newOwnerId: 'u1' }, owner)).rejects.toThrow('already owns');
++    await expect(buildOwnership({ target: { id: 'u2', isActive: false, departmentId: 'd1' } }).service.create('l1', dto, owner)).rejects.toThrow('not active');
++    await expect(buildOwnership({ target: null }).service.create('l1', dto, owner)).rejects.toThrow('not active');
++    await expect(buildOwnership({ target: { id: 'u2', isActive: true, departmentId: null } }).service.create('l1', dto, owner)).rejects.toThrow('belong to a department');
++    await expect(buildOwnership({ lead: leadRow({ owner: { id: 'u1', departmentId: null } }) }).service.create('l1', dto, owner)).rejects.toThrow('belong to a department');
++  });
++
++  it('400 SALES_CRM_NO_ELIGIBLE_APPROVER and no transaction at all when a department has nobody eligible', async () => {
++    const resolveError = new BadRequestException({ code: 'SALES_CRM_NO_ELIGIBLE_APPROVER', message: 'no approver' });
++    const ctx = buildOwnership({ resolveError });
++    const error: any = await ctx.service.create('l1', dto, owner).catch((e) => e);
++    expect(error.getStatus()).toBe(400);
++    expect(code(error)).toBe('SALES_CRM_NO_ELIGIBLE_APPROVER');
++    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
++    expect(ctx.tx.salesCrmOwnershipTransferRequest.create).not.toHaveBeenCalled();
++    expect(ctx.events.record).not.toHaveBeenCalled();
++  });
++
++  it('409 SALES_CRM_OWNERSHIP_REQUEST_PENDING when the lead already has a pending request, and nothing is written', async () => {
++    const ctx = buildOwnership({ pending: { id: 'r0' } });
++    const error: any = await ctx.service.create('l1', dto, owner).catch((e) => e);
++    expect(error.getStatus()).toBe(409);
++    expect(code(error)).toBe('SALES_CRM_OWNERSHIP_REQUEST_PENDING');
++    expect(ctx.tx.salesCrmOwnershipTransferRequest.create).not.toHaveBeenCalled();
++    expect(ctx.tx.leadActivity.create).not.toHaveBeenCalled();
++    expect(ctx.events.record).not.toHaveBeenCalled();
++  });
++
++  it('under the lock: an archived lead is 404 and a lead that changed owner meanwhile is 409 SALES_CRM_OWNERSHIP_STALE', async () => {
++    const archived = buildOwnership({ locks: { lead: { id: 'l1', ownerId: 'u1', deletedAt: new Date() } } });
++    await expect(archived.service.create('l1', dto, owner)).rejects.toBeInstanceOf(NotFoundException);
++    const moved = buildOwnership({ locks: { lead: { id: 'l1', ownerId: 'u7', deletedAt: null } } });
++    const error: any = await moved.service.create('l1', dto, owner).catch((e) => e);
++    expect(code(error)).toBe('SALES_CRM_OWNERSHIP_STALE');
++    expect(moved.tx.salesCrmOwnershipTransferRequest.create).not.toHaveBeenCalled();
++  });
++
++  it('re-checks the proposed owner inside the transaction', async () => {
++    const ctx = buildOwnership();
++    ctx.tx.user.findUnique.mockResolvedValueOnce({ isActive: false });
++    await expect(ctx.service.create('l1', dto, owner)).rejects.toThrow('not active');
++    expect(ctx.tx.salesCrmOwnershipTransferRequest.create).not.toHaveBeenCalled();
++  });
++});
++
++describe('WP-11 ownership: request list (route 8)', () => {
++  it('scopes a normal user to their own requests and an Admin to all, and applies the filters', async () => {
++    const ctx = buildOwnership();
++    await ctx.service.list({ status: 'PENDING', leadId: 'l1' }, mgr1);
++    const where = ctx.prisma.salesCrmOwnershipTransferRequest.findMany.mock.calls[0][0].where;
++    expect(where).toEqual({ AND: [ownershipRequestScopeWhere('mgr1', false), { status: 'PENDING' }, { leadId: 'l1' }] });
++    const all = buildOwnership();
++    await all.service.list({}, admin());
++    expect(all.prisma.salesCrmOwnershipTransferRequest.findMany.mock.calls[0][0].where).toEqual({ AND: [{}] });
++  });
++  it('covers requester, current owner, proposed owner and assigned approver and nobody else', () => {
++    expect(ownershipRequestScopeWhere('x', false)).toEqual({ OR: [{ requestedById: 'x' }, { fromOwnerId: 'x' }, { toOwnerId: 'x' }, { approvals: { some: { approverId: 'x' } } }] });
++    expect(ownershipRequestScopeWhere('x', true)).toEqual({});
++  });
++  it('flags a request whose lead was archived and strips migration columns', async () => {
++    const seen = requestRow({ legacyId: 'L1', migrationBatchId: 'b', lead: { id: 'l1', company: 'Acme', leadStage: 'Cold', deletedAt: new Date() } });
++    const ctx = buildOwnership({ seen });
++    const [view]: any[] = await ctx.service.list({}, owner);
++    expect(view.leadArchived).toBe(true);
++    expect(view).not.toHaveProperty('legacyId');
++    expect(view).not.toHaveProperty('migrationBatchId');
++    expect(view.lead).toEqual({ id: 'l1', company: 'Acme', leadStage: 'Cold' });
++  });
++});
++
++describe('WP-11 ownership: decisions (routes 9 and 10)', () => {
++  it('404 when the request is not visible to the caller', async () => {
++    await expect(buildOwnership({ seen: null }).service.approve('r1', {}, mgr1)).rejects.toBeInstanceOf(NotFoundException);
++  });
++  it('403 for someone who can see the request but is not an assigned approver (requester, owners)', async () => {
++    const ctx = buildOwnership();
++    await expect(ctx.service.approve('r1', {}, owner)).rejects.toBeInstanceOf(ForbiddenException);
++    await expect(ctx.service.reject('r1', {}, crmUser('u2'))).rejects.toBeInstanceOf(ForbiddenException);
++    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
++  });
++  it('400 SALES_CRM_OWNERSHIP_INVALID_TRANSITION for a closed request or an approval already decided', async () => {
++    const closed: any = await buildOwnership({ seen: requestRow({ status: 'APPROVED' }) }).service.approve('r1', {}, mgr1).catch((e) => e);
++    expect(closed.getStatus()).toBe(400);
++    expect(code(closed)).toBe('SALES_CRM_OWNERSHIP_INVALID_TRANSITION');
++    const decided = requestRow({ approvals: [{ id: 'ap1', approverId: 'mgr1', departmentId: 'd1', decision: 'APPROVED' }] });
++    const again: any = await buildOwnership({ seen: decided }).service.approve('r1', {}, mgr1).catch((e) => e);
++    expect(again.getStatus()).toBe(400);
++    expect(again.message).toContain('already been decided');
++  });
++
++  describe('approve', () => {
++    it('final approval: locks the request, then the lead, changes the owner once, records history/grant/activity and closes the request', async () => {
++      const ctx = buildOwnership();
++      const result: any = await ctx.service.approve('r1', { comment: ' ok ' }, mgr1);
++      expect(ctx.order).toEqual(['tx:begin', 'lock:request', 'approval.updateMany', 'lock:lead', 'lead.updateMany', 'recorder', 'lead.updateMany', 'request.close', 'event:lead.owner_changed', 'tx:commit']);
++      expect(ctx.tx.salesCrmOwnershipTransferApproval.updateMany.mock.calls[0][0]).toMatchObject({ where: { id: { in: ['ap1'] }, decision: 'PENDING' }, data: { decision: 'APPROVED', comment: 'ok' } });
++      expect(ctx.tx.lead.updateMany.mock.calls[0][0]).toEqual({ where: { id: 'l1', ownerId: 'u1', deletedAt: null }, data: { ownerId: 'u2', departmentId: 'd1' } });
++      expect(ctx.recorder.record.mock.calls[0][1]).toMatchObject({ leadId: 'l1', fromOwnerId: 'u1', toOwnerId: 'u2', actorId: 'mgr1', reason: 'Moving accounts', transferRequestId: 'r1' });
++      expect(ctx.tx.salesCrmOwnershipTransferRequest.updateMany.mock.calls[0][0]).toMatchObject({ where: { id: 'r1', status: 'PENDING' }, data: { status: 'APPROVED' } });
++      expect(ctx.events.record.mock.calls[0][1]).toMatchObject({ eventType: 'lead.owner_changed', metadata: { transferRequestId: 'r1', fromOwnerId: 'u1', toOwnerId: 'u2', override: false } });
++      expect(ctx.events.record).toHaveBeenCalledTimes(1);
++      expect(ctx.eventLogger.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'LEAD_OWNER_CHANGED', fromState: 'u1', toState: 'u2' }));
++      expect(result.approvals).toBeDefined();
++    });
++
++    it('first of two approvals only records the partial approval: no owner change, no history', async () => {
++      const seen = requestRow({ approvals: twoApprovals, crossDepartment: true });
++      const ctx = buildOwnership({ seen, remaining: 1 });
++      await ctx.service.approve('r1', {}, mgr1);
++      expect(ctx.order).toEqual(['tx:begin', 'lock:request', 'approval.updateMany', 'event:lead.owner_transfer_partially_approved', 'tx:commit']);
++      expect(ctx.recorder.record).not.toHaveBeenCalled();
++      expect(ctx.tx.lead.updateMany).not.toHaveBeenCalled();
++      expect(ctx.tx.salesCrmOwnershipTransferRequest.updateMany).not.toHaveBeenCalled();
++    });
++
++    it('the second approver, seeing the first approval under the lock, completes the request', async () => {
++      const seen = requestRow({ approvals: twoApprovals });
++      const ctx = buildOwnership({ seen, remaining: 0 });
++      await ctx.service.approve('r1', {}, mgr2);
++      expect(ctx.tx.salesCrmOwnershipTransferApproval.updateMany.mock.calls[0][0].where.id.in).toEqual(['ap2']);
++      expect(ctx.recorder.record).toHaveBeenCalledTimes(1);
++    });
++  });
++
++  describe('reject', () => {
++    it('closes the request as REJECTED without touching the lead, history or grant', async () => {
++      const ctx = buildOwnership();
++      await ctx.service.reject('r1', { comment: 'no' }, mgr1);
++      expect(ctx.order).toEqual(['tx:begin', 'lock:request', 'approval.updateMany', 'request.close', 'event:lead.owner_transfer_rejected', 'tx:commit']);
++      expect(ctx.tx.salesCrmOwnershipTransferRequest.updateMany.mock.calls[0][0].data.status).toBe('REJECTED');
++      expect(ctx.recorder.record).not.toHaveBeenCalled();
++      expect(ctx.tx.lead.updateMany).not.toHaveBeenCalled();
++    });
++  });
++
++  describe('stale decisions (409, nothing changes)', () => {
++    const staleCases: Array<[string, any]> = [
++      ['the lead owner changed since the request', { locks: { lead: { id: 'l1', ownerId: 'u7', deletedAt: null } } }],
++      ['the lead was archived', { locks: { lead: { id: 'l1', ownerId: 'u1', deletedAt: new Date() } } }],
++      ['the lead no longer exists', { locks: { lead: null } }],
++      ['the proposed owner is inactive', { toOwner: { id: 'u2', isActive: false, departmentId: 'd1' } }],
++      ['the proposed owner no longer exists', { toOwner: null }],
++      ['the guarded owner update misses', { moveCount: 0 }],
++      ['the request has no proposed owner (migrated)', { seen: requestRow({ toOwnerId: null }) }],
++    ];
++    it.each(staleCases)('%s', async (_name, opts) => {
++      const ctx = buildOwnership(opts);
++      const error: any = await ctx.service.approve('r1', {}, mgr1).catch((e) => e);
++      expect(error).toBeInstanceOf(ConflictException);
++      expect(code(error)).toBe('SALES_CRM_OWNERSHIP_STALE');
++      expect(ctx.recorder.record).not.toHaveBeenCalled();
++      expect(ctx.tx.salesCrmOwnershipTransferRequest.updateMany).not.toHaveBeenCalled();
++      expect(ctx.events.record).not.toHaveBeenCalled();
++      expect(ctx.events.deliverAfterCommit).not.toHaveBeenCalled();
++      expect(ctx.order).not.toContain('tx:commit'); // the transaction threw, so Postgres rolls the approval row back too
++    });
++  });
++
++  describe('lost races (409 SALES_CRM_OWNERSHIP_REQUEST_CONFLICT)', () => {
++    it('the request was decided between the first read and the lock', async () => {
++      const ctx = buildOwnership({ locks: { request: { id: 'r1', leadId: 'l1', status: 'REJECTED' } } });
++      const error: any = await ctx.service.approve('r1', {}, mgr1).catch((e) => e);
++      expect(error.getStatus()).toBe(409);
++      expect(code(error)).toBe('SALES_CRM_OWNERSHIP_REQUEST_CONFLICT');
++      expect(ctx.tx.salesCrmOwnershipTransferApproval.updateMany).not.toHaveBeenCalled();
++      expect(ctx.events.record).not.toHaveBeenCalled();
++    });
++    it('the approval row was decided by someone else (guarded update touched fewer rows)', async () => {
++      const ctx = buildOwnership();
++      ctx.tx.salesCrmOwnershipTransferApproval.updateMany.mockResolvedValueOnce({ count: 0 });
++      const error: any = await ctx.service.reject('r1', {}, mgr1).catch((e) => e);
++      expect(code(error)).toBe('SALES_CRM_OWNERSHIP_REQUEST_CONFLICT');
++      expect(ctx.tx.salesCrmOwnershipTransferRequest.updateMany).not.toHaveBeenCalled();
++    });
++    it('the guarded status update finds the request no longer PENDING', async () => {
++      const ctx = buildOwnership();
++      ctx.tx.salesCrmOwnershipTransferRequest.updateMany.mockResolvedValueOnce({ count: 0 });
++      const error: any = await ctx.service.reject('r1', {}, mgr1).catch((e) => e);
++      expect(code(error)).toBe('SALES_CRM_OWNERSHIP_REQUEST_CONFLICT');
++    });
++  });
++
++  describe('separation of duties: nobody decides their own transfer', () => {
++    const selfCode = 'SALES_CRM_OWNERSHIP_SELF_APPROVAL';
++    const expectRefused = async (ctx: any, action: 'approve' | 'reject', actor: any) => {
++      const error: any = await ctx.service[action]('r1', {}, actor).catch((e: any) => e);
++      expect(error).toBeInstanceOf(ForbiddenException);
++      expect(code(error)).toBe(selfCode);
++      expect(ctx.prisma.$transaction).not.toHaveBeenCalled(); // no approval, request, lead, history, grant, activity, event or audit write
++      expect(ctx.recorder.record).not.toHaveBeenCalled();
++      expect(ctx.events.record).not.toHaveBeenCalled();
++    };
++    it('a Manager who owns the lead cannot approve or reject their own request, even if an approval row names them', async () => {
++      const seen = requestRow({ requestedById: 'mgr1', fromOwnerId: 'mgr1', approvals: [{ id: 'ap1', approverId: 'mgr1', departmentId: 'd1', decision: 'PENDING' }] });
++      await expectRefused(buildOwnership({ seen }), 'approve', mgr1);
++      await expectRefused(buildOwnership({ seen }), 'reject', mgr1);
++    });
++    it('the proposed owner cannot approve or reject the request that assigns the lead to them', async () => {
++      const seen = requestRow({ toOwnerId: 'mgr1', approvals: [{ id: 'ap1', approverId: 'mgr1', departmentId: 'd1', decision: 'PENDING' }] });
++      await expectRefused(buildOwnership({ seen }), 'approve', mgr1);
++      await expectRefused(buildOwnership({ seen }), 'reject', mgr1);
++    });
++    it('the requester is refused even when they are no longer the current owner', async () => {
++      await expectRefused(buildOwnership({ seen: requestRow({ requestedById: 'mgr1', fromOwnerId: 'u1' }) }), 'approve', mgr1);
++    });
++    it('an Admin or Super Admin who is the requester or the proposed owner cannot self-override', async () => {
++      for (const actor of [admin('admin'), crmUser('sa', { role: 'SUPER_ADMIN' })]) {
++        await expectRefused(buildOwnership({ seen: requestRow({ requestedById: actor.id, fromOwnerId: actor.id, approvals: twoApprovals }) }), 'approve', actor);
++        await expectRefused(buildOwnership({ seen: requestRow({ toOwnerId: actor.id, approvals: twoApprovals }) }), 'reject', actor);
++      }
++    });
++    it('an unrelated Admin or Super Admin can still override, and it is audited as an override', async () => {
++      for (const actor of [admin('admin'), crmUser('sa', { role: 'SUPER_ADMIN' })]) {
++        const ctx = buildOwnership({ seen: requestRow({ approvals: twoApprovals }), remaining: 0 });
++        await ctx.service.approve('r1', {}, actor);
++        expect(ctx.events.record.mock.calls[0][1].metadata).toMatchObject({ override: true });
++        expect(ctx.recorder.record).toHaveBeenCalledTimes(1);
++      }
++    });
++    it('request creation excludes the owner and the proposed owner from approver resolution, and writes nothing when none remains', async () => {
++      const resolveError = new BadRequestException({ code: 'SALES_CRM_NO_ELIGIBLE_APPROVER', message: 'none' });
++      const ctx = buildOwnership({ resolveError });
++      await expect(ctx.service.create('l1', { newOwnerId: 'u2', reason: 'x' }, owner)).rejects.toBeInstanceOf(BadRequestException);
++      expect(ctx.resolver.resolve).toHaveBeenCalledWith(['d1'], ['u1', 'u2']);
++      expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
++      expect(ctx.tx.salesCrmOwnershipTransferRequest.create).not.toHaveBeenCalled();
++      expect(ctx.tx.leadActivity.create).not.toHaveBeenCalled();
++      expect(ctx.events.record).not.toHaveBeenCalled();
++    });
++  });
++
++  describe('Admin / Super Admin override (D11-4)', () => {
++    it('Admin who is not an assigned approver decides every pending approval and the audit marks it as an override', async () => {
++      const seen = requestRow({ approvals: twoApprovals, crossDepartment: true });
++      const ctx = buildOwnership({ seen, remaining: 0 });
++      await ctx.service.approve('r1', { comment: 'urgent' }, admin());
++      expect(ctx.tx.salesCrmOwnershipTransferApproval.updateMany.mock.calls[0][0].where.id.in).toEqual(['ap1', 'ap2']);
++      expect(ctx.recorder.record.mock.calls[0][1]).toMatchObject({ actorId: 'admin', transferRequestId: 'r1' });
++      expect(ctx.events.record.mock.calls[0][1].metadata).toMatchObject({ override: true, originalApproverIds: ['mgr1', 'mgr2'] });
++    });
++    it('Admin rejecting an unassigned request rejects all pending approvals and records the override', async () => {
++      const seen = requestRow({ approvals: twoApprovals });
++      const ctx = buildOwnership({ seen });
++      await ctx.service.reject('r1', {}, admin());
++      expect(ctx.tx.salesCrmOwnershipTransferApproval.updateMany.mock.calls[0][0]).toMatchObject({ where: { id: { in: ['ap1', 'ap2'] } }, data: { decision: 'REJECTED' } });
++      expect(ctx.events.record.mock.calls[0][1].metadata).toMatchObject({ override: true });
++    });
++    it('Admin who is the assigned approver decides only their own approval, not as an override', async () => {
++      const seen = requestRow({ approvals: [{ id: 'ap1', approverId: 'admin', departmentId: 'd1', decision: 'PENDING' }, twoApprovals[1]] });
++      const ctx = buildOwnership({ seen, remaining: 1 });
++      await ctx.service.approve('r1', {}, admin());
++      expect(ctx.tx.salesCrmOwnershipTransferApproval.updateMany.mock.calls[0][0].where.id.in).toEqual(['ap1']);
++      expect(ctx.events.record.mock.calls[0][1].metadata).toMatchObject({ override: false });
++    });
++    it('a closed request cannot be overridden either', async () => {
++      await expect(buildOwnership({ seen: requestRow({ status: 'REJECTED' }) }).service.approve('r1', {}, admin())).rejects.toBeInstanceOf(BadRequestException);
++    });
++  });
++});
+diff --git a/backend/test/unit/sales-crm-wp11-scope.spec.ts b/backend/test/unit/sales-crm-wp11-scope.spec.ts
+new file mode 100644
+index 00000000..25a17fef
+--- /dev/null
++++ b/backend/test/unit/sales-crm-wp11-scope.spec.ts
+@@ -0,0 +1,156 @@
++import { ForbiddenException, NotFoundException } from '@nestjs/common';
++import { AccessPolicyService } from '../../src/common/services/access-policy.service';
++import { SalesAccessService } from '../../src/common/services/sales-access.service';
++import { evaluateSalesCrmEntitlement, EntitlementProfileInput, EntitlementUserInput } from '../../src/modules/business/sales-crm/access/sales-crm-entitlement';
++import { FollowupsService } from '../../src/modules/business/sales-crm/followups/followups.service';
++import { OwnershipTransferService } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.service';
++import { crmUser, leadPolicy } from '../helpers/sales-crm-wp09-fixtures';
++
++type Row = { id: string; ownerId: string; departmentId: string; deletedAt: Date | null; company: string; leadStage: string };
++const LEADS: Row[] = [
++  { id: 'own', ownerId: 'u1', departmentId: 'd1', deletedAt: null, company: 'Acme', leadStage: 'Created' },
++  { id: 'colleague', ownerId: 'u2', departmentId: 'd1', deletedAt: null, company: 'Beta', leadStage: 'Created' },
++  { id: 'elsewhere', ownerId: 'u3', departmentId: 'd2', deletedAt: null, company: 'Gamma', leadStage: 'Created' },
++  { id: 'archived', ownerId: 'u1', departmentId: 'd1', deletedAt: new Date(), company: 'Old', leadStage: 'Created' },
++  { id: 'former', ownerId: 'u3', departmentId: 'd2', deletedAt: null, company: 'Delta', leadStage: 'Created' },
++];
++
++function matches(row: Row, where: any): boolean {
++  if (!where || Object.keys(where).length === 0) return true;
++  return Object.entries(where).every(([key, value]: [string, any]) => {
++    if (key === 'AND') return (value as any[]).every((clause) => matches(row, clause));
++    if (key === 'OR') return (value as any[]).some((clause) => matches(row, clause));
++    const actual = (row as any)[key];
++    if (value === null) return actual === null;
++    if (value && typeof value === 'object') {
++      if ('in' in value) return (value.in as any[]).includes(actual);
++      if ('not' in value) return actual !== value.not;
++    }
++    return actual === value;
++  });
++}
++
++/** Real SalesAccessService and real services over an in-memory lead table; only writes are stubbed. */
++function build(grants: Array<{ leadId: string; userId: string }> = []) {
++  const prisma: any = {
++    lead: {
++      findUnique: jest.fn(async ({ where }: any) => LEADS.find((row) => row.id === where.id) ?? null),
++      count: jest.fn(async ({ where }: any) => LEADS.filter((row) => matches(row, where)).length),
++    },
++    followUp: { findMany: jest.fn(async () => []) },
++    salesCrmLeadAccessGrant: { findMany: jest.fn(async ({ where }: any) => grants.filter((g) => g.userId === where.userId).map((g) => ({ ...g, revokedAt: null }))) },
++    salesCrmOwnershipTransferRequest: { findMany: jest.fn(async () => []) },
++    user: { findUnique: jest.fn(async () => ({ id: 'u2', isActive: true, departmentId: 'd1' })), findMany: jest.fn(async () => []) },
++    teamMember: { findMany: jest.fn(async () => []) },
++    team: { findMany: jest.fn(async () => []) },
++    $transaction: jest.fn(),
++  };
++  const access = new SalesAccessService(prisma, new AccessPolicyService(prisma));
++  const noop: any = {};
++  const followups = new FollowupsService(prisma, access, leadPolicy(), noop, noop, noop);
++  const resolver: any = { resolve: jest.fn(async () => []) };
++  const ownership = new OwnershipTransferService(prisma, access, leadPolicy(), resolver, noop, noop, noop);
++  return { prisma, followups, ownership };
++}
++
++describe('WP-11 record scope: 404 on hidden reads, 403 on forbidden mutations', () => {
++  const own = crmUser('u1');
++
++  it('lists follow-ups of the caller\'s own lead and of a lead shared through a former-owner grant', async () => {
++    const { followups } = build([{ leadId: 'former', userId: 'u1' }]);
++    await expect(followups.list('own', own)).resolves.toEqual([]);
++    await expect(followups.list('former', own)).resolves.toEqual([]);
++  });
++  it('answers 404 for another department\'s lead and for an archived lead, never revealing they exist', async () => {
++    const { followups } = build();
++    await expect(followups.list('elsewhere', own)).rejects.toBeInstanceOf(NotFoundException);
++    await expect(followups.list('archived', own)).rejects.toBeInstanceOf(NotFoundException);
++    await expect(followups.list('missing', own)).rejects.toBeInstanceOf(NotFoundException);
++  });
++  it('answers 403 when creating or completing on a lead outside scope, and 404 on an archived one', async () => {
++    const { followups } = build();
++    const due = new Date(Date.now() + 86_400_000).toISOString();
++    await expect(followups.create('elsewhere', { dueAt: due }, own)).rejects.toBeInstanceOf(ForbiddenException);
++    await expect(followups.complete('elsewhere', 'f1', { completionNote: 'x' }, own)).rejects.toBeInstanceOf(ForbiddenException);
++    await expect(followups.create('archived', { dueAt: due }, own)).rejects.toBeInstanceOf(NotFoundException);
++  });
++  it('a former owner can read follow-ups but is refused with 403 (read-only) when adding or completing', async () => {
++    const { followups, prisma } = build([{ leadId: 'former', userId: 'u1' }]);
++    const due = new Date(Date.now() + 86_400_000).toISOString();
++    await expect(followups.create('former', { dueAt: due }, own)).rejects.toThrow('read-only');
++    await expect(followups.complete('former', 'f1', { completionNote: 'x' }, own)).rejects.toThrow('read-only');
++    expect(prisma.$transaction).not.toHaveBeenCalled();
++  });
++  it('an in-scope colleague (same department) reads but cannot add a follow-up to somebody else\'s lead', async () => {
++    const deptManager = crmUser('mgr', { role: 'MANAGER', departmentId: 'd1', scope: { level: 'DEPARTMENT', departmentIds: ['d1'], teamIds: [] } });
++    const { followups } = build();
++    await expect(followups.list('own', deptManager)).resolves.toEqual([]);
++    await expect(followups.create('own', { dueAt: new Date(Date.now() + 86_400_000).toISOString() }, deptManager)).rejects.toThrow('Only the lead owner or an admin');
++  });
++  it('Admin (company scope) reaches every live lead but still not an archived one', async () => {
++    const { followups } = build();
++    const companyAdmin = crmUser('admin', { role: 'ADMIN', scope: { level: 'COMPANY', departmentIds: [], teamIds: [] } });
++    await expect(followups.list('elsewhere', companyAdmin)).resolves.toEqual([]);
++    await expect(followups.list('archived', companyAdmin)).rejects.toBeInstanceOf(NotFoundException);
++  });
++  it('ownership request: hidden lead is 404, a lead the caller can read but does not own is 403, a former owner is 403', async () => {
++    const { ownership } = build([{ leadId: 'former', userId: 'u1' }]);
++    const dto = { newOwnerId: 'u2', reason: 'move' };
++    await expect(ownership.create('elsewhere', dto, own)).rejects.toBeInstanceOf(NotFoundException);
++    await expect(ownership.create('archived', dto, own)).rejects.toBeInstanceOf(NotFoundException);
++    await expect(ownership.create('former', dto, own)).rejects.toBeInstanceOf(ForbiddenException);
++    await expect(ownership.create('colleague', dto, crmUser('mgr', { role: 'MANAGER', scope: { level: 'DEPARTMENT', departmentIds: ['d1'], teamIds: [] }, departmentId: 'd1' }))).rejects.toBeInstanceOf(ForbiddenException);
++  });
++});
++
++describe('WP-11 RBAC: who holds which action', () => {
++  const base = (over: Partial<EntitlementUserInput>): EntitlementUserInput => ({
++    id: 'x', roleName: 'EMPLOYEE', departmentId: 'd1', isActive: true, employmentState: 'ACTIVE', accessEndsAt: null, isSystemAccount: false, departmentDefaultAccess: false, currentEmploymentPeriodId: 'p', ...over,
++  });
++  const profile = (functions: string[], over: Partial<EntitlementProfileInput> = {}): EntitlementProfileInput => ({
++    mode: 'GRANT', startsAt: null, expiresAt: null, scopeLevel: null, scopeDepartmentIds: [], scopeTeamIds: [], functions, actionOverrides: [], reason: 'test', endedAt: null, employmentPeriodId: 'p', version: 1, ...over,
++  });
++  const actions = (roleName: string, functions: string[] = ['SALES', 'PRE_SALES'], over: Partial<EntitlementProfileInput> = {}) =>
++    evaluateSalesCrmEntitlement(base({ roleName }), profile(functions, over), { managedDepartmentIds: [], ledTeamIds: [] }, new Date()).actions as string[];
++  const allow = (...names: string[]) => names.map((action) => ({ action, effect: 'ALLOW' as const }));
++
++  it('Admin and Super Admin may decide ownership requests; Manager may; Employee and Team Lead may not', () => {
++    expect(actions('ADMIN')).toContain('leads.owner.approve');
++    expect(actions('SUPER_ADMIN')).toContain('leads.owner.approve');
++    expect(actions('MANAGER')).toContain('leads.owner.approve');
++    expect(actions('EMPLOYEE')).not.toContain('leads.owner.approve');
++    expect(actions('TEAM_LEAD')).not.toContain('leads.owner.approve');
++  });
++  it('an ALLOW override cannot hand leads.owner.approve or leads.sensitive.edit to anyone else', () => {
++    expect(actions('EMPLOYEE', ['SALES'], { actionOverrides: allow('leads.owner.approve', 'leads.sensitive.edit') })).not.toEqual(expect.arrayContaining(['leads.owner.approve']));
++    expect(actions('EMPLOYEE', ['SALES'], { actionOverrides: allow('leads.sensitive.edit') })).not.toContain('leads.sensitive.edit');
++    expect(actions('MANAGER', ['LEADERSHIP'], { actionOverrides: allow('leads.sensitive.edit') })).not.toContain('leads.sensitive.edit');
++  });
++  it('only Admin and Super Admin hold leads.sensitive.edit (follow-up edit and delete)', () => {
++    expect(actions('ADMIN')).toContain('leads.sensitive.edit');
++    expect(actions('SUPER_ADMIN')).toContain('leads.sensitive.edit');
++    for (const role of ['MANAGER', 'TEAM_LEAD', 'EMPLOYEE', 'INTERN']) expect(actions(role)).not.toContain('leads.sensitive.edit');
++  });
++  it('Interns are excluded from requesting and from deciding ownership transfers but may still manage their own follow-ups', () => {
++    const intern = actions('INTERN');
++    expect(intern).not.toContain('leads.reassign');
++    expect(intern).not.toContain('leads.owner.approve');
++    expect(intern).toContain('followups.manage');
++    expect(intern).toContain('leads.view');
++  });
++  it('an explicit admin ALLOW can lift the Intern limit on requesting (existing WP-02 rule) but never on deciding', () => {
++    const withOverride = actions('INTERN', ['SALES'], { actionOverrides: allow('leads.reassign', 'leads.owner.approve') });
++    expect(withOverride).toContain('leads.reassign');
++    expect(withOverride).not.toContain('leads.owner.approve');
++  });
++  it('Sales and Pre-Sales owners may request a transfer', () => {
++    expect(actions('EMPLOYEE', ['SALES'])).toContain('leads.reassign');
++    expect(actions('EMPLOYEE', ['PRE_SALES'])).toContain('leads.reassign');
++  });
++  it('a user whose Sales CRM access is revoked or whose account is inactive has no workspace access, so the guard stops every route', () => {
++    const revoked = evaluateSalesCrmEntitlement(base({ roleName: 'MANAGER' }), profile([], { mode: 'DENY' }), { managedDepartmentIds: [], ledTeamIds: [] }, new Date());
++    expect(revoked.hasWorkspaceAccess).toBe(false);
++    const inactive = evaluateSalesCrmEntitlement(base({ roleName: 'MANAGER', isActive: false }), null, { managedDepartmentIds: [], ledTeamIds: [] }, new Date());
++    expect(inactive.hasWorkspaceAccess).toBe(false);
++  });
++});

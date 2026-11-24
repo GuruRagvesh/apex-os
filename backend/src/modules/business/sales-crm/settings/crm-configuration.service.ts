@@ -11,6 +11,8 @@ import { CONFIGURATION_DOCUMENT_KEY, EditableConfig, readOnlyVocabularies } from
 import { assertConfigurationSize, changedConfigurationKeys, configurationFromSnapshot, readStoredConfiguration, validateConfigurationPatch } from './crm-configuration.schema';
 import { RestoreConfigurationDto, SettingsVersionsQueryDto, UpdateConfigurationDto } from './dto/settings.dto';
 import { findCurrentDocument, findSnapshot, historyEntry, insertSnapshot, listSnapshots, SnapshotChangeType, stale, writeCurrentDocument } from './settings-documents.repository';
+import { CRM_PERSON } from '../common/sales-crm-person';
+import { crmDisplayName } from '../common/sales-crm-person';
 
 export const SETTINGS_AUDIT_ENTITY = 'sales_crm.settings';
 export const CONFIGURATION_UPDATED_ACTION = 'crm.settings.configuration_updated';
@@ -170,7 +172,7 @@ export class CrmConfigurationService {
     const rows = await this.prisma.salesCrmConfiguration.findMany({
       where: { key: { startsWith: `${CONFIGURATION_DOCUMENT_KEY}@v` }, updatedById: actorId, createdAt: { gte: new Date(claimedAt.getTime() - 1000) } },
       orderBy: { version: 'asc' },
-      include: { updatedBy: { select: { id: true, name: true } } },
+      include: { updatedBy: CRM_PERSON },
     });
     const row = rows.find((candidate) => (candidate.config as any)?.changeType === 'restore' && (candidate.config as any)?.restoredFromVersion === version);
     if (!row) return null;
@@ -179,7 +181,7 @@ export class CrmConfigurationService {
       key: CONFIGURATION_DOCUMENT_KEY,
       version: row.version,
       updatedAt: row.createdAt.toISOString(),
-      updatedBy: row.updatedBy ? { id: row.updatedBy.id, name: row.updatedBy.name } : null,
+      updatedBy: row.updatedBy ? { id: row.updatedBy.id, name: crmDisplayName(row.updatedBy) ?? row.updatedBy.name } : null,
       editable: restored.config,
       readOnly: readOnlyVocabularies(await this.serviceLines(this.prisma)),
       defaultedKeys: [],
@@ -194,7 +196,7 @@ export class CrmConfigurationService {
       key: CONFIGURATION_DOCUMENT_KEY,
       version: current?.version ?? 0,
       updatedAt: current?.updatedAt ? current.updatedAt.toISOString() : null,
-      updatedBy: current?.updatedBy ? { id: current.updatedBy.id, name: current.updatedBy.name } : null,
+      updatedBy: current?.updatedBy ? { id: current.updatedBy.id, name: crmDisplayName(current.updatedBy) ?? current.updatedBy.name } : null,
       editable: config,
       readOnly: readOnlyVocabularies(serviceLines),
       defaultedKeys,

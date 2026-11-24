@@ -48,6 +48,16 @@ beforeEach(() => {
 afterEach(() => { consoleError.mockRestore(); document.body.innerHTML = ""; });
 
 describe("F-U15 theme provider", () => {
+  it("keeps CRM light-theme form controls light even when Apex OS is globally dark", () => {
+    const css = readFileSync(join(__dirname, "..", "styles", "tokens.module.css"), "utf8");
+    expect(css).toMatch(/\.salesCrmRoot\[data-salescrm-theme="light"\][\s\S]*:global\(input/);
+    expect(css).toMatch(/background-color:\s*var\(--color-surface\)\s*!important/);
+    expect(css).toMatch(/color:\s*var\(--color-text-primary\)\s*!important/);
+    expect(css).toMatch(/border-color:\s*var\(--color-border\)\s*!important/);
+    expect(css).toMatch(/color-scheme:\s*light/);
+    expect(css).toMatch(/:global\(option\)/);
+  });
+
   it("holds no effect or copied state: the theme is read through useSyncExternalStore only", () => {
     const source = readFileSync(join(__dirname, "..", "lib", "theme.tsx"), "utf8");
     expect(source).toMatch(/useSyncExternalStore\(subscribeToTheme, getThemeSnapshot, getServerThemeSnapshot\)/);

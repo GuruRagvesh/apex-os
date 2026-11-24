@@ -11,9 +11,9 @@ import styles from "../styles/settings.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
 const CHANNELS: Array<{ key: SalesCrmCommunicationChannel; label: string }> = [
-  { key: "email", label: "Email" },
-  { key: "whatsapp", label: "WhatsApp" },
-  { key: "teams", label: "Teams" },
+  { key: "email", label: "Outlook Email Integration" },
+  { key: "whatsapp", label: "WhatsApp Business" },
+  { key: "teams", label: "Teams Internal Messaging" },
 ];
 
 /** LIVE delivery is deliberately unavailable in WP-19; an unexpected value therefore fails closed to LOG_ONLY. */

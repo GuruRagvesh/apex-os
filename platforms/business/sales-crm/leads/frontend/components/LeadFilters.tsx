@@ -1,4 +1,4 @@
-import { LeadFilterState, LeadSortState } from "../api/lead-calculations";
+import { LeadFilterState } from "../api/lead-calculations";
 import { STAGE_FORMS } from "../../shared/types/stage-forms";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -6,10 +6,8 @@ import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 interface LeadFiltersProps {
   filters: LeadFilterState;
   setFilters: (filters: LeadFilterState) => void;
-  sortState: LeadSortState;
-  setSortState: (sort: LeadSortState) => void;
   onClear: () => void;
-  /** Owners present in the leads the person can already see (not a user directory). */
+  /** Eligible lead owners inside the caller's scope, from the server (not a user directory and not derived from the loaded leads). */
   assignableUsers?: { id: string; name: string }[];
   /** Shows only leads with an overdue follow-up (asks the server, like the source). */
   overdueOnly?: boolean;
@@ -20,8 +18,8 @@ interface LeadFiltersProps {
 
 const STAGE_CHOICES = Object.keys(STAGE_FORMS).filter((key) => key !== "Custom");
 
-export default function LeadFilters({ filters, setFilters, sortState, setSortState, onClear, assignableUsers, overdueOnly = false, onToggleOverdue, extraSources = [] }: LeadFiltersProps) {
-  const hasActiveFilters = filters.owner || filters.stage || filters.source || filters.alert || filters.dateFrom || filters.kpi || overdueOnly;
+export default function LeadFilters({ filters, setFilters, onClear, assignableUsers, overdueOnly = false, onToggleOverdue, extraSources = [] }: LeadFiltersProps) {
+  const hasActiveFilters = filters.owner || filters.stage || filters.stages?.length || filters.source || filters.alert || filters.dateFrom || filters.kpi || overdueOnly;
   const ownerOptions = assignableUsers ?? [];
   const baseSources = ["LinkedIn", "Referral", "Website", "Conference", "Email Campaign", "Direct", "Organic Search", "Trade Show"];
   const sourceChoices = Array.from(new Set([...baseSources, ...extraSources.filter(Boolean)]));
@@ -34,6 +32,8 @@ export default function LeadFilters({ filters, setFilters, sortState, setSortSta
         onChange={(e) => setFilters({ ...filters, owner: e.target.value })}
       >
         <option value="">All Owners</option>
+        {/* A selection made earlier (an address, or someone who is no longer offered) stays visible and active; it is never silently reset. */}
+        {filters.owner && !ownerOptions.some((u) => u.id === filters.owner) ? <option value={filters.owner}>Selected owner</option> : null}
         {ownerOptions.map((u) => (
           <option key={u.id} value={u.id}>{u.name}</option>
         ))}
@@ -41,10 +41,11 @@ export default function LeadFilters({ filters, setFilters, sortState, setSortSta
 
       <select
         className={ui["ui-select"]}
-        aria-label="Stage" value={filters.stage || ""}
-        onChange={(e) => setFilters({ ...filters, stage: e.target.value })}
+        aria-label="Stage" value={filters.stages?.length ? "__funnel_group__" : (filters.stage || "")}
+        onChange={(e) => setFilters({ ...filters, stage: e.target.value, stages: undefined })}
       >
         <option value="">All Stages</option>
+        {filters.stages?.length ? <option value="__funnel_group__">Funnel: {filters.stages.join(" + ")}</option> : null}
         {STAGE_CHOICES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
       </select>
 
@@ -64,27 +65,6 @@ export default function LeadFilters({ filters, setFilters, sortState, setSortSta
         value={filters.dateFrom || ""}
         onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value })}
       />
-
-      <select
-        className={ui["ui-select"]}
-        aria-label="Sort by"
-        value={sortState.field}
-        onChange={(e) => setSortState({ ...sortState, field: e.target.value as LeadSortState['field'] })}
-      >
-        <option value="createdDate">Sort: Created Date</option>
-        <option value="lastActivityDate">Sort: Last Activity</option>
-        <option value="leadScore">Sort: Lead Score</option>
-      </select>
-
-      <select
-        className={ui["ui-select"]}
-        aria-label="Sort direction"
-        value={sortState.direction}
-        onChange={(e) => setSortState({ ...sortState, direction: e.target.value as LeadSortState['direction'] })}
-      >
-        <option value="desc">Descending</option>
-        <option value="asc">Ascending</option>
-      </select>
 
       {onToggleOverdue && (
         <label className={styles["lead-checkbox-row"]}>

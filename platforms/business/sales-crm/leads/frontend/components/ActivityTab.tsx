@@ -17,6 +17,21 @@ const LOGGED_COMMUNICATION_TYPES = ["Email Logged", "WhatsApp Logged", "Teams Lo
 const SOURCE_COMMUNICATION_TYPES = ["Email Sent", "Email Failed", "WhatsApp Sent", "WhatsApp Opened", "WhatsApp Failed", "Teams Share", "Teams Failed"];
 const isLoggedCommunication = (act: Activity) => LOGGED_COMMUNICATION_TYPES.includes(act.activityType);
 const isCommunicationRecord = (act: Activity) => isLoggedCommunication(act) || SOURCE_COMMUNICATION_TYPES.includes(act.activityType);
+const INTERNAL_DETAIL_KEYS = new Set([
+  "idempotencyKey",
+  "completedFollowupId",
+  "followupId",
+  "requirementId",
+  "activityId",
+  "leadId",
+]);
+
+export function visibleStageDetails(details: Activity["stageDetails"]): Array<[string, unknown]> {
+  if (!details) return [];
+  return Object.entries(details).filter(([key, value]) =>
+    !INTERNAL_DETAIL_KEYS.has(key) && !key.startsWith("_") && value !== null && value !== undefined && value !== "",
+  );
+}
 
 interface ActivityTabProps {
   activities: Activity[];
@@ -188,32 +203,13 @@ export default function ActivityTab({ activities, currentStage, onAddActivity, n
 
   return (
     <div>
-      <div className={styles["lead-tab-header"]}>
-        <h3 className={styles["lead-tab-title"]}>Lead activity history</h3>
-        <div className={styles["lead-flex-row"]}>
-          {canManageTabs && (
-            <button className={`${ui["ui-btn"]} ui-btn-outline`} onClick={() => setManagerOpen(true)}>
-              <Settings size={16} /> Manage Tabs
-            </button>
-          )}
-          {onAddActivity && (
-            <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setModalOpen(true)}>
-              + Add Activity
-            </button>
-          )}
-        </div>
-      </div>
-
-      {customTabs.length > 0 && (
+      <div className={styles["lead-activity-toolbar"]}>
         <div className={styles["lead-tab-custom-container"]}>
           {(() => {
             const allAvailable = ["all", ...customTabs.map(t => t.id)];
-            let displayOrder = tabOrder.length > 0 ? [...tabOrder] : ["all", ...customTabs.map(t => t.id)];
-            // ensure any newly added tabs that aren't in tabOrder are appended
+            let displayOrder = tabOrder.length > 0 ? [...tabOrder] : allAvailable;
             const missing = allAvailable.filter(id => !displayOrder.includes(id));
-            displayOrder = [...displayOrder, ...missing];
-            // remove deleted tabs
-            displayOrder = displayOrder.filter(id => allAvailable.includes(id));
+            displayOrder = [...displayOrder, ...missing].filter(id => allAvailable.includes(id));
 
             return displayOrder.map(id => {
               if (id === "all") {
@@ -233,7 +229,19 @@ export default function ActivityTab({ activities, currentStage, onAddActivity, n
             });
           })()}
         </div>
-      )}
+        <div className={styles["lead-activity-actions"]}>
+          {canManageTabs && (
+            <button className={`${ui["ui-btn"]} ui-btn-outline`} onClick={() => setManagerOpen(true)}>
+              <Settings size={16} /> Manage Tabs
+            </button>
+          )}
+          {onAddActivity && (
+            <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setModalOpen(true)}>
+              + Add Activity
+            </button>
+          )}
+        </div>
+      </div>
 
       {isModalOpen && onAddActivity && (
         <ActivityModal
@@ -331,17 +339,16 @@ export default function ActivityTab({ activities, currentStage, onAddActivity, n
                           </div>
                         )}
 
-                        {act.stageDetails && Object.keys(act.stageDetails).length > 0 && !isCommunicationRecord(act) && (
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px', padding: '12px', background: 'var(--color-bg-elevated)', borderRadius: 'var(--radius-md)', margin: '8px 0', border: '1px solid var(--color-border)' }}>
-                            {Object.entries(act.stageDetails).map(([key, value]) => {
-                              if (!value) return null;
+                        {visibleStageDetails(act.stageDetails).length > 0 && !isCommunicationRecord(act) && (
+                          <div className={styles["lead-activity-details"]}>
+                            {visibleStageDetails(act.stageDetails).map(([key, value]) => {
                               const stageConfig = STAGE_FORMS[act.stage as LeadStage | "Custom"];
                               const fieldConfig = stageConfig?.fields.find(f => f.key === key);
                               const label = fieldConfig ? fieldConfig.label : key;
                               return (
-                                <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                  <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', fontWeight: 500 }}>{label}</span>
-                                  <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)' }}>{value}</span>
+                                <div key={key} className={styles["lead-activity-detail"]}>
+                                  <span className={styles["lead-activity-detail-label"]}>{label}</span>
+                                  <span className={styles["lead-activity-detail-value"]}>{String(value)}</span>
                                 </div>
                               );
                             })}

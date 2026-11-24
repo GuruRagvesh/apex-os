@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
+import { CRM_ACTIVE_MEMBER_WHERE } from '../access/sales-crm-access.constants';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { SalesAccessService } from '../../../../common/services/sales-access.service';
 import { SALES_CRM_ERROR as ACCESS_ERROR } from '../access/sales-crm-access.constants';
@@ -42,6 +43,7 @@ import { CommunicationRecordView, toCommunicationRecord } from './communication-
 import { CommunicationTemplatesReader, ComposerTemplate } from './communication-templates.reader';
 import { CommunicationHistoryQueryDto } from './dto/communication-history-query.dto';
 import { CommunicationMessageDto, DispatchCommunicationDto, PreviewCommunicationDto } from './dto/dispatch-communication.dto';
+import { CRM_PERSON } from '../common/sales-crm-person';
 
 export interface DispatchResult {
   record: CommunicationRecordView;
@@ -73,7 +75,7 @@ interface ComposedMessage {
 
 type Db = Prisma.TransactionClient | PrismaService;
 
-const ACTOR_SELECT = { createdBy: { select: { id: true, name: true } } } as const;
+const ACTOR_SELECT = { createdBy: CRM_PERSON } as const;
 const normaliseBody = (value: string) => value.replace(/\r\n?/g, '\n').trim();
 
 /**
@@ -420,7 +422,7 @@ export class CommunicationsService {
     if (duplicates.length) throw this.invalidDestination('Some recipients are listed more than once.', duplicates);
     const ids = (type: string) => input.filter((r) => r.type === type).map((r) => r.id);
     const [users, teams, departments] = await Promise.all([
-      ids('user').length ? this.prisma.user.findMany({ where: { id: { in: ids('user') }, isActive: true }, select: { id: true } }) : [],
+      ids('user').length ? this.prisma.user.findMany({ where: { id: { in: ids('user') }, isActive: true, isSystemAccount: false, ...CRM_ACTIVE_MEMBER_WHERE }, select: { id: true } }) : [],
       ids('team').length ? this.prisma.team.findMany({ where: { id: { in: ids('team') }, isActive: true }, select: { id: true } }) : [],
       ids('department').length ? this.prisma.department.findMany({ where: { id: { in: ids('department') } }, select: { id: true } }) : [],
     ]);

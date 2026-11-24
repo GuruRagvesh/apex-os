@@ -55,6 +55,8 @@ export interface SalesCrmEntitlementSummary {
   actions: string[];
   scope: { level: SalesCrmScopeLevel; overridden: boolean };
   evaluatedAt: string;
+  /** CRM display name from the membership (presentation only). Absent or null: use the Apex name. */
+  displayName?: string | null;
 }
 
 export interface SalesCrmAccessConfigInput {
@@ -151,6 +153,23 @@ interface SalesCrmAccessState {
 // signed in now, came from the current generation, and /auth/me says it is
 // that same user. Anything else is dropped, so one account's answer can never
 // show (or hide) Sales CRM for another.
+/**
+ * /auth/me is already read whenever the workspace opens, on every CRM page change and when access changes. It also carries the
+ * person's Apex position, so the same answer keeps the signed-in user's position current (an approved profile change shows up
+ * without signing in again). Only the signed-in account's own answer is applied, and only when something changed.
+ */
+function syncPositionFromProfile(profile: any, userId: string) {
+  const state = useAuthStore.getState();
+  if (state.user?.id !== userId || profile?.id !== userId) return;
+  // Only fields the answer actually carries are applied: a partial or older answer never wipes what the session already holds.
+  // A real /auth/me always carries both, with null meaning Apex has none.
+  const updates: { designation?: string | null; position?: string | null } = {};
+  if ('designation' in profile) updates.designation = typeof profile.designation === 'string' ? profile.designation : null;
+  if ('position' in profile) updates.position = typeof profile.position === 'string' ? profile.position : null;
+  const changed = (Object.keys(updates) as Array<'designation' | 'position'>).some((key) => (state.user![key] ?? null) !== updates[key]);
+  if (changed) state.updateUser(updates);
+}
+
 let generation = 0;
 let inflight: { userId: string; generation: number; promise: Promise<SalesCrmEntitlementSummary | null> } | null = null;
 
@@ -186,6 +205,7 @@ export const useSalesCrmAccess = create<SalesCrmAccessState>()((set, get) => ({
           return null;
         }
         const entitlement = (profile.salesCrm ?? null) as SalesCrmEntitlementSummary | null;
+        syncPositionFromProfile(profile, userId);
         set({ entitlement, state: 'ready' });
         return entitlement;
       } catch {

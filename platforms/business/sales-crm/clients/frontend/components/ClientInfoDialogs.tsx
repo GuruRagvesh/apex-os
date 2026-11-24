@@ -6,6 +6,7 @@ import { MapPin } from "lucide-react";
 import { classifyCrmError, type ClientTrainerMapping } from "@apex/sales-crm-shared";
 import { salesCrmClientsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
+import { trainerRateKind } from "@apex/sales-crm-shared/lib/trainer-rate";
 import { contactName, formatMoney, uniqueLocations } from "../lib/client-view";
 import styles from "../styles/clients.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -84,7 +85,7 @@ export function ClientTrainersDialog({ trainers, onClose }: { trainers: ClientTr
                   <span className={styles["clients-chip"]}>{trainer.availability.replace(/_/g, " ").toLowerCase()}</span>
                 </div>
                 <div className={styles["clients-muted"]}>{trainer.technologies.slice(0, 3).join(", ") || "Corporate trainer"}</div>
-                <div>Daily rate: {trainer.dailyRate === null ? <span className={styles["clients-hidden"]}>Hidden</span> : formatMoney(trainer.dailyRate)}</div>
+                <div>Daily rate: {(() => { const kind = trainerRateKind(trainer.canViewRate, trainer.dailyRate); return kind === "value" ? formatMoney(trainer.dailyRate as string) : <span className={styles[kind === "hidden" ? "clients-hidden" : "clients-muted"]}>{kind === "hidden" ? "Hidden" : "Not recorded"}</span>; })()}</div>
               </li>
             );
           })}

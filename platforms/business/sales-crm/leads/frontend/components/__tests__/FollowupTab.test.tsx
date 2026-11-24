@@ -80,6 +80,14 @@ describe("FollowupTab: what is shown for each follow-up", () => {
     renderWithQuery(<FollowupTab lead={makeLead()} onUpdate={jest.fn()} />);
     expect(await screen.findByText("Overdue")).toBeInTheDocument();
   });
+
+  it("shows a private voice-note player and removal control when a follow-up has a recording", async () => {
+    mockApi.list.mockResolvedValue([followupRow({ voiceNote: { fileName: "voice-note.webm", mimeType: "audio/webm", sizeBytes: 1200, durationSeconds: 14 } })]);
+    renderWithQuery(<FollowupTab lead={makeLead()} onUpdate={jest.fn()} />);
+    expect(await screen.findByRole("button", { name: "Play voice note" })).toBeInTheDocument();
+    expect(screen.getByText("0:14")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+  });
 });
 
 describe("FollowupTab: adding", () => {
@@ -92,6 +100,13 @@ describe("FollowupTab: adding", () => {
     mockActions = OWNER_ACTIONS;
     rerenderWithQuery(<FollowupTab lead={makeLead({ access: { canViewContact: true, canEdit: false, isFormerOwner: true, isReadOnly: true } })} onUpdate={jest.fn()} />);
     expect(screen.queryByRole("button", { name: /Add Follow-up/i })).not.toBeInTheDocument();
+  });
+
+  it("offers an optional voice-note recorder in the add dialog", async () => {
+    renderWithQuery(<FollowupTab lead={makeLead()} onUpdate={jest.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Add Follow-up/i }));
+    expect(screen.getByRole("button", { name: "Record voice note" })).toBeInTheDocument();
+    expect(screen.getByText(/maximum 5 minutes/i)).toBeInTheDocument();
   });
 
   it("validates the date and time, then posts the follow-up with one request id and reloads the list and the lead", async () => {

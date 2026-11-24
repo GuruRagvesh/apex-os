@@ -3,7 +3,6 @@ import { AccessPolicyService } from '../../src/common/services/access-policy.ser
 import { SalesAccessService } from '../../src/common/services/sales-access.service';
 import { evaluateSalesCrmEntitlement, EntitlementProfileInput, EntitlementUserInput } from '../../src/modules/business/sales-crm/access/sales-crm-entitlement';
 import { FollowupsService } from '../../src/modules/business/sales-crm/followups/followups.service';
-import { OwnershipTransferService } from '../../src/modules/business/sales-crm/ownership/ownership-transfer.service';
 import { crmUser, leadPolicy } from '../helpers/sales-crm-wp09-fixtures';
 
 type Row = { id: string; ownerId: string; departmentId: string; deletedAt: Date | null; company: string; leadStage: string };
@@ -39,7 +38,6 @@ function build(grants: Array<{ leadId: string; userId: string }> = []) {
     },
     followUp: { findMany: jest.fn(async () => []) },
     salesCrmLeadAccessGrant: { findMany: jest.fn(async ({ where }: any) => grants.filter((g) => g.userId === where.userId).map((g) => ({ ...g, revokedAt: null }))) },
-    salesCrmOwnershipTransferRequest: { findMany: jest.fn(async () => []) },
     user: { findUnique: jest.fn(async () => ({ id: 'u2', isActive: true, departmentId: 'd1' })), findMany: jest.fn(async () => []) },
     teamMember: { findMany: jest.fn(async () => []) },
     team: { findMany: jest.fn(async () => []) },
@@ -47,10 +45,8 @@ function build(grants: Array<{ leadId: string; userId: string }> = []) {
   };
   const access = new SalesAccessService(prisma, new AccessPolicyService(prisma));
   const noop: any = {};
-  const followups = new FollowupsService(prisma, access, leadPolicy(), noop, noop, noop);
-  const resolver: any = { resolve: jest.fn(async () => []) };
-  const ownership = new OwnershipTransferService(prisma, access, leadPolicy(), resolver, noop, noop, noop, noop);
-  return { prisma, followups, ownership };
+  const followups = new FollowupsService(prisma, access, leadPolicy(), noop, noop, noop, noop);
+  return { prisma, followups };
 }
 
 describe('WP-11 record scope: 404 on hidden reads, 403 on forbidden mutations', () => {
@@ -93,19 +89,11 @@ describe('WP-11 record scope: 404 on hidden reads, 403 on forbidden mutations', 
     await expect(followups.list('elsewhere', companyAdmin)).resolves.toEqual([]);
     await expect(followups.list('archived', companyAdmin)).rejects.toBeInstanceOf(NotFoundException);
   });
-  it('ownership request: hidden lead is 404, a lead the caller can read but does not own is 403, a former owner is 403', async () => {
-    const { ownership } = build([{ leadId: 'former', userId: 'u1' }]);
-    const dto = { newOwnerId: 'u2', reason: 'move' };
-    await expect(ownership.create('elsewhere', dto, own)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(ownership.create('archived', dto, own)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(ownership.create('former', dto, own)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(ownership.create('colleague', dto, crmUser('mgr', { role: 'MANAGER', scope: { level: 'DEPARTMENT', departmentIds: ['d1'], teamIds: [] }, departmentId: 'd1' }))).rejects.toBeInstanceOf(ForbiddenException);
-  });
 });
 
 describe('WP-11 RBAC: who holds which action', () => {
   const base = (over: Partial<EntitlementUserInput>): EntitlementUserInput => ({
-    id: 'x', roleName: 'EMPLOYEE', departmentId: 'd1', isActive: true, employmentState: 'ACTIVE', accessEndsAt: null, isSystemAccount: false, departmentDefaultAccess: false, currentEmploymentPeriodId: 'p', ...over,
+    id: 'x', roleName: 'EMPLOYEE', departmentId: 'd1', isActive: true, employmentState: 'ACTIVE', accessEndsAt: null, isSystemAccount: false, crmMember: true, departmentDefaultAccess: false, currentEmploymentPeriodId: 'p', ...over,
   });
   const profile = (functions: string[], over: Partial<EntitlementProfileInput> = {}): EntitlementProfileInput => ({
     mode: 'GRANT', startsAt: null, expiresAt: null, scopeLevel: null, scopeDepartmentIds: [], scopeTeamIds: [], functions, actionOverrides: [], reason: 'test', endedAt: null, employmentPeriodId: 'p', version: 1, ...over,
@@ -114,15 +102,12 @@ describe('WP-11 RBAC: who holds which action', () => {
     evaluateSalesCrmEntitlement(base({ roleName }), profile(functions, over), { managedDepartmentIds: [], ledTeamIds: [] }, new Date()).actions as string[];
   const allow = (...names: string[]) => names.map((action) => ({ action, effect: 'ALLOW' as const }));
 
-  it('Admin and Super Admin may decide ownership requests; Manager may; Employee and Team Lead may not', () => {
-    expect(actions('ADMIN')).toContain('leads.owner.approve');
-    expect(actions('SUPER_ADMIN')).toContain('leads.owner.approve');
-    expect(actions('MANAGER')).toContain('leads.owner.approve');
-    expect(actions('EMPLOYEE')).not.toContain('leads.owner.approve');
-    expect(actions('TEAM_LEAD')).not.toContain('leads.owner.approve');
+  it('the retired approval action is not part of any entitlement', () => {
+    for (const role of ['ADMIN', 'SUPER_ADMIN', 'MANAGER', 'EMPLOYEE', 'TEAM_LEAD']) {
+      expect(actions(role)).not.toContain('leads.owner.approve');
+    }
   });
-  it('an ALLOW override cannot hand leads.owner.approve or leads.sensitive.edit to anyone else', () => {
-    expect(actions('EMPLOYEE', ['SALES'], { actionOverrides: allow('leads.owner.approve', 'leads.sensitive.edit') })).not.toEqual(expect.arrayContaining(['leads.owner.approve']));
+  it('an ALLOW override cannot hand leads.sensitive.edit to a non-admin', () => {
     expect(actions('EMPLOYEE', ['SALES'], { actionOverrides: allow('leads.sensitive.edit') })).not.toContain('leads.sensitive.edit');
     expect(actions('MANAGER', ['LEADERSHIP'], { actionOverrides: allow('leads.sensitive.edit') })).not.toContain('leads.sensitive.edit');
   });
@@ -131,19 +116,17 @@ describe('WP-11 RBAC: who holds which action', () => {
     expect(actions('SUPER_ADMIN')).toContain('leads.sensitive.edit');
     for (const role of ['MANAGER', 'TEAM_LEAD', 'EMPLOYEE', 'INTERN']) expect(actions(role)).not.toContain('leads.sensitive.edit');
   });
-  it('Interns are excluded from requesting and from deciding ownership transfers but may still manage their own follow-ups', () => {
+  it('Interns are excluded from ownership reassignment but may still manage their own follow-ups', () => {
     const intern = actions('INTERN');
     expect(intern).not.toContain('leads.reassign');
-    expect(intern).not.toContain('leads.owner.approve');
     expect(intern).toContain('followups.manage');
     expect(intern).toContain('leads.view');
   });
-  it('an explicit admin ALLOW can lift the Intern limit on requesting (existing WP-02 rule) but never on deciding', () => {
-    const withOverride = actions('INTERN', ['SALES'], { actionOverrides: allow('leads.reassign', 'leads.owner.approve') });
+  it('an explicit admin ALLOW can lift the Intern limit on reassignment', () => {
+    const withOverride = actions('INTERN', ['SALES'], { actionOverrides: allow('leads.reassign') });
     expect(withOverride).toContain('leads.reassign');
-    expect(withOverride).not.toContain('leads.owner.approve');
   });
-  it('Sales and Pre-Sales owners may request a transfer', () => {
+  it('Sales and Pre-Sales owners may directly reassign a lead', () => {
     expect(actions('EMPLOYEE', ['SALES'])).toContain('leads.reassign');
     expect(actions('EMPLOYEE', ['PRE_SALES'])).toContain('leads.reassign');
   });

@@ -1,5 +1,8 @@
 // Analytics view helpers (WP-17): the three views, the timeline presets and money formatting.
 
+/** The manager analysis row that holds new leads with no known creator in the view (it is not a person: no drill-down). */
+export const UNASSIGNED_PERSON_ID = "__unassigned__";
+
 export type AnalyticsView = "overview" | "managers" | "lifecycle";
 
 /** The 17 lead stages in the order the lifecycle grid and the stage chart use (the server uses the same list). */

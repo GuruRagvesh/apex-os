@@ -43,9 +43,14 @@ describe("Requirements and Sourcing page (the real package, not the planned pane
   it("shows the sourcing queue by default and both views to a person who has both rights", async () => {
     renderWithQuery(<RequirementsHub />);
     expect(await screen.findByRole("link", { name: "AWS bootcamp" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Requirements & Sourcing" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Requirements & Sourcing" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sourcing queue" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Fulfilled" })).toHaveAttribute("aria-pressed", "false");
+    const summary = screen.getByLabelText("Sourcing summary");
+    const controls = screen.getByLabelText("Sourcing queue controls");
+    const table = screen.getByRole("table");
+    expect(summary.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(controls.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText(/Not built yet|planned|preview/i)).not.toBeInTheDocument();
     expect(mockApi.listFulfilled).not.toHaveBeenCalled();
   });

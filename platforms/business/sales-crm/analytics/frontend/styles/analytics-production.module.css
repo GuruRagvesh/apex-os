@@ -1468,16 +1468,37 @@
   font-weight: 800;
 }
 .heatmapScroll {
+  /* Scrolls inside this box only, and only when the matrix is wider than the room. Never the page. */
+  max-width: 100%;
+  min-width: 0;
   padding-bottom: 5px;
+  overflow-x: auto;
+}
+.heatmapScroll:focus-visible {
+  outline: 2px solid var(--an-blue);
+  outline-offset: 2px;
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 .heatmap {
-  min-width: 1220px;
+  /* No minimum width here: the table width is derived from the real stage count (lib/heatmap-geometry.ts) and set inline. */
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 3px;
 }
 .heatmap th {
-  max-width: 86px;
   padding: 6px;
+  box-sizing: border-box;
+  overflow: hidden;
   color: var(--an-muted);
   font-size: 9px;
   text-align: center;
@@ -1491,21 +1512,22 @@
   transform: rotate(180deg);
 }
 .heatmap thead th:first-child {
-  min-width: 132px;
+  /* The 104px stage-name column is set by the <colgroup>; no min-width or extra padding can widen it. */
   text-align: left;
 }
 .heatmap tbody th {
-  min-width: 132px;
   text-align: left;
+  white-space: nowrap;
 }
 .heatmap td {
   padding: 0;
 }
 .heatmap td button {
-  width: 46px;
-  height: 36px;
+  box-sizing: border-box;
+  width: 56px;
+  height: 44px;
   border: 1px solid var(--an-border);
-  border-radius: 5px;
+  border-radius: 6px;
   font-size: 10px;
   font-weight: 800;
   cursor: pointer;
@@ -1513,7 +1535,28 @@
 .heatmap td button:disabled {
   cursor: default;
 }
+/* A zero cell is a quiet inset of the theme's own surface: pale in light, dark in dark. Never a fixed white or black. */
+.heatmap td button.heatmapZero {
+  background: var(--color-surface-muted, var(--an-surface-hover));
+  color: var(--an-muted);
+}
+/* A non-zero cell mixes the theme's accent into its surface by the intensity set on the element. */
+.heatmap td button.heatmapHot {
+  background: color-mix(in srgb, var(--an-blue) var(--hm-intensity, 16%), var(--an-panel));
+  color: var(--an-text);
+}
+.heatmap td button.heatmapStrong {
+  color: var(--an-text-inverse);
+}
+.heatmap td button:not(:disabled):hover {
+  border-color: var(--an-text);
+}
+.heatmap td button:focus-visible {
+  outline: 2px solid var(--an-blue);
+  outline-offset: 1px;
+}
 .numericHeatmapCard {
+  min-width: 0;
   min-height: 560px;
 }
 .heatmapHeaderActions {
@@ -1541,18 +1584,16 @@
   accent-color: var(--an-blue);
 }
 .numericHeatmap {
-  min-width: 1420px;
-  border-spacing: 5px;
+  border-spacing: 3px;
 }
 .numericHeatmap td button {
   display: grid;
   place-items: center;
   align-content: center;
-  width: 64px;
-  height: 50px;
+  width: 56px;
+  height: 44px;
   gap: 3px;
-  border-width: 1px;
-  border-radius: 7px;
+  border-radius: 6px;
 }
 .numericHeatmap td button strong,
 .heatmapTotalCell strong {
@@ -1569,27 +1610,27 @@
   line-height: 1;
   opacity: 0.76;
 }
-.numericHeatmap .heatmapBackward {
-  border: 2px solid #dc2626;
+.numericHeatmap td button.heatmapBackward {
+  border: 2px solid var(--an-red);
 }
-.numericHeatmap .heatmapConversion {
-  border: 2px solid #10b981;
+.numericHeatmap td button.heatmapConversion {
+  border: 2px solid var(--an-green);
 }
-.numericHeatmap .heatmapExit {
-  border: 2px solid #f59e0b;
+.numericHeatmap td button.heatmapExit {
+  border: 2px solid var(--an-orange);
 }
 .numericHeatmap .heatmapTotalHeading {
-  min-width: 70px;
+  white-space: nowrap;
   color: var(--an-text);
   writing-mode: horizontal-tb;
   transform: none;
 }
 .heatmapTotalCell {
-  min-width: 64px;
-  height: 50px;
+  box-sizing: border-box;
+  height: 44px;
   padding: 8px !important;
   border: 1px solid var(--an-blue-light);
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--an-blue-soft);
   color: var(--an-blue);
   text-align: center;

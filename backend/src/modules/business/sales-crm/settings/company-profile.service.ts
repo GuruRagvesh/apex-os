@@ -6,6 +6,8 @@ import { lockSettingsName } from '../common/sales-crm-row-locks';
 import { requireReason, SETTINGS_AUDIT_ENTITY } from './crm-configuration.service';
 import { SettingsVersionsQueryDto, UpdateCompanyProfileDto } from './dto/settings.dto';
 import { COMPANY_PROFILE_DOCUMENT, historyEntry, insertSnapshot, latestSnapshotVersion, listSnapshots } from './settings-documents.repository';
+import { CRM_PERSON } from '../common/sales-crm-person';
+import { crmDisplayName } from '../common/sales-crm-person';
 
 export const COMPANY_PROFILE_KEY = 'default';
 export const COMPANY_PROFILE_UPDATED_ACTION = 'crm.settings.company_profile_updated';
@@ -40,7 +42,7 @@ export class CompanyProfileService {
   constructor(private readonly prisma: PrismaService, private readonly audit: SalesCrmAuditService) {}
 
   async get() {
-    const row = await this.prisma.salesCrmCompanyProfile.findUnique({ where: { key: COMPANY_PROFILE_KEY }, include: { updatedBy: { select: { id: true, name: true } } } });
+    const row = await this.prisma.salesCrmCompanyProfile.findUnique({ where: { key: COMPANY_PROFILE_KEY }, include: { updatedBy: CRM_PERSON } });
     return row ? present(row) : { exists: false as const };
   }
 
@@ -93,7 +95,7 @@ export class CompanyProfileService {
   }
 
   private async read(db: any) {
-    const row = await db.salesCrmCompanyProfile.findUnique({ where: { key: COMPANY_PROFILE_KEY }, include: { updatedBy: { select: { id: true, name: true } } } });
+    const row = await db.salesCrmCompanyProfile.findUnique({ where: { key: COMPANY_PROFILE_KEY }, include: { updatedBy: CRM_PERSON } });
     return row ? present(row) : { exists: false as const };
   }
 }
@@ -107,6 +109,6 @@ function present(row: any) {
     exists: true as const,
     ...pickProfile(row),
     updatedAt: row.updatedAt.toISOString(),
-    updatedBy: row.updatedBy ? { id: row.updatedBy.id, name: row.updatedBy.name } : null,
+    updatedBy: row.updatedBy ? { id: row.updatedBy.id, name: crmDisplayName(row.updatedBy) ?? row.updatedBy.name } : null,
   };
 }

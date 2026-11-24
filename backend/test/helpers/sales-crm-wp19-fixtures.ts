@@ -108,7 +108,7 @@ export function communicationsKit(options: KitOptions = {}) {
   const profile = (mode: string, functions: string[]) => ({ mode, startsAt: null, expiresAt: null, scopeLevel: null, scopeDepartmentIds: [], scopeTeamIds: [], functions, actionOverrides: [], reason: null, endedAt: null, employmentPeriodId: null, version: 1 });
   const authz: any = {
     load: jest.fn(async () => ({
-      user: { id: 'u1', roleName: 'EMPLOYEE', departmentId: null, isActive: options.actorActive ?? true, departmentDefaultAccess: false, currentEmploymentPeriodId: null },
+      user: { id: 'u1', roleName: 'EMPLOYEE', departmentId: null, isActive: options.actorActive ?? true, crmMember: true, departmentDefaultAccess: false, currentEmploymentPeriodId: null },
       // A revocation is modelled as an explicit DENY profile.
       profile: actions.includes('leads.activity.create') ? profile('GRANT', ['PRE_SALES']) : profile('DENY', []),
       ctx: { managedDepartmentIds: [], ledTeamIds: [] },

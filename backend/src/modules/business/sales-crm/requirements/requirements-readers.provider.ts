@@ -4,11 +4,12 @@ import {
   ClientRequirementsReader, RequirementPage, RequirementPageQuery, RequirementSummaryRow, TrainerRequirementRow, TrainerRequirementsReader,
 } from '../common/sales-crm-requirement-read.port';
 import { RequirementAccessPolicy } from './requirement-access.policy';
+import { crmDisplayName } from '../common/sales-crm-person';
 
 const SUMMARY_SELECT = {
   id: true, code: true, title: true, status: true, clientId: true, ownerId: true, createdAt: true,
   client: { select: { companyName: true } },
-  owner: { select: { name: true } },
+  owner: { select: { name: true, salesCrmMember: { select: { displayName: true } } } },
 } as const;
 
 /**
@@ -22,7 +23,7 @@ export class RequirementsReadersProvider implements ClientRequirementsReader, Tr
   private toRow(row: any): RequirementSummaryRow {
     return {
       id: row.id, code: row.code ?? null, title: row.title, status: row.status, clientId: row.clientId ?? null, clientName: row.client?.companyName ?? null,
-      ownerId: row.ownerId ?? null, ownerName: row.owner?.name ?? null, createdAt: row.createdAt,
+      ownerId: row.ownerId ?? null, ownerName: crmDisplayName(row.owner), createdAt: row.createdAt,
     };
   }
 

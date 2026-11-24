@@ -11,8 +11,9 @@ import { CompleteClientFollowupDto } from './dto/complete-client-followup.dto';
 import { CreateClientActivityDto } from './dto/create-client-activity.dto';
 import { CreateClientFollowupDto } from './dto/create-client-followup.dto';
 import { CreateClientNoteDto } from './dto/create-client-note.dto';
+import { CRM_PERSON } from '../common/sales-crm-person';
 
-const CREATED_BY = { select: { id: true, name: true } } as const;
+const CREATED_BY = CRM_PERSON;
 
 /**
  * Client activities, notes and follow-ups (WP-13 slice 3), ported from the standalone CRM's ClientsService with the

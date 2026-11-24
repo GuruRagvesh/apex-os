@@ -46,7 +46,7 @@ export function makeDetail(over: Partial<ClientDetail> = {}): ClientDetail {
     owner: { id: "u1", name: "Omar Owner" }, ownerId: "u1",
     contacts: [{ id: "k1", firstName: "Asha", lastName: "Rao", email: "asha@acme.test", phone: "+919000000001", designation: "Head of L&D", department: null, contactType: null, isPrimary: true, isDecisionMaker: true }],
     createdAt: T0, updatedAt: T0, access: { canEdit: true },
-    trainers: [{ id: "m1", status: "ACTIVE", empanelledAt: null, trainer: { id: "t1", firstName: "Ravi", lastName: "Kumar", technologies: ["Java"], availability: "AVAILABLE", dailyRate: "15000.00" } }],
+    trainers: [{ id: "m1", status: "ACTIVE", empanelledAt: null, trainer: { id: "t1", firstName: "Ravi", lastName: "Kumar", technologies: ["Java"], availability: "AVAILABLE", dailyRate: "15000.00", canViewRate: true } }],
     activities: [{ id: "a1", activityType: "CALL", comment: "Discussed renewal", occurredAt: T0, createdBy: { id: "u1", name: "Omar Owner" } }],
     followups: [
       { id: "f1", type: "Call", nextAction: "Send proposal", comment: null, dueAt: "2099-01-01T10:00:00.000Z", status: "Pending", completedAt: null, createdBy: { id: "u1", name: "Omar Owner" }, isOverdue: false },

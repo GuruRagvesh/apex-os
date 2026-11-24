@@ -14,6 +14,8 @@ import styles from "../styles/deals.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
 const PAGE_SIZE = 25;
+/** Company, Stage, Value, Payment, Status, Expected close, Action: the empty-result row spans all of them. */
+const DEAL_COLUMN_COUNT = 7;
 
 /**
  * The Deals page (`/sales-crm/deals`, `deals.work`): the deals of the leads the person's record scope reaches, newest first,
@@ -105,31 +107,47 @@ function DealsContent({ userId }: { userId: string }) {
             {failure.kind === "forbidden" ? <ForbiddenPanel message={failure.message} /> : <ErrorPanel title="Deals could not be loaded" message={failure.message} onRetry={() => void query.refetch()} />}
           </div>
         )}
-        {data && data.items.length === 0 && <div className={styles["deal-empty"]}>{filtered ? "No deals match these filters." : "No deals have been added yet."}</div>}
-        {data && data.items.length > 0 && (
-          <ul className={styles["deal-list"]} aria-label="Deal list">
-            {data.items.map((item) => (
-              <li className={styles["deal-card"]} key={item.id}>
-                <div className={styles["deal-card-heading"]}>
-                  <div>
-                    <strong>{item.lead.company ?? "Unknown company"}</strong>
-                    <div className={styles["deal-muted"]}>Lead owner: {item.lead.ownerName ?? "–"}</div>
-                  </div>
-                  <span className={`${styles["deal-chip"]} ${styles[`deal-chip-${stageTone(item.stage)}`]}`}>{item.stage}</span>
-                </div>
-                <dl className={styles["deal-meta"]}>
-                  <div><dt>Value</dt><dd>{item.value === null ? <span className={styles["deal-hidden"]}>Hidden</span> : <strong>{formatDealAmount(item.value)}</strong>}</dd></div>
-                  <div><dt>Payment</dt><dd>{item.paymentStatus ?? "–"}</dd></div>
-                  <div><dt>Status</dt><dd>{item.status}</dd></div>
-                  <div><dt>Expected close</dt><dd>{formatDate(item.expectedCloseAt)}</dd></div>
-                </dl>
-                <div className={styles["deal-actions"]}>
-                  <Link className={styles["deal-link"]} href={`/sales-crm/leads?leadId=${encodeURIComponent(item.leadId)}`}>Open lead</Link>
-                  {item.access.canEdit && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => { setNotice(""); setEditingId(item.id); }}>Edit deal</button>}
-                </div>
-              </li>
-            ))}
-          </ul>
+        {data && (
+          <div className={styles["deal-table-wrap"]}>
+            <table className={styles["deal-table"]} aria-label="Deal list">
+              <thead>
+                <tr>
+                  <th scope="col">Company</th>
+                  <th scope="col">Stage</th>
+                  <th scope="col">Value</th>
+                  <th scope="col">Payment</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Expected close</th>
+                  <th scope="col">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.length === 0 ? (
+                  <tr>
+                    <td colSpan={DEAL_COLUMN_COUNT} className={styles["deal-empty"]}>{filtered ? "No deals match these filters." : "No deals have been added yet."}</td>
+                  </tr>
+                ) : data.items.map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      <strong className={styles["deal-company"]}>{item.lead.company ?? "Unknown company"}</strong>
+                      <div className={styles["deal-muted"]}>Lead owner: {item.lead.ownerName ?? "–"}</div>
+                    </td>
+                    <td><span className={`${styles["deal-chip"]} ${styles[`deal-chip-${stageTone(item.stage)}`]}`}>{item.stage}</span></td>
+                    <td>{item.value === null ? <span className={styles["deal-hidden"]}>Hidden</span> : <strong>{formatDealAmount(item.value)}</strong>}</td>
+                    <td>{item.paymentStatus ?? "–"}</td>
+                    <td>{item.status}</td>
+                    <td>{formatDate(item.expectedCloseAt)}</td>
+                    <td>
+                      <div className={styles["deal-actions"]}>
+                        <Link className={styles["deal-link"]} href={`/sales-crm/leads?leadId=${encodeURIComponent(item.leadId)}`}>Open lead</Link>
+                        {item.access.canEdit && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => { setNotice(""); setEditingId(item.id); }}>Edit deal</button>}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
         {data && data.total > PAGE_SIZE && (
           <div className={styles["deal-pager"]}>

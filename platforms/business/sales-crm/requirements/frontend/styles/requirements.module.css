@@ -31,6 +31,34 @@
 .req-toolbar-search { flex: 1 1 220px; min-width: 0; }
 .req-toolbar-search input { width: 100%; }
 .req-toolbar-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.req-header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2); }
+.req-queue-toolbar { display: grid; grid-template-columns: minmax(360px, 1fr) auto auto; align-items: end; column-gap: clamp(var(--space-4), 4vw, var(--space-8)); row-gap: var(--space-3); padding: var(--space-3); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.req-queue-filters { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(150px, 1fr); align-items: end; gap: var(--space-3); min-width: 0; }
+.req-queue-navigation { display: flex; align-items: flex-end; justify-content: center; }
+.req-filter-status, .req-filter-search { min-width: 0; }
+.req-filter-status select, .req-filter-search input { width: 100%; }
+.req-fulfilled-toolbar { display: grid; grid-template-columns: minmax(320px, 1fr) auto; align-items: end; gap: clamp(var(--space-4), 4vw, var(--space-8)); padding: var(--space-4); border-bottom: 1px solid var(--color-border); }
+.req-fulfilled-search { min-width: 0; }
+.req-fulfilled-search input { width: 100%; }
+.req-fulfilled-actions { display: flex; flex-wrap: nowrap; align-items: flex-end; justify-content: flex-end; gap: var(--space-2); }
+
+/* One control height for the Requirements toolbars (Sourcing queue / Fulfilled switch, New requirement, Table / Cards, search, filters). */
+.req-fulfilled-toolbar, .req-queue-toolbar { --req-control-height: 44px; }
+.req-fulfilled-search input,
+.req-filter-search input,
+.req-filter-status select,
+.req-fulfilled-actions > button,
+.req-fulfilled-toolbar .req-view-tabs button,
+.req-queue-toolbar .req-view-tabs button,
+.req-view-toggle button { box-sizing: border-box; height: var(--req-control-height); min-height: var(--req-control-height); }
+.req-fulfilled-search input,
+.req-filter-search input,
+.req-filter-status select,
+.req-fulfilled-actions > button,
+.req-fulfilled-toolbar .req-view-tabs button,
+.req-queue-toolbar .req-view-tabs button { border-radius: var(--radius-md); }
+.req-fulfilled-actions > button { padding-block: 0; }
+.req-fulfilled-toolbar .req-view-tabs, .req-queue-toolbar .req-view-tabs { flex-wrap: wrap; align-items: flex-end; }
 
 .req-notice { margin: 0; }
 
@@ -67,7 +95,7 @@
 .req-inline-action:hover { text-decoration: underline; }
 .req-inline-action:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
-.req-view-toggle { display: inline-flex; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
+.req-view-toggle { display: inline-flex; outline: 1px solid var(--color-border); outline-offset: -1px; border-radius: var(--radius-md); overflow: hidden; } /* an inset outline, not a border, so the toggle is exactly one control height */
 .req-view-toggle button { background: transparent; border: 0; color: var(--color-text-secondary); padding: var(--space-2) var(--space-3); cursor: pointer; min-height: 36px; min-width: 40px; }
 .req-view-toggle button[aria-pressed="true"] { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; }
 .req-view-toggle button:focus-visible,
@@ -102,7 +130,7 @@
 .req-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); font-size: var(--text-sm); color: var(--color-text-secondary); }
 .req-pager-buttons { display: flex; gap: var(--space-2); }
 
-.req-empty { padding: var(--space-6); text-align: center; color: var(--color-text-muted); }
+.req-empty, .req-table td.req-empty { padding: var(--space-6); text-align: center; color: var(--color-text-muted); }
 
 /* Detail */
 .req-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
@@ -143,6 +171,11 @@
 @media (max-width: 1023px) {
   .req-page { padding: var(--space-3); }
   .req-sourcing-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .req-queue-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .req-queue-navigation { justify-content: flex-end; }
+  .req-view-toggle { grid-column: 2; }
+  .req-fulfilled-toolbar { grid-template-columns: minmax(240px, 1fr) auto; }
+  .req-fulfilled-actions { flex-wrap: wrap; }
 }
 
 /* Phones and tablets: 44px targets. */
@@ -202,4 +235,16 @@
 
 @media (max-width: 639px) {
   .req-sourcing-summary { grid-template-columns: 1fr; }
+  .req-queue-toolbar { grid-template-columns: 1fr; }
+  .req-queue-filters { grid-template-columns: 1fr; }
+  .req-queue-navigation { justify-content: stretch; }
+  .req-queue-navigation .req-view-tabs { width: 100%; }
+  .req-queue-navigation .req-view-tabs button { flex: 1; }
+  .req-view-toggle { width: 100%; }
+  .req-view-toggle { grid-column: 1; }
+  .req-view-toggle button { flex: 1; }
+  .req-fulfilled-toolbar { grid-template-columns: 1fr; }
+  .req-fulfilled-actions { justify-content: stretch; }
+  .req-fulfilled-actions .req-view-tabs { flex: 1 1 auto; }
+  .req-fulfilled-actions > button { flex: 1 1 auto; }
 }

@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service';
+import { CRM_ACTIVE_MEMBER_WHERE } from '../access/sales-crm-access.constants';
 import { SalesCrmAuthorizationService } from '../access/sales-crm-authorization.service';
 import { SalesCrmEntitlement } from '../access/sales-crm-entitlement';
 import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
@@ -62,15 +63,15 @@ export class SourcingOwnerEligibilityService {
     const limit = Math.min(Math.max(Math.trunc(options.limit ?? SOURCING_OWNER_DEFAULT_LIMIT) || SOURCING_OWNER_DEFAULT_LIMIT, 1), SOURCING_OWNER_MAX_LIMIT);
     const search = options.search?.trim();
     const candidates = await this.prisma.user.findMany({
-      where: { isActive: true, isSystemAccount: false, ...(search ? { name: { contains: search, mode: 'insensitive' as const } } : {}) },
-      select: { id: true, name: true, department: { select: { name: true } } },
+      where: { isActive: true, isSystemAccount: false, ...CRM_ACTIVE_MEMBER_WHERE, ...(search ? { name: { contains: search, mode: 'insensitive' as const } } : {}) },
+      select: { id: true, name: true, department: { select: { name: true } }, salesCrmMember: { select: { displayName: true, department: { select: { name: true } } } } },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
     const eligible: EligibleSourcingOwner[] = [];
     for (let i = 0; i < candidates.length && eligible.length < limit; i += SNAPSHOT_BATCH) {
       const batch = candidates.slice(i, i + SNAPSHOT_BATCH);
       const results = await Promise.all(batch.map(async (candidate) => (this.qualifies(await this.authz.snapshot(candidate.id)) ? candidate : null)));
-      for (const candidate of results) if (candidate && eligible.length < limit) eligible.push({ id: candidate.id, name: candidate.name, department: candidate.department?.name ?? null });
+      for (const candidate of results) if (candidate && eligible.length < limit) eligible.push({ id: candidate.id, name: candidate.salesCrmMember?.displayName || candidate.name, department: candidate.salesCrmMember?.department?.name ?? candidate.department?.name ?? null });
     }
     return eligible;
   }

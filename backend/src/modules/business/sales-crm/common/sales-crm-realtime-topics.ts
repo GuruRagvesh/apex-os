@@ -6,7 +6,7 @@ import { SALES_CRM_LIFECYCLE_EVENTS, SalesCrmLifecycleEntity, SalesCrmLifecycleE
  * authorized API; it never carries record data.
  */
 export const SALES_CRM_TOPICS = [
-  'leads', 'lead-owners', 'followups', 'ownership', 'requirements', 'deals', 'clients', 'trainers',
+  'leads', 'lead-owners', 'followups', 'requirements', 'deals', 'clients', 'trainers',
   'database', 'dashboard', 'analytics', 'settings', 'audit', 'communications', 'access',
 ] as const;
 export type SalesCrmTopic = typeof SALES_CRM_TOPICS[number];
@@ -27,11 +27,8 @@ export const SALES_CRM_ENTITY_TOPICS: Readonly<Record<SalesCrmLifecycleEntity, r
 
 /** Per-code topics where the plan's catalogue (section 6) differs from the entity default. */
 const EVENT_TOPICS: Partial<Record<SalesCrmLifecycleEventCode, readonly SalesCrmTopic[]>> = {
-  'lead.transferred': ['leads', 'ownership'],
-  'lead.owner_changed': ['ownership', 'leads', 'lead-owners'],
-  'lead.owner_transfer_requested': ['ownership', 'leads'],
-  'lead.owner_transfer_partially_approved': ['ownership', 'leads'],
-  'lead.owner_transfer_rejected': ['ownership', 'leads'],
+  'lead.transferred': ['leads', 'lead-owners'],
+  'lead.owner_changed': ['leads', 'lead-owners'],
   'lead.communication_logged': ['leads', 'communications'],
   'requirement.received': ['requirements', 'leads', 'dashboard'],
   'requirement.matched': ['requirements'],

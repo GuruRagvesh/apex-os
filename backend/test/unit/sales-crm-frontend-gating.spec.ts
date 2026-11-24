@@ -13,7 +13,7 @@ const read = (p: string) => readFileSync(resolve(root, p), 'utf8');
 const NOW = new Date('2026-11-02T06:30:00.000Z');
 const user = (over: Partial<EntitlementUserInput> = {}): EntitlementUserInput => ({
   id: 'u', roleName: 'EMPLOYEE', departmentId: 'd', isActive: true, employmentState: 'ACTIVE', accessEndsAt: null,
-  isSystemAccount: false, departmentDefaultAccess: true, currentEmploymentPeriodId: 'p1', ...over,
+  isSystemAccount: false, crmMember: true, departmentDefaultAccess: true, currentEmploymentPeriodId: 'p1', ...over,
 });
 const withFunctions = (functions: string[], over: Partial<EntitlementUserInput> = {}) => publicEntitlement(evaluateSalesCrmEntitlement(user(over), {
   mode: 'DERIVED', startsAt: null, expiresAt: null, scopeLevel: null, scopeDepartmentIds: [], scopeTeamIds: [], functions,
@@ -23,7 +23,7 @@ const open = (e: any) => CRM_ROUTES.filter((r) => canOpenRoute(r, e)).map((r) =>
 
 describe('Sales CRM navigation from the backend entitlement', () => {
   it('no workspace access opens nothing', () => {
-    expect(open(publicEntitlement(evaluateSalesCrmEntitlement(user({ departmentDefaultAccess: false }), null, { managedDepartmentIds: [], ledTeamIds: [] }, NOW)))).toEqual([]);
+    expect(open(publicEntitlement(evaluateSalesCrmEntitlement(user({ crmMember: true, departmentDefaultAccess: false }), null, { managedDepartmentIds: [], ledTeamIds: [] }, NOW)))).toEqual([]);
     expect(open(null)).toEqual([]);
   });
   it('workspace without functions opens only the dashboard', () => {
@@ -43,7 +43,7 @@ describe('Sales CRM navigation from the backend entitlement', () => {
     expect(e.actions).not.toContain('crm.access.admin');
   });
   it('Admin opens everything and keeps the labelled preview of unmigrated pages', () => {
-    const admin = publicEntitlement(evaluateSalesCrmEntitlement(user({ roleName: 'ADMIN', departmentDefaultAccess: false }), null, { managedDepartmentIds: [], ledTeamIds: [] }, NOW));
+    const admin = publicEntitlement(evaluateSalesCrmEntitlement(user({ roleName: 'ADMIN', crmMember: true, departmentDefaultAccess: false }), null, { managedDepartmentIds: [], ledTeamIds: [] }, NOW));
     expect(open(admin)).toHaveLength(CRM_ROUTES.length);
     expect(seesUnmigratedPreview(admin)).toBe(true);
     expect(seesUnmigratedPreview(withFunctions(['SALES']))).toBe(false);

@@ -10,6 +10,7 @@ import { getLocalTomorrowISO, isStrictFutureDate } from "../../shared/types/date
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
 import FollowupCompleteDialog from "./FollowupCompleteDialog";
 import FollowupEditDialog from "./FollowupEditDialog";
+import { VoiceNotePlayer, VoiceNoteRecorder, voiceNoteFile, type VoiceRecording } from "./VoiceNote";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -41,6 +42,9 @@ function AddFollowupDialog({ lead, onClose, onSaved }: { lead: Lead; onClose: ()
   const [comment, setComment] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [voiceRecording, setVoiceRecording] = useState<VoiceRecording | null>(null);
+  // Set once the follow-up exists; a failed voice upload is then retried alone and never creates a second follow-up.
+  const [createdId, setCreatedId] = useState<string | null>(null);
 
   const save = async () => {
     if (saving) return;
@@ -53,14 +57,29 @@ function AddFollowupDialog({ lead, onClose, onSaved }: { lead: Lead; onClose: ()
 
     setSaving(true);
     try {
-      await salesCrmFollowupsApi.create(lead.id, {
-        type,
-        nextAction: nextAction.trim() || undefined,
-        note: comment.trim() || undefined,
-        followupDate: date,
-        followupTime: time,
-        creationRequestId,
-      });
+      let id = createdId;
+      if (!id) {
+        const created: any = await salesCrmFollowupsApi.create(lead.id, {
+          type,
+          nextAction: nextAction.trim() || undefined,
+          note: comment.trim() || undefined,
+          followupDate: date,
+          followupTime: time,
+          creationRequestId,
+        });
+        id = created.id as string;
+        setCreatedId(id);
+      }
+      if (voiceRecording) {
+        try {
+          await salesCrmFollowupsApi.uploadVoiceNote(lead.id, id, voiceNoteFile(voiceRecording), voiceRecording.durationSeconds);
+        } catch (err) {
+          const failure = classifyCrmError(err);
+          if (failure.kind !== "cancelled") setErrors({ form: `The follow-up was saved, but its voice note was not uploaded. ${failure.message} Retry the upload, or continue without the voice note.` });
+          setSaving(false);
+          return;
+        }
+      }
       onSaved();
     } catch (err) {
       const failure = classifyCrmError(err);
@@ -73,13 +92,13 @@ function AddFollowupDialog({ lead, onClose, onSaved }: { lead: Lead; onClose: ()
     <CrmDialog
       id="followup-add"
       title="Add Follow-up"
-      onClose={onClose}
+      onClose={createdId ? onSaved : onClose}
       busy={saving}
       requiredAction="followups.manage"
       footer={
         <>
-          <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={onClose} disabled={saving}>Cancel</button>
-          <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save Follow-up"}</button>
+          <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={createdId ? onSaved : onClose} disabled={saving}>{createdId ? "Continue without voice note" : "Cancel"}</button>
+          <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => void save()} disabled={saving}>{saving ? (voiceRecording ? "Saving and uploading…" : "Saving…") : createdId ? "Retry voice upload" : "Save Follow-up"}</button>
         </>
       }
     >
@@ -112,6 +131,7 @@ function AddFollowupDialog({ lead, onClose, onSaved }: { lead: Lead; onClose: ()
         <label className={ui["ui-label"]} htmlFor="followup-comment">Comment</label>
         <input id="followup-comment" type="text" maxLength={5000} className={ui["ui-input"]} placeholder="Comment" value={comment} onChange={(e) => setComment(e.target.value)} disabled={saving} />
       </div>
+      <VoiceNoteRecorder disabled={saving} onChange={setVoiceRecording} />
     </CrmDialog>
   );
 }
@@ -143,10 +163,12 @@ export default function FollowupTab({ lead, onUpdate }: { lead: Lead; onUpdate: 
     setAdding(false); setCompleting(null); setEditing(null); setDeleting(null); setDeleteError(""); setNotice("");
   }
 
+  const sharedOnly = Boolean(lead.access?.isSharedOnly);
   const followupsKey = ["sales-crm", "followups", userId, lead.id] as const;
   const query = useQuery({
     queryKey: followupsKey,
-    enabled: Boolean(userId),
+    // A lead visible only through the shared directory has no follow-up route for this viewer; its (redacted) follow-ups arrive with the lead.
+    enabled: Boolean(userId) && !sharedOnly,
     retry: false,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => (await salesCrmFollowupsApi.list(lead.id, signal)).map(mapBackendFollowUp),
@@ -159,7 +181,7 @@ export default function FollowupTab({ lead, onUpdate }: { lead: Lead; onUpdate: 
     onUpdate(lead);
   };
 
-  const followups = query.data ?? [];
+  const followups = sharedOnly ? lead.followups ?? [] : query.data ?? [];
   const failure = query.error ? classifyCrmError(query.error) : null;
 
   const sorted = [...followups].sort((a, b) => {
@@ -231,6 +253,18 @@ export default function FollowupTab({ lead, onUpdate }: { lead: Lead; onUpdate: 
                           </div>
                         )}
 
+                        {(f.voiceNote || canAdd) && (
+                          <VoiceNotePlayer
+                            hasNote={Boolean(f.voiceNote)}
+                            leadId={lead.id}
+                            followupId={f.id}
+                            durationSeconds={f.voiceNote?.durationSeconds ?? null}
+                            canRemove={canAdd}
+                            onRemoved={() => changed("Voice note removed.")}
+                            onReplaced={() => changed(f.voiceNote ? "Voice note replaced." : "Voice note added.")}
+                          />
+                        )}
+
                         <div className={styles["lead-timeline-meta"]}>
                           <div className={styles["lead-timeline-meta-item"]}>
                             <span className="ui-text-muted">Status:</span>
@@ -280,9 +314,8 @@ export default function FollowupTab({ lead, onUpdate }: { lead: Lead; onUpdate: 
   };
 
   return (
-    <div>
+    <div className={styles["lead-followup-tab"]}>
       <div className={styles["lead-tab-header"]}>
-        <h3 className={styles["lead-tab-title"]}>Follow-up tracker</h3>
         {canAdd && (
           <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setAdding(true)}>
             + Add Follow-up

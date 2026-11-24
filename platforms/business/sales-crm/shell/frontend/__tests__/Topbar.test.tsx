@@ -15,9 +15,11 @@ import { SALES_CRM_SAFE_PATHS } from "@apex/sales-crm-shared/api";
 const push = jest.fn();
 const replace = jest.fn();
 const logout = jest.fn();
+const setTheme = jest.fn();
+const getCurrentPosition = jest.fn();
 let mockPath = "/sales-crm/leads";
 let mockSearchParams = new URLSearchParams();
-let mockUser: any = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN", designation: "Account Manager" };
+let mockUser: any = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN", designation: "Account Manager", position: "Account Manager" };
 let mockEntitlement: { hasWorkspaceAccess: boolean; actions: string[]; functions: string[] } | null = null;
 const dialogProps: any[] = [];
 
@@ -41,7 +43,7 @@ jest.mock("../../../shared/frontend/components/ImportWorkflowDialog", () => ({
   __esModule: true,
   default: (props: any) => { dialogProps.push(props); return <div role="dialog" aria-label={props.title} data-testid="lead-import-dialog" />; },
 }));
-jest.mock("../lib/theme", () => ({ useTheme: () => ({ theme: "light", setTheme: jest.fn() }) }));
+jest.mock("../lib/theme", () => ({ useTheme: () => ({ theme: "light", setTheme }) }));
 
 const entitle = (actions: string[], functions: string[] = ["SALES"], hasWorkspaceAccess = true) => { mockEntitlement = { hasWorkspaceAccess, actions: ["crm.workspace.open", ...actions], functions }; };
 const renderTopbar = (props: Record<string, unknown> = {}) => render(<Topbar onToggleMobile={jest.fn()} {...props} />);
@@ -53,9 +55,10 @@ beforeEach(() => {
   dialogProps.length = 0;
   mockPath = "/sales-crm/leads";
   mockSearchParams = new URLSearchParams();
-  mockUser = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN", designation: "Account Manager" };
+  mockUser = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN", designation: "Account Manager", position: "Account Manager" };
   mockEntitlement = null;
   localStorage.clear();
+  Object.defineProperty(navigator, "geolocation", { configurable: true, value: { getCurrentPosition } });
 });
 
 describe("F-U11 import entry", () => {
@@ -321,23 +324,21 @@ describe("F-U12 browser-only behaviour is gone", () => {
     setItem.mockRestore();
   });
 
-  it("the source neither imports nor calls logAction, and holds no mock bell, local-data badge or dead entries", () => {
+  it("the source neither imports nor calls logAction, and holds no mock bell, local-data badge or location storage", () => {
     const source = readSource("components", "Topbar.tsx");
     expect(source).not.toMatch(/logAction/);
     expect(source).not.toMatch(/salescrm_audit_logs|localStorage|sessionStorage/);
     expect(source).not.toMatch(/Mock notifications|New lead assigned|Maintenance at 10 PM|Mark all read|markNotificationsRead/);
-    expect(source).not.toMatch(/Phase 1|Local data|showsLocalData|Location feature|MapPin/);
+    expect(source).not.toMatch(/Phase 1|Local data|showsLocalData|user-location-store/);
     expect(source).not.toMatch(/ROLE_LABELS/);
   });
 
-  it("renders no mock bell rows, local-data badge, location entry or permission-refusal modal", () => {
+  it("renders no mock bell rows, local-data badge or permission-refusal modal", () => {
     mockPath = "/sales-crm/analytics";
     entitle([]);
     renderTopbar();
-    for (const text of [/Phase 1/, /Local data/, /New lead assigned/, /Maintenance at 10 PM/, /Location/, /do not have permission/i]) expect(screen.queryByText(text)).not.toBeInTheDocument();
+    for (const text of [/Phase 1/, /Local data/, /New lead assigned/, /Maintenance at 10 PM/, /do not have permission/i]) expect(screen.queryByText(text)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Notifications/ })).not.toBeInTheDocument(); // no bell of its own
-    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-    expect(screen.queryByRole("menuitem", { name: /Location/ })).not.toBeInTheDocument();
   });
 });
 
@@ -354,16 +355,27 @@ describe("the injected bell slot and the account label", () => {
 
   it("shows the person's position and never exposes CRM functions or the access role", () => {
     entitle([], ["SALES", "PRE_SALES"]);
-    mockUser = { ...mockUser, role: "SUPER_ADMIN", designation: "Regional Sales Head" };
+    mockUser = { ...mockUser, role: "SUPER_ADMIN", designation: "Regional Sales Head", position: "Regional Sales Head" };
     renderTopbar();
     expect(screen.getByText("Regional Sales Head")).toBeInTheDocument();
     expect(screen.queryByText("Sales, Pre-Sales")).not.toBeInTheDocument();
     expect(screen.queryByText(/Super Admin|Administrator|Employee/i)).not.toBeInTheDocument();
   });
 
+  it("shows the CRM display name together with the business position, and neither the Apex name nor the access role", () => {
+    entitle([], ["SALES"]);
+    // useAuth already resolves the CRM name server-side projection (see crm-display-name.test.tsx); the topbar just renders it.
+    mockUser = { ...mockUser, name: "Subrat Admin", role: "SUPER_ADMIN", designation: "Founder", position: "Founder" };
+    renderTopbar();
+    expect(screen.getAllByText("Subrat Admin").length).toBeGreaterThan(0);
+    expect(screen.getByText("Founder")).toBeInTheDocument();
+    expect(screen.queryByText(/Subrat SuperAdmin/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/SUPER ADMIN|Super Admin/)).not.toBeInTheDocument();
+  });
+
   it("uses an honest position fallback and still hides functions when designation is absent", () => {
     entitle([], ["SALES", "PRE_SALES", "LEADERSHIP"]);
-    mockUser = { ...mockUser, designation: null };
+    mockUser = { ...mockUser, designation: null, position: null };
     renderTopbar();
     expect(screen.getByText("Position not set")).toBeInTheDocument();
     expect(screen.queryByText(/Sales|Pre-Sales|Leadership/)).not.toBeInTheDocument();
@@ -392,7 +404,7 @@ describe("F-U14 account menu", () => {
     expect(button).toHaveAttribute("aria-expanded", "true");
     const menu = screen.getByRole("menu", { name: "Account" });
     expect(menu).toHaveAttribute("id", button.getAttribute("aria-controls"));
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual(["My Profile", "My Dashboards", "Settings", "Log out"]);
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual(["My Profile", "Refresh Location", "My Dashboards", "Settings", "Log out"]);
   });
 
   it("opening focuses the first item; ArrowDown/ArrowUp move and wrap; Home and End jump", () => {
@@ -403,10 +415,10 @@ describe("F-U14 account menu", () => {
     expect(items[0]).toHaveFocus();
     fireEvent.keyDown(items[0], { key: "ArrowDown" }); expect(items[1]).toHaveFocus();
     fireEvent.keyDown(items[1], { key: "ArrowDown" }); expect(items[2]).toHaveFocus();
-    fireEvent.keyDown(items[2], { key: "End" }); expect(items[3]).toHaveFocus();
-    fireEvent.keyDown(items[3], { key: "ArrowDown" }); expect(items[0]).toHaveFocus(); // wraps
-    fireEvent.keyDown(items[0], { key: "ArrowUp" }); expect(items[3]).toHaveFocus(); // wraps back
-    fireEvent.keyDown(items[3], { key: "Home" }); expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[2], { key: "End" }); expect(items[4]).toHaveFocus();
+    fireEvent.keyDown(items[4], { key: "ArrowDown" }); expect(items[0]).toHaveFocus(); // wraps
+    fireEvent.keyDown(items[0], { key: "ArrowUp" }); expect(items[4]).toHaveFocus(); // wraps back
+    fireEvent.keyDown(items[4], { key: "Home" }); expect(items[0]).toHaveFocus();
   });
 
   it("ArrowDown on the closed button opens it on the first item and ArrowUp on the last", () => {
@@ -419,7 +431,37 @@ describe("F-U14 account menu", () => {
     fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
     expect(button).toHaveFocus();
     fireEvent.keyDown(button, { key: "ArrowUp" });
-    expect(screen.getAllByRole("menuitem")[3]).toHaveFocus();
+    expect(screen.getAllByRole("menuitem")[4]).toHaveFocus();
+  });
+
+  it("refreshes the current device location without persisting coordinates", async () => {
+    getCurrentPosition.mockImplementationOnce((success: PositionCallback) => success({
+      coords: { latitude: 18.5204, longitude: 73.8567, accuracy: 12.4 },
+      timestamp: Date.now(),
+    } as GeolocationPosition));
+    const refreshed = jest.fn();
+    window.addEventListener("salescrm:location-refreshed", refreshed);
+    const setItem = jest.spyOn(Storage.prototype, "setItem");
+    entitle([]);
+    renderTopbar();
+    open();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Refresh Location" }));
+    expect(getCurrentPosition).toHaveBeenCalledWith(expect.any(Function), expect.any(Function), { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 });
+    expect(await screen.findByRole("status")).toHaveTextContent("Location refreshed · accuracy 12 m");
+    expect((refreshed.mock.calls[0][0] as CustomEvent).detail).toMatchObject({ latitude: 18.5204, longitude: 73.8567, accuracy: 12.4 });
+    expect(setItem).not.toHaveBeenCalled();
+    setItem.mockRestore();
+    window.removeEventListener("salescrm:location-refreshed", refreshed);
+  });
+
+  it("reports a denied location permission and keeps the account menu usable", async () => {
+    getCurrentPosition.mockImplementationOnce((_success: PositionCallback, failure: PositionErrorCallback) => failure({ code: 1 } as GeolocationPositionError));
+    entitle([]);
+    renderTopbar();
+    open();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Refresh Location" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Location permission was denied.");
+    expect(screen.getByRole("menuitem", { name: "Refresh Location" })).toBeEnabled();
   });
 
   it("Escape closes the menu and returns focus to its button", () => {

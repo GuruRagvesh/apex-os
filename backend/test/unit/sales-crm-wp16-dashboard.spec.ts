@@ -20,7 +20,7 @@ import { DashboardQueryDto } from '../../src/modules/business/sales-crm/dashboar
 const NOW = new Date('2026-11-18T05:00:00.000Z'); // Wednesday 10:30 in Asia/Kolkata
 const KOLKATA = 'Asia/Kolkata';
 const lead = (id: string, over: Partial<DashLead> = {}): DashLead => ({ id, ownerId: 'u1', ownerName: 'Omar', company: `Co ${id}`, poc: `Poc ${id}`, leadStage: 'Level 2', createdAt: new Date('2026-11-10T05:00:00Z'), ...over });
-const deal = (id: string, leadId: string, stage: string, amount: string, leadOwnerId: string | null = 'u1'): DashDeal => ({ id, leadId, leadOwnerId, stage, amount: new Prisma.Decimal(amount) });
+const deal = (id: string, leadId: string, stage: string, amount: string, leadOwnerId: string | null = 'u1', wonAt: Date | null = null): DashDeal => ({ id, leadId, leadOwnerId, stage, amount: new Prisma.Decimal(amount), wonAt });
 const req = (id: string, leadId: string, status: string, createdById: string | null = 'u1', createdByName: string | null = 'Omar'): DashRequirement => ({ id, leadId, status, createdById, createdByName });
 const fu = (id: string, leadId: string, type: string, dueAt: string, over: Partial<DashFollowup> = {}): DashFollowup => ({ id, leadId, type, nextAction: `Do ${id}`, status: 'Pending', dueAt: new Date(dueAt), createdById: 'u1', createdByName: 'Omar', ...over });
 const SEE_ALL = { canViewAll: true, actorId: 'u1' };
@@ -100,12 +100,30 @@ describe('WP-16 D01-D10 (summary formulas, ported unchanged)', () => {
   it('D07 revenue is the Won total, with no wonAt filter', () => {
     expect(summary.revenue).toBe(5700.55);
   });
+  it('adds a truthful current-year quarterly revenue trend without dropping older or undated wins from total revenue', () => {
+    const trend = computeSummary({
+      leads,
+      deals: [
+        deal('q1', 'a', 'Won', '10', 'u1', new Date('2026-02-01T00:00:00Z')),
+        deal('q4', 'b', 'Won', '40', 'u1', new Date('2026-11-01T00:00:00Z')),
+        deal('old', 'c', 'Won', '5', 'u1', new Date('2025-12-31T00:00:00Z')),
+        deal('undated', 'd', 'Won', '2'),
+      ],
+      requirements: [], rule: SEE_ALL, now: NOW,
+    });
+    expect(trend.revenue).toBe(57);
+    expect(trend.revenueTrendYear).toBe(2026);
+    expect(trend.revenueTrend).toEqual([{ label: 'Q1', value: 10 }, { label: 'Q2', value: 0 }, { label: 'Q3', value: 0 }, { label: 'Q4', value: 40 }]);
+    expect(trend.revenueTrendExcludedDeals).toBe(2);
+  });
   it('D08 captured is leads with a requirement or at Level 4(A); D09 follows the source statuses (Requirement Received is in progress, never new)', () => {
     expect(summary.requirementsCaptured).toEqual({ total: 4, new: 1, inProgress: 2, converted: 1 });
   });
   it('D10 groups the stages in the source order and marks the first open group holding the maximum', () => {
     const funnel = computeFunnel([lead('x', { leadStage: 'Level 2' }), lead('y', { leadStage: 'Level 2' }), lead('z', { leadStage: 'Cold' }), lead('w', { leadStage: 'Hold' }), lead('v', { leadStage: 'Hold' }), lead('u', { leadStage: 'Hold' })]);
     expect(funnel.map((g) => g.groupName)).toEqual(['Created / Cold', 'Level 0 / Level 1', 'Level 2', 'Level 3', 'Level 4 / Level 4(A)', 'Level 5 / Level 6', 'Closed']);
+    expect(funnel[0].stages).toEqual(['Created', 'Cold']);
+    expect(funnel[6].stages).toEqual(['Closed', 'Invalid', 'Hold']);
     expect(funnel.map((g) => g.count)).toEqual([1, 0, 2, 0, 0, 0, 3]);
     expect(funnel.filter((g) => g.isBottleneck).map((g) => g.groupName)).toEqual(['Level 2']); // Closed holds more but never counts
     expect(funnel[0]).toMatchObject({ meaning: 'New or unengaged', color: '#93C5FD' });
@@ -229,9 +247,11 @@ describe('WP-16 D12 duplicate attempts: rows are counted once each and never mer
   const run = async (legacy: any[], current: any[]) => {
     const prisma: any = {
       lead: { findMany: async () => [] }, deal: { findMany: async () => [] }, requirement: { findMany: async () => [] }, followUp: { findMany: async () => [] },
+      // Owner rows are the permitted ACTIVE CRM members; every person in these fixtures is one.
+      user: { findMany: jest.fn(async ({ where }: any) => ['u1', 'u2'].filter((id) => !where.id?.in || where.id.in.includes(id)).map((id) => ({ id, name: `User ${id}`, salesCrmMember: { displayName: null } }))) },
       salesCrmLegacyAuditLog: { findMany: jest.fn(async () => legacy) }, activityLog: { findMany: jest.fn(async () => current) },
     };
-    const access: any = { buildLeadWhereForUser: async () => ({}), buildAuditWhere: async () => ({}) }; // company-wide audit scope
+    const access: any = { buildLeadWhereForUser: async () => ({}), buildAuditWhere: async () => ({}), resolveEffectiveScope: async () => ({ level: 'COMPANY', departmentIds: [], userIds: ['admin1'] }) }; // company-wide scope and audit scope
     const rows: any[] = await new DashboardService(prisma, access).ownerPerformance({ mode: 'team', dateRange: 'all' } as any, { id: 'admin1' });
     return { rows, prisma };
   };
@@ -272,7 +292,7 @@ describe('WP-16 API: guard, query validation and read-only behaviour', () => {
   const reads: string[] = [];
   const recorder = (kind: string) => new Proxy({}, { get: (_t, method: string) => async (..._a: any[]) => { (/^(create|update|delete|upsert|createMany|updateMany|deleteMany)/.test(method) ? writes : reads).push(`${kind}.${method}`); return []; } });
   const prismaFake: any = new Proxy({}, { get: (_t, model: string) => (model === '$transaction' ? async () => { writes.push('$transaction'); } : recorder(model)) });
-  const accessFake = { buildLeadWhereForUser: async () => ({ ownerId: 'caller' }), buildAuditWhere: async () => ({ userId: 'caller' }) };
+  const accessFake = { buildLeadWhereForUser: async () => ({ ownerId: 'caller' }), buildAuditWhere: async () => ({ userId: 'caller' }), resolveEffectiveScope: async () => ({ level: 'OWN', departmentIds: [], userIds: ['caller'] }) };
   const authz = { snapshot: jest.fn(async () => ({ hasWorkspaceAccess: workspace, status: workspace ? 'ACTIVE' : 'DENIED', functions: [], actions })) };
 
   beforeAll(async () => {

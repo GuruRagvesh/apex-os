@@ -107,12 +107,12 @@ function SettingsWorkspace({ userId }: { userId: string }) {
 function ProfileHub({ canManage, onCompany }: { canManage: boolean; onCompany: () => void }) {
   return (
     <div className={styles["wp18-link-grid"]}>
-      <section className={ui["ui-card"]} aria-labelledby="wp18-more-profile">
+      <section className={`${ui["ui-card"]} ${styles["wp18-link-card"]}`} aria-labelledby="wp18-more-profile">
         <h2 id="wp18-more-profile" className={ui["ui-card-title"]}>My Profile</h2>
         <p className={ui["ui-card-subtitle"]}>Update your personal information in your canonical Apex OS profile.</p>
         <Link href="/profile" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["wp18-touch"]}`}>Open My Profile</Link>
       </section>
-      <section className={ui["ui-card"]} aria-labelledby="wp21-company-profile">
+      <section className={`${ui["ui-card"]} ${styles["wp18-link-card"]}`} aria-labelledby="wp21-company-profile">
         <h2 id="wp21-company-profile" className={ui["ui-card-title"]}>Company Profile</h2>
         <p className={ui["ui-card-subtitle"]}>Manage the shared Sales CRM company details and their version history.</p>
         {canManage ? (
@@ -121,7 +121,7 @@ function ProfileHub({ canManage, onCompany }: { canManage: boolean; onCompany: (
           <p className={ui["ui-card-subtitle"]}>Company profile management is not part of your Sales CRM access.</p>
         )}
       </section>
-      <section className={ui["ui-card"]} aria-labelledby="wp21-password">
+      <section className={`${ui["ui-card"]} ${styles["wp18-link-card"]}`} aria-labelledby="wp21-password">
         <h2 id="wp21-password" className={ui["ui-card-title"]}>My Password</h2>
         <p className={ui["ui-card-subtitle"]}>Change your account password in Apex OS Security settings.</p>
         <Link href="/settings?tab=security" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["wp18-touch"]}`}>Open Password Settings</Link>

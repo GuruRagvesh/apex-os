@@ -1,4 +1,5 @@
 import { Injectable, UnauthorizedException, ConflictException, BadRequestException } from '@nestjs/common';
+import { resolveApexPosition } from '../users/user-position';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
@@ -95,7 +96,7 @@ export class AuthService {
 
     this.eventLogger.log({ actorId: user.id, entityType: 'User', entityId: user.id, action: OperationalAction.USER_LOGIN }).catch(() => {});
 
-    return { user: userWithoutPassword, ...tokens };
+    return { user: { ...userWithoutPassword, position: resolveApexPosition(userWithoutPassword) }, ...tokens };
   }
 
   async register(dto: RegisterDto, actorId?: string) {
@@ -151,7 +152,8 @@ export class AuthService {
     });
     if (!user) throw new UnauthorizedException();
     const { password, ...result } = user;
-    return result;
+    // `designation` stays the raw stored value (compatibility); `position` is the resolved, trimmed value every client should show.
+    return { ...result, position: resolveApexPosition(result) };
   }
 
   async findByEmail(email: string) {

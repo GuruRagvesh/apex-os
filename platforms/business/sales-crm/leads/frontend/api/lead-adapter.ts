@@ -7,7 +7,7 @@
 // Lead shape the screens already use and fills it from the response. Nothing
 // here decides authority: `access` is copied as the server sent it, and
 // redacted contact fields (null) become empty strings with
-// `access.canViewContact === false` telling the UI to show "Hidden".
+// `access.canViewContact === false` telling the UI to show the protected mask (******).
 
 import { Lead, Activity, FollowUp, Requirement, Deal, LeadStage, LeadAccess, LeadNote } from "@apex/sales-crm-shared";
 
@@ -38,6 +38,7 @@ export function mapBackendFollowUp(f: any): FollowUp {
     comment: f.note ?? "",
     completedAt: f.completedAt ?? undefined,
     createdByName: f.createdBy?.name ?? undefined,
+    voiceNote: f.voiceNote ?? null,
   };
 }
 
@@ -76,6 +77,7 @@ function mapAccess(a: any): LeadAccess | undefined {
     canEdit: Boolean(a.canEdit),
     isFormerOwner: Boolean(a.isFormerOwner),
     isReadOnly: a.isReadOnly !== undefined ? Boolean(a.isReadOnly) : !a.canEdit,
+    isSharedOnly: Boolean(a.isSharedOnly),
   };
 }
 

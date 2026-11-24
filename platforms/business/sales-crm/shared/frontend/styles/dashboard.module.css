@@ -31,11 +31,22 @@
   gap: var(--space-4);
 }
 
+/* The Sales dashboard's sections (KPI strips, funnel row, owner row) are spaced by ONE token, the same one the columns use, so the
+   vertical gap equals the horizontal gap at every width and wrapping never adds a second margin. */
+.dash-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
 .dash-row {
   display: grid;
   gap: var(--space-6);
   grid-template-columns: 1fr;
+  min-width: 0;
 }
+.dash-row > * { min-width: 0; }
 
 @media (min-width: 1024px) {
   .dash-row {
@@ -190,6 +201,93 @@
   border-radius: var(--radius-md);
   border: 1px solid transparent;
   position: relative;
+}
+
+.dash-funnel-row--link {
+  width: 100%;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dash-funnel-row--link:hover,
+.dash-funnel-row--link:focus-visible {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  outline: none;
+}
+
+/* Deals Dashboard. The KPI cards wrap on their own; the Revenue Trend panel is sized by its content, and its plot has a fixed height,
+   so nothing here depends on the grid, the viewport or an SVG's intrinsic ratio. */
+.dash-deals-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.dash-deals-trend {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.dash-trend { width: 100%; min-width: 0; }
+.dash-trend-plot { position: relative; height: 240px; min-width: 0; }
+.dash-trend-yaxis { position: absolute; left: 0; top: 8px; bottom: 32px; width: 84px; }
+.dash-trend-ytick {
+  position: absolute;
+  right: 8px;
+  transform: translateY(50%);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.dash-trend-area { position: absolute; left: 92px; right: 20px; top: 8px; bottom: 32px; }
+.dash-trend-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
+.dash-trend-grid { stroke: var(--color-border); stroke-width: 1; stroke-dasharray: 3 3; }
+.dash-trend-baseline { stroke: var(--color-border); stroke-width: 1; }
+.dash-trend-line { stroke: var(--color-primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dash-trend-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  border: 2px solid var(--color-surface, transparent);
+  box-sizing: border-box;
+  transform: translate(-50%, 50%);
+}
+.dash-trend-xlabel {
+  position: absolute;
+  top: calc(100% + 8px);
+  transform: translateX(-50%);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.dash-trend-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 12px;
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .dash-trend-plot { height: 200px; }
+  .dash-trend-yaxis { width: 64px; }
+  .dash-trend-area { left: 70px; right: 14px; }
+  .dash-trend-ytick { right: 6px; font-size: 10px; }
 }
 
 .dash-funnel-row--bottleneck {
@@ -376,10 +474,11 @@
   transition: all 0.2s;
 }
 
-.dash-segmented-switch button.active {
+.dash-segmented-switch .dash-segmented-active {
   background: var(--color-primary-soft);
   color: var(--color-primary);
   font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 38%, transparent);
 }
 
 /* Modals */
@@ -831,13 +930,25 @@
 .dash-kpi-trend-positive { color: var(--color-success); font-weight: 600; }
 .dash-kpi-sparkline-primary { background: linear-gradient(90deg, var(--color-primary-50) 0%, var(--color-primary) 100%); opacity: 0.2; }
 .dash-kpi-sparkline-success { background: linear-gradient(90deg, var(--color-success-50) 0%, var(--color-success) 100%); opacity: 0.2; }
-.dash-kpi-strip-secondary { margin-top: var(--space-6); }
+.dash-kpi-strip-secondary { margin: 0; } /* spacing comes from .dash-sections */
 
-.dash-action-scroll { flex: 1; overflow-y: auto; }
+.dash-action-board { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.dash-action-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.dash-action-scroll { flex: 1 1 auto; min-height: 160px; max-height: 380px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: var(--space-1) var(--space-2) var(--space-3) 0; border-top: 1px solid var(--color-border); }
+.dash-action-scroll { scrollbar-width: thin; }
+.dash-action-scroll::-webkit-scrollbar { width: 8px; }
+.dash-action-scroll::-webkit-scrollbar-track { background: transparent; }
+.dash-action-scroll::-webkit-scrollbar-thumb { background: var(--color-text-secondary); border-radius: var(--radius-sm); }
+.dash-action-scroll:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: var(--radius-sm); }
 .dash-action-empty { padding: var(--space-6); }
 
 .dash-owner-body { padding: 0 !important; }
-.dash-owner-scroll { overflow-x: auto; }
+.dash-owner-scroll { overflow: auto; max-height: 460px; overscroll-behavior: contain; scrollbar-width: thin; }
+.dash-owner-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--color-surface); }
+/* The name is a row header for assistive technology but looks like a data cell, not a column heading. */
+.dash-owner-scroll tbody th.dash-owner-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; text-transform: none; letter-spacing: normal; font-size: inherit; font-weight: 600; color: var(--color-text-primary); text-align: left; }
+.dash-owner-scroll table { min-width: 0; width: 100%; }
+.dash-owner-empty { text-align: center; padding: var(--space-6); color: var(--color-text-secondary); }
 
 .dash-attention-item { cursor: pointer; display: flex; gap: var(--space-3); align-items: flex-start; }
 .dash-attention-text-col { display: flex; flex-direction: column; gap: var(--space-1); }

@@ -32,9 +32,6 @@ export const SALES_CRM_NOTIFICATION_COPY: Partial<Record<SalesCrmLifecycleEventC
   'import.completed': { title: 'Import finished', message: 'Your import finished.' },
   // D7: ownership changes notify only the people directly affected.
   'lead.owner_changed': { title: 'Lead ownership changed', message: 'A lead ownership change affects you.' },
-  'lead.owner_transfer_requested': { title: 'Ownership request needs your decision', message: 'A lead ownership request is waiting for your decision.' },
-  'lead.owner_transfer_partially_approved': { title: 'Your ownership request was decided', message: 'Your lead ownership request was updated.' },
-  'lead.owner_transfer_rejected': { title: 'Your ownership request was decided', message: 'Your lead ownership request was rejected.' },
   'requirement.updated': REQUIREMENT_UPDATE,
 };
 

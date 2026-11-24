@@ -63,7 +63,7 @@ export class UploadsService {
     folder: string,
     file: { originalname: string; mimetype: string; size: number; buffer: Buffer },
   ) {
-    if (!/^apex\/sales-crm\/(requirements|trainers|imports)\/[A-Za-z0-9_-]+$/.test(folder)) {
+    if (!/^apex\/sales-crm\/(requirements|trainers|imports|followups)\/[A-Za-z0-9_-]+$/.test(folder)) {
       throw new BadGatewayException('Sales CRM upload folder is invalid');
     }
     if (!this.configured) {
@@ -132,7 +132,7 @@ export class UploadsService {
   private parseCrmReference(reference: string): { resourceType: string; publicId: string } {
     const [scheme, kind, resourceType, encodedId] = (reference ?? '').split(':');
     const publicId = encodedId ? decodeURIComponent(encodedId) : '';
-    if (scheme !== 'cloudinary' || kind !== 'authenticated' || !/^(image|raw|video)$/.test(resourceType ?? '') || !/^apex\/sales-crm\/requirements\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(publicId)) {
+    if (scheme !== 'cloudinary' || kind !== 'authenticated' || !/^(image|raw|video)$/.test(resourceType ?? '') || !/^apex\/sales-crm\/(requirements|followups)\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(publicId)) {
       throw new BadGatewayException('Stored file reference is invalid');
     }
     return { resourceType, publicId };

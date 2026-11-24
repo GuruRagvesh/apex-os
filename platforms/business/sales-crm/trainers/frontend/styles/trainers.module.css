@@ -41,16 +41,22 @@
   min-width: 0;
 }
 .trainers-panel-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+  display: block;
   padding: var(--space-4);
   border-bottom: 1px solid var(--color-border);
 }
-.trainers-panel-head h2 { margin: 0; font-size: var(--text-lg); color: var(--color-text-primary); }
 .trainers-panel-body { padding: var(--space-4); }
+
+.trainers-directory-controls {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(150px, 0.55fr) minmax(170px, 0.65fr) max-content;
+  align-items: end;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.trainers-directory-controls > * { min-width: 0; }
+.trainers-directory-controls input,
+.trainers-directory-controls select { width: 100%; }
 
 .trainers-view-toggle { display: inline-flex; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
 .trainers-view-toggle button { background: transparent; border: 0; color: var(--color-text-secondary); padding: var(--space-2) var(--space-3); cursor: pointer; min-height: 36px; min-width: 40px; }
@@ -87,11 +93,27 @@
 .trainers-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); font-size: var(--text-sm); color: var(--color-text-secondary); }
 .trainers-pager-buttons { display: flex; gap: var(--space-2); }
 
-.trainers-empty { padding: var(--space-6); text-align: center; color: var(--color-text-muted); }
+.trainers-empty, .trainers-table td.trainers-empty { padding: var(--space-6); text-align: center; color: var(--color-text-muted); }
 
 /* Detail */
 .trainers-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-.trainers-aside { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); min-width: 0; }
+.trainers-aside { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); min-width: 0; }
+/* Each profile section is set off by a hairline, so the card reads as rows instead of a loose stack. */
+.trainers-aside-section { min-width: 0; padding-top: var(--space-3); border-top: 1px solid var(--color-border-light); }
+/* The back link: icon and text stay on one centred line (the link never wraps), with a visible keyboard focus. */
+.trainers-back-link { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; white-space: nowrap; flex: 0 0 auto; color: var(--color-primary); font-weight: 600; text-decoration: none; border-radius: var(--radius-sm); }
+.trainers-back-link:hover { text-decoration: underline; }
+.trainers-back-link:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.trainers-back-link svg { flex: 0 0 auto; }
+/* Contact: a fixed icon column and a value that wraps inside its own column. */
+.trainers-contact-line { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-2); align-items: baseline; padding: var(--space-1) 0; color: var(--color-text-primary); overflow-wrap: anywhere; }
+.trainers-contact-line svg { align-self: center; color: var(--color-text-muted); }
+/* Label / value facts: one label column width for every row, a hairline between rows, long values wrap. */
+.trainers-facts { margin: 0; display: flex; flex-direction: column; }
+.trainers-fact { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: var(--space-3); align-items: baseline; padding: var(--space-2) 0; border-top: 1px solid var(--color-border-light); }
+.trainers-fact:first-child { border-top: 0; padding-top: 0; }
+.trainers-fact dt { margin: 0; font-size: var(--text-sm); line-height: 1.4; color: var(--color-text-muted); font-weight: 500; }
+.trainers-fact dd { margin: 0; min-width: 0; font-size: var(--text-sm); line-height: 1.4; color: var(--color-text-primary); overflow-wrap: anywhere; }
 .trainers-identity h1 { margin: var(--space-2) 0 var(--space-1); font-size: var(--text-xl); overflow-wrap: anywhere; color: var(--color-text-primary); }
 .trainers-aside-section h3 { margin: 0 0 var(--space-2); font-size: var(--text-xs); letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-text-muted); display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; }
 .trainers-aside-section p, .trainers-aside-section div { overflow-wrap: anywhere; }
@@ -127,6 +149,7 @@
 
 @media (max-width: 1023px) {
   .trainers-page { padding: var(--space-3); }
+  .trainers-directory-controls { grid-template-columns: minmax(180px, 1fr) minmax(140px, 0.6fr) minmax(160px, 0.7fr) max-content; }
 }
 
 /* Phones and tablets: 44px targets. */
@@ -140,6 +163,8 @@
 
 /* Below 768px the table is a stack of cards: one labelled row per cell. */
 @media (max-width: 767px) {
+  .trainers-directory-controls { grid-template-columns: 1fr; }
+  .trainers-view-toggle { justify-self: start; }
   .trainers-table, .trainers-table tbody, .trainers-table tr, .trainers-table td { display: block; width: 100%; }
   .trainers-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   .trainers-table tr { border: 1px solid var(--color-border); border-radius: var(--radius-md); margin-bottom: var(--space-3); padding: var(--space-2); }
@@ -159,8 +184,5 @@
 .trainers-rating-option { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); cursor: pointer; min-height: 44px; }
 .trainers-rating-option:has(input:checked) { border-color: var(--color-primary); background: var(--color-primary-soft); }
 .trainers-rating-option:has(input:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.trainers-filter-row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
-.trainers-filter-row > * { flex: 1 1 180px; min-width: 0; }
 .trainers-doc-link { overflow-wrap: anywhere; }
-.trainers-card-grid-list { grid-template-columns: 1fr; }
 .trainers-card-meta { display: flex; flex-wrap: wrap; gap: var(--space-3); font-size: var(--text-sm); color: var(--color-text-secondary); }

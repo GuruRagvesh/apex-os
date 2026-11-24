@@ -20,7 +20,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockActions = SOURCING_ACTIONS;
   mockUserId = "u1";
-  mockApi.list.mockResolvedValue(makeListPage([makeListItem(), makeListItem({ id: "t2", firstName: "Meera", lastName: "Nair", dailyRate: null, averageRating: null, reviewCount: 0, availability: "ON_LEAVE", technologies: ["Python"], experienceYears: null, location: null })]));
+  mockApi.list.mockResolvedValue(makeListPage([makeListItem(), makeListItem({ id: "t2", firstName: "Meera", lastName: "Nair", dailyRate: null, canViewRate: false, averageRating: null, reviewCount: 0, availability: "ON_LEAVE", technologies: ["Python"], experienceYears: null, location: null })]));
 });
 
 describe("TrainerList: data, redaction and states", () => {
@@ -44,15 +44,21 @@ describe("TrainerList: data, redaction and states", () => {
     expect(within(second).queryByText("₹0")).not.toBeInTheDocument();
   });
 
-  it("sends the technology and availability filters (the source's mis-wired domain filter is fixed), search and sort; changing one returns to page 1", async () => {
+  it("keeps search, availability, sort and directory view controls together and sends the supported filters", async () => {
     const user = userEvent.setup();
     renderWithQuery(<TrainerList />);
     await screen.findByRole("link", { name: "Ravi Kumar" });
-    expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, pageSize: 25, search: "", technology: "", availability: undefined, sortBy: "name", sortDirection: "asc" }), expect.anything());
-    await user.type(screen.getByLabelText("Technology"), "Java");
-    await waitFor(() => expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ technology: "Java" }), expect.anything()));
+    expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, pageSize: 25, search: "", availability: undefined, sortBy: "name", sortDirection: "asc" }), expect.anything());
+    expect(mockApi.list).toHaveBeenLastCalledWith(expect.not.objectContaining({ technology: expect.anything() }), expect.anything());
+    expect(screen.queryByLabelText("Technology")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Trainer directory" })).not.toBeInTheDocument();
+    const toolbar = screen.getByRole("region", { name: "Trainer directory" }).querySelector("header") as HTMLElement;
+    expect(within(toolbar).getByLabelText("Search")).toBeInTheDocument();
+    expect(within(toolbar).getByLabelText("Availability")).toBeInTheDocument();
+    expect(within(toolbar).getByLabelText("Sort by")).toBeInTheDocument();
+    expect(within(toolbar).getByRole("group", { name: "Trainer directory view" })).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Availability"), "ON_LEAVE");
-    await waitFor(() => expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ technology: "Java", availability: "ON_LEAVE", page: 1 }), expect.anything()));
+    await waitFor(() => expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ availability: "ON_LEAVE", page: 1 }), expect.anything()));
     await user.type(screen.getByLabelText("Search"), "meera");
     await waitFor(() => expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ search: "meera" }), expect.anything()));
     await user.selectOptions(screen.getByLabelText("Sort by"), "experienceYears:desc");
@@ -78,7 +84,10 @@ describe("TrainerList: data, redaction and states", () => {
     expect(screen.getByRole("button", { name: "Grid view" })).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "List view" }));
     expect(screen.getByRole("button", { name: "List view" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getAllByRole("article")).toHaveLength(2);
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Technologies" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Daily rate" })).toBeInTheDocument();
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 
   it("empty, filtered-empty, loading, error with retry, and forbidden states", async () => {
@@ -87,7 +96,11 @@ describe("TrainerList: data, redaction and states", () => {
     const first = renderWithQuery(<TrainerList />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading trainers");
     expect(await screen.findByText("No trainers have been added yet.")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Technology"), "Cobol");
+    await user.click(screen.getByRole("button", { name: "List view" }));
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Trainer" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Action" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Availability"), "ON_LEAVE");
     expect(await screen.findByText("No trainers match these filters.")).toBeInTheDocument();
     first.unmount();
 

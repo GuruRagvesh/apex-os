@@ -7,11 +7,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ExternalLink, Mail, MapPin, Pencil, Phone, Plus } from "lucide-react";
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, NotFoundPanel, classifyCrmError, useAuth, type TrainerDetail as TrainerDetailData } from "@apex/sales-crm-shared";
 import { salesCrmTrainersApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
-import { formatDate, formatDateTime, formatMoney, initialsOf, personName } from "@apex/sales-crm-shared/lib/crm-format";
+import { formatDate, formatDateTime, initialsOf, personName } from "@apex/sales-crm-shared/lib/crm-format";
 import TrainerProfileDialog from "../components/TrainerProfileDialog";
 import { TrainerActivityDialog, TrainerDocumentLinkDialog, TrainerFeedbackDialog, TrainerTagsDialog } from "../components/TrainerDialogs";
 import TrainerRequirementsTab from "../components/TrainerRequirementsTab";
-import { availabilityLabel, availabilityTone, documentCategoryLabel, experienceText, ratingText, sizeText, trainerName } from "../lib/trainer-view";
+import { RateText } from "../components/RateText";
+import { NOT_RECORDED, availabilityLabel, availabilityTone, documentCategoryLabel, experienceText, ratingText, sizeText, trainerName } from "../lib/trainer-view";
 import styles from "../styles/trainers.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -24,6 +25,14 @@ const TABS: Array<{ id: Tab; label: string }> = [
 ];
 type Dialog = null | "edit" | "activity" | "feedback" | "document" | { tags: string; items: readonly string[] };
 const TAG_PREVIEW = 6;
+
+/** A profile value, or the neutral "Not recorded" when there is none. */
+function Recorded({ value }: { value: string | null | undefined }) {
+  return value && value.trim() ? <>{value}</> : <span className={styles["trainers-muted"]}>{NOT_RECORDED}</span>;
+}
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className={styles["trainers-fact"]}><dt>{label}</dt><dd>{children}</dd></div>;
+}
 
 export default function TrainerDetail() {
   const { user } = useAuth();
@@ -72,7 +81,7 @@ function TrainerDetailContent({ userId, id }: { userId: string; id: string }) {
 
   if (!canView) return <div className={styles["trainers-page"]}><ForbiddenPanel title="Trainers are not part of your Sales CRM access" message="Ask your manager or an administrator if you need to see trainer profiles." /></div>;
 
-  const back = <Link className={styles["trainers-link"]} href="/sales-crm/trainers"><ArrowLeft size={14} aria-hidden="true" /> Back to trainers</Link>;
+  const back = <Link className={styles["trainers-back-link"]} href="/sales-crm/trainers"><ArrowLeft size={14} aria-hidden="true" /> Back to trainers</Link>;
   if (query.isPending) return <div className={styles["trainers-page"]}>{back}<LoadingSkeleton rows={8} label="Loading trainer" /></div>;
   if (query.isError) {
     const failure = classifyCrmError(query.error);
@@ -128,17 +137,19 @@ function TrainerDetailContent({ userId, id }: { userId: string; id: string }) {
 
           <section className={styles["trainers-aside-section"]}>
             <h3><span>Contact</span></h3>
-            <div className={styles["trainers-aside-line"]}><Mail size={12} aria-hidden="true" /> {trainer.email}</div>
-            <div className={styles["trainers-aside-line"]}><Phone size={12} aria-hidden="true" /> {trainer.phone || "–"}</div>
-            <div className={styles["trainers-aside-line"]}><MapPin size={12} aria-hidden="true" /> {trainer.location || "–"}</div>
+            <div className={styles["trainers-contact-line"]}><Mail size={14} aria-hidden="true" /><span><Recorded value={trainer.email} /></span></div>
+            <div className={styles["trainers-contact-line"]}><Phone size={14} aria-hidden="true" /><span><Recorded value={trainer.phone} /></span></div>
+            <div className={styles["trainers-contact-line"]}><MapPin size={14} aria-hidden="true" /><span><Recorded value={trainer.location} /></span></div>
           </section>
 
           <section className={styles["trainers-aside-section"]}>
             <h3><span>Experience and rate</span></h3>
-            <div>{experienceText(trainer.experienceYears)}{trainer.trainingExperienceYears !== null ? ` · ${trainer.trainingExperienceYears}+ years training` : ""}</div>
-            <div>{trainer.education || "Education not recorded"}</div>
-            <div className={styles["trainers-aside-line"]}><span>Daily rate:</span>{trainer.dailyRate === null ? <span className={styles["trainers-hidden"]}>Hidden</span> : <strong>{formatMoney(trainer.dailyRate)}</strong>}</div>
-            <div className={styles["trainers-muted"]}>Available from {trainer.availableFrom ? formatDate(trainer.availableFrom) : "–"}</div>
+            <dl className={styles["trainers-facts"]}>
+              <Fact label="Experience">{trainer.experienceYears === null ? <Recorded value={null} /> : <>{experienceText(trainer.experienceYears)}{trainer.trainingExperienceYears !== null ? ` · ${trainer.trainingExperienceYears}+ years training` : ""}</>}</Fact>
+              <Fact label="Education"><Recorded value={trainer.education} /></Fact>
+              <Fact label="Daily rate"><RateText canViewRate={trainer.canViewRate} dailyRate={trainer.dailyRate} /></Fact>
+              <Fact label="Available from"><Recorded value={trainer.availableFrom ? formatDate(trainer.availableFrom) : null} /></Fact>
+            </dl>
           </section>
 
           <TagBlock title="Technologies" tags={trainer.technologies} onShowAll={showTags} />

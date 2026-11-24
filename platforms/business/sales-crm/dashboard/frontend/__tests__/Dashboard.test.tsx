@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import SalesCrmDashboard from "../components/SalesCrmDashboard";
-import { leadHref, linksFor, moneyText } from "../lib/dashboard-view";
+import { funnelHref, leadHref, linksFor, moneyText } from "../lib/dashboard-view";
 
 const mockSummary = jest.fn();
 const mockBoard = jest.fn();
@@ -37,10 +37,11 @@ const entitlement = (actions: string[] = ALL, level = "OWN", hasWorkspaceAccess 
 const meta = (over: Record<string, unknown> = {}) => ({ mode: "personal", dateRange: "all", timezone: "Asia/Kolkata", rangeStart: null, ...over });
 const summary = (over: Record<string, unknown> = {}) => ({
   totalLeads: 17, activeLeads: 14, activeLeadsPercentage: 82, newLeads: 9, conversionRate: 18, convertedLeads: 3, opportunityPipeline: 6, opportunityValue: 1722730, revenue: 1290045,
+  revenueTrendYear: 2026, revenueTrend: [{ label: "Q1", value: 0 }, { label: "Q2", value: 100000 }, { label: "Q3", value: 400000 }, { label: "Q4", value: 790045 }], revenueTrendExcludedDeals: 0,
   requirementsCaptured: { total: 6, new: 1, inProgress: 5, converted: 1 }, activeDeals: { count: 6, value: 1722730 }, moneyHidden: false, meta: meta(),
   leadFunnel: [
-    { groupName: "Created / Cold", count: 1, meaning: "New or unengaged", color: "#93C5FD", isBottleneck: false }, { groupName: "Level 0 / Level 1", count: 3, meaning: "Initial contact and qualifying", color: "#14B8A6", isBottleneck: false },
-    { groupName: "Level 2", count: 4, meaning: "Qualified, discovering needs", color: "#3B82F6", isBottleneck: true }, { groupName: "Closed", count: 3, meaning: "Ended", color: "#64748B", isBottleneck: false },
+    { groupName: "Created / Cold", stages: ["Created", "Cold"], count: 1, meaning: "New or unengaged", color: "#93C5FD", isBottleneck: false }, { groupName: "Level 0 / Level 1", stages: ["Level 0", "Level 0(A)", "Level 1", "Level 1(A)"], count: 3, meaning: "Initial contact and qualifying", color: "#14B8A6", isBottleneck: false },
+    { groupName: "Level 2", stages: ["Level 2"], count: 4, meaning: "Qualified, discovering needs", color: "#3B82F6", isBottleneck: true }, { groupName: "Closed", stages: ["Closed", "Invalid", "Hold"], count: 3, meaning: "Ended", color: "#64748B", isBottleneck: false },
   ], ...over,
 });
 const board = (over: Record<string, unknown> = {}) => ({
@@ -102,14 +103,28 @@ describe("Dashboard with real API payloads", () => {
     for (const mock of [mockSummary, mockBoard, mockOwners, mockAttention]) expect(mock).toHaveBeenCalledWith({ mode: "personal", dateRange: "all" }, expect.any(AbortSignal));
   });
 
-  it("does not use the fabricated figures the mock dashboard had (a 12% trend, a quarterly revenue split)", async () => {
+  it("does not use the fabricated 12% figure and renders the server-derived quarterly revenue trend", async () => {
     const user = userEvent.setup();
     renderWithQuery(<SalesCrmDashboard />);
     await screen.findByText("Total Leads");
     expect(screen.queryByText(/12%/)).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Dashboard type"), "Deals");
-    expect(screen.queryByText(/Revenue Trend/)).not.toBeInTheDocument();
+    expect(screen.getByText("Revenue Trend")).toBeInTheDocument();
+    expect(screen.getByText(/Won revenue by quarter in 2026/)).toBeInTheDocument();
     expect(screen.getByText("Pipeline Value")).toBeInTheDocument();
+  });
+
+  it("hides the entire quarterly chart when any bucket is money-redacted", async () => {
+    const user = userEvent.setup();
+    mockSummary.mockResolvedValue(summary({
+      moneyHidden: true,
+      revenue: null,
+      revenueTrend: [{ label: "Q1", value: 0 }, { label: "Q2", value: null }, { label: "Q3", value: 0 }, { label: "Q4", value: 0 }],
+    }));
+    renderWithQuery(<SalesCrmDashboard />);
+    await screen.findByText("Total Leads");
+    await user.selectOptions(screen.getByLabelText("Dashboard type"), "Deals");
+    expect(screen.getByText(/Quarterly amounts include deals you do not own/)).toBeInTheDocument();
   });
 
   it("the Lead dashboard's converted count is the server's, not an estimate from the rate", async () => {
@@ -180,12 +195,18 @@ describe("Dashboard scope toggle and period", () => {
     const user = userEvent.setup();
     renderWithQuery(<SalesCrmDashboard />);
     await screen.findByText("Total Leads");
-    await user.click(screen.getByRole("button", { name: "Team" }));
+    const personal = screen.getByRole("button", { name: "Personal" });
+    const team = screen.getByRole("button", { name: "Team" });
+    expect(personal.className).toContain("dash-segmented-active");
+    expect(team.className).not.toContain("dash-segmented-active");
+    await user.click(team);
     await waitFor(() => expect(mockSummary).toHaveBeenLastCalledWith({ mode: "team", dateRange: "all" }, expect.any(AbortSignal)));
     await user.selectOptions(screen.getByLabelText("Reporting period"), "week");
     await waitFor(() => expect(mockSummary).toHaveBeenLastCalledWith({ mode: "team", dateRange: "week" }, expect.any(AbortSignal)));
     for (const mock of [mockBoard, mockOwners, mockAttention]) expect(mock).toHaveBeenLastCalledWith({ mode: "team", dateRange: "week" }, expect.any(AbortSignal));
-    expect(screen.getByRole("button", { name: "Team" })).toHaveAttribute("aria-pressed", "true");
+    expect(team).toHaveAttribute("aria-pressed", "true");
+    expect(team.className).toContain("dash-segmented-active");
+    expect(personal.className).not.toContain("dash-segmented-active");
   });
 
   it("a person whose scope is only their own leads is always asked for personal, even if a team choice was saved earlier", async () => {
@@ -194,6 +215,16 @@ describe("Dashboard scope toggle and period", () => {
     renderWithQuery(<SalesCrmDashboard />);
     await screen.findByText("Total Leads");
     expect(mockSummary).toHaveBeenCalledWith({ mode: "personal", dateRange: "all" }, expect.any(AbortSignal));
+  });
+
+  it("restores a permitted saved Team choice before requesting dashboard data", async () => {
+    window.localStorage.setItem("salescrm_default_dashboard", "team");
+    mockEntitlement = entitlement(ALL, "COMPANY");
+    renderWithQuery(<SalesCrmDashboard />);
+    await screen.findByText("Total Leads");
+    expect(screen.getByRole("button", { name: "Team" })).toHaveAttribute("aria-pressed", "true");
+    expect(mockSummary).toHaveBeenCalledWith({ mode: "team", dateRange: "all" }, expect.any(AbortSignal));
+    expect(mockSummary).not.toHaveBeenCalledWith({ mode: "personal", dateRange: "all" }, expect.any(AbortSignal));
   });
 
   it("the refresh button and the top bar's refresh event fetch again", async () => {
@@ -228,15 +259,15 @@ describe("Dashboard hidden money", () => {
     await user.click(within(exportDialog).getByRole("button", { name: "Download File" }));
     await waitFor(() => expect(mockDownload).toHaveBeenCalledTimes(1));
     const exported = JSON.stringify(mockDownload.mock.calls[0][1]);
-    expect(exported).toContain('"opportunityValue":"Hidden"');
-    expect(exported).toContain('"revenue":"Hidden"');
+    expect(exported).toContain('"Opportunity value":"Hidden"');
+    expect(exported).toContain('"Revenue":"Hidden"');
     expect(exported).not.toMatch(/1722730|1290045|userRole|"role"/);
     await user.click(screen.getByRole("button", { name: "Share" }));
     const shareDialog = await screen.findByRole("dialog", { name: "Share Report" });
     await user.type(within(shareDialog).getByLabelText("Name / Email"), "Team Alpha");
     await user.click(within(shareDialog).getByRole("button", { name: "Share Report" }));
     await waitFor(() => expect(mockShare).toHaveBeenCalledTimes(1));
-    expect(JSON.stringify(mockShare.mock.calls[0][1])).toContain('"revenue":"Hidden"');
+    expect(JSON.stringify(mockShare.mock.calls[0][1])).toContain('"Revenue":"Hidden"');
     expect(mockShare.mock.calls[0][0]).toEqual({ targetType: "Team", targetName: "Team Alpha" });
   });
 
@@ -256,6 +287,8 @@ describe("Dashboard navigation to permitted records", () => {
     expect(screen.getByRole("link", { name: /Payment Pending: Follow up payment for Acme/ })).toHaveAttribute("href", "/sales-crm/leads?leadId=l1");
     expect(screen.getByRole("link", { name: /Active deals: 6/ })).toHaveAttribute("href", "/sales-crm/deals");
     expect(screen.getByRole("link", { name: /Requirements: 6/ })).toHaveAttribute("href", "/sales-crm/requirements-sourcing");
+    expect(screen.getByRole("link", { name: "Created / Cold: 1 lead" })).toHaveAttribute("href", "/sales-crm/leads?stages=Created%2CCold");
+    expect(screen.getByRole("link", { name: "Level 2: 4 leads" })).toHaveAttribute("href", "/sales-crm/leads?stage=Level+2");
   });
 
   it("without the actions those pages need, the same rows are plain text, never dead links", async () => {
@@ -270,6 +303,9 @@ describe("Dashboard navigation to permitted records", () => {
     expect(linksFor(["leads.view", "deals.work"])).toEqual({ leads: true, requirements: false, deals: true });
     expect(linksFor(["sourcing.work"])).toEqual({ leads: false, requirements: true, deals: false });
     expect(leadHref("a b/c")).toBe("/sales-crm/leads?leadId=a%20b%2Fc");
+    expect(funnelHref(["Created", "Cold"])).toBe("/sales-crm/leads?stages=Created%2CCold");
+    expect(funnelHref(["Level 2"])).toBe("/sales-crm/leads?stage=Level+2");
+    expect(funnelHref(undefined)).toBe("/sales-crm/leads");
     expect([moneyText(null), moneyText(undefined), moneyText(1500)]).toEqual(["Hidden", "Hidden", expect.stringContaining("1,500")]);
   });
 });
@@ -281,6 +317,7 @@ describe("Quick Add", () => {
     await screen.findByText("Total Leads");
     await user.click(screen.getByRole("button", { name: /Quick Add/ }));
     const dialog = await screen.findByRole("dialog", { name: "Quick Add" });
+    expect(within(dialog).getByRole("button", { name: "New Lead" }).className).toContain("dash-segmented-active");
     await user.dblClick(within(dialog).getByRole("button", { name: /Continue to Add Lead/ }));
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith("/sales-crm/leads?action=add");

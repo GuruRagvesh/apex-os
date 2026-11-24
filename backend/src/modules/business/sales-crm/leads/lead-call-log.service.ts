@@ -14,6 +14,7 @@ import { recordActivityMonotonically } from './lead-activity-clock';
 import { leadAccessInclude } from './lead-includes';
 import { normalizePhone } from './lead-identity';
 import { toActivityView } from './lead-response.mapper';
+import { CRM_PERSON } from '../common/sales-crm-person';
 
 /**
  * Call log (ported from the standalone CRM's addCallLog). An optional
@@ -74,7 +75,7 @@ export class LeadCallLogService {
             occurredAt,
             containsSensitiveData: true,
           },
-          include: { createdBy: { select: { id: true, name: true } } },
+          include: { createdBy: CRM_PERSON },
         });
         let followupId: string | undefined;
         if (dueAt) {
@@ -136,7 +137,7 @@ export class LeadCallLogService {
     }
     const activity = await this.prisma.leadActivity.findFirst({
       where: { leadId: id, activityType: 'Call', createdById: user.id, stageDetails: { path: ['idempotencyKey'], equals: rawKey } },
-      include: { createdBy: { select: { id: true, name: true } } },
+      include: { createdBy: CRM_PERSON },
     });
     if (!activity) throw new ConflictException('Idempotent call log result is unavailable');
     return toActivityView(activity, lead, user, this.policy);

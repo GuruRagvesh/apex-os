@@ -1,11 +1,10 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import LeadFilters from "../LeadFilters";
-import { DEFAULT_LEAD_SORT } from "../../api/lead-calculations";
 
-const base = { filters: { owner: "", stage: "", source: "", alert: "" }, sortState: DEFAULT_LEAD_SORT };
+const base = { filters: { owner: "", stage: "", source: "", alert: "" } };
 
 function setup(over: Partial<React.ComponentProps<typeof LeadFilters>> = {}) {
-  const props = { ...base, setFilters: jest.fn(), setSortState: jest.fn(), onClear: jest.fn(), ...over };
+  const props = { ...base, setFilters: jest.fn(), onClear: jest.fn(), ...over };
   render(<LeadFilters {...props} />);
   return props;
 }
@@ -20,6 +19,18 @@ describe("LeadFilters", () => {
     expect([...stage.options].map((o) => o.value)).toEqual(expect.arrayContaining(["Level 3(A)", "Level 4(B)", "Hold"]));
   });
 
+  it("keeps a selected owner that is not (or no longer) offered visible and selected, without naming anyone", () => {
+    setup({ assignableUsers: [{ id: "u1", name: "Omar Owner" }], filters: { ...base.filters, owner: "u9" } });
+    const owner = screen.getByLabelText("Owner") as HTMLSelectElement;
+    expect(owner.value).toBe("u9");
+    expect([...owner.options].map((o) => o.textContent)).toEqual(["All Owners", "Selected owner", "Omar Owner"]);
+  });
+
+  it("does not add a placeholder when the selected owner is offered", () => {
+    setup({ assignableUsers: [{ id: "u1", name: "Omar Owner" }], filters: { ...base.filters, owner: "u1" } });
+    expect([...(screen.getByLabelText("Owner") as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["All Owners", "Omar Owner"]);
+  });
+
   it("shows no owners when none are given instead of falling back to sample data", () => {
     setup();
     expect((screen.getByLabelText("Owner") as HTMLSelectElement).options).toHaveLength(1);
@@ -32,12 +43,17 @@ describe("LeadFilters", () => {
     expect(labels.filter((l) => l === "Referral")).toHaveLength(1);
   });
 
-  it("reports filter and sort changes", () => {
+  it("reports filter changes", () => {
     const props = setup();
     fireEvent.change(screen.getByLabelText("Stage"), { target: { value: "Level 3" } });
     expect(props.setFilters).toHaveBeenCalledWith(expect.objectContaining({ stage: "Level 3" }));
-    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "leadScore" } });
-    expect(props.setSortState).toHaveBeenCalledWith({ field: "leadScore", direction: "desc" });
+  });
+
+  it("has no sort field or sort direction control", () => {
+    setup();
+    expect(screen.queryByLabelText("Sort by")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Sort direction")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sort:/)).not.toBeInTheDocument();
   });
 
   it("toggles the overdue-only filter", () => {

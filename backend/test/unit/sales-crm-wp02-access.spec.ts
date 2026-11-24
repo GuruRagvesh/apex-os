@@ -29,7 +29,6 @@ import {
   leadChildScopeWhere,
   leadScopeWhere,
   notificationScopeWhere,
-  ownershipRequestScopeWhere,
   requirementScopeWhere,
   ResolvedCrmScope,
 } from '../../src/common/services/sales-access.service';
@@ -45,7 +44,7 @@ const PERIOD = 'period-wp02';
 const baseUser = (over: Partial<EntitlementUserInput> = {}): EntitlementUserInput => ({
   id: 'u1', roleName: 'EMPLOYEE', departmentId: 'dept-ops', isActive: true,
   isSystemAccount: false, employmentState: 'ACTIVE', accessEndsAt: null,
-  departmentDefaultAccess: false, currentEmploymentPeriodId: PERIOD, ...over,
+  crmMember: true, departmentDefaultAccess: false, currentEmploymentPeriodId: PERIOD, ...over,
 });
 
 const grant = (over: Partial<EntitlementProfileInput> = {}): EntitlementProfileInput => ({
@@ -69,7 +68,7 @@ const EXPECTED_ACTIONS: SalesCrmAction[] = [
   'requirements.manage', 'sales.pipeline.update', 'sourcing.work',
   'meetings.manage', 'followups.manage', 'deals.work', 'deals.amount.view',
   'delivery.work', 'analytics.view', 'crm.settings.manage', 'crm.access.admin',
-  'leads.sensitive.edit', 'leads.owner.approve', 'leads.import',
+  'leads.sensitive.edit', 'leads.import',
   'requirements.budget.view', 'sourcing.trainer_budget.view', 'clients.view',
   'clients.manage', 'trainers.view', 'trainers.manage', 'database.view',
   'database.manage', 'database.archive', 'database.import', 'database.export',
@@ -77,10 +76,10 @@ const EXPECTED_ACTIONS: SalesCrmAction[] = [
 ];
 
 describe('WP-02 action catalogue and entitlement matrix', () => {
-  it('contains exactly the approved 37 unique actions', () => {
+  it('contains exactly the approved 36 unique actions', () => {
     expect(SALES_CRM_ACTIONS).toEqual(EXPECTED_ACTIONS);
-    expect(SALES_CRM_ACTIONS).toHaveLength(37);
-    expect(new Set(SALES_CRM_ACTIONS).size).toBe(37);
+    expect(SALES_CRM_ACTIONS).toHaveLength(36);
+    expect(new Set(SALES_CRM_ACTIONS).size).toBe(36);
   });
 
   it.each(EXPECTED_ACTIONS)('recognizes the typed action %s', (action) => {
@@ -89,7 +88,7 @@ describe('WP-02 action catalogue and entitlement matrix', () => {
     expect(actionsFor('SUPER_ADMIN', [])).toContain(action);
   });
 
-  it('ADMIN and SUPER_ADMIN receive all 37 actions and COMPANY scope', () => {
+  it('ADMIN and SUPER_ADMIN receive all 36 actions and COMPANY scope', () => {
     for (const roleName of ['ADMIN', 'SUPER_ADMIN']) {
       const result = evaluate(baseUser({ roleName }), null);
       expect(result.actions).toEqual(EXPECTED_ACTIONS);
@@ -97,11 +96,11 @@ describe('WP-02 action catalogue and entitlement matrix', () => {
     }
   });
 
-  it('Manager receives the seven-action baseline with zero functions, but no admin-only action', () => {
+  it('Manager receives the active baseline with zero functions, but no admin-only action', () => {
     const actions = actionsFor('MANAGER', []);
     expect(actions).toEqual(expect.arrayContaining([
       'crm.workspace.open', 'leads.view', 'requirements.manage',
-      'leads.owner.approve', 'analytics.view', 'deals.amount.view',
+       'analytics.view', 'deals.amount.view',
       'requirements.budget.view', 'sourcing.trainer_budget.view',
     ]));
     for (const action of ADMIN_ONLY_ACTIONS) expect(actions).not.toContain(action);
@@ -109,7 +108,7 @@ describe('WP-02 action catalogue and entitlement matrix', () => {
 
   it('Team Lead keeps TEAM scope and deal amount visibility', () => {
     const result = evaluate(
-      baseUser({ roleName: 'TEAM_LEAD', departmentDefaultAccess: true }),
+      baseUser({ roleName: 'TEAM_LEAD', crmMember: true, departmentDefaultAccess: true }),
       null,
       { managedDepartmentIds: [], ledTeamIds: ['team-a'] },
     );
@@ -140,7 +139,7 @@ describe('WP-02 action catalogue and entitlement matrix', () => {
     ['NOT_GRANTED', baseUser(), null, NOW],
     ['SCHEDULED', baseUser(), grant({ startsAt: new Date('2026-11-04T00:00:00Z') }), NOW],
     ['EXPIRED', baseUser(), grant({ startsAt: new Date('2026-10-01T00:00:00Z'), expiresAt: new Date('2026-11-03T00:00:00Z') }), NOW],
-    ['EXPLICIT_DENY', baseUser({ departmentDefaultAccess: true }), grant({ mode: 'DENY' }), NOW],
+    ['EXPLICIT_DENY', baseUser({ crmMember: true, departmentDefaultAccess: true }), grant({ mode: 'DENY' }), NOW],
     ['ACCOUNT_INACTIVE', baseUser({ isActive: false }), grant({ functions: ['SALES'] }), NOW],
   ] as const)('%s blocks workspace actions', (status, user, profile, now) => {
     const result = evaluate(user, profile, undefined, now);
@@ -195,18 +194,13 @@ describe('WP-02 record-scope helpers', () => {
     expect(canMutateMasterRecord('u1', department, { id: 'u9', departmentId: 'other' })).toBe(false);
   });
 
-  it('applies role audit scope and keeps notifications/ownership requests constrained', () => {
+  it('applies role audit scope and keeps notifications constrained', () => {
     expect(auditScopeLevel('ADMIN')).toBe('COMPANY');
     expect(auditScopeLevel('MANAGER')).toBe('DEPARTMENT');
     expect(auditScopeLevel('TEAM_LEAD')).toBe('TEAM');
     expect(auditScopeLevel('EMPLOYEE')).toBe('OWN');
     expect(auditScopeWhere('u1', team, 'actorId')).toEqual({ actorId: { in: ['u1', 'u2', 'u3'] } });
     expect(notificationScopeWhere('u1')).toEqual({ targetUserId: 'u1' });
-    expect(ownershipRequestScopeWhere('u1', true)).toEqual({});
-    expect(ownershipRequestScopeWhere('u1', false)).toEqual({ OR: [
-      { requestedById: 'u1' }, { fromOwnerId: 'u1' }, { toOwnerId: 'u1' },
-      { approvals: { some: { approverId: 'u1' } } },
-    ] });
   });
 
   it('returns 404 for an out-of-scope read and 403 for an out-of-scope write', async () => {

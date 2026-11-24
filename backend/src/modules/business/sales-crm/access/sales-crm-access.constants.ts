@@ -57,7 +57,6 @@ export const SALES_CRM_ACTIONS = [
   'crm.access.admin',
   // WP-02: catalogue completed from the ported CRM permissions (phase-2 doc 05 §1).
   'leads.sensitive.edit',
-  'leads.owner.approve',
   'leads.import',
   'requirements.budget.view',
   'sourcing.trainer_budget.view',
@@ -109,27 +108,32 @@ export const FUNCTION_ACTIONS: Record<SalesCrmFunctionId, readonly SalesCrmActio
     'leads.view', 'analytics.view', 'leads.reassign', 'leads.bulk',
     'deals.amount.view', 'requirements.budget.view', 'clients.view', 'trainers.view', 'database.view', 'crm.audit.view',
   ],
-  SYSTEM_ADMINISTRATION: ['crm.settings.manage', 'crm.audit.view', 'database.manage', 'database.archive', 'database.import'],
+  // The administrative actions it once carried are reserved for Admin / Super Admin (ADMIN_ONLY_ACTIONS), so a function can never hand them out.
+  SYSTEM_ADMINISTRATION: ['crm.audit.view'],
 };
 
 /**
- * Never granted by a function or an override: Apex ADMIN/SUPER_ADMIN only.
- * Export was Admin/SA in the standalone CRM and sensitive edits (activity and
- * follow-up edit/delete, lead archive) were Super Admin only.
+ * Never granted by a function, a role baseline or an ALLOW override: Apex ADMIN/SUPER_ADMIN only (approved access policy, 2026-11).
+ * Lead archive/delete, lead and Database export, sensitive activity and follow-up edits, CRM configuration, Database management,
+ * archive and import, Sales CRM access administration, and company-wide contact visibility (`leads.contact.view`). Owners still see their own leads' contact details through the ownership rule, which does not use this action. `actionsFor` removes them last, and the administration service refuses
+ * to store an ALLOW override for any of them.
  */
-export const ADMIN_ONLY_ACTIONS: readonly SalesCrmAction[] = ['leads.delete', 'leads.export', 'crm.access.admin', 'database.export', 'leads.sensitive.edit'];
+export const ADMIN_ONLY_ACTIONS: readonly SalesCrmAction[] = [
+  'leads.delete', 'leads.export', 'leads.sensitive.edit', 'leads.contact.view',
+  'crm.settings.manage', 'crm.access.admin',
+  'database.manage', 'database.archive', 'database.import', 'database.export',
+];
 
 /**
- * Bulk management and ownership-transfer approval stay with MANAGER (and
- * admins), matching the ported CRM rules. Applied after overrides, so an
- * ALLOW override cannot hand them to anyone else.
+ * Bulk management stays with MANAGER (and admins). Applied after overrides,
+ * so an ALLOW override cannot hand it to anyone else.
  */
-export const MANAGER_ONLY_ACTIONS: readonly SalesCrmAction[] = ['leads.bulk', 'leads.owner.approve'];
+export const MANAGER_ONLY_ACTIONS: readonly SalesCrmAction[] = ['leads.bulk'];
 
 /** Interns work their own records with limited actions. */
 export const INTERN_EXCLUDED_ACTIONS: readonly SalesCrmAction[] = [
   'leads.reassign', 'leads.bulk', 'analytics.view',
-  'leads.import', 'database.import', 'database.export', 'leads.owner.approve',
+  'leads.import', 'database.import', 'database.export',
 ];
 
 /**
@@ -139,9 +143,12 @@ export const INTERN_EXCLUDED_ACTIONS: readonly SalesCrmAction[] = [
  * working set; a team lead kept deal-money visibility (dashboard.service.ts).
  */
 export const ROLE_BASELINE_ACTIONS: Record<string, readonly SalesCrmAction[]> = {
+  // Approved Manager policy: operate the department's leads and deals, manage requirements, see departmental Analytics and Activity Logs.
+  // Contact details stay with the lead's owner (LeadAccessPolicy), and none of the reserved Admin-only actions is ever included.
   MANAGER: [
-    'leads.view', 'requirements.manage', 'leads.owner.approve', 'analytics.view',
-    'deals.amount.view', 'requirements.budget.view', 'sourcing.trainer_budget.view',
+    'leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.bulk', 'leads.activity.create', 'followups.manage',
+    'requirements.manage', 'deals.work', 'deals.amount.view', 'requirements.budget.view', 'sourcing.trainer_budget.view',
+    'clients.view', 'trainers.view', 'database.view', 'analytics.view', 'crm.audit.view',
   ],
   TEAM_LEAD: ['deals.amount.view'],
 };
@@ -174,3 +181,9 @@ export const SALES_CRM_ERROR = {
   ACTION_REQUIRED: 'SALES_CRM_ACTION_REQUIRED',
   ADMIN_REQUIRED: 'SALES_CRM_ADMIN_REQUIRED',
 } as const;
+
+/**
+ * Prisma filter for people who are ACTIVE Sales CRM members. Every CRM people list, report, filter and assignment control
+ * derives from this, so the wider Apex directory (global ADMIN / SUPER_ADMIN included) never leaks into the CRM.
+ */
+export const CRM_ACTIVE_MEMBER_WHERE = { salesCrmMember: { is: { state: 'ACTIVE' as const } } } as const;
