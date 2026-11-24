@@ -34,7 +34,7 @@ import {
   YAxis,
   ZAxis,
 } from 'recharts';
-import { fitFontSize, placeScatterLabels, textWidth, valueAxisWidth, wrapCategoryLabel, type WrappedLabel } from './chart-layout';
+import { UPRIGHT_LABEL_BELOW, UPRIGHT_LABEL_MAX, fitFontSize, measuredTextWidth, placeScatterLabels, textWidth, uprightCategoryLabel, valueAxisWidth, wrapCategoryLabel, type WrappedLabel } from './chart-layout';
 import { DASH, formatNumber } from './format';
 import { HiddenTable } from './kit-parts';
 import { NB, NB_TEXT, seriesColour } from './tokens';
@@ -130,9 +130,23 @@ function axisValues(rows: ChartRow[], series: ChartSeries[], stacked: boolean | 
 }
 
 /** A category tick drawn as one or more lines, at its own size (worked out by wrapCategoryLabel). */
-function WrappedTick({ x, y, index, labels, axis }: { x?: number; y?: number; index?: number; labels: WrappedLabel[]; axis: 'x' | 'y' }) {
+function WrappedTick({ x, y, index, labels, axis, upright }: { x?: number; y?: number; index?: number; labels: WrappedLabel[]; axis: 'x' | 'y'; upright?: boolean }) {
   const own = labels[index ?? 0];
   if (x == null || y == null || !own?.lines.length) return null;
+  if (upright) {
+    // Rotated to read bottom to top, ending just under the axis; extra lines sit side by side.
+    const lineGap = own.fontSize + 1;
+    const first = -((own.lines.length - 1) * lineGap) / 2;
+    return (
+      <text transform={`translate(${x},${y + 4}) rotate(-90)`} textAnchor="end" fill={AXIS_TICK.fill} fontSize={own.fontSize} data-nb-axis-tick="">
+        {own.lines.map((line, i) => (
+          <tspan key={i} x={0} y={first + i * lineGap} dy="0.32em">
+            {line}
+          </tspan>
+        ))}
+      </text>
+    );
+  }
   const firstDy = axis === 'x' ? '0.71em' : `${0.32 * own.fontSize - ((own.lines.length - 1) * TICK_LINE_HEIGHT) / 2}px`;
   return (
     <text x={x} y={y} textAnchor={axis === 'x' ? 'middle' : 'end'} fill={AXIS_TICK.fill} fontSize={own.fontSize} data-nb-axis-tick="">
@@ -151,8 +165,16 @@ function ColumnChartBase({ rows, series, stacked, ariaLabel, valueFormat, catego
   const margin = { top: 4, right: 4, bottom: 0, left: 0 };
   // Category axis: every label is shown, wrapped to the width of its column.
   const band = rows.length ? (boxWidth - yWidth - margin.left - margin.right) / rows.length : 0;
-  const labels = categories && band > 0 ? rows.map((r) => wrapCategoryLabel(r.label, band - 4, NB_TEXT.axis, NB_TEXT.axisFloor)) : [];
-  const xHeight = labels.length ? Math.max(...labels.map((l) => l.lines.length)) * TICK_LINE_HEIGHT + 10 : 30;
+  // Columns too narrow for a word across (many departments on a phone): labels stand upright.
+  const upright = categories && band > 0 && band < UPRIGHT_LABEL_BELOW;
+  const labels = categories && band > 0
+    ? rows.map((r) => (upright ? uprightCategoryLabel(r.label, UPRIGHT_LABEL_MAX, NB_TEXT.axis, NB_TEXT.axisFloor) : wrapCategoryLabel(r.label, band - 4, NB_TEXT.axis, NB_TEXT.axisFloor)))
+    : [];
+  const xHeight = !labels.length
+    ? 30
+    : upright
+      ? Math.ceil(Math.max(...labels.flatMap((l) => l.lines.map((line) => measuredTextWidth(line, l.fontSize))))) + 10
+      : Math.max(...labels.map((l) => l.lines.length)) * TICK_LINE_HEIGHT + 10;
   return (
     <ChartBox
       ariaLabel={ariaLabel}
@@ -164,7 +186,7 @@ function ColumnChartBase({ rows, series, stacked, ariaLabel, valueFormat, catego
         <BarChart data={rows} margin={margin} barCategoryGap="18%">
           <CartesianGrid vertical={false} stroke={NB.track} />
           {categories ? (
-            <XAxis dataKey="label" tick={<WrappedTick labels={labels} axis="x" />} tickLine={false} axisLine={{ stroke: NB.track }} interval={0} height={xHeight} />
+            <XAxis dataKey="label" tick={<WrappedTick labels={labels} axis="x" upright={upright} />} tickLine={false} axisLine={{ stroke: NB.track }} interval={0} height={xHeight} />
           ) : (
             <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: NB.track }} interval="preserveStartEnd" minTickGap={6} />
           )}
@@ -212,6 +234,9 @@ export interface DonutChartProps extends CommonProps {
   centreLabel: string;
 }
 
+/** Smallest height of the donut's drawing (the ring stays readable; matches the layout check's 96px ring with margin). */
+const DONUT_MIN_HEIGHT = 120;
+
 export function DonutChart({ slices, centreValue, centreLabel, ariaLabel, valueFormat }: DonutChartProps) {
   const total = slices.reduce((t, s) => t + s.value, 0);
   const pct = (v: number) => (total > 0 ? `${Math.round((v / total) * 100)}%` : DASH);
@@ -219,8 +244,10 @@ export function DonutChart({ slices, centreValue, centreLabel, ariaLabel, valueF
     <figure className="flex h-full min-h-0 flex-col gap-3">
       {/* A size container: the centre number is sized to the hole (about 57% of the
           drawing's shorter side; 48cqmin leaves a margin) and its small label is left out
-          when the hole is too small for it (the legend and the table still say it). */}
-      <div role="img" aria-label={ariaLabel} className="relative min-h-0 flex-1 [container-type:size]">
+          when the hole is too small for it (the legend and the table still say it).
+          The drawing keeps at least DONUT_MIN_HEIGHT: a long legend (one row per
+          department) scrolls instead of squeezing the ring away. */}
+      <div role="img" aria-label={ariaLabel} className="relative flex-1 [container-type:size]" style={{ minHeight: DONUT_MIN_HEIGHT }}>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie data={slices} dataKey="value" nameKey="label" innerRadius="62%" outerRadius="92%" paddingAngle={1} stroke={NB.card} isAnimationActive={false}>
@@ -240,18 +267,23 @@ export function DonutChart({ slices, centreValue, centreLabel, ariaLabel, valueF
           </span>
         </div>
       </div>
-      <ul className="flex flex-col gap-1" aria-hidden="true">
-        {slices.map((s, i) => (
-          <li key={s.label} className="flex min-w-0 items-center gap-1.5" style={{ fontSize: NB_TEXT.axis, color: NB.text }}>
-            <i className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: seriesColour(i) }} />
-            <span className="min-w-0 flex-1 break-words">{s.label}</span>
-            <span className="font-bold tabular-nums">{fmt(valueFormat, s.value)}</span>
-            <span className="w-9 text-right tabular-nums" style={{ color: NB.muted }}>
-              {pct(s.value)}
-            </span>
-          </li>
-        ))}
-      </ul>
+      {/* Scrolls when it has more rows than fit under the drawing. Focusable so a
+          keyboard can scroll it; its rows are hidden from screen readers, which read
+          the table below instead. */}
+      <div data-nb-scroll="legend" tabIndex={0} role="group" aria-label={`${ariaLabel}: legend`} className="min-h-0 shrink overflow-y-auto">
+        <ul className="flex flex-col gap-1" aria-hidden="true">
+          {slices.map((s, i) => (
+            <li key={s.label} className="flex min-w-0 items-center gap-1.5" style={{ fontSize: NB_TEXT.axis, color: NB.text }}>
+              <i className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: seriesColour(i) }} />
+              <span className="min-w-0 flex-1 break-words">{s.label}</span>
+              <span className="font-bold tabular-nums">{fmt(valueFormat, s.value)}</span>
+              <span className="w-9 text-right tabular-nums" style={{ color: NB.muted }}>
+                {pct(s.value)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
       <HiddenTable
         caption={ariaLabel}
         columns={['', 'Value', 'Share']}

@@ -98,6 +98,24 @@ export function wrapCategoryLabel(label: string, maxWidth: number, fontSize: num
   return { lines: breakLines(label, maxWidth, floor), fontSize: floor };
 }
 
+/** Column width (px) below which category labels are drawn upright instead of wrapped across. */
+export const UPRIGHT_LABEL_BELOW = 40;
+/** Longest an upright label runs (px) before it shrinks, then breaks onto a second upright line. */
+export const UPRIGHT_LABEL_MAX = 120;
+
+/**
+ * A category label drawn upright (rotated to read bottom to top), for columns too
+ * narrow for any word across (13 departments on a phone): one line at `fontSize`,
+ * shrunk in 0.5px steps down to `floor` to stay within `maxLength`; only then broken
+ * between words into lines no longer than `maxLength` (at `floor`).
+ */
+export function uprightCategoryLabel(label: string, maxLength: number, fontSize: number, floor: number): WrappedLabel {
+  for (let size = fontSize; size >= floor; size -= 0.5) {
+    if (measuredTextWidth(label, size) <= maxLength) return { lines: [label], fontSize: size };
+  }
+  return { lines: breakLines(label, maxLength, floor), fontSize: floor };
+}
+
 /** Greedy line breaking between words; a word longer than a line is split with a hyphen. */
 function breakLines(label: string, maxWidth: number, fontSize: number): string[] {
   const width = Math.max(maxWidth, fontSize * 2);

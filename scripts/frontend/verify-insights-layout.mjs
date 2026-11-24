@@ -14,7 +14,9 @@
 //       HorizontalBarChart y axis) showing fewer tick labels than it has categories;
 //   (e) horizontal scrolling of the page or of any box around the dashboard;
 //   (f) a department axis label split inside a word (hyphen) at more than 10px: the
-//       kit must first shrink that label, down to 10px, breaking only between words.
+//       kit must first shrink that label, down to 10px, breaking only between words;
+//   (g) a donut whose ring is not drawn or is under 96px across (a long legend once
+//       squeezed the People department donut down to its centre number).
 //
 // Explicitly not checked:
 //   - the visually hidden chart tables (`.sr-only`): hidden on purpose, for screen readers;
@@ -22,7 +24,9 @@
 //   - time axes (days or months on ColumnChart and LineChart slots 1 and 5): recharts
 //     thins those labels on purpose (interval "preserveStartEnd"); (c) still fails
 //     them if two labels collide;
-//   - native <select> boxes (the browser draws their text).
+//   - native <select> boxes (the browser draws their text);
+//   - rows of a legend that scrolls on purpose (data-nb-scroll) while scrolled out of
+//     view; the scroll box itself must still sit inside its card.
 //
 // It needs a running local stack (backend + `next start`) with the insights switches
 // on and a user who can open every dashboard. No npm dependency: it drives Chrome
@@ -125,7 +129,9 @@ function inspectPage() {
       }
     }
     const card = el.closest('[data-nb="chart-card"], [data-nb="kpi-card"], [data-nb="hero"]');
-    if (card) {
+    // A legend that scrolls on purpose (data-nb-scroll): its rows may sit below the
+    // visible part; the scroll box itself is checked against the card below.
+    if (card && !el.closest('[data-nb-scroll]')) {
       const box = contentBox(card);
       for (const node of el.childNodes) {
         if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) continue;
@@ -138,6 +144,14 @@ function inspectPage() {
           }
         }
       }
+    }
+  }
+
+  // (b) for scrolling legends: the scroll box must sit inside its card.
+  for (const sc of root.querySelectorAll('[data-nb-scroll]')) {
+    const card = sc.closest('[data-nb="chart-card"]');
+    if (card && visible(sc) && outside(sc.getBoundingClientRect(), contentBox(card))) {
+      out.push({ kind: 'scrolling legend outside its card', where: where(sc), text: sc.getAttribute('aria-label') ?? '' });
     }
   }
 
@@ -179,6 +193,22 @@ function inspectPage() {
     if ([...t.querySelectorAll('tspan')].some((s) => s.textContent.endsWith('-')) && size > 10) {
       out.push({ kind: 'axis label split inside a word above 10px', where: where(t), text: `${short([...t.querySelectorAll('tspan')].map((s) => s.textContent).join(' '))} at ${size}px` });
     }
+  }
+
+  // (g) a donut whose ring is not drawn, or is too small to read. The drawing shares its
+  // card with the legend; a long legend (one row per department) used to squeeze the
+  // drawing to a sliver, so only the centre number showed. A donut is the drawing box
+  // that holds a centred overlay (the total); its ring must be drawn and at least
+  // DONUT_MIN px on its shorter side.
+  const DONUT_MIN = 96;
+  for (const box of root.querySelectorAll('[role="img"]')) {
+    if (!visible(box) || !box.querySelector(':scope > .pointer-events-none.absolute')) continue;
+    const r = box.getBoundingClientRect();
+    const ring = [...box.querySelectorAll('.recharts-pie-sector path, path.recharts-sector')].map((p) => p.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0);
+    const side = ring.length
+      ? Math.min(Math.max(...ring.map((b) => b.right)) - Math.min(...ring.map((b) => b.left)), Math.max(...ring.map((b) => b.bottom)) - Math.min(...ring.map((b) => b.top)))
+      : 0;
+    if (side < DONUT_MIN) out.push({ kind: 'donut not drawn or too small', where: where(box), text: `ring ${Math.round(side)}px (drawing box ${Math.round(r.width)}x${Math.round(r.height)}), needs ${DONUT_MIN}px` });
   }
 
   // (e) horizontal scroll: the page, and every box from the dashboard up.
