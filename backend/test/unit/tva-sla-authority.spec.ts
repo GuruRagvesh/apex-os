@@ -1,6 +1,6 @@
 import { TVAService } from '../../src/common/services/tva.service';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AutomationService } from '../../src/modules/platform/automation/automation.service';
+import { OverdueAlertsService } from '../../src/modules/platform/automation/overdue-alerts.service';
 import { AiCronService } from '../../src/modules/ai/ai.cron.service';
 import { AnalyticsService } from '../../src/modules/platform/analytics/analytics.service';
 import { LeaveAccessService } from '../../src/common/services/leave-access.service';
@@ -13,7 +13,8 @@ import { AccessPolicyService } from '../../src/common/services/access-policy.ser
 import { CompanyDateService } from '../../src/common/services/company-date.service';
 
 describe('TVA-005, 006, 007: SLA Authority Consolidation', () => {
-  let automationService: AutomationService;
+  let overdueAlerts: OverdueAlertsService;
+  const mockNotifications = { sendNotification: jest.fn().mockResolvedValue({}) };
   let aiCronService: AiCronService;
   let analyticsService: AnalyticsService;
 
@@ -32,8 +33,7 @@ describe('TVA-005, 006, 007: SLA Authority Consolidation', () => {
       count: jest.fn().mockResolvedValue(0),
     },
     notification: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({}),
+      findMany: jest.fn().mockResolvedValue([]),
     },
   };
 
@@ -59,7 +59,6 @@ describe('TVA-005, 006, 007: SLA Authority Consolidation', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         { provide: TVAService, useValue: { now: () => new Date(), companyTimezone: () => 'Asia/Kolkata', companyNow: () => new Date(), companyDayStart: () => new Date(), formatZoned: () => 'mock', companyDayEnd: () => new Date(), elapsedSeconds: () => 0 } },
-        AutomationService,
         AiCronService,
         AnalyticsService,
         { provide: PrismaService, useValue: mockPrisma },
@@ -73,7 +72,15 @@ describe('TVA-005, 006, 007: SLA Authority Consolidation', () => {
       ],
     }).compile();
 
-    automationService = module.get<AutomationService>(AutomationService);
+    overdueAlerts = new OverdueAlertsService(
+      mockPrisma as any,
+      mockTicketTiming as any,
+      module.get(TVAService),
+      mockNotifications as any,
+      { resolveReviewNotificationRecipients: jest.fn().mockResolvedValue([]) } as any,
+      {} as any,
+      {} as any,
+    );
     aiCronService = module.get<AiCronService>(AiCronService);
     analyticsService = module.get<AnalyticsService>(AnalyticsService);
   });
@@ -92,7 +99,7 @@ describe('TVA-005, 006, 007: SLA Authority Consolidation', () => {
 
     // Mock TicketTimingService to say t1 is overdue and t2 is not
     mockTicketTiming.getTimingState.mockImplementation((ticket: any) => {
-      return { isOverdue: ticket.id === 't1' };
+      return { isOverdue: ticket.id === 't1', dueAt: new Date() };
     });
 
     // 1. Analytics
@@ -106,10 +113,10 @@ describe('TVA-005, 006, 007: SLA Authority Consolidation', () => {
     expect(digestLog).toHaveBeenCalledWith(expect.stringContaining('Overdue: 1,'));
     expect(mockEmail.sendEmail).not.toHaveBeenCalled();
 
-    // 3. Automation
-    await automationService.checkOverdueTickets();
-    // Check if notification was created for t1 but not t2
-    expect(mockPrisma.notification.create).toHaveBeenCalledTimes(1);
+    // 3. Overdue alerts
+    await overdueAlerts.checkOverdueTickets();
+    // One alert for t1, none for t2
+    expect(mockNotifications.sendNotification).toHaveBeenCalledTimes(1);
 
     // All three services used the same `getTimingState` output!
     expect(mockTicketTiming.getTimingState).toHaveBeenCalled();
