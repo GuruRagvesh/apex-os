@@ -436,3 +436,50 @@ Design: `claude/night-blue/SWITCH_DESIGN.md`. The owner's choices below override
 | OD-24-4 | **Always on, by role only.** The ten dashboards have no switches: the switches page, `/api/insights/switches`, `InsightsSwitchesModule`, the sidebar item, the availability check and the `insights` defaults in `settings.service.ts` were removed. `GET /api/insights/access` tells the page which tabs the role may open; every dashboard route answers 403 to the others. Access is unchanged (`insights-dashboards.ts`). The stored settings row and the audit entries stay. | `insights-access.service.ts`, `insights.controller.ts` |
 | OD-24-5 | **Attendance data source.** Attendance, and Leave's day-record parts, read the stored `DailyAttendance` rows in every processing mode: the same rows the attendance console counts (`AttendanceConsoleService.todaySummary`), which also counts a missing row as "not evaluated", never absent. A day with no record shows as "Not evaluated"; every rate, percentage and day-record count shows "N of M days have a record" (per part of the page: KPIs, average hours, the day series, the scatter, the last day). The envelope's `processing` still says whether the records are official ("Stored records · not official" chip). No attendance-module change, no writes. | `attendance-dashboard.ts`, `attendance-insights.service.ts` `coverage()`, `leave-insights.service.ts` |
 | OD-24-6 | **One Insights page.** One "Insights" item in the sidebar's Main section, for anyone who may open at least one tab (the existing "Analytics" page is a different page and is unchanged). The page has a Night Blue hero titled "Insights" with one tab per dashboard, 01 to 10, showing only the allowed tabs; it opens on the first allowed one. Each tab keeps its address (`/insights/attendance`, …); `/insights` and any old `/insights/...` address (e.g. `/insights/switches`) go to the first allowed tab. The tab row scrolls sideways on narrow screens. | `insights-shell.tsx`, `insights-nav.ts`, `sidebar.tsx` |
+
+## Attendance tab counting rules (owner decisions, 24 and 25 Nov 2026)
+
+The monthly report is the source of truth (payroll uses it). For a month, the Attendance tab must show the report's figures; `test/integration-pg/i1r-insights-attendance-report-parity.int-spec.ts` compares them person by person and for the whole company, and `i1n` counts each rule again in hand-written SQL. Where the console's Daily tab differs from the report, the tab follows the report (differences listed below).
+
+### Rules the tab follows
+
+| Id | Rule, in plain words | Where |
+|---|---|---|
+| AT-1 | **Who is counted.** The people the report lists for that month: not a system account, inside the reader's scope, and either active and employed during the month, or holding a stored day record in the month, or with an employment period overlapping it. An inactive person with nothing recorded in the month is not counted. | `attendance-insights.service.ts` `listedPeople`, `listedIn` |
+| AT-2 | **Inside employment only.** Nothing before the joining date or after the last working day counts, including a stored record on such a day. | `employedOn` |
+| AT-3 | **Expected days.** Every stored record that is not a holiday or weekly off, plus every company working day with no record of any kind for a counted person, unless the attendance profile in force that day says attendance is not required or the person is management exempt. **No profile at all still counts** (the report shows those days as unresolved). Profiles are read by business date, both ends inclusive; the latest start wins. | `noResultDays`, `expectedWithoutRecord` |
+| AT-4 | **To review.** A stored day whose evaluation state is NEEDS_REVIEW, or whose status is MISSING_PUNCH, PENDING_REGULARIZATION, GEO_MISMATCH or FACE_MISSING, or an absence stored on a day the company calendar does not schedule. Never present, late, absent or leave (`kpis.toReview`). | `attendance-day.ts` `classifyDay` |
+| AT-5 | **Not evaluated.** An expected working day with no record (AT-3), today included (24 Nov decision). Never absent. To review plus not evaluated equals the report's Unresolved Days. | `noResultDays` |
+| AT-6 | **Present.** A settled stored day with status PRESENT, LATE or LATE_EXEMPTED; no punch-in time needed. **Plus days off worked**: a punch-in, or a work session that started work, on a day stored as HOLIDAY or WEEKLY_OFF (reviewed or not), or on a company non-working day with no record of any kind; today only once its stored day-off record is settled. This equals the report's Present Days and can exceed expected days. The percentage, Late % and the flags use working days only (the report's attendance %). The card says "incl. N worked on a day off". | `classifyDay`, `workedOffDays`, `attendance-dashboard.ts` |
+| AT-7 | **Late.** A present working day with a punch-in time and late minutes above 0 (an exempted late arrival still arrived late). | `classifyDay` |
+| AT-8 | **Half days.** A settled HALF_DAY, counted on its own, never as present (`kpis.halfDays`). | `classifyDay`, `attendance-dashboard.ts` |
+| AT-9 | **Leave.** Settled LEAVE (1), LWP granted as approved unpaid leave (1), or a half day that is half-day leave (0.5). | `classifyDay` |
+| AT-10 | **Absent.** Settled ABSENT, or LWP that is not approved leave, on a scheduled day, today included. The day chart counts the same (a day still under review is never shown as absent); only the Today period's own day shows "Not in, no word". | `classifyDay`, `attendance-dashboard.ts` |
+| AT-11 | **The calendar** is the company calendar (`BusinessCalendarService.classifyMonth`), as in the report. When any month's calendar cannot be read, not-evaluated days and days off worked are unknown (null), never guessed. | `workingDays` |
+
+### Where the tab and the console's Daily tab show different numbers for the same day (approved)
+
+| What | Console Daily tab | Attendance tab | Why |
+|---|---|---|---|
+| Present | Status PRESENT only; LATE and LATE_EXEMPTED are the Late card | PRESENT, LATE and LATE_EXEMPTED together, not under review | The report's rule |
+| Late | Status LATE or LATE_EXEMPTED, with or without a punch-in, under review or not | A present day with a punch-in time and late minutes above 0, not under review | A PRESENT row with late minutes is late only on the tab; a LATE row with no punch-in or under review is late only on the Daily tab |
+| Days under review | Counted under their status and again in "Needs review" | Only in "To review" | The report's rule |
+| Absent | Status ABSENT only, under review or not; unpaid leave (LWP) is its own card | Settled ABSENT, or LWP that is not approved leave | An unreported-absence LWP is absent on the tab |
+| Leave | Status LEAVE, under review or not | Settled LEAVE, plus LWP granted as approved unpaid leave, plus half-day leave as 0.5 | The report's rule |
+| Expected / not evaluated | Every active, employed person in view, every day, holidays and weekends included, attendance profile ignored; "off" only when a HOLIDAY or WEEKLY_OFF record is stored | Company working days only; people the report lists (AT-1); a profile saying "not required" or management exempt removes the day (AT-3) | On a holiday with no stored record (e.g. 2 Oct 2026) the Daily tab shows everyone as "no record"; the tab expects nobody |
+| Day off worked | Not present (shown as no record or as the stored day off) | Present (AT-6) | The report counts it in Present Days |
+| An absence stored on a calendar day off | Absent | To review | The report holds it for review |
+| A record before joining or after the last working day | Counted | Not counted | The report counts nothing outside employment |
+| Blocked employees | A card, from the last processing run | Not shown | The tab reads stored records only |
+| Team views | The console's own scope | The insights scope (reporting lines) | A manager's or team lead's view may include different people |
+
+### Known differences from the report still open
+
+- **Approved full-day leave with no stored record yet:** the report counts it as leave; the tab shows the day as not evaluated. Not in October 2026's data.
+- **Today, in "This month", "This week" and "This year":** the report counts today only once its record is settled (not under review, not a workday in progress). The tab also counts today's in-progress present record as present, and today's missing records as not evaluated (24 Nov decision).
+- **Expected days vs the report's Working Days:** an absence stored on a calendar day off is unresolved in the report but not one of its Working Days; the tab keeps it among expected days (as "to review"). Unresolved Days match.
+- **Per-person weekly offs:** both use the company calendar, not each person's own weekly-off policy.
+
+### October 2026 on staging (read 25 Nov, read-only)
+
+Before this change the tab showed Present 1 against the report's 25. All 24 missing days are days off worked (AT-6). For two people every October day was read: the extra day is Fri 2 Oct (Gandhi Jayanti), punched in and out, no stored record. For the other 22, the report's own totals show the extra present day falls outside the 23 working days; their dates were not read one by one. No stored status is outside the tab's rules; no timezone shift; joining dates and scope removed no present day. Expected days were 851 on the tab against 847 in the report: AT-3 (one person's 8 days with no profile, counted by the report) and AT-1 (an inactive person with no department and nothing recorded, 12 days, not listed by the report).

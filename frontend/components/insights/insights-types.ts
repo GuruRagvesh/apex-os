@@ -70,6 +70,10 @@ export interface AttendanceDashboardData {
     /** `of` includes `noResultDays` (past working days with no record; null when the calendar could not be read). */
     /** `value` includes `workedOff` (days off worked, as in the monthly report); `percent` and `of` are working days only. */
     present: OfCount & { percent: number | null; noResultDays: number | null; workedOff: number | null };
+    /** Settled half days (the monthly report's Half Days). */
+    halfDays: number | null;
+    /** Stored days still under review; with `present.noResultDays` they make the report's Unresolved Days. */
+    toReview: number | null;
     late: number | null;
     latePercent: number | null;
     onLeave: number | null;

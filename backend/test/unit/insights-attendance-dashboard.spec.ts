@@ -90,6 +90,8 @@ describe('attendance dashboard (Night Blue) payload', () => {
       latePercent: 50,
       onLeave: 1,
       absent: 0,
+      halfDays: 0,
+      toReview: 0,
       pendingApprovals: { value: 3, fixRequests: 1, forgotPunchOut: 2 },
       avgHours: { minutes: 450, days: 2, span: { from: '2026-11-18', to: '2026-11-18' } },
     });
@@ -231,6 +233,20 @@ describe('attendance dashboard (Night Blue) payload', () => {
     expect(week.kpis.latePercent).toBe(without.kpis.latePercent);
     expect(week.flags).toEqual(without.flags);
     expect(week.charts).toEqual(without.charts);
+  });
+
+  it('half days and days to review are counted on their own (the report\'s Half Days and Unresolved Days)', () => {
+    const days = [
+      row('a1', '2026-11-18', { status: 'HALF_DAY', calculationReason: 'REFINED_SHORT_DAY', ...inDay(240) }),
+      row('a2', '2026-11-18', { status: 'MISSING_PUNCH', evaluationState: 'NEEDS_REVIEW', ...inDay(null) }),
+      row('b1', '2026-11-18', { status: 'LWP', evaluationState: 'NEEDS_REVIEW', calculationReason: 'UNREPORTED_ABSENCE_LWP' }),
+    ];
+    const week = buildAttendanceDashboard(
+      input({ kind: 'week', key: '2026-11-16', from: '2026-11-16', to: '2026-11-22', hoursSpan: { from: '2026-11-16', to: '2026-11-19' }, days }),
+    );
+    expect(week.kpis).toMatchObject({ halfDays: 1, toReview: 2, absent: 0 });
+    // The day chart follows the report too: an unreported absence still under review is not an absence.
+    expect(week.charts.byDay.rows.find((r) => r.key === '2026-11-18')).toMatchObject({ present: 0, absent: 0 });
   });
 
   it('Today on a day off: someone who worked gives Present 1 of 0 expected, with no percentage', () => {
@@ -378,8 +394,12 @@ describe('AttendanceInsightsService day reads (bounded, results unchanged)', () 
       workSession: { findMany: jest.fn(async () => []) },
       user: {
         findMany: jest.fn(async ({ where }: any) => {
-          if (where.attendanceProfiles) {
-            return [{ id: 'u1', joiningDate: null, lastWorkingDate: null, attendanceProfiles: [{ attendanceRequired: true, effectiveFrom: new Date('2026-01-01T00:00:00.000Z'), effectiveTo: null }] }];
+          // The people the report lists (listedPeople).
+          if (where.AND) {
+            return [{
+              id: 'u1', isActive: true, joiningDate: null, lastWorkingDate: null, employmentPeriods: [],
+              attendanceProfiles: [{ attendanceRequired: true, category: 'REGULAR_EMPLOYEE', effectiveFrom: new Date('2026-01-01T00:00:00.000Z'), effectiveTo: null }],
+            }];
           }
           if (where.isActive) return [];
           return [{ id: 'u1', name: 'Person one', department: null }];
@@ -481,10 +501,15 @@ describe('attendance dashboard: days off worked (owner decision, 25 Nov 2026: co
       workSession: { findMany: jest.fn(async () => [{ userId: 'u2', date: d('07') }]) },
       user: {
         findMany: jest.fn(async ({ where }: any) => {
-          if (where.attendanceProfiles || where.isActive) return [];
-          if (where.id?.in && !where.name) {
-            return where.id.in.map((id: string) => ({ id, name: id, joiningDate: id === 'u6' ? d('02') : null, lastWorkingDate: null, department: null }));
+          if (where.isActive) return [];
+          if (where.AND) {
+            return ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'].map((id) => ({
+              id, isActive: true, joiningDate: id === 'u6' ? d('02') : null, lastWorkingDate: null, employmentPeriods: [],
+              // Attendance not required: no working day without a record is expected, so only days off worked show.
+              attendanceProfiles: [{ attendanceRequired: false, category: 'REGULAR_EMPLOYEE', effectiveFrom: new Date('2026-01-01T00:00:00.000Z'), effectiveTo: null }],
+            }));
           }
+          if (where.id?.in) return where.id.in.map((id: string) => ({ id, name: id, department: null }));
           return [];
         }),
       },

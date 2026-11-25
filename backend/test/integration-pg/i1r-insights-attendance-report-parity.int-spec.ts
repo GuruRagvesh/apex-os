@@ -3,11 +3,12 @@
  * console and the monthly report do (owner decision, 24 Nov 2026: use the
  * console's rules for present, late, absent and leave).
  *
- * One employee's month holds every kind of stored day where the two could
- * disagree. For each person, the tab's month KPIs (Present, Late, Absent, On
- * Leave) must equal the report's register row (Present Days, Late Punch-ins,
- * Absent Days, Leave Days). Synthetic data only; nothing is evaluated; the
- * attendance processing setting is not read or written.
+ * Each employee's month holds one kind of day where the two could disagree.
+ * For each person, the tab's month figures must equal the report's register
+ * row: Present (Present Days), Late (Late Punch-ins), Absent, On Leave, Half
+ * days, To review + Not evaluated (Unresolved Days) and expected days (Working
+ * Days). The same totals must hold for the whole company. Synthetic data only;
+ * nothing is evaluated; the attendance processing setting is not read or written.
  */
 import { buildHarness, Harness, seedCompany, Seed, givenAttendance, MONTH } from './harness';
 import { TVAService } from '../../src/common/services/tva.service';
@@ -79,23 +80,96 @@ describe('I1R insights Attendance tab = monthly report (PostgreSQL)', () => {
     await givenAttendance(h.prisma, B, `${MONTH}-06`, { status: 'PRESENT', lateMinutes: 5 });
     // Employee B: a session on a day off (2nd Saturday, 8 Aug) that never started work: not a day worked.
     await h.prisma.workSession.create({ data: { userId: B, date: new Date(`${MONTH}-08T00:00:00.000Z`), loginAt: T('08', '04:00'), status: 'LOGGED_OUT' } as any });
+
+    const C = seed.employees.C.id;
+    const D = seed.employees.D.id;
+    const E = seed.employees.E.id;
+    const F = seed.employees.F.id;
+    // Employee C: no attendance profile before 12 Aug. The report still expects those working days ("unresolved");
+    // only a profile that says attendance is not required (or management exempt) removes a day.
+    await h.prisma.employeeAttendanceProfile.updateMany({ where: { userId: C }, data: { effectiveFrom: new Date(`${MONTH}-12T00:00:00.000Z`) } });
+    await givenAttendance(h.prisma, C, `${MONTH}-12`, { status: 'PRESENT', lateMinutes: 0 });
+    // Employee D: management exempt. Days with no record are not expected; a stored day still counts.
+    await h.prisma.employeeAttendanceProfile.updateMany({ where: { userId: D }, data: { category: 'MANAGEMENT_EXEMPT' as any } });
+    await givenAttendance(h.prisma, D, `${MONTH}-03`, { status: 'PRESENT', lateMinutes: 0 });
+    // Employee E: inactive, no record and no employment period in August: the report does not list them at all.
+    await h.prisma.user.update({ where: { id: E }, data: { isActive: false } });
+    // Employee F: joined 5 Aug. A record before joining is not counted; an absence stored on a
+    // calendar day off (2nd Saturday, 8 Aug) is held for review, never charged.
+    await h.prisma.user.update({ where: { id: F }, data: { joiningDate: new Date(`${MONTH}-05T00:00:00.000Z`) } });
+    await givenAttendance(h.prisma, F, `${MONTH}-03`, { status: 'PRESENT', lateMinutes: 0 });
+    await givenAttendance(h.prisma, F, `${MONTH}-08`, { status: 'ABSENT', calculationReason: 'NO_ATTENDANCE', ...noPunch });
   });
 
   afterAll(async () => {
     await h?.close();
   });
 
-  it.each(['A', 'B'])('employee %s: Present, Late, Absent and Leave equal the report', async (letter) => {
+  /** The tab's month figures in the register's terms. */
+  const tabFigures = (data: any) => ({
+    present: data.kpis.present.value,
+    late: data.kpis.late,
+    absent: data.kpis.absent,
+    leave: data.kpis.onLeave,
+    halfDays: data.kpis.halfDays,
+    unresolved: data.kpis.toReview + data.kpis.present.noResultDays,
+  });
+  const reportFigures = (row: any) => ({
+    present: row.daysPresent,
+    late: row.latePunchIns,
+    absent: row.daysAbsent,
+    leave: row.leaveDays,
+    halfDays: row.halfDays,
+    unresolved: row.unresolvedDays,
+  });
+
+  it.each(['A', 'B', 'C', 'D', 'F'])('employee %s: every month figure equals the report', async (letter) => {
     const userId = seed.employees[letter].id;
     const register = await reports.register(seed.actors.hr, { month: MONTH } as any);
     const row = register.employees.find((e: any) => e.userId === userId)!;
     const { data } = await insights.dashboard(seed.actors.admin, { period: 'month', month: MONTH, personId: userId } as any);
-    expect({ present: data.kpis.present.value, late: data.kpis.late, absent: data.kpis.absent, leave: data.kpis.onLeave }).toEqual({
-      present: row.daysPresent,
-      late: row.latePunchIns,
-      absent: row.daysAbsent,
-      leave: row.leaveDays,
+    expect(tabFigures(data)).toEqual(reportFigures(row));
+    // Expected days are the report's working days, except: D's exempt days are working days the report does
+    // not expect; F's absence stored on a day off is unresolved in the report but not one of its working days,
+    // while the tab keeps every stored record it shows as "to review" among the expected days (documented).
+    if (letter !== 'D') expect(data.kpis.present.of).toBe(row.workingDays + (letter === 'F' ? 1 : 0));
+  });
+
+  it('employee E (inactive, nothing recorded in the month) is on neither', async () => {
+    const register = await reports.register(seed.actors.hr, { month: MONTH } as any);
+    expect(register.employees.find((e: any) => e.userId === seed.employees.E.id)).toBeUndefined();
+    const { data } = await insights.dashboard(seed.actors.admin, { period: 'month', month: MONTH, personId: seed.employees.E.id } as any);
+    expect(data.kpis.present.of).toBeNull();
+  });
+
+  it('the whole company: every month figure equals the register\'s totals', async () => {
+    const register = await reports.register(seed.actors.hr, { month: MONTH } as any);
+    const total = (key: string) => register.employees.reduce((n: number, e: any) => n + Number(e[key] ?? 0), 0);
+    const { data } = await insights.dashboard(seed.actors.admin, { period: 'month', month: MONTH } as any);
+    expect(tabFigures(data)).toEqual({
+      present: total('daysPresent'),
+      late: total('latePunchIns'),
+      absent: total('daysAbsent'),
+      leave: total('leaveDays'),
+      halfDays: total('halfDays'),
+      unresolved: total('unresolvedDays'),
     });
+  });
+
+  it('the hand-worked answers for C, D and F', async () => {
+    const month = (personId: string) => insights.dashboard(seed.actors.admin, { period: 'month', month: MONTH, personId } as any);
+    const c = (await month(seed.employees.C.id)).data;
+    // C: present on 12 Aug; every other working day is unresolved, those before the profile included.
+    expect(c.kpis.present.value).toBe(1);
+    expect(c.kpis.present.noResultDays).toBe(c.kpis.present.of! - 1);
+    const d = (await month(seed.employees.D.id)).data;
+    // D: exempt, so only the stored day is expected.
+    expect(d.kpis.present).toMatchObject({ value: 1, of: 1, noResultDays: 0 });
+    const f = (await month(seed.employees.F.id)).data;
+    // F: 3 Aug (before joining) is not counted; 8 Aug's stored absence on a day off is to review, not absent.
+    expect(f.kpis.present.value).toBe(0);
+    expect(f.kpis.absent).toBe(0);
+    expect(f.kpis.toReview).toBe(1);
   });
 
   it('the hand-worked answer for employee A (console rules)', async () => {

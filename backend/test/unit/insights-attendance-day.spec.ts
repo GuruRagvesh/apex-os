@@ -59,6 +59,16 @@ describe('classifyDay (words-and-rules table)', () => {
     expect(day({ ...absent, evaluationState: 'NEEDS_REVIEW' })).toMatchObject({ missed: false, noWord: true, toCheck: true });
   });
 
+  it('an absence stored on a day the calendar does not schedule is to review, never missed (the report holds it); leave is still leave', () => {
+    const onDayOff = (over: Partial<StoredDay>) => classifyDay({ ...base, punchInAt: null, punchOutAt: null, ...over }, { calendarDayOff: true });
+    expect(onDayOff({ status: 'ABSENT', calculationReason: 'NO_EVIDENCE_ON_WORKING_DAY' })).toMatchObject({ missed: false, toCheck: true, state: 'TO_CHECK' });
+    expect(onDayOff({ status: 'LWP', calculationReason: 'UNREPORTED_ABSENCE_LWP' })).toMatchObject({ missed: false, toCheck: true });
+    expect(onDayOff({ status: 'LWP', calculationReason: 'APPROVED_UNPAID_LEAVE' })).toMatchObject({ leaveDays: 1, toCheck: false, state: 'LEAVE' });
+    expect(onDayOff({ status: 'PRESENT', punchInAt: base.punchInAt })).toMatchObject({ in: true, toCheck: false });
+    // On a working day the same absence is missed.
+    expect(day({ status: 'ABSENT', punchInAt: null, punchOutAt: null })).toMatchObject({ missed: true, toCheck: false });
+  });
+
   it('unpaid because of an unreported absence is a missed day, not leave', () => {
     const d = day({ status: 'LWP', punchInAt: null, punchOutAt: null, calculationReason: 'UNREPORTED_ABSENCE_LWP', lwpDeducted: 1 });
     expect(d).toMatchObject({ leaveDays: 0, missed: true, state: 'NOT_IN' });

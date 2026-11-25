@@ -12,7 +12,12 @@
  * The seed is the I1 seed (same synthetic people and rows, "now" Thursday
  * 2026-11-19 11:30 IST), plus one reporting line: EB reports to MGR, and two
  * people with no department on 20 Oct: ND_IN heads department B (so an admin
- * whose top bar is on B sees them), ND_OUT does not.
+ * whose top bar is on B sees them), ND_OUT does not. Attendance profiles say
+ * who is expected on a working day with no record (the report's rule): E1 and
+ * MGR from 16 Nov; nobody else. Three people exist only in June 2026, for the
+ * year view: X_EX (management exempt), X_NP (no profile at all, an absence
+ * stored on a Saturday, a record before joining) and X_GONE (inactive, nothing
+ * recorded: the report does not list them).
  * Names are invented; addresses use @integration.invalid.
  */
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -38,6 +43,9 @@ const LEFT = 'u-i1-left';
 const SYS = 'u-i1-sys';
 const ND_IN = 'u-i1-nd-in';
 const ND_OUT = 'u-i1-nd-out';
+const X_EX = 'u-i1-x-ex';
+const X_NP = 'u-i1-x-np';
+const X_GONE = 'u-i1-x-gone';
 
 const ROLE_OF: Record<string, string> = {
   [ADM]: 'ADMIN', [HR]: 'EMPLOYEE', [MGR]: 'MANAGER', [TL]: 'TEAM_LEAD',
@@ -157,11 +165,32 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
       ] as any,
     });
     await prisma.managerDeptAccess.create({ data: { managerId: ND_IN, departmentId: DB } as any });
+    // Attendance applies to E1 and MGR from 16 Nov; before that, and for everyone else, a profile says it is not required.
+    const notRequired = (userId: string, effectiveTo: Date | null = null) => ({
+      userId, category: 'REGULAR_EMPLOYEE', attendanceRequired: false, effectiveFrom: ist('2025-04-01', '00:00'), effectiveTo,
+    });
     await prisma.employeeAttendanceProfile.createMany({
       data: [
+        notRequired(E1, ist('2026-11-15', '12:00')),
+        notRequired(MGR, ist('2026-11-15', '12:00')),
+        ...[ADM, HR, TL, E2, EB, LEFT, SYS, ND_IN, ND_OUT].map((id) => notRequired(id)),
         { userId: E1, category: 'REGULAR_EMPLOYEE', attendanceRequired: true, effectiveFrom: ist('2026-11-16', '00:00') },
-        { userId: MGR, category: 'MANAGEMENT_EXEMPT', attendanceRequired: true, effectiveFrom: ist('2026-11-16', '00:00') },
+        { userId: MGR, category: 'REGULAR_EMPLOYEE', attendanceRequired: true, effectiveFrom: ist('2026-11-16', '00:00') },
       ] as any,
+    });
+    // June-only people (seen by the year view): employed 1-30 Jun 2026, inactive since.
+    for (const id of [X_EX, X_NP, X_GONE]) {
+      await prisma.user.create({
+        data: {
+          id, roleId: roleIds.EMPLOYEE, name: id.replace('u-i1-', 'Person '), departmentId: DA,
+          email: `${id}@integration.invalid`, password: 'x', isActive: false,
+          joiningDate: id === X_GONE ? ist('2025-04-01', '00:00') : ist('2026-06-01', '00:00'),
+          lastWorkingDate: id === X_GONE ? null : ist('2026-06-30', '00:00'),
+        } as any,
+      });
+    }
+    await prisma.employeeAttendanceProfile.create({
+      data: { userId: X_EX, category: 'MANAGEMENT_EXEMPT', attendanceRequired: true, effectiveFrom: ist('2026-06-01', '00:00') } as any,
     });
 
     await prisma.dailyAttendance.createMany({
@@ -185,6 +214,9 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
         day(SYS, '2026-11-19', { status: 'ABSENT', calculationReason: 'NO_EVIDENCE_ON_WORKING_DAY' }),
         day(ND_IN, '2026-10-20', { punchInAt: ist('2026-10-20', '09:00'), punchOutAt: ist('2026-10-20', '18:00'), workedMinutes: 480, calculationReason: 'REFINED_FULL_DAY' }),
         day(ND_OUT, '2026-10-20', { status: 'ABSENT', calculationReason: 'NO_EVIDENCE_ON_WORKING_DAY' }),
+        day(X_EX, '2026-06-10', { punchInAt: ist('2026-06-10', '09:00'), punchOutAt: ist('2026-06-10', '18:00'), workedMinutes: 480, calculationReason: 'REFINED_FULL_DAY' }),
+        day(X_NP, '2026-06-13', { status: 'ABSENT', calculationReason: 'NO_EVIDENCE_ON_WORKING_DAY' }), // a Saturday: to review
+        day(X_NP, '2026-05-29', { punchInAt: ist('2026-05-29', '09:00'), punchOutAt: ist('2026-05-29', '18:00'), workedMinutes: 480, calculationReason: 'REFINED_FULL_DAY' }), // before joining
         day(E1, '2025-11-10', { punchInAt: ist('2025-11-10', '09:10'), punchOutAt: ist('2025-11-10', '18:00'), workedMinutes: 470, lateMinutes: 10, calculationReason: 'REFINED_FULL_DAY' }),
       ] as any,
     });
@@ -204,11 +236,31 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
     await prisma?.$disconnect();
   });
 
+  it('the June-only people follow the report: exempt, no profile, a record before joining, not listed', async () => {
+    const month = async (personId: string, m = '2026-06') => (await insights.dashboard(viewer(ADM), { period: 'month', month: m, personId } as any)).data!.kpis;
+    // Management exempt: only the stored day is expected.
+    expect((await month(X_EX)).present).toMatchObject({ value: 1, of: 1, noResultDays: 0 });
+    // No profile: all 22 June weekdays with no record are expected (unresolved in the report), plus the
+    // Saturday absence, which is to review, never absent.
+    const np = await month(X_NP);
+    expect(np.present).toMatchObject({ value: 0, of: 23, noResultDays: 22 });
+    expect(np.toReview).toBe(1);
+    expect(np.absent).toBe(0);
+    // 29 May is before joining: May shows nothing for them.
+    expect((await month(X_NP, '2026-05')).present.of).toBeNull();
+    // Inactive with nothing recorded: the report does not list them.
+    expect((await month(X_GONE)).present.of).toBeNull();
+  });
+
   // ── Count-only SQL, written from the console's rules (the monthly report's), not from the code ─
 
   const PRESENT_STATUSES = `('PRESENT','LATE','LATE_EXEMPTED')`;
-  /** A day under review: never present, late, absent or leave. */
-  const REVIEW = `(da."evaluationState"::text = 'NEEDS_REVIEW' OR da.status::text IN ('MISSING_PUNCH','PENDING_REGULARIZATION','GEO_MISMATCH','FACE_MISSING'))`;
+  /**
+   * A day under review: never present, late, absent or leave. Includes an absence
+   * stored on a weekend (the test calendar's days off): the report holds it for review.
+   */
+  const REVIEW = `(da."evaluationState"::text = 'NEEDS_REVIEW' OR da.status::text IN ('MISSING_PUNCH','PENDING_REGULARIZATION','GEO_MISMATCH','FACE_MISSING')
+    OR ((da.status::text = 'ABSENT' OR (da.status::text = 'LWP' AND COALESCE(da."calculationReason", '') <> 'APPROVED_UNPAID_LEAVE')) AND extract(isodow FROM da.date) >= 6))`;
   const OFF_STATUSES = `('HOLIDAY','WEEKLY_OFF')`;
   const LEAVE_REASONS = `('APPROVED_PAID_LEAVE','APPROVED_UNPAID_LEAVE','APPROVED_HALF_DAY_LEAVE','APPROVED_PARTIALLY_FUNDED_LEAVE','APPROVED_LEAVE_SETTLEMENT_PENDING')`;
   const OPEN_FIX = `('PENDING','STALE_REVIEW_REQUIRED','MANAGER_APPROVED')`;
@@ -226,24 +278,40 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
     const [r] = await prisma.$queryRawUnsafe<Array<{ n: unknown }>>(sql);
     return r.n == null ? 0 : Number(r.n);
   }
+  const local = (col: string) => `((${col}) AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date`;
+  /** Inside employment on day D: the report counts nothing before joining or after the last working day. */
+  const employed = (D: string) => `(u."joiningDate" IS NULL OR ${local('u."joiningDate"')} <= ${D})
+        AND (u."lastWorkingDate" IS NULL OR ${local('u."lastWorkingDate"')} >= ${D})`;
+  /** Listed by the report in D's month: active and employed in it, or a record in it, or an employment period overlapping it. */
+  const listed = (D: string) => {
+    const first = `date_trunc('month', ${D})::date`;
+    const last = `(date_trunc('month', ${D}) + interval '1 month - 1 day')::date`;
+    return `((u."isActive" AND (u."joiningDate" IS NULL OR ${local('u."joiningDate"')} <= ${last}) AND (u."lastWorkingDate" IS NULL OR ${local('u."lastWorkingDate"')} >= ${first}))
+        OR EXISTS (SELECT 1 FROM daily_attendance y WHERE y."userId" = u.id AND y.date BETWEEN ${first} AND ${last})
+        OR EXISTS (SELECT 1 FROM employment_periods ep WHERE ep."userId" = u.id AND ep."startDate" <= ${last} AND (ep."endDate" IS NULL OR ep."endDate" >= ${first})))`;
+  };
+  /** The profile in force on D (latest start covering D, business dates, both ends inclusive) does not exempt the day; no profile counts. */
+  const expectedWithoutRecord = (D: string) => {
+    const covers = (t: string) => `${t}."userId" = u.id AND ${local(`${t}."effectiveFrom"`)} <= ${D} AND (${t}."effectiveTo" IS NULL OR ${local(`${t}."effectiveTo"`)} >= ${D})`;
+    return `NOT EXISTS (SELECT 1 FROM employee_attendance_profiles p WHERE ${covers('p')}
+          AND (NOT p."attendanceRequired" OR p.category::text = 'MANAGEMENT_EXEMPT')
+          AND NOT EXISTS (SELECT 1 FROM employee_attendance_profiles q WHERE ${covers('q')} AND q."effectiveFrom" > p."effectiveFrom"))`;
+  };
+  // Stored expected days: any non-off record inside employment.
   const expectedDays = (scope: string, from: string, to: string) =>
     `FROM daily_attendance da JOIN users u ON u.id = da."userId"
-     WHERE ${scope} AND da.date BETWEEN '${from}' AND '${to}' AND da.status::text NOT IN ${OFF_STATUSES}`;
+     WHERE ${scope} AND da.date BETWEEN '${from}' AND '${to}' AND da.status::text NOT IN ${OFF_STATUSES} AND ${employed('da.date')}`;
   // Present: a present status on a day not under review; no punch-in time needed.
   const present = `AND da.status::text IN ${PRESENT_STATUSES} AND NOT ${REVIEW}`;
   // Days with no result: weekdays (the test calendar's working days) up to and
-  // including today, on which the person was employed, an attendance profile that
-  // requires attendance covered noon IST, and no day record is stored.
+  // including today, for a person the report lists that month, inside their
+  // employment, whose profile in force does not exempt the day (no profile counts),
+  // with no day record of any kind.
   const noResultDays = (scope: string, from: string, until: string) => {
     const last = until < '2026-11-19' ? until : '2026-11-19';
-    const local = (col: string) => `((${col}) AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date`;
-    const noon = `((g.day::date + time '12:00') AT TIME ZONE 'Asia/Kolkata' AT TIME ZONE 'UTC')`;
     return `FROM users u CROSS JOIN generate_series('${from}'::date, '${last}'::date, interval '1 day') g(day)
       WHERE ${scope} AND extract(isodow FROM g.day) < 6
-        AND (u."joiningDate" IS NULL OR ${local('u."joiningDate"')} <= g.day::date)
-        AND (u."lastWorkingDate" IS NULL OR ${local('u."lastWorkingDate"')} >= g.day::date)
-        AND EXISTS (SELECT 1 FROM employee_attendance_profiles p WHERE p."userId" = u.id AND p."attendanceRequired"
-                    AND p."effectiveFrom" <= ${noon} AND (p."effectiveTo" IS NULL OR p."effectiveTo" > ${noon}))
+        AND ${employed('g.day::date')} AND ${listed('g.day::date')} AND ${expectedWithoutRecord('g.day::date')}
         AND NOT EXISTS (SELECT 1 FROM daily_attendance x WHERE x."userId" = u.id AND x.date = g.day::date)`;
   };
   // Days off worked (the monthly report's "holiday worked", counted in its Present Days):
@@ -252,11 +320,8 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
   // no record of any kind.
   const workedOffDays = (scope: string, from: string, until: string) => {
     const last = until < '2026-11-19' ? until : '2026-11-19';
-    const local = (col: string) => `((${col}) AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date`;
     return `FROM users u CROSS JOIN generate_series('${from}'::date, '${last}'::date, interval '1 day') g(day)
-      WHERE ${scope}
-        AND (u."joiningDate" IS NULL OR ${local('u."joiningDate"')} <= g.day::date)
-        AND (u."lastWorkingDate" IS NULL OR ${local('u."lastWorkingDate"')} >= g.day::date)
+      WHERE ${scope} AND ${employed('g.day::date')} AND ${listed('g.day::date')}
         AND (EXISTS (SELECT 1 FROM attendance_punch_evidence pe WHERE pe."userId" = u.id AND pe."businessDate" = g.day::date AND pe.type::text = 'PUNCH_IN')
              OR EXISTS (SELECT 1 FROM work_sessions ws WHERE ws."userId" = u.id AND ws.date = g.day::date AND ws."startWorkAt" IS NOT NULL))
         AND (EXISTS (SELECT 1 FROM daily_attendance x WHERE x."userId" = u.id AND x.date = g.day::date AND x.status::text IN ${OFF_STATUSES}
@@ -331,6 +396,13 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
       expect(kpis.absent).toBe(kpis.present.of == null ? null : absent);
     });
 
+    it('Half days and To review (the report\'s Half Days; its Unresolved Days less the days with no record)', async () => {
+      const half = await n(`SELECT count(*) n ${expectedDays(c.scope, c.from, c.until)} AND da.status::text = 'HALF_DAY' AND NOT ${REVIEW}`);
+      const review = await n(`SELECT count(*) n ${expectedDays(c.scope, c.from, c.until)} AND ${REVIEW}`);
+      expect(kpis.halfDays).toBe(kpis.present.of == null ? null : half);
+      expect(kpis.toReview).toBe(kpis.present.of == null ? null : review);
+    });
+
     it('Pending Approvals (open fix requests, not the company reader\'s own, plus missing punch-outs this month)', async () => {
       const notOwn = c.scope === SCOPE.company ? `AND r."userId" <> '${c.viewer.id}'` : '';
       const fix = await n(
@@ -363,6 +435,8 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
         latePercent: 33.3,
         onLeave: 1,
         absent: 1,
+        halfDays: 0,
+        toReview: 0,
         pendingApprovals: { value: 2, fixRequests: 1, forgotPunchOut: 1 },
         // Console rule: EB's half day (18 Nov) is not a present day, so not a closed present day: (480 + 500) / 2.
         avgHours: { minutes: 490, days: 2, span: { from: '2026-11-18', to: '2026-11-18' } },

@@ -64,12 +64,17 @@ const has = (list: readonly string[], value: string | null | undefined) => value
  *    (an exempted late arrival still arrived late);
  *  - half day: counted on its own; half a leave day when it is half-day leave;
  *  - leave: status LEAVE, or LWP granted as approved unpaid leave;
- *  - absent: status ABSENT, or LWP that is not approved leave.
+ *  - absent: status ABSENT, or LWP that is not approved leave;
+ *  - an absence stored on a day the company calendar does not schedule is
+ *    "to review", never absent (`calendarDayOff`; the report holds it for review).
  * Never evaluates anything: the stored status, state and minutes are the facts.
  */
-export function classifyDay(row: StoredDay): DayFacts {
+export function classifyDay(row: StoredDay, context: { calendarDayOff?: boolean } = {}): DayFacts {
   const off = has(OFF_STATUSES, row.status);
-  const toCheck = !off && (row.evaluationState === NEEDS_REVIEW_STATE || has(UNDECIDED_STATUSES, row.status));
+  const absenceOutcome = row.status === 'ABSENT' || (row.status === 'LWP' && row.calculationReason !== 'APPROVED_UNPAID_LEAVE');
+  const toCheck =
+    !off &&
+    (row.evaluationState === NEEDS_REVIEW_STATE || has(UNDECIDED_STATUSES, row.status) || (absenceOutcome && context.calendarDayOff === true));
   const settled = !off && !toCheck;
   const halfDay = settled && row.status === 'HALF_DAY';
   const halfDayLeave = halfDay && row.calculationReason === 'APPROVED_HALF_DAY_LEAVE';

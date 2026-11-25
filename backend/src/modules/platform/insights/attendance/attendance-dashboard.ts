@@ -122,6 +122,9 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
     workedOff: input.workedOffDays == null ? null : workedOff,
   };
   const late = hasRows ? count(kpiRows, (d) => d.facts.late) : null;
+  // The report's Half Days, and its Unresolved Days less the days with no record (those are noResultDays).
+  const halfDays = hasRows ? count(kpiRows, (d) => d.facts.halfDay) : null;
+  const toReview = hasRows ? count(kpiRows, (d) => d.facts.toCheck) : null;
   const onLeave = hasRows ? sum(kpiRows.map((d) => d.facts.leaveDays)) : null;
   // Today: nobody has heard from them. Longer periods: settled past days only.
   const absent = hasRows ? count(kpiRows, (d) => (isToday ? d.facts.noWord : d.facts.missed)) : null;
@@ -141,8 +144,9 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
       notEvaluated: missing,
       present: count(rows, (d) => d.facts.in),
       leave: sum(rows.map((d) => d.facts.leaveDays)),
-      // Same as the older pages: a day counts "no word", a month counts settled missed days.
-      absent: count(rows, (d) => (input.series.bucket === 'day' ? d.facts.noWord : d.facts.missed)),
+      // Settled absences, as the report counts them; a day still under review is never absent.
+      // Only the Today period's own day shows "no word" (nobody has heard from them yet).
+      absent: count(rows, (d) => (isToday && key === input.until ? d.facts.noWord : d.facts.missed)),
     };
   });
   const lateTrendRows = input.series.keys.map((key) => {
@@ -212,6 +216,8 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
       latePercent: late == null ? null : percentOf(late, presentValue),
       onLeave,
       absent,
+      halfDays,
+      toReview,
       pendingApprovals: { value: pendingTotal, fixRequests: input.fixRequests.length, forgotPunchOut: input.forgotPunchOut.length },
       avgHours: { minutes: average(hoursDays.map((d) => d.facts.workedMinutes as number)), days: hoursDays.length, span: input.hoursSpan },
     },

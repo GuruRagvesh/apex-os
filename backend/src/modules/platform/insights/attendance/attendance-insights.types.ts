@@ -106,6 +106,10 @@ export interface AttendanceDashboardData {
      * is null when the company calendar could not be read.
      */
     present: OfCount & { percent: number | null; noResultDays: number | null; workedOff: number | null };
+    /** Settled half days (the report's Half Days). */
+    halfDays: number | null;
+    /** Stored days still under review; with `present.noResultDays` they make the report's Unresolved Days. */
+    toReview: number | null;
     late: number | null;
     /** percentOf(late, present.value): the share the Late flag rule uses. */
     latePercent: number | null;
