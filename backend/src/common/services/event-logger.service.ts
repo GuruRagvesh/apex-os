@@ -103,6 +103,8 @@ export enum OperationalAction {
   SENSITIVE_DATA_VIEWED = 'SENSITIVE_DATA_VIEWED',
   SENSITIVE_DATA_EDITED = 'SENSITIVE_DATA_EDITED',
   HIERARCHY_ASSIGNMENT_UPDATED = 'HIERARCHY_ASSIGNMENT_UPDATED',
+  /** The organisation projection (primary department membership, primary role assignment) was aligned with User.departmentId. */
+  DEPARTMENT_MEMBERSHIP_SYNCED = 'DEPARTMENT_MEMBERSHIP_SYNCED',
   HIERARCHY_ASSIGNMENT_ENDED = 'HIERARCHY_ASSIGNMENT_ENDED',
 
   // ── Settings ──────────────────────────────────────────────────────────────

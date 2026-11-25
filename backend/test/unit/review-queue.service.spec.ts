@@ -15,6 +15,7 @@ function makeService(overrides: { prisma?: any; corrections?: any } = {}) {
     {} as any,
     {} as any,
     { log: jest.fn().mockResolvedValue(undefined) } as any,
+    {} as any,
   );
   return { service, prisma, corrections };
 }

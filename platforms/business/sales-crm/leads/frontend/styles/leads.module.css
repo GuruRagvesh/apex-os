@@ -146,6 +146,16 @@
   margin: 0;
 }
 
+.lead-archive-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  min-height: 44px;
+}
+
+.lead-archive-control .lead-field-error-text { margin-right: auto; }
+
 @media (min-width: 1024px) {
   .lead-detail-layout {
     grid-template-columns: minmax(360px, 420px) minmax(0, 1fr);
@@ -174,20 +184,31 @@
 .lead-tabs-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 0;
   min-width: 0;
 }
 
-.lead-tabs-panel :global(.ui-card-header),
-.lead-tabs-panel :global(.ui-card-body) {
+.lead-tabs-panel :global(.ui-card-header) {
   padding: 12px;
+}
+
+.lead-tabs-panel :global(.ui-card-body) {
+  padding: var(--space-1) 12px 12px;
 }
 
 .lead-tab-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-1);
+}
+.lead-tab-header > :only-child { margin-left: auto; }
+
+.lead-followup-tab .lead-tab-header { margin-bottom: 0; }
+.lead-followup-tab .lead-timeline { padding-top: 0; }
+.lead-followup-tab .lead-timeline-date {
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) 0 var(--space-1) var(--lead-timeline-inset);
 }
 
 .lead-tab-title {
@@ -243,28 +264,47 @@
 .lead-field-grid {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  min-width: 0;
 }
 
+/* One label/value row: a fixed label column and a shrinkable value column, rows separated by a hairline. The label and the
+   value share one line-height and align on their first baseline, so a wrapped label or value never pushes the other off. */
 .lead-field-row {
   display: grid;
-  grid-template-columns: 120px 1fr;
-  gap: var(--space-3);
-  align-items: start;
+  grid-template-columns: var(--lead-field-label-width, 128px) minmax(0, 1fr);
+  column-gap: var(--space-3);
+  align-items: baseline;
+  min-height: 36px;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border-light);
+}
+
+.lead-field-row:last-child {
+  border-bottom: 0;
 }
 
 .lead-field-label {
   font-size: var(--text-sm);
+  line-height: 1.4;
   color: var(--color-text-muted);
   font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* Nothing recorded: a plain muted value, not a warning. */
+.lead-field-value.lead-field-empty {
+  color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .lead-field-value {
+  min-width: 0;
   font-size: var(--text-sm);
   color: var(--color-text-primary);
   font-weight: 500;
   overflow-wrap: anywhere;
   word-break: break-word;
+  line-height: 1.4;
 }
 
 .lead-field-edit-sm {
@@ -420,8 +460,8 @@
 }
 
 .lead-field-reminder {
-  background: var(--color-danger-soft);
-  border: 1px solid color-mix(in srgb, var(--color-danger) 52%, transparent);
+  background: var(--color-warning-soft);
+  border: 1px dashed color-mix(in srgb, var(--color-warning) 55%, var(--color-border));
 }
 
 .lead-field-value.lead-field-reminder {
@@ -432,6 +472,10 @@
   border-radius: var(--radius-md);
   padding: var(--space-1) var(--space-2);
   color: var(--color-text-primary);
+}
+
+@media (max-width: 480px) {
+  .lead-field-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); align-items: stretch; }
 }
 
 .lead-multiselect {
@@ -544,9 +588,20 @@
 .lead-w-40 { width: 40px; }
 .lead-tag-container { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
 .lead-tag { padding: 0 4px; }
-.lead-tab-custom-container { display: flex; gap: var(--space-2); margin-bottom: var(--space-4); border-bottom: 1px solid var(--color-border); padding-bottom: var(--space-2); }
+.lead-activity-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-1); border-bottom: 1px solid var(--color-border); padding-bottom: var(--space-1); min-width: 0; }
+.lead-tab-custom-container { display: flex; align-items: center; gap: var(--space-2); min-width: 0; overflow-x: auto; }
+.lead-activity-actions { display: flex; align-items: center; gap: var(--space-2); flex: 0 0 auto; }
 .lead-tab-custom { padding: 4px 12px; border: none; background: transparent; border-radius: var(--radius-sm); cursor: pointer; color: var(--color-text-primary); }
 .lead-tab-custom.active { background: var(--color-surface-hover); }
+
+@media (max-width: 720px) {
+  .lead-activity-toolbar { align-items: stretch; flex-direction: column; }
+  .lead-activity-actions { justify-content: flex-end; }
+}
+.lead-activity-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-2); padding: var(--space-3); background: var(--color-bg-elevated); border-radius: var(--radius-md); margin: var(--space-2) 0; border: 1px solid var(--color-border); }
+.lead-activity-detail { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lead-activity-detail-label { font-size: var(--text-xs); color: var(--color-text-muted); font-weight: 500; overflow-wrap: anywhere; }
+.lead-activity-detail-value { font-size: var(--text-sm); color: var(--color-text-primary); overflow-wrap: anywhere; }
 /* Bulk Actions */
 .lead-bulk-action-bar {
   padding: 8px 16px;
@@ -668,6 +723,8 @@
   min-width: 0;
   padding-top: 8px;
 }
+
+.lead-profile-heading input { width: 100%; }
 
 .lead-profile-heading .lead-company {
   line-height: 1.15;
@@ -861,7 +918,9 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
-  padding: var(--space-1) 0;
+  /* Breathing room: the menu pads its items and the items are separated, so they never touch each other or the edge. */
+  padding: var(--space-2);
+  gap: var(--space-1);
   display: flex;
   flex-direction: column;
   opacity: 0;
@@ -872,6 +931,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: 36px;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
   padding: var(--space-2) var(--space-3);
   background: transparent;
   border: none;
@@ -887,10 +949,36 @@
   background-color: var(--color-surface-hover);
 }
 
+.lead-action-item:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+  background-color: var(--color-surface-hover);
+}
+
 .lead-action-item:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* The archive action: visibly different, from theme tokens only. */
+.lead-action-item--danger { color: var(--color-error); }
+.lead-action-item--danger:hover:not(:disabled),
+.lead-action-item--danger:focus-visible { background-color: var(--color-danger-soft); }
+.lead-action-separator { height: 1px; margin: var(--space-1) 0; background: var(--color-border); flex: 0 0 auto; }
+
+/* Active / Archived switch and the read-only archived view */
+.lead-view-switch { display: inline-flex; width: fit-content; align-self: flex-start; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); margin-bottom: var(--space-4); }
+.lead-view-switch button { min-height: 36px; padding: var(--space-1) var(--space-4); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-text-secondary); font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
+.lead-view-switch button[aria-pressed="true"] { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; }
+.lead-view-switch button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.lead-archived-view { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.lead-archived-note { margin: 0; color: var(--color-text-secondary); font-size: var(--text-sm); }
+.lead-archived-search { max-width: 420px; }
+.lead-archived-search input { width: 100%; }
+.lead-archived-table { min-width: 720px; }
+.lead-archived-row { cursor: default; }
+.lead-archived-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); color: var(--color-text-secondary); font-size: var(--text-sm); }
+.lead-archived-pager-buttons { display: flex; gap: var(--space-2); }
 
 .lead-action-item--active {
   background-color: var(--color-primary-soft);
@@ -1008,6 +1096,9 @@
    ============================================================ */
 
 .lead-timeline {
+  /* The marker column and its gap. The date heading is inset by the same amount so it lines up with the activity cards. */
+  --lead-timeline-marker: 24px;
+  --lead-timeline-inset: calc(var(--lead-timeline-marker) + var(--space-4));
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
@@ -1027,7 +1118,7 @@
   position: sticky;
   top: 0;
   background-color: var(--color-surface);
-  padding: var(--space-2) 0;
+  padding: var(--space-2) 0 var(--space-2) var(--lead-timeline-inset);
   z-index: 5;
 }
 
@@ -1044,7 +1135,7 @@
   position: absolute;
   top: var(--space-2);
   bottom: 0;
-  left: 11px;
+  left: calc(var(--lead-timeline-marker) / 2 - 1px);
   width: 2px;
   background-color: var(--color-border);
   z-index: 1;
@@ -1058,8 +1149,8 @@
 }
 
 .lead-timeline-marker {
-  width: 24px;
-  height: 24px;
+  width: var(--lead-timeline-marker);
+  height: var(--lead-timeline-marker);
   border-radius: 50%;
   background-color: var(--color-surface);
   border: 2px solid var(--color-border);
@@ -1404,4 +1495,358 @@
 
 .lead-field-error-input:focus {
   box-shadow: 0 0 0 2px var(--color-error-50) !important;
+}
+
+/* WP-10: states and responsive additions */
+.lead-gated-note {
+  padding: var(--space-3);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.lead-readonly-banner {
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-warning, #f59e0b);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+}
+
+.lead-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.lead-loading-more {
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.lead-stat-button {
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  width: 100%;
+}
+
+.lead-stat-selected {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.lead-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.lead-activity-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: var(--space-2);
+}
+
+/* Touch targets and stacking on phones and tablets. */
+@media (max-width: 768px) {
+  .lead-list-summary-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lead-list-toolbar {
+    justify-content: flex-start;
+  }
+  .lead-list-toolbar button,
+  .lead-action-item {
+    min-height: 44px;
+  }
+  .lead-bulk-action-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+  }
+}
+
+/* 44 px touch targets for the Leads controls on phones and tablets. */
+@media (max-width: 768px) {
+  .lead-filters-card select,
+  .lead-filters-card input[type="date"] {
+    min-height: 44px;
+  }
+  .lead-filters-card label {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .lead-filters-card input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+  }
+  .lead-info-panel select,
+  .lead-tabs-panel button,
+  .lead-profile-actions button,
+  .lead-profile-actions a {
+    min-height: 44px;
+  }
+  .lead-table :global(.lead-action-trigger),
+  .lead-actions-col button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 639px) {
+  /* The modal overlay pads its content by 16px; the negative margin makes the dialog fill the screen. */
+  .lead-modal-lg {
+    margin: -16px;
+    width: 100vw;
+    max-width: 100vw !important;
+    height: 100vh;
+    max-height: 100vh;
+    border-radius: 0;
+  }
+}
+
+/* ============================================================
+   WP-11b: follow-up actions, dialogs and the ownership approval pipeline.
+   The pipeline styles are ported from the standalone CRM (leads.css);
+   status is always also written as text, never colour alone.
+   ============================================================ */
+
+.lead-dialog { display: flex; flex-direction: column; }
+.lead-dialog-alert { margin-bottom: var(--space-3); }
+.lead-dialog-close { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; }
+.lead-dialog :focus-visible,
+.ownership-pipeline :focus-visible,
+.lead-followup-actions :focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.lead-followup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: var(--space-3);
+}
+
+.lead-followup-actions button { display: inline-flex; align-items: center; gap: 6px; }
+
+.lead-followup-notice {
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-success-soft);
+  color: var(--color-success);
+  font-size: var(--text-sm);
+}
+
+.lead-voice-recorder,
+.lead-voice-player {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hover);
+}
+.lead-voice-heading,
+.lead-voice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.lead-voice-heading { justify-content: space-between; font-weight: 600; color: var(--color-text-primary); }
+.lead-voice-heading small { color: var(--color-text-muted); font-weight: 400; }
+.lead-voice-controls audio { width: min(100%, 360px); height: 36px; }
+.lead-voice-controls button { display: inline-flex; align-items: center; gap: 6px; }
+
+.ownership-pipeline {
+  margin-top: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.ownership-pipeline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-4) var(--space-5);
+  background: transparent;
+  border: none;
+  width: 100%;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+}
+
+.ownership-pipeline-header:hover { background: var(--color-surface-hover); }
+.ownership-pipeline-title { font-size: var(--text-base); font-weight: 700; color: var(--color-text-primary); }
+
+.ownership-pipeline-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  white-space: nowrap;
+}
+
+.ownership-pipeline-body {
+  padding: 0 var(--space-5) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ownership-pipeline-empty { padding: var(--space-4); text-align: center; color: var(--color-text-muted); font-size: var(--text-sm); }
+
+.ownership-notice {
+  margin: 0 var(--space-5) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-success-soft);
+  color: var(--color-success);
+  font-size: var(--text-sm);
+}
+
+.ownership-notice--error { background: var(--color-danger-soft); color: var(--color-danger); }
+
+.ownership-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.ownership-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
+.ownership-card--pending::before { background: var(--color-warning); }
+.ownership-card--approved::before { background: var(--color-success); }
+.ownership-card--rejected::before { background: var(--color-danger); }
+
+.ownership-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.ownership-card-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.ownership-card-company { font-size: var(--text-base); font-weight: 700; color: var(--color-text-primary); margin: 0; line-height: 1.3; overflow-wrap: anywhere; }
+.ownership-card-transfer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--color-text-secondary); }
+.ownership-card-transfer-arrow { color: var(--color-primary); font-weight: 600; flex-shrink: 0; }
+.ownership-card-reason { font-size: var(--text-sm); color: var(--color-text-secondary); font-style: italic; margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.ownership-card-meta { font-size: var(--text-xs); color: var(--color-text-muted); margin: 0; }
+
+.ownership-link { background: none; border: none; padding: 0; font: inherit; color: var(--color-primary); cursor: pointer; text-align: left; text-decoration: underline; }
+.ownership-archived { font-weight: 400; color: var(--color-text-muted); }
+
+.ownership-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ownership-status-badge--pending { background: var(--color-warning-soft); color: var(--color-warning); }
+.ownership-status-badge--approved { background: var(--color-success-soft); color: var(--color-success); }
+.ownership-status-badge--rejected { background: var(--color-danger-soft); color: var(--color-danger); }
+
+.ownership-approvals { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) 0 0; margin: 0; list-style: none; border-top: 1px solid var(--color-border); }
+
+.ownership-approval-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  background: var(--color-surface-hover);
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border);
+  line-height: 1.4;
+}
+
+.ownership-approval-chip--approved { background: var(--color-success-soft); border-color: var(--color-success); color: var(--color-success); }
+.ownership-approval-chip--rejected { background: var(--color-danger-soft); border-color: var(--color-danger); color: var(--color-danger); }
+.ownership-approval-chip--pending { background: var(--color-warning-soft); border-color: var(--color-warning); color: var(--color-warning); }
+
+.ownership-comments { margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--color-text-secondary); display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.ownership-conflict-note { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
+
+.ownership-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); padding-top: var(--space-2); }
+
+.ownership-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 18px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ownership-btn-reject { background: var(--color-danger-soft); color: var(--color-danger); border: 1px solid var(--color-danger); }
+.ownership-btn-reject:hover { background: var(--color-danger); color: var(--color-text-inverse); }
+.ownership-btn-approve { background: var(--color-success); color: #fff; border: 1px solid var(--color-success); }
+.ownership-btn-approve:hover { filter: brightness(1.1); }
+
+.ownership-progress { display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--color-text-muted); margin-right: auto; }
+.ownership-progress-bar { width: 60px; height: 5px; border-radius: var(--radius-full); background: var(--color-surface-hover); overflow: hidden; }
+.ownership-progress-fill { height: 100%; border-radius: var(--radius-full); background: var(--color-success); }
+
+/* Phones and tablets: 44px targets; cards stack; the dialog fills the screen below 640px (see .lead-modal-lg). */
+@media (max-width: 768px) {
+  .lead-dialog-close { min-width: 44px; min-height: 44px; }
+  .lead-followup-actions button,
+  .ownership-btn,
+  .ownership-link,
+  .lead-dialog button,
+  .lead-dialog select,
+  .lead-dialog input,
+  .lead-dialog textarea { min-height: 44px; }
+  .ownership-card-top { flex-direction: column; }
+  .ownership-actions { justify-content: stretch; }
+  .ownership-actions .ownership-btn { flex: 1 1 120px; }
+  .ownership-pipeline-header,
+  .ownership-pipeline-body { padding-left: var(--space-4); padding-right: var(--space-4); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ownership-card, .ownership-progress-fill { transition: none; }
 }

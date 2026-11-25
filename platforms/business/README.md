@@ -26,8 +26,7 @@ placeholder `index.ts` stubs with no implementation. Not scaffolded.
 Lowest blast radius in the repository:
 
 - 86 files, already self-contained under `sales-crm/` prefixes in four trees.
-- Backend is feature-flagged dark
-  (`NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED`, defaults off).
+- The Leads screens run on the Apex backend (the former build-time flag was removed in WP-10).
 - The whole workspace is route-gated to ADMIN/SUPER_ADMIN.
 - A mistake here cannot affect attendance, tickets, or payroll-adjacent data.
 

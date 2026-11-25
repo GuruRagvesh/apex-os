@@ -351,10 +351,10 @@ as current and the report as point-in-time evidence.
 | API endpoints | `/sales-crm/leads` |
 | Status | `PARTIAL` |
 | Environment | `MIXED` |
-| Feature flag | `NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED` — defaults OFF; anything other than exactly `"true"` is treated as off |
-| Risk | LOW — dark by default |
+| Feature flag | None. The Leads backend flag was removed in WP-10; Leads always uses the Apex backend |
+| Risk | Managed by the Sales CRM entitlement (`leads.*` functions); no flag |
 | Tests | Needs verification |
-| Known issues | Leads has a real backend behind the flag; Database, Analytics, Settings and Dashboard sub-modules still read local/mock data regardless of the flag. No `DealTab` UI exists despite the `Deal` model being present. |
+| Known issues | Leads reads the Apex backend; Database, Analytics, Settings and Dashboard sub-modules still read local/mock data (labelled "Phase 1 · Local data"). No `DealTab` UI exists despite the `Deal` model being present. |
 | Last verified | 2026-08-04 |
 
 ---
@@ -366,6 +366,6 @@ as current and the report as point-in-time evidence.
   separate boolean on `User`, independent of role.
 - **Audit trail:** `OperationalEvent` (company-wide) and `AttendanceEvent`
   (per-session) are written by `EventLoggerService` and the Workday services.
-- **No feature-flag framework exists.** `NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED`
-  is a bare environment variable read in `frontend/lib/sales-crm/api-connector.ts`.
-  There is no `attendance_v2_enabled` or equivalent server-side flag mechanism.
+- **No feature-flag framework exists.** The only Sales CRM flag, the Leads backend
+  variable, was removed in WP-10. There is no `attendance_v2_enabled` or equivalent
+  server-side flag mechanism.

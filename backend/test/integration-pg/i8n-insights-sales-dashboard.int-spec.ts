@@ -28,7 +28,7 @@
  * Follow-ups (lead, date text, status):
  *   f1 l1 2026-11-19 Pending -> due today   f2 l4 2026-11-19 Pending -> due today
  *   f3 l1 2026-11-18 Pending -> past (never read)  f4 l2 19/11/2026 Pending -> not a plain date: never read
- *   f5 l1 2026-11-19 Done    -> not waiting f6 l7 2026-11-19 Pending -> due today
+ *   f5 l1 2026-11-19 Completed -> not waiting f6 l7 2026-11-19 Pending -> due today
  *
  * Admin, This month: New Leads 5 (l1 l3 l4 l6 l7); Follow-ups Due 3 (f1 f2 f6).
  *   Sources: LinkedIn 1, Referral 1, Website 1, No source 2 (40%: flagged).
@@ -156,7 +156,7 @@ describe('I8N insights sales dashboard (PostgreSQL)', () => {
       createdById: id('ZARA'),
     });
     await prisma.followUp.createMany({
-      data: [fu('f1', 'l1', '2026-11-19'), fu('f2', 'l4', '2026-11-19'), fu('f3', 'l1', '2026-11-18'), fu('f4', 'l2', '19/11/2026'), fu('f5', 'l1', '2026-11-19', 'Done'), fu('f6', 'l7', '2026-11-19')],
+      data: [fu('f1', 'l1', '2026-11-19'), fu('f2', 'l4', '2026-11-19'), fu('f3', 'l1', '2026-11-18'), fu('f4', 'l2', '19/11/2026'), fu('f5', 'l1', '2026-11-19', 'Completed'), fu('f6', 'l7', '2026-11-19')],
     });
   });
 

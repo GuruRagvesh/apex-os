@@ -17,12 +17,13 @@ export const NAVIGATION_ITEMS: NavItem[] = [
   { label: "Settings", href: "/sales-crm/settings", icon: "settings", description: "System settings and configuration" },
 ];
 
+/** The one place a CRM role is rendered. Always derived from the canonical Apex role; a membership roleLabel is never used here. */
 export const ROLE_LABELS: Record<Role, string> = {
-  [Role.SUPERADMIN]: "Super Admin",
-  [Role.ADMIN]: "Admin",
-  [Role.MANAGER]: "Manager",
-  [Role.TL]: "Team Lead",
-  [Role.EMPLOYEE]: "Employee",
+  [Role.SUPERADMIN]: "SUPER ADMIN",
+  [Role.ADMIN]: "ADMIN",
+  [Role.MANAGER]: "MANAGER",
+  [Role.TL]: "TL",
+  [Role.EMPLOYEE]: "EMPLOYEE",
 };
 
 export const ROLE_COLORS: Record<Role, string> = {

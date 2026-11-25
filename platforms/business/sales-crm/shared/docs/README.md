@@ -57,7 +57,7 @@ with it. `resolveJsonModule` is already enabled in `frontend/tsconfig.json`.
 | --- | --- |
 | `useAuth`, `mapApexRoleToCrmRole`, `UseAuthResult` | `frontend/api/auth-adapter.ts` |
 | `logAction`, `useAuditLogs` | `frontend/api/audit-log.ts` |
-| `SALES_CRM_DATA_MODE`, `isMockMode`, `resolveDataSource`, `isSalesLeadsBackendEnabled`, `SalesCrmDataMode` | `frontend/api/api-connector.ts` |
+| `SALES_CRM_DATA_MODE`, `isMockMode`, `resolveDataSource`, `SalesCrmDataMode` | `frontend/api/api-connector.ts` |
 
 
 ### `salesCrmLeadsApi` — the Leads HTTP API
@@ -105,9 +105,7 @@ A screen that wants types, constants, permissions, mock data or styles must not
 pay for axios. A self-test asserts the barrel never re-exports the API, and that
 every Leads consumer reaches it through the subpath.
 
-`isSalesLeadsBackendEnabled()` is the Sales CRM Leads feature flag. It reads
-`NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED` and defaults to mock unless the
-value is exactly `"true"`. Phase 2A moved the file without touching that logic.
+The Leads feature flag (`isSalesLeadsBackendEnabled`) was removed in WP-10; the Leads screens always use the Apex backend.
 
 ## Consumers
 

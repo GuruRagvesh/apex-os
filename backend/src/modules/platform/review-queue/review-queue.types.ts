@@ -6,6 +6,7 @@ export const REVIEW_REQUEST_TYPES = [
   'RETENTION_RULE_PROPOSAL',
   'LEGAL_HOLD_REQUEST',
   'FNF_ADJUSTMENT_REQUEST',
+  'SALES_CRM_ACCESS_REQUEST',
 ] as const;
 
 export type ReviewRequestType = (typeof REVIEW_REQUEST_TYPES)[number];
@@ -68,6 +69,7 @@ export const REVIEW_TYPE_LABEL: Record<ReviewRequestType, string> = {
   RETENTION_RULE_PROPOSAL: 'Retention Rule Proposal',
   LEGAL_HOLD_REQUEST: 'Legal Hold Request',
   FNF_ADJUSTMENT_REQUEST: 'F&F Adjustment Request',
+  SALES_CRM_ACCESS_REQUEST: 'Sales CRM Access Request',
 };
 
 export function isReviewRequestType(value: unknown): value is ReviewRequestType {

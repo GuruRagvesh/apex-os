@@ -15,6 +15,10 @@ export interface User {
   email: string;
   role: Role;
   avatarUrl?: string;
+  /** The person's business position from Apex identity. Never derived from CRM access. */
+  designation?: string | null;
+  /** The Apex-resolved position (server `position`): what the shell shows. null = Apex has none. */
+  position?: string | null;
 }
 
 export interface ColumnConfig {
@@ -47,8 +51,10 @@ export type LeadStage =
   | "Level 1(A)"
   | "Level 2"
   | "Level 3"
+  | "Level 3(A)"
   | "Level 4"
   | "Level 4(A)"
+  | "Level 4(B)"
   | "Level 5"
   | "Level 6"
   | "Closed"
@@ -70,8 +76,33 @@ export interface Activity {
   stageDetails?: Record<string, string>;
 }
 
+/** What the server says the signed-in person may do with this lead (WP-09). The browser never computes this itself. */
+export interface LeadAccess {
+  canViewContact: boolean;
+  canEdit: boolean;
+  isFormerOwner: boolean;
+  isReadOnly: boolean;
+  /** The lead is visible only through the shared directory: outside the viewer's own scope, so read-only and without its commercial children. */
+  isSharedOnly?: boolean;
+}
+
+export interface LeadNote {
+  id: string;
+  body: string;
+  createdAt: string;
+  createdBy?: string;
+}
+
+export interface DuplicateWarning {
+  type: "EMAIL" | "COMPANY_CONTACT";
+  count: number;
+}
+
 export interface FollowUp {
   id: string;
+  /** Authoritative due instant (ISO). The date/time strings below are kept for older screens. */
+  dueAt?: string;
+  isOverdue?: boolean;
   followupDate: string;
   followupTime: string;
   followupType: string;
@@ -81,6 +112,16 @@ export interface FollowUp {
   nextFollowupDate?: string;
   nextFollowupTime?: string;
   message?: string;
+  /** When it was completed (server), if it was. */
+  completedAt?: string;
+  /** Who scheduled it (display name). */
+  createdByName?: string;
+  voiceNote?: {
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    durationSeconds: number | null;
+  } | null;
 }
 
 export interface Requirement {
@@ -96,7 +137,8 @@ export interface Requirement {
 export interface Deal {
   id: string;
   stage: "Proposal Sent" | "Negotiation" | "Confirmed" | "Payment Pending" | "Won" | "Lost" | "Closed" | "Cancelled";
-  value: number;
+  /** `null` when the server hides the amount (no `deals.amount.view`, and not the lead owner). */
+  value: number | null;
   paymentStatus: "Pending" | "Partial" | "Paid";
   status: "Active" | "Closed";
 }
@@ -141,6 +183,16 @@ export interface Lead {
   branch?: string;
   incomeRange?: string;
   companyId?: string;
+
+  /** Owner display name from the server (the owner relation), when sent. */
+  leadOwnerName?: string;
+  entryType?: "STANDARD" | "LINKEDIN";
+  nextFollowUpAt?: string;
+  /** Server-computed rights for the signed-in person; absent only on mock data. */
+  access?: LeadAccess;
+  notes?: LeadNote[];
+  /** Present only on the response to a create that matched existing leads. */
+  duplicateWarnings?: DuplicateWarning[];
 
   activities: Activity[];
   followups: FollowUp[];

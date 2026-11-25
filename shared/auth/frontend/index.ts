@@ -7,6 +7,7 @@ export {
   api,
   unwrap,
   API_BASE_URL,
+  SALES_CRM_FORBIDDEN_EVENT,
   shouldRetryTransientQuery,
   transientQueryRetryDelay,
   isTransientFailure,

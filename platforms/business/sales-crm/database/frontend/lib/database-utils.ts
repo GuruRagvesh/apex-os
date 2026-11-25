@@ -1,3 +1,5 @@
+import type { DatabaseLinkedResponse, DatabaseLinkedSummary } from "@apex/sales-crm-shared/api";
+import { formatDate, formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
 import { CollectionType, DatabaseRecord, DuplicateResult } from "./database-schema";
 
 const normalizeStr = (str: unknown) => {
@@ -54,16 +56,44 @@ export const checkDuplicate = (
   return duplicates;
 };
 
-export const computeLinkedData = (collection: CollectionType): string => {
-  // Mock implementations for linked data as per instructions
-  switch (collection) {
-    case "Clients":
-      return "2 deals ($50k) | Last: 2026-06-01";
-    case "Trainers":
-      return "1 deal";
-    case "Vendors":
-      return "0 deals";
-    default:
-      return "None";
+/** Records shown by default (the Active view); archived ones are reached through the Archived toggle. Tab badges and table headings both use this. */
+export const activeRecordCount = (records: ReadonlyArray<DatabaseRecord> | undefined): number => (records ?? []).filter((record) => record.archived !== "Yes").length;
+
+/** What the Linked Data cell needs for one row. */
+export interface LinkedDataView {
+  /** Whether the CRM relates this collection to other records at all. */
+  supported: boolean;
+  permitted: DatabaseLinkedResponse["permitted"];
+  summary: DatabaseLinkedSummary | undefined;
+}
+
+const plural = (count: number, one: string) => `${count} ${count === 1 ? one : `${one}s`}`;
+const positive = (value: number | null | undefined): value is number => typeof value === "number" && value > 0;
+
+/**
+ * The readable Linked Data text, built only from what the server returned. Nothing is invented: no linked record is
+ * "No linked records", a count the person may not see is simply left out, and a deal amount appears only when the server sent one.
+ */
+export const linkedDataText = (collection: CollectionType, view: LinkedDataView | null): string => {
+  if (!view) return "–";
+  if (!view.supported) return "No linked records";
+  const s = view.summary;
+  const parts: string[] = [];
+  if (collection === "Clients") {
+    if (positive(s?.linkedLeadsCount)) parts.push(plural(s.linkedLeadsCount, "lead"));
+    if (positive(s?.linkedDealsCount)) {
+      const value = s.permittedDealValue;
+      parts.push(plural(s.linkedDealsCount, "deal") + (value !== null && value !== undefined ? ` (${formatMoney(value)})` : ""));
+    }
+    if (positive(s?.linkedRequirementsCount)) parts.push(plural(s.linkedRequirementsCount, "requirement"));
+  } else {
+    if (positive(s?.linkedRequirementsCount)) parts.push(plural(s.linkedRequirementsCount, "requirement"));
+    if (positive(s?.linkedClientsCount)) parts.push(plural(s.linkedClientsCount, "client"));
   }
+  if (parts.length === 0) {
+    const anyVisible = collection === "Clients" ? view.permitted.leads || view.permitted.deals || view.permitted.requirements : view.permitted.requirements || view.permitted.clients;
+    return anyVisible ? "No linked records" : "–";
+  }
+  if (s?.latestLinkedActivityAt) parts.push(`Last activity ${formatDate(s.latestLinkedActivityAt)}`);
+  return parts.join(" · ");
 };

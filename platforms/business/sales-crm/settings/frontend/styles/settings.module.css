@@ -2126,3 +2126,206 @@
 .settings-grid-col-full {
   grid-column: 1 / -1;
 }
+
+/* ── WP-18 live Settings workspace (new classes only) ─────────────────── */
+.wp18-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 248px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.wp18-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  position: sticky;
+  top: 16px;
+}
+.wp21-settings-search { display: block; margin-bottom: 8px; }
+.wp21-settings-search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+.wp21-settings-search input:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; }
+.wp18-tab {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.wp18-tab:hover { background: rgba(124, 58, 237, 0.08); }
+.wp18-tab:focus-visible, .wp18-touch:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; }
+.wp18-tab-active {
+  border-color: rgba(124, 58, 237, 0.5);
+  background: rgba(124, 58, 237, 0.14);
+  font-weight: 600;
+}
+.wp18-panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.wp18-panel > section,
+.wp18-link-card {
+  box-sizing: border-box;
+  gap: 8px;
+  padding: 20px;
+}
+.wp18-panel > section > a,
+.wp18-panel > section > button,
+.wp18-link-card > a,
+.wp18-link-card > button {
+  align-self: flex-start;
+}
+.wp18-link-card > a,
+.wp18-link-card > button {
+  margin-top: auto;
+}
+.wp18-tab-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.wp18-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.wp18-fieldset {
+  min-width: 0;
+  margin: 16px 0 0;
+  padding: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 10px;
+}
+.wp18-legend { padding: 0 6px; font-size: 0.95rem; font-weight: 600; }
+.wp18-muted { color: var(--text-secondary, #94a3b8); font-size: 0.85rem; margin: 4px 0; overflow-wrap: anywhere; }
+.wp18-sla-grid, .wp18-form-grid, .wp18-filters, .wp18-rule-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+/* One field = a label row and a control row. The field spans two rows of the grid and inherits them (subgrid), so in every
+   grid row the labels share one track and the controls share the next: a wrapped label pushes every control in its row
+   down together, and no field starts at a different height. Layout only; no per-field margins. */
+.wp18-sla-grid > .wp18-field,
+.wp18-rule-grid > .wp18-field {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: 4px;
+  align-content: start;
+  min-width: 0;
+  margin: 0;
+}
+.wp18-sla-grid > .wp18-field > label,
+.wp18-rule-grid > .wp18-field > label { align-self: end; overflow-wrap: anywhere; }
+.wp18-rule-grid > .wp18-check { grid-row: span 2; align-self: end; }
+@supports not (grid-template-rows: subgrid) {
+  .wp18-sla-grid > .wp18-field,
+  .wp18-rule-grid > .wp18-field { display: flex; flex-direction: column; justify-content: flex-end; grid-row: auto; }
+}
+.wp18-span-2 { grid-column: span 2; }
+.wp18-span-all { grid-column: 1 / -1; }
+.wp18-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.wp18-rule-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 8px;
+}
+.wp18-check { display: flex; gap: 8px; align-items: center; min-height: 40px; }
+.wp18-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.wp18-vocab-row { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.wp18-placeholder { cursor: pointer; border: 1px solid rgba(148, 163, 184, 0.35); font: inherit; }
+.wp18-preview {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px dashed rgba(148, 163, 184, 0.4);
+  border-radius: 8px;
+}
+.wp18-preview-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
+.wp18-history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.wp18-history-item { padding: 10px; border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 8px; min-width: 0; }
+.wp18-history-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.wp18-history-reason { font-style: italic; margin: 4px 0; overflow-wrap: anywhere; }
+.wp18-template-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.wp18-template-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 8px;
+}
+.wp18-template-main { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.wp18-empty { padding: 24px 8px; text-align: center; color: var(--text-secondary, #94a3b8); }
+.wp18-pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 12px; }
+.wp18-audit-table td { overflow-wrap: anywhere; vertical-align: top; }
+.wp18-inline-badge { margin-left: 6px; }
+.wp18-payload { margin-top: 12px; min-width: 0; }
+.wp18-payload pre {
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.5);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+.wp18-detail-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+.wp18-detail-list dd { margin: 0; overflow-wrap: anywhere; }
+.wp18-link-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.wp18-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
+
+@media (max-width: 1023px) {
+  .wp18-layout { grid-template-columns: minmax(0, 1fr); }
+  .wp18-tabs {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 8px;
+  }
+  .wp18-tab { white-space: nowrap; flex: 0 0 auto; }
+  .wp21-settings-search { flex: 0 0 220px; margin-bottom: 0; }
+  /* WP-18 controls are at least 44 px tall on touch-sized screens. */
+  .wp18-tab, .wp18-touch, .wp21-settings-search input { min-height: 44px; }
+}
+
+@media (max-width: 640px) {
+  .wp18-panel > section,
+  .wp18-link-card { padding: 16px; }
+  .wp18-span-2 { grid-column: auto; }
+  .wp18-template-row { grid-template-columns: minmax(0, 1fr); }
+  .wp18-actions > .wp18-touch, .wp18-filter-actions > .wp18-touch { flex: 1 1 auto; }
+  .wp18-audit-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .wp18-audit-table, .wp18-audit-table tbody, .wp18-audit-table tr, .wp18-audit-table td { display: block; width: 100%; }
+  .wp18-audit-table tr { padding: 8px 0; border-bottom: 1px solid rgba(148, 163, 184, 0.2); }
+  .wp18-audit-table td[data-label]::before { content: attr(data-label) ": "; font-weight: 600; }
+}

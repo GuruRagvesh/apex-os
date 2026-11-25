@@ -95,3 +95,28 @@ a routine release.
   deployed environment.
 - Any migration triggered by a merge, a tag, or a CI job without a human
   confirming the target database first.
+
+## Sales CRM membership (allowlist) release
+
+Sales CRM access requires an explicit ACTIVE row in `sales_crm_members` for everyone, ADMIN and SUPER_ADMIN included. No row, a
+REMOVED row or an unreadable row means no CRM access (fail closed).
+
+Migration chain: `20261121160000` (table, plus a bootstrap of active SUPER_ADMIN accounts), `20261121170000` (operational
+fields), `20261121180000` (corrective: moves every ACTIVE membership that is not on the approved list to REMOVED, history kept,
+audited; requires exactly one valid `subrat@technoedgels.com` SUPER_ADMIN account or the migration fails).
+
+Order for an existing environment (each step is a human-run, approved release step):
+
+1. Verified backup, then identity gate and read-only preflight as above.
+2. `prisma migrate deploy` runs the whole chain. The old application never reads `sales_crm_members`, so the table is inert
+   until the new code is live, and the new code starts only after the chain (including the corrective migration) has succeeded.
+   There is therefore no window in which the bootstrap rows are honoured.
+3. Run `scripts/sales-crm-membership-reconcile.ts` (dry run first, review the plan, then `--apply`). The script is local-only.
+   A production run needs its own reviewed tool and approval, not a flag on that script.
+4. `scripts/sales-crm-membership-readiness.ts` must report `ready: true`.
+5. Deploy the new application code.
+
+Fresh environment (no real users yet): `migrate` -> seed/onboard users -> run the membership reconciliation -> readiness check.
+`20261121180000` skips only the Subrat requirement, and only while there are no non-system user accounts. Until the reconciliation
+runs, Sales CRM is closed for everyone; the application logs an error at startup when there is no active administrator member,
+and the readiness script exits non-zero.

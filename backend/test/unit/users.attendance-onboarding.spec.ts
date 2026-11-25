@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { addDepartmentProjection } from '../helpers/department-projection-tx';
 import { AttendanceCategory, PolicyStatus } from '@prisma/client';
 import { UsersService } from '../../src/modules/core/users/users.service';
 
@@ -72,6 +73,7 @@ function fixture(roleName: string = 'INTERN') {
   (tx.user as any).findFirst = prisma.user.findFirst;
   (tx as any).role = prisma.role;
   (tx as any).department = { findUnique: jest.fn().mockResolvedValue({ id: 'department-1' }) };
+  const projection = addDepartmentProjection(tx, { departmentId: 'department-1', roleId: createdUser.roleId, name: createdUser.name });
   const eventLogger = { log: jest.fn().mockResolvedValue(undefined) };
   const service = new UsersService(
     prisma as any,
@@ -80,7 +82,7 @@ function fixture(roleName: string = 'INTERN') {
     {} as any,
     {} as any,
   );
-  return { service, prisma, tx, createdUser };
+  return { service, prisma, tx, createdUser, projection };
 }
 
 describe('UsersService attendance onboarding', () => {

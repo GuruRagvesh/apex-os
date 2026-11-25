@@ -444,9 +444,13 @@ describe('Phase 4 employee transitions (PostgreSQL)', () => {
       const replay: any = await w.transfers.confirm(w.admin, e.id, { ...body(w, { toRoleId: 'r-lead' }), fingerprint: preview.fingerprint, idempotencyKey: key });
       expect(replay.id).toBe(done.id);
       expect(await w.prisma.departmentTransfer.count({ where: { userId: e.id } })).toBe(1);
-      // The Phase 4.5 foundations are untouched.
-      expect(await w.prisma.userDepartmentMembership.count({ where: { userId: e.id } })).toBe(0);
-      expect(await w.prisma.userRoleAssignment.count({ where: { userId: e.id } })).toBe(0);
+      // A completed transfer aligns the primary organisation projection in the same commit.
+      expect(await w.prisma.userDepartmentMembership.findMany({ where: { userId: e.id }, select: { departmentId: true, isPrimary: true } })).toEqual([
+        { departmentId: w.deptB, isPrimary: true },
+      ]);
+      expect(await w.prisma.userRoleAssignment.findMany({ where: { userId: e.id }, select: { roleId: true, departmentId: true, teamId: true, isPrimary: true } })).toEqual([
+        { roleId: 'r-lead', departmentId: w.deptB, teamId: null, isPrimary: true },
+      ]);
     });
 
     it('refuses a stale confirm and returns the refreshed preview', async () => {

@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException, Optional } from '@nestjs/common';
+import { DepartmentMembershipSyncService } from '../hierarchy/department-membership-sync.service';
 import { Workbook } from 'exceljs';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
@@ -7,7 +8,7 @@ import { EmailService } from '../../platform/email/email.service';
 import { BackupVaultService } from '../../platform/backup-vault/backup-vault.service';
 import { AttendanceCategory, PolicyStatus, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { sanitizeChannels } from '../../operations/notifications/notification-channels';
 import { VIEW_SCOPE_PREF, isAdminRole, viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 import { RemediationException, buildRemediation } from '../../../common/remediation';
@@ -42,7 +43,18 @@ export class UsersService {
     @Optional() private setupIssues?: UserSetupIssuesService,
     @Optional() private capabilities?: TransitionCapabilitiesService,
     @Optional() private gateway?: EventsGateway,
+    @Optional() private membershipSync?: DepartmentMembershipSyncService,
   ) {}
+
+  /**
+   * Aligns the organisation projection (primary department membership and primary role assignment) with User.departmentId inside
+   * the CALLER'S transaction. Every writer of User.departmentId calls this in the same unit of work, so a failed alignment rolls
+   * the department change back. Writes and audits nothing when the projection already matches.
+   */
+  private syncDepartment(tx: Prisma.TransactionClient, userId: string, actorId: string, operation: string, reason: string) {
+    if (!this.membershipSync) this.membershipSync = new DepartmentMembershipSyncService();
+    return this.membershipSync.sync(tx, userId, { actorId, operation, reason });
+  }
 
   /**
    * Setup health for one person (Phase 1, read-only). Admin, Super Admin and HR
@@ -504,7 +516,7 @@ export class UsersService {
     data: {
       name: string;
       email: string;
-      password: string;
+      password?: string | null;
       roleId: string;
       departmentId?: string | null;
       joiningDate?: string | Date;
@@ -512,12 +524,24 @@ export class UsersService {
       employeeId?: string | null;
     },
     actorId?: string,
+    options: {
+      /**
+       * Invitation-first (Phase 0C): no administrator-chosen password. The
+       * account gets a random credential nobody knows (only its hash is
+       * stored, never shown, returned, logged or emailed) and cannot sign in
+       * until the person sets their own password through the invitation.
+       */
+      inviteFirst?: boolean;
+      /** Runs inside the creation transaction, e.g. saving Sales CRM access. */
+      inTransaction?: (tx: Prisma.TransactionClient, created: { id: string }) => Promise<void>;
+    } = {},
   ) {
     // Identity is validated in one place, in the same way for Create User,
     // Reactivate and Rehire (B1). Values are never logged.
     const personName = this.personName(data?.name);
     const email = this.normalizedEmail(data?.email);
-    this.assertPassword(data?.password);
+    const inviteFirst = options.inviteFirst === true;
+    if (!inviteFirst) this.assertPassword(data?.password);
     const departmentId = this.departmentInput(data?.departmentId);
 
     // Role authority and attendance applicability are separate decisions.
@@ -528,7 +552,7 @@ export class UsersService {
     const joiningDate = this.joiningDate(data.joiningDate);
     const scheduled = joiningDate.toISOString().slice(0, 10) > this.companyDate();
 
-    const hashedPassword = await bcrypt.hash(data.password, 10);
+    const hashedPassword = await bcrypt.hash(inviteFirst ? randomBytes(48).toString('base64url') : (data.password as string), 10);
     const user = await this.prisma.$transaction(async (tx) => {
       await this.assertEmailAvailable(tx, email);
       await this.assertRoleAndDepartment(tx, data.roleId, departmentId);
@@ -544,6 +568,7 @@ export class UsersService {
           email,
           joiningDate,
           password: hashedPassword,
+          ...(inviteFirst ? { passwordSetupRequired: true, mustChangePassword: false } : {}),
           isActive: !scheduled,
           employmentState: scheduled ? 'SCHEDULED_TO_JOIN' : 'ACTIVE',
           scheduledActivationOn: scheduled ? joiningDate : null,
@@ -590,6 +615,8 @@ export class UsersService {
         });
       }
       if (onboarding.setupPending) await this.recordAttendanceSetupPending(tx, created.id, actorId, onboarding.reasonCodes);
+      if (departmentId) await this.syncDepartment(tx, created.id, actorId ?? created.id, 'USER_CREATED', 'Initial department membership for a new user.');
+      if (options.inTransaction) await options.inTransaction(tx, { id: created.id });
       return { ...created, employeeId: allocated[0]?.employeeId ?? created.employeeId ?? null };
     }).catch((error) => this.translateCommitError(error, data.roleId, departmentId));
     this.eventLogger.log({
@@ -661,6 +688,7 @@ export class UsersService {
         },
         include: { role: true, department: true },
       });
+      if (departmentId) await this.syncDepartment(tx, userId, actorId, 'USER_REACTIVATED', 'Department membership aligned on reactivation.');
       // Phase 3: a new attendance profile from the return date, continuing the
       // last one's assignments. Nothing covers the days they were inactive.
       if (!joinsLater) {
@@ -812,6 +840,8 @@ export class UsersService {
             employmentState: scheduled ? 'SCHEDULED_TO_JOIN' : 'ACTIVE',
             scheduledActivationOn: scheduled ? joiningDate : null,
             password: hashedPassword,
+            // Rehire sets a credential, so any earlier setup link is dead.
+            passwordSetupRequired: false,
             roleId: data.roleId,
             departmentId,
             joiningDate,
@@ -823,6 +853,7 @@ export class UsersService {
           },
           include: { role: true, department: true },
         });
+        if (departmentId) await this.syncDepartment(tx, userId, actorId, 'USER_REHIRED', 'Department membership aligned on rehire.');
         if (defaults) await tx.employeeAttendanceProfile.create({
           data: {
             userId,
@@ -1037,9 +1068,11 @@ export class UsersService {
     // impact preview, effective dating and rerouting -- never a field edit --
     // once the transfer workflow is enabled. Until then the legacy edit stays,
     // so departments can still be corrected during the rollout window.
+    let departmentChanged = false;
     if (clean.departmentId !== undefined || clean.roleId !== undefined) {
       const current = await this.prisma.user.findUnique({ where: { id }, select: { departmentId: true, roleId: true } });
       const deptChanged = clean.departmentId !== undefined && (clean.departmentId || null) !== (current?.departmentId ?? null);
+      departmentChanged = deptChanged;
       const roleChanged = clean.roleId !== undefined && clean.roleId !== current?.roleId;
       if ((deptChanged || roleChanged) && this.capabilities && (await this.capabilities.isEnabled('transfer'))) {
         throw new ConflictException({
@@ -1088,11 +1121,19 @@ export class UsersService {
       }
     }
 
-    const user = await this.prisma.user.update({
-      where: { id },
-      data: clean,
-      include: { role: true, department: true },
-    });
+    // A department change also aligns the organisation projection, in the same transaction. Other edits are unchanged.
+    // An unchanged department performs no membership or audit write.
+    const user = departmentChanged
+      ? await this.prisma.$transaction(async (tx) => {
+          const row = await tx.user.update({ where: { id }, data: clean, include: { role: true, department: true } });
+          if (row.departmentId) await this.syncDepartment(tx, id, actorId ?? id, 'USER_DEPARTMENT_EDITED', 'Department membership aligned after a department edit.');
+          return row;
+        })
+      : await this.prisma.user.update({
+          where: { id },
+          data: clean,
+          include: { role: true, department: true },
+        });
 
     // Granting or removing HR authority is a privilege change, not an edit, and
     // is recorded as one so it is findable in the audit trail later.
@@ -1162,7 +1203,13 @@ export class UsersService {
     await this.assertNotSystemAccount(id);
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     // A password reset by an administrator signs the person out everywhere.
-    await this.prisma.user.update({ where: { id }, data: { password: hashedPassword, sessionsRevokedAt: new Date() } });
+    // It also completes a pending invitation-first setup: any open setup link
+    // stops working, so only one credential is ever live.
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id }, data: { password: hashedPassword, sessionsRevokedAt: now, passwordSetupRequired: false } });
+      await tx.userInvitation.updateMany({ where: { userId: id, status: 'ACTIVE' }, data: { status: 'REVOKED', revokedAt: now, revokedReason: 'PASSWORD_SET_BY_ADMIN' } });
+    });
     return { message: 'Password reset successfully' };
   }
 

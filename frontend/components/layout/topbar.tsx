@@ -4,16 +4,16 @@ import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Menu, Bell, CheckCheck, Search, Loader2, Plus } from 'lucide-react';
+import { Menu, Search, Plus } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { notificationsApi, workdayApi } from '@/lib/api';
-import { formatRelativeTime } from '@apex/shared-utilities';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { workdayApi } from '@/lib/api';
 import { useSocket } from '@/hooks/useSocket';
 import { CommandPalette } from '@apex/apps-web/components/command-palette';
 import { PersonalHighlightsTopbar } from '@apex/intelligence-dashboard';
 import toast from 'react-hot-toast';
 import { pollWhileHealthy } from '@apex/shared-auth';
+import { NotificationBell, handleApexNotificationNew } from '@/components/notifications/NotificationBell';
 import { DepartmentFilter } from '@/components/layout/DefaultDepartment';
 import { CreateTicketLink } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
 
@@ -23,7 +23,6 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
   const router = useRouter();
   const { user } = useAuthStore();
   const qc = useQueryClient();
-  const [showNotifs,      setShowNotifs]      = useState(false);
   const [paletteOpen,     setPaletteOpen]     = useState(false);
   const [showWorkdayMenu, setShowWorkdayMenu] = useState(false);
   // Global keyboard shortcut: Ctrl+K / Cmd+K
@@ -38,12 +37,6 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  const { data: unreadCount } = useQuery({
-    queryKey: ['notifications-count'],
-    queryFn: () => notificationsApi.getUnreadCount() as Promise<{ count: number }>,
-    refetchInterval: pollWhileHealthy(15000),
-  });
-
   const { data: workdayData } = useQuery({
     queryKey: ['workday-today'],
     queryFn: () => workdayApi.getToday() as Promise<any>,
@@ -53,48 +46,9 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
   });
   const workStatus = (workdayData as any)?.session?.status ?? 'OFFLINE';
 
-  const { data: notifRaw, isLoading: notifsLoading } = useQuery({
-    queryKey: ['notifications'],
-    queryFn: () => notificationsApi.getAll() as Promise<any>,
-    staleTime: 30000,
-    refetchInterval: pollWhileHealthy(60000),
-  });
-  // Backend may return array directly OR { notifications: [...], total }
-  const notifications: any[] = Array.isArray(notifRaw)
-    ? notifRaw
-    : (notifRaw as any)?.notifications ?? (notifRaw as any)?.data?.notifications ?? [];
-
-  const markAllRead = useMutation({
-    mutationFn: () => notificationsApi.markAllRead(),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['notifications-count'] });
-      qc.invalidateQueries({ queryKey: ['notifications'] });
-    },
-  });
-
   // Real-time socket: bump count + toast when a new notification arrives
   useSocket({
-    onNotificationNew: ({ notification }) => {
-      qc.setQueryData(['notifications-count'], (old: any) => ({
-        count: (old?.count ?? 0) + 1,
-      }));
-      // Prepend to the open panel list if it's visible
-      qc.setQueryData(['notifications'], (old: any) =>
-        Array.isArray(old) ? [{ ...notification, isRead: false }, ...old] : old,
-      );
-      toast(notification.title ?? 'New notification', {
-        icon: '🔔',
-        duration: 4000,
-        style: { fontSize: '13px' },
-      });
-      if (notification.entityType === 'announcement') {
-        // Reuse the one existing app socket instead of polling a second live
-        // channel. The lightweight feed opens the full-screen notice, while
-        // the dashboard ticker refreshes from the same event.
-        void qc.invalidateQueries({ queryKey: ['current-announcements'] });
-        void qc.invalidateQueries({ queryKey: ['home-carousel'] });
-      }
-    },
+    onNotificationNew: ({ notification }) => handleApexNotificationNew(qc, notification),
     onLeaveStatusChanged: ({ status }) => {
       const word = status === 'APPROVED' ? 'approved ✓' : 'rejected';
       toast(`Leave request ${word}`, {
@@ -103,8 +57,6 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
       });
     },
   });
-
-  const count = (unreadCount as any)?.count ?? 0;
 
   const workStatusColor =
     workStatus === 'WORKING' ? '#10B981' :
@@ -239,119 +191,8 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
           )}
         </div>
 
-        {/* Notifications bell */}
-        <div className="relative">
-          <button
-            onClick={() => setShowNotifs(!showNotifs)}
-            className="relative p-2 rounded-xl transition-colors"
-            style={{ color: 'var(--text-secondary)' }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-          >
-            <Bell size={18} />
-            {count > 0 && (
-              <span className="absolute top-1 right-1 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
-                {count > 9 ? '9+' : count}
-              </span>
-            )}
-          </button>
-
-          {showNotifs && (
-            <div
-              className="absolute right-0 top-10 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl shadow-lg z-50"
-              style={{
-                backgroundColor: 'var(--surface-elevated)',
-                border: '1px solid var(--border-primary)',
-              }}
-            >
-              <div
-                className="p-3 flex items-center justify-between"
-                style={{ borderBottom: '1px solid var(--border-subtle)' }}
-              >
-                <h3 className="font-semibold text-sm" style={{ color: 'var(--text-primary)' }}>Notifications</h3>
-                <div className="flex items-center gap-2">
-                  {count > 0 && (
-                    <button
-                      onClick={() => markAllRead.mutate()}
-                      disabled={markAllRead.isPending}
-                      className="flex items-center gap-1 text-xs disabled:opacity-40 hover:underline"
-                      style={{ color: 'var(--accent)' }}
-                      title="Mark all as read"
-                    >
-                      <CheckCheck size={13} />
-                      Mark all read
-                    </button>
-                  )}
-                  <button
-                    onClick={() => setShowNotifs(false)}
-                    className="text-xs hover:opacity-70"
-                    style={{ color: 'var(--text-tertiary)' }}
-                  >
-                    Close
-                  </button>
-                </div>
-              </div>
-              <div className="max-h-72 overflow-y-auto">
-                {notifsLoading ? (
-                  <div className="flex items-center justify-center py-8">
-                    <Loader2 size={18} className="animate-spin" style={{ color: 'var(--text-tertiary)' }} />
-                  </div>
-                ) : notifications.length > 0 ? (
-                  notifications.map((n: any) => {
-                    const href = n.entityType === 'TICKET' && n.entityId
-                      ? `/tickets/${n.entityId}`
-                      : n.entityType === 'PROJECT' && n.entityId
-                      ? `/projects/${n.entityId}`
-                      : n.entityType === 'LEAVE'
-                      ? '/leave'
-                      : n.link || null;
-
-                    const handleClick = () => {
-                      if (!n.isRead) {
-                        notificationsApi.markRead(n.id).then(() => {
-                          qc.invalidateQueries({ queryKey: ['notifications-count'] });
-                          qc.invalidateQueries({ queryKey: ['notifications'] });
-                        });
-                      }
-                      if (href) { router.push(href); setShowNotifs(false); }
-                    };
-
-                    return (
-                      <div
-                        key={n.id}
-                        onClick={handleClick}
-                        className="flex gap-2.5 transition-colors"
-                        style={{
-                          padding: '0.75rem',
-                          borderBottom: '1px solid var(--border-subtle)',
-                          backgroundColor: !n.isRead ? 'var(--accent-subtle)' : 'transparent',
-                          cursor: href ? 'pointer' : 'default',
-                        }}
-                        onMouseEnter={(e) => { if (href) e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = !n.isRead ? 'var(--accent-subtle)' : 'transparent'; }}
-                      >
-                        {!n.isRead && (
-                          <span className="mt-1.5 flex-shrink-0 w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--accent)' }} />
-                        )}
-                        <div className={!n.isRead ? 'flex-1' : 'pl-4 flex-1'}>
-                          <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{n.title}</p>
-                          <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>{n.message}</p>
-                          <p className="text-xs mt-1" style={{ color: 'var(--text-tertiary)' }}>{formatRelativeTime(n.createdAt)}</p>
-                        </div>
-                      </div>
-                    );
-                  })
-                ) : (
-                  <div className="apex-empty" style={{ padding: '2rem 1rem' }}>
-                    <div className="apex-empty-icon" style={{ width: '40px', height: '40px', fontSize: '20px' }}>✓</div>
-                    <p className="apex-empty-title">You&apos;re all caught up</p>
-                    <p className="apex-empty-desc">No new notifications</p>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+        {/* Notifications bell (shared component, WP-20 S4) */}
+        <NotificationBell />
 
       </div>
     </header>

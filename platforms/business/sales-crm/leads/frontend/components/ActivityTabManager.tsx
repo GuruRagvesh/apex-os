@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Role, User, logAction } from "@apex/sales-crm-shared";
+import { User } from "@apex/sales-crm-shared";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -64,15 +64,6 @@ export default function ActivityTabManager({ isOpen, onClose, tabs, setTabs, tab
 
     setTabs(updatedTabs);
 
-    logAction({
-      userId: user?.id || "system",
-      userName: user ? user.name : "System",
-      userRole: (user?.role || "SYSTEM") as Role | "SYSTEM",
-      action: isNew ? "create" : "update",
-      collection: "Settings CRM Configuration", // Custom tabs are settings/config
-      entityId: editingTab.id,
-      details: `${isNew ? 'Created' : 'Updated'} custom activity tab: ${editingTab.name}`,
-    });
 
     setEditingTab(null);
   };
@@ -82,15 +73,6 @@ export default function ActivityTabManager({ isOpen, onClose, tabs, setTabs, tab
     if (defaultTabId === id) setDefaultTabId("all");
     setTabOrder(tabOrder.filter(tId => tId !== id));
 
-    logAction({
-      userId: user?.id || "system",
-      userName: user ? user.name : "System",
-      userRole: (user?.role || "SYSTEM") as Role | "SYSTEM",
-      action: "delete",
-      collection: "Settings CRM Configuration",
-      entityId: id,
-      details: `Deleted custom activity tab`,
-    });
   };
 
   const startNewTab = () => {
@@ -137,15 +119,6 @@ export default function ActivityTabManager({ isOpen, onClose, tabs, setTabs, tab
                             checked={defaultTabId === id}
                             onChange={() => {
                               setDefaultTabId(id);
-                              logAction({
-                                userId: user?.id || "system",
-                                userName: user ? user.name : "System",
-                                userRole: (user?.role || "SYSTEM") as Role | "SYSTEM",
-                                action: "update",
-                                collection: "Settings CRM Configuration",
-                                entityId: "default-tab",
-                                details: `Set default activity tab to ${name}`,
-                              });
                             }}
                           />
                         </td>

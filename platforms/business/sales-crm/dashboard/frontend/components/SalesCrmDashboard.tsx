@@ -1,262 +1,159 @@
 "use client";
-// Adapted from intern source (src/app/(protected)/dashboard/page.tsx).
-// Replaces the Phase 1 simplified rebuild with the real intern Dashboard
-// experience: dashboard-type switcher (Sales/Lead/Deals/Activity), Quick
-// Add, Export (PDF working, Excel disabled — see report-output.ts),
-// Share, and personal/team mode. useAuth() now comes from the Apex auth
-// adapter, not intern's mock auth.
 
-import { useEffect, useState, useCallback } from "react";
-import { DashboardData, getDashboardData } from "@apex/sales-crm-shared/lib/dashboard-calculations";
-import { useAuth, Role } from "@apex/sales-crm-shared";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, type DashboardData, type DashboardMode, type DashboardRange } from "@apex/sales-crm-shared";
+import { salesCrmDashboardApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import ExportModal from "@apex/sales-crm-shared/components/ExportModal";
+import Toast from "@apex/sales-crm-shared/components/Toast";
+import { localToday } from "@apex/sales-crm-shared/lib/crm-format";
+import { ReportArtifact, createSharePackage, downloadReportExport } from "@apex/sales-crm-shared/lib/report-output";
+import styles from "@apex/sales-crm-shared/styles/dashboard.module.css";
 import DashboardHeader from "./DashboardHeader";
 import QuickAdd from "./QuickAdd";
 import SalesDashboard from "./SalesDashboard";
-import ExportModal from "@apex/sales-crm-shared/components/ExportModal";
 import ShareModal from "./ShareModal";
-import { useAnalyticsStore } from "@apex/sales-crm-shared/lib/analytics-store";
-import Toast from "@apex/sales-crm-shared/components/Toast";
-import {
-  ReportArtifact,
-  createSharePackage,
-  downloadReportExport,
-} from "@apex/sales-crm-shared/lib/report-output";
-import styles from "@apex/sales-crm-shared/styles/dashboard.module.css";
+import { buildDashboardArtifact, dashboardReportFileName } from "../lib/dashboard-report";
+import { linksFor, moneyText } from "../lib/dashboard-view";
 
+const MODE_KEY = "salescrm_default_dashboard";
+
+/**
+ * The Sales CRM Dashboard (`/sales-crm`, `/sales-crm/dashboard`): the standalone CRM's D01-D13 from four server reads. The
+ * server decides which leads count (the caller's entitlement scope; `team` is that effective scope) and hides deal money, so
+ * Export and Share package exactly what arrived. Account switches remount it, which drops the previous person's results.
+ */
 export default function SalesCrmDashboard() {
   const { user } = useAuth();
-  const userRole = (user?.role as Role | undefined) ?? Role.EMPLOYEE;
-  const currentUserId = user?.id || "";
+  const userId = user?.id ?? "";
+  return <DashboardContent key={userId} userId={userId} userName={user?.name ?? ""} />;
+}
 
-  const canSeeTeam = [
-    Role.SUPERADMIN,
-    Role.ADMIN,
-    Role.MANAGER,
-    Role.TL,
-  ].includes(userRole);
-  const [dashboardModeState, setDashboardMode] = useState<"personal" | "team">(
-    () => {
-      if (typeof window !== "undefined") {
-        const saved = localStorage.getItem("salescrm_default_dashboard");
-        if (saved === "team" && canSeeTeam) return "team";
-        return "personal";
-      }
-      return "personal";
-    },
+function readSavedMode(): DashboardMode {
+  try { return window.localStorage.getItem(MODE_KEY) === "team" ? "team" : "personal"; } catch { return "personal"; }
+}
+
+const subscribeToDashboardPreference = (notify: () => void) => {
+  window.addEventListener("storage", notify);
+  return () => window.removeEventListener("storage", notify);
+};
+const subscribeToHydration = () => () => undefined;
+
+function DashboardContent({ userId, userName }: { userId: string; userName: string }) {
+  const qc = useQueryClient();
+  const entitlement = useSalesCrmAccess((state) => state.entitlement);
+  const actions = entitlement?.actions ?? [];
+  const allowed = Boolean(entitlement?.hasWorkspaceAccess) && actions.includes("crm.workspace.open");
+  const canSeeTeam = allowed && entitlement?.scope?.level !== "OWN";
+  const links = linksFor(actions);
+
+  // useSyncExternalStore keeps the server snapshot deterministic, then safely restores the browser preference at hydration.
+  const storedMode = useSyncExternalStore<DashboardMode>(subscribeToDashboardPreference, readSavedMode, () => "personal");
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const [selectedMode, setSelectedMode] = useState<DashboardMode | null>(null);
+  const savedMode = selectedMode ?? storedMode;
+  const mode: DashboardMode = canSeeTeam ? savedMode : "personal";
+  const [dateRange, setDateRange] = useState<DashboardRange>("all");
+  const [dashboardType, setDashboardType] = useState("Sales");
+  const [dialog, setDialog] = useState<"quickAdd" | "export" | "share" | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  // A revocation closes every dialog at once: they only render while the person still has workspace access.
+  const openDialog = allowed ? dialog : null;
+
+  const changeMode = (next: DashboardMode) => {
+    setSelectedMode(next);
+    try { window.localStorage.setItem(MODE_KEY, next); } catch { /* the saved choice is a convenience only */ }
+  };
+
+  const params = { mode, dateRange };
+  const base = ["sales-crm", "dashboard", userId, mode, dateRange] as const;
+  const common = { enabled: Boolean(userId) && allowed && hydrated, retry: false, refetchOnWindowFocus: false, placeholderData: keepPreviousData } as const;
+  const summary = useQuery({ ...common, queryKey: [...base, "summary"], queryFn: ({ signal }) => salesCrmDashboardApi.summary(params, signal) });
+  const actionBoard = useQuery({ ...common, queryKey: [...base, "action-board"], queryFn: ({ signal }) => salesCrmDashboardApi.actionBoard(params, signal) });
+  const ownerPerformance = useQuery({ ...common, queryKey: [...base, "owner-performance"], queryFn: ({ signal }) => salesCrmDashboardApi.ownerPerformance(params, signal) });
+  const needsAttention = useQuery({ ...common, queryKey: [...base, "needs-attention"], queryFn: ({ signal }) => salesCrmDashboardApi.needsAttention(params, signal) });
+  const queries = [summary, actionBoard, ownerPerformance, needsAttention];
+
+  const refresh = useCallback(() => { void qc.invalidateQueries({ queryKey: ["sales-crm", "dashboard", userId] }); }, [qc, userId]);
+  // The top bar's refresh button announces itself with this event.
+  useEffect(() => {
+    window.addEventListener("salescrm:refresh-dashboard", refresh);
+    return () => window.removeEventListener("salescrm:refresh-dashboard", refresh);
+  }, [refresh]);
+
+  const header = (
+    <DashboardHeader
+      canSeeTeam={canSeeTeam}
+      dashboardMode={mode}
+      setDashboardMode={changeMode}
+      dateRange={dateRange}
+      setDateRange={setDateRange}
+      onRefresh={refresh}
+      isRefreshing={queries.some((query) => query.isFetching)}
+      onQuickAdd={() => setDialog("quickAdd")}
+      dashboardType={dashboardType}
+      setDashboardType={setDashboardType}
+      onExport={() => setDialog("export")}
+      onShare={() => setDialog("share")}
+      canExport={Boolean(summary.data && actionBoard.data && ownerPerformance.data && needsAttention.data)}
+    />
   );
-  const dashboardMode = canSeeTeam ? dashboardModeState : "personal";
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [dateRange, setDateRange] = useState<
-    "today" | "week" | "month" | "all"
-  >("all");
-  const [showQuickAdd, setShowQuickAdd] = useState(false);
-  const [showExportModal, setShowExportModal] = useState(false);
-  const [showShareModal, setShowShareModal] = useState(false);
-  const [dashboardType, setDashboardType] = useState<string>("Sales");
 
-  const { logAction } = useAnalyticsStore();
-
-
-  /* Persist default dashboard */
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem("salescrm_default_dashboard", dashboardMode);
-    }
-  }, [dashboardMode]);
-
-  const loadData = useCallback(async (showLoading = true) => {
-    if (showLoading) setIsRefreshing(true);
-    /* simulate brief loading for realism */ await new Promise((r) => setTimeout(r, 400));
-    setData(getDashboardData(undefined, userRole, currentUserId, dashboardMode, dateRange));
-    setIsRefreshing(false);
-  }, [userRole, currentUserId, dashboardMode, dateRange]);
-
-  /* Listen to refresh-dashboard event from Topbar */
-  useEffect(() => {
-    const handleRefreshDash = () => {
-      loadData(true);
-    };
-    window.addEventListener("salescrm:refresh-dashboard", handleRefreshDash);
-    return () => window.removeEventListener("salescrm:refresh-dashboard", handleRefreshDash);
-  }, [loadData]);
-  useEffect(() => {
-    if (userRole && currentUserId) {
-      let isMounted = true;
-      const fetchInitialData = async () => {
-        /* simulate brief loading for realism */ await new Promise((r) =>
-          setTimeout(r, 400),
-        );
-        if (isMounted) {
-          setData(
-            getDashboardData(
-              undefined,
-              userRole,
-              currentUserId,
-              dashboardMode,
-              dateRange,
-            ),
-          );
-        }
-      };
-      fetchInitialData();
-      return () => {
-        isMounted = false;
-      };
-    }
-  }, [userRole, currentUserId, dashboardMode, dateRange]);
-  const handleRefresh = async () => {
-    if (user) {
-      logAction({
-        userId: user.id,
-        userName: user.name,
-        userRole: user.role,
-        action: "update",
-        collection: "System",
-        details: "Refreshed dashboard data.",
-      });
-    }
-    await loadData(true);
-  };
-
-  const buildDashboardArtifact = (): ReportArtifact | null => {
-    if (!data) return null;
-
-    return {
-      title: `${dashboardType} Dashboard`,
-      subtitle: "Sales CRM analytics dashboard snapshot",
-      generatedBy: user?.name || "System",
-      generatedAt: new Date().toISOString(),
-      context: {
-        dashboardType,
-        dashboardMode,
-        dateRange,
-        userRole,
-      },
-      summary: {
-        totalLeads: data.totalLeads,
-        activeLeads: data.activeLeads,
-        activeLeadsPercentage: `${data.activeLeadsPercentage}%`,
-        newLeads: data.newLeads,
-        conversionRate: `${data.conversionRate}%`,
-        opportunityPipeline: data.opportunityPipeline,
-        opportunityValue: data.opportunityValue,
-        revenue: data.revenue,
-        activeDeals: data.activeDeals.count,
-        activeDealValue: data.activeDeals.value,
-      },
-      filters: {
-        dateRange,
-        dashboardMode,
-      },
-      sections: [
-        {
-          title: "Requirements Captured",
-          rows: [{ ...data.requirementsCaptured }],
-        },
-        {
-          title: "Lead Funnel",
-          rows: data.leadFunnel.map((row) => ({ ...row })),
-        },
-        {
-          title: "Action Board Summary",
-          rows: [{ ...data.todayActionBoard.summary }],
-        },
-        {
-          title: "Action Board Worklist",
-          rows: data.todayActionBoard.workList.map((row) => ({ ...row })),
-        },
-        {
-          title: "Owner Performance",
-          rows: data.ownerPerformance.map((row) => ({ ...row })),
-        },
-        {
-          title: "Needs Attention",
-          rows: data.needsAttention.map((row) => ({ ...row })),
-        },
-      ],
-    };
-  };
-
-  if (!data && !isRefreshing) {
-    return (
-      <div className={styles["dashboard-loading"]}>
-        <div className={styles["spinner"]}></div> <p>Loading your dashboard...</p>
-      </div>
-    );
+  if (!allowed) {
+    return <div className={styles["dash-container"]}><ForbiddenPanel title="Dashboard is not part of your Sales CRM access" message="Ask an administrator if you need access to the Sales CRM." /></div>;
   }
+
+  const failed = queries.find((query) => query.isError);
+  const failure = failed ? classifyCrmError(failed.error) : null;
+  const data: DashboardData | null = summary.data && actionBoard.data && ownerPerformance.data && needsAttention.data
+    ? { summary: summary.data, actionBoard: actionBoard.data, ownerPerformance: ownerPerformance.data, needsAttention: needsAttention.data }
+    : null;
+
+  const buildArtifact = (): ReportArtifact | null => (data ? buildDashboardArtifact({ data, dashboardType, mode, dateRange, userName, generatedAt: new Date().toISOString() }) : null);
+
+  const empty = data && data.summary.totalLeads === 0 && data.ownerPerformance.length === 0 && data.actionBoard.workList.length === 0 && data.needsAttention.length === 0;
+
   return (
     <div className={styles["dash-container"]}>
-      {showQuickAdd && <QuickAdd onClose={() => setShowQuickAdd(false)} />}
-      {/* 1. Dashboard Header (Switcher, Filters, Actions) */}
-      <DashboardHeader
-        userRole={userRole}
-        dashboardMode={dashboardMode}
-        setDashboardMode={setDashboardMode}
-        dateRange={dateRange}
-        setDateRange={setDateRange}
-        onRefresh={handleRefresh}
-        isRefreshing={isRefreshing}
-        onQuickAdd={() => setShowQuickAdd(true)}
-        dashboardType={dashboardType}
-        setDashboardType={setDashboardType}
-        onExport={() => setShowExportModal(true)}
-        onShare={() => setShowShareModal(true)}
-      />
-      {data && <SalesDashboard data={data} dashboardType={dashboardType} />}
+      {openDialog === "quickAdd" && <QuickAdd userId={userId} onClose={() => setDialog(null)} />}
+      {header}
+      {failure && failure.kind !== "cancelled" && (
+        failure.kind === "forbidden"
+          ? <ForbiddenPanel message={failure.message} />
+          : <ErrorPanel title="The dashboard could not be loaded" message={failure.message} onRetry={() => queries.filter((query) => query.isError).forEach((query) => void query.refetch())} />
+      )}
+      {!data && !failure && <LoadingSkeleton rows={8} label="Loading your dashboard" />}
+      {data && empty && <div role="status" className={styles["dash-hidden"]}>There are no leads in this view yet. Add a lead, or choose a wider period.</div>}
+      {data && !failure && <SalesDashboard data={data} dashboardType={dashboardType} links={links} />}
 
-      {showExportModal && (
+      {openDialog === "export" && (
         <ExportModal
-          onClose={() => setShowExportModal(false)}
+          onClose={() => setDialog(null)}
+          defaultFileName={dashboardReportFileName(localToday())}
           onExport={async (action) => {
-            const artifact = buildDashboardArtifact();
-            if (!artifact) {
-              setToastMsg("Dashboard data is still loading.");
-              return;
-            }
-
+            const artifact = buildArtifact();
+            if (!artifact) { setToast("Dashboard data is still loading."); return; }
             try {
               const fileName = await downloadReportExport(action, artifact);
-              logAction({ type: "ExportDashboard", ...action, fileName, dashboardMode });
-              setToastMsg(`${fileName} downloaded successfully.`);
+              setToast(`${fileName} downloaded successfully.`);
             } catch (err) {
-              setToastMsg(err instanceof Error ? err.message : "Export failed. Please try again.");
+              setToast(err instanceof Error ? err.message : "Export failed. Please try again.");
             }
           }}
         />
       )}
-      {showShareModal && (
+      {openDialog === "share" && (
         <ShareModal
-          onClose={() => setShowShareModal(false)}
+          onClose={() => setDialog(null)}
           onShare={async (action) => {
-            const artifact = buildDashboardArtifact();
-            if (!artifact) {
-              setToastMsg("Dashboard data is still loading.");
-              return;
-            }
-
-            try {
-              const result = await createSharePackage(action, artifact);
-              logAction({
-                type: "ShareDashboard",
-                ...action,
-                dashboardMode,
-                token: result.token,
-                fileName: result.fileName,
-              });
-              setToastMsg(
-                result.copied
-                  ? `${result.fileName} downloaded and copied.`
-                  : `${result.fileName} downloaded.`,
-              );
-            } catch {
-              setToastMsg("Share failed. Please try again.");
-            }
+            const artifact = buildArtifact();
+            if (!artifact) { setToast("Dashboard data is still loading."); return; }
+            const result = await createSharePackage(action, artifact);
+            setToast(result.copied ? `${result.fileName} downloaded and copied.` : `${result.fileName} downloaded.`);
           }}
         />
       )}
-      {toastMsg && <Toast message={toastMsg} onClose={() => setToastMsg(null)} />}
+      {toast && <Toast message={toast} onClose={() => setToast(null)} />}
     </div>
   );
 }

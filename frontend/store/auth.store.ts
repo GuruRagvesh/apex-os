@@ -8,6 +8,10 @@ interface User {
   avatar?: string;
   photoUrl?: string;
   bio?: string;
+  /** The raw stored designation (compatibility). */
+  designation?: string | null;
+  /** The Apex-resolved, trimmed position from the server (`resolveApexPosition`); null when the person has none. */
+  position?: string | null;
   mustChangePassword?: boolean;
   role: { id: string; name: string; level: number };
   department?: { id: string; name: string; color: string };
