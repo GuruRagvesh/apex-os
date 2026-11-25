@@ -82,7 +82,7 @@ export default function WelcomePage() {
             {greeting}, {firstName}! 👋
           </h1>
           <p className="text-slate-400 text-lg">
-            Welcome to Apex OS — TechnoEdge&apos;s AI-powered command centre
+            Welcome to Apex OS — TechnoEdge&apos;s command centre
           </p>
         </div>
 
@@ -96,7 +96,7 @@ export default function WelcomePage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-3xl w-full mb-10">
           {[
             { icon: '🎫', title: 'Track Everything', desc: 'Every task gets a ticket. Every ticket gets done.' },
-            { icon: '🤖', title: 'AI Assistant', desc: 'Priority suggestions, daily digest, smart assignment' },
+            { icon: '📋', title: 'Your Workday', desc: 'Track attendance, sessions and breaks' },
             { icon: '👥', title: 'Your Team', desc: 'Real-time updates, leave management, team analytics' },
           ].map((card, i) => (
             <div

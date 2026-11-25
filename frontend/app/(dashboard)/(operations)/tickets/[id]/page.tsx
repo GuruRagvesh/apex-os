@@ -6,6 +6,7 @@ import { useState, useRef, useMemo, useEffect } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { commentsApi, aiApi, workdayApi } from '@/lib/api';
+import { useAiEnabled } from '@/lib/use-ai-enabled';
 import { usersApi } from '@apex/core-users/api';
 import { ticketsApi } from '@apex/operations-tickets-lifecycle/api';
 import { useAuthStore } from '@apex/core-identity';
@@ -448,7 +449,7 @@ function AiSuggestionsPanel({ ticketId }: { ticketId: string }) {
             style={{ background: 'linear-gradient(135deg,#1e40af,#4f46e5)' }}>
             <Sparkles size={12} className="text-white" />
           </div>
-          <span className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>AI Suggestions</span>
+          <span className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>Suggestions</span>
           <span
             className="text-[10px] font-medium px-1.5 py-0.5 rounded"
             style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent)' }}
@@ -467,7 +468,7 @@ function AiSuggestionsPanel({ ticketId }: { ticketId: string }) {
           {isLoading && (
             <div className="flex items-center gap-2 py-4 text-sm" style={{ color: 'var(--text-secondary)' }}>
               <Loader2 size={16} className="animate-spin text-indigo-400" />
-              Analysing ticket with AI…
+              Analysing ticket…
             </div>
           )}
           {error && !aiDisabled && (
@@ -478,7 +479,7 @@ function AiSuggestionsPanel({ ticketId }: { ticketId: string }) {
           {aiDisabled && (
             <div className="flex flex-col items-center justify-center py-6 gap-2 text-center">
               <Sparkles size={20} style={{ color: 'var(--text-tertiary)' }} />
-              <p className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>AI suggestions coming soon</p>
+              <p className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Suggestions are unavailable</p>
               <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Smart next-action, assignee and time-estimate suggestions will appear here.</p>
             </div>
           )}
@@ -735,6 +736,7 @@ export default function TicketDetailPage() {
   const [showBlockModal, setShowBlockModal] = useState(false);
   const [blockReason, setBlockReason] = useState('');
 
+  const aiEnabled = useAiEnabled();
   const { data: ticket, isLoading, isError: ticketLoadFailed } = useQuery({
     queryKey: ['ticket', id],
     queryFn: () => ticketsApi.getOne(id) as Promise<any>,
@@ -2451,8 +2453,7 @@ export default function TicketDetailPage() {
             </div>
           )}
 
-          {/* AI Suggestions */}
-          <AiSuggestionsPanel ticketId={ticket.id} />
+          {aiEnabled && <AiSuggestionsPanel ticketId={ticket.id} />}
         </div>}
       </div>
     </div>

@@ -3,6 +3,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { isAiEnabled } from '../../../shared/config/ai-enabled';
 import { PunchPhotoStorage } from '../attendance/punch/punch-photo.storage';
 
 /** How long the health probe waits for the database before answering anyway. */
@@ -39,6 +40,11 @@ export class HealthController {
     private readonly prisma: PrismaService,
     private readonly punchPhotoStorage: PunchPhotoStorage,
   ) {}
+
+  @Get('features')
+  getFeatures() {
+    return { aiEnabled: isAiEnabled() };
+  }
 
   @Get()
   @ApiOperation({

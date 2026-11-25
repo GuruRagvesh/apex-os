@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ConfigModule } from '@nestjs/config';
+import { ConditionalModule, ConfigModule } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EventEmitterModule } from '@nestjs/event-emitter';
@@ -26,6 +26,7 @@ import { AssetsModule } from './modules/operations/assets/assets.module';
 
 // ── 🤖 AI ─────────────────────────────────────────────────────────────────────
 import { AiModule } from './modules/ai/ai.module';
+import { isAiEnabled } from './shared/config/ai-enabled';
 
 // ── 💼 Business ───────────────────────────────────────────────────────────────
 import { SalesCrmModule } from './modules/business/sales-crm/sales-crm.module';
@@ -68,7 +69,7 @@ const isTest = process.env.NODE_ENV === 'test';
     ...(isTest ? [] : [{ provide: APP_GUARD, useClass: AppThrottlerGuard }]),
   ],
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: isTest }),
     ScheduleModule.forRoot(),
     ThrottlerModule.forRoot([{ ttl: 60000, limit: isTest ? 10000 : 100 }]),
     EventEmitterModule.forRoot(),
@@ -90,7 +91,7 @@ const isTest = process.env.NODE_ENV === 'test';
     TeamModule,
     AssetsModule,
     // 🤖 AI
-    AiModule,
+    ConditionalModule.registerWhen(AiModule, isAiEnabled, { debug: false }),
     // 💼 Business
     SalesCrmModule,
     // 🚀 Platform

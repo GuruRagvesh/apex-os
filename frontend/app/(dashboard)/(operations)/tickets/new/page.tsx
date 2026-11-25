@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { aiApi, taskTypesApi, workdayApi } from '@/lib/api';
+import { useAiEnabled } from '@/lib/use-ai-enabled';
 import { usersApi } from '@apex/core-users/api';
 import { ticketsApi, ticketTemplatesApi } from '@apex/operations-tickets-lifecycle/api';
 import { departmentsApi } from '@apex/core-organization-departments/api';
@@ -210,6 +211,7 @@ export default function CreateTicketsPage() {
   const assetOptions = useAssetTicketOptions(rows.some((row) => row.type === 'HELP'));
   const creationGate = useTicketCreationGate();
   const canCreate = creationGate.allowed;
+  const aiEnabled = useAiEnabled();
 
   // ── Reference data ─────────────────────────────────────────────────────────
   const { data: departments } = useQuery({ queryKey: ['departments'], queryFn: () => departmentsApi.getAll() as Promise<any[]> });
@@ -458,7 +460,7 @@ export default function CreateTicketsPage() {
         setRows((rs) => rs.map((r) => (r.key === key
           ? { ...r, priority: result.priority, aiReason: result.reason ?? '', aiBusy: false }
           : r)));
-        if (!result.disabled) toast.success(`AI suggests: ${result.priority}`, { icon: '✨' });
+        if (!result.disabled) toast.success(`Suggested priority: ${result.priority}`, { icon: '✨' });
       } else {
         patchRow(key, { aiBusy: false, aiReason: result?.reason ?? '' });
       }
@@ -902,15 +904,15 @@ export default function CreateTicketsPage() {
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label htmlFor={fid('priority')} className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Priority *</label>
-                      <button type="button" onClick={() => suggestPriority(row.key)} disabled={row.aiBusy || !row.title.trim()}
+                      {aiEnabled && <button type="button" onClick={() => suggestPriority(row.key)} disabled={row.aiBusy || !row.title.trim()}
                         className="flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-md border border-indigo-200 text-indigo-600 hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed">
                         {row.aiBusy ? <><Loader2 size={11} className="animate-spin" /> …</> : <><Sparkles size={11} /> Suggest</>}
-                      </button>
+                      </button>}
                     </div>
                     <select id={fid('priority')} name={fid('priority')} value={row.priority} onChange={(e) => setRowField(row.key, 'priority', e.target.value)} className={cn(inputCls, 'font-medium', PRIORITY_COLORS[row.priority])}>
                       {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
                     </select>
-                    {row.aiReason && <p className="mt-1 text-xs flex items-start gap-1" style={{ color: 'var(--text-tertiary)' }}><Sparkles size={10} className="text-indigo-400 mt-0.5" /> {row.aiReason}</p>}
+                    {aiEnabled && row.aiReason && <p className="mt-1 text-xs flex items-start gap-1" style={{ color: 'var(--text-tertiary)' }}><Sparkles size={10} className="text-indigo-400 mt-0.5" /> {row.aiReason}</p>}
                   </div>
                 </div>
 

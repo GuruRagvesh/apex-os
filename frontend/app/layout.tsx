@@ -6,9 +6,9 @@ import { StagingBanner } from '@apex/shared-ui/components/staging-banner';
 export const metadata: Metadata = {
   title: {
     template: '%s — Apex OS',
-    default: 'Apex OS — AI-Powered Business OS by TechnoEdge',
+    default: 'Apex OS — Business OS by TechnoEdge',
   },
-  description: 'Apex OS — AI-powered Business Operating System by TechnoEdge Learning Services',
+  description: 'Apex OS — Business Operating System by TechnoEdge Learning Services',
   icons: { icon: '/favicon.svg' },
   manifest: '/manifest.webmanifest',
   other: {

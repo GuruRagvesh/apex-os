@@ -4,7 +4,7 @@ import {
   Ticket, FolderKanban, Handshake, Clock, ClipboardCheck, BarChart3, Sparkles,
   Users, UsersRound, UserCircle, TrendingUp, MessageSquare, UserPlus, Wrench,
   Eye, CheckCircle2, ShieldCheck, History, Lock, ArrowRight, Building2,
-  Briefcase, Radar, LayoutGrid, FileCheck2, Gauge,
+  Briefcase, Radar, LayoutGrid,
 } from 'lucide-react';
 
 // Shared Apex OS public landing page — rendered by both / (the main public
@@ -15,7 +15,6 @@ const NAV_LINKS = [
   { label: 'Platform', href: '#platform' },
   { label: 'Workspaces', href: '#workspaces' },
   { label: 'Features', href: '#features' },
-  { label: 'AI', href: '#ai' },
   { label: 'Security', href: '#trust' },
 ];
 
@@ -47,7 +46,6 @@ const PILLARS: Pillar[] = [
   { icon: Clock, title: 'Workday & Attendance', desc: 'Login/logout sessions, breaks, and idle detection, visible to the people who need to see them.' },
   { icon: ClipboardCheck, title: 'Approvals & Reviews', desc: 'Multi-stage approval chains for tasks, leave, and employee changes, each with a full review and rework cycle.' },
   { icon: BarChart3, title: 'Analytics & Leadership Visibility', desc: 'Role-based dashboards — from one person’s workload up to company-wide execution health.' },
-  { icon: Sparkles, title: 'AI Assistance', desc: 'AI-assisted priority suggestions, ticket summaries, and daily digests today, with more planned across the platform.' },
 ];
 
 interface WorkspaceCard {
@@ -99,13 +97,6 @@ const ROLES: RoleCard[] = [
   { icon: UserCircle, role: 'Employees', points: ['Your tasks, queries & help', 'Leave and workday in one place', 'Clear accountability on your work'] },
   { icon: Users, role: 'HR', points: ['Company-wide leave management', 'Employee directory', 'HR approval queue'] },
   { icon: Briefcase, role: 'Sales', points: ['Client work today via tickets', 'A dedicated CRM workspace, growing over time'] },
-];
-
-const AI_CAPABILITIES = [
-  { icon: Gauge, title: 'Priority suggestions', desc: 'AI-assisted priority hints when a ticket is created.' },
-  { icon: FileCheck2, title: 'Ticket summaries', desc: 'Automatic summaries so context is never lost between handoffs.' },
-  { icon: MessageSquare, title: 'Per-ticket suggestions', desc: 'Contextual suggestions surfaced on individual tickets.' },
-  { icon: History, title: 'Daily digest', desc: 'A daily email digest of what changed and what needs attention.' },
 ];
 
 const FLOW_STEPS = [
@@ -192,15 +183,14 @@ export function ApexLandingPage({ showPreviewBanner = false }: { showPreviewBann
           <div className="max-w-4xl mx-auto text-center relative">
             <div className="inline-flex items-center gap-2 rounded-full px-4 py-1.5 mb-8 text-xs font-mono uppercase tracking-widest" style={{ background: 'rgba(37,99,235,0.1)', border: '1px solid rgba(37,99,235,0.25)', color: '#93c5fd' }}>
               <Sparkles size={12} />
-              AI-Powered Enterprise Execution OS
+              Enterprise Execution OS
             </div>
             <h1 className="text-4xl md:text-6xl font-black leading-tight mb-6" style={{ letterSpacing: '-0.02em', color: '#fff' }}>
-              Run your company from<br />one AI-powered execution OS.
+              Run your company from<br />one execution OS.
             </h1>
             <p className="text-lg max-w-2xl mx-auto mb-10" style={{ color: '#94a3b8' }}>
-              Apex OS brings tickets, projects, HR operations, sales workflows, approvals, workday tracking,
-              analytics, and AI visibility into one execution layer — so every request becomes trackable work
-              with a clear owner.
+              Apex OS brings tickets, projects, HR operations, sales workflows, approvals, workday tracking
+              and analytics together so every request becomes trackable work with a clear owner.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-10">
               <Link
@@ -343,28 +333,6 @@ export function ApexLandingPage({ showPreviewBanner = false }: { showPreviewBann
                       </li>
                     ))}
                   </ul>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* ── AI ─────────────────────────────────────────────────────────────── */}
-        <section id="ai" className="px-6 py-20 scroll-mt-16">
-          <div className="max-w-6xl mx-auto">
-            <SectionHeading
-              eyebrow="AI"
-              title="AI-assisted, not a black box."
-              sub="Apex OS uses AI where it already helps today. As HRMS and Sales CRM mature, the same AI layer is designed to extend across them — summarizing deal health, follow-ups, and pipeline risk from a future operational command center."
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-10">
-              {AI_CAPABILITIES.map((a) => (
-                <div key={a.title} className="p-5 rounded-2xl" style={{ backgroundColor: '#0F172A', border: '1px solid #1E293B' }}>
-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center mb-4" style={{ background: 'rgba(139,92,246,0.12)' }}>
-                    <a.icon size={18} style={{ color: '#a78bfa' }} />
-                  </div>
-                  <h3 className="text-sm font-bold mb-1.5" style={{ color: '#f1f5f9' }}>{a.title}</h3>
-                  <p className="text-xs leading-relaxed" style={{ color: '#8892a4' }}>{a.desc}</p>
                 </div>
               ))}
             </div>

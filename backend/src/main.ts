@@ -6,6 +6,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
 import * as compression from 'compression';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { isAiEnabled } from './shared/config/ai-enabled';
 import { resolveCorsOrigins } from './shared/config/cors-origins';
 import { REQUEST_ID_HEADER, RequestIdExceptionFilter, requestIdMiddleware } from './common/observability/request-id';
 
@@ -59,7 +60,7 @@ async function bootstrap() {
   if (!isProd) {
     const config = new DocumentBuilder()
       .setTitle('Apex OS API')
-      .setDescription('TechnoEdge AI-Powered Business OS — API')
+      .setDescription('TechnoEdge Business OS — API')
       .setVersion('1.0')
       .addBearerAuth()
       .build();
@@ -75,9 +76,9 @@ async function bootstrap() {
     console.error(`\n❌ FATAL: Missing required env vars: ${missing.join(', ')}\n`);
     process.exit(1);
   }
-  ['OPENAI_API_KEY']
-    .filter((k) => !process.env[k])
-    .forEach((k) => console.warn(`⚠️  WARN: ${k} not set — related features disabled`));
+  if (isAiEnabled() && !process.env.OPENAI_API_KEY) {
+    console.warn('⚠️  WARN: OPENAI_API_KEY not set — related features disabled');
+  }
 
   // Attendance photo storage needs all three, and PunchPhotoStorage fails
   // closed unless it has them. Warning on CLOUDINARY_CLOUD_NAME alone was
