@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsOptional, Matches } from 'class-validator';
 import { JwtAuthGuard } from '../../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { DataHealthInsightsService } from './data-health-insights.service';
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -29,8 +29,7 @@ export class DataHealthDashboardQueryDto {
  *
  * Its own controller under the same /insights path, so the shared
  * InsightsController's constructor (and the tests that build it) stay as
- * they are. Same rules: GET only, JwtAuthGuard, no-store, 404 while the
- * `dataHealth` switch is off, 403 for anyone but HR and admins. Who is
+ * they are. Same rules: GET only, JwtAuthGuard, no-store, always on, 403 for anyone but HR and admins. Who is
  * counted is decided on the server from the signed-in user; `fy`,
  * `departmentId` and `personId` only pick a year or narrow it.
  */
@@ -41,14 +40,14 @@ export class DataHealthDashboardQueryDto {
 export class DataHealthInsightsController {
   constructor(
     private readonly dataHealth: DataHealthInsightsService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
   /** The Night Blue layout: six KPIs, six charts, flags and filter choices. */
   @Get('data-health/dashboard')
   @Header('Cache-Control', 'no-store')
   async dashboard(@CurrentUser() user: any, @Query() query: DataHealthDashboardQueryDto) {
-    await this.availability.assertAvailable('dataHealth', user);
+    this.access.assertMayRead('dataHealth', user);
     return this.dataHealth.dashboard(user, query);
   }
 }

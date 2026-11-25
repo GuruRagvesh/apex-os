@@ -18,12 +18,11 @@ import { ColumnChart, DepartmentColumnChart, DonutChart, HorizontalBarChart, Lin
 import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layout';
 import type { FilterOption } from '../filter-bar';
 import { currentMonthKey, dayOfMonth, formatDate, formatDateWithDay, formatHoursShort, formatMonthShort, formatNumber, weekdayShort } from '../format';
-import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
+import { InsightsQueryView } from '../insights-notes';
 import { NO_DEPARTMENT_FILTER, type Audience, type SeriesBucket } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { entryFor } from '../insights-nav';
 import { NB, NB_TEXT } from '../tokens';
-import { useInsightsAvailability } from '../use-insights-availability';
 import { getProjectsDashboard, projectsDashboardKey } from './projects-api';
 import type { ProjectsDashboardData, ProjectsDashboardQuery } from './projects-types';
 
@@ -309,11 +308,7 @@ function ProjectsDashboard() {
   );
 }
 
-/** /insights/projects: waits for availability, then shows the dashboard or "Not available yet". */
+/** /insights/projects: the Insights tab for this dashboard; the tab row shows it only to roles that may open it. */
 export function ProjectsDashboardScreen() {
-  const availability = useInsightsAvailability();
-  if (availability.isError) return <LoadFailed onRetry={() => void availability.refetch()} />;
-  if (!availability.data) return null;
-  if (availability.data.dashboards.projects !== true) return <NotAvailable />;
   return <ProjectsDashboard />;
 }

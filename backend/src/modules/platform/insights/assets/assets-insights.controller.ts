@@ -2,7 +2,7 @@ import { Controller, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { DashboardQueryDto } from '../insights.controller';
 import { AssetsInsightsService } from './assets-insights.service';
 
@@ -11,8 +11,7 @@ import { AssetsInsightsService } from './assets-insights.service';
  *
  * Its own controller under the same /insights path, so the shared
  * InsightsController's constructor (and the tests that build it) stay as
- * they are. Same rules: GET only, JwtAuthGuard, no-store, 404 while the
- * `assets` switch is off, 403 for anyone but HR and admins.
+ * they are. Same rules: GET only, JwtAuthGuard, no-store, always on, 403 for anyone but HR and admins.
  */
 @ApiTags('Insights')
 @Controller('insights')
@@ -21,7 +20,7 @@ import { AssetsInsightsService } from './assets-insights.service';
 export class AssetsInsightsController {
   constructor(
     private readonly assets: AssetsInsightsService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
   /**
@@ -32,7 +31,7 @@ export class AssetsInsightsController {
   @Get('assets/dashboard')
   @Header('Cache-Control', 'no-store')
   async dashboard(@CurrentUser() user: any, @Query() query: DashboardQueryDto) {
-    await this.availability.assertAvailable('assets', user);
+    this.access.assertMayRead('assets', user);
     return this.assets.dashboard(user, { month: query.month, departmentId: query.departmentId, personId: query.personId });
   }
 }

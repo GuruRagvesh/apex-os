@@ -1,9 +1,9 @@
 /**
- * The ten insights dashboards: their switch key and who may open them.
+ * The ten insights dashboards and who may open them.
  *
- * Each dashboard has its own flag in the `insights` app setting
- * (SettingsService DEFAULTS, all false). A dashboard is available to a user
- * only when its flag is true AND the user's audience is allowed here.
+ * The dashboards are always on (owner decision, 24 Nov 2026: the switches were
+ * removed). Who may open each is decided only here, by the reader's role, and
+ * enforced on the server (InsightsAccessService.assertMayRead: 403).
  */
 export type DashboardKey =
   | 'attendance'

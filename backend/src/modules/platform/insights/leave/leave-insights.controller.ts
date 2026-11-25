@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
 import { IsIn, IsOptional, Matches } from 'class-validator';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { LeaveInsightsService } from './leave-insights.service';
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -41,8 +41,7 @@ export class LeaveDashboardQueryDto {
  *
  * Its own controller under the same /insights path, so the shared
  * InsightsController's constructor (and the tests that build it) stay as
- * they are. Same rules: GET only, JwtAuthGuard, no-store, 404 while the
- * `leave` switch is off, 403 for employees. Who is counted is decided on the
+ * they are. Same rules: GET only, JwtAuthGuard, no-store, always on, 403 for employees. Who is counted is decided on the
  * server from the signed-in user.
  */
 @ApiTags('Insights')
@@ -52,14 +51,14 @@ export class LeaveDashboardQueryDto {
 export class LeaveInsightsController {
   constructor(
     private readonly leave: LeaveInsightsService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
   /** Night Blue dashboard: six KPIs, six charts, flags and filter choices. */
   @Get('leave/dashboard')
   @Header('Cache-Control', 'no-store')
   async dashboard(@CurrentUser() user: any, @Query() query: LeaveDashboardQueryDto) {
-    await this.availability.assertAvailable('leave', user);
+    this.access.assertMayRead('leave', user);
     return this.leave.dashboard(user, query);
   }
 }

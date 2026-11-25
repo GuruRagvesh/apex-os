@@ -16,13 +16,12 @@ import { useActiveViewDepartmentName } from '@/components/layout/DefaultDepartme
 import { ColumnChart, DepartmentColumnChart, DonutChart, HorizontalBarChart, LineChart, ScatterChart } from '../charts';
 import { NightBlueDashboard, type ChartSlot, type Six } from '../dashboard-layout';
 import type { FilterOption } from '../filter-bar';
-import { DASH, currentMonthKey, formatDate, formatMonthShort, formatNumber, formatYearSpan } from '../format';
-import { InsightsQueryView, LoadFailed, NotAvailable } from '../insights-notes';
+import { DASH, currentMonthKey, formatCoverage, formatDate, formatMonthShort, formatNumber, formatYearSpan } from '../format';
+import { InsightsQueryView } from '../insights-notes';
 import { entryFor } from '../insights-nav';
 import { NO_DEPARTMENT_FILTER, type Audience } from '../insights-types';
 import type { KpiCardProps } from '../kpi-card';
 import { NB, NB_TEXT } from '../tokens';
-import { useInsightsAvailability } from '../use-insights-availability';
 import { getLeaveDashboard, leaveDashboardKey } from './leave-api';
 import type { LeaveDashboardData, LeaveDashboardQuery } from './leave-types';
 
@@ -76,13 +75,12 @@ function Chip({ children }: { children: ReactNode }) {
   );
 }
 
-const NOT_OFFICIAL = 'Attendance records are not official yet';
-
 function kpisOf(data: LeaveDashboardData | undefined, loading: boolean): Six<KpiCardProps> {
   const k = data?.kpis;
   const flags = data?.flags;
   const counted = data && data.period.until >= data.period.from ? spanText(data.period.from, data.period.until) : undefined;
-  const daysSub = data && !data.dayRecordsOfficial ? NOT_OFFICIAL : counted;
+  // Leave Days and Unpaid Days come from stored day records: their record coverage sits next to them.
+  const covered = data ? formatCoverage(data.dayRecordCoverage.period) : undefined;
   const percents = data?.percents;
   return [
     {
@@ -107,7 +105,7 @@ function kpisOf(data: LeaveDashboardData | undefined, loading: boolean): Six<Kpi
       icon: CalendarDays,
       label: 'Leave Days',
       value: k?.leaveDays == null ? null : formatNumber(k.leaveDays),
-      subLabel: daysSub ? (data?.dayRecordsOfficial ? `Paid · ${daysSub}` : daysSub) : undefined,
+      subLabel: data ? ['Paid', counted, covered].filter(Boolean).join(' · ') : undefined,
       info: 'Paid leave days in the period, past days only. A half day counts as half.',
       flagged: flags?.leaveDays,
       loading,
@@ -116,7 +114,7 @@ function kpisOf(data: LeaveDashboardData | undefined, loading: boolean): Six<Kpi
       icon: CalendarX,
       label: 'Unpaid Days',
       value: k?.unpaidDays == null ? null : formatNumber(k.unpaidDays),
-      subLabel: data && !data.dayRecordsOfficial ? NOT_OFFICIAL : percents?.unpaidOfLeaveDays == null ? undefined : `${formatNumber(percents.unpaidOfLeaveDays)}% of leave days`,
+      subLabel: data ? [percents?.unpaidOfLeaveDays == null ? null : `${formatNumber(percents.unpaidOfLeaveDays)}% of leave days`, covered].filter(Boolean).join(' · ') : undefined,
       info: 'Unpaid leave days in the period, past days only. A half day counts as half.',
       flagged: flags?.unpaidDays,
       loading,
@@ -145,7 +143,6 @@ function kpisOf(data: LeaveDashboardData | undefined, loading: boolean): Six<Kpi
 function chartsOf(data: LeaveDashboardData | undefined, loading: boolean): Six<ChartSlot> {
   const c = data?.charts;
   const flags = data?.flags;
-  const official = data?.dayRecordsOfficial !== false;
   const year = data ? formatYearSpan(data.fy) : undefined;
   const periodSpan = data ? spanText(data.period.from, data.period.to) : undefined;
   const counted = data && data.period.until >= data.period.from ? spanText(data.period.from, data.period.until) : undefined;
@@ -160,13 +157,16 @@ function chartsOf(data: LeaveDashboardData | undefined, loading: boolean): Six<C
     .map((d) => ({ label: d.label, x: d.headcount, y: d.leaveDays as number }));
   const trendRows = (c?.approvalTimeTrend ?? []).map((m) => ({ label: formatMonthShort(m.month), avgHours: m.avgHours }));
   const pendingRows = (c?.pendingByDepartment ?? []).map((d) => ({ label: d.label, manager: d.manager, hr: d.hr, proof: d.proof }));
-  const noDays = (empty: boolean) => (!data ? null : !official ? NOT_OFFICIAL : empty ? 'No leave recorded for this choice yet' : null);
+  const noDays = (empty: boolean) => (!data ? null : empty ? 'No leave recorded for this choice yet' : null);
+  // Charts built from stored day records carry their record coverage in the subtitle.
+  const yearCovered = data ? [year, formatCoverage(data.dayRecordCoverage.year)].filter(Boolean).join(' · ') : undefined;
+  const periodCovered = data ? [counted, formatCoverage(data.dayRecordCoverage.period)].filter(Boolean).join(' · ') : undefined;
 
   return [
     {
       key: 'byMonth',
       title: 'Leave Days by Month',
-      subtitle: year,
+      subtitle: yearCovered,
       flagged: flags?.byMonth,
       loading,
       empty: noDays(monthRows.every((r) => r.paid == null)),
@@ -198,7 +198,7 @@ function chartsOf(data: LeaveDashboardData | undefined, loading: boolean): Six<C
     {
       key: 'paidVsUnpaidByDepartment',
       title: 'Paid vs Unpaid Leave Days by Department',
-      subtitle: counted,
+      subtitle: periodCovered,
       flagged: flags?.paidVsUnpaidByDepartment,
       loading,
       empty: noDays(deptRows.length === 0),
@@ -214,7 +214,7 @@ function chartsOf(data: LeaveDashboardData | undefined, loading: boolean): Six<C
     {
       key: 'leaveVsHeadcount',
       title: 'Leave Days vs Headcount by Department',
-      subtitle: counted,
+      subtitle: periodCovered,
       flagged: flags?.leaveVsHeadcount,
       loading,
       empty: noDays(points.length === 0),
@@ -315,11 +315,7 @@ function LeaveDashboard() {
   );
 }
 
-/** /insights/leave: waits for availability, then shows the dashboard or "Not available yet". */
+/** /insights/leave: the Insights tab for this dashboard; the tab row shows it only to roles that may open it. */
 export function LeaveDashboardScreen() {
-  const availability = useInsightsAvailability();
-  if (availability.isError) return <LoadFailed onRetry={() => void availability.refetch()} />;
-  if (!availability.data) return null;
-  if (availability.data.dashboards.leave !== true) return <NotAvailable />;
   return <LeaveDashboard />;
 }

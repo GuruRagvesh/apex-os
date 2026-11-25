@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsOptional, Matches } from 'class-validator';
 import { JwtAuthGuard } from '../../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
 import { SalesInsightsService } from './sales-insights.service';
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -39,7 +39,7 @@ export class SalesDashboardQueryDto {
  * Dashboard 08 (Sales): GET /api/insights/sales/dashboard.
  *
  * Its own controller under the same /insights path. GET only, JwtAuthGuard,
- * no-store, 404 while the `sales` switch is off, 403 for anyone but admins
+ * no-store, always on, 403 for anyone but admins
  * (HR included).
  */
 @ApiTags('Insights')
@@ -49,14 +49,14 @@ export class SalesDashboardQueryDto {
 export class SalesInsightsController {
   constructor(
     private readonly sales: SalesInsightsService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
   ) {}
 
   /** Night Blue layout: six KPIs, six charts, flags and filter choices. */
   @Get('sales/dashboard')
   @Header('Cache-Control', 'no-store')
   async dashboard(@CurrentUser() user: any, @Query() query: SalesDashboardQueryDto) {
-    await this.availability.assertAvailable('sales', user);
+    this.access.assertMayRead('sales', user);
     return this.sales.dashboard(user, query);
   }
 }

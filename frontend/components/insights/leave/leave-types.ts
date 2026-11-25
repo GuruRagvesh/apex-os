@@ -1,3 +1,4 @@
+import type { Coverage } from '../insights-types';
 /**
  * Response shape of GET /api/insights/leave/dashboard (dashboard 02, Night
  * Blue), mirrored from the backend
@@ -29,7 +30,10 @@ export interface LeaveDashboardData {
   today: string;
   nextWeek: { from: string; to: string };
   fy: { label: string; from: string; to: string };
+  /** True when stored day records are the official record; the numbers that read them are sent either way. */
   dayRecordsOfficial: boolean;
+  /** "N of M days have a record" for the day-record parts: the period and the year. */
+  dayRecordCoverage: { period: Coverage | null; year: Coverage | null };
   kpis: {
     onLeaveToday: { value: number; headcount: number };
     pendingRequests: { value: number; oldestWaitDays: number | null; manager: number; hr: number; proof: number };

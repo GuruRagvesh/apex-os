@@ -17,8 +17,8 @@
 //       kit must first shrink that label, down to 10px, breaking only between words;
 //   (g) a donut whose ring is not drawn or is under 96px across (a long legend once
 //       squeezed the People department donut down to its centre number);
-//   (h) the dashboard list beside the page out of number order (01 to 10);
-//   (i) any digit on an insights page (list, KPI figures, chart labels, switches screen)
+//   (h) the Insights tab row out of number order (01 to 10);
+//   (i) any digit on an insights page (tab row, KPI figures, chart labels)
 //       drawn in the app font, whose zero is slashed, instead of the plain-zero digits.
 //
 // Explicitly not checked:
@@ -31,8 +31,8 @@
 //   - rows of a legend that scrolls on purpose (data-nb-scroll) while scrolled out of
 //     view; the scroll box itself must still sit inside its card.
 //
-// It needs a running local stack (backend + `next start`) with the insights switches
-// on and a user who can open every dashboard. No npm dependency: it drives Chrome
+// It needs a running local stack (backend + `next start`) and a user who can open
+// every Insights tab (an admin). Each dashboard is checked inside its Insights tab. No npm dependency: it drives Chrome
 // through the DevTools protocol over a websocket (Node 22+ has WebSocket and fetch).
 //
 //   INSIGHTS_WEB=http://localhost:3117 INSIGHTS_API=http://localhost:3011/api \
@@ -40,7 +40,6 @@
 //   node scripts/frontend/verify-insights-layout.mjs [--widths=1440,1100,900,390] [name ...]
 //
 // CHROME_PATH overrides the Chrome binary. Names filter the dashboards ("assets", "07").
-// "switches" adds the switches screen (/insights/switches; needs a Super Admin).
 // Prints every violation (dashboard, width, kind, text) and exits 1 on any.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -72,10 +71,7 @@ const DASHBOARDS = [
   ['08-sales', '/insights/sales'],
   ['09-business-overview', '/insights/company'],
   ['10-data-health', '/insights/data-health'],
-].filter(([name]) => !only.length || only.some((o) => name.includes(o)))
-  // Not a dashboard: the Super Admin switches screen. Checked only when named
-  // ("switches"), signed in as a Super Admin; it also passes with every switch off.
-  .concat([['11-switches', '/insights/switches']].filter(([name]) => only.some((o) => name.includes(o))));
+].filter(([name]) => !only.length || only.some((o) => name.includes(o)));
 
 if (!EMAIL || !PASSWORD) {
   console.error('Set INSIGHTS_EMAIL and INSIGHTS_PASSWORD_FILE (or INSIGHTS_PASSWORD) for a user who can open every dashboard.');
@@ -224,15 +220,15 @@ async function inspectPage() {
     out.push({ kind: 'horizontal scroll', where: 'window', text: `${document.documentElement.scrollWidth} > ${window.innerWidth}` });
   }
 
-  // (h) the dashboard list beside every insights page, in number order (01 to 10).
+  // (h) the Insights tab row, in number order (01 to 10).
   const shellRoot = document.querySelector('[data-nb="insights-root"]') ?? root;
-  const listed = [...shellRoot.querySelectorAll('aside a[href^="/insights/"]')].map((a) => a.textContent.match(/\b(\d\d)\b/)?.[1]).filter(Boolean);
+  const listed = [...shellRoot.querySelectorAll('[data-nb="insights-tabs"] a')].map((a) => a.textContent.match(/\b(\d\d)\b/)?.[1]).filter(Boolean);
   if (listed.some((n, i) => i > 0 && Number(n) <= Number(listed[i - 1]))) {
     out.push({ kind: 'dashboard list out of number order', where: 'dashboard list', text: listed.join(', ') });
   }
 
   // (i) plain zeros: the app font draws 0 with a slash. Every digit on an insights page
-  // (dashboard numbers, KPI figures, chart axes and labels, the switches screen) must be
+  // (tab numbers, KPI figures, chart axes and labels) must be
   // drawn with the plain-zero digit faces, and those faces must resolve on this device.
   const loaded = await document.fonts.load('400 16px "NB Plain Digits"', '0');
   if (!loaded.length) out.push({ kind: 'plain-zero digits not loaded', where: 'page', text: 'no "NB Plain Digits" face resolved' });

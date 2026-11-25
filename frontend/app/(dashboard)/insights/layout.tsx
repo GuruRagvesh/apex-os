@@ -1,5 +1,5 @@
-// Insights layout: the Night Blue page surface with the insights-only
-// dashboard switcher beside every insights page.
+// Insights layout: the Insights page (Night Blue hero with one tab per
+// dashboard) around every /insights address.
 import type { ReactNode } from 'react';
 import { InsightsShell } from '@/components/insights/insights-shell';
 

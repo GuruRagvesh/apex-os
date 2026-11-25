@@ -1,8 +1,8 @@
 # Insights dashboards: approval sheet
 
-This sheet lists every rule and "Needs attention" threshold on the ten insights dashboards that you have not yet approved. All ten dashboards are switched off: each has its own switch in the `insights` setting, and every switch is off by default, so no one sees any of these numbers until you turn a dashboard on. To answer, mark each row **Approve**, **Change** (write the new rule or number) or **Reject**. A row you reject keeps the behaviour described in "If you say no". Where the docs and the code disagreed, this sheet follows the code (see the note at the end).
+This sheet lists every rule and "Needs attention" threshold on the ten insights dashboards that you have not yet approved. The ten dashboards are always on, as tabs of the Insights page (owner decision, 24 Nov 2026: the per-dashboard switches were removed). Who sees each tab is decided by role only, on the server. To answer, mark each row **Approve**, **Change** (write the new rule or number) or **Reject**. A row you reject keeps the behaviour described in "If you say no". Where the docs and the code disagreed, this sheet follows the code (see the note at the end).
 
-> **Two different "My attendance" pages.** The insights view at `/insights/attendance/me` belongs to the switched-off insights dashboards. It is separate from the existing My Attendance page at `/attendance`. That page is untouched by this work and keeps everything it shows today.
+> **Two different "My attendance" pages.** The insights view at `/insights/attendance/me` belongs to the Insights page (the Attendance tab, about the reader only). It is separate from the existing My Attendance page at `/attendance`. That page is untouched by this work and keeps everything it shows today.
 
 Roles in this sheet: **Admin** (includes Super admin), **HR** (a flag on a person of any role), **Manager**, **Team lead**, **Employee** (includes interns).
 
@@ -14,6 +14,8 @@ Roles in this sheet: **Admin** (includes Super admin), **HR** (a flag on a perso
 - A timer running for more than 10 hours is "long-running".
 - A long-running timer is counted only on a day inside the hours being shown.
 - Working days with no stored record count as expected, never as absent.
+- The dashboards are always on, controlled only by roles; the switches page, API and defaults were removed (24 Nov 2026).
+- Attendance, and Leave's day-record parts, read the stored day records in every processing mode (the same rows the attendance console counts). Days with no record are "Not evaluated", and "N of M days have a record" sits next to every rate and percentage (24 Nov 2026).
 - People: Headcount and On Probation are never marked "Needs attention"; those two checks moved to Data Health, People Missing Details (24 Nov 2026).
 - Data Health: People Missing Details also lists "no probation status", and is marked when anyone has no joining date, no probation status, or sign-in off with no end date (24 Nov 2026).
 - Assets: "Held by Leavers" is its own card and carries the leavers flag; Assigned is never marked for it. It replaces the Monthly Rent card; rent per month stays on Rent by Month (24 Nov 2026).
@@ -194,7 +196,7 @@ Roles in this sheet: **Admin** (includes Super admin), **HR** (a flag on a perso
 
 ## Who can open each dashboard
 
-From `mayRead` in `insights-dashboards.ts`. A dashboard also needs its switch on.
+From `mayRead` in `insights-dashboards.ts`, enforced on the server (403). There are no switches.
 
 | Item | What it is (one plain sentence) | Proposed rule or threshold (exact) | Who can see it (roles) | If you say no, readers would see… | Recommendation | Ref |
 |---|---|---|---|---|---|---|

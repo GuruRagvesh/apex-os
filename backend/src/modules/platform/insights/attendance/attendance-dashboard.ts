@@ -4,6 +4,7 @@ import { attendanceFlags } from './attendance.definitions';
 import type { DayFacts } from './attendance-day';
 import type {
   AttendanceDashboardData,
+  Coverage,
   DashboardPeriodKind,
   DashboardSpan,
   DepartmentRef,
@@ -87,6 +88,16 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
   const noResultOnUntil = noResult.filter((d) => d.businessDate === input.until);
   const kpiNoResult = isToday ? noResultOnUntil : noResult.filter((d) => d.businessDate >= input.from && d.businessDate <= input.until);
   const hasRows = kpiRows.length + kpiNoResult.length > 0;
+  // Coverage: of the expected person-days in a span, how many have a stored
+  // record (the rest are "not evaluated", as on the attendance console).
+  // Null when the company calendar could not be read (expected days unknown).
+  const coverageOf = (span: DashboardSpan): Coverage | null => {
+    if (input.noResultDays == null) return null;
+    const recorded = expected.filter(within(span)).length;
+    const missing = noResult.filter((d) => d.businessDate >= span.from && d.businessDate <= span.to).length;
+    return { recorded, expected: recorded + missing };
+  };
+  const seriesFrom = input.series.bucket === 'day' ? input.series.keys[0] : `${input.series.keys[0]}-01`;
 
   // ── KPIs ──────────────────────────────────────────────────────────────
   const presentValue = count(kpiRows, (d) => d.facts.in);
@@ -110,9 +121,11 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
   const reached = (key: string) => (input.series.bucket === 'day' ? key <= input.until : `${key}-01` <= input.until);
   const byDayRows = input.series.keys.map((key) => {
     const rows = rowsOfBucket(key);
-    if (!reached(key) || rows.length === 0) return { key, present: null, leave: null, absent: null };
+    const missing = noResult.filter((d) => (input.series.bucket === 'day' ? d.businessDate === key : d.businessDate.startsWith(key))).length;
+    if (!reached(key) || rows.length + missing === 0) return { key, present: null, leave: null, absent: null, notEvaluated: null };
     return {
       key,
+      notEvaluated: missing,
       present: count(rows, (d) => d.facts.in),
       leave: sum(rows.map((d) => d.facts.leaveDays)),
       // Same as the older pages: a day counts "no word", a month counts settled missed days.
@@ -125,14 +138,15 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
   });
 
   // ── Chart 2: status on the last counted day ───────────────────────────
-  // A day with no record is "to review" (words table, "Days to review").
+  // A day with no record is "Not evaluated", as on the attendance console (never absent).
   const status = onUntil.length + noResultOnUntil.length
     ? {
         in: count(onUntil, (d) => d.facts.state === 'IN'),
         inLate: count(onUntil, (d) => d.facts.state === 'IN_LATE'),
         leave: count(onUntil, (d) => d.facts.state === 'LEAVE'),
         notIn: count(onUntil, (d) => d.facts.state === 'NOT_IN'),
-        toCheck: count(onUntil, (d) => d.facts.state === 'TO_CHECK') + noResultOnUntil.length,
+        toCheck: count(onUntil, (d) => d.facts.state === 'TO_CHECK'),
+        notEvaluated: noResultOnUntil.length,
         expected: onUntil.length + noResultOnUntil.length,
       }
     : null;
@@ -171,6 +185,13 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
   return {
     period: { kind: input.kind, from: input.from, to: input.to, until: input.until, key: input.key },
     asOf: evaluated.length ? input.clock(new Date(Math.max(...evaluated))) : null,
+    coverage: {
+      kpis: coverageOf(isToday ? { from: input.until, to: input.until } : { from: input.from, to: input.until }),
+      avgHours: coverageOf(input.hoursSpan),
+      series: coverageOf({ from: seriesFrom, to: input.until }),
+      scatter: coverageOf({ from: input.scatterSpan.from, to: input.scatterSpan.to < input.until ? input.scatterSpan.to : input.until }),
+      lastDay: coverageOf({ from: input.until, to: input.until }),
+    },
     kpis: {
       present,
       late,

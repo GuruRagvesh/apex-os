@@ -4,7 +4,7 @@
 // No X-View-Scope header is sent: /insights is not a company-wide path, so an
 // admin's top-bar department filter narrows these numbers like other pages.
 import { api, unwrap as r } from '@apex/shared-auth';
-import type { AttendanceDashboardData, AttendanceDashboardQuery, Availability, InsightsEnvelope } from './insights-types';
+import type { AttendanceDashboardData, AttendanceDashboardQuery, InsightsAccess, InsightsEnvelope } from './insights-types';
 
 /** Only the parameters that are set; never an empty one. */
 function params(query: object): { params: Record<string, string> } | undefined {
@@ -13,20 +13,15 @@ function params(query: object): { params: Record<string, string> } | undefined {
 }
 
 export const insightsApi = {
-  getAvailability: () => r<Availability>(api.get('/insights/availability')),
+  /** Which tabs this person's role may open (no switches: the dashboards are always on). */
+  getAccess: () => r<InsightsAccess>(api.get('/insights/access')),
   getAttendanceDashboard: (query: AttendanceDashboardQuery) =>
     r<InsightsEnvelope<AttendanceDashboardData>>(api.get('/insights/attendance/dashboard', params(query))),
 };
 
-export const { getAvailability, getAttendanceDashboard } = insightsApi;
-
-/** 404 (switch off) and 403 (not for this role) both mean "Not available yet" on screen. */
-export function isNotAvailableError(error: unknown): boolean {
-  const status = (error as { status?: number } | null)?.status;
-  return status === 404 || status === 403;
-}
+export const { getAccess, getAttendanceDashboard } = insightsApi;
 
 export const insightsKeys = {
-  availability: ['insights', 'availability'] as const,
+  access: ['insights', 'access'] as const,
   attendanceDashboard: (query: AttendanceDashboardQuery) => ['insights', 'attendance', 'dashboard', query] as const,
 };

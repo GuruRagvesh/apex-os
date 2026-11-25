@@ -5,7 +5,7 @@
  */
 import { buildCompanyDashboard, type CompanyDashboardInput, type HoursLog, type ReviewTicket } from '../../src/modules/platform/insights/company/company-dashboard';
 import { NotFoundException, ForbiddenException } from '@nestjs/common';
-import { InsightsAvailabilityService } from '../../src/modules/platform/insights/insights-availability.service';
+import { InsightsAccessService } from '../../src/modules/platform/insights/insights-access.service';
 import { mayRead } from '../../src/modules/platform/insights/insights-dashboards';
 import { CompanyInsightsController } from '../../src/modules/platform/insights/company/company-insights.controller';
 import {
@@ -209,20 +209,17 @@ describe('Business Overview controller (ported from the old overview route)', ()
   const ADMIN = { id: 'u-adm', role: { name: 'ADMIN' }, departmentId: null };
   const HR = { id: 'u-hr', role: { name: 'EMPLOYEE' }, isHR: true };
   const LEAD = { id: 'u-lead', role: { name: 'TEAM_LEAD' } };
-  const availability = (switches: Record<string, boolean>) =>
-    new InsightsAvailabilityService({ get: async () => switches } as any, { mode: async () => ({ mode: 'OFFICIAL' }) } as any);
+  const availability = () => new InsightsAccessService({ mode: async () => ({ mode: 'OFFICIAL' }) } as any);
   const service = { dashboard: async () => ({ data: {} }) } as any;
 
-  it('404 while the switch is off, 403 for HR and team leads, answers admins', async () => {
+  it('always on: 403 for HR and team leads, answers admins', async () => {
     expect(mayRead(ADMIN, 'company')).toBe(true);
     expect(mayRead({ role: 'SUPER_ADMIN' }, 'company')).toBe(true);
     expect(mayRead(HR, 'company')).toBe(false);
     expect(mayRead(LEAD, 'company')).toBe(false);
-    await expect(new CompanyInsightsController(service, availability({})).dashboard(ADMIN, {} as any)).rejects.toBeInstanceOf(NotFoundException);
-    // Other dashboards' switches on, company off: still 404.
-    await expect(new CompanyInsightsController(service, availability({ attendance: true, leave: true })).dashboard(ADMIN, {} as any)).rejects.toBeInstanceOf(NotFoundException);
-    const on = new CompanyInsightsController(service, availability({ company: true }));
+    const on = new CompanyInsightsController(service, availability());
     await expect(on.dashboard(HR, {} as any)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(on.dashboard(LEAD, {} as any)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(on.dashboard(ADMIN, {} as any)).resolves.toHaveProperty('data');
   });
 

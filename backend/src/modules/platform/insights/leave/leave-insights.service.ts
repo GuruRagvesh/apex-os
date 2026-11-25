@@ -3,7 +3,8 @@ import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { LeaveBalanceService } from '../../../operations/leave/leave-balance.service';
 import { InsightsScopeService, type InsightsScope } from '../insights-scope.service';
-import { InsightsAvailabilityService } from '../insights-availability.service';
+import { InsightsAccessService } from '../insights-access.service';
+import { AttendanceInsightsService } from '../attendance/attendance-insights.service';
 import {
   addDays,
   assertBusinessDate,
@@ -116,8 +117,10 @@ export class LeaveInsightsService {
     private readonly prisma: PrismaService,
     private readonly tva: TVAService,
     private readonly scopes: InsightsScopeService,
-    private readonly availability: InsightsAvailabilityService,
+    private readonly access: InsightsAccessService,
     private readonly leaveBalance: LeaveBalanceService,
+    // Coverage of stored day records ("N of M days have a record"), the same read the Attendance dashboard uses.
+    private readonly attendance: AttendanceInsightsService,
   ) {}
 
   /**
@@ -130,7 +133,7 @@ export class LeaveInsightsService {
     const noDepartment = query.departmentId === NO_DEPARTMENT_FILTER;
     const scope = this.scopes.narrow(base, { departmentId: noDepartment ? null : query.departmentId, personId: query.personId });
     const period = this.dashboardPeriod(query);
-    const processing = await this.availability.processing();
+    const processing = await this.access.processing();
     const audience: Audience = {
       kind: base.audience,
       departmentId: base.audience === 'COMPANY' ? base.departmentId : null,
@@ -219,7 +222,8 @@ export class LeaveInsightsService {
         where: { ...this.userWhere(scope, noDepartment), isActive: true },
         select: { id: true, name: true, department: { select: { id: true, name: true } } },
       }),
-      official ? this.loadDays(rows, first, daysTo) : Promise.resolve(null),
+      // Read in every processing mode (owner decision, 24 Nov 2026), with coverage below.
+      this.loadDays(rows, first, daysTo),
       this.filterOptions(base),
     ]);
 
@@ -261,7 +265,14 @@ export class LeaveInsightsService {
       }),
       requests: (periodApproved as LeaveRow[]).map((row) => ({ kind: leaveKind(row), days: durations.get(row.id) ?? null })),
     });
-    return { ...built, dayRecordsOfficial: official, filters: options };
+    // Coverage for the day-record parts: the period's KPIs and department chart, and the year's month chart.
+    const periodTo = period.until < yesterday ? period.until : yesterday;
+    const yearTo = period.fy.to < yesterday ? period.fy.to : yesterday;
+    const [periodCoverage, yearCoverage] = await Promise.all([
+      this.attendance.coverage(scope, noDepartment, period.from, periodTo),
+      this.attendance.coverage(scope, noDepartment, period.fy.from, yearTo),
+    ]);
+    return { ...built, dayRecordsOfficial: official, dayRecordCoverage: { period: periodCoverage, year: yearCoverage }, filters: options };
   }
 
   /** Filter choices: active people in the reader's whole (unfiltered) scope, and their departments ("No department" included). */
