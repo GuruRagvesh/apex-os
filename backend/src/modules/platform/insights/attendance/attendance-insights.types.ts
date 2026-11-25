@@ -112,7 +112,7 @@ export interface AttendanceDashboardData {
   };
   charts: {
     byDay: { bucket: SeriesBucket; rows: Array<{ key: string; present: number | null; leave: number | null; absent: number | null; notEvaluated: number | null }> };
-    todayByStatus: { date: string; status: { in: number; inLate: number; leave: number; notIn: number; toCheck: number; notEvaluated: number; expected: number } | null };
+    todayByStatus: { date: string; status: { in: number; inLate: number; leave: number; halfDay: number; notIn: number; toCheck: number; notEvaluated: number; expected: number } | null };
     presentVsExpected: Array<DepartmentRef & { present: number; expected: number }>;
     hoursVsLate: { span: DashboardSpan; rows: Array<DepartmentRef & { avgMinutes: number | null; late: number; people: number }> };
     lateTrend: { bucket: SeriesBucket; rows: Array<{ key: string; late: number | null }> };
