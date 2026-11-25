@@ -75,6 +75,7 @@ function input(over: Partial<DashboardInput> = {}): DashboardInput {
     fixRequests: [{ userId: 'a1' }],
     forgotPunchOut: [{ userId: 'b1' }, { userId: 'b1' }],
     noResultDays: [],
+    workedOffDays: [],
     clock: (d) => d.toISOString().slice(11, 16),
     ...over,
   };
@@ -84,7 +85,7 @@ describe('attendance dashboard (Night Blue) payload', () => {
   it('Today: the six KPIs count people on that day; avg hours is yesterday', () => {
     const out = buildAttendanceDashboard(input());
     expect(out.kpis).toEqual({
-      present: { value: 2, of: 3, percent: 66.7, noResultDays: 0 },
+      present: { value: 2, of: 3, percent: 66.7, noResultDays: 0, workedOff: 0 },
       late: 1,
       latePercent: 50,
       onLeave: 1,
@@ -141,7 +142,7 @@ describe('attendance dashboard (Night Blue) payload', () => {
     const out = buildAttendanceDashboard(
       input({ kind: 'week', key: '2026-11-16', from: '2026-11-16', to: '2026-11-22', hoursSpan: { from: '2026-11-16', to: '2026-11-19' } }),
     );
-    expect(out.kpis.present).toEqual({ value: 4, of: 6, percent: 66.7, noResultDays: 0 });
+    expect(out.kpis.present).toEqual({ value: 4, of: 6, percent: 66.7, noResultDays: 0, workedOff: 0 });
     expect(out.kpis.late).toBe(2);
     expect(out.kpis.onLeave).toBe(1);
     expect(out.kpis.absent).toBe(1); // b1 on the 18th (settled ABSENT)
@@ -161,7 +162,7 @@ describe('attendance dashboard (Night Blue) payload', () => {
 
   it('no rows: every number is null, nothing is flagged', () => {
     const out = buildAttendanceDashboard(input({ days: [], fixRequests: [], forgotPunchOut: [] }));
-    expect(out.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0 });
+    expect(out.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0, workedOff: 0 });
     expect(out.kpis.late).toBeNull();
     expect(out.kpis.latePercent).toBeNull();
     expect(out.kpis.absent).toBeNull();
@@ -178,7 +179,7 @@ describe('attendance dashboard (Night Blue) payload', () => {
       { userId: 'a2', businessDate: '2026-11-17' },
     ];
     const today = buildAttendanceDashboard(input({ noResultDays }));
-    expect(today.kpis.present).toEqual({ value: 2, of: 5, percent: 40, noResultDays: 2 });
+    expect(today.kpis.present).toEqual({ value: 2, of: 5, percent: 40, noResultDays: 2, workedOff: 0 });
     expect(today.charts.presentVsExpected).toEqual([
       { id: 'da', name: 'Alpha', present: 2, expected: 2 },
       { id: 'db', name: 'Beta', present: 0, expected: 2 },
@@ -197,7 +198,7 @@ describe('attendance dashboard (Night Blue) payload', () => {
     const week = buildAttendanceDashboard(
       input({ kind: 'week', key: '2026-11-16', from: '2026-11-16', to: '2026-11-22', hoursSpan: { from: '2026-11-16', to: '2026-11-19' }, noResultDays }),
     );
-    expect(week.kpis.present).toEqual({ value: 4, of: 9, percent: 44.4, noResultDays: 3 });
+    expect(week.kpis.present).toEqual({ value: 4, of: 9, percent: 44.4, noResultDays: 3, workedOff: 0 });
     const groups = week.charts.presentVsExpected;
     expect(groups.reduce((n, g) => n + g.expected, 0)).toBe(9);
     expect(groups.reduce((n, g) => n + g.present, 0)).toBe(4);
@@ -205,13 +206,37 @@ describe('attendance dashboard (Night Blue) payload', () => {
 
   it('days with no record alone still give a known Present of 0', () => {
     const out = buildAttendanceDashboard(input({ days: [], noResultDays: [{ userId: 'a1', businessDate: '2026-11-19' }] }));
-    expect(out.kpis.present).toEqual({ value: 0, of: 1, percent: 0, noResultDays: 1 });
+    expect(out.kpis.present).toEqual({ value: 0, of: 1, percent: 0, noResultDays: 1, workedOff: 0 });
     expect(out.flags.present).toBe(true);
   });
 
   it('when the company calendar cannot be read, Present counts stored days only and says the no-record count is unknown', () => {
-    const out = buildAttendanceDashboard(input({ noResultDays: null }));
-    expect(out.kpis.present).toEqual({ value: 2, of: 3, percent: 66.7, noResultDays: null });
+    const out = buildAttendanceDashboard(input({ noResultDays: null, workedOffDays: null }));
+    expect(out.kpis.present).toEqual({ value: 2, of: 3, percent: 66.7, noResultDays: null, workedOff: null });
+  });
+
+  it('days off worked add to Present (as the monthly report\'s Present Days) but not to expected, the percentage or the flags', () => {
+    const workedOffDays = [
+      { userId: 'a1', businessDate: '2026-11-15' }, // Sunday before the week: outside the span
+      { userId: 'a1', businessDate: '2026-11-21' },
+      { userId: 'b1', businessDate: '2026-11-22' },
+    ];
+    const week = buildAttendanceDashboard(
+      input({ kind: 'week', key: '2026-11-16', from: '2026-11-16', to: '2026-11-22', until: '2026-11-22', hoursSpan: { from: '2026-11-16', to: '2026-11-22' }, workedOffDays }),
+    );
+    const without = buildAttendanceDashboard(
+      input({ kind: 'week', key: '2026-11-16', from: '2026-11-16', to: '2026-11-22', until: '2026-11-22', hoursSpan: { from: '2026-11-16', to: '2026-11-22' } }),
+    );
+    expect(week.kpis.present).toEqual({ ...without.kpis.present, value: without.kpis.present.value! + 2, workedOff: 2 });
+    expect(week.kpis.latePercent).toBe(without.kpis.latePercent);
+    expect(week.flags).toEqual(without.flags);
+    expect(week.charts).toEqual(without.charts);
+  });
+
+  it('Today on a day off: someone who worked gives Present 1 of 0 expected, with no percentage', () => {
+    const out = buildAttendanceDashboard(input({ days: [], workedOffDays: [{ userId: 'a1', businessDate: '2026-11-19' }] }));
+    expect(out.kpis.present).toEqual({ value: 1, of: 0, percent: null, noResultDays: 0, workedOff: 1 });
+    expect(out.flags.present).toBe(false);
   });
 
   it('percentages come from the server with one decimal, matching the flag rule (201 of 2,000 late is 10.1%, flagged)', () => {
@@ -349,6 +374,8 @@ describe('AttendanceInsightsService day reads (bounded, results unchanged)', () 
         }),
       },
       attendanceRegularization: { findMany: jest.fn(async () => []) },
+      attendancePunchEvidence: { findMany: jest.fn(async () => []) },
+      workSession: { findMany: jest.fn(async () => []) },
       user: {
         findMany: jest.fn(async ({ where }: any) => {
           if (where.attendanceProfiles) {
@@ -377,12 +404,12 @@ describe('AttendanceInsightsService day reads (bounded, results unchanged)', () 
     const dayLoad = dayReads.find((w) => w.status?.notIn);
     expect(dayLoad.status).toEqual({ notIn: ['HOLIDAY', 'WEEKLY_OFF'] });
     expect(dayLoad.date).toEqual({ gte: new Date('2026-11-16T00:00:00.000Z'), lte: new Date('2026-11-19T00:00:00.000Z') });
-    // The only other day read for holidays and offs is the narrow one: the people with attendance, on working days.
-    const offLookup = dayReads.find((w) => w.status?.in);
+    // The no-record lookup of holidays and offs is the narrow one: the people with attendance, on working days.
+    const offLookup = dayReads.find((w) => w.status?.in && w.userId);
     expect(offLookup.userId).toEqual({ in: ['u1'] });
     // Working days 16, 17, 18 and today (19); 17 is a stored weekly off: 3 days with no record.
     // Today counts too: an expected person with no record yet is "not evaluated", as on the console.
-    expect(data!.kpis.present).toEqual({ value: 0, of: 3, percent: 0, noResultDays: 3 });
+    expect(data!.kpis.present).toEqual({ value: 0, of: 3, percent: 0, noResultDays: 3, workedOff: 0 });
   });
 });
 
@@ -408,11 +435,96 @@ describe('attendance dashboard: coverage (owner decision, 24 Nov 2026)', () => {
     const empty = buildAttendanceDashboard(
       input({ days: [], noResultDays: [{ userId: 'a1', businessDate: '2026-11-19' }, { userId: 'b1', businessDate: '2026-11-19' }] }),
     );
-    expect(empty.kpis.present).toEqual({ value: 0, of: 2, percent: 0, noResultDays: 2 });
+    expect(empty.kpis.present).toEqual({ value: 0, of: 2, percent: 0, noResultDays: 2, workedOff: 0 });
     expect(empty.coverage.kpis).toEqual({ recorded: 0, expected: 2 });
     expect(empty.charts.todayByStatus.status).toMatchObject({ notEvaluated: 2, expected: 2 });
 
     const unknown = buildAttendanceDashboard(input({ noResultDays: null }));
     expect(unknown.coverage).toEqual({ kpis: null, avgHours: null, series: null, scatter: null, lastDay: null });
+  });
+});
+
+describe('attendance dashboard: days off worked (owner decision, 25 Nov 2026: count them as the monthly report does)', () => {
+  const d = (day: string) => new Date(`2026-11-${day}T00:00:00.000Z`);
+  /** Company calendar: Mon-Fri working, weekends off. Today is Thu 19 Nov. */
+  function build() {
+    const tva = new TVAService({ get: () => undefined } as any);
+    jest.spyOn(tva, 'now').mockImplementation(() => new Date('2026-11-19T06:00:00.000Z'));
+    const prisma = {
+      dailyAttendance: {
+        findMany: jest.fn(async ({ where }: any) => {
+          // Stored days off in scope: u1 Sun 8 (weekly off); u4 Wed 11 (holiday on a working day); u5 today, under review.
+          if (where.status?.in && !where.userId) {
+            return [
+              { userId: 'u1', date: d('08'), evaluationState: 'CALCULATED', calculationReason: 'WEEKLY_OFF' },
+              { userId: 'u4', date: d('11'), evaluationState: 'NEEDS_REVIEW', calculationReason: 'HOLIDAY' },
+              { userId: 'u5', date: d('19'), evaluationState: 'NEEDS_REVIEW', calculationReason: 'HOLIDAY' },
+            ];
+          }
+          // Any record on a calendar day off: u3 has a working-day record on Sat 14.
+          if (!where.status) return where.userId ? [{ userId: 'u3', date: d('14') }] : [];
+          return [];
+        }),
+      },
+      attendanceRegularization: { findMany: jest.fn(async () => []) },
+      attendancePunchEvidence: {
+        findMany: jest.fn(async () => [
+          { userId: 'u1', businessDate: d('08') },
+          { userId: 'u1', businessDate: d('08') }, // a second punch-in the same day counts once
+          { userId: 'u3', businessDate: d('14') },
+          { userId: 'u4', businessDate: d('11') },
+          { userId: 'u5', businessDate: d('19') },
+          { userId: 'u6', businessDate: d('01') }, // Sunday before joining
+        ]),
+      },
+      // u2 started work on Sat 7 with no record of any kind.
+      workSession: { findMany: jest.fn(async () => [{ userId: 'u2', date: d('07') }]) },
+      user: {
+        findMany: jest.fn(async ({ where }: any) => {
+          if (where.attendanceProfiles || where.isActive) return [];
+          if (where.id?.in && !where.name) {
+            return where.id.in.map((id: string) => ({ id, name: id, joiningDate: id === 'u6' ? d('02') : null, lastWorkingDate: null, department: null }));
+          }
+          return [];
+        }),
+      },
+    };
+    const calendar = {
+      classifyMonth: async () => ({
+        sources: { holidayCalendar: 'COMPANY_DEFAULT', weeklyOffPolicy: 'COMPANY_DEFAULT' },
+        days: Array.from({ length: 30 }, (_, i) => {
+          const businessDate = `2026-11-${String(i + 1).padStart(2, '0')}`;
+          const weekday = new Date(`${businessDate}T00:00:00.000Z`).getUTCDay();
+          return { businessDate, isWorkingDay: weekday !== 0 && weekday !== 6 };
+        }),
+      }),
+    };
+    const availability = { processing: async () => ({ mode: 'OFFICIAL', official: true }) };
+    const scopes = new InsightsScopeService(new OperationalHierarchyScopeService({} as any));
+    const service = new AttendanceInsightsService(prisma as any, tva, scopes, availability as any, calendar as any, {} as any, {} as any);
+    return { service, prisma };
+  }
+
+  it('counts a punch-in on a stored day off (reviewed or not) and a started session on a calendar day off with no record; nothing else', async () => {
+    const { service } = build();
+    const { data } = await service.dashboard({ id: 'adm', role: { name: 'ADMIN' } }, { period: 'month', month: '2026-11' });
+    // u1 Sun 8 (stored weekly off), u2 Sat 7 (no record, calendar off), u4 Wed 11 (stored holiday under review: the report counts it too).
+    // Not u3 (a working-day record on that day), not u5 (today, still under review), not u6 (before joining).
+    expect(data!.kpis.present.workedOff).toBe(3);
+    expect(data!.kpis.present.value).toBe(3);
+    expect(data!.kpis.present.percent).toBeNull();
+  });
+
+  it('reads punches and sessions only on days off, in scope', async () => {
+    const { service, prisma } = build();
+    await service.dashboard({ id: 'adm', role: { name: 'ADMIN' } }, { period: 'month', month: '2026-11' });
+    const punchWhere = (prisma.attendancePunchEvidence.findMany.mock.calls[0] as any)[0].where;
+    expect(punchWhere.type).toBe('PUNCH_IN');
+    const dates = punchWhere.businessDate.in.map((x: Date) => x.toISOString().slice(0, 10));
+    // Weekends before today plus the stored days off (11 and today 19).
+    expect(dates).toEqual(['2026-11-01', '2026-11-07', '2026-11-08', '2026-11-11', '2026-11-14', '2026-11-15', '2026-11-19']);
+    expect(punchWhere.AND).toBeDefined();
+    const sessionWhere = (prisma.workSession.findMany.mock.calls[0] as any)[0].where;
+    expect(sessionWhere.startWorkAt).toEqual({ not: null });
   });
 });

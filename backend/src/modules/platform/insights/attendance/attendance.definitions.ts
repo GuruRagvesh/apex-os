@@ -101,7 +101,7 @@ export type AttendanceChartKey = (typeof ATTENDANCE_CHART_KEYS)[number];
  * month and year pages.
  */
 export const DASHBOARD_NUMBERS: NumberDefinition[] = [
-  { id: 'present', label: 'Present', info: 'Punched in, out of expected.', rule: 'Today: people with a punch-in out of people expected. Longer periods: days in out of expected days. Expected includes past working days with no stored record for someone attendance applied to (they are not counted as absent). The percentage is sent by the server.' },
+  { id: 'present', label: 'Present', info: 'Punched in, out of expected.', rule: 'Today: people with a punch-in out of people expected. Longer periods: days in out of expected days. Expected includes past working days with no stored record for someone attendance applied to (they are not counted as absent). Days off worked (a holiday or weekly off with a punch-in or started work) add to the count, as in the monthly report, but not to expected or the percentage. The percentage is sent by the server.' },
   { id: 'late', label: 'Late', info: 'Punched in after start time plus grace.', rule: 'Days with a punch-in whose late minutes are above zero, excused or not. The share of present is sent by the server.' },
   { id: 'onLeave', label: 'On Leave', info: 'Approved leave, paid or unpaid. A half day counts as half.', rule: 'Approved leave covering the day; a half-day leave counts as half. Leave waiting for approval is not counted.' },
   { id: 'absent', label: 'Absent', info: 'Expected, no punch and no approved leave.', rule: 'Today: recorded with no punch and no leave. Longer periods: settled past working days recorded as absent or unreported-absence unpaid.' },

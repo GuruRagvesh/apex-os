@@ -51,6 +51,14 @@ export interface DashboardInput {
    * calendar could not be read: then only stored days are counted.
    */
   noResultDays: Array<{ userId: string; businessDate: string }> | null;
+  /**
+   * Days off worked in the KPI span: a holiday or weekly off on which the
+   * person punched in or started work. The monthly report counts them in
+   * Present Days ("holiday worked"); they are never expected days, so they add
+   * to Present's value but not to its "of" or percentage. Null when the
+   * company calendar could not be read.
+   */
+  workedOffDays: Array<{ userId: string; businessDate: string }> | null;
   /** 'HH:mm' in company time. */
   clock: (at: Date) => string;
 }
@@ -87,7 +95,9 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
   const noResult = input.noResultDays ?? [];
   const noResultOnUntil = noResult.filter((d) => d.businessDate === input.until);
   const kpiNoResult = isToday ? noResultOnUntil : noResult.filter((d) => d.businessDate >= input.from && d.businessDate <= input.until);
-  const hasRows = kpiRows.length + kpiNoResult.length > 0;
+  const inKpiSpan = (d: { businessDate: string }) => (isToday ? d.businessDate === input.until : d.businessDate >= input.from && d.businessDate <= input.until);
+  const workedOff = (input.workedOffDays ?? []).filter(inKpiSpan).length;
+  const hasRows = kpiRows.length + kpiNoResult.length + workedOff > 0;
   // Coverage: of the expected person-days in a span, how many have a stored
   // record (the rest are "not evaluated", as on the attendance console).
   // Null when the company calendar could not be read (expected days unknown).
@@ -100,13 +110,16 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
   const seriesFrom = input.series.bucket === 'day' ? input.series.keys[0] : `${input.series.keys[0]}-01`;
 
   // ── KPIs ──────────────────────────────────────────────────────────────
+  // Present Days as in the monthly report: present working days plus days off
+  // worked. The percentage stays on working days (the report's attendance %).
   const presentValue = count(kpiRows, (d) => d.facts.in);
   const presentOf = kpiRows.length + kpiNoResult.length;
   const present = {
-    value: hasRows ? presentValue : null,
+    value: hasRows ? presentValue + workedOff : null,
     of: hasRows ? presentOf : null,
     percent: hasRows ? percentOf(presentValue, presentOf) : null,
     noResultDays: input.noResultDays == null ? null : kpiNoResult.length,
+    workedOff: input.workedOffDays == null ? null : workedOff,
   };
   const late = hasRows ? count(kpiRows, (d) => d.facts.late) : null;
   const onLeave = hasRows ? sum(kpiRows.map((d) => d.facts.leaveDays)) : null;
@@ -211,7 +224,8 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
       pendingByDepartment,
     },
     flags: attendanceFlags({
-      present,
+      // Flags compare working days with working days: days off worked left out.
+      present: { value: hasRows ? presentValue : null, of: present.of },
       late,
       absent,
       pendingApprovals: pendingTotal,

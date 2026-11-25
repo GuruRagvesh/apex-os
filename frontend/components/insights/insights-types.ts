@@ -68,7 +68,8 @@ export interface AttendanceDashboardData {
   coverage: { kpis: Coverage | null; avgHours: Coverage | null; series: Coverage | null; scatter: Coverage | null; lastDay: Coverage | null };
   kpis: {
     /** `of` includes `noResultDays` (past working days with no record; null when the calendar could not be read). */
-    present: OfCount & { percent: number | null; noResultDays: number | null };
+    /** `value` includes `workedOff` (days off worked, as in the monthly report); `percent` and `of` are working days only. */
+    present: OfCount & { percent: number | null; noResultDays: number | null; workedOff: number | null };
     late: number | null;
     latePercent: number | null;
     onLeave: number | null;

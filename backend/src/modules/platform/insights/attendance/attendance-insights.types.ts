@@ -100,7 +100,12 @@ export interface AttendanceDashboardData {
      * record, null when the company calendar could not be read). `percent`
      * is percentOf(value, of).
      */
-    present: OfCount & { percent: number | null; noResultDays: number | null };
+    /**
+     * `value` includes `workedOff` (days off worked, counted as present by the
+     * monthly report); `of` and `percent` are working days only. `workedOff`
+     * is null when the company calendar could not be read.
+     */
+    present: OfCount & { percent: number | null; noResultDays: number | null; workedOff: number | null };
     late: number | null;
     /** percentOf(late, present.value): the share the Late flag rule uses. */
     latePercent: number | null;

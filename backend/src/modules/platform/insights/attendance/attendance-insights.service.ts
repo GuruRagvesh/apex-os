@@ -258,7 +258,10 @@ export class AttendanceInsightsService {
       this.filterOptions(base),
     ]);
     // Over everything loaded (the Today period's week and day before too), so every part's coverage is exact.
-    const noResultDays = await this.noResultDays(where, period.load.from, period.until, days);
+    const [noResultDays, workedOffDays] = await Promise.all([
+      this.noResultDays(where, period.load.from, period.until, days),
+      this.workedOffDays(where, period.kind === 'today' ? period.until : period.from, period.until),
+    ]);
     const people = await this.people([
       ...new Set([...days, ...fixRequests, ...forgotPunchOut, ...(noResultDays ?? [])].map((row) => row.userId)),
     ]);
@@ -269,6 +272,7 @@ export class AttendanceInsightsService {
       fixRequests,
       forgotPunchOut,
       noResultDays,
+      workedOffDays,
       clock: (at) => this.clock(at),
     });
     return {
@@ -420,6 +424,87 @@ export class AttendanceInsightsService {
         .filter((date) => this.applies(person, date) && !seen.has(`${person.id}|${date}`))
         .map((businessDate) => ({ userId: person.id, businessDate })),
     );
+  }
+
+  /**
+   * Days off worked in [from, until]: the monthly report's "holiday worked"
+   * days, which it counts in Present Days (owner decision, 25 Nov 2026: the
+   * tab counts them too). Same rule as the report: the person punched in or
+   * started a work session, on a day stored as HOLIDAY or WEEKLY_OFF (reviewed
+   * or not), or with no record of any kind on a company non-working day;
+   * inside their employment; today only once its stored off record is settled.
+   * Null when any month's company calendar cannot be read. Reads only.
+   */
+  private async workedOffDays(
+    where: DashboardWhere,
+    from: string,
+    until: string,
+  ): Promise<Array<{ userId: string; businessDate: string }> | null> {
+    const today = this.tva.companyToday();
+    const last = until < today ? until : today;
+    if (last < from) return [];
+    const span = daysBetween(from, last);
+    const months = [...new Set(span.map((d) => d.slice(0, 7)))];
+    const calendars = await Promise.all(months.map((m) => this.workingDays(m)));
+    if (calendars.some((c) => c == null)) return null;
+    const working = new Set((calendars as string[][]).flat());
+    // A day off with no record counts only before today (today with no record is not settled).
+    const calendarOff = new Set(span.filter((d) => !working.has(d) && d < today));
+    const storedOff = (await this.prisma.dailyAttendance.findMany({
+      where: { ...where.rows, date: { gte: dateOnly(from), lte: dateOnly(last) }, status: { in: [...OFF_STATUSES] as any } },
+      select: { userId: true, date: true, evaluationState: true, calculationReason: true },
+    })) as Array<{ userId: string; date: Date; evaluationState: string | null; calculationReason: string | null }>;
+    // Stored day off -> whether it counts: always before today; today only once settled.
+    const offRecord = new Map<string, boolean>();
+    for (const r of storedOff) {
+      const date = businessDateOf(r.date);
+      const settled = date < today || (r.evaluationState !== NEEDS_REVIEW_STATE && r.calculationReason !== 'WORKDAY_IN_PROGRESS');
+      offRecord.set(`${r.userId}|${date}`, settled);
+    }
+    const dates = [...new Set([...calendarOff, ...storedOff.map((r) => businessDateOf(r.date))])].sort();
+    if (!dates.length) return [];
+    const onDates = dates.map(dateOnly);
+    const [punches, sessions] = await Promise.all([
+      this.prisma.attendancePunchEvidence.findMany({
+        where: { ...where.rows, businessDate: { in: onDates }, type: 'PUNCH_IN' as any },
+        select: { userId: true, businessDate: true },
+      }),
+      this.prisma.workSession.findMany({
+        where: { ...where.rows, date: { in: onDates }, startWorkAt: { not: null } },
+        select: { userId: true, date: true },
+      }),
+    ]);
+    const worked = new Map<string, { userId: string; businessDate: string }>();
+    for (const p of punches) worked.set(`${p.userId}|${businessDateOf(p.businessDate)}`, { userId: p.userId, businessDate: businessDateOf(p.businessDate) });
+    for (const s of sessions) worked.set(`${s.userId}|${businessDateOf(s.date)}`, { userId: s.userId, businessDate: businessDateOf(s.date) });
+    if (!worked.size) return [];
+    const userIds = [...new Set([...worked.values()].map((w) => w.userId))];
+    const [anyRecord, users] = await Promise.all([
+      // A working-day record on a calendar day off makes it a working day (its stored record counts instead).
+      calendarOff.size
+        ? this.prisma.dailyAttendance.findMany({
+            where: { userId: { in: userIds }, date: { in: [...calendarOff].map(dateOnly) } },
+            select: { userId: true, date: true },
+          })
+        : Promise.resolve([] as Array<{ userId: string; date: Date }>),
+      this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, joiningDate: true, lastWorkingDate: true } }),
+    ]);
+    const recorded = new Set(anyRecord.map((r) => `${r.userId}|${businessDateOf(r.date)}`));
+    const employment = new Map(
+      (users as Array<{ id: string; joiningDate: Date | null; lastWorkingDate: Date | null }>).map((u) => [u.id, u]),
+    );
+    return [...worked.entries()]
+      .filter(([key, w]) => {
+        const stored = offRecord.get(key);
+        const isOff = stored != null ? stored : calendarOff.has(w.businessDate) && !recorded.has(key);
+        if (!isOff) return false;
+        const e = employment.get(w.userId);
+        if (e?.joiningDate && this.tva.companyBusinessDate(e.joiningDate) > w.businessDate) return false;
+        if (e?.lastWorkingDate && this.tva.companyBusinessDate(e.lastWorkingDate) < w.businessDate) return false;
+        return true;
+      })
+      .map(([, w]) => w)
+      .sort((a, b) => a.businessDate.localeCompare(b.businessDate) || a.userId.localeCompare(b.userId));
   }
 
   private async requiredPeople(where: DashboardWhere, from: string, to: string) {

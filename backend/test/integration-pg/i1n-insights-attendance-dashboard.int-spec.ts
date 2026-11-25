@@ -246,6 +246,24 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
                     AND p."effectiveFrom" <= ${noon} AND (p."effectiveTo" IS NULL OR p."effectiveTo" > ${noon}))
         AND NOT EXISTS (SELECT 1 FROM daily_attendance x WHERE x."userId" = u.id AND x.date = g.day::date)`;
   };
+  // Days off worked (the monthly report's "holiday worked", counted in its Present Days):
+  // a punch-in or a started work session, inside employment, on a day stored as
+  // HOLIDAY/WEEKLY_OFF (today only once settled), or on a weekend before today with
+  // no record of any kind.
+  const workedOffDays = (scope: string, from: string, until: string) => {
+    const last = until < '2026-11-19' ? until : '2026-11-19';
+    const local = (col: string) => `((${col}) AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date`;
+    return `FROM users u CROSS JOIN generate_series('${from}'::date, '${last}'::date, interval '1 day') g(day)
+      WHERE ${scope}
+        AND (u."joiningDate" IS NULL OR ${local('u."joiningDate"')} <= g.day::date)
+        AND (u."lastWorkingDate" IS NULL OR ${local('u."lastWorkingDate"')} >= g.day::date)
+        AND (EXISTS (SELECT 1 FROM attendance_punch_evidence pe WHERE pe."userId" = u.id AND pe."businessDate" = g.day::date AND pe.type::text = 'PUNCH_IN')
+             OR EXISTS (SELECT 1 FROM work_sessions ws WHERE ws."userId" = u.id AND ws.date = g.day::date AND ws."startWorkAt" IS NOT NULL))
+        AND (EXISTS (SELECT 1 FROM daily_attendance x WHERE x."userId" = u.id AND x.date = g.day::date AND x.status::text IN ${OFF_STATUSES}
+                     AND (g.day::date < '2026-11-19' OR (x."evaluationState"::text <> 'NEEDS_REVIEW' AND COALESCE(x."calculationReason", '') <> 'WORKDAY_IN_PROGRESS')))
+             OR (extract(isodow FROM g.day) >= 6 AND g.day::date < '2026-11-19'
+                 AND NOT EXISTS (SELECT 1 FROM daily_attendance x WHERE x."userId" = u.id AND x.date = g.day::date)))`;
+  };
   const noWord = `AND da.status::text IN ('ABSENT','LWP') AND COALESCE(da."calculationReason", '') NOT IN ${LEAVE_REASONS}`;
 
   interface Case {
@@ -280,18 +298,22 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
       const stored = await n(`SELECT count(*) n ${expectedDays(c.scope, c.from, c.until)}`);
       const missing = await n(`SELECT count(*) n ${noResultDays(c.scope, c.from, c.until)}`);
       const value = await n(`SELECT count(*) n ${expectedDays(c.scope, c.from, c.until)} ${present}`);
+      const worked = await n(`SELECT count(*) n ${workedOffDays(c.scope, c.from, c.until)}`);
       const of = stored + missing;
+      // Value adds days off worked (as the report's Present Days); expected and the percentage are working days only.
       expect(kpis.present).toEqual(
-        of
-          ? { value, of, percent: Math.round((value * 1000) / of) / 10, noResultDays: missing }
-          : { value: null, of: null, percent: null, noResultDays: 0 },
+        of || worked
+          ? { value: value + worked, of, percent: of ? Math.round((value * 1000) / of) / 10 : null, noResultDays: missing, workedOff: worked }
+          : { value: null, of: null, percent: null, noResultDays: 0, workedOff: 0 },
       );
     });
 
     it('Late', async () => {
       const late = await n(`SELECT count(*) n ${expectedDays(c.scope, c.from, c.until)} ${present} AND da."punchInAt" IS NOT NULL AND da."lateMinutes" > 0`);
       expect(kpis.late).toBe(kpis.present.of == null ? null : late);
-      expect(kpis.latePercent).toBe(kpis.present.value ? Math.round((late * 1000) / kpis.present.value) / 10 : null);
+      // Share of present working days (days off worked are not in it).
+      const presentWorking = kpis.present.value == null ? null : kpis.present.value - kpis.present.workedOff;
+      expect(kpis.latePercent).toBe(presentWorking ? Math.round((late * 1000) / presentWorking) / 10 : null);
     });
 
     it('On Leave (a half day counts as half)', async () => {
@@ -336,7 +358,7 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
     it('company Today, with the console rules (MGR has no record yet today: not evaluated)', async () => {
       const { data } = await insights.dashboard(viewer(ADM), { period: 'today' });
       expect(data!.kpis).toEqual({
-        present: { value: 3, of: 6, percent: 50, noResultDays: 1 },
+        present: { value: 3, of: 6, percent: 50, noResultDays: 1, workedOff: 0 },
         late: 1,
         latePercent: 33.3,
         onLeave: 1,
@@ -375,13 +397,13 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
     it('team lead This month: expected days per person equal the old month page (E1 4, E2 4)', async () => {
       const { data } = await insights.dashboard(viewer(TL), { period: 'month' });
       // E2 18 (missing punch, under review) is not present (console rule): 4 of 8.
-      expect(data!.kpis.present).toEqual({ value: 4, of: 8, percent: 50, noResultDays: 1 });
+      expect(data!.kpis.present).toEqual({ value: 4, of: 8, percent: 50, noResultDays: 1, workedOff: 0 });
     });
 
     it('a past Today with missing records shows them as "not evaluated" in the donut of that day', async () => {
       const { data } = await insights.dashboard(viewer(ADM), { period: 'today', date: '2026-11-16' });
       // 16 Nov: E2 settled absent (stored); E1 and MGR have no record.
-      expect(data!.kpis.present).toEqual({ value: 0, of: 3, percent: 0, noResultDays: 2 });
+      expect(data!.kpis.present).toEqual({ value: 0, of: 3, percent: 0, noResultDays: 2, workedOff: 0 });
       expect(data!.charts.todayByStatus.status).toEqual({ in: 0, inLate: 0, leave: 0, halfDay: 0, notIn: 1, toCheck: 0, notEvaluated: 2, expected: 3 });
       // Coverage next to every rate: 1 of the 3 expected people has a record that day.
       expect(data!.coverage.kpis).toEqual({ recorded: 1, expected: 3 });
@@ -447,9 +469,9 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
       expect(own.audience.kind).toBe('SELF');
       expect(own.data!.filters.people.map((p) => p.id)).toEqual([E1]);
       // Same as the old My attendance page: 3 days in of 4 (16 Nov has no record but attendance applied).
-      expect(own.data!.kpis.present).toEqual({ value: 3, of: 4, percent: 75, noResultDays: 1 });
+      expect(own.data!.kpis.present).toEqual({ value: 3, of: 4, percent: 75, noResultDays: 1, workedOff: 0 });
       const other = await insights.dashboard(viewer(E1), { period: 'month', personId: E2 });
-      expect(other.data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0 });
+      expect(other.data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0, workedOff: 0 });
       expect(other.data!.kpis.pendingApprovals.value).toBe(0);
     });
 
@@ -462,16 +484,16 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
 
     it('a team lead cannot reach a person outside their team through the Person filter', async () => {
       const { data } = await insights.dashboard(viewer(TL), { period: 'month', personId: EB });
-      expect(data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0 });
+      expect(data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0, workedOff: 0 });
       expect(data!.charts.presentVsExpected).toEqual([]);
     });
 
     it('the Department and Person filters narrow the company view', async () => {
       const dept = await insights.dashboard(viewer(ADM), { period: 'today', departmentId: DB });
-      expect(dept.data!.kpis.present).toEqual({ value: 0, of: 2, percent: 0, noResultDays: 1 }); // EB on leave, MGR no record yet today
+      expect(dept.data!.kpis.present).toEqual({ value: 0, of: 2, percent: 0, noResultDays: 1, workedOff: 0 }); // EB on leave, MGR no record yet today
       expect(dept.data!.filters.departmentId).toBe(DB);
       const person = await insights.dashboard(viewer(ADM), { period: 'today', personId: E2 });
-      expect(person.data!.kpis.present).toEqual({ value: 1, of: 1, percent: 100, noResultDays: 0 });
+      expect(person.data!.kpis.present).toEqual({ value: 1, of: 1, percent: 100, noResultDays: 0, workedOff: 0 });
       expect(person.data!.kpis.late).toBe(1);
     });
   });
@@ -483,7 +505,7 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
       const { data, audience } = await insights.dashboard(topBarB(), { period: 'today' });
       expect(audience.departmentId).toBe(DB);
       // EB on leave, MGR no record yet today ("not evaluated", as on the console), ADM in.
-      expect(data!.kpis.present).toEqual({ value: 1, of: 3, percent: 33.3, noResultDays: 1 });
+      expect(data!.kpis.present).toEqual({ value: 1, of: 3, percent: 33.3, noResultDays: 1, workedOff: 0 });
       expect(data!.kpis.onLeave).toBe(1);
       expect(data!.filters.people.map((p) => p.id).sort()).toEqual([ADM, EB, MGR, ND_IN].sort());
       expect(data!.filters.noDepartment).toBe(true);
@@ -491,14 +513,14 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
 
     it('(a) a Department outside the top bar (A) adds nobody from A: only the admin themself is left', async () => {
       const { data } = await insights.dashboard(topBarB(), { period: 'today', departmentId: DA });
-      expect(data!.kpis.present).toEqual({ value: 1, of: 1, percent: 100, noResultDays: 0 }); // ADM only, not E1, E2, TL
+      expect(data!.kpis.present).toEqual({ value: 1, of: 1, percent: 100, noResultDays: 0, workedOff: 0 }); // ADM only, not E1, E2, TL
       expect(data!.kpis.pendingApprovals).toEqual({ value: 0, fixRequests: 0, forgotPunchOut: 0 }); // E1's request, E2's punch-out are in A
       expect(data!.charts.presentVsExpected.map((g) => g.id)).toEqual([DA]);
     });
 
     it('(b) a Person outside the top bar (E1) matches nobody', async () => {
       const { data } = await insights.dashboard(topBarB(), { period: 'month', personId: E1 });
-      expect(data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0 });
+      expect(data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0, workedOff: 0 });
       expect(data!.kpis.pendingApprovals.value).toBe(0);
       expect(data!.charts.presentVsExpected).toEqual([]);
     });
@@ -506,7 +528,7 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
     it('"No department" under the top bar: only people with no department who are inside the B view', async () => {
       const { data } = await insights.dashboard(topBarB(), { period: 'month', month: '2026-10', departmentId: NO_DEPARTMENT_FILTER });
       expect(data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
-      expect(data!.kpis.present).toEqual({ value: 1, of: 1, percent: 100, noResultDays: 0 }); // ND_IN, never ND_OUT
+      expect(data!.kpis.present).toEqual({ value: 1, of: 1, percent: 100, noResultDays: 0, workedOff: 0 }); // ND_IN, never ND_OUT
       expect(data!.kpis.absent).toBe(0);
       expect(data!.charts.presentVsExpected).toEqual([{ id: null, name: null, present: 1, expected: 1 }]);
     });
@@ -515,20 +537,20 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
   describe('"No department" filter', () => {
     it('the whole company: everyone in scope with no department, and only them', async () => {
       const { data } = await insights.dashboard(viewer(ADM), { period: 'month', month: '2026-10', departmentId: NO_DEPARTMENT_FILTER });
-      expect(data!.kpis.present).toEqual({ value: 1, of: 2, percent: 50, noResultDays: 0 }); // ND_IN in, ND_OUT absent
+      expect(data!.kpis.present).toEqual({ value: 1, of: 2, percent: 50, noResultDays: 0, workedOff: 0 }); // ND_IN in, ND_OUT absent
       expect(data!.kpis.absent).toBe(1);
       expect(data!.filters.noDepartment).toBe(true);
     });
 
     it('never widens: a team lead whose team all have a department gets nobody, and is not offered the choice', async () => {
       const { data } = await insights.dashboard(viewer(TL), { period: 'month', month: '2026-10', departmentId: NO_DEPARTMENT_FILTER });
-      expect(data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0 });
+      expect(data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0, workedOff: 0 });
       expect(data!.filters.noDepartment).toBe(false);
     });
 
     it('an employee choosing it sees nobody else', async () => {
       const { data } = await insights.dashboard(viewer(ND_OUT), { period: 'month', month: '2026-10', departmentId: NO_DEPARTMENT_FILTER });
-      expect(data!.kpis.present).toEqual({ value: 0, of: 1, percent: 0, noResultDays: 0 }); // themself only
+      expect(data!.kpis.present).toEqual({ value: 0, of: 1, percent: 0, noResultDays: 0, workedOff: 0 }); // themself only
     });
   });
 

@@ -68,11 +68,17 @@ describe('I1R insights Attendance tab = monthly report (PostgreSQL)', () => {
     await givenAttendance(h.prisma, A, `${MONTH}-12`, { status: 'MISSING_PUNCH', punchOutAt: null });
     await givenAttendance(h.prisma, A, `${MONTH}-13`, { status: 'LEAVE', calculationReason: 'APPROVED_PAID_LEAVE', leaveDeducted: 1, ...noPunch });
     await givenAttendance(h.prisma, A, `${MONTH}-14`, { status: 'LWP', calculationReason: 'UNREPORTED_ABSENCE', lwpDeducted: 1, ...noPunch }); // LWP that is an absence
+    // Employee A, days off worked (the report counts them in Present Days, "holiday worked"):
+    // Sunday 2 Aug with no stored record, only a work session that started; Sunday 9 Aug stored as WEEKLY_OFF with a punch-in.
+    await h.prisma.workSession.create({ data: { userId: A, date: new Date(`${MONTH}-02T00:00:00.000Z`), loginAt: T('02', '03:55'), startWorkAt: T('02', '04:00'), logoutAt: T('02', '08:00'), status: 'LOGGED_OUT', totalWorkMinutes: 240 } as any });
+    await givenAttendance(h.prisma, A, `${MONTH}-09`, { status: 'WEEKLY_OFF', calculationReason: 'WEEKLY_OFF' });
     // Employee B: leave of every kind.
     await givenAttendance(h.prisma, B, `${MONTH}-03`, { status: 'LWP', calculationReason: 'APPROVED_UNPAID_LEAVE', lwpDeducted: 1, ...noPunch });
     await givenAttendance(h.prisma, B, `${MONTH}-04`, { status: 'HALF_DAY', calculationReason: 'APPROVED_HALF_DAY_LEAVE', leaveDeducted: 0.5 });
     await givenAttendance(h.prisma, B, `${MONTH}-05`, { status: 'LEAVE', calculationReason: 'APPROVED_PAID_LEAVE', leaveDeducted: 1, evaluationState: 'NEEDS_REVIEW', ...noPunch }); // under review
     await givenAttendance(h.prisma, B, `${MONTH}-06`, { status: 'PRESENT', lateMinutes: 5 });
+    // Employee B: a session on a day off (2nd Saturday, 8 Aug) that never started work: not a day worked.
+    await h.prisma.workSession.create({ data: { userId: B, date: new Date(`${MONTH}-08T00:00:00.000Z`), loginAt: T('08', '04:00'), status: 'LOGGED_OUT' } as any });
   });
 
   afterAll(async () => {
@@ -94,8 +100,12 @@ describe('I1R insights Attendance tab = monthly report (PostgreSQL)', () => {
 
   it('the hand-worked answer for employee A (console rules)', async () => {
     const { data } = await insights.dashboard(seed.actors.admin, { period: 'month', month: MONTH, personId: seed.employees.A.id } as any);
-    // Present: 03, 04 (no punch-in needed), 05, 06. Not 07 (under review), not 10 (half day), not 12 (missing punch).
-    expect(data.kpis.present.value).toBe(4);
+    // Present: 03, 04 (no punch-in needed), 05, 06, plus the days off worked on 02 and 09.
+    // Not 07 (under review), not 10 (half day), not 12 (missing punch).
+    expect(data.kpis.present.value).toBe(6);
+    expect(data.kpis.present.workedOff).toBe(2);
+    // The attendance percentage stays measured against working days only (as in the report): 4 of the expected days.
+    expect(data.kpis.present.percent).toBe(Math.round((4 * 1000) / data.kpis.present.of!) / 10);
     // Late: 05 and 06 (exempted still arrived late). Not 07 (under review).
     expect(data.kpis.late).toBe(2);
     // Absent: 11, and 14 (LWP that is not approved leave).

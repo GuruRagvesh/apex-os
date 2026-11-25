@@ -99,7 +99,14 @@ function kpisOf(data: AttendanceDashboardData | undefined, loading: boolean): Si
       icon: UserCheck,
       label: 'Present',
       value: k?.present.value == null ? null : formatNumber(k.present.value),
-      subLabel: k?.present.of == null ? undefined : `${k.present.percent ?? '—'}% of ${formatNumber(k.present.of)} expected ${unit} · ${covered}`,
+      subLabel:
+        k?.present.of == null
+          ? undefined
+          : [
+              `${k.present.percent ?? '—'}% of ${formatNumber(k.present.of)} expected ${unit}`,
+              k.present.workedOff ? `incl. ${formatNumber(k.present.workedOff)} worked on a day off` : null,
+              covered,
+            ].filter(Boolean).join(' · '),
       info: 'Punched in, out of expected. Expected includes working days with no record (not evaluated, never absent).',
       flagged: flags?.present,
       loading,
