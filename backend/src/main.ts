@@ -6,6 +6,8 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
 import * as compression from 'compression';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { PrismaService } from './prisma/prisma.service';
+import { DEFAULT_COMPANY_PROFILE, readCompanyProfile } from './modules/platform/settings/company-profile';
 import { isAiEnabled } from './shared/config/ai-enabled';
 import { resolveCorsOrigins } from './shared/config/cors-origins';
 import { REQUEST_ID_HEADER, RequestIdExceptionFilter, requestIdMiddleware } from './common/observability/request-id';
@@ -58,9 +60,10 @@ async function bootstrap() {
 
   // ── Swagger (disable in production) ───────────────────────────────────────
   if (!isProd) {
+    const { brandName } = await readCompanyProfile(app.get(PrismaService)).catch(() => DEFAULT_COMPANY_PROFILE);
     const config = new DocumentBuilder()
       .setTitle('Apex OS API')
-      .setDescription('TechnoEdge Business OS — API')
+      .setDescription(`${brandName} Business OS — API`)
       .setVersion('1.0')
       .addBearerAuth()
       .build();

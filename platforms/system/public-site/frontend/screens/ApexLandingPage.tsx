@@ -126,7 +126,10 @@ const PREVIEWS = [
   { icon: Clock, title: 'Workday', accent: '#06b6d4' },
 ];
 
-export function ApexLandingPage({ showPreviewBanner = false }: { showPreviewBanner?: boolean }) {
+export function ApexLandingPage({ showPreviewBanner = false, branding }: {
+  showPreviewBanner?: boolean;
+  branding: { companyName: string; publicContactEmail: string };
+}) {
   return (
     <div style={{ backgroundColor: '#05070c', color: '#e2e8f0' }} className="min-h-screen">
       {/* eslint-disable-next-line react/no-unknown-property */}
@@ -420,11 +423,11 @@ export function ApexLandingPage({ showPreviewBanner = false }: { showPreviewBann
 
       {/* ── FOOTER ─────────────────────────────────────────────────────────── */}
       <footer className="px-6 py-8 text-center text-sm" style={{ borderTop: '1px solid #1E293B', color: '#64748b' }}>
-        <p>© 2026 TechnoEdge Learning Services · Apex OS</p>
+        <p>© 2026 {branding.companyName} · Apex OS</p>
         <div className="flex items-center justify-center gap-4 mt-2 text-xs">
           <Link href="/terms" className="hover:text-white transition-colors">Terms of Service</Link>
           <Link href="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link>
-          <a href="mailto:admin@technoedgels.com" className="hover:text-white transition-colors">Contact</a>
+          {branding.publicContactEmail && <a href={`mailto:${branding.publicContactEmail}`} className="hover:text-white transition-colors">Contact</a>}
         </div>
       </footer>
     </div>

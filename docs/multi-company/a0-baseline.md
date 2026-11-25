@@ -123,7 +123,14 @@ The five browser claim surfaces are page metadata, login, change password, welco
 | Code of Conduct, privacy and terms | Preserve the applicable policy and legal wording until content can be assigned to the correct legal company. |
 | Official 2026 holidays | Preserve the approved calendar source until holiday datasets are linked to companies. |
 | Payroll and finance handoff | Preserve workbook labels and handoff behavior until export data is company-scoped. |
+| Employee company label and example addresses | The profile company label will come from the employee's real company in A1. User administration, profile and API documentation example addresses sit outside the listed A0 brand surfaces. |
 | Seeds, scripts, migrations and tests | The runtime literal table excludes these files. Company-specific provisioning, maintenance and test fixtures can be addressed when A1 introduces company records. Existing migration history stays intact. |
+
+### A0 handoff notes
+
+- The default logo asset and company text remain in shared public settings defaults. `technoedge-light` remains an accepted saved/API value. New output uses `light`.
+- A blank sender-name setting preserves the existing Resend From value. A configured name changes only the display name. The address remains the verified address selected by the deployment.
+- When this scheduler change is eventually released, use a single active scheduler. For the expected UTC host and Asia/Kolkata company timezone, switch after the old half-hour tick completes and before the new top-of-hour tick, away from midnight. This keeps the hourly reminder windows overlapping without a gap. The existing notification key suppresses repeated reminders in that window. Record the schedule and check delivery on each side of the release. **NOT CHECKED** in A0.
 
 ## Check record
 

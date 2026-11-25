@@ -3,7 +3,7 @@
 import { useEffect, useCallback, useState } from 'react';
 import { clearAppearancePreference, readAppearancePreference, resolveTheme, writeAppearancePreference } from './appearance-preferences';
 
-export type ThemeId = 'technoedge-light' | 'john-wick-dark';
+export type ThemeId = 'light' | 'john-wick-dark';
 export type ThemeChoice = ThemeId | 'system';
 
 export type AccentId = 'royal-blue' | 'emerald' | 'violet' | 'gold' | 'crimson' | 'slate';
@@ -15,9 +15,9 @@ export function applyTheme(theme: ThemeId, accent: AccentId) {
 }
 
 function getStoredTheme(userId?: string | null): ThemeChoice {
-  if (typeof localStorage === 'undefined') return 'technoedge-light';
+  if (typeof localStorage === 'undefined') return 'light';
   const stored = readAppearancePreference(userId, 'theme') || localStorage.getItem('apex-company-theme');
-  return stored === 'john-wick-dark' || stored === 'system' ? stored : 'technoedge-light';
+  return stored === 'john-wick-dark' || stored === 'system' ? stored : 'light';
 }
 
 function getStoredAccent(userId?: string | null): AccentId {
@@ -28,7 +28,7 @@ function getStoredAccent(userId?: string | null): AccentId {
 }
 
 export function useTheme(userId?: string | null) {
-  const [theme, setThemeState] = useState<ThemeChoice>('technoedge-light');
+  const [theme, setThemeState] = useState<ThemeChoice>('light');
   const [accent, setAccentState] = useState<AccentId>('royal-blue');
 
   useEffect(() => {
@@ -72,7 +72,7 @@ export function useTheme(userId?: string | null) {
   const resetToCompanyDefaults = useCallback(() => {
     clearAppearancePreference(userId, 'theme');
     clearAppearancePreference(userId, 'accent');
-    const t = localStorage.getItem('apex-company-theme') === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light';
+    const t = localStorage.getItem('apex-company-theme') === 'john-wick-dark' ? 'john-wick-dark' : 'light';
     const storedAccent = localStorage.getItem('apex-company-accent');
     const a = (['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'] as (string | null)[]).includes(storedAccent)
       ? storedAccent as AccentId : 'royal-blue';

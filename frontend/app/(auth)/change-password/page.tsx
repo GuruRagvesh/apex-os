@@ -2,12 +2,14 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { useCompanyBranding } from '@/lib/company-branding';
 import { useAuthStore } from '@apex/core-identity';
 import { authApi } from '@apex/core-identity/api';
 import toast from 'react-hot-toast';
 import { ShieldAlert, Eye, EyeOff, Lock } from 'lucide-react';
 
 export default function ChangePasswordPage() {
+  const { brandName, companyName } = useCompanyBranding();
   const router = useRouter();
   const { user, setAuth, token } = useAuthStore();
 
@@ -68,7 +70,7 @@ export default function ChangePasswordPage() {
             <span className="text-white text-2xl font-bold">A</span>
           </div>
           <h1 className="text-3xl font-bold text-white">Apex OS</h1>
-          <p className="text-slate-400 mt-1 text-sm">Business OS · TechnoEdge</p>
+          <p className="text-slate-400 mt-1 text-sm">{`Business OS · ${brandName}`}</p>
         </div>
 
         {/* Warning banner */}
@@ -202,7 +204,7 @@ export default function ChangePasswordPage() {
         </div>
 
         <p className="text-center text-slate-500 text-xs mt-6">
-          © 2026 TechnoEdge Learning Services. All rights reserved.
+          {`© 2026 ${companyName}. All rights reserved.`}
         </p>
       </div>
     </div>

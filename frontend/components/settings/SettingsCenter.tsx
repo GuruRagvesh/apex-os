@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import NextImage from 'next/image';
+import { useRouter } from 'next/navigation';
+import { useCompanyBranding } from '@/lib/company-branding';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@apex/core-identity';
 import { settingsApi, taskTypesApi } from '@/lib/api';
@@ -694,27 +696,36 @@ function NotificationsSection({ isManager }: { isManager: boolean }) {
 // SECTION: Company (admin only)
 // ─────────────────────────────────────────────────────────────────────────────
 function CompanySection() {
+  const router = useRouter();
   const qc = useQueryClient();
   const { data: remote, isLoading, isError, refetch } = useQuery({
     queryKey: ['settings', 'company'],
     queryFn: () => settingsApi.getCompany() as Promise<any>,
   });
   const [form, setForm] = useState({
-    companyName: 'TechnoEdge Learning Services',
-    logoUrl: '/brand/technoedge-logo.png',
-    contactEmail: 'hr@technoedgels.com',
-    website: 'https://www.technoedgels.com/',
-    country: 'India',
-    timezone: 'Asia/Kolkata',
-    currency: 'INR',
-    registeredOffice: 'Office No. B-2/201,\nUmang Premiere,\nG.No.677, 687(P), 6 Tal-Haveli,\nDist-Pune, Wagholi-412207,\nMaharashtra, India',
-    headOffice: 'Baner Biz Bay,\nOffice No. B-704, B-705 & B-706,\n7th Floor, Laxman Nagar,\nBaner, Pune - 411045,\nMaharashtra, India',
+    companyName: '',
+    brandName: '',
+    logoUrl: '',
+    contactEmail: '',
+    publicContactEmail: '',
+    exampleEmailDomain: '',
+    emailSenderName: '',
+    website: '',
+    country: '',
+    timezone: '',
+    currency: '',
+    registeredOffice: '',
+    headOffice: '',
   });
 
   // Sync from API once loaded
   useEffect(() => {
     if (remote) setForm((current) => ({
       companyName: remote.companyName || current.companyName,
+      brandName: remote.brandName || current.brandName,
+      publicContactEmail: remote.publicContactEmail || current.publicContactEmail,
+      exampleEmailDomain: remote.exampleEmailDomain || current.exampleEmailDomain,
+      emailSenderName: remote.emailSenderName ?? current.emailSenderName,
       logoUrl: remote.logoUrl || current.logoUrl,
       contactEmail: remote.contactEmail || current.contactEmail,
       website: remote.website || current.website,
@@ -730,6 +741,7 @@ function CompanySection() {
     mutationFn: (data: any) => settingsApi.updateCompany(data),
     onSuccess: () => {
       toast.success('Organization profile saved');
+      router.refresh();
       qc.invalidateQueries({ queryKey: ['settings', 'company'] });
     },
     onError: (err: any) => toast.error(err?.message || 'Failed to save'),
@@ -761,7 +773,7 @@ function CompanySection() {
           <div className="h-2" style={{ background: 'linear-gradient(90deg, #01266A, #2666C4, #73C2FB)' }} />
           <div className="grid gap-5 p-5 sm:grid-cols-[112px_minmax(0,1fr)] sm:items-center">
             <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-2xl border bg-white p-3 shadow-sm" style={{ borderColor: '#D8E9FF' }}>
-              <NextImage src={form.logoUrl} alt="TechnoEdge organization logo" width={96} height={96} className="h-full w-full object-contain" priority />
+              <NextImage src={form.logoUrl} alt={`${form.brandName || form.companyName} organization logo`} unoptimized={!form.logoUrl.startsWith('/')} width={96} height={96} className="h-full w-full object-contain" priority />
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold uppercase tracking-[0.14em]" style={{ color: '#2666C4' }}>Organization identity</p>
@@ -784,6 +796,12 @@ function CompanySection() {
           <div className="grid gap-4 md:grid-cols-2">
             <div><label className={labelCls}><Mail size={14} />Contact email</label><input required type="email" autoComplete="email" className={inputCls} value={form.contactEmail} onChange={(e) => setForm((f) => ({ ...f, contactEmail: e.target.value }))} /></div>
             <div><label className={labelCls}><Globe2 size={14} />Website</label><input required type="url" autoComplete="url" className={inputCls} value={form.website} onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))} /></div>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div><label className={labelCls}>Short brand name<input className={inputCls} value={form.brandName} onChange={(e) => setForm((f) => ({ ...f, brandName: e.target.value }))} /></label></div>
+            <div><label className={labelCls}>Public contact email<input type="email" className={inputCls} value={form.publicContactEmail} onChange={(e) => setForm((f) => ({ ...f, publicContactEmail: e.target.value }))} /></label></div>
+            <div><label className={labelCls}>Example sign-in email domain<input className={inputCls} value={form.exampleEmailDomain} onChange={(e) => setForm((f) => ({ ...f, exampleEmailDomain: e.target.value }))} /></label></div>
+            <div><label className={labelCls}>Email sender name<input className={inputCls} value={form.emailSenderName} onChange={(e) => setForm((f) => ({ ...f, emailSenderName: e.target.value }))} /></label></div>
           </div>
           <a href={form.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--accent)' }}>
             Visit organization website <ExternalLink size={14} aria-hidden="true" />
@@ -1538,13 +1556,14 @@ type DisplayDraft = {
 };
 
 function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
+  const { brandName } = useCompanyBranding();
   const { user } = useAuthStore();
   const userId = user?.id;
   const { theme, accent, setTheme, setAccent, setCompanyDefaults } = useTheme(userId);
   const roleName = (user?.role as any)?.name ?? '';
   const isAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(roleName);
 
-  const [companyTheme, setCompanyThemeState] = useState<ThemeId>('technoedge-light');
+  const [companyTheme, setCompanyThemeState] = useState<ThemeId>('light');
   const [companyAccent, setCompanyAccentState] = useState<AccentId>('royal-blue');
   const [savingDefaults, setSavingDefaults] = useState(false);
   const [saved, setSaved] = useState<DisplayDraft | null>(null);
@@ -1552,7 +1571,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
 
   useEffect(() => {
     settingsApi.getCompany().then((company: any) => {
-      const savedTheme: ThemeId = company?.defaultTheme === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light';
+      const savedTheme: ThemeId = company?.defaultTheme === 'john-wick-dark' ? 'john-wick-dark' : 'light';
       const savedAccent: AccentId = ['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(company?.defaultAccent)
         ? company.defaultAccent : 'royal-blue';
       setCompanyThemeState(savedTheme);
@@ -1609,8 +1628,8 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
   };
 
   const THEMES = [
-    { id: 'technoedge-light', name: 'TechnoEdge Light', desc: 'Clean Professional', preview: { bg: '#f8fafc', sidebar: '#ffffff', accent: '#2563eb' }, active: true },
-    { id: 'john-wick-dark', name: 'TechnoEdge Dark', desc: 'Matte Minimal', preview: { bg: '#050505', sidebar: '#0d0d0f', accent: '#fafafa' }, active: true },
+    { id: 'light', name: `${brandName} Light`, desc: 'Clean Professional', preview: { bg: '#f8fafc', sidebar: '#ffffff', accent: '#2563eb' }, active: true },
+    { id: 'john-wick-dark', name: `${brandName} Dark`, desc: 'Matte Minimal', preview: { bg: '#050505', sidebar: '#0d0d0f', accent: '#fafafa' }, active: true },
   ] as const;
 
   const ACCENTS = [
@@ -1714,7 +1733,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
         <div className="overflow-hidden rounded-xl border" style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}>
           <div className="flex items-center justify-between gap-2 border-b px-3 py-2" style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--surface-sunken)' }}>
             <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Workspace preview</p>
-            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{ACCENTS.find((item) => item.id === draft?.accent)?.name ?? 'Royal Blue'} · {resolveTheme(draft?.theme ?? 'technoedge-light') === 'john-wick-dark' ? 'Dark' : 'Light'}</span>
+            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{ACCENTS.find((item) => item.id === draft?.accent)?.name ?? 'Royal Blue'} · {resolveTheme(draft?.theme ?? 'light') === 'john-wick-dark' ? 'Dark' : 'Light'}</span>
           </div>
           <div role="img" aria-label={`Apex OS workspace preview with ${ACCENTS.find((item) => item.id === draft?.accent)?.name ?? 'Royal Blue'} accent`} className="flex min-h-[214px]">
             <div className="w-20 flex-shrink-0 space-y-2 border-r p-2 sm:w-28" style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--bg-secondary)' }}>
@@ -1835,7 +1854,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
           <button type="button" onClick={applyDraft} disabled={!dirty} className="apex-btn apex-btn-primary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60">Apply changes</button>
           <button type="button" disabled={!dirty} onClick={() => { setDraft(saved); applyAppearanceForUser(userId); }} className="apex-btn apex-btn-secondary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60">Cancel</button>
           <button type="button" onClick={() => updateDraft({
-            theme: (localStorage.getItem('apex-company-theme') === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light'),
+            theme: (localStorage.getItem('apex-company-theme') === 'john-wick-dark' ? 'john-wick-dark' : 'light'),
             accent: (['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(localStorage.getItem('apex-company-accent') || '') ? localStorage.getItem('apex-company-accent') : 'royal-blue') as AccentId,
             fontSize: 'medium', compact: false, contrast: false, reduceMotion: false, sidebarDensity: 'comfortable',
           })} className="px-2 py-2 text-sm underline" style={{ color: 'var(--accent-text)' }}>Reset to defaults</button>

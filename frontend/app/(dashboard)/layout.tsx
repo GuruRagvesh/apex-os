@@ -51,7 +51,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     if (!hasHydrated || !isAuthenticated) return;
     applyDisplayPreferences(user?.id);
     settingsApi.getCompany().then((company: any) => {
-      const theme = company?.defaultTheme === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light';
+      const theme = company?.defaultTheme === 'john-wick-dark' ? 'john-wick-dark' : 'light';
       const accent = ['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(company?.defaultAccent)
         ? company.defaultAccent : 'royal-blue';
       setCompanyDefaults(theme, accent);

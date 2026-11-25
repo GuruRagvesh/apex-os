@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { readCompanyProfile } from './company-profile';
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
 import {
   GOVERNING_POLICY_STATUSES,
@@ -9,18 +10,6 @@ import {
 
 // ── Default values ────────────────────────────────────────────────────────────
 const DEFAULTS: Record<string, any> = {
-  company: {
-    companyName: 'TechnoEdge Learning Services',
-    logoUrl: '/brand/technoedge-logo.png',
-    contactEmail: 'hr@technoedgels.com',
-    website: 'https://www.technoedgels.com/',
-    country: 'India',
-    timezone: 'Asia/Kolkata',
-    currency: 'INR',
-    registeredOffice: 'Office No. B-2/201,\nUmang Premiere,\nG.No.677, 687(P), 6 Tal-Haveli,\nDist-Pune, Wagholi-412207,\nMaharashtra, India',
-    headOffice: 'Baner Biz Bay,\nOffice No. B-704, B-705 & B-706,\n7th Floor, Laxman Nagar,\nBaner, Pune - 411045,\nMaharashtra, India',
-    workingDays: 'Mon-Sat',
-  },
   leave_policy: {
     quotas: { EMPLOYEE: 12, TEAM_LEAD: 12, MANAGER: 15, INTERN: 6 },
     workingDays: 'Mon–Sat',
@@ -71,20 +60,11 @@ export class SettingsService {
   ) {}
 
   async get(key: string): Promise<any> {
+    if (key === 'company') return readCompanyProfile(this.prisma);
     const row = await this.prisma.appSetting.findUnique({ where: { key } });
     if (!row) return DEFAULTS[key] ?? {};
     
-    if (key === 'workday_policy' || key === 'company') {
-      const merged = { ...DEFAULTS[key], ...(row.value as any) };
-      if (key === 'company') {
-        for (const [field, defaultValue] of Object.entries(DEFAULTS.company)) {
-          if (typeof defaultValue === 'string' && (!merged[field] || !String(merged[field]).trim())) {
-            merged[field] = defaultValue;
-          }
-        }
-      }
-      return merged;
-    }
+    if (key === 'workday_policy') return { ...DEFAULTS[key], ...(row.value as any) };
     return row.value as any;
   }
 
@@ -114,7 +94,7 @@ export class SettingsService {
     const parsed = this.parseThemeDefaults(themeRaw?.value);
     return {
       ...company,
-      defaultTheme: parsed.theme === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light',
+      defaultTheme: parsed.theme === 'john-wick-dark' ? 'john-wick-dark' : 'light',
       defaultAccent: ['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(parsed.accent) ? parsed.accent : 'royal-blue',
     };
   }
@@ -128,7 +108,7 @@ export class SettingsService {
   }
 
   async upsertThemeDefaults(theme?: string, accent?: string, updatedBy?: string): Promise<void> {
-    if (theme !== undefined && !['technoedge-light', 'john-wick-dark'].includes(theme)) {
+    if (theme !== undefined && !['light', 'technoedge-light', 'john-wick-dark'].includes(theme)) {
       throw new BadRequestException('Unsupported company theme');
     }
     if (accent !== undefined && !['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(accent)) {
@@ -137,7 +117,7 @@ export class SettingsService {
     const current = await this.prisma.appSetting.findFirst({ where: { key: 'theme_defaults' } });
     const currentVal = this.parseThemeDefaults(current?.value);
     const newVal = {
-      theme: theme || currentVal.theme || 'technoedge-light',
+      theme: (theme ?? currentVal.theme) === 'john-wick-dark' ? 'john-wick-dark' : 'light',
       accent: accent || currentVal.accent || 'royal-blue',
     };
     await this.prisma.appSetting.upsert({

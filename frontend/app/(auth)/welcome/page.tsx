@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useCompanyBranding } from '@/lib/company-branding';
 import { useAuthStore } from '@apex/core-identity';
 import { takeReturnPath } from '@/lib/return-path';
 
@@ -15,6 +16,7 @@ const roleColors: Record<string, string> = {
 };
 
 export default function WelcomePage() {
+  const { brandName } = useCompanyBranding();
   const { user, hasHydrated } = useAuthStore();
   const router = useRouter();
   const [now, setNow] = useState(new Date());
@@ -82,7 +84,7 @@ export default function WelcomePage() {
             {greeting}, {firstName}! 👋
           </h1>
           <p className="text-slate-400 text-lg">
-            Welcome to Apex OS — TechnoEdge&apos;s command centre
+            {`Welcome to Apex OS — ${brandName}'s command centre`}
           </p>
         </div>
 

@@ -1,10 +1,10 @@
 export type AppearanceKey = 'theme' | 'accent' | 'font-size' | 'compact' | 'contrast' | 'motion' | 'sidebar-density';
 
-export function resolveTheme(preference: string | null): 'technoedge-light' | 'john-wick-dark' {
+export function resolveTheme(preference: string | null): 'light' | 'john-wick-dark' {
   if (preference === 'system' && typeof window !== 'undefined') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'john-wick-dark' : 'technoedge-light';
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'john-wick-dark' : 'light';
   }
-  return preference === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light';
+  return preference === 'john-wick-dark' ? 'john-wick-dark' : 'light';
 }
 
 export function appearancePreferenceKey(userId: string | null | undefined, key: AppearanceKey): string | null {

@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useCompanyBranding } from '@/lib/company-branding';
 import { authApi } from '@apex/core-identity/api';
 import toast from 'react-hot-toast';
 import { Mail, KeyRound, Eye, EyeOff, ArrowLeft } from 'lucide-react';
@@ -10,6 +11,7 @@ import { Mail, KeyRound, Eye, EyeOff, ArrowLeft } from 'lucide-react';
 type Step = 'email' | 'reset';
 
 export default function ForgotPasswordPage() {
+  const { exampleEmailDomain } = useCompanyBranding();
   const router = useRouter();
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
@@ -121,7 +123,7 @@ export default function ForgotPasswordPage() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      placeholder="you@technoedge.com"
+                      placeholder={`you@${exampleEmailDomain}`}
                       required
                       autoFocus
                     />

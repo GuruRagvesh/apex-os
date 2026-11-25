@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { Resend } from 'resend';
+import { DEFAULT_COMPANY_PROFILE, escapeCompanyText, readCompanyProfile } from '../settings/company-profile';
 
 /**
  * EmailService — provider-agnostic email delivery.
@@ -57,6 +58,18 @@ export class EmailService {
     }
   }
 
+  private companyProfile() {
+    return readCompanyProfile(this.prisma).catch(() => DEFAULT_COMPANY_PROFILE);
+  }
+
+  private async configuredFrom() {
+    const profile = await this.companyProfile();
+    const name = profile.emailSenderName.replace(/[<>\r\n]/g, '').trim();
+    if (!name) return this.resendFrom;
+    const address = this.resendFrom.match(/<([^<>]+)>\s*$/)?.[1] ?? this.resendFrom;
+    return `"${name.replace(/["\\]/g, '\\$&')}" <${address}>`;
+  }
+
   // ── OTP email — strict path (throws on any failure) ────────────────────────
 
   /**
@@ -65,7 +78,7 @@ export class EmailService {
    * Callers must NOT call this for unknown users (no side-channel via error timing).
    */
   async sendOtpEmail(to: string, otp: string): Promise<void> {
-    const html = this.buildHtml(
+    const html = await this.buildHtml(
       'Your Apex OS password reset code',
       `<p>Hi,</p>
        <p>You requested a password reset for your Apex OS account.</p>
@@ -90,7 +103,7 @@ export class EmailService {
     }
 
     const { error } = await this.resendClient.emails.send({
-      from:    this.resendFrom,
+      from:    await this.configuredFrom(),
       to:      [to],
       subject: 'Apex OS — Password reset code',
       html,
@@ -114,7 +127,7 @@ export class EmailService {
 
     try {
       const { error } = await this.resendClient.emails.send({
-        from:    this.resendFrom,
+        from:    await this.configuredFrom(),
         to:      [to],
         subject,
         html,
@@ -142,10 +155,10 @@ export class EmailService {
     if (!recipient) throw new BadRequestException('Test recipient is required.');
     
     const { error } = await this.resendClient.emails.send({
-      from:    this.resendFrom,
+      from:    await this.configuredFrom(),
       to:      [recipient],
       subject: 'Apex OS Resend test',
-      html:    this.buildHtml('Resend test successful',
+      html:    await this.buildHtml('Resend test successful',
         '<p>This test email confirms Apex OS can send notifications via Resend.</p>'),
     });
     
@@ -160,7 +173,10 @@ export class EmailService {
 
   // ── HTML template builder ────────────────────────────────────────────────────
 
-  private buildHtml(title: string, bodyHtml: string, btnText?: string, btnUrl?: string) {
+  private async buildHtml(title: string, bodyHtml: string, btnText?: string, btnUrl?: string) {
+    const profile = await this.companyProfile();
+    const brandName = escapeCompanyText(profile.brandName);
+    const companyName = escapeCompanyText(profile.companyName);
     const btn = btnText && btnUrl
       ? `<div style="text-align:center;margin:32px 0">
            <a href="${btnUrl}" style="background:#2563eb;color:#fff;padding:12px 28px;border-radius:8px;
@@ -177,7 +193,7 @@ export class EmailService {
     <table cellpadding="0" cellspacing="0"><tr>
       <td style="width:36px;height:36px;background:#2563eb;border-radius:8px;text-align:center;line-height:36px;font-weight:bold;color:#fff;font-size:18px">A</td>
       <td style="padding-left:12px;color:#fff;font-size:17px;font-weight:700">Apex OS</td>
-      <td style="padding-left:8px;color:#93c5fd;font-size:12px">TechnoEdge</td>
+      <td style="padding-left:8px;color:#93c5fd;font-size:12px">${brandName}</td>
     </tr></table>
   </td></tr>
   <tr><td style="padding:32px">
@@ -186,7 +202,7 @@ export class EmailService {
     ${btn}
   </td></tr>
   <tr><td style="background:#f1f5f9;padding:14px 32px;text-align:center">
-    <p style="margin:0;font-size:12px;color:#94a3b8">Copyright 2024 TechnoEdge Learning Services. Automated notification.</p>
+    <p style="margin:0;font-size:12px;color:#94a3b8">Copyright 2024 ${companyName}. Automated notification.</p>
   </td></tr>
 </table>
 </td></tr>
@@ -250,7 +266,7 @@ export class EmailService {
       )
       .join('');
 
-    const html = this.buildHtml(
+    const html = await this.buildHtml(
       `Final Attendance Register — ${monthLabel(facts.month)}`,
       `<p>The final attendance register for <strong>${monthLabel(facts.month)}</strong> is attached.</p>
        <table cellpadding="0" cellspacing="0" style="margin:20px 0">${summary}</table>
@@ -261,7 +277,7 @@ export class EmailService {
     try {
       const { data, error } = await (this.resendClient as any).emails.send(
         {
-          from: this.resendFrom,
+          from: await this.configuredFrom(),
           to: [to],
           // The accountant acts on it; the others review. One TO makes whose
           // action is expected unambiguous.
@@ -314,7 +330,7 @@ export class EmailService {
     }
 
     const subject = `Apex OS — User archive backup: ${originalName}`;
-    const html = this.buildHtml(
+    const html = await this.buildHtml(
       `User archived: ${originalName}`,
       `<p>An Apex OS user has been archived by an administrator. The full data backup is attached.</p>
        <p style="background:#fef3c7;border-left:4px solid #f59e0b;padding:12px 16px;border-radius:4px;margin:16px 0">
@@ -330,7 +346,7 @@ export class EmailService {
     for (const to of recipients) {
       try {
         const { error } = await (this.resendClient as any).emails.send({
-          from: this.resendFrom,
+          from: await this.configuredFrom(),
           to: [to],
           subject,
           html,
@@ -355,7 +371,7 @@ export class EmailService {
   // ── Notification helpers (unchanged callers — soft path) ─────────────────────
 
   async sendTicketAssigned(to: string, ticketId: string, title: string, assignedByName: string, frontendUrl: string) {
-    const html = this.buildHtml(
+    const html = await this.buildHtml(
       'Ticket assigned to you',
       `<p>Hi,</p>
        <p><strong>${assignedByName}</strong> has assigned you a ticket:</p>
@@ -376,7 +392,7 @@ export class EmailService {
     const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
     const isAssign = input.purpose === 'ASSIGN';
     const kind = `${isAssign ? 'asset issuance' : 'asset handover'} form (${input.scope === 'SINGLE' ? 'single asset' : 'multiple assets'})`;
-    const html = this.buildHtml(
+    const html = await this.buildHtml(
       isAssign ? 'Fill in your asset issuance form' : 'Fill in your asset handover form',
       `<p>Hi ${esc(input.recipientName)},</p>
        <p><strong>${esc(input.sentByName)}</strong> sent you an ${kind}:</p>
@@ -398,7 +414,7 @@ export class EmailService {
     const list = input.lines?.length
       ? `<ul style="margin:12px 0;padding-left:20px">${input.lines.map((line) => `<li style="margin:4px 0">${esc(line)}</li>`).join('')}</ul>`
       : '';
-    const html = this.buildHtml(input.heading, `<p>${esc(input.intro)}</p>${list}`, input.button?.text, input.button?.url);
+    const html = await this.buildHtml(input.heading, `<p>${esc(input.intro)}</p>${list}`, input.button?.text, input.button?.url);
     return this.sendEmail(to, subject, html);
   }
 
@@ -415,7 +431,7 @@ export class EmailService {
     const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
     const kind = input.purpose === 'ASSIGN' ? 'asset issuance form' : 'asset handover form';
     const last = input.reminderNumber >= input.reminderLimit;
-    const html = this.buildHtml(
+    const html = await this.buildHtml(
       `Reminder: please fill in your ${kind}`,
       `<p>Hi ${esc(input.recipientName)},</p>
        <p>This is a reminder that your ${kind} is still waiting for you. <strong>${esc(input.sentByName)}</strong> sent it on ${esc(input.sentOn)}.</p>
@@ -429,7 +445,7 @@ export class EmailService {
   }
 
   async sendTicketResolved(to: string, ticketId: string, title: string, frontendUrl: string) {
-    const html = this.buildHtml(
+    const html = await this.buildHtml(
       `Ticket ${ticketId} resolved`,
       `<p>Hi,</p>
        <p>A ticket assigned to you has been marked as <strong style="color:#16a34a">resolved</strong>:</p>
@@ -453,7 +469,7 @@ export class EmailService {
     const approved = status === 'APPROVED';
     const color    = approved ? '#16a34a' : '#dc2626';
     const word     = approved ? 'approved' : 'rejected';
-    const html     = this.buildHtml(
+    const html     = await this.buildHtml(
       `Leave request ${approved ? 'Approved' : 'Rejected'}`,
       `<p>Hi,</p>
        <p>Your <strong>${leaveType}</strong> leave request

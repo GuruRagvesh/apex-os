@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
+import { useCompanyBranding } from '@/lib/company-branding';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Menu, Bell, CheckCheck, Search, Loader2, Plus } from 'lucide-react';
@@ -21,6 +22,7 @@ import { CreateTicketLink } from '@apex/operations-tickets-lifecycle/components/
 // they no longer render inside the dashboard shell, so TopBar never mounts for them.
 export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => void; menuOpen?: boolean } = {}) {
   const router = useRouter();
+  const { companyName, brandName, logoUrl } = useCompanyBranding();
   const { user } = useAuthStore();
   const qc = useQueryClient();
   const [showNotifs,      setShowNotifs]      = useState(false);
@@ -168,14 +170,14 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
         href="/dashboard"
         className="flex flex-shrink-0 items-center gap-2.5 rounded-xl transition-opacity hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
         style={{ outlineColor: 'var(--accent)' }}
-        title="TechnoEdge Learning Services"
+        title={companyName}
         aria-label="Go to dashboard"
       >
         <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-xl">
-          <Image src="/brand/technoedge-logo.png" alt="TechnoEdge" width={56} height={56} className="h-full w-full object-contain" priority />
+          <Image src={logoUrl} alt={brandName} unoptimized={!logoUrl.startsWith('/')} width={56} height={56} className="h-full w-full object-contain" priority />
         </span>
         <span className="hidden min-w-0 max-w-[13rem] xl:block">
-          <span className="block truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>TechnoEdge Learning Services</span>
+          <span className="block truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{companyName}</span>
         </span>
       </Link>
 

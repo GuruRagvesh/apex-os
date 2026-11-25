@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../../prisma/prisma.service';
+import { DEFAULT_COMPANY_PROFILE, escapeCompanyText, readCompanyProfile } from '../platform/settings/company-profile';
 import { TicketTimingService } from '../../common/services/ticket-timing.service';
 import { ConfigService } from '@nestjs/config';
 
@@ -92,13 +93,16 @@ export class AiCronService {
   }
 
   // ── HTML builder ────────────────────────────────────────────────────────────
-  private buildDigestHtml(
+  private async buildDigestHtml(
     dateStr: string,
     resolved: any[],
     overdue: any[],
     newTickets: any[],
     pendingLeave: any[],
-  ): string {
+  ): Promise<string> {
+    const profile = await readCompanyProfile(this.prisma).catch(() => DEFAULT_COMPANY_PROFILE);
+    const brandName = escapeCompanyText(profile.brandName);
+    const companyName = escapeCompanyText(profile.companyName);
     const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'http://localhost:3000');
 
     const stat = (value: number, label: string, color: string) =>
@@ -140,7 +144,7 @@ export class AiCronService {
         <table cellpadding="0" cellspacing="0"><tr>
           <td style="width:36px;height:36px;background:rgba(255,255,255,.2);border-radius:8px;text-align:center;line-height:36px;font-weight:bold;color:#fff;font-size:18px">A</td>
           <td style="padding-left:10px;color:#fff;font-size:17px;font-weight:700">Apex OS</td>
-          <td style="padding-left:6px;color:#c7d2fe;font-size:11px;letter-spacing:.05em;text-transform:uppercase">TechnoEdge</td>
+          <td style="padding-left:6px;color:#c7d2fe;font-size:11px;letter-spacing:.05em;text-transform:uppercase">${brandName}</td>
         </tr></table>
       </td>
       <td style="text-align:right;color:#c7d2fe;font-size:12px">Daily Digest</td>
@@ -226,7 +230,7 @@ export class AiCronService {
   <!-- Footer -->
   <tr><td style="background:#f1f5f9;padding:16px 32px;text-align:center">
     <p style="margin:0;font-size:12px;color:#94a3b8">
-      © ${this.tva.now().getFullYear()} TechnoEdge Learning Services · Apex OS<br>
+      © ${this.tva.now().getFullYear()} ${companyName} · Apex OS<br>
       This is an automated daily digest sent to managers and admins.
     </p>
   </td></tr>

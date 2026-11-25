@@ -2,6 +2,7 @@
 
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useCompanyBranding } from '@/lib/company-branding';
 import Link from 'next/link';
 import { useAuthStore } from '@apex/core-identity';
 import { authApi } from '@apex/core-identity/api';
@@ -10,6 +11,7 @@ import { clearAllStored } from '@apex/operations-tickets-lifecycle/shared/ticket
 import { rememberReturnPath, safeReturnPath } from '@/lib/return-path';
 
 function LoginForm() {
+  const { brandName, companyName, exampleEmailDomain } = useCompanyBranding();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -95,7 +97,7 @@ function LoginForm() {
             <span className="text-white text-2xl font-bold">A</span>
           </div>
           <h1 className="text-3xl font-bold text-white">Apex OS</h1>
-          <p className="text-slate-400 mt-1 text-sm">Business OS · TechnoEdge</p>
+          <p className="text-slate-400 mt-1 text-sm">{`Business OS · ${brandName}`}</p>
         </div>
 
         {/* Card */}
@@ -110,7 +112,7 @@ function LoginForm() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                placeholder="you@technoedge.com"
+                placeholder={`you@${exampleEmailDomain}`}
                 required
               />
             </div>
@@ -151,7 +153,7 @@ function LoginForm() {
         </div>
 
         <p className="text-center text-slate-500 text-xs mt-6">
-          © 2026 TechnoEdge Learning Services.{' '}
+          {`© 2026 ${companyName}.`}{' '}
           <Link href="/terms" className="hover:text-slate-300 underline">Terms of Service</Link>
           {' · '}
           <Link href="/privacy" className="hover:text-slate-300 underline">Privacy Policy</Link>

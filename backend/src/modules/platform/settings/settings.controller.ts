@@ -64,6 +64,7 @@ export class SettingsController {
     const allowedFields = [
       'companyName', 'logoUrl', 'contactEmail', 'website', 'country', 'timezone',
       'currency', 'registeredOffice', 'headOffice', 'workingDays',
+      'brandName', 'exampleEmailDomain', 'publicContactEmail', 'emailSenderName',
     ];
     if (Object.keys(rest).some((field) => !allowedFields.includes(field))) {
       throw new BadRequestException('Unknown company setting');
@@ -83,6 +84,15 @@ export class SettingsController {
     if (rest.contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rest.contactEmail)) {
       throw new BadRequestException('Invalid contact email');
     }
+    if (rest.publicContactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rest.publicContactEmail)) {
+      throw new BadRequestException('Invalid public contact email');
+    }
+    if (rest.exampleEmailDomain && !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(rest.exampleEmailDomain)) {
+      throw new BadRequestException('Invalid example email domain');
+    }
+    if (rest.emailSenderName && /[<>\r\n]/.test(rest.emailSenderName)) {
+      throw new BadRequestException('Invalid sender name');
+    }
     if (rest.website) {
       try {
         const website = new URL(rest.website);
@@ -91,7 +101,7 @@ export class SettingsController {
         throw new BadRequestException('Website must be a valid HTTPS URL');
       }
     }
-    if (rest.logoUrl && !rest.logoUrl.startsWith('/')) {
+    if (rest.logoUrl && (!rest.logoUrl.startsWith('/') || /^\/[\/\\]/.test(rest.logoUrl))) {
       try {
         const logoUrl = new URL(rest.logoUrl);
         if (logoUrl.protocol !== 'https:') throw new Error();
