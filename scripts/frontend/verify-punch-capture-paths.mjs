@@ -416,6 +416,40 @@ if (!/handoff=\{/.test(mobileCode)) {
   );
 }
 
+// ── Rule 11: one fixed punch screen that never scrolls ──────────────────────
+// The punch screen covers the viewport and nothing in it scrolls: a scrolling
+// page moved the camera while people took the photo. Any overflow scrolling
+// inside PunchModal brings that back.
+{
+  if (!/fixed inset-0/.test(modalCode) || !/100dvh/.test(modalCode)) {
+    failures.push('The punch screen no longer covers the whole viewport (fixed, inset 0, 100dvh).');
+  }
+  if (!/overflow-hidden/.test(modalCode) || !/overscroll-none/.test(modalCode)) {
+    failures.push('The punch screen no longer blocks scrolling and overscroll (overflow-hidden, overscroll-none).');
+  }
+  if (/overflow-(y-|x-)?(auto|scroll)\b/.test(modalCode)) {
+    failures.push('Something inside the punch screen scrolls (overflow auto/scroll). The camera must not move.');
+  }
+  if (!/layout="frame"/.test(modalCode)) {
+    failures.push('The punch screen no longer renders the camera in the frame layout.');
+  }
+}
+
+// ── Rule 12: on a phone the QR is created on request and then kept ─────────
+// The phone shows no QR until asked. Once asked for, the handoff stays
+// mounted until the screen closes, so going back to the camera and forth
+// again never cancels and replaces it (the same failure Rule 3 guards).
+{
+  const at = modalCode.indexOf('<PunchHandoffQr');
+  const before = at === -1 ? '' : modalCode.slice(Math.max(0, at - 900), at);
+  if (!/\(!isPhone \|\| qrRequested\)/.test(before)) {
+    failures.push('On a phone the QR handoff is no longer gated on a request (!isPhone || qrRequested).');
+  }
+  if (/setQrRequested\(\s*false\s*\)/.test(modalCode)) {
+    failures.push('The phone QR request is reset, which unmounts the QR and cancels its handoff.');
+  }
+}
+
 if (failures.length > 0) {
   console.error('[attendance] Punch capture paths are not intact:');
   for (const f of failures) console.error(`  ${f}`);
