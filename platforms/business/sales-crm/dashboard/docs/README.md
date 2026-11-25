@@ -1,8 +1,13 @@
 # Sales CRM — dashboard
 
-**Status:** Frontend compartmentalised. Backend deferred.
+**Status (WP-16):** Live on Apex data. The four widgets read `GET /api/sales-crm/dashboard/{summary,action-board,owner-performance,needs-attention}`
+(backend: `backend/src/modules/business/sales-crm/dashboard`), which ports the standalone CRM's D01-D13 formulas, scopes every number to the
+caller's Sales CRM entitlement and redacts deal money (`deals.amount.view` or the lead's owner; hidden is `null`, shown as "Hidden").
+The mock calculation file (`dashboard-calculations`) and every MOCK_LEADS / MOCK_USERS import are gone from this package.
+Quick Add hands off to the existing Leads workflow; Export and Share package only the server-redacted payload; `team` mode is the
+caller's effective scope and the toggle appears only when that scope reaches beyond their own leads.
 **Compartmentalised:** 2026-08-10 (Phase 2B)
-**Debt identifier:** `DEBT-P2B1-SALES-CRM-DASHBOARD-LEGACY-FRONTEND` (11 imports, all scheduled)
+**Debt identifier:** `DEBT-P2B1-SALES-CRM-DASHBOARD-LEGACY-FRONTEND` (closed by WP-16)
 
 Per **D12**, `dashboard` and `analytics` are separate components. Neither may
 reach into the other's internals — a self-test enforces it.

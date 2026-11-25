@@ -21,6 +21,7 @@ import { STATUS_COLORS } from '@apex/operations-tickets-lifecycle/shared/ticket-
 import { cn, formatDate } from '@apex/shared-utilities';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@apex/core-identity';
+import { SalesCrmAccessPanel } from './SalesCrmAccessPanel';
 
 const roleBadge: Record<string, string> = {
   SUPER_ADMIN: 'bg-purple-100 text-purple-700 border border-purple-200',
@@ -304,6 +305,14 @@ export default function UserDetailPage() {
                   </div>
                 </div>
               </div>
+
+              {/* Sales CRM access: renders only for Admin/Super Admin, or a
+                  Manager/Team Lead whose scope includes this person. */}
+              {!isSelf && (
+                <div className="apex-section-border bg-white rounded-xl border p-6 empty:hidden">
+                  <SalesCrmAccessPanel userId={id} />
+                </div>
+              )}
 
               {/* Scoped Activity Feed */}
               <div className="apex-section-border bg-white rounded-xl border">

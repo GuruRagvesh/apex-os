@@ -29,6 +29,15 @@
       "@apex/sales-crm-leads": [
         "../platforms/business/sales-crm/leads/index.ts"
       ],
+      "@apex/sales-crm-clients": [
+        "../platforms/business/sales-crm/clients/index.ts"
+      ],
+      "@apex/sales-crm-trainers": [
+        "../platforms/business/sales-crm/trainers/index.ts"
+      ],
+      "@apex/sales-crm-requirements": [
+        "../platforms/business/sales-crm/requirements/index.ts"
+      ],
       "@apex/sales-crm-shared": [
         "../platforms/business/sales-crm/shared/index.ts"
       ],
@@ -43,6 +52,9 @@
       ],
       "@apex/sales-crm-shared/lib/*": [
         "../platforms/business/sales-crm/shared/frontend/lib/*"
+      ],
+      "@apex/sales-crm-deals": [
+        "../platforms/business/sales-crm/deals/index.ts"
       ],
       "@apex/sales-crm-dashboard": [
         "../platforms/business/sales-crm/dashboard/index.ts"
@@ -224,6 +236,10 @@
     ".next/types/**/*.ts",
     "../platforms/business/sales-crm/leads/**/*.ts",
     "../platforms/business/sales-crm/leads/**/*.tsx",
+    "../platforms/business/sales-crm/clients/**/*.ts",
+    "../platforms/business/sales-crm/clients/**/*.tsx",
+    "../platforms/business/sales-crm/trainers/**/*.ts",
+    "../platforms/business/sales-crm/trainers/**/*.tsx",
     "../platforms/business/sales-crm/shell/**/*.ts",
     "../platforms/business/sales-crm/shell/**/*.tsx",
     "../platforms/business/sales-crm/settings/**/*.ts",

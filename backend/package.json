@@ -42,6 +42,7 @@
     "ticket-time:cleanup": "ts-node --transpile-only scripts/ticket-time-cleanup.ts",
     "workday:audit": "ts-node scripts/audit-workday-sessions.ts --dry-run",
     "workday:repair": "ts-node scripts/audit-workday-sessions.ts --apply",
+    "sales-crm:migration": "ts-node --transpile-only scripts/sales-crm-migration/cli.ts",
     "phase3:attendance:reconcile": "ts-node scripts/attendance/phase3-attendance-reconcile.ts",
     "phase3:correction:preflight": "ts-node scripts/attendance/phase3-correction-preflight.ts",
     "phase3:correction:reconcile": "ts-node scripts/attendance/phase3-correction-reconcile.ts",

@@ -5,6 +5,10 @@ import * as webPush from 'web-push';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TVAService } from '../../../common/services/tva.service';
 
+const SALES_CRM_ENTITY_TYPE = 'sales_crm';
+/** WP-20: Sales CRM push is off unless SALES_CRM_PUSH_ENABLED is exactly 'true'. */
+export const salesCrmPushEnabled = () => process.env.SALES_CRM_PUSH_ENABLED === 'true';
+
 type BrowserSubscription = {
   endpoint?: unknown;
   keys?: { p256dh?: unknown; auth?: unknown };
@@ -89,6 +93,8 @@ export class PushNotificationService {
 
   async deliver(notification: any, forceDelivery = false): Promise<boolean> {
     if (!this.configured || notification.pushDeliveredAt || notification.isRead) return false;
+    // WP-20: Sales CRM rows are not pushed unless explicitly enabled; nothing is marked attempted.
+    if (notification.entityType === SALES_CRM_ENTITY_TYPE && !salesCrmPushEnabled()) return false;
     const now = this.tva.now();
     if (!forceDelivery && !(await this.pushAllowed(notification.userId, now))) return false;
     const subscriptions = await this.prisma.pushSubscription.findMany({
@@ -156,6 +162,9 @@ export class PushNotificationService {
         pushDeliveredAt: null,
         createdAt: { gte: recent },
         OR: [{ pushAttemptedAt: null }, { pushAttemptedAt: { lte: retryBefore } }],
+        // WP-20: skip Sales CRM rows unless enabled. `not` alone would also drop
+        // rows whose entityType is null (most non-CRM rows), so keep them explicitly.
+        ...(salesCrmPushEnabled() ? {} : { AND: [{ OR: [{ entityType: null }, { entityType: { not: SALES_CRM_ENTITY_TYPE } }] }] }),
       },
       orderBy: { createdAt: 'asc' },
       take: 100,

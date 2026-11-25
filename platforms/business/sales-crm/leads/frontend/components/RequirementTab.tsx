@@ -1,14 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { Lead, Role, useAuth, logAction, isSalesLeadsBackendEnabled } from "@apex/sales-crm-shared";
-import { salesCrmLeadsApi } from "@apex/sales-crm-shared/api";
+import { Lead, classifyCrmError } from "@apex/sales-crm-shared";
+import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
 export default function RequirementTab({ lead, onUpdate }: { lead: Lead, onUpdate: (l: Lead) => void }) {
-  const { user } = useAuth();
-  const backendEnabled = isSalesLeadsBackendEnabled();
+  // Requirement capture from a stage change and the full requirement screens arrive with WP-12; this tab keeps the existing add.
+  const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
+  const canAdd = Boolean(lead.access?.canEdit) && actions.includes("requirements.manage");
+  const [saveError, setSaveError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
@@ -19,48 +21,14 @@ export default function RequirementTab({ lead, onUpdate }: { lead: Lead, onUpdat
   const handleSave = async () => {
     if (!title.trim()) return;
 
-    if (backendEnabled) {
-      try {
-        await salesCrmLeadsApi.addRequirement(lead.id, { title, details, priority, status, timeline });
-      } catch (err: any) {
-        alert(err?.message || "Failed to add requirement.");
-        return;
-      }
+    setSaveError("");
+    try {
+      await salesCrmLeadsApi.addRequirement(lead.id, { title, details, priority, status, timeline });
+    } catch (err) {
+      setSaveError(classifyCrmError(err).message);
+      return;
     }
-
-    const newRequirement = {
-      id: `r-${lead.requirements?.length || 0}-${title.replace(/[^a-zA-Z0-9]/g, '').substring(0, 10)}`,
-      title,
-      details,
-      priority,
-      status,
-      timeline,
-      fulfillmentOwner: user?.name || "Current User"
-    };
-
-    onUpdate({
-      ...lead,
-      requirements: [newRequirement, ...(lead.requirements || [])]
-    });
-
-    logAction({
-      userId: user?.id || "system",
-      userName: user ? user.name : "System",
-      userRole: (user?.role || "SYSTEM") as Role | "SYSTEM",
-      action: "requirement_added",
-      collection: "Requirements",
-      entityId: lead.id,
-      details: `Added requirement "${title}" for ${lead.company}`,
-      metadata: {
-        lead_status: lead.leadStage,
-        pipeline_stage: lead.leadStage,
-        requirementStatus: status,
-        company: lead.company,
-        department: lead.department,
-        poc: lead.poc,
-        leadOwner: lead.leadOwner
-      }
-    });
+    onUpdate(lead);
 
     setShowForm(false);
     setTitle("");
@@ -71,10 +39,11 @@ export default function RequirementTab({ lead, onUpdate }: { lead: Lead, onUpdat
   return (
     <div>
       <div className={styles["lead-tab-header"]}>
-        <h3 className={styles["lead-tab-title"]}>Requirement records</h3>
-        <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setShowForm(true)}>
+        {canAdd && (
+          <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setShowForm(true)}>
           + Add Requirement
         </button>
+        )}
       </div>
 
       {showForm && (
@@ -107,6 +76,7 @@ export default function RequirementTab({ lead, onUpdate }: { lead: Lead, onUpdat
                 <input type="text" className={ui["ui-input"]} placeholder="Details" value={details} onChange={e => setDetails(e.target.value)} />
               </div>
             </div>
+            {saveError && <div role="alert" className={styles["lead-field-error-text"]}>{saveError}</div>}
             <div className={ui["ui-modal-footer"]}>
               <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setShowForm(false)}>Cancel</button>
               <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={handleSave}>Save Requirement</button>

@@ -128,6 +128,14 @@ export const HANDLERS: Handler[] = [
   { key: 'UnreportedAbsenceDecision.userId', model: 'UnreportedAbsenceDecision', field: 'userId', fk: false, holds: 'id', action: 'DEL', history: true, retention: 'ATTENDANCE', sheet: 'Attendance Absence Decisions', appendOnly: true, note: 'Audit history; deleted only under the row-scoped trigger exception.' },
   { key: 'AbsenceReport.userId', model: 'AbsenceReport', field: 'userId', fk: false, holds: 'id', action: 'DEL', history: true, retention: 'ATTENDANCE', sheet: 'Attendance Absence Reports', note: 'Reports that the person informed HR of an absence.' },
   { key: 'LeaveRequest.userId', model: 'LeaveRequest', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: true, retention: 'LEAVE', sheet: 'Leave Requests', note: 'Pending leave was cancelled at archive.' },
+  // Sales CRM access (Phase 0B): the person's own configuration and audit go;
+  // actors on other people's rows move to the Deleted account principal.
+  { key: 'SalesCrmAccessProfile.userId', model: 'SalesCrmAccessProfile', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: false, sheet: 'Sales CRM Access', note: 'Own CRM access configuration (functions, scope, overrides cascade).' },
+  { key: 'SalesCrmAccessAudit.userId', model: 'SalesCrmAccessAudit', field: 'userId', fk: false, holds: 'id', action: 'DEL', history: true, sheet: 'Sales CRM Access', note: 'Audit trail about this person\'s CRM access.' },
+  { key: 'SalesCrmAccessRequest.targetUserId', model: 'SalesCrmAccessRequest', field: 'targetUserId', fk: false, holds: 'id', action: 'DEL', history: true, sheet: 'Sales CRM Access', note: 'Access requests about this person.' },
+  { key: 'SalesCrmAccessState.userId', model: 'SalesCrmAccessState', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: false, sheet: 'Sales CRM Access', note: 'Last CRM access state the person was notified about (bookkeeping).' },
+  { key: 'SalesCrmMember.userId', model: 'SalesCrmMember', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: false, sheet: 'Sales CRM Access', note: 'Own CRM membership row (allowlist); the change history stays in the access audit.' },
+  { key: 'UserInvitation.userId', model: 'UserInvitation', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: false, sheet: 'Account Invitations', note: 'Own password-setup links (hashes only).' },
   { key: 'UserWorkdayPolicyOverride.userId', model: 'UserWorkdayPolicyOverride', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: true, sheet: 'Workday Override', note: 'Own override.' },
   { key: 'EmployeeAttendanceProfile.userId', model: 'EmployeeAttendanceProfile', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: true, sheet: 'Attendance Profiles', note: 'Configuration, not an attendance record: not retention-protected. The initial profile is setup-only.' },
   { key: 'EmployeeDocument.userId', model: 'EmployeeDocument', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: true, sheet: 'Documents', note: 'Bytes archived; original removed by cleanup.' },
@@ -145,6 +153,13 @@ export const HANDLERS: Handler[] = [
     history: false, sheet: 'Lifecycle Operations', note: 'Lifecycle bookkeeping (no-history-v1 ignores it): earlier operations about the person; the running one is scrubbed by the service.',
   },
   { key: 'UserLegalHold.userId', model: 'UserLegalHold', field: 'userId', fk: false, holds: 'id', action: 'DEL', history: false, sheet: 'Legal Holds', note: 'Only released, rejected or withdrawn holds can exist here; an active or requested hold blocks deletion.' },
+
+  // Sales CRM schema C (WP-05): the person's own lead access and list layout.
+  { key: 'SalesCrmLeadAccessGrant.userId', model: 'SalesCrmLeadAccessGrant', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: true, sheet: 'Sales CRM Leads', note: 'Former-owner access the person held on leads; it ends with the account.' },
+  { key: 'SalesCrmLeadColumnPreference.userId', model: 'SalesCrmLeadColumnPreference', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: false, sheet: 'Sales CRM Leads', note: 'Personal lead-list column layout.' },
+
+  // Sales CRM schema D (WP-06): the person's own CRM inbox (historical notifications).
+  { key: 'SalesCrmNotification.targetUserId', model: 'SalesCrmNotification', field: 'targetUserId', fk: true, holds: 'id', action: 'DEL', history: true, sheet: 'Sales CRM Notifications', note: 'Own CRM notification history; never delivered.' },
 
   // Private Create Ticket presets. They describe nothing that happened, so they are not history.
   { key: 'QuickTicketTemplate.ownerUserId', model: 'QuickTicketTemplate', field: 'ownerUserId', fk: false, holds: 'id', action: 'DEL', history: false, sheet: 'Ticket Templates', note: 'The person\'s own private templates: archived in the workbook, then deleted.' },
@@ -226,6 +241,55 @@ export const HANDLERS: Handler[] = [
     key: `UserLegalHold.${field}`, model: 'UserLegalHold', field, fk: false, holds: 'id', action: 'REASSIGN', scope: others, history: true, sheet: 'Policies Acted On', note: 'Hold kept; the actor moves to the Deleted account principal.',
   })),
 
+  // Sales CRM schema A/B (WP-03/WP-04): required source actors on shared records.
+  // The foreign keys are ON DELETE RESTRICT and each column has an identity CHECK
+  // (Apex user or legacy user), so the actor moves to the Deleted account principal.
+  { key: 'SalesCrmMigrationBatch.operatorId', model: 'SalesCrmMigrationBatch', field: 'operatorId', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Sales CRM Migration', note: 'Migration batches the person ran; the required operator moves to the Deleted account principal.' },
+  ...([
+    ['SalesCrmFile', 'uploadedById', 'Sales CRM Files', 'Shared CRM file; the uploader moves to the Deleted account principal.'],
+    ['SalesCrmConfiguration', 'updatedById', 'Sales CRM Settings', 'Shared CRM configuration; the last updater moves to the Deleted account principal.'],
+    ['SalesCrmCompanyProfile', 'updatedById', 'Sales CRM Settings', 'Shared company profile; the last updater moves to the Deleted account principal.'],
+    ['SalesCrmClientActivity', 'createdById', 'Sales CRM Clients', 'Shared client history; the creator moves to the Deleted account principal.'],
+    ['SalesCrmClientFollowup', 'createdById', 'Sales CRM Clients', 'Shared client follow-up; the creator moves to the Deleted account principal.'],
+    ['SalesCrmClientNote', 'createdById', 'Sales CRM Clients', 'Shared client note (text kept); the author moves to the Deleted account principal.'],
+    ['SalesCrmTrainerActivity', 'createdById', 'Sales CRM Trainers', 'Shared trainer history; the creator moves to the Deleted account principal.'],
+    ['SalesCrmTrainerFeedback', 'createdById', 'Sales CRM Trainers', 'Shared trainer feedback (text kept); the author moves to the Deleted account principal.'],
+  ] as const).map(([model, field, sheet, note]): Handler => ({
+    key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet, note,
+  })),
+
+  // Sales CRM schema C (WP-05): required actors on shared lead records. The
+  // foreign keys are ON DELETE RESTRICT (and most carry an identity CHECK), so
+  // the actor moves to the Deleted account principal.
+  ...([
+    ['Lead', 'createdById', 'CRM', 'Shared lead; the creator moves to the Deleted account principal.'],
+    ['SalesCrmLeadNote', 'createdById', 'Sales CRM Leads', 'Shared lead note (text kept); the author moves to the Deleted account principal.'],
+    ['SalesCrmLeadAccessGrant', 'grantedById', 'Sales CRM Leads', 'Access granted to others stays; the grantor moves to the Deleted account principal.'],
+    ['SalesCrmOwnershipTransferRequest', 'requestedById', 'Sales CRM Ownership', 'Transfer history stays; the requester moves to the Deleted account principal.'],
+    ['SalesCrmOwnershipTransferRequest', 'fromOwnerId', 'Sales CRM Ownership', 'Transfer history stays; the previous owner moves to the Deleted account principal.'],
+    ['SalesCrmOwnershipTransferRequest', 'toOwnerId', 'Sales CRM Ownership', 'Transfer history stays; the proposed owner moves to the Deleted account principal.'],
+    ['SalesCrmOwnershipTransferApproval', 'approverId', 'Sales CRM Ownership', 'Approval decision stays; the approver moves to the Deleted account principal.'],
+    ['SalesCrmLeadOwnershipHistory', 'previousOwnerId', 'Sales CRM Ownership', 'Ownership history stays; the previous owner moves to the Deleted account principal.'],
+    ['SalesCrmLeadOwnershipHistory', 'newOwnerId', 'Sales CRM Ownership', 'Ownership history stays; the new owner moves to the Deleted account principal.'],
+    ['SalesCrmLeadOwnershipHistory', 'changedById', 'Sales CRM Ownership', 'Ownership history stays; who changed it moves to the Deleted account principal.'],
+  ] as const).map(([model, field, sheet, note]): Handler => ({
+    key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet, note,
+  })),
+
+  // Sales CRM schema D (WP-06): required source actors on shared pipeline
+  // records. RESTRICT foreign keys with an identity CHECK, so the actor moves to
+  // the Deleted account principal.
+  ...([
+    ['SalesCrmRequirementActivity', 'createdById', 'Sales CRM Requirements', 'Shared requirement timeline; the creator moves to the Deleted account principal.'],
+    ['SalesCrmRequirementNote', 'createdById', 'Sales CRM Requirements', 'Shared requirement note (text kept); the author moves to the Deleted account principal.'],
+    ['SalesCrmRequirementOwnershipHistory', 'newOwnerId', 'Sales CRM Requirements', 'Ownership history stays; the new owner moves to the Deleted account principal.'],
+    ['SalesCrmRequirementOwnershipHistory', 'changedById', 'Sales CRM Requirements', 'Ownership history stays; who changed it moves to the Deleted account principal.'],
+    ['SalesCrmImportBatch', 'importedById', 'Sales CRM Imports and Exports', 'Import history stays; the importer moves to the Deleted account principal.'],
+    ['SalesCrmExportLog', 'createdById', 'Sales CRM Imports and Exports', 'Export history stays; the exporter moves to the Deleted account principal.'],
+  ] as const).map(([model, field, sheet, note]): Handler => ({
+    key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet, note,
+  })),
+
   // ── 5. Shared records: clear optional references ──────────────────────────
   { key: 'Ticket.assignedToId', model: 'Ticket', field: 'assignedToId', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Tickets Assigned', note: 'Open tickets were closed or re-homed at archive.' },
   { key: 'Ticket.approverId', model: 'Ticket', field: 'approverId', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Tickets Approved', note: 'Pending approvals block archival.' },
@@ -285,10 +349,55 @@ export const HANDLERS: Handler[] = [
   ...(['createdById', 'approvedById', 'revokedById'] as const).map((field): Handler => ({
     key: `BusinessDayOverride.${field}`, model: 'BusinessDayOverride', field, fk: false, holds: 'id', action: 'NULL', history: true, sheet: 'Policies Acted On', note: 'Override kept.',
   })),
+  { key: 'SalesCrmAccessProfile.createdById', model: 'SalesCrmAccessProfile', field: 'createdById', fk: false, holds: 'id', action: 'REASSIGN', scope: (u) => ({ userId: { not: u.id } }), history: true, sheet: 'Sales CRM Access Acted On', note: 'Required actor moves to the Deleted account principal.' },
+  { key: 'SalesCrmAccessProfile.updatedById', model: 'SalesCrmAccessProfile', field: 'updatedById', fk: false, holds: 'id', action: 'REASSIGN', scope: (u) => ({ userId: { not: u.id } }), history: true, sheet: 'Sales CRM Access Acted On', note: 'Required actor moves to the Deleted account principal.' },
+  { key: 'SalesCrmAccessProfile.endedById', model: 'SalesCrmAccessProfile', field: 'endedById', fk: false, holds: 'id', action: 'REASSIGN', scope: (u) => ({ userId: { not: u.id } }), history: true, sheet: 'Sales CRM Access Acted On', note: 'Actor who ended access moves to the Deleted account principal.' },
+  { key: 'SalesCrmAccessAudit.actorId', model: 'SalesCrmAccessAudit', field: 'actorId', fk: false, holds: 'id', action: 'REASSIGN', scope: (u) => ({ userId: { not: u.id } }), history: true, sheet: 'Sales CRM Access Acted On', note: 'Audit actor moves to the Deleted account principal; the entry stays.' },
+  { key: 'SalesCrmMember.createdById', model: 'SalesCrmMember', field: 'createdById', fk: false, holds: 'id', action: 'REASSIGN', scope: (u) => ({ userId: { not: u.id } }), history: true, sheet: 'Sales CRM Access Acted On', note: 'Actor who added on a CRM membership row moves to the Deleted account principal; the membership and its access audit stay.' },
+  { key: 'SalesCrmMember.updatedById', model: 'SalesCrmMember', field: 'updatedById', fk: false, holds: 'id', action: 'REASSIGN', scope: (u) => ({ userId: { not: u.id } }), history: true, sheet: 'Sales CRM Access Acted On', note: 'Actor who last changed on a CRM membership row moves to the Deleted account principal; the membership and its access audit stay.' },
+  { key: 'SalesCrmAccessRequest.requestedById', model: 'SalesCrmAccessRequest', field: 'requestedById', fk: false, holds: 'id', action: 'REASSIGN', scope: (u) => ({ targetUserId: { not: u.id } }), history: true, sheet: 'Sales CRM Access Acted On', note: 'Required requester moves to the Deleted account principal.' },
+  { key: 'SalesCrmAccessRequest.decidedById', model: 'SalesCrmAccessRequest', field: 'decidedById', fk: false, holds: 'id', action: 'REASSIGN', scope: (u) => ({ targetUserId: { not: u.id } }), history: true, sheet: 'Sales CRM Access Acted On', note: 'Decider moves to the Deleted account principal.' },
+  { key: 'SalesCrmAccessRequest.cancelledById', model: 'SalesCrmAccessRequest', field: 'cancelledById', fk: false, holds: 'id', action: 'REASSIGN', scope: (u) => ({ targetUserId: { not: u.id } }), history: true, sheet: 'Sales CRM Access Acted On', note: 'Requester who cancelled moves to the Deleted account principal.' },
+  { key: 'UserInvitation.createdById', model: 'UserInvitation', field: 'createdById', fk: false, holds: 'id', action: 'NULL', scope: (u) => ({ userId: { not: u.id } }), history: true, sheet: 'Account Invitations', note: 'Administrator who sent another person\'s invitation; cleared, the invitation stays.' },
   { key: 'AppSetting.updatedBy', model: 'AppSetting', field: 'updatedBy', fk: false, holds: 'id', action: 'NULL', history: true, sheet: 'Policies Acted On', note: 'Audit pointer.' },
   { key: 'PolicyDocumentRevision.createdById', model: 'PolicyDocumentRevision', field: 'createdById', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Policies Acted On', note: 'Published policy history stays; its required author moves to the Deleted account principal.' },
   { key: 'PolicyDocumentRevision.publishedById', model: 'PolicyDocumentRevision', field: 'publishedById', fk: false, holds: 'id', action: 'NULL', history: true, sheet: 'Policies Acted On', note: 'Published policy history stays; its optional publisher reference is cleared.' },
   { key: 'RetentionRule.approvedById', model: 'RetentionRule', field: 'approvedById', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Policies Acted On', note: 'Rule kept.' },
+
+  // Sales CRM schema A (WP-03): the imported audit user is optional in the source
+  // and ON DELETE SET NULL here, with no identity CHECK (system events have no user).
+  { key: 'SalesCrmLegacyAuditLog.userId', model: 'SalesCrmLegacyAuditLog', field: 'userId', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Sales CRM Migration', note: 'Imported audit row stays; the resolved Apex user is cleared (the source id stays in legacyUserId).' },
+
+  // Sales CRM schema A/B (WP-03/WP-04): optional links, ON DELETE SET NULL, no identity CHECK.
+  ...([
+    ['SalesCrmLegacyUserMap', 'apexUserId', 'Sales CRM Migration', 'The source user stays unmatched; the Apex target is cleared.'],
+    ['SalesCrmLegacyUserMap', 'approvedById', 'Sales CRM Migration', 'Mapping kept; who approved it is cleared.'],
+    ['SalesCrmLegacyDepartmentMap', 'approvedById', 'Sales CRM Migration', 'Mapping kept; who approved it is cleared.'],
+    ['SalesCrmLegacyTeamMap', 'approvedById', 'Sales CRM Migration', 'Mapping kept; who approved it is cleared.'],
+    ['SalesCrmMigrationException', 'resolvedById', 'Sales CRM Migration', 'Exception kept; who resolved it is cleared.'],
+    ['SalesCrmDuplicateCandidate', 'reviewedById', 'Sales CRM Migration', 'Candidate kept; who reviewed it is cleared.'],
+    ['SalesCrmClient', 'ownerId', 'Sales CRM Clients', 'Client stays, unowned (the owner is optional in the source).'],
+    ['SalesCrmTrainer', 'ownerId', 'Sales CRM Trainers', 'Trainer stays, unowned (the owner is optional in the source).'],
+    ['SalesCrmVendor', 'ownerId', 'Sales CRM Master Data', 'Vendor stays, unowned (the owner is optional in the source).'],
+    ['SalesCrmServiceLine', 'ownerId', 'Sales CRM Master Data', 'Service line stays, unowned (the owner is optional in the source).'],
+    ['SalesCrmLeadMasterRecord', 'ownerId', 'Sales CRM Master Data', 'Lead master record stays, unowned (the owner is optional in the source).'],
+  ] as const).map(([model, field, sheet, note]): Handler => ({
+    key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'NULL', history: true, sheet, note,
+  })),
+
+  // Sales CRM schema D (WP-06): optional links, ON DELETE SET NULL, no identity CHECK.
+  ...([
+    ['Requirement', 'createdById', 'CRM', 'Shared requirement stays; the creator is cleared (optional in the source).'],
+    ['Requirement', 'transferredById', 'CRM', 'Shared requirement stays; who transferred it is cleared.'],
+    ['Requirement', 'sourcingConfirmedById', 'CRM', 'Shared requirement stays; who confirmed sourcing is cleared.'],
+    ['Requirement', 'sourcingLeadId', 'CRM', 'Shared requirement stays; the sourcing lead is cleared.'],
+    ['Deal', 'wonById', 'CRM', 'Deal stays; the won-by user is cleared (department and team attribution kept).'],
+    ['SalesCrmRequirementTrainer', 'reviewedById', 'Sales CRM Requirements', 'Trainer mapping stays; the reviewer is cleared.'],
+    ['SalesCrmRequirementOwnershipHistory', 'previousOwnerId', 'Sales CRM Requirements', 'Ownership history stays; the previous owner is cleared (optional in the source).'],
+    ['SalesCrmNotification', 'actorId', 'Sales CRM Notifications', 'Notifications to other people stay; the actor is cleared.'],
+  ] as const).map(([model, field, sheet, note]): Handler => ({
+    key: `${model}.${field}`, model, field, fk: true, holds: 'id', action: 'NULL', history: true, sheet, note,
+  })),
 
   // ── 6. Lifecycle foundation (Phase 1): clear optional references ──────────
   ...(['subjectUserId', 'resolvedApproverId', 'createdById'] as const).map((field): Handler => ({
@@ -347,7 +456,17 @@ export const HANDLERS: Handler[] = [
 export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
   HANDLERS.map((h) => h.key).filter((k) =>
     /^(LifecycleRemediationAttempt|FnfAdjustmentRequest|RetentionRuleProposal|RetentionRuleVersion|TransitionRequestKey|DepartmentTransferImpact|FnfAdjustment|ExitCase|ExitClearanceItem|FnfSettlement|EmploymentPeriod|UserSetupIssue|HierarchyAssignment|DepartmentTransfer|RoutingSnapshot|PolicyHealthIssue|PunchEvidenceReview|ReviewQueueAssignment|OrganizationReportingLine|AssetAllocation|AssetMobileSubscription|AssetRequest|AssetAuditEvent|AssetImportBatch)\./.test(k)
+    || /^SalesCrm(RequirementTrainer|RequirementActivity|RequirementNote|RequirementOwnershipHistory|ImportBatch|ExportLog|Notification)\./.test(k)
+    || /^SalesCrm(LeadNote|LeadAccessGrant|LeadColumnPreference|OwnershipTransferRequest|OwnershipTransferApproval|LeadOwnershipHistory)\./.test(k)
+    || /^SalesCrm(MigrationBatch|File|Configuration|CompanyProfile|LegacyUserMap|LegacyDepartmentMap|LegacyTeamMap|MigrationException|DuplicateCandidate|Client|ClientActivity|ClientFollowup|ClientNote|Trainer|TrainerActivity|TrainerFeedback|Vendor|ServiceLine|LeadMasterRecord)\./.test(k)
+    || /^SalesCrmLegacyAuditLog\./.test(k)
     || [
+      'Requirement.createdById',
+      'Requirement.transferredById',
+      'Requirement.sourcingConfirmedById',
+      'Requirement.sourcingLeadId',
+      'Deal.wonById',
+      'Lead.createdById',
       'LeaveRequest.fundingChangedById',
       'RetentionRule.createdById',
       'AttendanceMonthClose.unresolvedAcknowledgedById',
@@ -366,6 +485,73 @@ export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
  * excluded" from "never considered".
  */
 export const NOT_USER_REFERENCES: Record<string, string> = {
+  // Sales CRM schema D (WP-06): source-system user UUIDs and a lead link.
+  ...Object.fromEntries([
+    'Requirement.legacyOwnerId',
+    'Requirement.legacyCreatedById',
+    'Requirement.legacyTransferredById',
+    'Requirement.legacySourcingConfirmedById',
+    'Requirement.legacySourcingLeadId',
+    'Deal.legacyWonById',
+    'SalesCrmRequirementTrainer.legacyReviewedById',
+    'SalesCrmRequirementActivity.legacyCreatedById',
+    'SalesCrmRequirementNote.legacyCreatedById',
+    'SalesCrmRequirementOwnershipHistory.legacyPreviousOwnerId',
+    'SalesCrmRequirementOwnershipHistory.legacyNewOwnerId',
+    'SalesCrmRequirementOwnershipHistory.legacyChangedById',
+    'SalesCrmImportBatch.legacyImportedById',
+    'SalesCrmExportLog.legacyCreatedById',
+    'SalesCrmNotification.legacyActorId',
+  ].map((k) => [k, 'A Pre-Sales CRM source user UUID, not an Apex account; resolved only through SalesCrmLegacyUserMap.'])),
+  'SalesCrmNotification.leadId': 'Points at a lead (plain reference, no foreign key).',
+  // Sales CRM schema C (WP-05): source-system user UUIDs, lead links and labels.
+  ...Object.fromEntries([
+    'Lead.legacyOwnerId',
+    'Lead.legacyCreatedById',
+    'LeadActivity.legacyCreatedById',
+    'FollowUp.legacyCreatedById',
+    'SalesCrmLeadNote.legacyCreatedById',
+    'SalesCrmLeadAccessGrant.legacyUserId',
+    'SalesCrmLeadAccessGrant.legacyGrantedById',
+    'SalesCrmOwnershipTransferRequest.legacyRequestedById',
+    'SalesCrmOwnershipTransferRequest.legacyFromOwnerId',
+    'SalesCrmOwnershipTransferRequest.legacyToOwnerId',
+    'SalesCrmOwnershipTransferApproval.legacyApproverId',
+    'SalesCrmLeadOwnershipHistory.legacyPreviousOwnerId',
+    'SalesCrmLeadOwnershipHistory.legacyNewOwnerId',
+    'SalesCrmLeadOwnershipHistory.legacyChangedById',
+  ].map((k) => [k, 'A Pre-Sales CRM source user UUID, not an Apex account; resolved only through SalesCrmLegacyUserMap.'])),
+  ...Object.fromEntries([
+    'SalesCrmLeadPhone.leadId',
+    'SalesCrmLeadNote.leadId',
+    'SalesCrmLeadAccessGrant.leadId',
+    'SalesCrmOwnershipTransferRequest.leadId',
+    'SalesCrmLeadOwnershipHistory.leadId',
+  ].map((k) => [k, 'Points at a lead.'])),
+  'Lead.groupOwner': 'A sales group label from the source (for example "Group A"), not a person reference.',
+  'LeadActivity.actorDepartmentId': 'Points at the department the actor acted for.',
+  'LeadActivity.actorTeamId': 'Points at the team the actor acted for.',
+  // Sales CRM schema A/B (WP-03/WP-04): source-system identifiers. They hold a
+  // Pre-Sales CRM user UUID, never an Apex account id or employee code, and are
+  // resolved only through SalesCrmLegacyUserMap.
+  ...Object.fromEntries([
+    'SalesCrmFile.legacyUploadedById',
+    'SalesCrmConfiguration.legacyUpdatedById',
+    'SalesCrmCompanyProfile.legacyUpdatedById',
+    'SalesCrmLegacyUserMap.legacyUserId',
+    'SalesCrmClient.legacyOwnerId',
+    'SalesCrmTrainer.legacyOwnerId',
+    'SalesCrmClientActivity.legacyCreatedById',
+    'SalesCrmClientFollowup.legacyCreatedById',
+    'SalesCrmClientNote.legacyCreatedById',
+    'SalesCrmTrainerActivity.legacyCreatedById',
+    'SalesCrmTrainerFeedback.legacyCreatedById',
+    'SalesCrmVendor.legacyOwnerId',
+    'SalesCrmServiceLine.legacyOwnerId',
+    'SalesCrmLeadMasterRecord.legacyOwnerId',
+  ].map((k) => [k, 'A Pre-Sales CRM source user UUID, not an Apex account; resolved only through SalesCrmLegacyUserMap.'])),
+  'SalesCrmLegacyAuditLog.legacyUserId': 'A Pre-Sales CRM source user UUID, not an Apex account; resolved only through SalesCrmLegacyUserMap.',
+  'SalesCrmLegacyAuditLog.userAgent': 'A browser string.',
   'ExitClearanceItem.ownerCapability': 'A capability label (TEAM_LEAD, DEPT_MANAGER, HR, ADMIN), not a person.',
   'AttendancePolicy.supersededById': 'Points at the superseding policy version.',
   'ShiftPolicy.supersededById': 'Points at the superseding policy version.',

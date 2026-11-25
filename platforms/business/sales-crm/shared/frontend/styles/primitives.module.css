@@ -343,6 +343,14 @@
   gap: var(--space-3);
 }
 
+/* WP-20 S7: modal action buttons (every footer, including raw .ui-modal ones) are at least 44 x 44px below 1024px. */
+@media (max-width: 1023px) {
+  .ui-modal-footer .ui-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 @keyframes modalFadeIn {
   from { opacity: 0; }
   to { opacity: 1; }

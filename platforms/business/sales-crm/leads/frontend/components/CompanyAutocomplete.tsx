@@ -1,22 +1,12 @@
 "use client";
 
-// Sales CRM — Company autocomplete
-// Adapted from intern source (src/components/ui/CompanyAutocomplete.tsx).
-// The intern version has a second search path ("external"/Clearbit search)
-// gated behind process.env.NEXT_PUBLIC_COMPANY_EXTERNAL_AUTOCOMPLETE_ENABLED
-// that calls clearbit-service.ts, which in turn hits intern's own
-// /api/companies/external-suggestions route. That route was never mounted
-// in Apex (excluded from the very first Phase 1 inspection), and this env
-// var is never set here, so that whole path is structurally unreachable —
-// not simplified for convenience, removed because it cannot work: keeping
-// the import would either break the build (no clearbit-service.ts ported)
-// or silently 404 if someone later set the flag. Local company search +
-// manual "add as new company" (LocalStorageCompanyRepository, already
-// ported) is the only path that was ever reachable in this environment.
+// Sales CRM — Company autocomplete.
+// Searches the CRM's company (client master) records through the WP-08 endpoints and can add a new company.
+// The source CRM's external (Clearbit) suggestion path was never reachable in Apex and is not ported.
 
 import { useState, useEffect, useRef, useId } from "react";
-import { CompanyMaster } from "@apex/sales-crm-shared";
-import { LocalStorageCompanyRepository } from "../lib/company/company-repository";
+import { classifyCrmError } from "@apex/sales-crm-shared";
+import { CompanyChoice, resolveCompanyId, searchCompanyChoices } from "../lib/company/company-lookup";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -27,18 +17,14 @@ interface CompanyAutocompleteProps {
 
 export default function CompanyAutocomplete({ value, onChange }: CompanyAutocompleteProps) {
     const [inputValue, setInputValue] = useState(value.companyName || "");
-    const [internalResults, setInternalResults] = useState<CompanyMaster[]>([]);
+    const [internalResults, setInternalResults] = useState<CompanyChoice[]>([]);
+    const [lookupError, setLookupError] = useState("");
     const [isOpen, setIsOpen] = useState(false);
     const [activeIndex, setActiveIndex] = useState(-1);
 
     const wrapperRef = useRef<HTMLDivElement>(null);
-    const repoRef = useRef(new LocalStorageCompanyRepository());
 
     const listboxId = useId();
-
-    useEffect(() => {
-        repoRef.current.seed();
-    }, []);
 
     useEffect(() => {
         // Clear companyId if user starts typing something else after selection
@@ -59,35 +45,37 @@ export default function CompanyAutocomplete({ value, onChange }: CompanyAutocomp
     }, []);
 
     useEffect(() => {
+        let cancelled = false;
         const timeoutId = setTimeout(() => {
             if (inputValue.length >= 2 && (!value.companyId || inputValue !== value.companyName)) {
-                const results = repoRef.current.search(inputValue);
-                setInternalResults(results);
-                setIsOpen(true);
+                searchCompanyChoices(inputValue)
+                    .then((results) => { if (!cancelled) { setInternalResults(results); setLookupError(""); setIsOpen(true); } })
+                    .catch((error) => { if (!cancelled) { setInternalResults([]); setLookupError(classifyCrmError(error).message); setIsOpen(true); } });
             } else if (inputValue.length < 2) {
                 setInternalResults([]);
                 setIsOpen(false);
             }
         }, 300);
 
-        return () => clearTimeout(timeoutId);
+        return () => { cancelled = true; clearTimeout(timeoutId); };
     }, [inputValue, value.companyName, value.companyId]);
 
-    const handleSelectInternal = (company: CompanyMaster) => {
-        setInputValue(company.displayName);
-        onChange({ companyName: company.displayName, companyId: company.id });
-        setIsOpen(false);
+    // A company that only appears in older leads is added to the client master first, so the lead can point at it.
+    const choose = async (choice: Pick<CompanyChoice, "id" | "displayName" | "domain">) => {
+        setLookupError("");
+        try {
+            const companyId = await resolveCompanyId(choice);
+            setInputValue(choice.displayName);
+            onChange({ companyName: choice.displayName, companyId });
+            setIsOpen(false);
+        } catch (error) {
+            setLookupError(classifyCrmError(error).message);
+        }
     };
 
-    const handleManualAdd = () => {
-        const newCompany = repoRef.current.save({
-            displayName: inputValue,
-            source: "manual"
-        });
-        setInputValue(newCompany.displayName);
-        onChange({ companyName: newCompany.displayName, companyId: newCompany.id });
-        setIsOpen(false);
-    };
+    const handleSelectInternal = (company: CompanyChoice) => { void choose(company); };
+
+    const handleManualAdd = () => { void choose({ id: null, displayName: inputValue.trim() }); };
 
     const totalItems = internalResults.length + 1; // +1 for the manual-add action
 
@@ -143,6 +131,7 @@ export default function CompanyAutocomplete({ value, onChange }: CompanyAutocomp
                     className={styles["company-autocomplete-list"]}
                     role="listbox"
                 >
+                    {lookupError && <li role="presentation" className={styles["lead-field-error-text"]}>{lookupError}</li>}
                     {internalResults.length > 0 && (
                         <li className={styles["company-autocomplete-group"]} role="presentation">CRM Company</li>
                     )}
@@ -150,7 +139,7 @@ export default function CompanyAutocomplete({ value, onChange }: CompanyAutocomp
                     {internalResults.map((company, idx) => (
                         <li
                             id={`${listboxId}-option-${idx}`}
-                            key={company.id}
+                            key={company.id ?? `name-${company.displayName}`}
                             className={`${styles["company-autocomplete-item"]} ${activeIndex === idx ? styles["company-autocomplete-item--active"] : ""}`}
                             role="option"
                             aria-selected={activeIndex === idx}

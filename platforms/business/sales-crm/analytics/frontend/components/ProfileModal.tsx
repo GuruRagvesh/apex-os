@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { ReportProfile } from "@apex/sales-crm-shared/lib/analytics-store";
-import { Role } from "@apex/sales-crm-shared";
+import { Role, ROLE_LABELS } from "@apex/sales-crm-shared";
 import styles from "../styles/analytics.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -51,11 +51,7 @@ export default function ProfileModal({ profile, onClose, onSave }: ProfileModalP
           <div className={`${ui["ui-form-group"]} ${styles["analytics-mt-md"]}`}>
             <label className={ui["ui-label"]}>Target Role</label>
             <select className={ui["ui-input"]} value={role} onChange={(e) => setRole(e.target.value as Role)}>
-              <option value={Role.SUPERADMIN}>Superadmin</option>
-              <option value={Role.ADMIN}>Admin</option>
-              <option value={Role.MANAGER}>Manager</option>
-              <option value={Role.TL}>Team Leader</option>
-              <option value={Role.EMPLOYEE}>Employee</option>
+              {[Role.SUPERADMIN, Role.ADMIN, Role.MANAGER, Role.TL, Role.EMPLOYEE].map((r) => (<option key={r} value={r}>{ROLE_LABELS[r]}</option>))}
             </select>
           </div>
           <div className={`${ui["ui-form-group"]} ${styles["analytics-mt-md"]}`}>

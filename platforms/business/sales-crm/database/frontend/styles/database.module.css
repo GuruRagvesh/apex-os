@@ -32,8 +32,14 @@
 
 .db-header-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
+}
+
+/* The Export and Import buttons are touch targets below 1024px (WP-15). */
+@media (max-width: 1023px) {
+  .db-header-actions button { min-height: 44px; }
 }
 
 /* Sections */
@@ -612,3 +618,7 @@
     width: 220px;
   }
 }
+.db-record-view { display: inline-flex; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
+.db-record-view button { min-height: 36px; padding: var(--space-2) var(--space-3); border: 0; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
+.db-record-view button[aria-pressed="true"] { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; }
+.db-record-view button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }

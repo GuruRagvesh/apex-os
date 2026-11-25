@@ -46,6 +46,9 @@ export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL
   ? `${process.env.NEXT_PUBLIC_API_URL.replace(/\/api\/?$/, '')}/api`
   : 'http://localhost:3001/api';
 
+/** Window event fired when the backend refuses a request with a SALES_CRM_* code. */
+export const SALES_CRM_FORBIDDEN_EVENT = 'apex:sales-crm-forbidden';
+
 export const api = axios.create({
   baseURL: API_BASE_URL,
   headers: { 'Content-Type': 'application/json' },
@@ -92,6 +95,13 @@ api.interceptors.response.use(
     const retryAfterMs = parseRetryAfterMs(error.response?.headers?.['retry-after'])
       ?? parseRetryAfterMs(data?.retryAfterSeconds != null ? String(data.retryAfterSeconds) : undefined);
     if (error.response?.status === 403) {
+      // Sales CRM entitlement changed mid-session (revoked, expired, functions
+      // removed). Announce it; the Sales CRM workspace listens, re-reads the
+      // entitlement and decides whether to leave. Transport only: no store,
+      // no redirect here.
+      if (typeof window !== 'undefined' && typeof data?.code === 'string' && data.code.startsWith('SALES_CRM_')) {
+        try { window.dispatchEvent(new CustomEvent(SALES_CRM_FORBIDDEN_EVENT, { detail: { code: data.code } })); } catch { /* old browsers */ }
+      }
       return Promise.reject({ ...data, status, retryAfterMs, message: data?.message || 'You do not have permission to perform this action.' });
     }
     if (Array.isArray(data?.message)) {

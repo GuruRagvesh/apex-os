@@ -15,7 +15,6 @@ import {
   X,
   UserPlus,
   Plus,
-  ExternalLink,
   AlertCircle,
   UserMinus,
   UserX,
@@ -24,6 +23,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
+import { DepartmentSalesCrmDefault } from './DepartmentSalesCrmDefault';
 import { DepartmentTeamsPanel, TeamActionButtons, TEAM_MANAGE_ROLES, useDepartmentTeamMembership } from '@apex/workforce-teams/components/DepartmentTeams';
 import { teamsApi } from '@apex/workforce-teams/api';
 
@@ -549,6 +549,8 @@ export default function DepartmentDetailScreen() {
           );
         })()}
       </div>
+
+      {isAdmin && <DepartmentSalesCrmDefault departmentId={dept.id} />}
 
       {/* Add Member Modal */}
       {showAddMember && (

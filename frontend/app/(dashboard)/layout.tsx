@@ -94,7 +94,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // without a confirmed session, so route protection is unchanged.
   if (!hasHydrated || !isAuthenticated) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
+      // Some browser extensions add private attributes (for example `rtrvr-ls`)
+      // to the first visible application node before React hydrates it. The
+      // spinner has no dynamic server/client attributes of its own, so ignore
+      // only that external mutation here instead of hiding warnings throughout
+      // the authenticated dashboard tree.
+      <div suppressHydrationWarning className="flex items-center justify-center min-h-screen">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
       </div>
     );

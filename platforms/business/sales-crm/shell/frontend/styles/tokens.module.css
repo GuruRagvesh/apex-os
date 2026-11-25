@@ -27,7 +27,22 @@
      ported yet — Step 3+)
    ============================================================ */
 
+/* ============================================================
+   Document canvas (see lib/canvas.ts)
+   Applied to <html> only while a Sales CRM page is mounted: the page behind the CRM surface, the native scrollbar track and the
+   overscroll area take the CRM theme instead of Apex OS's global background. Colours are the CRM tokens' own values (--color-bg,
+   --color-surface-muted, --color-text-secondary for each theme); the canvas test keeps them equal. The selectors carry a local
+   class so CSS Modules accept them, and they match nothing once the hook removes the class on leaving the CRM.
+   ============================================================ */
+html.crmCanvasLight { background-color: #F5F7FA; color-scheme: light; scrollbar-color: #475569 #F8FAFC; }
+html.crmCanvasLight body { background-color: #F5F7FA; }
+html.crmCanvasDark { background-color: #0F1117; color-scheme: dark; scrollbar-color: #94A3B8 #161922; }
+html.crmCanvasDark body { background-color: #0F1117; }
+
 .salesCrmRoot {
+  /* Every nested scroller inherits this: a readable thumb and a quiet track from the active theme's tokens. */
+  scrollbar-color: var(--color-text-secondary) var(--color-surface-muted);
+
   /* ---- Primary (Indigo) ---- */
   --color-primary:         #4F46E5;
   --color-primary-hover:   #4338CA;
@@ -193,6 +208,31 @@
   --shadow-md:  0 4px 6px rgba(0,0,0,0.4);
   --shadow-lg:  0 10px 15px rgba(0,0,0,0.5);
   --shadow-xl:  0 20px 25px rgba(0,0,0,0.5);
+}
+
+/* Apex OS can remain in its global dark theme while this workspace is explicitly
+   switched to light. The global theme intentionally styles every form control
+   with `!important`, so the CRM boundary must reassert its own light palette at
+   the same strength. Keeping this here makes the correction apply to every CRM
+   page and to native select option popovers, without leaking into Apex OS. */
+.salesCrmRoot[data-salescrm-theme="light"] :global(input:not([type="checkbox"]):not([type="radio"]):not([type="range"])),
+.salesCrmRoot[data-salescrm-theme="light"] :global(select),
+.salesCrmRoot[data-salescrm-theme="light"] :global(textarea) {
+  background-color: var(--color-surface) !important;
+  color: var(--color-text-primary) !important;
+  border-color: var(--color-border) !important;
+  color-scheme: light;
+}
+
+.salesCrmRoot[data-salescrm-theme="light"] :global(input::placeholder),
+.salesCrmRoot[data-salescrm-theme="light"] :global(textarea::placeholder) {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+.salesCrmRoot[data-salescrm-theme="light"] :global(option) {
+  background-color: var(--color-surface);
+  color: var(--color-text-primary);
 }
 
 .salesCrmRoot :global(::-webkit-scrollbar) {

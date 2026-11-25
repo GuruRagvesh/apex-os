@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { ColumnConfig, logAction, useAuth } from "@apex/sales-crm-shared";
+import { ColumnConfig } from "@apex/sales-crm-shared";
 import { X, ArrowUp, ArrowDown, Plus, Trash2 } from "lucide-react";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -17,8 +17,6 @@ export default function ColumnManager({
   setColumns,
   onClose,
 }: ColumnManagerProps) {
-  const { user } = useAuth();
-
   const [newColLabel, setNewColLabel] = useState("");
   const [newColType, setNewColType] = useState<
     "text" | "number" | "date" | "select"
@@ -44,15 +42,6 @@ export default function ColumnManager({
     ];
     setColumns(newCols);
 
-    logAction({
-      userId: user?.id || "system",
-      userName: user?.name || "System",
-      userRole: user?.role || "SYSTEM",
-      action: "column_reorder",
-      collection: "Leads",
-      details: `Reordered column "${columns[index].label}" up`,
-      metadata: { columnId: columns[index].id, newIndex: index - 1 },
-    });
   };
 
   const moveDown = (index: number) => {
@@ -64,15 +53,6 @@ export default function ColumnManager({
     ];
     setColumns(newCols);
 
-    logAction({
-      userId: user?.id || "system",
-      userName: user?.name || "System",
-      userRole: user?.role || "SYSTEM",
-      action: "column_reorder",
-      collection: "Leads",
-      details: `Reordered column "${columns[index].label}" down`,
-      metadata: { columnId: columns[index].id, newIndex: index + 1 },
-    });
   };
 
   const toggleVisibility = (index: number) => {
@@ -83,18 +63,6 @@ export default function ColumnManager({
     };
     setColumns(newCols);
 
-    logAction({
-      userId: user?.id || "system",
-      userName: user?.name || "System",
-      userRole: user?.role || "SYSTEM",
-      action: "column_visibility_toggle",
-      collection: "Leads",
-      details: `${newCols[index].visible ? "Showed" : "Hid"} column "${columns[index].label}"`,
-      metadata: {
-        columnId: columns[index].id,
-        visible: newCols[index].visible,
-      },
-    });
   };
 
   const deleteColumn = (index: number) => {
@@ -104,15 +72,6 @@ export default function ColumnManager({
     const newCols = columns.filter((_, i) => i !== index);
     setColumns(newCols);
 
-    logAction({
-      userId: user?.id || "system",
-      userName: user?.name || "System",
-      userRole: user?.role || "SYSTEM",
-      action: "custom_column_delete",
-      collection: "Leads",
-      details: `Deleted custom column "${colToDelete.label}"`,
-      metadata: { columnId: colToDelete.id },
-    });
   };
 
   const handleAddCustomColumn = () => {
@@ -150,15 +109,6 @@ export default function ColumnManager({
 
     setColumns([...columns, newCol]);
 
-    logAction({
-      userId: user?.id || "system",
-      userName: user?.name || "System",
-      userRole: user?.role || "SYSTEM",
-      action: "custom_column_create",
-      collection: "Leads",
-      details: `Created custom column "${newCol.label}" (${newCol.type})`,
-      metadata: { columnId: newCol.id, type: newCol.type },
-    });
 
     setNewColLabel("");
     setNewColType("text");

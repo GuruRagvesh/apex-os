@@ -40,7 +40,9 @@ async function bootstrap() {
     origin: corsOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-View-Scope'],
+    // Sales CRM uses the idempotency key for retried writes; the Apex top-bar
+    // department scope is carried by X-View-Scope. Keep the list explicit.
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Idempotency-Key', 'X-View-Scope'],
     // The web app is on another origin; without this the browser hides
     // Retry-After from it and a database-outage 503 is retried too soon.
     exposedHeaders: [REQUEST_ID_HEADER, 'Retry-After'],

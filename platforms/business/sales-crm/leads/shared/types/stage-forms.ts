@@ -13,7 +13,8 @@ export type StageFieldType =
   | "date"
   | "time"
   | "number"
-  | "owner";
+  | "owner"
+  | "sourcing-owner";
 
 export interface StageFieldConfig {
   key: string;
@@ -29,7 +30,19 @@ export interface StageFieldConfig {
     field: string;
     equals: string;
   };
+  /**
+   * The field captures a requirement while the stage changes (WP-12). It is offered only to people whose entitlement includes
+   * `requirements.manage`, and the requirement is created in the same server transaction as the stage change. Leaving the
+   * title blank changes the stage without one.
+   */
+  captures?: "requirement";
 }
+
+/** The stage-detail keys that capture a requirement. They are sent only together with a non-blank title. */
+export const REQUIREMENT_CAPTURE_FIELD_KEYS = ["requirementTitle", "requirementDetails", "requirementPriority", "fulfillmentOwner"] as const;
+
+/** The title limit the server enforces for a captured requirement. */
+export const REQUIREMENT_TITLE_MAX = 250;
 
 export interface ScheduledActionConfig {
   dateField: string;
@@ -141,6 +154,15 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     ],
     scheduledAction: { dateField: "meetingDate", timeField: "meetingTime", followupType: "Meeting", noteField: "meetingAgenda" }
   },
+  "Level 3(A)": {
+    stage: "Level 3(A)",
+    title: "Level 3(A) - Requirement received before meeting",
+    fields: [
+      { key: "requirementTitle", label: "Requirement Title", type: "text", required: false, fullWidth: true, captures: "requirement" },
+      { key: "requirementDetails", label: "Requirement Details/Description", type: "textarea", required: false, fullWidth: true, captures: "requirement" },
+      { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: false, captures: "requirement" }
+    ]
+  },
   "Level 4": {
     stage: "Level 4",
     title: "Level 4 - Meeting completed",
@@ -155,10 +177,19 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     stage: "Level 4(A)",
     title: "Level 4(A) - Requirement received, fulfillment in progress",
     fields: [
-      { key: "requirementTitle", label: "Requirement Title", type: "text", required: true, fullWidth: true },
-      { key: "requirementDetails", label: "Requirement Details", type: "textarea", required: true, fullWidth: true },
-      { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: true },
-      { key: "fulfillmentOwner", label: "Fulfillment Owner", type: "owner", required: true }
+      { key: "requirementTitle", label: "Requirement Title", type: "text", required: false, fullWidth: true, captures: "requirement" },
+      { key: "requirementDetails", label: "Requirement Details", type: "textarea", required: false, fullWidth: true, captures: "requirement" },
+      { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: false, captures: "requirement" },
+      { key: "fulfillmentOwner", label: "Fulfillment Owner", type: "sourcing-owner", required: false, fullWidth: true, captures: "requirement" }
+    ]
+  },
+  "Level 4(B)": {
+    stage: "Level 4(B)",
+    title: "Level 4(B) - Training Confirmed",
+    fields: [
+      { key: "confirmedDate", label: "Confirmed Date", type: "date", datePolicy: "today-or-past", required: true },
+      { key: "confirmationNote", label: "Confirmation Note", type: "textarea", required: true, fullWidth: true },
+      { key: "confirmedBy", label: "Confirmed By", type: "text", required: true }
     ]
   },
   "Level 5": {

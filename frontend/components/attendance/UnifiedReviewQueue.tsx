@@ -178,10 +178,72 @@ const detailLabels: Record<string, string> = {
   reasonCode: 'Reason code', reference: 'Reference', kind: 'Adjustment kind', direction: 'Direction', amount: 'Amount', currency: 'Currency',
 };
 
-const hiddenDetailKeys = new Set(['policyCorrectionType', 'currentFingerprint', 'createdById', 'requestedById', 'proposedById']);
+const hiddenDetailKeys = new Set(['policyCorrectionType', 'currentFingerprint', 'createdById', 'requestedById', 'proposedById', 'current', 'proposed', 'decisionReason']);
 const timeDetailKeys = new Set(['requestedIn', 'requestedOut', 'currentIn', 'currentOut', 'occurredAt']);
 
+const CRM_FUNCTION_LABEL: Record<string, string> = {
+  CLIENT_MEETING: 'Client Meeting', DEAL_CLOSING: 'Deal Closing', DELIVERY_OPERATION: 'Delivery Operation', FOLLOW_UP: 'Follow-up',
+  LEADERSHIP: 'Leadership', PRE_SALES: 'Pre-Sales', SALES: 'Sales', SOURCING: 'Sourcing', SYSTEM_ADMINISTRATION: 'System Administration',
+};
+const CRM_STATUS_LABEL: Record<string, string> = {
+  ACTIVE: 'Active', NOT_GRANTED: 'Not granted', SCHEDULED: 'Scheduled', EXPIRED: 'Expired', EXPLICIT_DENY: 'Denied', ACCOUNT_INACTIVE: 'Account inactive',
+};
+const crmFunctions = (value: unknown) => (Array.isArray(value) && value.length ? value.map((f) => CRM_FUNCTION_LABEL[String(f)] ?? String(f)).join(', ') : 'None');
+const crmDate = (value: unknown) => (value ? formatDate(String(value)) : 'Not set');
+
+/** One side of the Sales CRM access comparison (backend snapshot). */
+function CrmAccessSide({ title, snap }: { title: string; snap: any }) {
+  return (
+    <div className="min-w-0 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{title}</div>
+      <dl className="mt-2 space-y-1.5 text-sm">
+        <div><dt className="sr-only">Access</dt><dd className="font-semibold text-slate-950 dark:text-white">{snap?.hasWorkspaceAccess ? 'Has workspace access' : 'No workspace access'}</dd></div>
+        <div><dt className="inline text-slate-500">Status: </dt><dd className="inline text-slate-900 dark:text-slate-100">{CRM_STATUS_LABEL[snap?.status] ?? snap?.status ?? dash}</dd></div>
+        <div><dt className="inline text-slate-500">Functions: </dt><dd className="inline text-slate-900 dark:text-slate-100">{crmFunctions(snap?.functions)}</dd></div>
+        <div><dt className="inline text-slate-500">Visibility: </dt><dd className="inline text-slate-900 dark:text-slate-100">{snap?.scope?.level ?? dash}{snap?.scope?.overridden ? ' (override)' : ''}</dd></div>
+        {(snap?.startsAt || snap?.expiresAt) && <div><dt className="inline text-slate-500">Dates: </dt><dd className="inline text-slate-900 dark:text-slate-100">{crmDate(snap?.startsAt)} to {snap?.expiresAt ? crmDate(snap.expiresAt) : 'no expiry'}</dd></div>}
+      </dl>
+    </div>
+  );
+}
+
+/** Sales CRM Access Request: requested change, then current against proposed. */
+function SalesCrmRequestDetails({ item, compact = false }: { item: UnifiedReviewItem; compact?: boolean }) {
+  const d = item.details as Record<string, any>;
+  const summary = d.removal
+    ? 'Remove explicit Sales CRM access settings'
+    : `${d.requestedMode === 'DENY' ? 'Deny access' : d.requestedMode === 'DERIVED' ? 'Department access with functions' : 'Grant access'}: ${crmFunctions(d.requestedFunctions)}`;
+  if (compact) {
+    return (
+      <div className="text-sm">
+        <div className="font-semibold text-slate-950 dark:text-slate-100">{summary}</div>
+        <div className="text-xs text-slate-500">Requested by {d.requestedByName ?? 'a manager'}</div>
+      </div>
+    );
+  }
+  const scope = d.requestedScopeLevel
+    ? `${d.requestedScopeLevel}${d.requestedDepartments?.length ? `: ${d.requestedDepartments.join(', ')}` : ''}${d.requestedTeams?.length ? `: ${d.requestedTeams.join(', ')}` : ''}`
+    : 'Role default';
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-x-5 gap-y-2 text-sm">
+        <div className="col-span-2"><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Requested change</div><div className="font-semibold text-slate-950 dark:text-slate-100">{summary}</div></div>
+        <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Requested by</div><div className="font-semibold text-slate-950 dark:text-slate-100">{d.requestedByName ?? dash}</div></div>
+        <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Visibility</div><div className="font-semibold text-slate-950 dark:text-slate-100">{scope}</div></div>
+        <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Starts</div><div className="font-semibold text-slate-950 dark:text-slate-100">{crmDate(d.requestedStartsAt)}</div></div>
+        <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Expires</div><div className="font-semibold text-slate-950 dark:text-slate-100">{d.requestedExpiresAt ? crmDate(d.requestedExpiresAt) : 'No expiry'}</div></div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <CrmAccessSide title="Current access" snap={d.current} />
+        <CrmAccessSide title="After approval" snap={d.proposed} />
+      </div>
+      {d.decisionReason && <p className="text-xs text-slate-500">Decision note: {String(d.decisionReason)}</p>}
+    </div>
+  );
+}
+
 function RequestDetails({ item, compact = false }: { item: UnifiedReviewItem; compact?: boolean }) {
+  if (item.requestType === 'SALES_CRM_ACCESS_REQUEST') return <SalesCrmRequestDetails item={item} compact={compact} />;
   const entries = Object.entries(item.details).filter(([key]) => !hiddenDetailKeys.has(key));
   const ordered = item.requestType === 'ATTENDANCE_CORRECTION'
     ? ['requestedIn', 'requestedOut', 'currentIn', 'currentOut'].map((key) => [key, item.details[key]] as const)
@@ -423,6 +485,7 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
   const [grantedStatus, setGrantedStatus] = useState<GrantedAttendanceStatus | ''>('');
   const isPending = item.status === 'PENDING';
   const statusCorrection = needsGrantedStatus(item);
+  const crmRequest = item.requestType === 'SALES_CRM_ACCESS_REQUEST';
   const [consoleLeft, setConsoleLeft] = useState(0);
   useLayoutEffect(() => {
     const main = document.getElementById('apex-main-content');
@@ -454,6 +517,9 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
       // A decided correction can change official attendance: refresh every
       // view of it, the Monthly Register included.
       await refreshAttendanceViews(queryClient);
+      // An approved Sales CRM request may change the reviewer's own view of
+      // someone's access; keep the access panels fresh.
+      if (crmRequest) await queryClient.invalidateQueries({ queryKey: ['sales-crm-access'] });
       toast.success(action === 'APPROVE' ? 'Request approved' : 'Request rejected');
       onClose();
     },
@@ -491,10 +557,11 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
               <RequestDetails item={item} />
             </div>
           </div>
-          {isPending ? <div><label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Decision note</label><textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} placeholder="Add a decision note" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" /></div> : <div className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700"><span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Final status</span><StatusPill item={item} /></div>}
+          {crmRequest && item.employee && <a href={`/users/${item.employee.id}`} className="self-start text-sm font-semibold text-blue-700 underline dark:text-blue-300">Open employee profile and Sales CRM history</a>}
+          {isPending ? <div><label className="text-xs font-semibold uppercase tracking-wide text-slate-500">{crmRequest ? 'Decision note (required to reject)' : 'Decision note'}</label><textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} placeholder="Add a decision note" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" /></div> : <div className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700"><span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Final status</span><StatusPill item={item} /></div>}
           {isPending && statusCorrection && <div><label htmlFor={`granted-status-${item.id}`} className="text-xs font-semibold uppercase tracking-wide text-slate-500">Status to grant on approval</label><select id={`granted-status-${item.id}`} name="grantedStatus" value={grantedStatus} onChange={(event) => setGrantedStatus(event.target.value as GrantedAttendanceStatus | '')} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"><option value="">Choose a status</option>{GRANTED_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select><p className="mt-1 text-xs text-slate-500">If the day cannot take this status (leave, holiday, weekly off, or not yet evaluated), the approval is held for HR instead of changing attendance.</p></div>}
           {isPending && <div className="mt-auto flex flex-wrap justify-end gap-3 pt-2">
-              <button type="button" disabled={decision.isPending} onClick={() => decision.mutate('REJECT')} className="rounded-lg border border-red-500 px-5 py-2.5 font-semibold text-red-600 transition hover:bg-red-600 hover:text-white hover:shadow-[0_0_16px_rgba(220,38,38,0.45)] disabled:opacity-50">Reject</button>
+              <button type="button" disabled={decision.isPending || (crmRequest && note.trim().length < 3)} title={crmRequest && note.trim().length < 3 ? 'Enter a reason to reject' : undefined} onClick={() => decision.mutate('REJECT')} className="rounded-lg border border-red-500 px-5 py-2.5 font-semibold text-red-600 transition hover:bg-red-600 hover:text-white hover:shadow-[0_0_16px_rgba(220,38,38,0.45)] disabled:opacity-50">Reject</button>
               <button type="button" onClick={() => setShowTransfer((value) => !value)} className="rounded-lg bg-blue-600 px-5 py-2.5 font-semibold text-white transition hover:bg-blue-700 hover:shadow-[0_0_16px_rgba(37,99,235,0.4)]">Transfer To</button>
               <button type="button" disabled={decision.isPending || (statusCorrection && !grantedStatus)} title={statusCorrection && !grantedStatus ? 'Choose the status to grant first' : undefined} onClick={() => decision.mutate('APPROVE')} className="rounded-lg bg-emerald-600 px-5 py-2.5 font-semibold text-white transition hover:bg-emerald-700 hover:shadow-[0_0_16px_rgba(5,150,105,0.45)] disabled:opacity-50">Approve</button>
             </div>}

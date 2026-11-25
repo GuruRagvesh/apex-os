@@ -7,6 +7,7 @@ import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { EmailModule } from '../../platform/email/email.module';
 import { UsersModule } from '../users/users.module';
+import { SalesCrmAccessModule } from '../../business/sales-crm/access/sales-crm-access.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { UsersModule } from '../users/users.module';
     }),
     EmailModule,
     UsersModule,
+    SalesCrmAccessModule,
   ],
   providers: [AuthService, JwtStrategy],
   controllers: [AuthController],

@@ -8,3 +8,8 @@
 // First Load JS each. It is published as an exact subpath instead.
 
 export { default as SalesCrmShell } from './components/SalesCrmShell';
+export { CRM_ROUTES, canOpenRoute, routeForPath, seesUnmigratedPreview, firstOpenRoute, isRouteLive } from './lib/crm-routes';
+export type { CrmRoute, CrmEntitlementLike } from './lib/crm-routes';
+// WP-20 S5: the session guard the workspace layout mounts once.
+export { useSalesCrmSessionGuard, purgeSalesCrmQueries, SALES_CRM_EXIT_HREF } from './lib/use-session-guard';
+export type { SalesCrmSessionGuardOptions } from './lib/use-session-guard';
