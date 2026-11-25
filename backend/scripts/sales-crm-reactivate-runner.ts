@@ -34,11 +34,11 @@ import { EmailService } from '../src/modules/platform/email/email.service';
 import { BackupVaultService } from '../src/modules/platform/backup-vault/backup-vault.service';
 import { UsersService } from '../src/modules/core/users/users.service';
 import { closeProfilesAt } from '../src/modules/platform/attendance/timeline/profile-continuity';
-import { hostOf, isLoopback } from './sales-crm-membership-dry-run';
+import { APPROVED_CRM_ADMINISTRATOR_EMAIL, hostOf, isLoopback } from './sales-crm-membership-dry-run';
 
 export const TARGET_EMAILS = ['ajay.singh@technoedgels.com', 'gunjan.ranglani@technoedgels.com'] as const;
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
-const DEFAULT_ACTOR_EMAIL = 'subrat@technoedgels.com';
+const DEFAULT_ACTOR_EMAIL = APPROVED_CRM_ADMINISTRATOR_EMAIL;
 const ARCHIVE_ACTIONS = ['USER_ARCHIVED_AFTER_BACKUP', 'USER_ARCHIVED'];
 const REACTIVATE_ACTIONS = ['USER_REACTIVATED', 'USER_REHIRED'];
 

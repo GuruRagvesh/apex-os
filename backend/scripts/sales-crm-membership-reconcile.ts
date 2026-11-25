@@ -5,7 +5,7 @@
  *
  *   npx ts-node --transpile-only scripts/sales-crm-membership-reconcile.ts             # plan only
  *   npx ts-node --transpile-only scripts/sales-crm-membership-reconcile.ts --apply     # write
- *   ... --actor-email=subrat@technoedgels.com                                           # who the audit rows name (default)
+ *   ... --actor-email=guru.thanumoorthy@technoedgels.com                                # who the audit rows name (default)
  *
  * Safety:
  * - Refuses EVERY non-loopback DATABASE_URL, dry run included. There is no environment-variable or flag bypass. A production
@@ -28,9 +28,9 @@ import { ConfigService } from '@nestjs/config';
 import { TVAService } from '../src/common/services/tva.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { SalesCrmMembershipService } from '../src/modules/business/sales-crm/access/sales-crm-membership.service';
-import { ALIGNMENT_REASON, APPROVED_EMAILS, DryRunInput, RECONCILIATION_REASON, RECONCILIATION_REMOVAL_REASON, analyse, hostOf, isLoopback, loadSnapshot } from './sales-crm-membership-dry-run';
+import { ALIGNMENT_REASON, APPROVED_EMAILS, DryRunInput, RECONCILIATION_REASON, RECONCILIATION_REMOVAL_REASON, analyse, APPROVED_CRM_ADMINISTRATOR_EMAIL, hostOf, isLoopback, loadSnapshot } from './sales-crm-membership-dry-run';
 
-const DEFAULT_ACTOR_EMAIL = 'subrat@technoedgels.com';
+const DEFAULT_ACTOR_EMAIL = APPROVED_CRM_ADMINISTRATOR_EMAIL;
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 
 export interface ReconcileOptions { apply: boolean; actorEmail: string }

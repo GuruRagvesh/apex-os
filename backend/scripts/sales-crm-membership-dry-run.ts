@@ -23,7 +23,15 @@ export interface Target {
   expectedRole?: 'ADMIN' | 'SUPER_ADMIN';
   /** No Apex account exists yet and none may be created here. Reported as unresolved until approved onboarding happens. */
   pendingOnboarding?: boolean;
+  /** Never set a CRM display-name override: the CRM shows the account's real Apex name. */
+  useApexName?: boolean;
 }
+
+/**
+ * The approved Sales CRM administrator (2026-11-25: Guru Thanumoorthy replaced subrat@technoedgels.com). Compared lower-cased.
+ * It is also the default audit actor of the CRM membership, access-profile, onboarding and reactivation tools.
+ */
+export const APPROVED_CRM_ADMINISTRATOR_EMAIL = 'guru.thanumoorthy@technoedgels.com';
 
 export const TARGETS: Target[] = [
   { crmName: 'Gunjan Ranglani', email: 'gunjan.ranglani@technoedgels.com', crmDepartment: 'Sales & Delivery' },
@@ -37,7 +45,7 @@ export const TARGETS: Target[] = [
   { crmName: 'Snehal Pokharkar', email: 'snehal.p@technoedgels.com', crmDepartment: 'Sales & Delivery' },
   { crmName: 'Vaishnavi Bhandarkawthekar', email: 'vaishnavi@technoedgels.com', crmDepartment: 'Corporate Training' },
   { crmName: 'Pavan Lalwani', email: 'pavan.lalwani@technoedgels.com', crmDepartment: null, expectedRole: 'ADMIN' },
-  { crmName: 'Subrat Admin', email: 'subrat@technoedgels.com', crmDepartment: null, expectedRole: 'SUPER_ADMIN' },
+  { crmName: 'Guru Thanumoorthy', email: APPROVED_CRM_ADMINISTRATOR_EMAIL, crmDepartment: null, expectedRole: 'SUPER_ADMIN', useApexName: true },
 ];
 
 /** The one documented reason written to every audit row this reconciliation creates. */
@@ -130,7 +138,7 @@ export function analyse(result: DryRunInput, host: string, local: boolean) {
     const roleNote = account && target.expectedRole && account.role !== target.expectedRole ? `ROLE_MISMATCH(expected ${target.expectedRole}, actual ${account.role})` : null;
     // The desired state, exactly. null means "clear the override": the Apex name / Apex department / no label.
     const desired = {
-      displayName: account && norm(target.crmName) !== norm(account.name) ? target.crmName : null,
+      displayName: account && !target.useApexName && norm(target.crmName) !== norm(account.name) ? target.crmName : null,
       departmentId: target.crmDepartment && dept.length === 1 ? dept[0].id : null,
       roleLabel: null as string | null,
     };

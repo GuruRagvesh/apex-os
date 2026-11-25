@@ -21,7 +21,7 @@ const account = (email: string, over: Partial<AccountRow> = {}): AccountRow => (
   scheduledActivationOn: null, joiningDate: null, lastWorkingDate: null, accessEndsAt: null, sessionsRevokedAt: null,
   mustChangePassword: false, role: 'EMPLOYEE', department: 'Corporate Training', ...over,
 });
-const SUBRAT = account('subrat@technoedgels.com', { isActive: true, employmentState: 'ACTIVE', role: 'SUPER_ADMIN', department: 'Company / Operations' });
+const GURU = account('guru.thanumoorthy@technoedgels.com', { isActive: true, employmentState: 'ACTIVE', role: 'SUPER_ADMIN', department: 'Company / Operations' });
 const AJAY = () => account('ajay.singh@technoedgels.com');
 const GUNJAN = () => account('gunjan.ranglani@technoedgels.com', { department: 'Sales & Delivery' });
 const deactivation = (u: AccountRow, at: string): LifecycleEvent => ({ userId: u.id, action: 'USER_DEACTIVATED', timestamp: at });
@@ -30,7 +30,7 @@ const openProfile = (u: AccountRow, from = D60): ProfileRow => ({ userId: u.id, 
 const snapshot = (over: Partial<Snapshot> = {}): Snapshot => {
   const a = AJAY(); const g = GUNJAN();
   return {
-    users: [SUBRAT, a, g],
+    users: [GURU, a, g],
     events: [deactivation(a, `${D40}T11:57:27.294Z`), deactivation(g, `${D60}T13:05:00.358Z`)],
     runningOperations: [],
     profiles: [openProfile(a), openProfile(g)],
@@ -38,7 +38,7 @@ const snapshot = (over: Partial<Snapshot> = {}): Snapshot => {
     ...over,
   };
 };
-const options = (over: Partial<RunnerOptions> = {}): RunnerOptions => ({ execute: false, actorEmail: 'subrat@technoedgels.com', closeAttendanceAtDeactivation: false, acceptAttendanceExposure: false, ...over });
+const options = (over: Partial<RunnerOptions> = {}): RunnerOptions => ({ execute: false, actorEmail: 'guru.thanumoorthy@technoedgels.com', closeAttendanceAtDeactivation: false, acceptAttendanceExposure: false, ...over });
 const nowIso = NOW.toISOString();
 const target = (plan: ReturnType<typeof planReactivation>, email: string) => plan.targets.find((t) => t.email === email)!;
 
@@ -116,7 +116,7 @@ describe('reactivation runner — plan (field by field)', () => {
 
   it('an already-active account is skipped (idempotent)', () => {
     const a = account('ajay.singh@technoedgels.com', { isActive: true, employmentState: 'ACTIVE' });
-    const plan = planReactivation(snapshot({ users: [SUBRAT, a, GUNJAN()] }), options({ execute: true, acceptAttendanceExposure: true }), nowIso);
+    const plan = planReactivation(snapshot({ users: [GURU, a, GUNJAN()] }), options({ execute: true, acceptAttendanceExposure: true }), nowIso);
     expect(target(plan, 'ajay.singh@technoedgels.com').status).toBe('ALREADY_ACTIVE');
   });
 
@@ -126,28 +126,28 @@ describe('reactivation runner — plan (field by field)', () => {
     expect(target(archived, a.email).blockers.join('|')).toMatch(/archived/);
     const reactivatedSince = planReactivation(snapshot({ events: [{ userId: a.id, action: 'USER_ARCHIVED', timestamp: `${D60}T10:00:00Z` }, { userId: a.id, action: 'USER_REACTIVATED', timestamp: `${D40}T10:00:00Z` }] }), options(), nowIso);
     expect(target(reactivatedSince, a.email).blockers.join('|')).not.toMatch(/archived/);
-    const scheduled = planReactivation(snapshot({ users: [SUBRAT, { ...a, employmentState: 'SCHEDULED_TO_JOIN' }, g] }), options(), nowIso);
+    const scheduled = planReactivation(snapshot({ users: [GURU, { ...a, employmentState: 'SCHEDULED_TO_JOIN' }, g] }), options(), nowIso);
     expect(target(scheduled, a.email).blockers.join('|')).toMatch(/scheduled to join/);
     expect(target(planReactivation(snapshot({ runningOperations: [{ userId: a.id }] }), options(), nowIso), a.email).blockers.join('|')).toMatch(/running/);
-    expect(target(planReactivation(snapshot({ users: [SUBRAT, { ...a, isSystemAccount: true }, g] }), options(), nowIso), a.email).blockers.join('|')).toMatch(/system accounts/);
+    expect(target(planReactivation(snapshot({ users: [GURU, { ...a, isSystemAccount: true }, g] }), options(), nowIso), a.email).blockers.join('|')).toMatch(/system accounts/);
   });
 
   it('refuses a missing or ambiguous email, a self-reactivation, and an actor who is not an active administrator', () => {
-    const missing = planReactivation(snapshot({ users: [SUBRAT, GUNJAN()] }), options(), nowIso);
+    const missing = planReactivation(snapshot({ users: [GURU, GUNJAN()] }), options(), nowIso);
     expect(target(missing, 'ajay.singh@technoedgels.com').blockers.join('|')).toMatch(/no account/);
-    const dup = planReactivation(snapshot({ users: [SUBRAT, AJAY(), { ...AJAY(), id: 'other', email: 'AJAY.SINGH@technoedgels.com' }, GUNJAN()] }), options(), nowIso);
+    const dup = planReactivation(snapshot({ users: [GURU, AJAY(), { ...AJAY(), id: 'other', email: 'AJAY.SINGH@technoedgels.com' }, GUNJAN()] }), options(), nowIso);
     expect(target(dup, 'ajay.singh@technoedgels.com').blockers.join('|')).toMatch(/more than one/);
     const self = planReactivation(snapshot(), options({ actorEmail: 'ajay.singh@technoedgels.com' }), nowIso);
     expect(self.blockers.join('|')).toMatch(/active ADMIN or SUPER_ADMIN/);
     expect(target(self, 'ajay.singh@technoedgels.com').blockers.join('|')).toMatch(/cannot reactivate itself/);
-    const inactiveActor = planReactivation(snapshot({ users: [{ ...SUBRAT, isActive: false }, AJAY(), GUNJAN()] }), options(), nowIso);
+    const inactiveActor = planReactivation(snapshot({ users: [{ ...GURU, isActive: false }, AJAY(), GUNJAN()] }), options(), nowIso);
     expect(inactiveActor.blockers.join('|')).toMatch(/active ADMIN or SUPER_ADMIN/);
   });
 });
 
 /** An in-memory database just rich enough for UsersService.reactivate, reopenProfileFrom and closeProfilesAt. */
 function world(opts: { failOn?: string; events?: LifecycleEvent[]; extraProfiles?: ProfileRow[] } = {}) {
-  const users: any[] = [SUBRAT, AJAY(), GUNJAN()].map((u) => ({ ...u, password: `hash-of-${u.id}`, roleId: `role-${u.role}`, departmentId: `dept-${u.department}`, joiningDate: null, lastWorkingDate: null, scheduledActivationOn: null, sessionsRevokedAt: null }));
+  const users: any[] = [GURU, AJAY(), GUNJAN()].map((u) => ({ ...u, password: `hash-of-${u.id}`, roleId: `role-${u.role}`, departmentId: `dept-${u.department}`, joiningDate: null, lastWorkingDate: null, scheduledActivationOn: null, sessionsRevokedAt: null }));
   const events: any[] = [...(opts.events ?? [deactivation(users[1], `${D40}T11:57:27.294Z`), deactivation(users[2], `${D60}T13:05:00.358Z`)])].map((e) => ({ entityType: 'User', entityId: e.userId, action: e.action, timestamp: new Date(e.timestamp) }));
   const profiles: any[] = [
     { id: 'p-ajay', userId: users[1].id, effectiveFrom: new Date(`${D60}T00:00:00Z`), effectiveTo: null, category: 'REGULAR', attendanceRequired: true, assignedShiftId: 's1', assignedLeavePolicyId: 'l1', assignedHolidayCalendarId: 'h1', assignedWeeklyOffPolicyId: 'w1', assignedAttendanceLocationId: null, reportingManagerId: null, hrReviewerId: null },
@@ -256,7 +256,7 @@ describe('reactivation runner — execution through the real UsersService', () =
     expect(w.events.filter((e) => e.action === 'USER_REACTIVATED')).toHaveLength(2);
     expect(w.events.find((e) => e.action === 'USER_REACTIVATED').metadata).toMatchObject({ reasonCode: 'USER_REACTIVATED' });
     mail.forEach((spy) => expect(spy).not.toHaveBeenCalled());
-    expect(w.users[0]).toMatchObject({ isActive: true }); // Subrat untouched
+    expect(w.users[0]).toMatchObject({ isActive: true }); // Guru (the actor) untouched
     expect(w.users[0].sessionsRevokedAt).toBeNull();
   });
 
@@ -305,12 +305,12 @@ describe('expected membership result after reactivation', () => {
     const dept = [{ id: 'd-s', name: 'Sales & Delivery', salesCrmDefaultAccess: true }, { id: 'd-t', name: 'Corporate Training', salesCrmDefaultAccess: true }];
     const row = (email: string, name: string, role: string, active = true) => ({ id: `id-${email}`, name, email, isActive: active, isSystemAccount: false, employmentState: active ? 'ACTIVE' : null, role, department: 'Corporate Training' });
     const everyone = [
-      row('subrat@technoedgels.com', 'Subrat SuperAdmin', 'SUPER_ADMIN'), row('pavan.lalwani@technoedgels.com', 'Pavan Lalwani', 'ADMIN'),
+      row('guru.thanumoorthy@technoedgels.com', 'Guru Ragvesh Thanumoorthy', 'SUPER_ADMIN'), row('pavan.lalwani@technoedgels.com', 'Pavan Lalwani', 'ADMIN'),
       row('harshal.tilekar@technoedgels.com', 'Harshal Tilekar', 'EMPLOYEE'), row('sumedh.sadaphal@technoedgels.com', 'Sumedh Sadaphal', 'TEAM_LEAD'),
       row('sushant.gire@technoedgels.com', 'Sushant Gire', 'EMPLOYEE'), row('tejas.kadam@technoedgels.com', 'Tejas Kadam', 'MANAGER'),
       row('krunal.mehta@technoedgels.com', 'Krunal Mehta', 'MANAGER'), row('snehal.p@technoedgels.com', 'Snehal P', 'EMPLOYEE'), row('vaishnavi@technoedgels.com', 'Vaishnavi', 'EMPLOYEE'),
     ];
-    const current = everyone.map((u) => ({ userId: u.id, state: 'ACTIVE', reason: 'x', displayName: ['snehal.p@technoedgels.com', 'vaishnavi@technoedgels.com', 'subrat@technoedgels.com'].includes(u.email) ? ({ 'snehal.p@technoedgels.com': 'Snehal Pokharkar', 'vaishnavi@technoedgels.com': 'Vaishnavi Bhandarkawthekar', 'subrat@technoedgels.com': 'Subrat Admin' } as any)[u.email] : null,
+    const current = everyone.map((u) => ({ userId: u.id, state: 'ACTIVE', reason: 'x', displayName: ['snehal.p@technoedgels.com', 'vaishnavi@technoedgels.com'].includes(u.email) ? ({ 'snehal.p@technoedgels.com': 'Snehal Pokharkar', 'vaishnavi@technoedgels.com': 'Vaishnavi Bhandarkawthekar' } as any)[u.email] : null,
       departmentId: ['harshal.tilekar@technoedgels.com', 'sumedh.sadaphal@technoedgels.com', 'sushant.gire@technoedgels.com', 'tejas.kadam@technoedgels.com', 'snehal.p@technoedgels.com'].includes(u.email) ? 'd-s' : ['krunal.mehta@technoedgels.com', 'vaishnavi@technoedgels.com'].includes(u.email) ? 'd-t' : null, roleLabel: null }));
     const inactive = [row('ajay.singh@technoedgels.com', 'Ajay Singh', 'EMPLOYEE', false), row('gunjan.ranglani@technoedgels.com', 'Gunjan Ranglani', 'EMPLOYEE', false)];
     const base = { departments: dept, membershipTableExists: true, existingMembers: current };

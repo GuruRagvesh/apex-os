@@ -5,7 +5,7 @@
  *
  *   npx ts-node --transpile-only scripts/sales-crm-access-profile-reconcile.ts            # plan + before/after action matrix
  *   npx ts-node --transpile-only scripts/sales-crm-access-profile-reconcile.ts --apply    # write
- *   ... --actor-email=subrat@technoedgels.com                                              # who the audit rows name (default)
+ *   ... --actor-email=guru.thanumoorthy@technoedgels.com                                   # who the audit rows name (default)
  *
  * What it does: creates or updates a DERIVED access profile to EXACTLY the approved function set, through the canonical audited
  * administration service (SalesCrmAuthorizationService.update, notify:false). It never writes profile rows itself. These are
@@ -34,12 +34,12 @@ import { PushNotificationService } from '../src/modules/operations/notifications
 import { SalesCrmAuthorizationService } from '../src/modules/business/sales-crm/access/sales-crm-authorization.service';
 import { EntitlementProfileInput, EntitlementUserInput, evaluateSalesCrmEntitlement } from '../src/modules/business/sales-crm/access/sales-crm-entitlement';
 import { SALES_CRM_FUNCTIONS } from '../src/modules/business/sales-crm/access/sales-crm-access.constants';
-import { hostOf, isLoopback } from './sales-crm-membership-dry-run';
+import { APPROVED_CRM_ADMINISTRATOR_EMAIL, hostOf, isLoopback } from './sales-crm-membership-dry-run';
 
 export const PROFILE_RECONCILIATION_REASON = 'Sales CRM access profile reconciliation: exact old-CRM function parity (2026-11)';
 export const SCOPE_RECONCILIATION_REASON = 'Sales CRM access policy: explicit Sales & Delivery CRM department scope (2026-11)';
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
-const DEFAULT_ACTOR_EMAIL = 'subrat@technoedgels.com';
+const DEFAULT_ACTOR_EMAIL = APPROVED_CRM_ADMINISTRATOR_EMAIL;
 const LEAD_OWNER_ACTIONS = ['leads.view', 'leads.update'];
 
 export interface ProfileTarget {
@@ -59,11 +59,11 @@ export interface ProfileTarget {
 export const PROFILE_TARGETS: ProfileTarget[] = [
   { crmName: 'Ajay Singh', email: 'ajay.singh@technoedgels.com', expectedRole: 'EMPLOYEE', crmDepartment: 'Corporate Training', functions: ['PRE_SALES', 'SOURCING'] },
   { crmName: 'Gunjan Ranglani', email: 'gunjan.ranglani@technoedgels.com', expectedRole: 'EMPLOYEE', crmDepartment: 'Sales & Delivery', functions: ['PRE_SALES'] },
+  { crmName: 'Guru Thanumoorthy', email: APPROVED_CRM_ADMINISTRATOR_EMAIL, expectedRole: 'SUPER_ADMIN', crmDepartment: null, functions: null },
   { crmName: 'Harshal Tilekar', email: 'harshal.tilekar@technoedgels.com', expectedRole: 'EMPLOYEE', crmDepartment: 'Sales & Delivery', functions: ['PRE_SALES'] },
   { crmName: 'Krunal Mehta', email: 'krunal.mehta@technoedgels.com', expectedRole: 'MANAGER', crmDepartment: 'Corporate Training', functions: ['LEADERSHIP'] },
   { crmName: 'Pavan Lalwani', email: 'pavan.lalwani@technoedgels.com', expectedRole: 'ADMIN', crmDepartment: null, functions: null },
   { crmName: 'Snehal Pokharkar', email: 'snehal.p@technoedgels.com', expectedRole: 'EMPLOYEE', crmDepartment: 'Sales & Delivery', functions: ['PRE_SALES', 'SOURCING'] },
-  { crmName: 'Subrat Admin', email: 'subrat@technoedgels.com', expectedRole: 'SUPER_ADMIN', crmDepartment: null, functions: null },
   { crmName: 'Sumedh Sadaphal', email: 'sumedh.sadaphal@technoedgels.com', expectedRole: 'TEAM_LEAD', crmDepartment: 'Sales & Delivery', functions: ['CLIENT_MEETING', 'DEAL_CLOSING', 'FOLLOW_UP', 'LEADERSHIP', 'PRE_SALES', 'SALES'], scope: { level: 'DEPARTMENT', departments: ['Sales & Delivery'] } },
   { crmName: 'Sushant Gire', email: 'sushant.gire@technoedgels.com', expectedRole: 'EMPLOYEE', crmDepartment: 'Sales & Delivery', functions: ['DELIVERY_OPERATION', 'PRE_SALES', 'SOURCING'] },
   { crmName: 'Tejas Kadam', email: 'tejas.kadam@technoedgels.com', expectedRole: 'MANAGER', crmDepartment: 'Sales & Delivery', functions: ['LEADERSHIP'], scope: { level: 'DEPARTMENT', departments: ['Sales & Delivery'] } },
