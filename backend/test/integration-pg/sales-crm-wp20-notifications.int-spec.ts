@@ -231,7 +231,7 @@ describe('S20 Sales CRM notification visibility (PostgreSQL)', () => {
     };
     // Every statement the application sends, as Prisma reports it. Only the marker queries are excluded.
     const sqlOf = async (work: () => Promise<unknown>) => { sql = []; capturing = true; try { await work(); } finally { capturing = false; } return [...sql]; };
-    const SNAPSHOT_TABLES = ['"users"', '"roles"', '"departments"', '"sales_crm_access_profiles"', '"sales_crm_access_functions"', '"sales_crm_scope_departments"', '"sales_crm_scope_teams"', '"sales_crm_action_overrides"', '"employment_periods"'];
+    const SNAPSHOT_TABLES = ['"users"', '"roles"', '"departments"', '"sales_crm_access_profiles"', '"sales_crm_access_functions"', '"sales_crm_scope_departments"', '"sales_crm_scope_teams"', '"sales_crm_action_overrides"', '"employment_periods"', '"sales_crm_members"'];
     const table = (statement: string) => (statement.match(/FROM "public"\.("[a-z_]+")/) ?? [])[1] ?? statement.slice(0, 40);
     const split = (statements: string[]) => ({
       snapshot: statements.filter((q) => SNAPSHOT_TABLES.includes(table(q))),
@@ -283,8 +283,8 @@ describe('S20 Sales CRM notification visibility (PostgreSQL)', () => {
     // 1. Base queries.
     expect(fifty.baseList.length).toBe(1);
     expect(fifty.baseCount.length).toBe(1);
-    // 2. Exactly one evaluated snapshot per request, and its physical cost stays at or under the recorded 9 statements.
-    expect(fifty.snapshotAlone.length).toBeLessThanOrEqual(9);
+    // 2. Exactly one evaluated snapshot per request, including the active-membership lookup, at the recorded 10 statements.
+    expect(fifty.snapshotAlone.length).toBeLessThanOrEqual(10);
     expect(split(fifty.list).snapshot.length).toBe(fifty.snapshotAlone.length);
     expect(split(fifty.count).snapshot.length).toBe(fifty.snapshotAlone.length);
     expect(snapshotCalls).toEqual({ list: 1, count: 1 });
@@ -300,8 +300,8 @@ describe('S20 Sales CRM notification visibility (PostgreSQL)', () => {
     expect(new Set(shapes).size).toBe(shapes.length);
     expect(f.base).toHaveLength(0);
     // 4. Regression ceilings for the current totals (not long-term targets), and no statement that is not accounted for.
-    expect(fifty.list.length).toBeLessThanOrEqual(13);
-    expect(fifty.count.length).toBeLessThanOrEqual(14);
+    expect(fifty.list.length).toBeLessThanOrEqual(14);
+    expect(fifty.count.length).toBeLessThanOrEqual(15);
     expect(fifty.list.length).toBe(fifty.baseList.length + fifty.snapshotAlone.length + f.visibility.length);
     expect(fifty.count.length).toBe(fifty.baseCount.length + 1 + fifty.snapshotAlone.length + f.visibility.length); // +1: the CRM unread rows the count inspects
   });

@@ -7,6 +7,7 @@
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { SalesAccessService } from '../../src/common/services/sales-access.service';
 import { AuditReaderService } from '../../src/modules/business/sales-crm/audit/audit-reader.service';
+import { SalesCrmAuthorizationService } from '../../src/modules/business/sales-crm/access/sales-crm-authorization.service';
 import { HIDDEN, REDACTED } from '../../src/modules/business/sales-crm/audit/audit-redaction';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
@@ -74,8 +75,6 @@ describe('S18b Sales CRM audit reader: merge, scope, redaction and paging (Postg
     prisma = new PrismaService();
     await prisma.$connect();
     await assertServerIdentity(prisma as any);
-    reader = new AuditReaderService(prisma, new SalesAccessService(prisma, { roleName: () => 'EMPLOYEE', isAdmin: () => false } as any));
-
     await prisma.$executeRawUnsafe(`TRUNCATE TABLE activity_logs, sales_crm_legacy_audit_logs, sales_crm_legacy_user_maps, sales_crm_migration_batches, team_members, teams, users, roles, departments RESTART IDENTITY CASCADE`);
     await prisma.department.createMany({ data: [{ id: SALES, name: 'S18b Sales' }, { id: OPS, name: 'S18b Ops' }] as any });
     const role = await prisma.role.create({ data: { id: 'r-s18b', name: 'EMPLOYEE', level: 4 } as any });
@@ -86,6 +85,22 @@ describe('S18b Sales CRM audit reader: merge, scope, redaction and paging (Postg
     await prisma.salesCrmMember.createMany({
       data: Object.keys(dept).map((userId) => ({ userId, state: 'ACTIVE', departmentId: dept[userId] })),
     });
+    for (const userId of Object.keys(dept)) {
+      await prisma.salesCrmAccessProfile.create({
+        data: { userId, mode: 'GRANT', createdById: ADMIN, updatedById: ADMIN, functions: { create: [{ function: 'PRE_SALES' }] } } as any,
+      });
+    }
+    const authorization = new SalesCrmAuthorizationService(
+      prisma,
+      { now: () => new Date('2026-11-10T12:00:00.000Z'), companyTimezone: () => 'Asia/Kolkata' } as any,
+      {} as any,
+      {} as any,
+    );
+    reader = new AuditReaderService(
+      prisma,
+      new SalesAccessService(prisma, { roleName: () => 'EMPLOYEE', isAdmin: () => false } as any),
+      authorization,
+    );
     await prisma.team.create({ data: { id: TEAM, name: 'S18b Team', departmentId: SALES, teamLeadId: TL, members: { create: [{ userId: E1 }] } } as any });
 
     for (const [id, userId, action, entityType, at, details] of apexRows) {
