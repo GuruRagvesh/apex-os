@@ -34,6 +34,7 @@ describe('Review queue system alerts (PostgreSQL)', () => {
     queue = new ReviewQueueService(
       h.prisma, new CorrectionAuthorityService(h.prisma, access), {} as any, {} as any, {} as any,
       punchReviews, {} as any, {} as any, {} as any, events,
+      { queueRows: jest.fn().mockResolvedValue([]), decide: jest.fn() } as any,
     );
   });
   afterAll(async () => {

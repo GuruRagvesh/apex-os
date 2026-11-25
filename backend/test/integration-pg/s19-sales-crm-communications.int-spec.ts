@@ -110,6 +110,9 @@ describe('S19 Sales CRM communications: log-only dispatch (PostgreSQL)', () => {
     for (const [id, roleId] of [[OWNER, 'r-s19-emp'], [OTHER, 'r-s19-emp'], [FORMER, 'r-s19-emp'], [PEER, 'r-s19-emp'], [ADMIN, 'r-s19-admin']]) {
       await prismaA.user.create({ data: { id, roleId, name: id, email: `${id}@integration.invalid`, password: 'x', currentStatus: 'OFFLINE', departmentId: 'd-s19' } as any });
     }
+    await prismaA.salesCrmMember.createMany({
+      data: [OWNER, OTHER, FORMER, PEER, ADMIN].map((userId) => ({ userId, state: 'ACTIVE' as const, departmentId: 'd-s19' })),
+    });
     for (const id of [OWNER, OTHER, FORMER, PEER]) {
       await prismaA.salesCrmAccessProfile.create({ data: { userId: id, mode: 'GRANT', createdById: ADMIN, updatedById: ADMIN, functions: { create: [{ function: 'PRE_SALES' }] } } as any });
     }

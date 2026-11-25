@@ -99,6 +99,9 @@ describe('S20 Sales CRM notification visibility (PostgreSQL)', () => {
     for (const [id, roleId] of [[ADMIN, 'r-s20-admin'], [OWNER, 'r-s20-emp'], [OTHER, 'r-s20-emp']]) {
       await prismaA.user.create({ data: { id, roleId, name: id, email: `${id}@integration.invalid`, password: 'x', currentStatus: 'OFFLINE', departmentId: DEPT } as any });
     }
+    await prismaA.salesCrmMember.createMany({
+      data: [ADMIN, OWNER, OTHER].map((userId) => ({ userId, state: 'ACTIVE' as const, departmentId: DEPT })),
+    });
     for (const id of [OWNER, OTHER]) {
       await prismaA.salesCrmAccessProfile.create({ data: { userId: id, mode: 'GRANT', createdById: ADMIN, updatedById: ADMIN, functions: { create: [{ function: 'PRE_SALES' }] } } as any });
     }

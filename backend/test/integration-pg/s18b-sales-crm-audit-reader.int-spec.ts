@@ -83,6 +83,9 @@ describe('S18b Sales CRM audit reader: merge, scope, redaction and paging (Postg
     for (const id of Object.keys(dept)) {
       await prisma.user.create({ data: { id, roleId: role.id, name: `Name ${id.slice(7)}`, departmentId: dept[id], email: `${id}@integration.invalid`, password: 'x', currentStatus: 'OFFLINE' } as any });
     }
+    await prisma.salesCrmMember.createMany({
+      data: Object.keys(dept).map((userId) => ({ userId, state: 'ACTIVE', departmentId: dept[userId] })),
+    });
     await prisma.team.create({ data: { id: TEAM, name: 'S18b Team', departmentId: SALES, teamLeadId: TL, members: { create: [{ userId: E1 }] } } as any });
 
     for (const [id, userId, action, entityType, at, details] of apexRows) {

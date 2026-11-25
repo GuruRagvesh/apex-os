@@ -63,6 +63,9 @@ describe('S19B Sales CRM communications: zero outbound on the real stack (Postgr
       await prisma.user.create({ data: { id, roleId: 'r-s19b-emp', name: id, email: `${id}@integration.invalid`, password: 'x', currentStatus: 'OFFLINE', departmentId: 'd-s19b' } as any });
       await prisma.salesCrmAccessProfile.create({ data: { userId: id, mode: 'GRANT', createdById: id, updatedById: id, functions: { create: [{ function: 'PRE_SALES' }] } } as any });
     }
+    await prisma.salesCrmMember.createMany({
+      data: [OWNER, PEER].map((userId) => ({ userId, state: 'ACTIVE' as const, departmentId: 'd-s19b' })),
+    });
     await prisma.lead.create({ data: { id: LEAD, ownerId: OWNER, departmentId: 'd-s19b', company: 'S19B Client', poc: 'Ravi', email: 'ravi@s19b-client.invalid', phone: '+91 97777 66655', createdById: OWNER } as any });
 
     const access = new AccessPolicyService(prisma);
