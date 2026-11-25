@@ -175,6 +175,19 @@ if (!nextVersion) {
   );
 }
 
+// ── Rule 2b: the phone page's clock is not rendered on the server ──────────
+// The page is server-rendered in UTC and hydrated on a phone in local time. A
+// clock created during render (useState(() => new Date()) or new Date() in the
+// initial state) produces different text on each side, and React logs
+// hydration error #418 on every open. Start empty, fill in after mount.
+if (/useState\s*(<[^>]*>)?\s*\(\s*(\(\)\s*=>\s*)?new Date\(\)/.test(mobileCode)) {
+  failures.push(
+    'The mobile punch page creates its clock in the initial state. The server (UTC) and the ' +
+      'phone (local time) then render different text and React reports hydration error #418. ' +
+      'Start it as null and set it in an effect after mount.',
+  );
+}
+
 // ── Rule 3: exactly one QR in the modal ─────────────────────────────────────
 const qrMounts = (modalCode.match(/<PunchHandoffQr\b/g) ?? []).length;
 if (qrMounts === 0) {

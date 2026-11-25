@@ -63,20 +63,26 @@ export default function MobilePunchPage({
   // A live clock, so the page shows what is about to be recorded rather than
   // whatever the moment the page happened to load. Ticks only while the punch
   // is still being prepared.
-  const [now, setNow] = useState(() => new Date());
+  //
+  // It starts EMPTY and is filled in only on the phone, after mount. The page
+  // is also rendered on the server, which runs in UTC; a clock rendered there
+  // differs from the phone's local time, and React then reports a hydration
+  // mismatch (#418) on every open. An empty first render matches on both.
+  const [now, setNow] = useState<Date | null>(null);
   const settled = phase === 'done' || phase === 'invalid';
+  useEffect(() => {
+    setNow(new Date());
+  }, []);
   useEffect(() => {
     if (settled) return;
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, [settled]);
 
-  const dateLabel = now.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-  const clock = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const dateLabel = now
+    ? now.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+    : '—';
+  const clock = now ? now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '—';
 
   // Runs before any redirect can discard the fragment. takeHandoffToken reads
   // the hash, stashes the secret, strips the address bar, and falls back to the
