@@ -209,15 +209,19 @@ if (!/min-h-\[3[4-9]dvh\]|min-h-\[[4-9][0-9]dvh\]/.test(prompt)) {
   failures.push('Each half must be at least a third of the screen tall.');
 }
 
-// ── Rule 9: the punch camera is full-screen on a phone ──────────────────────
-if (!/fullScreen=\{isPhone\}/.test(modal)) {
-  failures.push('PunchModal no longer passes fullScreen to the camera on a phone.');
+// ── Rule 9: the punch camera is full-screen ─────────────────────────────────
+// Updated with the one fixed punch screen: it is now full-screen on EVERY
+// device (it used to be phone-only, via fullScreen={isPhone}). The prompt's
+// Start Work and End Day land in it, so what this rule protects is unchanged:
+// a camera that fills the screen and thumb-sized buttons.
+if (!/layout="frame"/.test(modal)) {
+  failures.push('PunchModal no longer renders the camera in its full-screen frame layout.');
 }
-if (!/h-\[100dvh\]/.test(modal)) {
-  failures.push('PunchModal is no longer full-height on a phone.');
+if (!/100dvh/.test(modal)) {
+  failures.push('PunchModal is no longer the full height of the screen.');
 }
 if (!/min-h-\[56px\]/.test(camera)) {
-  failures.push('The phone camera buttons are no longer thumb-sized (56px).');
+  failures.push('The punch camera buttons are no longer thumb-sized (56px).');
 }
 
 if (failures.length > 0) {
