@@ -34,7 +34,7 @@ export interface Target {
 export const APPROVED_CRM_ADMINISTRATOR_EMAIL = 'guru.thanumoorthy@technoedgels.com';
 
 export const TARGETS: Target[] = [
-  { crmName: 'Gunjan Ranglani', email: 'gunjan.ranglani@technoedgels.com', crmDepartment: 'Sales & Delivery' },
+  { crmName: 'Gunjan Ranglani', email: 'gunjan.ranglani@technoedgels.com', crmDepartment: 'Sales & Delivery', pendingOnboarding: true }, // no account on staging (2026-11-25)
   { crmName: 'Harshal Tilekar', email: 'harshal.tilekar@technoedgels.com', crmDepartment: 'Sales & Delivery' },
   { crmName: 'Mitali Kamble', email: 'mitali.kamble@technoedgels.com', crmDepartment: 'Sales & Delivery', pendingOnboarding: true },
   { crmName: 'Sumedh Sadaphal', email: 'sumedh.sadaphal@technoedgels.com', crmDepartment: 'Sales & Delivery' },
@@ -68,6 +68,28 @@ export interface DryRunInput {
 export const isLoopback = (host: string) => ['localhost', '127.0.0.1', '::1', '[::1]'].includes(host);
 
 export const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return ''; } };
+
+/** The production Render database (internal and external host names both start with its id). Never a reconciliation target here. */
+export const PRODUCTION_DATABASE_HOST_PREFIXES: ReadonlyArray<string> = ['dpg-d8259omk1jcs73e37fbg-a'];
+export const REMOTE_WRITE_APPROVAL_VARIABLE = 'SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL';
+
+/**
+ * Target check for the membership and access-profile reconciliation tools (2026-11-25: staging had never been reconciled, so
+ * its approved people had no membership). A loopback database is always allowed. A remote database is allowed only when the
+ * operator names that exact host in SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL=approved-write:<host> (separate from the read-only
+ * approval), and the production database is refused whatever the variable says. Dry run stays the default; nothing here prints a
+ * credential or connection string.
+ */
+export function assertReconcileTarget(databaseUrl: string, env: NodeJS.ProcessEnv = process.env): { host: string; local: boolean } {
+  const host = hostOf(databaseUrl);
+  if (!host) throw new Error('DATABASE_URL is missing or unreadable; refusing.');
+  if (isLoopback(host)) return { host, local: true };
+  if (PRODUCTION_DATABASE_HOST_PREFIXES.some((prefix) => host.startsWith(prefix))) throw new Error('This is the production database; this tool refuses it.');
+  if (env[REMOTE_WRITE_APPROVAL_VARIABLE] !== `approved-write:${host}`) {
+    throw new Error(`DATABASE_URL is not a loopback database; a remote run needs ${REMOTE_WRITE_APPROVAL_VARIABLE}=approved-write:<that exact host>.`);
+  }
+  return { host, local: false };
+}
 
 /** Reads everything the plan needs inside a READ ONLY transaction. */
 export async function loadSnapshot(prisma: PrismaClient): Promise<DryRunInput> {

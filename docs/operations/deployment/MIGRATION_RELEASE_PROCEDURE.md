@@ -124,9 +124,15 @@ Order for an existing environment (each step is a human-run, approved release st
 2. `prisma migrate deploy` runs the whole chain. The old application never reads `sales_crm_members`, so the table is inert
    until the new code is live, and the new code starts only after the chain (including the corrective migration) has succeeded.
    There is therefore no window in which the bootstrap rows are honoured.
-3. Run `scripts/sales-crm-membership-reconcile.ts` (dry run first, review the plan, then `--apply`). The script is local-only.
-   A production run needs its own reviewed tool and approval, not a flag on that script.
-4. `scripts/sales-crm-membership-readiness.ts` must report `ready: true` and `approvedAdministrator.activeMember: true` (Guru).
+3. Run `scripts/sales-crm-membership-reconcile.ts` (dry run first, review the plan, then `--apply`), then
+   `scripts/sales-crm-access-profile-reconcile.ts` the same way. **The migrations add only the administrator; everyone else gets
+   no CRM access until these two run.** (2026-11-25: staging was left with only Guru because this step was skipped.) On a remote
+   non-production database (e.g. staging, from the Render shell) set
+   `SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL=approved-write:<the exact DATABASE_URL host>` for the run. The production database is
+   refused by both tools whatever that variable says; production needs its own reviewed procedure.
+4. `scripts/sales-crm-membership-readiness.ts` must report `ready: true`, `approvedAdministrator.activeMember: true` (Guru), and
+   `approvedWithoutActiveMembership` may list only known deferrals (an inactive or not-yet-onboarded account). Remotely it needs
+   `SALES_CRM_RECONCILE_REMOTE_APPROVAL=approved:<host>` (read-only).
 5. Deploy the new application code.
 
 Fresh environment (no real users yet): `migrate` -> seed/onboard users -> run the membership reconciliation -> readiness check.

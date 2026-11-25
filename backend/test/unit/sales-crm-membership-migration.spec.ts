@@ -57,6 +57,13 @@ describe('approved administrator policy (2026-11-25) — static guarantees', () 
       expect(source).not.toMatch(/subrat@technoedgels\.com/i);
     }
   });
+
+  it('the membership and access-profile reconciliations run only against loopback or the explicitly approved non-production host', () => {
+    for (const script of ['sales-crm-membership-reconcile.ts', 'sales-crm-access-profile-reconcile.ts']) {
+      const main = readFileSync(join(BACKEND, 'scripts', script), 'utf8').split('async function main()')[1] ?? '';
+      expect(main).toContain("assertReconcileTarget(process.env.DATABASE_URL ?? '')");
+    }
+  });
 });
 
 describe('180000 and 20261125120000 — static guarantees', () => {
@@ -107,6 +114,7 @@ describe('readiness script — static guarantees', () => {
     expect(source).toMatch(/m\.state = 'ACTIVE'/);
     expect(source).toMatch(/u\."isActive" AND NOT u\."isSystemAccount" AND r\.name IN \('ADMIN','SUPER_ADMIN'\)/);
     expect(source).toMatch(/WHERE lower\(u\.email\) = \$1`, APPROVED_CRM_ADMINISTRATOR_EMAIL/);
+    expect(source).toContain('approved people have no ACTIVE Sales CRM membership');
   });
   it('failure output never carries a URL, host or credentials', () => {
     const text = safeReason(new Error('connect failed for postgresql://someuser:s3cret@db.example.com:5432/app\nmore detail'));
@@ -381,13 +389,13 @@ database('180000, 20261125120000 and readiness against a real database (throwawa
     it('Guru as an active SUPER_ADMIN with an ACTIVE membership is ready and is reported as the approved administrator', async () => {
       await user('g', 'Guru.Thanumoorthy@technoedgels.com', 'r_sa');
       await member('g', 'ok');
-      expect(await status()).toEqual({ membershipTable: true, activeMembers: 1, activeAdministrators: 1, approvedAdministrator: { email: GURU, accounts: 1, activeMember: true }, ready: true });
+      expect(await status()).toEqual({ membershipTable: true, activeMembers: 1, activeAdministrators: 1, approvedAdministrator: { email: GURU, accounts: 1, activeMember: true }, approvedWithoutActiveMembership: APPROVED_12.filter((e) => e !== GURU).sort(), ready: true });
     });
 
     it('a different active administrator member without Guru is NOT ready (fail closed on the approved administrator)', async () => {
       await user('a', 'a@technoedgels.com', 'r_ad');
       await member('a', 'ok');
-      expect(await status()).toEqual({ membershipTable: true, activeMembers: 1, activeAdministrators: 1, approvedAdministrator: notGuru, ready: false });
+      expect(await status()).toEqual({ membershipTable: true, activeMembers: 1, activeAdministrators: 1, approvedAdministrator: notGuru, approvedWithoutActiveMembership: [...APPROVED_12].sort(), ready: false });
     });
 
     it.each([
@@ -409,6 +417,18 @@ database('180000, 20261125120000 and readiness against a real database (throwawa
       expect(await status()).toMatchObject({ approvedAdministrator: { accounts: 2, activeMember: false }, ready: false });
     });
 
+    it('reports every approved person without an ACTIVE membership (the 2026-11-25 staging gap), and an all-covered list as empty', async () => {
+      await user('g', GURU, 'r_sa');
+      await member('g', 'ok');
+      await user('h', 'Harshal.Tilekar@technoedgels.com');
+      expect((await status()).approvedWithoutActiveMembership).toContain('harshal.tilekar@technoedgels.com');
+      await member('h', 'ok');
+      expect((await status()).approvedWithoutActiveMembership).not.toContain('harshal.tilekar@technoedgels.com');
+      let n = 0;
+      for (const email of APPROVED_12.filter((e) => e !== GURU && e !== 'harshal.tilekar@technoedgels.com')) { n += 1; await user(`p${n}`, email); await member(`p${n}`, 'ok'); }
+      expect(await status()).toMatchObject({ approvedWithoutActiveMembership: [], ready: true });
+    });
+
     it('a REMOVED Guru member is not ready', async () => {
       await user('g', GURU, 'r_sa');
       await member('g', 'gone', 'REMOVED');
@@ -424,7 +444,7 @@ database('180000, 20261125120000 and readiness against a real database (throwawa
 
     it('zero members is not ready', async () => {
       await user('g', GURU, 'r_sa');
-      expect(await status()).toEqual({ membershipTable: true, activeMembers: 0, activeAdministrators: 0, approvedAdministrator: { email: GURU, accounts: 1, activeMember: false }, ready: false });
+      expect(await status()).toEqual({ membershipTable: true, activeMembers: 0, activeAdministrators: 0, approvedAdministrator: { email: GURU, accounts: 1, activeMember: false }, approvedWithoutActiveMembership: [...APPROVED_12].sort(), ready: false });
     });
 
     it('is read only: running it changes no row and no audit', async () => {
