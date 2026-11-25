@@ -175,9 +175,23 @@ describe('access-profile reconciliation — plan', () => {
     expect(plan.people.filter((p) => p.status === 'ALREADY_CURRENT')).toHaveLength(9);
   });
 
+  it('a globally inactive approved person (Ajay before reactivation) is DEFERRED: nothing is written for them and nobody else is blocked', () => {
+    const s = snapshot();
+    const plan = planProfiles({ ...s, accounts: s.accounts.map((a) => (a.email.startsWith('ajay') ? { ...a, isActive: false } : a)) }, options());
+    expect(person(plan, 'ajay.singh@technoedgels.com')).toMatchObject({ status: 'DEFERRED_INACTIVE', blockers: [] });
+    expect(plan.people.filter((p) => p.status === 'BLOCKED')).toEqual([]);
+    expect(person(plan, 'harshal.tilekar@technoedgels.com').status).toBe('READY');
+  });
+
+  it('Gunjan with no account (staging) is pending onboarding, not a blocker', () => {
+    const s = snapshot();
+    const plan = planProfiles({ ...s, accounts: s.accounts.filter((a) => !a.email.startsWith('gunjan')) }, options());
+    expect(person(plan, 'gunjan.ranglani@technoedgels.com').status).toBe('PENDING_ONBOARDING');
+    expect(plan.people.filter((p) => p.status === 'BLOCKED')).toEqual([]);
+  });
+
   it.each([
     ['an ambiguous email', (s: Snapshot) => ({ ...s, accounts: [...s.accounts, { ...s.accounts[0], id: 'dup', email: s.accounts[0].email.toUpperCase() }] }), /more than one account/],
-    ['an inactive account', (s: Snapshot) => ({ ...s, accounts: s.accounts.map((a) => (a.email.startsWith('ajay') ? { ...a, isActive: false } : a)) }), /globally inactive/],
     ['a missing membership', (s: Snapshot) => ({ ...s, memberships: s.memberships.filter((m) => m.userId !== idOf('ajay.singh@technoedgels.com')) }), /no ACTIVE Sales CRM membership/],
     ['a removed membership', (s: Snapshot) => ({ ...s, memberships: s.memberships.map((m) => (m.userId === idOf('ajay.singh@technoedgels.com') ? { ...m, state: 'REMOVED' } : m)) }), /no ACTIVE Sales CRM membership/],
     ['a role mismatch', (s: Snapshot) => ({ ...s, accounts: s.accounts.map((a) => (a.email.startsWith('krunal') ? { ...a, role: 'EMPLOYEE' } : a)) }), /role mismatch/],

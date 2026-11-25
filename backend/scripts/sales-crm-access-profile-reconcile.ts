@@ -1,5 +1,5 @@
 /**
- * Sales CRM access-profile reconciliation: exact old-CRM FUNCTION parity for the approved members. LOCAL DATABASE ONLY.
+ * Sales CRM access-profile reconciliation: exact old-CRM FUNCTION parity for the approved members. Loopback, or one named non-production host.
  *
  * DRY RUN IS THE DEFAULT. Nothing is written unless --apply is passed.
  *
@@ -13,7 +13,8 @@
  * scope, an override, a grant or a deny, and never changes any person's scope (a change of scope blocks the plan).
  *
  * Safety:
- * - Refuses every non-loopback DATABASE_URL (dry run included); no flag or environment bypass. Accepts and prints no credentials.
+ * - Refuses a non-loopback DATABASE_URL (dry run included) unless SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL=approved-write:<that exact
+ *   host> is set; the production database is always refused. Accepts and prints no credentials.
  * - Exact, lower-cased email matching; nothing is guessed. Only the approved people can be named.
  * - Blocks (before any write) on: ambiguous or missing account, system account, inactive account, no ACTIVE CRM membership,
  *   role mismatch, an unknown function, a missing or different CRM department, an existing GRANT/DENY profile, a profile that
@@ -34,7 +35,7 @@ import { PushNotificationService } from '../src/modules/operations/notifications
 import { SalesCrmAuthorizationService } from '../src/modules/business/sales-crm/access/sales-crm-authorization.service';
 import { EntitlementProfileInput, EntitlementUserInput, evaluateSalesCrmEntitlement } from '../src/modules/business/sales-crm/access/sales-crm-entitlement';
 import { SALES_CRM_FUNCTIONS } from '../src/modules/business/sales-crm/access/sales-crm-access.constants';
-import { APPROVED_CRM_ADMINISTRATOR_EMAIL, hostOf, isLoopback } from './sales-crm-membership-dry-run';
+import { APPROVED_CRM_ADMINISTRATOR_EMAIL, assertReconcileTarget, hostOf, isLoopback } from './sales-crm-membership-dry-run';
 
 export const PROFILE_RECONCILIATION_REASON = 'Sales CRM access profile reconciliation: exact old-CRM function parity (2026-11)';
 export const SCOPE_RECONCILIATION_REASON = 'Sales CRM access policy: explicit Sales & Delivery CRM department scope (2026-11)';
@@ -58,7 +59,7 @@ export interface ProfileTarget {
 /** Old-CRM functions per person (rehearsal dump 2026-11-13) as approved. */
 export const PROFILE_TARGETS: ProfileTarget[] = [
   { crmName: 'Ajay Singh', email: 'ajay.singh@technoedgels.com', expectedRole: 'EMPLOYEE', crmDepartment: 'Corporate Training', functions: ['PRE_SALES', 'SOURCING'] },
-  { crmName: 'Gunjan Ranglani', email: 'gunjan.ranglani@technoedgels.com', expectedRole: 'EMPLOYEE', crmDepartment: 'Sales & Delivery', functions: ['PRE_SALES'] },
+  { crmName: 'Gunjan Ranglani', email: 'gunjan.ranglani@technoedgels.com', expectedRole: 'EMPLOYEE', crmDepartment: 'Sales & Delivery', functions: ['PRE_SALES'], pendingOnboarding: true },
   { crmName: 'Guru Thanumoorthy', email: APPROVED_CRM_ADMINISTRATOR_EMAIL, expectedRole: 'SUPER_ADMIN', crmDepartment: null, functions: null },
   { crmName: 'Harshal Tilekar', email: 'harshal.tilekar@technoedgels.com', expectedRole: 'EMPLOYEE', crmDepartment: 'Sales & Delivery', functions: ['PRE_SALES'] },
   { crmName: 'Krunal Mehta', email: 'krunal.mehta@technoedgels.com', expectedRole: 'MANAGER', crmDepartment: 'Corporate Training', functions: ['LEADERSHIP'] },
@@ -124,7 +125,7 @@ export interface ActionView {
   leadOwner: boolean; sourcingOwner: boolean; analytics: boolean; audit: boolean; dealsWork: boolean; dealMoney: boolean; requirementsBudget: boolean; trainerBudget: boolean;
 }
 export interface PersonPlan {
-  crmName: string; email: string; status: 'READY' | 'ALREADY_CURRENT' | 'SKIP_ADMIN' | 'REMOVE_STALE_ADMIN_PROFILE' | 'PENDING_ONBOARDING' | 'BLOCKED';
+  crmName: string; email: string; status: 'READY' | 'ALREADY_CURRENT' | 'SKIP_ADMIN' | 'REMOVE_STALE_ADMIN_PROFILE' | 'PENDING_ONBOARDING' | 'DEFERRED_INACTIVE' | 'BLOCKED';
   accountId: string | null; role: string | null; blockers: string[]; profileMode: string | null; profileVersion: number | null;
   before: ActionView | null; after: ActionView | null; added: string[]; removed: string[]; scopeUnchanged: boolean | null;
   managedDepartments: string[]; flags: string[];
@@ -173,7 +174,9 @@ export function planProfiles(snapshot: Snapshot, options: ReconcileOptions): { p
     const account = matches[0];
     base.accountId = account.id; base.role = account.role;
     if (account.isSystemAccount) base.blockers.push('system accounts cannot receive CRM profiles');
-    if (!account.isActive) base.blockers.push('account is globally inactive');
+    // A globally inactive approved person (e.g. Ajay before reactivation) is deferred, exactly like the membership plan defers them:
+    // nothing is written for them and they do not block everyone else. Re-run after the approved reactivation.
+    if (!account.isActive && !account.isSystemAccount) { base.status = 'DEFERRED_INACTIVE'; return base; }
     if (account.role !== target.expectedRole) base.blockers.push(`role mismatch: expected ${target.expectedRole}, actual ${account.role}`);
     const membership = snapshot.memberships.find((m) => m.userId === account.id);
     if (!membership || membership.state !== 'ACTIVE') base.blockers.push('no ACTIVE Sales CRM membership');
@@ -233,7 +236,7 @@ export function planProfiles(snapshot: Snapshot, options: ReconcileOptions): { p
 
 export interface ProfileReport {
   mode: 'DRY_RUN' | 'APPLY';
-  counts: { planned: number; removalsPlanned: number; changed: number; skippedCurrent: number; skippedAdmin: number; pendingOnboarding: number; blocked: number; failed: number; notAttempted: number };
+  counts: { planned: number; removalsPlanned: number; changed: number; skippedCurrent: number; skippedAdmin: number; pendingOnboarding: number; deferred: number; blocked: number; failed: number; notAttempted: number };
   people: PersonPlan[]; blockers: string[]; applied: string[]; failed: { email: string; message: string } | null; notAttempted: string[];
 }
 
@@ -249,7 +252,7 @@ export async function reconcile(load: () => Promise<Snapshot>, admin: Admin, opt
     counts: {
       planned: people.filter((p) => p.status === 'READY').length, removalsPlanned: people.filter((p) => p.status === 'REMOVE_STALE_ADMIN_PROFILE').length, changed: 0,
       skippedCurrent: people.filter((p) => p.status === 'ALREADY_CURRENT').length, skippedAdmin: people.filter((p) => p.status === 'SKIP_ADMIN').length,
-      pendingOnboarding: people.filter((p) => p.status === 'PENDING_ONBOARDING').length, blocked: people.filter((p) => p.status === 'BLOCKED').length, failed: 0, notAttempted: 0,
+      pendingOnboarding: people.filter((p) => p.status === 'PENDING_ONBOARDING').length, deferred: people.filter((p) => p.status === 'DEFERRED_INACTIVE').length, blocked: people.filter((p) => p.status === 'BLOCKED').length, failed: 0, notAttempted: 0,
     },
     people, blockers, applied: [], failed: null, notAttempted: [],
   };
@@ -303,7 +306,7 @@ export function run(prisma: PrismaService, options: ReconcileOptions) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  assertLoopbackDatabase(process.env.DATABASE_URL ?? '');
+  assertReconcileTarget(process.env.DATABASE_URL ?? ''); // loopback, or the named non-production host (see assertReconcileTarget)
   const prisma = new PrismaService();
   try {
     const report = await run(prisma, options);

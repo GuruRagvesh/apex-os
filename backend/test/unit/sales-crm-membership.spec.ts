@@ -8,7 +8,7 @@ import { SalesCrmMembershipService } from '../../src/modules/business/sales-crm/
 import { SalesCrmAuthorizationService } from '../../src/modules/business/sales-crm/access/sales-crm-authorization.service';
 import { CRM_ACTIVE_MEMBER_WHERE } from '../../src/modules/business/sales-crm/access/sales-crm-access.constants';
 import { AnalyticsService } from '../../src/modules/business/sales-crm/analytics/analytics.service';
-import { analyse, TARGETS, UserRow, DryRunInput, ALIGNMENT_REASON, RECONCILIATION_REASON, RECONCILIATION_REMOVAL_REASON } from '../../scripts/sales-crm-membership-dry-run';
+import { analyse, assertReconcileTarget, TARGETS, UserRow, DryRunInput, ALIGNMENT_REASON, RECONCILIATION_REASON, RECONCILIATION_REMOVAL_REASON } from '../../scripts/sales-crm-membership-dry-run';
 import { assertLoopbackDatabase, parseArgs, preflight, run } from '../../scripts/sales-crm-membership-reconcile';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { TVAService } from '../../src/common/services/tva.service';
@@ -601,6 +601,21 @@ describe('membership — reconciliation script (real service composition over an
     expect(removeSpy).toHaveBeenCalledTimes(3);
     expect(w.members.find((m) => m.userId === GURU)!.state).toBe('ACTIVE');
     expect(w.members.some((m) => m.state === 'ACTIVE' && ['id-pavan.lalwani@technoedgels.com', GURU].includes(m.userId))).toBe(true);
+  });
+
+  it('run target: loopback always; a remote host only with the exact write approval; production never; no credential echoed', () => {
+    const STAGING = 'postgresql://u:SECRETPASS@dpg-db2v0som7kps73ceebd0-a/apex_db';
+    const PROD = 'postgresql://u:SECRETPASS@dpg-d8259omk1jcs73e37fbg-a.oregon-postgres.render.com/apex_db';
+    expect(assertReconcileTarget('postgresql://u:p@127.0.0.1:5433/db', {})).toEqual({ host: '127.0.0.1', local: true });
+    expect(() => assertReconcileTarget(STAGING, {})).toThrow(/needs SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL/);
+    expect(() => assertReconcileTarget(STAGING, { SALES_CRM_RECONCILE_REMOTE_APPROVAL: 'approved:dpg-db2v0som7kps73ceebd0-a' })).toThrow(/needs/); // the read approval is not enough
+    expect(() => assertReconcileTarget(STAGING, { SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL: 'approved-write:some-other-host' })).toThrow(/needs/);
+    expect(assertReconcileTarget(STAGING, { SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL: 'approved-write:dpg-db2v0som7kps73ceebd0-a' })).toEqual({ host: 'dpg-db2v0som7kps73ceebd0-a', local: false });
+    expect(() => assertReconcileTarget(PROD, { SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL: 'approved-write:dpg-d8259omk1jcs73e37fbg-a.oregon-postgres.render.com' })).toThrow(/production database/);
+    expect(() => assertReconcileTarget('postgresql://u:SECRETPASS@dpg-d8259omk1jcs73e37fbg-a/apex_db', { SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL: 'approved-write:dpg-d8259omk1jcs73e37fbg-a' })).toThrow(/production database/);
+    let message = '';
+    try { assertReconcileTarget(STAGING, {}); } catch (e: any) { message = e.message; }
+    expect(message).not.toMatch(/SECRETPASS|dpg-db2v0som7kps73ceebd0-a/);
   });
 
   it('is local-only: every non-loopback database is refused, and no environment variable can change that', () => {
