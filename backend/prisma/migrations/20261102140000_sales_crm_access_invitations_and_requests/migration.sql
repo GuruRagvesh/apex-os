@@ -67,4 +67,3 @@ ALTER TABLE "user_invitations" ADD CONSTRAINT "user_invitations_userId_fkey" FOR
 
 -- AddForeignKey
 ALTER TABLE "sales_crm_access_states" ADD CONSTRAINT "sales_crm_access_states_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-

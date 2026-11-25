@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton } from "@apex/sales-crm-shared";
 import { salesCrmAuditApi } from "@apex/sales-crm-shared/api";
-import { recordTypeLabel, safePersonName } from "@apex/sales-crm-shared/lib/display-safe";
+import { recordTypeLabel, safePersonName } from "@apex/sales-crm-shared";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import styles from "../../styles/settings.module.css";
 import { formatWhen, settingsFailure } from "../../lib/settings-ui";

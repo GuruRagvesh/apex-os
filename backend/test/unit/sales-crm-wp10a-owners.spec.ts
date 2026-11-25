@@ -262,4 +262,3 @@ describe('WP-10a GET /sales-crm/lead-owners over HTTP', () => {
     await http().get('/sales-crm/lead-owners').expect(403);
   });
 });
-

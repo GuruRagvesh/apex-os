@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorPanel, LoadingSkeleton, classifyCrmError } from "@apex/sales-crm-shared";
 import { salesCrmRequirementsApi } from "@apex/sales-crm-shared/api";
 import { formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
-import { trainerRateKind } from "@apex/sales-crm-shared/lib/trainer-rate";
+import { trainerRateKind } from "@apex/sales-crm-shared";
 import { mappingStatusLabel } from "../lib/requirement-view";
 import styles from "../styles/requirements.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";

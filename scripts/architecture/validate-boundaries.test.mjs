@@ -4909,7 +4909,7 @@ assertContract('the Sales CRM API rides the shared client and owns no transport'
 assertContract('the Sales CRM Leads API contract is the approved WP-09/WP-10/WP-11 surface', () => {
   const src = readRepo(CRM_API);
   if (src === null) return [`${CRM_API} is missing`];
-  // The 21 methods of salesCrmLeadsApi: method -> [http verb, start of the call], or null for a method that only
+  // The 23 methods of salesCrmLeadsApi: method -> [http verb, start of the call], or null for a method that only
   // composes other methods (getAll pages through getPage). Updated deliberately when a work package adds or removes
   // a call; an unlisted method or a missing one fails below, so the surface cannot drift by accident.
   const CONTRACT = {
@@ -4920,9 +4920,11 @@ assertContract('the Sales CRM Leads API contract is the approved WP-09/WP-10/WP-
     create: ['post', "'/sales-crm/leads', data"],
     update: ['patch', '`/sales-crm/leads/${id}`, data'],
     remove: ['delete', '`/sales-crm/leads/${id}`'],
+    listArchived: ['get', "'/sales-crm/leads/archived'"],
     reassignOwner: ['patch', '`/sales-crm/leads/${id}/owner`'],
     bulkUpdate: ['patch', "'/sales-crm/leads/bulk', data"],
     getEligibleOwners: ['get', "'/sales-crm/lead-owners'"],
+    getOwnerFilterOptions: ['get', "'/sales-crm/lead-owners/filter-options'"],
     changeStage: ['post', '`/sales-crm/leads/${id}/stage-change`, data'],
     addActivity: ['post', '`/sales-crm/leads/${id}/activities`, data'],
     updateActivity: ['patch', '`/sales-crm/leads/${id}/activities/${activityId}`, data'],

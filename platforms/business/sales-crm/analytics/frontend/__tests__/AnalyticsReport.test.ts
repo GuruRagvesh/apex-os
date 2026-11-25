@@ -1,6 +1,8 @@
 import type { FilterOptions, LifecycleAnalytics, ManagerAnalytics, OverviewAnalytics } from "@apex/sales-crm-shared";
 import { buildReportPdf } from "@apex/sales-crm-shared/lib/report-output";
-import { pdfText } from "../../../shared/frontend/lib/__tests__/pdf-text";
+
+/** Visible text drawn in the generated PDF; kept inside this component's tests so no test reaches into shared internals. */
+const pdfText = (pdf: string): string => [...pdf.matchAll(/\((.*?)\) Tj ET/g)].map((match) => match[1].replace(/\\([()\\])/g, "$1")).join("\n");
 import { ANALYTICS_REPORT_TITLE, NO_DATA_MESSAGE, analyticsReportFileName, appliedFilterRows, buildAnalyticsReportArtifact, reportDay } from "../lib/analytics-report";
 
 const STAGES = ["Created", "Cold", "Level 0", "Level 1", "Level 2", "Level 5", "Level 6", "Closed"];

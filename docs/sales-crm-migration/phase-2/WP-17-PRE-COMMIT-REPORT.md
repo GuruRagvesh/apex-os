@@ -1,7 +1,7 @@
 # WP-17 Sales CRM Analytics: pre-commit report
 
-Date: 17 November 2026  
-Baseline: `fb6fe5e2` (`feat(sales-crm): activate server imports and master exports`)  
+Date: 17 November 2026
+Baseline: `fb6fe5e2` (`feat(sales-crm): activate server imports and master exports`)
 State: implementation complete; nothing staged or committed; nothing pushed or deployed; no shared database touched.
 
 ## 1. Outcome

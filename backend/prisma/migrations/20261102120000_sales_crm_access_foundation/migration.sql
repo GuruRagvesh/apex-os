@@ -222,4 +222,3 @@ ALTER TABLE "sales_crm_access_request_teams" ADD CONSTRAINT "sales_crm_access_re
 
 -- AddForeignKey
 ALTER TABLE "sales_crm_access_request_teams" ADD CONSTRAINT "sales_crm_access_request_teams_teamId_fkey" FOREIGN KEY ("teamId") REFERENCES "teams"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-

@@ -176,4 +176,3 @@ export class DealsService {
     return { wonById: user.id as string, wonByDepartmentId: (user.departmentId as string | null) ?? null, wonByTeamId: teams.length === 1 ? teams[0].teamId : null };
   }
 }
-

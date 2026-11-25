@@ -6,7 +6,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import type { DashboardData } from "@apex/sales-crm-shared";
 import { buildReportPdf } from "@apex/sales-crm-shared/lib/report-output";
-import { pdfText } from "../../../shared/frontend/lib/__tests__/pdf-text";
+
+/** Visible text drawn in the generated PDF; kept inside this component's tests so no test reaches into shared internals. */
+const pdfText = (pdf: string): string => [...pdf.matchAll(/\((.*?)\) Tj ET/g)].map((match) => match[1].replace(/\\([()\\])/g, "$1")).join("\n");
 import SalesCrmDashboard from "../components/SalesCrmDashboard";
 import { buildDashboardArtifact, dashboardReportFileName } from "../lib/dashboard-report";
 

@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
 import { SALES_CRM_AUDIT_HIDDEN, SALES_CRM_AUDIT_REDACTED, salesCrmAuditApi } from "@apex/sales-crm-shared/api";
-import { friendlyToken, readableRows, recordTypeLabel, safePersonName, type ReadableRow } from "@apex/sales-crm-shared/lib/display-safe";
+import { friendlyToken, readableRows, recordTypeLabel, safePersonName, type ReadableRow } from "@apex/sales-crm-shared";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import styles from "../../styles/settings.module.css";
 import { SETTINGS_ACTIONS, formatWhen, settingsFailure } from "../../lib/settings-ui";

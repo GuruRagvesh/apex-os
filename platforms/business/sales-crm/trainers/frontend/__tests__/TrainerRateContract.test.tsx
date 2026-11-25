@@ -9,7 +9,7 @@ import { join } from "path";
 import { render, screen, within } from "@testing-library/react";
 import TrainerDetail from "../screens/TrainerDetail";
 import TrainerList from "../screens/TrainerList";
-import { trainerRateKind } from "../../../shared/frontend/lib/trainer-rate";
+import { trainerRateKind } from "@apex/sales-crm-shared";
 import { SOURCING_ACTIONS, makeDetail, makeListItem, makeListPage, renderWithQuery, trainerApi } from "./test-utils";
 
 const mockApi = trainerApi();

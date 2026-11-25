@@ -1,6 +1,6 @@
 import type { DashboardData } from "@apex/sales-crm-shared";
 import { formatDateTime } from "@apex/sales-crm-shared/lib/crm-format";
-import { friendlyDashboardMode, friendlyDateRange, friendlyToken, reportFileName, safePersonName } from "@apex/sales-crm-shared/lib/display-safe";
+import { friendlyDashboardMode, friendlyDateRange, friendlyToken, reportFileName, safePersonName } from "@apex/sales-crm-shared";
 import type { ReportArtifact } from "@apex/sales-crm-shared/lib/report-output";
 import { moneyText } from "./dashboard-view";
 

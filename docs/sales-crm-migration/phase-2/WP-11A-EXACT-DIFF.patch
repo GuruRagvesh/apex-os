@@ -14,7 +14,7 @@ index 8f5b92fb..1f83eb88 100644
 +  NO_ELIGIBLE_APPROVER: 'SALES_CRM_NO_ELIGIBLE_APPROVER',
 +  OWNERSHIP_SELF_APPROVAL: 'SALES_CRM_OWNERSHIP_SELF_APPROVAL',
  } as const;
- 
+
  export const SALES_CRM_TIMEZONE = 'Asia/Kolkata';
 diff --git a/backend/src/modules/business/sales-crm/followups/followup-lifecycle.service.ts b/backend/src/modules/business/sales-crm/followups/followup-lifecycle.service.ts
 index 1056ebcf..1d835f11 100644
@@ -67,7 +67,7 @@ index 34d2ffb6..7fa88a25 100644
 @@ -145,12 +146,6 @@ export class LeadsController {
      return this.notesService.add(id, dto, user);
    }
- 
+
 -  @Post(':id/followups')
 -  @RequireSalesCrmAction('followups.manage')
 -  addFollowup(@Param('id') id: string, @Body() body: any, @CurrentUser() user: any) {
@@ -93,7 +93,7 @@ index 55d8d661..8327fa8d 100644
 @@ -331,35 +329,7 @@ export class LeadsService {
      return { updated: inScopeIds.length, skipped: ids.length - inScopeIds.length };
    }
- 
+
 -  // ── Existing routes kept as they were (WP-11 / WP-12 / WP-14 own their upgrades) ──
 -
 -  /** Existing route, same body. Also writes dueAt (dual-write) and refreshes the lead's next follow-up. */
@@ -124,7 +124,7 @@ index 55d8d661..8327fa8d 100644
 -    return followup;
 -  }
 +  // ── Existing routes kept as they were (WP-12 / WP-14 own their upgrades; follow-ups moved to FollowupsService in WP-11) ──
- 
+
    async addRequirement(id: string, body: any, user: any) {
      await this.access.findAccessibleLead(id, user);
 diff --git a/backend/src/modules/business/sales-crm/sales-crm.module.ts b/backend/src/modules/business/sales-crm/sales-crm.module.ts
@@ -151,7 +151,7 @@ index aa51c5ee..996b002e 100644
 +  OwnershipApproverResolver,
 +  OwnershipTransferService,
  ];
- 
+
  @Module({
    imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule],
 -  controllers: [LeadsController],
@@ -199,7 +199,7 @@ index 45834c1c..4d5f17ca 100644
      snapshot: jest.fn(async (id: string) => {
        const p = people[id];
 @@ -98,7 +104,7 @@ describe('Sales CRM — direct API authorization', () => {
- 
+
    beforeAll(async () => {
      const moduleRef = await Test.createTestingModule({
 -      controllers: [LeadsController, SalesCrmMyAccessController, SalesCrmAccessAdminController, SalesCrmAccessUsersController],
@@ -231,7 +231,7 @@ index 45834c1c..4d5f17ca 100644
 +    ['post', '/sales-crm/ownership-requests/r1/approve', 'leads.owner.approve'],
 +    ['post', '/sales-crm/ownership-requests/r1/reject', 'leads.owner.approve'],
    ];
- 
+
    it.each(ROUTES)('%s %s without a session is 401', async (method, url) => {
 diff --git a/backend/test/unit/sales-crm-wp09-api.spec.ts b/backend/test/unit/sales-crm-wp09-api.spec.ts
 index 44cd7256..79354f3f 100644
@@ -272,7 +272,7 @@ index 5a124f81..db23b036 100644
 @@ -313,24 +313,5 @@ describe('WP-09 leads service', () => {
      });
    });
- 
+
 -  describe('existing follow-up route (dual write)', () => {
 -    it('keeps the legacy body and also stores dueAt and refreshes the next follow-up', async () => {
 -      const ctx = build();

@@ -1,6 +1,6 @@
 import type { AnalyticsFilters, FilterOptions, LifecycleAnalytics, ManagerAnalytics, OverviewAnalytics } from "@apex/sales-crm-shared";
 import { formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
-import { reportFileName, safePersonName } from "@apex/sales-crm-shared/lib/display-safe";
+import { reportFileName, safePersonName } from "@apex/sales-crm-shared";
 import type { ReportArtifact, ReportArtifactSection } from "@apex/sales-crm-shared/lib/report-output";
 import { UNASSIGNED_PERSON_ID } from "./analytics-view";
 

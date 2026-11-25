@@ -1,5 +1,5 @@
 import { formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
-import { trainerRateKind } from "@apex/sales-crm-shared/lib/trainer-rate";
+import { trainerRateKind } from "@apex/sales-crm-shared";
 import styles from "../styles/trainers.module.css";
 
 /** A trainer's daily rate as the server allows this person to see it: the value, "Not recorded", or "Hidden". */

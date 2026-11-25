@@ -190,4 +190,3 @@ describe('WP-21A slice completion matches the current implementation', () => {
     expect(source.contract).not.toMatch(/Open parity gaps[\s\S]*G[67] —/);
   });
 });
-

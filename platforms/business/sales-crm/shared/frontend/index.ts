@@ -24,6 +24,8 @@ export type { SalesCrmDataMode } from './api/api-connector';
 export { LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from './components/StatePanels';
 export { classifyCrmError, crmErrorMessage } from './lib/crm-errors';
 export type { CrmError, CrmErrorKind } from './lib/crm-errors';
+export * from './lib/display-safe';
+export * from './lib/trainer-rate';
 export {
   SALES_CRM_SHELL_SEARCH_EVENT,
   dispatchSalesCrmShellSearch,

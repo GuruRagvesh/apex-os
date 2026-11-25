@@ -6,7 +6,7 @@ import { MapPin } from "lucide-react";
 import { classifyCrmError, type ClientTrainerMapping } from "@apex/sales-crm-shared";
 import { salesCrmClientsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
-import { trainerRateKind } from "@apex/sales-crm-shared/lib/trainer-rate";
+import { trainerRateKind } from "@apex/sales-crm-shared";
 import { contactName, formatMoney, uniqueLocations } from "../lib/client-view";
 import styles from "../styles/clients.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
