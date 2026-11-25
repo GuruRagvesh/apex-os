@@ -113,6 +113,31 @@ describe('SchedulerService — recurring ticket query', () => {
 
   // ── Query shape tests ───────────────────────────────────────────────────────
 
+  it('recognizes the old one-time reminder key across company midnight', async () => {
+    jest.useFakeTimers({ now: new Date('2026-10-05T18:30:00.000Z') });
+    try {
+      mockPrisma.ticket.findMany.mockResolvedValueOnce([{
+        id: 'tk1', ticketId: 'TKT-001', title: 'One-time ticket',
+        scheduledFor: new Date('2026-10-05T18:15:00.000Z'),
+        assignedTo: { id: 'u1' }, assignees: [],
+      }]);
+      mockPrisma.notification.findFirst.mockResolvedValueOnce({ id: 'sent' });
+
+      await service.checkScheduledTickets();
+
+      expect(mockPrisma.notification.findFirst).toHaveBeenCalledWith({
+        where: {
+          userId: 'u1',
+          dedupeKey: 'scheduled-ticket:tk1:Scheduled ticket:2026-10-06',
+        },
+        select: { id: true },
+      });
+      expect(mockNotificationEvent.sendNotification).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('recurring query does NOT pass null inside a notIn array', async () => {
     await service.checkScheduledTickets();
 

@@ -1,3 +1,4 @@
+import { COMPANY_CRON_TIMEZONE } from '../../../common/constants/company-time.constants';
 import { viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 import { Injectable, Inject, forwardRef, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -251,7 +252,7 @@ export class ChangeRequestsService {
     ));
   }
 
-  @Cron(CronExpression.EVERY_HOUR)
+  @Cron(CronExpression.EVERY_HOUR, { timeZone: COMPANY_CRON_TIMEZONE })
   async sendEmployeeConfirmationReminders() {
     const now = this.tva.now();
     const waiting = await this.prisma.employeeProfileChangeRequest.findMany({

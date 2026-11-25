@@ -17,8 +17,8 @@ export class AiCronService {
     private tva: TVAService,
   ) {}
 
-  // Run every day at 18:00 (6 PM) server time
-  @Cron('0 18 * * *', { name: 'daily-digest' })
+  // Keep the existing 18:00 UTC time. The owner must confirm the intended India time.
+  @Cron('0 18 * * *', { name: 'daily-digest', timeZone: 'UTC' })
   async sendDailyDigest() {
     this.logger.log('Running daily digest cron job…');
     const today = this.tva.companyDayStart();

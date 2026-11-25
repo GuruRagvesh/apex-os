@@ -81,16 +81,13 @@ export class SchedulerService {
     private workdayService: WorkdayService,
   ) {}
 
-  @Cron('* * * * *', { name: 'meeting-start-and-end' })
-  async processMeetings() {
-  }
-
   private async sendScheduleNotification(ticket: any, prefix: string) {
-    const occurrenceDate = formatInTimeZone(
-      this.tva.now(),
-      this.tva.companyTimezone(),
-      'yyyy-MM-dd',
-    );
+    const timezone = this.tva.companyTimezone();
+    const runDate = formatInTimeZone(this.tva.now(), timezone, 'yyyy-MM-dd');
+    const occurrenceDate = prefix === 'Scheduled ticket'
+      ? formatInTimeZone(new Date(ticket.scheduledFor), timezone, 'yyyy-MM-dd')
+      : runDate;
+    const dedupeKey = `scheduled-ticket:${ticket.id}:${prefix}:${occurrenceDate}`;
     const recipientIds = new Set<string>();
     if (ticket.assignedTo?.id) recipientIds.add(ticket.assignedTo.id);
     for (const a of ticket.assignees ?? []) {
@@ -98,6 +95,13 @@ export class SchedulerService {
     }
     for (const uid of recipientIds) {
       try {
+        // Before A0, one-time notifications used the run date. Recognize that
+        // key too when an old hourly run crossed midnight during cutover.
+        if (occurrenceDate !== runDate && await this.prisma.notification.findFirst({
+          where: { userId: uid, dedupeKey: `scheduled-ticket:${ticket.id}:${prefix}:${runDate}` },
+          select: { id: true },
+        })) continue;
+
         await this.notificationEventService.sendNotification(uid, 'statusChanged', {
             title: `${prefix} reminder`,
             message: `Ticket ${ticket.ticketId}: ${ticket.title}`,
@@ -108,7 +112,7 @@ export class SchedulerService {
             // Cron catch-up can see the same ticket more than once in an hour.
             // The company date prevents duplicates while allowing the next
             // daily/weekly/monthly occurrence to notify again.
-            dedupeKey: `scheduled-ticket:${ticket.id}:${prefix}:${occurrenceDate}`,
+            dedupeKey,
         });
       } catch (err) {
         this.logger.error(`[scheduler] Failed to notify user ${uid}: ${err}`);
@@ -121,7 +125,7 @@ export class SchedulerService {
    * minutes early; the end-time alarm is armed only when the person chooses
    * Later. Estimates of five minutes or less have one alarm at their end.
    */
-  @Cron('* * * * *', { name: 'planned-break-overrun-reminders' })
+  @Cron('* * * * *', { name: 'planned-break-overrun-reminders', timeZone: COMPANY_CRON_TIMEZONE })
   async plannedBreakOverrunReminders() {
     const now = this.tva.now();
     // One indexed query returns only the alarms that are due this minute.
@@ -210,7 +214,7 @@ export class SchedulerService {
   }
 
   /** Runs every hour — handles both one-time and recurring scheduled tickets */
-  @Cron('0 * * * *', { name: 'scheduled-ticket-reminders' })
+  @Cron('0 * * * *', { name: 'scheduled-ticket-reminders', timeZone: COMPANY_CRON_TIMEZONE })
   async checkScheduledTickets() {
     const now = this.tva.now();
     // Company-local hour, weekday and day of month, never the host's: on a UTC
@@ -351,7 +355,7 @@ export class SchedulerService {
   }
 
   // 1b. AUTO-CLOSE MIDNIGHT SESSIONS & POLICY AUTO STOP — every 15 minutes
-  @Cron('*/15 * * * *')
+  @Cron('*/15 * * * *', { timeZone: COMPANY_CRON_TIMEZONE })
   async autoCloseMidnightSessions() {
     try {
       const policy = await this.settingsService.getWorkdayPolicy();
@@ -511,7 +515,7 @@ export class SchedulerService {
   }
 
   // 3. AUTO LOGOUT — every hour
-  @Cron('0 * * * *')
+  @Cron('0 * * * *', { timeZone: COMPANY_CRON_TIMEZONE })
   async autoLogoutInactive() {
     const now = this.tva.now();
     // Company-local hour, not server-local. `getHours()` reads the HOST's

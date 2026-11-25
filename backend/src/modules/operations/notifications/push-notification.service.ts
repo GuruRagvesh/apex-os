@@ -1,3 +1,4 @@
+import { COMPANY_CRON_TIMEZONE } from '../../../common/constants/company-time.constants';
 import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
@@ -144,7 +145,7 @@ export class PushNotificationService {
   }
 
   /** Retries recent unread notifications created by legacy/direct producers. */
-  @Cron('* * * * *', { name: 'push-notification-delivery' })
+  @Cron('* * * * *', { name: 'push-notification-delivery', timeZone: COMPANY_CRON_TIMEZONE })
   async deliverPending() {
     if (!this.configured) return;
     const now = this.tva.now();
