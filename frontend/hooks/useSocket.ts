@@ -52,10 +52,18 @@ let sharedToken: string | null = null;
 let reconnectClient: QueryClient | null = null;
 const subscribers = new Set<{ current: SocketEvents }>();
 
+function retireSocket(socket: Socket): void {
+  // Remove application and manager callbacks before disconnecting. Besides releasing references, this closes the
+  // account-switch race where a callback already queued by the old transport could otherwise observe new subscribers.
+  socket.removeAllListeners();
+  socket.io.off('reconnect');
+  socket.disconnect();
+}
+
 function acquireSocket(token: string, queryClient: QueryClient): Socket {
   reconnectClient = queryClient;
   if (sharedSocket && sharedToken === token) return sharedSocket;
-  if (sharedSocket) sharedSocket.disconnect();
+  if (sharedSocket) retireSocket(sharedSocket);
 
   const socket = io(SOCKET_URL, {
     auth: { token },
@@ -67,28 +75,39 @@ function acquireSocket(token: string, queryClient: QueryClient): Socket {
     reconnectionDelayMax: 30000,
   });
 
+  // socket.io can still deliver a callback that was already queued when an account switch disconnects the old
+  // transport. Never dispatch such a callback through the global subscriber set: by then that set belongs to the
+  // next signed-in account. Checking both identity and token also protects the brief hand-off window before the new
+  // socket becomes sharedSocket.
+  const isCurrentAccountSocket = () => sharedSocket === socket && sharedToken === token;
+
   for (const [event, handler] of SOCKET_EVENTS) {
     socket.on(event, (data) => {
+      if (!isCurrentAccountSocket()) return;
       subscribers.forEach((subscriber) => (subscriber.current[handler] as ((payload: any) => void) | undefined)?.(data));
     });
   }
 
   socket.on('sales-crm:changed', (data: unknown) => {
+    if (!isCurrentAccountSocket()) return;
     const envelope = parseSalesCrmChanged(data);
     if (envelope) subscribers.forEach((subscriber) => subscriber.current.onSalesCrmChanged?.(envelope));
   });
   socket.on('sales-crm:access-changed', (data: unknown) => {
+    if (!isCurrentAccountSocket()) return;
     const envelope = parseSalesCrmAccessChanged(data);
     if (envelope) subscribers.forEach((subscriber) => subscriber.current.onSalesCrmAccessChanged?.(envelope));
   });
 
   socket.on('connect_error', (err) => {
+    if (!isCurrentAccountSocket()) return;
     console.debug('[Socket] connection error:', err.message);
   });
 
   // The backend is reachable again: retry, once, the reads on screen that had
   // failed (their polling is backed off).
   socket.io.on('reconnect', () => {
+    if (!isCurrentAccountSocket()) return;
     if (reconnectClient) void onSocketReconnect(reconnectClient);
     subscribers.forEach((subscriber) => subscriber.current.onSocketReconnected?.());
   });
@@ -147,7 +166,7 @@ export function useSocket(events: SocketEvents = {}): void {
     return () => {
       subscribers.delete(eventsRef);
       if (subscribers.size === 0 && sharedSocket) {
-        sharedSocket.disconnect();
+        retireSocket(sharedSocket);
         sharedSocket = null;
         sharedToken = null;
         reconnectClient = null;

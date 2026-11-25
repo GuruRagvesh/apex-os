@@ -187,7 +187,7 @@ describe('F-U2 the TopBar renders the shared bell and holds no second one', () =
         if (name === 'node_modules' || name === '.next' || name === '__tests__') continue;
         const full = join(dir, name);
         if (statSync(full).isDirectory()) walk(full);
-        else if (/\.(ts|tsx)$/.test(name) && /Mark all read/.test(readFileSync(full, 'utf8'))) hits.push(full.replace(join(__dirname, '..'), ''));
+        else if (/\.(ts|tsx)$/.test(name) && /export function NotificationBell\b/.test(readFileSync(full, 'utf8'))) hits.push(full.replace(join(__dirname, '..'), ''));
       }
     };
     for (const dir of ['components', 'app', 'hooks']) walk(join(__dirname, '..', dir));

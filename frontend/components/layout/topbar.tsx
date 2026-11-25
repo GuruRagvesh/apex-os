@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Menu, Bell, CheckCheck, Search, Loader2, Plus } from 'lucide-react';
+import { Menu, Search, Plus } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { workdayApi } from '@/lib/api';

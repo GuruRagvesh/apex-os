@@ -44,12 +44,18 @@ describe('CORS preflight: allowed request headers', () => {
     expect(allowedOf(res)).toContain('x-idempotency-key');
   });
 
+  it('accepts X-View-Scope for scoped dashboard and analytics requests', async () => {
+    const res = await preflight('content-type,authorization,x-view-scope');
+    expect(res.status).toBe(204);
+    expect(allowedOf(res)).toContain('x-view-scope');
+  });
+
   it('still accepts Content-Type and Authorization', async () => {
     expect(allowedOf(await preflight('content-type,authorization'))).toEqual(expect.arrayContaining(['content-type', 'authorization']));
   });
 
-  it('the list is exactly those three headers: no wildcard, nothing else was added; methods are unchanged', () => {
-    expect(allowedHeaders).toEqual(['Content-Type', 'Authorization', 'X-Idempotency-Key']);
+  it('the list is exactly the four approved headers: no wildcard, nothing else was added; methods are unchanged', () => {
+    expect(allowedHeaders).toEqual(['Content-Type', 'Authorization', 'X-Idempotency-Key', 'X-View-Scope']);
     expect(allowedHeaders).not.toContain('*');
     expect(methods).toEqual(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
   });

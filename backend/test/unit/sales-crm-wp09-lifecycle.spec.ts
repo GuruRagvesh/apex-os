@@ -5,7 +5,7 @@ import { UserLifecycleService } from '../../src/modules/core/users/lifecycle/use
 import { HANDLERS } from '../../src/modules/core/users/lifecycle/dependency-matrix';
 
 describe('WP-09 user lifecycle and archived leads', () => {
-  it('does not count an archived lead as an open lead that blocks user archival', async () => {
+  it('does not treat owned leads as archive blockers because archive disconnects and reassigns them', async () => {
     const counts: Array<{ model: string; args: any }> = [];
     const db: any = new Proxy({}, {
       get: (_target, model: string) => new Proxy({}, {
@@ -16,9 +16,9 @@ describe('WP-09 user lifecycle and archived leads', () => {
       }),
     });
     const service = Object.create(UserLifecycleService.prototype) as UserLifecycleService;
-    await service.responsibilityBlockers(db, 'u1', null, new Date());
-    const leadCount = counts.find((c) => c.model === 'lead');
-    expect(leadCount?.args.where).toEqual({ ownerId: 'u1', deletedAt: null, leadStage: { notIn: ['Closed', 'Invalid'] } });
+    const blockers = await service.responsibilityBlockers(db, 'u1', null, new Date());
+    expect(counts.some((call) => call.model === 'lead')).toBe(false);
+    expect(blockers).toEqual({});
   });
 
   it('still reassigns every lead the user owns, archived or not, to the Deleted account on permanent deletion', () => {
