@@ -23,7 +23,7 @@ const SD = 'd-sales-delivery';
 const EMP = 'r-employee';
 const TODAY = '2026-11-23';
 const QUIET = () => new Date('2026-11-23T08:35:00.000Z'); // minute 5: far from an access-reconciler tick
-const opts = (over: Partial<Options> = {}): Options => ({ apply: false, actorEmail: 'subrat@technoedgels.com', ...over });
+const opts = (over: Partial<Options> = {}): Options => ({ apply: false, actorEmail: 'guru.thanumoorthy@technoedgels.com', ...over });
 const DEFAULTS = { ok: true, reasons: [], shift: 's1', leavePolicy: 'l1', holidayCalendar: 'h1', weeklyOff: 'w1' };
 
 // ── pure plan ────────────────────────────────────────────────────────────────
@@ -42,7 +42,7 @@ const completeExisting = (over: Partial<Existing> = {}): Existing => ({
 });
 const base = (over: Partial<Snapshot> = {}): Snapshot => ({
   today: TODAY,
-  actor: { id: 'u-subrat', email: 'subrat@technoedgels.com', isActive: true, isSystemAccount: false, role: 'SUPER_ADMIN', membershipActive: true },
+  actor: { id: 'u-guru', email: 'guru.thanumoorthy@technoedgels.com', isActive: true, isSystemAccount: false, role: 'SUPER_ADMIN', membershipActive: true },
   exact: [], duplicates: [], surnameOnly: [], roles: [{ id: EMP, name: 'EMPLOYEE' }], departments: [{ id: SD, name: 'Sales & Delivery' }], existing: null, defaults: DEFAULTS,
   employeeId: { nextNumber: 2, allocations: 1 }, ...over,
 });
@@ -176,11 +176,11 @@ describe('arguments and safety', () => {
 
 function world(opts2: { seed?: 'empty' | 'account' | 'account+profile' | 'complete' } = {}) {
   const users: any[] = [
-    { id: 'u-subrat', name: 'Subrat SuperAdmin', email: 'subrat@technoedgels.com', isActive: true, isSystemAccount: false, employmentState: 'ACTIVE', accessEndsAt: null, departmentId: 'd-ops', roleName: 'SUPER_ADMIN', passwordSetupRequired: false, password: 'hash-subrat' },
+    { id: 'u-guru', name: 'Guru Ragvesh Thanumoorthy', email: 'guru.thanumoorthy@technoedgels.com', isActive: true, isSystemAccount: false, employmentState: 'ACTIVE', accessEndsAt: null, departmentId: 'd-ops', roleName: 'SUPER_ADMIN', passwordSetupRequired: false, password: 'hash-guru' },
     { id: 'u-pooja', name: 'Pooja Kamble', email: 'pooja.kamble@technoedgels.com', isActive: true, isSystemAccount: false, employmentState: 'ACTIVE', accessEndsAt: null, departmentId: 'd-content', roleName: 'EMPLOYEE', passwordSetupRequired: false, password: 'hash-pooja' },
   ];
   const state = { periods: [] as any[], attendance: [] as any[], profiles: new Map<string, any>(), members: new Map<string, any>(), audits: [] as any[], events: [] as any[], memberships: [] as any[], assignments: [] as any[], states: new Map<string, any>(), nextEmployee: 2 };
-  state.members.set('u-subrat', { userId: 'u-subrat', state: 'ACTIVE', displayName: 'Subrat Admin', departmentId: null, roleLabel: null, activatedAt: new Date(), removedAt: null, removalReason: null });
+  state.members.set('u-guru', { userId: 'u-guru', state: 'ACTIVE', displayName: null, departmentId: null, roleLabel: null, activatedAt: new Date(), removedAt: null, removalReason: null });
   const departments = [{ id: SD, name: 'Sales & Delivery', salesCrmDefaultAccess: true }, { id: 'd-ops', name: 'Company / Operations', salesCrmDefaultAccess: true }, { id: 'd-content', name: 'Content', salesCrmDefaultAccess: false }];
   const roleByName: Record<string, string> = { EMPLOYEE: EMP, SUPER_ADMIN: 'r-sa' };
   const dept = (id: string | null) => departments.find((d) => d.id === id) ?? null;
@@ -331,7 +331,7 @@ describe('onboarding through the real canonical services', () => {
     // audit: actual catalogue identifiers
     expect(w.state.events.map((e) => e.action)).toEqual(['DEPARTMENT_MEMBERSHIP_SYNCED', 'USER_CREATED']); // creation aligns the department projection in the same transaction
     expect(w.state.audits.map((a) => a.action).sort()).toEqual(['MEMBER_ADDED', 'PROFILE_CREATED']);
-    expect(w.state.audits.every((a) => a.actorId === 'u-subrat' && a.userId === 'u-mitali')).toBe(true);
+    expect(w.state.audits.every((a) => a.actorId === 'u-guru' && a.userId === 'u-mitali')).toBe(true);
     expect(w.state.states.has('u-mitali')).toBe(true);
     expect(w.state.states.get('u-mitali')).toMatchObject({ hasAccess: true, status: 'ACTIVE' });
 
@@ -374,7 +374,7 @@ describe('onboarding through the real canonical services', () => {
     const logger: any = { log: jest.fn(async (e: any) => { events.push(e); }) };
     const previous = process.env.FRONTEND_URL; delete process.env.FRONTEND_URL;
     try {
-      const out: any = await new UserInvitationsService(prisma, email, logger as EventLoggerService).issue('u-mitali', 'u-subrat');
+      const out: any = await new UserInvitationsService(prisma, email, logger as EventLoggerService).issue('u-mitali', 'u-guru');
       expect(rows).toHaveLength(1);
       expect(rows[0].tokenHash).toMatch(/^[0-9a-f]{64}$/);
       expect(Object.keys(out).sort()).toEqual(['deliveryStatus', 'expiresAt', 'invitationId']); // the raw token is never returned
@@ -472,7 +472,7 @@ describe('invitations: the canonical lower-level create never invites, and the r
     const outbound = emailSpies();
     const issue = jest.spyOn(UserInvitationsService.prototype, 'issue');
     const services: any = compose(w.prisma);
-    const created: any = await services.users.create({ name: TARGET.name, email: TARGET.email, password: null, roleId: EMP, departmentId: SD, joiningDate: TODAY }, 'u-subrat', { inviteFirst: true });
+    const created: any = await services.users.create({ name: TARGET.name, email: TARGET.email, password: null, roleId: EMP, departmentId: SD, joiningDate: TODAY }, 'u-guru', { inviteFirst: true });
     expect(created.passwordSetupRequired).toBe(true);
     expect(created.mustChangePassword).toBe(false);
     expect('password' in created).toBe(false); // the credential hash is never returned
@@ -613,7 +613,7 @@ describe('loadSnapshot (the real queries, routed over a fake driver)', () => {
         ];
         if (sql.includes('FROM roles')) return [{ id: EMP, name: 'EMPLOYEE' }];
         if (sql.includes('FROM departments')) return [{ id: SD, name: 'Sales & Delivery' }];
-        if (sql.includes('lower(u.email)=')) return [{ id: 'u-subrat', email: 'subrat@technoedgels.com', isActive: true, isSystemAccount: false, role: 'SUPER_ADMIN', membershipActive: true }];
+        if (sql.includes('lower(u.email)=')) return [{ id: 'u-guru', email: 'guru.thanumoorthy@technoedgels.com', isActive: true, isSystemAccount: false, role: 'SUPER_ADMIN', membershipActive: true }];
         if (sql.includes('employee_id_te_seq')) return [{ last_value: 1n, is_called: true }];
         if (sql.includes('employee_id_allocations')) return [{ n: 1 }];
         return [];
@@ -621,7 +621,7 @@ describe('loadSnapshot (the real queries, routed over a fake driver)', () => {
     };
     jest.spyOn(prisma, '$transaction').mockImplementation((async (fn: any) => fn(tx)) as any);
     const users: any = { attendanceDefaultsForOnboarding: jest.fn(async () => ({ defaults: { shift: { id: 's' }, leavePolicy: { id: 'l' }, calendar: { id: 'h' }, weeklyOff: { id: 'w' } }, setupPending: false, reasonCodes: [] })) };
-    const snap = await loadSnapshot(prisma, users, 'subrat@technoedgels.com');
+    const snap = await loadSnapshot(prisma, users, 'guru.thanumoorthy@technoedgels.com');
     expect(snap.duplicates.map((d) => d.name)).toEqual(['Mitali K']);
     expect(snap.surnameOnly.map((d) => d.name)).toEqual(['Pooja Kamble']);
     expect(snap.defaults.ok).toBe(true);

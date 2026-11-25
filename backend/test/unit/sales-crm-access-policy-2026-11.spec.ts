@@ -113,7 +113,7 @@ describe('membership and entry', () => {
 
   it('the allowlist holds exactly the 12 approved people', () => {
     expect(TARGETS.map((t) => t.crmName).sort()).toEqual([
-      'Ajay Singh', 'Gunjan Ranglani', 'Harshal Tilekar', 'Krunal Mehta', 'Mitali Kamble', 'Pavan Lalwani', 'Snehal Pokharkar', 'Subrat Admin', 'Sumedh Sadaphal', 'Sushant Gire', 'Tejas Kadam', 'Vaishnavi Bhandarkawthekar',
+      'Ajay Singh', 'Gunjan Ranglani', 'Guru Thanumoorthy', 'Harshal Tilekar', 'Krunal Mehta', 'Mitali Kamble', 'Pavan Lalwani', 'Snehal Pokharkar', 'Sumedh Sadaphal', 'Sushant Gire', 'Tejas Kadam', 'Vaishnavi Bhandarkawthekar',
     ]);
     expect(new Set(TARGETS.map((t) => t.email.toLowerCase())).size).toBe(12);
   });
