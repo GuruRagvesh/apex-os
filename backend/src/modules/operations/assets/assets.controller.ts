@@ -31,6 +31,14 @@ export class AssetsController {
     else {
       const data = await this.assets.overview(section);
       rows = { registry: data.assets, allocations: data.allocations, 'allocation-history': data.allocations, requests: data.requests, rentals: data.rentals, mobile: data.mobile, repairs: data.repairs }[section] ?? [];
+      // The person's company Employee ID (OWN0012), not the internal account id the row stores.
+      if (section === 'registry') {
+        const codes = await this.assets.employeeCodes(rows.map((asset) => asset.allocations?.[0]?.employeeId));
+        rows = rows.map((asset) => ({ ...asset, employeeCode: codes.get(asset.allocations?.[0]?.employeeId) ?? null }));
+      } else if (section === 'allocations' || section === 'allocation-history') {
+        const codes = await this.assets.employeeCodes(rows.map((row) => row.employeeId));
+        rows = rows.map((row) => ({ ...row, employeeCode: codes.get(row.employeeId) ?? null }));
+      }
     }
     const { workbook, fileName } = assetExportWorkbook(section, rows);
     const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
