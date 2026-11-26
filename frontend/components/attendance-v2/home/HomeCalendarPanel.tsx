@@ -203,6 +203,8 @@ export function HomeCalendarPanel() {
     return map;
   }, [attendance]);
   const correctionAllowed = attendance.find((q) => q.data)?.data?.today.correctionAllowed ?? false;
+  // The server decides per day: only after punch-out, and only when the day has a problem.
+  const canCorrect = (date: string) => date === today ? correctionAllowed : attendanceByDate.get(date)?.correctionAllowed ?? false;
   const monthQuery = attendance[months.indexOf(month)];
 
   const selectedPersonQuery = useQuery({
@@ -378,7 +380,7 @@ export function HomeCalendarPanel() {
           personName={viewingAnotherPerson ? selectedPersonQuery.data?.identity?.name ?? 'Selected employee' : userName}
           showPunchPhotos={!viewingAnotherPerson}
           canUsePersonalActions={!viewingAnotherPerson}
-          correctionAllowed={popup.date < today || (popup.date === today && correctionAllowed)}
+          correctionAllowed={canCorrect(popup.date)}
           leaveRange={leaveRange}
           availableCompOff={Array.isArray(compOffCredits.data)
             ? compOffCredits.data.reduce((sum: number, credit: any) => sum + Number(credit.remainingMinutes ?? credit.creditMinutes ?? 540), 0) / 540
@@ -400,7 +402,7 @@ export function HomeCalendarPanel() {
           onClose={() => setPopup(null)}
         />
       )}
-      {correctionDate && (correctionDate < today || (correctionDate === today && correctionAllowed)) && <CorrectionDialog date={correctionDate} onClose={() => setCorrectionDate(null)} />}
+      {correctionDate && canCorrect(correctionDate) && <CorrectionDialog date={correctionDate} onClose={() => setCorrectionDate(null)} />}
     </section>
   );
 }
@@ -1104,6 +1106,7 @@ function DayPopup({
             <div className={s.stat}><span>Total break time</span><strong>{hoursLabel(personMetrics?.breakMinutes ?? day?.breakMinutes)}</strong></div>
             <div className={s.stat}><span>Meetings</span><strong>{personMetrics ? personMetrics.meetingCount : '—'}</strong></div>
             <div className={s.stat}><span>Meeting time</span><strong>{personMetrics ? hoursLabel(personMetrics.meetingMinutes) : '—'}</strong></div>
+            {(day?.sessionRecord?.count ?? 0) > 1 && <div className={s.stat}><span>Work sessions</span><strong>{day?.sessionRecord?.count} · {hoursLabel(day?.sessionRecord?.workedMinutes)}</strong></div>}
           </div>}
           <div className={s.actions}>
             {!future && canUsePersonalActions && <Link href="/attendance" className={s.primaryAction}>Open full day <ArrowRight size={13} aria-hidden="true" /></Link>}

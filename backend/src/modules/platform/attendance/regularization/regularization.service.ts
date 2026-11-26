@@ -55,13 +55,10 @@ const REQUEST_TYPES = [
   'INCORRECT_ATTENDANCE_STATUS',
 ] as const;
 
-const PUNCH_CORRECTION_TYPES = REQUEST_TYPES.filter((type) => type !== 'INCORRECT_ATTENDANCE_STATUS');
-
-// Monthly submission allowances, per employee per calendar month. The four
-// punch types share ONE combined bucket; attendance-status corrections have
-// their own, independent bucket.
-export const PUNCH_CORRECTION_MONTHLY_LIMIT = 10;
-export const STATUS_CORRECTION_MONTHLY_LIMIT = 4;
+// Monthly submission allowance, per employee per calendar month: ONE combined
+// bucket of ten for every correction type (the four punch types and attendance
+// status together).
+export const CORRECTION_MONTHLY_LIMIT = 10;
 const CORRECTION_LIMIT_TRANSACTION = { maxWait: 10_000, timeout: 20_000 };
 
 export interface CreateRegularizationInput {
@@ -182,18 +179,16 @@ export class RegularizationService {
 
     const date = this.tva.companyDateOnly(new Date(`${input.businessDate}T00:00:00.000Z`));
 
-    // Refined policy, per employee per calendar month: missing/incorrect punch
-    // corrections (all four types) share one combined bucket of
-    // PUNCH_CORRECTION_MONTHLY_LIMIT; attendance-status corrections have a
-    // separate, independent bucket of STATUS_CORRECTION_MONTHLY_LIMIT. Rejected
-    // requests still count because the limit controls submissions, not approvals.
+    // Per employee per calendar month, every correction type shares one bucket
+    // of CORRECTION_MONTHLY_LIMIT. Rejected requests still count because the
+    // limit controls submissions, not approvals.
     const [year, month] = input.businessDate.split('-').map(Number);
     const monthStart = this.tva.companyDateOnly(new Date(Date.UTC(year, month - 1, 1)));
     const monthEnd = this.tva.companyDateOnly(new Date(Date.UTC(year, month, 1)));
     const statusCorrection = input.requestType === 'INCORRECT_ATTENDANCE_STATUS';
     // Count and create run in one transaction under a per-employee, per-month
     // advisory lock, so simultaneous submissions queue instead of all passing
-    // the count at the same usage. Both buckets share the lock.
+    // the count at the same usage.
     const created = await this.prisma.$transaction(async (tx: any) => {
       // $executeRaw, not $queryRaw: pg_advisory_xact_lock() returns void,
       // which Prisma cannot deserialize. See attendance-month-lock.ts.
@@ -202,21 +197,14 @@ export class RegularizationService {
         where: {
           userId,
           date: { gte: monthStart, lt: monthEnd },
-          OR: statusCorrection
-            ? [{ policyCorrectionType: 'INCORRECT_ATTENDANCE_STATUS' }, { policyCorrectionType: null, requestType: 'OTHER' }]
-            : [
-                { policyCorrectionType: { in: PUNCH_CORRECTION_TYPES as any } },
-                { policyCorrectionType: null, requestType: { in: ['MISSING_PUNCH', 'LATE_CORRECTION', 'HALF_DAY_CORRECTION'] as any } },
-              ],
+          OR: [
+            { policyCorrectionType: { in: REQUEST_TYPES as any } },
+            { policyCorrectionType: null, requestType: { in: ['MISSING_PUNCH', 'LATE_CORRECTION', 'HALF_DAY_CORRECTION', 'OTHER'] as any } },
+          ],
         },
       });
-      const monthlyLimit = statusCorrection ? STATUS_CORRECTION_MONTHLY_LIMIT : PUNCH_CORRECTION_MONTHLY_LIMIT;
-      if (usedThisMonth >= monthlyLimit) {
-        throw new BadRequestException(
-          statusCorrection
-            ? 'The monthly limit of four attendance-status correction requests has been reached.'
-            : 'The monthly limit of ten missing/incorrect punch correction requests has been reached.',
-        );
+      if (usedThisMonth >= CORRECTION_MONTHLY_LIMIT) {
+        throw new BadRequestException('The monthly limit of ten correction requests has been reached.');
       }
 
       // One open request per day. A second one would give two approvers two
