@@ -110,7 +110,7 @@ export class TicketImportService {
 
   async parseRows(buffer: Buffer): Promise<ImportRawRow[]> {
     const wb = new Workbook();
-    await wb.xlsx.load(buffer as any);
+    await wb.xlsx.load(buffer as any, { ignoreNodes: ['dataValidations'] } as any);
     const ws = wb.worksheets[0];
     if (!ws) return [];
 

@@ -138,7 +138,7 @@ export class AttendanceImportService {
 
     const wb = new ExcelJS.Workbook();
     try {
-      await wb.xlsx.load(buffer as any);
+      await wb.xlsx.load(buffer as any, { ignoreNodes: ['dataValidations'] } as any);
     } catch {
       throw new BadRequestException('That file could not be opened as a spreadsheet.');
     }

@@ -7,6 +7,8 @@ import { Roles } from '../../../shared/decorators/roles.decorator';
 import { ROLES } from '../../../shared/constants/roles';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../shared/guards/roles.guard';
+import { assetExportWorkbook, isExportSection } from './asset-export';
+import { AssetFormsService } from './asset-forms.service';
 import { AssetWorkbookService } from './asset-workbook.service';
 import { AssetsService } from './assets.service';
 
@@ -16,9 +18,26 @@ import { AssetsService } from './assets.service';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(ROLES.ADMIN, ROLES.SUPER_ADMIN)
 export class AssetsController {
-  constructor(private readonly assets: AssetsService, private readonly workbooks: AssetWorkbookService) {}
+  constructor(private readonly assets: AssetsService, private readonly workbooks: AssetWorkbookService, private readonly forms: AssetFormsService) {}
 
   @Get() overview(@Query('section') section?: string) { return this.assets.overview(section); }
+
+  /** Quick actions → Export: the open tab as a formatted Excel file. */
+  @Get('export.xlsx')
+  async export(@CurrentUser() user: any, @Query('section') section: string, @Res() res: Response) {
+    if (!isExportSection(section)) throw new BadRequestException('This tab cannot be exported.');
+    let rows: any[];
+    if (section === 'forms') rows = await this.forms.list(user);
+    else {
+      const data = await this.assets.overview(section);
+      rows = { registry: data.assets, allocations: data.allocations, 'allocation-history': data.allocations, requests: data.requests, rentals: data.rentals, mobile: data.mobile, repairs: data.repairs }[section] ?? [];
+    }
+    const { workbook, fileName } = assetExportWorkbook(section, rows);
+    const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.send(buffer);
+  }
   @Get('audit') audit() { return this.assets.listAudit(); }
   @Post('types') createType(@CurrentUser() user: any, @Body() body: any) { return this.assets.createType(user, body); }
   @Post('registry') createAsset(@CurrentUser() user: any, @Body() body: any) { return this.assets.createAsset(user, body); }
