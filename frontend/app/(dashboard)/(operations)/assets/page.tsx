@@ -287,11 +287,17 @@ export default function AssetManagementPage() {
     setImportError('');
     if (fileRef.current) fileRef.current.value = '';
   };
-  const exportCsv = () => {
-    const source: Record<Tab, any[]> = { forms: formsQuery.data ?? [], registry: data.assets, allocations: data.allocations, requests: data.requests, rentals: data.rentals, mobile: data.mobile, repairs: data.repairs, activity: [...data.imports.map(x => ({ ...x, recordKind: 'IMPORT' })), ...data.audit.map(x => ({ ...x, recordKind: 'AUDIT' }))] };
-    const rows = source[activeTab]; if (!rows.length) return toast.error('There is no data to export.'); const keys = Array.from(new Set(rows.flatMap(row => Object.keys(row)))).filter(k => rows.some(row => typeof row[k] !== 'object'));
-    const csv = [keys.join(','), ...rows.map(row => keys.map(k => `"${String(row[k] ?? '').replaceAll('"', '""')}"`).join(','))].join('\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); const a = document.createElement('a'); a.href = url; a.download = `apex-${activeTab}.csv`; a.click(); URL.revokeObjectURL(url);
+  /** The open tab as an Excel file with the columns shown on screen (built by the backend). */
+  const exportCsv = async () => {
+    if (activeTab === 'activity') return toast.error('This tab cannot be exported.');
+    if (!rowsForTab.length) return toast.error('There is no data to export.');
+    const section = inHistory ? 'allocation-history' : activeTab;
+    try {
+      const response: any = await api.get('/assets/export.xlsx', { params: { section }, responseType: 'blob', timeout: 120000 });
+      const blob = response instanceof Blob ? response : response.data;
+      const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url;
+      a.download = `apex-inventory-${section}-${new Date().toISOString().slice(0, 10)}.xlsx`; a.click(); URL.revokeObjectURL(url);
+    } catch { toast.error('The export could not be created. Try again.'); }
   };
   const rowsForTab = useMemo(() => ({ forms: formsQuery.data ?? [], registry: data.assets, allocations: data.allocations, requests: data.requests, rentals: data.rentals, mobile: data.mobile, repairs: data.repairs, activity: [...data.imports, ...data.audit] })[activeTab], [data, activeTab, formsQuery.data]);
 
