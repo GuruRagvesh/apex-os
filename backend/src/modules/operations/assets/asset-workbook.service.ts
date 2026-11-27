@@ -2,6 +2,8 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
 import * as ExcelJS from 'exceljs';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { mergeWorkbookPlans, MergeReport } from './asset-workbook-merge';
+import { MasterRow, masterStatus, planAssets, SheetRow } from './asset-workbook-plan';
 
 const SHEETS = {
   MASTER: ['ASSET MASTER SHEET', 'ASSET MASTER'],
@@ -14,9 +16,9 @@ const SHEETS = {
 } as const;
 
 const HEADERS: Record<keyof typeof SHEETS, string[]> = {
-  MASTER: ['Asset ID', 'Asset Type', 'Brand/Model', 'Specification', 'Model Number', 'Owned/Rent', 'Vendor Name', 'Purchase/Issue Date', 'Date of Return', 'Purchase Cost', 'Monthly Rent', 'Current Status', 'Current Employee'],
-  ALLOCATION: ['From Date', 'To Date', 'Asset ID', 'Employee Name', 'Branch', 'Returned?', 'Vendor Name', 'Condition', 'Repairing Cost', 'Repairing Date', 'HOD/Manager'],
-  LAPTOPS: ['Asset ID', 'Asset Type', 'Brand/Model', 'Specification', 'Model Number', 'Owned/Rent', 'Vendor Name', 'Purchase/Issue Date', 'Date of Return', 'Purchase Cost', 'Monthly Rent', 'Current Status', 'Current Employee', 'Charger'],
+  MASTER: ['Asset ID', 'Asset Type', 'Brand/Model', 'Specification', 'Model Number', 'Owned/Rent', 'Vendor Name', 'Purchase/Issue Date', 'Date of Return', 'Purchase Cost', 'Monthly Rent', 'Current Status', 'Current Employee', 'Employee ID'],
+  ALLOCATION: ['From Date', 'To Date', 'Asset ID', 'Employee Name', 'Employee ID', 'Branch', 'Returned?', 'Vendor Name', 'Condition', 'Repairing Cost', 'Repairing Date', 'HOD/Manager'],
+  LAPTOPS: ['Asset ID', 'Asset Type', 'Brand/Model', 'Specification', 'Model Number', 'Owned/Rent', 'Vendor Name', 'Purchase/Issue Date', 'Date of Return', 'Purchase Cost', 'Monthly Rent', 'Current Status', 'Current Employee', 'Employee ID', 'Charger'],
   RENT: ['Date', 'Month', 'Asset ID', 'Vendor', 'Employee Name', 'Specification', 'Model Name', 'Monthly Rent', 'Branch', 'Approved by', 'Paid?'],
   RECHARGE: ['Employee Name', 'Branch', 'Model', 'SIM', 'Number', 'Month', 'Last Recharge Date', 'Due Date', 'Plan', 'Amount'],
   TYPES: ['Asset Type'],
@@ -40,6 +42,7 @@ const HEADER_ALIASES: Partial<Record<SheetKey, Record<string, string[]>>> = {
     'Monthly Rent': ['Rent', 'Monthly Rental'],
     'Current Status': ['Status', 'Asset Status'],
     'Current Employee': ['Assigned To', 'Employee', 'Employee Name', 'Current User'],
+    'Employee ID': ['Emp ID', 'Employee Code', 'Emp Code', 'Company ID', 'Employee No'],
   },
   LAPTOPS: {
     'Asset ID': ['Asset Code', 'Asset No', 'Asset Number'],
@@ -55,6 +58,7 @@ const HEADER_ALIASES: Partial<Record<SheetKey, Record<string, string[]>>> = {
     'Monthly Rent': ['Rent', 'Monthly Rental'],
     'Current Status': ['Status', 'Asset Status'],
     'Current Employee': ['Assigned To', 'Employee', 'Employee Name', 'Current User'],
+    'Employee ID': ['Emp ID', 'Employee Code', 'Emp Code', 'Company ID', 'Employee No'],
     'Charger': ['Charger Included', 'Charger Available'],
   },
   ALLOCATION: {
@@ -62,6 +66,7 @@ const HEADER_ALIASES: Partial<Record<SheetKey, Record<string, string[]>>> = {
     'To Date': ['Employee Return Date', 'Returned Date'],
     'Asset ID': ['Asset Code', 'Asset No', 'Asset Number'],
     'Employee Name': ['Employees Name', 'Employee', 'Assigned To'],
+    'Employee ID': ['Emp ID', 'Employee Code', 'Emp Code', 'Company ID', 'Employee No'],
     'Branch': ['Department', 'Location'],
     'Returned?': ['Returned', 'Is Returned', 'Return Status'],
     'Vendor Name': ['Vendor', 'Supplier'],
@@ -259,7 +264,9 @@ export class AssetWorkbookService {
   private async read(file: Express.Multer.File) {
     if (!file?.originalname?.toLowerCase().endsWith('.xlsx')) throw new BadRequestException('Upload an .xlsx workbook.');
     const wb = new ExcelJS.Workbook();
-    try { await wb.xlsx.load(file.buffer as any); } catch { throw new BadRequestException('The workbook could not be read. It may be damaged or password-protected.'); }
+    // Dropdown lists (data validations) are skipped: HR's sheet has one down to row 1,048,576,
+    // which ExcelJS expands cell by cell (~160 MB), enough to crash the staging server.
+    try { await wb.xlsx.load(file.buffer as any, { ignoreNodes: ['dataValidations'] } as any); } catch { throw new BadRequestException('The workbook could not be read. It may be damaged or password-protected.'); }
     const parsed: ParsedSheet[] = [];
     const ignoredSheets: string[] = [];
     for (const ws of wb.worksheets) {
@@ -286,15 +293,36 @@ export class AssetWorkbookService {
     return errors;
   }
 
+  /**
+   * The workbook's assignment rows as the planner reads them: Asset Master and
+   * New Laptop List rows (status per person) plus the Allocation sheet.
+   */
+  private plan(parsed: ParsedSheet[]) {
+    const master: MasterRow[] = parsed.filter(s => s.key === 'MASTER' || s.key === 'LAPTOPS').flatMap(s => s.rows)
+      .filter(row => text(row['Asset ID']) && text(row['Current Employee']))
+      .map(row => ({ code: text(row['Asset ID']), person: text(row['Current Employee']), status: masterStatus(text(row['Current Status'])), issueDate: asDate(row['Purchase/Issue Date']), returnDate: asDate(row['Date of Return']), row: row.__row, employeeCode: text(row['Employee ID']) || null }));
+    const sheet: SheetRow[] = parsed.filter(s => s.key === 'ALLOCATION').flatMap(s => s.rows)
+      .filter(row => text(row['Asset ID']) && text(row['Employee Name']))
+      .map(row => ({
+        code: text(row['Asset ID']), person: text(row['Employee Name']), from: asDate(row['From Date']), to: asDate(row['To Date']), returned: yes(row['Returned?']),
+        branch: text(row['Branch']) || null, condition: text(row['Condition']) || null, hod: text(row['HOD/Manager']) || null,
+        repairingCost: money(row['Repairing Cost']), repairingDate: asDate(row['Repairing Date']), row: row.__row, employeeCode: text(row['Employee ID']) || null,
+      }));
+    return planAssets(master, sheet);
+  }
+
   async analyze(file: Express.Multer.File) {
     const { parsed, ignoredSheets } = await this.read(file);
     const errors = this.validate(parsed);
+    // What the import would do to assignments, worked out without saving anything.
+    const assignments = errors.length ? null : await mergeWorkbookPlans(this.prisma, this.plan(parsed), { apply: false, actor: { id: 'preview', name: 'Preview' } });
     return {
       canImport: errors.length === 0,
       sheets: parsed.map(sheet => ({ name: sheet.name, category: SHEETS[sheet.key][0], rows: sheet.rows.length })),
       ignoredSheets,
       errorCount: errors.length,
       errors: errors.slice(0, 50),
+      assignments,
     };
   }
 
@@ -314,9 +342,9 @@ export class AssetWorkbookService {
       ignoredSheets,
       alreadyImported: true,
     };
+    let mergeReport: MergeReport | null = null;
     return this.prisma.$transaction(async tx => {
       const assetByCode = new Map<string, any>();
-      const pendingEmployees: Array<{ assetId: string; employeeName: string; fromDate: Date }> = [];
       const loadAsset = async (code: unknown) => {
         const rawCode = text(code);
         const key = assetLookupKey(code);
@@ -338,48 +366,27 @@ export class AssetWorkbookService {
         const asset = await tx.companyAsset.upsert({ where: { assetCode: text(row['Asset ID']) }, update: {
           assetTypeId: type?.id, brandModel: text(row['Brand/Model']), specification: text(row['Specification']) || null,
           modelNumber: text(row['Model Number']) || null, ownership, vendorName: text(row['Vendor Name']) || null,
-          acquisitionDate: asDate(row['Purchase/Issue Date']), vendorReturnDate: asDate(row['Date of Return']),
+          acquisitionDate: asDate(row['Purchase/Issue Date']),
           purchaseCost: money(row['Purchase Cost']), monthlyRent: money(row['Monthly Rent']),
-          status: norm(row['Current Status']) || 'AVAILABLE', ...(sheet.key === 'LAPTOPS' && { chargerIncluded: yes(row['Charger']) }),
+          // Status is worked out per asset from all its rows (asset-workbook-plan), not copied from one row.
+          ...(sheet.key === 'LAPTOPS' && { chargerIncluded: yes(row['Charger']) }),
         }, create: {
           assetCode: text(row['Asset ID']), assetTypeId: type?.id, brandModel: text(row['Brand/Model']), specification: text(row['Specification']) || null,
           modelNumber: text(row['Model Number']) || null, ownership, vendorName: text(row['Vendor Name']) || null,
-          acquisitionDate: asDate(row['Purchase/Issue Date']), vendorReturnDate: asDate(row['Date of Return']),
-          purchaseCost: money(row['Purchase Cost']), monthlyRent: money(row['Monthly Rent']), status: norm(row['Current Status']) || 'AVAILABLE',
+          acquisitionDate: asDate(row['Purchase/Issue Date']), vendorReturnDate: masterStatus(text(row['Current Status'])) === 'RETURNED_TO_VENDOR' ? asDate(row['Date of Return']) : null,
+          purchaseCost: money(row['Purchase Cost']), monthlyRent: money(row['Monthly Rent']), status: 'AVAILABLE',
           chargerIncluded: sheet.key === 'LAPTOPS' ? yes(row['Charger']) : false,
         } });
-        assetByCode.set(assetLookupKey(asset.assetCode), asset); summary.assets++;
-        if (text(row['Current Employee'])) pendingEmployees.push({ assetId: asset.id, employeeName: text(row['Current Employee']), fromDate: asDate(row['Purchase/Issue Date']) ?? new Date() });
+        if (!assetByCode.has(assetLookupKey(asset.assetCode))) summary.assets++;
+        assetByCode.set(assetLookupKey(asset.assetCode), asset);
       }
       for (const sheet of parsed.filter(s => s.key === 'ALLOCATION')) for (const row of sheet.rows) {
-        const asset = await loadAsset(row['Asset ID']);
-        if (!asset) throw new BadRequestException(`${sheet.name} row ${row.__row}: Asset ID ${text(row['Asset ID'])} does not exist.`);
-        let returned = yes(row['Returned?']);
-        const fromDate = asDate(row['From Date']) ?? asset.acquisitionDate ?? asDate(row['To Date']) ?? new Date();
-        let toDate = asDate(row['To Date']);
-        if (!returned) {
-          const active = await tx.assetAllocation.findFirst({ where: { assetId: asset.id, returned: false }, orderBy: { fromDate: 'desc' } });
-          if (active) {
-            if (active.fromDate.getTime() <= fromDate.getTime()) {
-              await tx.assetAllocation.update({ where: { id: active.id }, data: { returned: true, toDate: fromDate, workflowStatus: 'CLOSED' } });
-            } else {
-              returned = true;
-              toDate = active.fromDate;
-            }
-          }
-        }
-        await tx.assetAllocation.create({ data: {
-          asset: { connect: { id: asset.id } }, employeeName: text(row['Employee Name']), branch: text(row['Branch']) || null,
-          fromDate, toDate, returned,
-          conditionAtIssue: text(row['Condition']) || null, repairingCost: money(row['Repairing Cost']), repairingDate: asDate(row['Repairing Date']),
-          hodManagerName: text(row['HOD/Manager']) || null, workflowStatus: returned ? 'CLOSED' : 'ACTIVE_ASSIGNMENT',
-        } });
-        await tx.companyAsset.update({ where: { id: asset.id }, data: { status: returned ? 'AVAILABLE' : 'ALLOCATED' } }); summary.allocations++;
+        if (!await loadAsset(row['Asset ID'])) throw new BadRequestException(`${sheet.name} row ${row.__row}: Asset ID ${text(row['Asset ID'])} does not exist.`);
       }
-      for (const pending of pendingEmployees) {
-        const active = await tx.assetAllocation.findFirst({ where: { assetId: pending.assetId, returned: false } });
-        if (!active) { await tx.assetAllocation.create({ data: { asset: { connect: { id: pending.assetId } }, employeeName: pending.employeeName, fromDate: pending.fromDate, returned: false, workflowStatus: 'ACTIVE_ASSIGNMENT' } }); await tx.companyAsset.update({ where: { id: pending.assetId }, data: { status: 'ALLOCATED' } }); summary.allocations++; }
-      }
+      // Assignments: worked out from both sheets, then merged into what Apex already has (no copies).
+      const merge = await mergeWorkbookPlans(tx, this.plan(parsed), { apply: true, actor: { id: user.id, name: user.name } });
+      summary.allocations = merge.created + merge.updated + merge.closed;
+      mergeReport = merge;
       for (const sheet of parsed.filter(s => s.key === 'RENT')) for (const row of sheet.rows) {
         const asset = await loadAsset(row['Asset ID']);
         if (!asset) throw new BadRequestException(`${sheet.name} row ${row.__row}: Asset ID ${text(row['Asset ID'])} does not exist.`);
@@ -414,11 +421,14 @@ export class AssetWorkbookService {
       }
       for (const sheet of parsed.filter(s => s.key === 'REPAIRS')) for (const row of sheet.rows) {
         const matches = await tx.companyAsset.findMany({ where: { brandModel: { contains: text(row['Company']), mode: 'insensitive' }, ...(text(row['Specification']) && { specification: { contains: text(row['Specification']), mode: 'insensitive' } }) }, take: 2 });
+        // The same repair line in a re-uploaded workbook is not a new repair.
+        const known = await tx.assetRepair.findFirst({ where: { brand: text(row['Company']), specification: text(row['Specification']) || null, issues: text(row['Issues']) }, select: { id: true } });
+        if (known) continue;
         await tx.assetRepair.create({ data: { ...(matches.length === 1 && { asset: { connect: { id: matches[0].id } } }), brand: text(row['Company']), specification: text(row['Specification']) || null, issues: text(row['Issues']) } }); summary.repairs++;
       }
       const batch = await tx.assetImportBatch.create({ data: { fileName: file.originalname, fileSha256: sha256, sheets: parsed.map(s => ({ name: s.name, rows: s.rows.length })), summary, importedById: user.id, importedByName: user.name } });
       await tx.assetAuditEvent.create({ data: { actorId: user.id, actorName: user.name, entityType: 'IMPORT_BATCH', entityId: batch.id, action: 'WORKBOOK_IMPORTED', metadata: { fileName: file.originalname, summary } } });
-      return { batchId: batch.id, fileName: file.originalname, summary, sheets: parsed.map(s => ({ name: s.name, category: SHEETS[s.key][0], rows: s.rows.length })), ignoredSheets };
+      return { batchId: batch.id, fileName: file.originalname, summary, sheets: parsed.map(s => ({ name: s.name, category: SHEETS[s.key][0], rows: s.rows.length })), ignoredSheets, assignments: mergeReport };
     }, { timeout: 120000 });
   }
 }

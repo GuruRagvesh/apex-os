@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service';
+import { EmployeeIdService } from './employee-id.service';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../shared/guards/roles.guard';
 import { Roles } from '../../../shared/decorators/roles.decorator';
@@ -14,7 +15,16 @@ import { ROLES } from '../../../shared/constants/roles';
 @UseGuards(JwtAuthGuard)
 @Controller('users')
 export class UsersController {
-  constructor(private usersService: UsersService) {}
+  constructor(
+    private usersService: UsersService,
+    private employeeIds: EmployeeIdService,
+  ) {}
+
+  /** Set or correct the company Employee ID (OWN + 4 digits). HR, admins and super admin; logged with a reason. */
+  @Patch(':id/employee-id')
+  changeEmployeeId(@Param('id') id: string, @Request() req: any, @Body() body: any) {
+    return this.employeeIds.change(req.user.id ?? req.user.sub, id, body);
+  }
 
   @Get('me')
   getMe(@CurrentUser() user: any) {

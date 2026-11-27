@@ -18,6 +18,7 @@ import {
 import { useRouter } from 'next/navigation';
 import { UserAvatar } from '@apex/shared-ui/components/user-avatar';
 import { motion } from 'motion/react';
+import { markDeliberateSignOut } from '@/lib/return-path';
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -150,6 +151,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
       );
       if (!confirmLogout) return;
     }
+    markDeliberateSignOut();
     logout();
   };
 
@@ -490,6 +492,14 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
           <>
             <SectionLabel>Admin</SectionLabel>
             {ADMIN_NAV.map((item) => <NavItem key={item.href} {...item} />)}
+          </>
+        )}
+
+        {/* HR (a flag, not a role) sends asset forms from Inventory Management. */}
+        {isHR && !isAdmin && (
+          <>
+            <SectionLabel>HR</SectionLabel>
+            <NavItem href="/assets" label="Inventory Management" icon={Package} />
           </>
         )}
 

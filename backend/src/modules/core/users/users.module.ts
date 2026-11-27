@@ -1,5 +1,6 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { UsersService } from './users.service';
+import { EmployeeIdService } from './employee-id.service';
 import { UsersController } from './users.controller';
 import { ChangeRequestsService } from './change-requests.service';
 import { ChangeRequestsController } from './change-requests.controller';
@@ -13,7 +14,7 @@ import { TransitionCapabilitiesService } from './transitions/capabilities.servic
 
 @Module({
   imports: [forwardRef(() => NotificationsModule), EmailModule, BackupVaultModule, GatewayModule],
-  providers: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService],
+  providers: [EmployeeIdService, UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService],
   controllers: [UsersController, ChangeRequestsController],
   exports: [UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService],
 })

@@ -28,3 +28,5 @@ export {
 } from './components/skeleton';
 export { MultiSelect } from './components/multi-select';
 export { StatusBadge, PriorityBadge } from './components/status-badge';
+export { PageHeader } from './components/page-header';
+export { PageCrumbProvider, usePageCrumbs } from './components/page-breadcrumb';

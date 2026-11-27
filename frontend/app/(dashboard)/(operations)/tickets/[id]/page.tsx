@@ -1,5 +1,6 @@
 'use client';
 
+import { AssetTicketView, type AssetTicket } from './asset-ticket-panel';
 import { useState, useRef, useMemo, useEffect } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -34,7 +35,7 @@ import {
   Lightbulb, UserCheck, Hourglass, Download, Eye, Users, Edit2, Ban, Unlock, Star, UserMinus, Lock,
 } from 'lucide-react';
 import Link from 'next/link';
-import { pollWhileHealthy } from '@apex/shared-auth';
+import { api as authApi, pollWhileHealthy, unwrap } from '@apex/shared-auth';
 import { ModalPortal } from '@/components/ui/ModalPortal';
 
 const STATUSES = ['OPEN', 'IN_PROGRESS', 'REVIEW', 'DONE', 'CLOSED'];
@@ -742,6 +743,14 @@ export default function TicketDetailPage() {
     refetchInterval: pollWhileHealthy(30_000),
     refetchOnWindowFocus: true,
   });
+  // A Help ticket to HR with asset details is an asset ticket: it gets its own layout and stages.
+  const { data: assetTicket } = useQuery({
+    queryKey: ['asset-ticket', ticket?.id],
+    queryFn: () => unwrap<AssetTicket | null>(authApi.get(`/asset-tickets/by-ticket/${ticket!.id}`)),
+    enabled: ticket?.type === 'HELP',
+    refetchOnWindowFocus: true,
+  });
+  const isAsset = Boolean(assetTicket);
 
   // The viewer's running clock, from the ledger: names the ticket a review start would pause.
   const { data: activeTimer, isSuccess: activeTimerKnown, isError: activeTimerFailed } = useActiveTimer();
@@ -1195,7 +1204,7 @@ export default function TicketDetailPage() {
 
   const tabs: { key: Tab; label: string; count?: number }[] = [
     { key: 'comments', label: 'Comments', count: ticket.comments?.length ?? 0 },
-    { key: 'reviews', label: 'Reviews', count: ticket.reviewCycles?.length ?? 0 },
+    ...(isAsset ? [] : [{ key: 'reviews' as Tab, label: 'Reviews', count: ticket.reviewCycles?.length ?? 0 }]),
     { key: 'history', label: 'History' },
     { key: 'attachments', label: 'Attachments', count: ticket.attachments?.length ?? 0 },
   ];
@@ -1203,7 +1212,7 @@ export default function TicketDetailPage() {
   return (
     <div className="max-w-4xl mx-auto space-y-5">
       {/* Colored accent bar */}
-      <div className={`h-1 w-full rounded-full ${
+      {!isAsset && <div className={`h-1 w-full rounded-full ${
         ticket?.isOverdue
           ? ticket?.overdueSeverity === 'red' ? 'bg-red-500'
             : ticket?.overdueSeverity === 'deep-orange' ? 'bg-orange-600'
@@ -1216,7 +1225,7 @@ export default function TicketDetailPage() {
       style={!ticket?.isOverdue && !['IN_PROGRESS','REVIEW','DONE'].includes(ticket?.status)
         ? { backgroundColor: 'var(--border-secondary)' }
         : undefined}
-      />
+      />}
 
       {/* Review-start gate: Start Review, View Only or Go Back. Opening the page started nothing. */}
       {showReviewGate && (
@@ -1379,6 +1388,7 @@ export default function TicketDetailPage() {
         ))}
       </nav>
 
+      {!isAsset && (<>
       {/* Header */}
       <div className="flex items-start gap-3">
         <button
@@ -1752,16 +1762,21 @@ export default function TicketDetailPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      </>)}
+
+      <div className={isAsset ? 'space-y-4' : 'grid grid-cols-1 lg:grid-cols-3 gap-5'}>
         {/* Main Content */}
-        <div className="lg:col-span-2 space-y-4">
-          {/* Description */}
-          {ticket.description && (
+        <div className={isAsset ? 'space-y-4' : 'lg:col-span-2 space-y-4'}>
+          {/* Description (an asset ticket shows it in its own view) */}
+          {!isAsset && ticket.description && (
             <div className="apex-card p-5">
               <h3 className="font-semibold text-sm mb-3" style={{ color: 'var(--text-secondary)' }}>Description</h3>
               <p className="text-sm whitespace-pre-wrap break-words leading-relaxed" style={{ color: 'var(--text-secondary)' }}><LinkifiedText text={ticket.description} /></p>
             </div>
           )}
+
+          {/* Asset request (Help tickets to HR) */}
+          {isAsset && <AssetTicketView ticket={ticket} data={assetTicket!} />}
 
           {/* Tabs */}
           <div className="apex-card">
@@ -2037,8 +2052,8 @@ export default function TicketDetailPage() {
           </div>
         </div>
 
-        {/* Sidebar */}
-        <div className="space-y-4">
+        {/* Sidebar (not on asset tickets: no timers or work tracking there) */}
+        {!isAsset && <div className="space-y-4">
           {/* Status stepper */}
           {ticket.status !== 'PENDING_APPROVAL' && (
             <div className="apex-card p-4">
@@ -2464,7 +2479,7 @@ export default function TicketDetailPage() {
 
           {/* AI Suggestions */}
           <AiSuggestionsPanel ticketId={ticket.id} />
-        </div>
+        </div>}
       </div>
     </div>
   );
