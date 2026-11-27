@@ -19,6 +19,8 @@ const pollWhileHealthy = jest.fn((ms: number) => ms);
 const toast = jest.fn();
 const refresh = jest.fn();
 
+// The bell's "To approve" meeting tab has its own query; these tests cover the notifications list.
+jest.mock('../components/workday/MeetingInviteCenter', () => ({ useMeetingApprovals: () => ({ data: [] }), MeetingApprovalsList: () => null }));
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 jest.mock('@apex/shared-auth', () => ({ pollWhileHealthy: (ms: number) => pollWhileHealthy(ms), onSocketReconnect: jest.fn() }));
 jest.mock('@apex/shared-utilities', () => ({ formatRelativeTime: () => '2 min ago' }));

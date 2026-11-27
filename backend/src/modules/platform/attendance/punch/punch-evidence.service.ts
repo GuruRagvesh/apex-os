@@ -382,6 +382,7 @@ export class PunchEvidenceService {
         if (!open || open.logoutAt || ['LOGGED_OUT', 'AUTO_CLOSED'].includes(open.status)) {
           throw new PunchNoOpenWorkdayError();
         }
+        // Quick meetings without details no longer block the punch-out (owner, 2026-11-26).
 
         // The existing finalizer, unchanged. It closes any open break, freezes
         // the totals and pauses ticket logs exactly as End Day does today --

@@ -10,6 +10,7 @@ import { formatRelativeTime } from '@apex/shared-utilities';
 import { pollWhileHealthy } from '@apex/shared-auth';
 import { SALES_CRM_HOME, isSafeCrmTarget, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 import { useAuthStore } from '@apex/core-identity';
+import { MeetingApprovalsList, useMeetingApprovals } from '@/components/workday/MeetingInviteCenter';
 
 /** Colours per variant. The Apex values are exactly what the inline bell always used; the CRM values are the shell's tokens. */
 const PALETTE = {
@@ -47,6 +48,11 @@ export function NotificationBell({ variant = 'apex' }: { variant?: 'apex' | 'crm
   const headingId = useId();
   const colors = PALETTE[variant];
   const crm = variant === 'crm';
+  // Meetings to approve live in the bell (owner, 2026-11-26); the tab shows only when some are waiting.
+  const [bellTab, setBellTab] = useState<'notifications' | 'approvals'>('notifications');
+  const { data: meetingApprovals = [] } = useMeetingApprovals(!crm);
+  const approvalCount = crm ? 0 : meetingApprovals.length;
+  const tab = approvalCount > 0 ? bellTab : 'notifications';
 
   const { data: unreadCount } = useQuery({
     queryKey: ['notifications-count'],
@@ -161,8 +167,21 @@ export function NotificationBell({ variant = 'apex' }: { variant?: 'apex' | 'crm
               </button>
             </div>
           </div>
+          {approvalCount > 0 && (
+            <div role="tablist" aria-label="Bell" className="flex gap-1 px-3 pt-2" style={{ borderBottom: `1px solid ${colors.borderSubtle}` }}>
+              {(['notifications', 'approvals'] as const).map((t) => (
+                <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setBellTab(t)}
+                  className="-mb-px border-b-2 px-2 pb-2 text-xs font-semibold"
+                  style={{ borderColor: tab === t ? colors.accent : 'transparent', color: tab === t ? colors.accent : colors.textSecondary }}>
+                  {t === 'notifications' ? 'Notifications' : `To approve · ${approvalCount}`}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="max-h-72 overflow-y-auto">
-            {notifsLoading ? (
+            {tab === 'approvals' ? (
+              <MeetingApprovalsList onOpenTicket={(href) => { router.push(href); setShowNotifs(false); }} />
+            ) : notifsLoading ? (
               <div className="flex items-center justify-center py-8">
                 <Loader2 size={18} className="animate-spin" style={{ color: colors.textTertiary }} />
               </div>
@@ -177,6 +196,8 @@ export function NotificationBell({ variant = 'apex' }: { variant?: 'apex' | 'crm
                   ? `/projects/${n.entityId}`
                   : n.entityType === 'LEAVE'
                   ? '/leave'
+                  : n.entityType === 'Meeting' && n.entityId && /approval/i.test(n.title ?? '')
+                  ? `/dashboard?meetingApproval=${encodeURIComponent(n.entityId)}`
                   : n.link || null;
 
                 const handleClick = () => {
