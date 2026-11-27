@@ -233,6 +233,8 @@ type UpdateOptions = {
   withdrawal?: boolean;
   /** reject() only: the estimate for the rework cycle it opens. */
   reworkEstimatedMinutes?: number | null;
+  /** A system change allowed on an asset ticket's status (archiving its assignee closes it). */
+  bypassAssetStages?: boolean;
 };
 
 @Injectable()
@@ -1969,6 +1971,13 @@ export class TicketsService {
       throw new BadRequestException('Cannot modify a closed ticket');
     }
 
+    // An asset ticket (a Help ticket to HR with asset details) follows its own stages:
+    // approval, forms, completion. Its status is set only by the asset ticket service.
+    if (data.status !== undefined && !opts?.bypassAssetStages && existing.type === 'HELP') {
+      const assetRequest = await this.prisma.assetRequest.findUnique({ where: { ticketId: ticketDbId }, select: { id: true } });
+      if (assetRequest) throw new BadRequestException('Asset tickets move through their stages by themselves (approval, forms, completion).');
+    }
+
     // The type decides the workflow (TASK / QUERY / HELP approval and routing
     // rules); it is fixed at creation. Re-sending the current type is a no-op.
     if (data.type !== undefined) {
@@ -3592,7 +3601,8 @@ export class TicketsService {
     operationId: string,
   ) {
     const afterCommit: AfterCommit = [];
-    const opts: UpdateOptions = { suppressCompletionNotification: true };
+    // Archiving closes the person's open tickets, asset tickets included (their stages can't continue without them).
+    const opts: UpdateOptions = { suppressCompletionNotification: true, bypassAssetStages: true };
     const mark = (ticketId: string, field: string, oldValue: string | null, newValue: string | null) =>
       tx.ticketHistory.create({ data: { ticketId, field, oldValue, newValue, changedById: actor.id } });
 

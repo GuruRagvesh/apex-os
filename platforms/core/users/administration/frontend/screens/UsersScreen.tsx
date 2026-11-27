@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
+import { ArchivedUsersPanel } from './ArchivedUsersPanel';
 import { ArchiveUserModal, PermanentDeleteModal, ReactivateUserModal, RehireUserModal, VerifiedArchiveModal, announceSetupWarnings, lifecycleSuccessText } from './UserLifecycleModals';
 import { RemediationDialog, useRemediation, withFormFixes } from '@apex/shared-remediation';
 import { createRemediationActionRunner } from '@apex/shared-remediation/api';
@@ -95,6 +96,9 @@ export default function UsersPage() {
   const qc = useQueryClient();
   const router = useRouter();
   const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(me?.role?.name ?? '');
+  // Archived users: admins and super admin (the people this screen loads its list for).
+  const canSeeArchive = isAdmin;
+  const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
@@ -258,7 +262,9 @@ export default function UsersPage() {
     const matchDept = !deptFilter || u.departmentId === deptFilter;
     const matchRole = !roleFilter || (u.role?.name ?? u.role) === roleFilter;
     let matchStatus: boolean;
-    if (statusFilter === 'archived') { matchStatus = archived; }
+    // Former people in one place: archived accounts and inactive ones, whose
+    // profiles keep their asset records (current and past).
+    if (statusFilter === 'archived') { matchStatus = archived || u.isActive === false; }
     else if (statusFilter === 'all') { matchStatus = true; }
     else if (statusFilter === 'active') { matchStatus = u.isActive !== false && !archived; }
     else if (statusFilter === 'inactive') { matchStatus = u.isActive === false && !archived; }
@@ -266,6 +272,7 @@ export default function UsersPage() {
     return matchSearch && matchDept && matchRole && matchStatus;
   });
   const archivedCount = userList.filter(isArchivedUser).length;
+  const archivedAndInactive = userList.filter((u: any) => !u.isSystemAccount && (isArchivedUser(u) || u.isActive === false)).length;
 
   if (!hasHydrated) {
     return (
@@ -308,13 +315,21 @@ export default function UsersPage() {
             )}
           </p>
         </div>
-        {isAdmin && (
-          <button onClick={() => setShowNew(true)} className="apex-btn-new-ticket">
-            <Plus size={16} />Add User
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canSeeArchive && (
+            <button type="button" onClick={() => setShowArchived((v) => !v)} aria-pressed={showArchived} className={`apex-btn ${showArchived ? 'apex-btn-primary' : 'apex-btn-secondary'} inline-flex items-center gap-2 rounded-control`}>
+              <Archive size={14} /> Archived users ({archivedAndInactive})
+            </button>
+          )}
+          {isAdmin && (
+            <button onClick={() => setShowNew(true)} className="apex-btn-new-ticket">
+              <Plus size={16} />Add User
+            </button>
+          )}
+        </div>
       </div>
 
+      {showArchived ? <ArchivedUsersPanel users={userList} isArchived={isArchivedUser} onBack={() => setShowArchived(false)} /> : <>
       {/* Search */}
       <div className="relative">
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-tertiary)' }} />
@@ -663,6 +678,7 @@ export default function UsersPage() {
           )}
         </div>
       )}
+      </>}
 
       {/* Edit User Modal */}
       {editUser && (

@@ -7,6 +7,7 @@ import { useAuthStore } from '@apex/core-identity';
 import { authApi } from '@apex/core-identity/api';
 import toast from 'react-hot-toast';
 import { clearAllStored } from '@apex/operations-tickets-lifecycle/shared/ticket-nav-state';
+import { rememberReturnPath, safeReturnPath } from '@/lib/return-path';
 
 function LoginForm() {
   const [email, setEmail] = useState('');
@@ -44,6 +45,9 @@ function LoginForm() {
 
       const roleName = res.user?.role?.name || res.user?.role || '';
       const mustChange = res.user?.mustChangePassword;
+      // The page they opened while signed out (e.g. "Fill now" in an asset form email).
+      const next = safeReturnPath(searchParams.get('next'));
+      rememberReturnPath(next);
 
       // Correct priority order:
       // 1. Force password change first — security above all
@@ -54,6 +58,9 @@ function LoginForm() {
         router.push('/change-password');
       } else if (localStorage.getItem('apexWelcomeSeen') !== 'true') {
         router.push('/welcome');
+      } else if (next) {
+        rememberReturnPath(null);
+        router.push(next);
       } else if (roleName === 'SUPER_ADMIN') {
         router.push('/select-mode');
       } else {

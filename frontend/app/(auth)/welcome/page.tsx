@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { takeReturnPath } from '@/lib/return-path';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@apex/core-identity';
 
@@ -24,7 +25,7 @@ export default function WelcomePage() {
     if (!user) { router.push('/login'); return; }
     if (localStorage.getItem('apexWelcomeSeen') === 'true') {
       const roleName = (user?.role as any)?.name ?? '';
-      router.push(roleName === 'SUPER_ADMIN' ? '/select-mode' : '/dashboard');
+      router.push(takeReturnPath() ?? (roleName === 'SUPER_ADMIN' ? '/select-mode' : '/dashboard'));
       return;
     }
     setVisible(true);
@@ -49,7 +50,7 @@ export default function WelcomePage() {
 
   const handleEnter = () => {
     localStorage.setItem('apexWelcomeSeen', 'true');
-    router.push(roleName === 'SUPER_ADMIN' ? '/select-mode' : '/dashboard');
+    router.push(takeReturnPath() ?? (roleName === 'SUPER_ADMIN' ? '/select-mode' : '/dashboard'));
   };
 
   if (!visible) {
