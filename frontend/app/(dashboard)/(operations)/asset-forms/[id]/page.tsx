@@ -613,7 +613,7 @@ export default function AssetFormPage() {
       {askMore && <AskMoreDialog formId={form.id} types={typesQuery.data ?? []} onClose={() => setAskMore(false)} />}
 
       {confirmCancel && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,23,42,0.4)] p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmCancel(false); }}>
+        <div data-apex-modal-backdrop="true" data-dismiss-policy="confirmation" className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,23,42,0.4)] p-4">
           <div role="alertdialog" aria-modal="true" aria-labelledby="cancel-form-title" className="apex-modal w-full max-w-[400px] rounded-panel p-6">
             <h2 id="cancel-form-title" className="text-base font-semibold text-[var(--text-primary)]">Cancel form {form.formCode}?</h2>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">{form.recipientName} won&apos;t be able to fill it in. You can send a new form later.</p>
@@ -683,8 +683,7 @@ function AskMoreDialog({ formId, types, onClose }: { formId: string; types: stri
     ask.mutate();
   };
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
-      onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}>
+    <div data-apex-modal-backdrop="true" data-dismiss-policy="data-entry" className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6">
       <div role="dialog" aria-modal="true" aria-labelledby="ask-more-title" className="apex-modal w-full max-w-[440px] rounded-panel">
         <div className="border-b border-[var(--border-subtle)] px-6 py-4">
           <h2 id="ask-more-title" className="text-base font-semibold text-[var(--text-primary)]">Ask for one more asset</h2>

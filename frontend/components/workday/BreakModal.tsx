@@ -75,7 +75,8 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
     <div
       className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
       style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      data-apex-modal-backdrop="true"
+      data-dismiss-policy="data-entry"
     >
       <div
         className="apex-scale-in w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden"

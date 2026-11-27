@@ -131,7 +131,7 @@ export function MyAttendanceV2() {
       </main>
 
       {correctionsOpen && (
-        <AttendanceDialog title="My Corrections" onClose={() => setCorrectionsOpen(false)}>
+        <AttendanceDialog title="My Corrections" onClose={() => setCorrectionsOpen(false)} dismissPolicy="informational">
           <div className={s.correctionList}>
             {corrections.isError ? (
               <p role="alert">Correction requests could not be loaded. <button onClick={() => corrections.refetch()}>Try again</button></p>

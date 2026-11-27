@@ -52,7 +52,7 @@ export function WaitingFormDialog({ formId, onClose }: { formId: string; onClose
     : 'None yet. The first goes out the next weekday at 10:00, then every 2 days (3 at most).';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div data-apex-modal-backdrop="true" data-dismiss-policy="informational" className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby="waiting-form-title" className="apex-modal flex w-full max-w-[520px] flex-col overflow-hidden rounded-panel">
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
           <div className="min-w-0">

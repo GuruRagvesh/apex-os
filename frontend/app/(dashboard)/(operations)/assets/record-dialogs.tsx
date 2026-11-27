@@ -28,7 +28,7 @@ const problem = (remarks?: string | null) => (remarks ?? '').replace(/^Unclear r
 const errorText = (e: any) => e?.response?.data?.message ?? e?.message ?? 'Could not save. Try again.';
 
 export function Shell({ title, subtitle, onClose, onSubmit, busy, submitLabel, children }: { title: string; subtitle: ReactNode; onClose: () => void; onSubmit: (e: FormEvent) => void; busy: boolean; submitLabel: string; children: ReactNode }) {
-  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+  return <div data-apex-modal-backdrop="true" data-dismiss-policy="data-entry" className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6">
     <div role="dialog" aria-modal="true" aria-labelledby="record-dialog-title" className="apex-modal flex max-h-[100dvh] w-full max-w-[600px] flex-col overflow-hidden rounded-panel sm:max-h-[calc(100dvh-3rem)]">
       <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">

@@ -30,3 +30,7 @@ export {
 } from './components/skeleton';
 export { MultiSelect } from './components/multi-select';
 export { StatusBadge, PriorityBadge } from './components/status-badge';
+export {
+  ModalPortal, canDismissModal, useModalDismissPolicy, useModalFocusTrap,
+  type ModalDismissPolicy, type ModalDismissSource,
+} from './components/modal-policy';

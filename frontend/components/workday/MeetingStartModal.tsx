@@ -236,7 +236,8 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
       <div
         className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
         style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}
-        onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+        data-apex-modal-backdrop="true"
+        data-dismiss-policy="data-entry"
       >
         <div className="apex-scale-in flex max-h-[calc(100vh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-[20px] bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="meeting-start-title" onClick={(event) => event.stopPropagation()}>
           <div className="flex items-center gap-3 border-b border-[#E3E7EE] bg-white px-6 py-5">

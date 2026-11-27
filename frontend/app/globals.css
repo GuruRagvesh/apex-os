@@ -1363,12 +1363,26 @@ html[data-theme="john-wick-dark"] {
  * Attribute selectors also cover CSS-module overlays across the CRM and
  * attendance workspaces without coupling this rule to generated class names.
  */
+/* Full-screen modal layers never inherit spacing from a page `space-y-*` stack. */
 :where(
+  [data-apex-modal-backdrop="true"],
+  .fixed.inset-0,
+  [class*="ui-modal-overlay"],
+  [class*="modal-overlay"],
+  [class*="modalOverlay"],
+  [class*="ModalBackdrop"],
+  [class*="modalBackdrop"]
+) {
+  margin: 0 !important;
+}
+
+:where(
+  [data-apex-modal-backdrop="true"],
   div.fixed.inset-0:has(> [role="dialog"]),
+  div.fixed.inset-0:has(> [role="alertdialog"]),
+  div.fixed.inset-0:has(> div > [role="dialog"]),
   section.fixed.inset-0[role="dialog"],
   div.fixed.inset-0[role="dialog"],
-  body > div.fixed.inset-0,
-  body > section.fixed.inset-0,
   [class*="ui-modal-overlay"],
   [class*="modal-overlay"],
   [class*="modalOverlay"],
@@ -1383,9 +1397,8 @@ html[data-theme="john-wick-dark"] {
 }
 :where(
   .apex-backdrop,
+  [data-apex-modal-backdrop="true"],
   div.fixed.inset-0:has(> [role="dialog"]),
-  body > div.fixed.inset-0,
-  body > section.fixed.inset-0,
   [class*="ui-modal-overlay"],
   [class*="modal-overlay"],
   [class*="modalOverlay"],

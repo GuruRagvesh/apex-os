@@ -14,6 +14,7 @@ import toast from 'react-hot-toast';
 import { usersApi } from '@apex/core-users/api';
 import { RemediationDialog, useRemediation, withFormFixes } from '@apex/shared-remediation';
 import { createRemediationActionRunner } from '@apex/shared-remediation/api';
+import { useModalDismissPolicy, useModalFocusTrap, type ModalDismissPolicy } from '@apex/shared-ui';
 
 /** A random UUID v4 for idempotency; never derived from the person. */
 export function newIdempotencyKey(): string {
@@ -76,14 +77,21 @@ const RETENTION_LABELS: Record<string, string> = {
   PAYROLL: 'Closed payroll months',
 };
 
-function ModalShell({ title, children, onClose, labelledBy }: { title: string; children: React.ReactNode; onClose: () => void; labelledBy: string }) {
+function ModalShell({ title, children, onClose, labelledBy, dismissPolicy = 'data-entry' }: { title: string; children: React.ReactNode; onClose: () => void; labelledBy: string; dismissPolicy?: ModalDismissPolicy }) {
+  const { onBackdropMouseDown } = useModalDismissPolicy({ policy: dismissPolicy, onClose });
+  const { dialogRef, onDialogKeyDown } = useModalFocusTrap<HTMLDivElement>();
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
+      data-apex-modal-backdrop="true"
+      data-dismiss-policy={dismissPolicy}
       className="fixed inset-0 !m-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby={labelledBy}
-      onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); }}
+      onMouseDown={onBackdropMouseDown}
+      onKeyDown={onDialogKeyDown}
     >
       <div className="apex-modal w-full max-w-lg p-6 modal-enter max-h-[calc(100vh-2rem)] overflow-y-auto">
         <h3 id={labelledBy} className="font-bold text-lg mb-3" style={{ color: 'var(--text-primary)' }}>{title}</h3>
@@ -136,7 +144,7 @@ export function ArchiveUserModal({ user, onClose, onArchived }: { user: any; onC
   const hasWork = work.length > 0;
 
   return (
-    <ModalShell title="Archive user?" onClose={onClose} labelledBy="archive-user-title">
+    <ModalShell title="Archive user?" onClose={onClose} labelledBy="archive-user-title" dismissPolicy="confirmation">
       {preflight.isLoading && (
         <p className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-secondary)' }}>
           <Loader2 size={16} className="animate-spin" /> Checking active work and history…
@@ -417,7 +425,7 @@ export function VerifiedArchiveModal({ user, onClose, onPrepared }: { user: any;
   const action = p?.action === 'REBUILD' ? 'Rebuild Verified Archive' : p?.action === 'REUSE' ? 'Verify Existing Archive' : 'Prepare Verified Archive';
 
   return (
-    <ModalShell title={action} onClose={onClose} labelledBy="verified-archive-title">
+    <ModalShell title={action} onClose={onClose} labelledBy="verified-archive-title" dismissPolicy="confirmation">
       <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
         Apex OS will scan this archived user&apos;s current records and files. A replacement is stored only after the complete archive is uploaded, downloaded and verified. The user stays archived and no work is reopened.
       </p>

@@ -632,7 +632,7 @@ export default function DashboardGrid({ dashboardMode }: { dashboardMode: Dashbo
       </section>
 
       {expandedChart && (
-        <div className={ui["ui-modal-overlay"]}>
+        <div className={ui["ui-modal-overlay"]} data-apex-modal-backdrop="true" data-dismiss-policy="informational" onMouseDown={(event) => { if (event.target === event.currentTarget) setExpandedChart(null); }}>
           <div className={`${ui["ui-modal"]} ${styles["analytics-chart-modal"]}`}>
             <div className={ui["ui-modal-header"]}>
               <div>

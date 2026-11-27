@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuthStore } from '@apex/core-identity';
 import { canApprove, canPrepare } from './import-presentation';
@@ -136,42 +136,20 @@ export function AttendanceImportModal({
   option: AttendanceImportOption;
   onClose: () => void;
 }) {
-  const [consoleLeft, setConsoleLeft] = useState(0);
-
-  useLayoutEffect(() => {
-    const main = document.getElementById('apex-main-content');
-    const measure = () => setConsoleLeft(main?.getBoundingClientRect().left ?? 0);
-    measure();
-    const observer = typeof ResizeObserver === 'undefined' || !main ? null : new ResizeObserver(measure);
-    observer?.observe(main);
-    window.addEventListener('resize', measure);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', measure);
-    };
-  }, []);
-
   useEffect(() => {
     const main = document.getElementById('apex-main-content');
     const previousOverflow = main?.style.overflow ?? '';
     if (main) main.style.overflow = 'hidden';
-    const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', close);
     return () => {
-      window.removeEventListener('keydown', close);
       if (main) main.style.overflow = previousOverflow;
     };
-  }, [onClose]);
+  }, []);
 
   return createPortal(
     <div
-      className="fixed bottom-0 right-0 z-[110] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-md"
-      style={{ left: consoleLeft, top: 0 }}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+      data-apex-modal-backdrop="true"
+      data-dismiss-policy="data-entry"
+      className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-md"
     >
       <div
         role="dialog"
