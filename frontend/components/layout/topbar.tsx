@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -25,6 +25,7 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
   const qc = useQueryClient();
   const [paletteOpen,     setPaletteOpen]     = useState(false);
   const [showWorkdayMenu, setShowWorkdayMenu] = useState(false);
+  const workdayMenuRef = useRef<HTMLDivElement>(null);
   // Global keyboard shortcut: Ctrl+K / Cmd+K
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -36,6 +37,27 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, []);
+
+  // This is an informational popover, so it should dismiss as soon as the
+  // person clicks elsewhere or presses Escape. Form dialogs use the stricter
+  // modal policy instead because an accidental dismissal could lose input.
+  useEffect(() => {
+    if (!showWorkdayMenu) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !workdayMenuRef.current?.contains(event.target)) {
+        setShowWorkdayMenu(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowWorkdayMenu(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [showWorkdayMenu]);
 
   const { data: workdayData } = useQuery({
     queryKey: ['workday-today'],
@@ -158,9 +180,11 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
         <DepartmentFilter />
         {user && <PersonalHighlightsTopbar role={typeof user.role === 'string' ? user.role : (user.role as any)?.name ?? ''} />}
         {/* Keep the compact workday state in the header; detailed attendance remains on Home. */}
-        <div className="relative">
+        <div ref={workdayMenuRef} className="relative">
           <button
             onClick={() => setShowWorkdayMenu((value) => !value)}
+            aria-expanded={showWorkdayMenu}
+            aria-controls="topbar-workday-menu"
             className="flex items-center gap-1.5 rounded-xl px-2 py-2 transition-colors"
             style={{ color: 'var(--text-secondary)' }}
             onMouseEnter={(event) => (event.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
@@ -173,6 +197,7 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
 
           {showWorkdayMenu && (
             <div
+              id="topbar-workday-menu"
               className="absolute right-0 top-10 z-50 w-52 rounded-xl p-3"
               style={{ backgroundColor: 'var(--surface-elevated)', border: '1px solid var(--border-primary)', boxShadow: 'var(--shadow-lg)' }}
             >
