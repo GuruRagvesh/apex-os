@@ -23,6 +23,7 @@ describe("dashboard API: four read-only routes, the query and nothing else", () 
   });
 
   it("exposes only reads: no create, update or delete", () => {
-    expect(Object.keys(salesCrmDashboardApi).sort()).toEqual(["actionBoard", "needsAttention", "ownerPerformance", "summary"]);
+    // The unified Dashboard adds its section, filter-option, capability and export reads (all GET, including the drilldown lists and the CSV export).
+    expect(Object.keys(salesCrmDashboardApi).sort()).toEqual(["actionBoard", "actionBoardPage", "capabilities", "drilldown", "exportSection", "exportSectionCsv", "filterOptions", "needsAttention", "ownerPerformance", "section", "summary"]);
   });
 });

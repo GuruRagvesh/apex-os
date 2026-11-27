@@ -5,7 +5,7 @@ import { CommonModule } from '../../src/common/common.module';
 import { SalesAccessService } from '../../src/common/services/sales-access.service';
 import { PrismaModule } from '../../src/prisma/prisma.module';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { AnalyticsController } from '../../src/modules/business/sales-crm/analytics/analytics.controller';
+import { DashboardSectionsController } from '../../src/modules/business/sales-crm/dashboard/dashboard-sections.controller';
 import { AnalyticsService } from '../../src/modules/business/sales-crm/analytics/analytics.service';
 import { LeadOwnerEligibilityService } from '../../src/modules/business/sales-crm/leads/lead-owner-eligibility.service';
 import { LeadOwnersController } from '../../src/modules/business/sales-crm/leads/lead-owners.controller';
@@ -53,8 +53,8 @@ describe('Sales CRM module composition (real providers, no database)', () => {
     const owners = sales().get(LeadOwnersController, { strict: false }) as any;
     expect(owners).toBeInstanceOf(LeadOwnersController);
     expect(owners.eligibility).toBe(sales().get(LeadOwnerEligibilityService, { strict: false }));
-    const analytics = sales().get(AnalyticsController, { strict: false }) as any;
-    expect(analytics).toBeInstanceOf(AnalyticsController);
+    const sections = sales().get(DashboardSectionsController, { strict: false }) as any;
+    expect(sections).toBeInstanceOf(DashboardSectionsController);
   });
 
   it('resolves the Database linked-data service with the real scope services, and its controller', () => {

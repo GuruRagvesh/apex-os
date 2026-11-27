@@ -55,8 +55,9 @@ describe('WP-17 analytics metric rules (ported from the standalone CRM spec)', (
   });
 
   it('classifies connected calls without double-counting rejected outcomes', () => {
-    for (const outcome of ['Connected', 'Callback requested', 'Not interested', 'Converted to meeting']) expect(isConnectedCall({ callOutcome: outcome })).toBe(true);
-    for (const outcome of ['Not answered', 'Busy', 'Invalid number', '  busy  ']) expect(isConnectedCall({ callOutcome: outcome })).toBe(false);
+    // Approved 2026-11-25: only an explicit two-way conversation is connected; a callback request is not.
+    for (const outcome of ['Connected', 'Not interested', 'Converted to meeting', '  connected  ']) expect(isConnectedCall({ callOutcome: outcome })).toBe(true);
+    for (const outcome of ['Callback requested', 'Not answered', 'Busy', 'Invalid number', '  busy  ', 'Something new', '']) expect(isConnectedCall({ callOutcome: outcome })).toBe(false);
     expect(isConnectedCall({ outcome: 'Connected' })).toBe(true);
     expect(isConnectedCall(null)).toBe(false);
     expect(isConnectedCall({})).toBe(false);

@@ -1,5 +1,6 @@
 import {
   ADMIN_ONLY_ACTIONS,
+  DASHBOARD_ROLE_ACTIONS,
   FUNCTION_ACTIONS,
   INTERN_EXCLUDED_ACTIONS,
   MANAGER_ONLY_ACTIONS,
@@ -177,6 +178,8 @@ export function actionsFor(roleName: string, functions: SalesCrmFunctionId[], ov
     if (override.effect === 'DENY') set.delete(override.action);
     else if (!ADMIN_ONLY_ACTIONS.includes(override.action) && override.action !== 'crm.workspace.open') set.add(override.action);
   }
+  // Dashboard section and export actions belong to roles only: a function or an ALLOW override never adds them.
+  for (const [action, roles] of Object.entries(DASHBOARD_ROLE_ACTIONS)) if (!roles?.includes(roleName)) set.delete(action as SalesCrmAction);
   // Manager-only actions stay with managers even when an ALLOW override names them.
   if (roleName !== 'MANAGER') for (const action of MANAGER_ONLY_ACTIONS) set.delete(action);
   // Admin-only actions can never reach a non-admin, whatever was stored.

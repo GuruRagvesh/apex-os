@@ -12,7 +12,7 @@ import { AnalyticsService } from '../../src/modules/business/sales-crm/analytics
 import { LeadOwnerEligibilityService } from '../../src/modules/business/sales-crm/leads/lead-owner-eligibility.service';
 import { LeadsController } from '../../src/modules/business/sales-crm/leads.controller';
 import { DashboardController } from '../../src/modules/business/sales-crm/dashboard/dashboard.controller';
-import { AnalyticsController } from '../../src/modules/business/sales-crm/analytics/analytics.controller';
+import { DashboardSectionsController } from '../../src/modules/business/sales-crm/dashboard/dashboard-sections.controller';
 import { AuditController } from '../../src/modules/business/sales-crm/audit/audit.controller';
 import { DealsController } from '../../src/modules/business/sales-crm/deals/deals.controller';
 import { ClientsController } from '../../src/modules/business/sales-crm/clients/clients.controller';
@@ -95,7 +95,7 @@ describe('applyCrmNames (the canonical response mapper)', () => {
 describe('the projection is attached to every Sales CRM controller, and to nothing outside Sales CRM', () => {
   const interceptors = (controller: any): any[] => Reflect.getMetadata('__interceptors__', controller) ?? [];
   it.each([
-    ['leads', LeadsController], ['dashboard', DashboardController], ['analytics', AnalyticsController], ['audit', AuditController],
+    ['leads', LeadsController], ['dashboard', DashboardController], ['dashboard sections', DashboardSectionsController], ['audit', AuditController],
     ['deals', DealsController], ['clients', ClientsController], ['trainers', TrainersController], ['follow-ups', FollowupsController], ['lead owners', LeadOwnersController],
   ])('%s controller carries the interceptor', (_name, controller) => {
     expect(interceptors(controller)).toContain(SalesCrmPersonNameInterceptor);

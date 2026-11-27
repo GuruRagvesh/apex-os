@@ -32,7 +32,9 @@ export default function LeadTabs({ lead, onUpdate, onBack }: { lead: Lead, onUpd
   // The server decides every write; these only hide controls it would refuse.
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const canWrite = Boolean(lead.access?.canEdit);
-  const canAddActivity = canWrite && actions.includes("leads.activity.create");
+  // Shared-lead operation: the server's narrow per-lead capability permits only an ordinary
+  // activity and does not grant the broader communication operations tied to the entitlement.
+  const canAddActivity = Boolean(lead.access?.canAddActivity);
   const canCorrectActivity = canWrite && actions.includes("leads.sensitive.edit");
 
   // Failures are thrown to the tab, which shows the server's reason next to the form.
@@ -85,7 +87,15 @@ export default function LeadTabs({ lead, onUpdate, onBack }: { lead: Lead, onUpd
         </button>
       </div>
 
-      <div className={`${ui["ui-card-body"]} ${ui["ui-tab-panel"]} ui-flex-col`}>
+      {/* The tab's own scroll region (keyed by tab, so a newly opened tab starts at its top). Focusable for keyboard scrolling. */}
+      <div
+        key={activeTab}
+        className={`${ui["ui-card-body"]} ${ui["ui-tab-panel"]} ui-flex-col ${styles["lead-tab-scroll"]}`}
+        data-testid="lead-tab-scroll"
+        role="region"
+        aria-label={activeTab === "Activity" ? "Activity Dashboard" : activeTab === "Followup" ? "Follow-up" : "Requirement"}
+        tabIndex={0}
+      >
         {activeTab === "Activity" && (
           <ActivityTab
             activities={lead.activities}

@@ -27,7 +27,8 @@ function build(opts: { withCreation?: boolean; creationFails?: boolean; claimRep
 }
 
 const owner = (actions = ['requirements.manage']) => crmUser('u1', { actions });
-const body = (over: Record<string, any> = {}) => ({ stage: 'Level 3(A)', comment: 'c', followupDueAt: future(), expectedStage: 'Level 2', stageChangeRequestId: REQUEST_ID, stageDetails: { requirementTitle: ' AWS training ', requirementDetails: '15 people', requirementPriority: 'High', fulfillmentOwner: 'src1' }, ...over }) as any;
+// Level 3(A) and Level 4(A) schedule nothing (a scheduled date there is refused); Level 3 schedules its meeting.
+const body = (over: Record<string, any> = {}) => ({ stage: 'Level 3(A)', comment: 'c', followupDueAt: over.stage === 'Level 3' ? future() : undefined, expectedStage: 'Level 2', stageChangeRequestId: REQUEST_ID, stageDetails: { requirementTitle: ' AWS training ', requirementDetails: '15 people', requirementPriority: 'High', fulfillmentOwner: 'src1' }, ...over }) as any;
 
 describe('WP-12 stage capture: the backend path (the frontend control stays disabled until activation)', () => {
   it('creates the requirement inside the stage transaction after the stage events, then runs matching after commit and delivery', async () => {

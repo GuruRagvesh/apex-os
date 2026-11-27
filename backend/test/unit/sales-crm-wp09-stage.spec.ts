@@ -79,7 +79,7 @@ describe('WP-09 stage change', () => {
       await expect(build().service.changeStage('l1', { stage: 'Level 4(A)', comment: 'c', stageDetails: { requirementTitle: '   ' } }, owner)).resolves.toBeDefined();
     });
     it('does not gate other stages even when a requirement title is sent', async () => {
-      await expect(build().service.changeStage('l1', { stage: 'Level 3', comment: 'c', stageDetails: { requirementTitle: 'x' } }, owner)).resolves.toBeDefined();
+      await expect(build().service.changeStage('l1', { stage: 'Level 3', comment: 'c', followupDueAt: future(), stageDetails: { requirementTitle: 'x' } }, owner)).resolves.toBeDefined();
     });
   });
 
@@ -87,7 +87,7 @@ describe('WP-09 stage change', () => {
     it('refuses the stage the lead is already in', async () => {
       await expect(build({ lead: leadRow({ leadStage: 'Cold' }) }).service.changeStage('l1', base, owner)).rejects.toThrow('Lead is already in the selected stage');
     });
-    it.each(['Cold', 'Level 0', 'Level 0(A)', 'Level 1', 'Level 1(A)', 'Level 2'])('requires a follow-up date for %s', async (stage) => {
+    it.each(['Cold', 'Level 0', 'Level 0(A)', 'Level 1', 'Level 1(A)', 'Level 2', 'Level 3', 'Hold'])('requires a follow-up date for %s', async (stage) => {
       await expect(build().service.changeStage('l1', { stage, comment: 'c' }, owner)).rejects.toThrow(`Follow-up date and time are required when changing to ${stage}`);
     });
     it('rejects a past follow-up date and a wrong follow-up type for a mapped stage', async () => {

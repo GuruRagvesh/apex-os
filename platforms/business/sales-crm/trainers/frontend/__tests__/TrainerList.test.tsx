@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 
 describe("TrainerList: data, redaction and states", () => {
-  it("shows the stat strip and a card per trainer with rating, experience, tags, availability, and the rate or 'Hidden'", async () => {
+  it("shows the stat strip and a card per trainer with rating, experience, tags, availability, and the rate or protected mask", async () => {
     renderWithQuery(<TrainerList />);
     expect(await screen.findByRole("link", { name: "Ravi Kumar" })).toHaveAttribute("href", "/sales-crm/trainers/t1");
     expect(screen.getByRole("group", { name: "Trainer figures" })).toHaveTextContent("Empanelled trainers");
@@ -37,7 +37,7 @@ describe("TrainerList: data, redaction and states", () => {
     expect(within(first).getByText("Available")).toBeInTheDocument();
     expect(within(first).getByText("₹15,000")).toBeInTheDocument();
     const second = screen.getByRole("link", { name: "Meera Nair" }).closest("article") as HTMLElement;
-    expect(within(second).getByText("Hidden")).toBeInTheDocument();
+    expect(within(second).getByRole("img", { name: "Protected information" })).toHaveTextContent("******");
     expect(within(second).getByText("No ratings yet")).toBeInTheDocument();
     expect(within(second).getByText("Experience not recorded")).toBeInTheDocument();
     expect(within(second).getByText("On leave")).toBeInTheDocument();

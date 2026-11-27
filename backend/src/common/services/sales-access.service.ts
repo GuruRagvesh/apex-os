@@ -32,6 +32,16 @@ export interface LeadAccessGrantRecord {
   expiresAt?: Date | null;
 }
 
+/** [start, end) of an Asia/Kolkata calendar day given as YYYY-MM-DD; null when the value is not a real date. */
+export function kolkataDayRange(day: string): { gte: Date; lt: Date } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const start = new Date(`${day}T00:00:00+05:30`);
+  if (Number.isNaN(start.getTime())) return null;
+  // Reject impossible dates that Date silently rolls over (2026-02-31).
+  if (new Date(start.getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10) !== day) return null;
+  return { gte: start, lt: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
+}
+
 /** Nothing matches: the shape every builder returns when it must fail closed. */
 export const NO_RECORDS = { id: { in: [] as string[] } };
 
@@ -297,11 +307,20 @@ export class SalesAccessService {
       where.followups = { some: { status: 'Pending', dueAt: { lte: new Date(Date.now() - 5 * 60_000) } } };
     }
     if (filters.leadStage) where.leadStage = filters.leadStage;
+    // A funnel group (several exact stages); ignored when a single stage is also chosen.
+    if (!filters.leadStage && Array.isArray(filters.leadStages) && filters.leadStages.length) where.leadStage = { in: filters.leadStages };
+    // One lead (the "needs attention" alert link).
+    if (filters.leadId) where.id = filters.leadId;
     if (filters.leadSource) where.leadSource = filters.leadSource;
     if (filters.priority) where.priority = filters.priority;
     if (filters.ownerId) where.ownerId = filters.ownerId;
     if (filters.departmentId) where.departmentId = filters.departmentId;
-    if (filters.dateFrom || filters.dateTo) {
+    // The Leads page "Created date" filter: one Asia/Kolkata calendar day (the workspace time zone).
+    if (filters.createdOn) {
+      const day = kolkataDayRange(String(filters.createdOn));
+      if (day) where.createdAt = day;
+      else where.id = { in: [] }; // not a real calendar day: nothing matches
+    } else if (filters.dateFrom || filters.dateTo) {
       where.createdAt = {};
       if (filters.dateFrom) where.createdAt.gte = new Date(filters.dateFrom);
       if (filters.dateTo) where.createdAt.lte = new Date(filters.dateTo);

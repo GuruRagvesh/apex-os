@@ -41,7 +41,7 @@ describe("WP-19 integration status settings", () => {
       const card = within(region).getByRole("heading", { name: label }).closest("section")!;
       expect(card).toHaveTextContent("Log only");
       expect(card).toHaveTextContent("Not available in this build");
-      expect(card).toHaveTextContent("Logged only — not sent");
+      expect(card).not.toHaveTextContent("Logged only — not sent");
     }
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();

@@ -11,14 +11,14 @@ const PRE_SALES_SOURCING = [...PRE_SALES, "sourcing.work", "trainers.view", "tra
 const ADMIN = ["crm.workspace.open", "leads.view", "requirements.manage", "clients.view", "trainers.view", "deals.work", "database.view", "analytics.view", "crm.settings.manage", "crm.audit.view", "crm.access.admin"];
 
 describe("approved access policy: sidebar modules derived from actions", () => {
-  it("Managers open Deals and Analytics, and Settings (Profile + Activity Logs) through the audit action alone", () => {
-    expect(open(MANAGER)).toEqual(["Dashboard", "Leads", "Requirements & Sourcing", "Clients", "Trainers", "Deals", "Database", "Analytics", "Settings"]);
+  it("Managers open Deals, and Settings (Profile + Activity Logs) through the audit action alone", () => {
+    expect(open(MANAGER)).toEqual(["Dashboard", "Leads", "Requirements & Sourcing", "Clients", "Trainers", "Deals", "Database", "Settings"]);
     expect(MANAGER).not.toContain("crm.settings.manage");
     expect(MANAGER).not.toContain("crm.access.admin");
   });
 
-  it("Sumedh opens Deals, Analytics and Settings (audit only) as the Sales & Delivery department lead", () => {
-    expect(open(SUMEDH)).toEqual(expect.arrayContaining(["Deals", "Analytics", "Settings", "Leads", "Requirements & Sourcing", "Clients", "Trainers", "Database"]));
+  it("Sumedh opens Deals and Settings (audit only) as the Sales & Delivery department lead", () => {
+    expect(open(SUMEDH)).toEqual(expect.arrayContaining(["Deals", "Settings", "Leads", "Requirements & Sourcing", "Clients", "Trainers", "Database"]));
   });
 
   it("Employees never open Deals, Analytics or Settings", () => {

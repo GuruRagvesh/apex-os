@@ -144,9 +144,14 @@ export default function FollowupTab({ lead, onUpdate }: { lead: Lead; onUpdate: 
   // What the person may do comes from the session's entitlement and the lead's server-derived access; the server decides again.
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const canWrite = Boolean(lead.access?.canEdit);
-  const canAdd = canWrite && actions.includes("followups.manage");
+  // Shared-lead operation: the server's narrow per-lead capability permits add/complete only.
+  // Edit, reschedule and delete remain separately gated below.
+  const canAdd = Boolean(lead.access?.canManageFollowups);
   const canComplete = canAdd;
   const canCorrect = canWrite && actions.includes("leads.sensitive.edit"); // edit, reschedule, delete: administrators on the server
+  // Voice notes are deliberately outside the shared-lead slice. Preserve the existing
+  // owner/manager/admin boundary instead of deriving this from canManageFollowups.
+  const canManageVoiceNotes = canWrite && actions.includes("followups.manage");
 
   const [adding, setAdding] = useState(false);
   const [completing, setCompleting] = useState<FollowUp | null>(null);
@@ -178,6 +183,8 @@ export default function FollowupTab({ lead, onUpdate }: { lead: Lead; onUpdate: 
   const changed = (message: string) => {
     setNotice(message);
     void qc.invalidateQueries({ queryKey: followupsKey });
+    // Today's Action Board reads the same follow-ups: its counts, preview and View all refetch too.
+    void qc.invalidateQueries({ queryKey: ["sales-crm", "dashboard", userId] });
     onUpdate(lead);
   };
 
@@ -253,13 +260,13 @@ export default function FollowupTab({ lead, onUpdate }: { lead: Lead; onUpdate: 
                           </div>
                         )}
 
-                        {(f.voiceNote || canAdd) && (
+                        {(f.voiceNote || canManageVoiceNotes) && (
                           <VoiceNotePlayer
                             hasNote={Boolean(f.voiceNote)}
                             leadId={lead.id}
                             followupId={f.id}
                             durationSeconds={f.voiceNote?.durationSeconds ?? null}
-                            canRemove={canAdd}
+                            canRemove={canManageVoiceNotes}
                             onRemoved={() => changed("Voice note removed.")}
                             onReplaced={() => changed(f.voiceNote ? "Voice note replaced." : "Voice note added.")}
                           />
@@ -317,7 +324,7 @@ export default function FollowupTab({ lead, onUpdate }: { lead: Lead; onUpdate: 
     <div className={styles["lead-followup-tab"]}>
       <div className={styles["lead-tab-header"]}>
         {canAdd && (
-          <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setAdding(true)}>
+          <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setAdding(true)}>
             + Add Follow-up
           </button>
         )}

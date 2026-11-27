@@ -29,10 +29,10 @@ describe("paging: the envelope, and the legacy array during rollout", () => {
 describe("salesCrmLeadsApi.getAll", () => {
   const page = (n: number, count: number, total: number) => ({ items: Array.from({ length: count }, (_, i) => ({ id: `l${(n - 1) * 100 + i + 1}` })), total, page: n, pageSize: 100 });
 
-  it("always asks for the paged envelope, 100 per page, newest activity first", async () => {
+  it("uses the shared list page size and newest activity first", async () => {
     mockGet.mockResolvedValueOnce(page(1, 3, 3));
     await salesCrmLeadsApi.getAll();
-    expect(mockGet).toHaveBeenCalledWith("/sales-crm/leads", { params: { page: 1, pageSize: 100, sortBy: "lastActivityDate", sortDirection: "desc" }, signal: undefined });
+    expect(mockGet).toHaveBeenCalledWith("/sales-crm/leads", { params: { page: 1, pageSize: LEAD_PAGE_SIZE, sortBy: "lastActivityDate", sortDirection: "desc" }, signal: undefined });
   });
 
   it("walks every page one after another and returns all rows in order, reporting progress", async () => {

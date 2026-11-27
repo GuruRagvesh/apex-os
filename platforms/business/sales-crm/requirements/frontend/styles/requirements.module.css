@@ -79,6 +79,7 @@
 }
 .req-panel-head h2 { margin: 0; font-size: var(--text-lg); color: var(--color-text-primary); }
 .req-panel-body { padding: var(--space-4); }
+.req-panel-body > .req-empty { padding: var(--space-3) 0; }
 
 .req-sourcing-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
 .req-summary-card { min-width: 0; min-height: 76px; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text-primary); display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); text-align: left; cursor: pointer; }
@@ -140,6 +141,9 @@
 .req-aside-section p, .req-aside-section div { overflow-wrap: anywhere; }
 .req-aside-line { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; color: var(--color-text-primary); }
 .req-hidden { color: var(--color-text-muted); font-style: italic; }
+.req-back-link { display: inline-flex; align-items: center; margin-bottom: var(--space-2); color: var(--color-primary); font-size: var(--text-sm); font-weight: 600; text-decoration: none; }
+.req-back-link:hover { text-decoration: underline; }
+.req-back-link:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
 .req-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); border-bottom: 1px solid var(--color-border); padding: 0 var(--space-3); }
 .req-tab { background: none; border: 0; border-bottom: 3px solid transparent; padding: var(--space-3); cursor: pointer; color: var(--color-text-secondary); font: inherit; min-height: 44px; }

@@ -39,6 +39,10 @@ export class RequirementFieldsDto {
 
 /** `POST /leads/:id/requirements` and the lead stage capture. `creationRequestId` makes a retry one requirement. */
 export class CreateLeadRequirementDto extends RequirementFieldsDto {
+  /** Required only when the lead is not linked to a canonical client; never creates a duplicate client. */
+  @IsOptional() @IsCrmId() clientId?: string;
+  /** Optional contact selected from the lead's linked client. The client itself always comes from the lead. */
+  @IsOptional() @IsCrmId() pocId?: string;
   @IsOptional() @Matches(REQUEST_KEY, { message: 'creationRequestId must be 8-200 characters of letters, digits, dot, dash, underscore or colon' }) creationRequestId?: string;
   /** Accepted for the legacy body and ignored: the creator becomes the owner. */
   @IsOptional() @IsString() @MaxLength(64) ownerId?: string;

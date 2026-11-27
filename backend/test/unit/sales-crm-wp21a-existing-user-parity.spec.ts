@@ -16,17 +16,20 @@ const PATH = {
   routes: 'platforms/business/sales-crm/shell/frontend/lib/crm-routes.ts',
   sidebar: 'platforms/business/sales-crm/shell/frontend/components/Sidebar.tsx',
   topbar: 'platforms/business/sales-crm/shell/frontend/components/Topbar.tsx',
-  dashboardHeader: 'platforms/business/sales-crm/dashboard/frontend/components/DashboardHeader.tsx',
-  dashboardKpis: 'platforms/business/sales-crm/dashboard/frontend/components/TopKpiStrip.tsx',
+  // Since the unified Sales Analytics Dashboard (2026-11-25) the header lives in SalesCrmDashboard and the KPIs in the sections.
+  dashboardHeader: 'platforms/business/sales-crm/dashboard/frontend/components/SalesCrmDashboard.tsx',
+  dashboardKpis: 'platforms/business/sales-crm/dashboard/frontend/components/sections/OverviewSection.tsx',
+  dashboardReports: 'platforms/business/sales-crm/dashboard/frontend/components/sections/ReportSections.tsx',
   dashboardFunnel: 'platforms/business/sales-crm/dashboard/frontend/components/LeadFunnel.tsx',
-  dashboardActions: 'platforms/business/sales-crm/dashboard/frontend/components/TodayActionBoard.tsx',
+  dashboardActions: 'platforms/business/sales-crm/dashboard/frontend/components/ActionBoard.tsx',
   leads: 'platforms/business/sales-crm/leads/frontend/screens/SalesCrmLeads.tsx',
   leadStats: 'platforms/business/sales-crm/leads/frontend/components/LeadStats.tsx',
   requirements: 'platforms/business/sales-crm/requirements/frontend/screens/SourcingQueue.tsx',
   requirementDialogs: 'platforms/business/sales-crm/requirements/frontend/components/RequirementDialogs.tsx',
   clients: 'platforms/business/sales-crm/clients/frontend/screens/ClientList.tsx',
   trainers: 'platforms/business/sales-crm/trainers/frontend/screens/TrainerList.tsx',
-  analytics: 'platforms/business/sales-crm/analytics/frontend/components/AnalyticsWorkspace.tsx',
+  // The interactive Analytics page became the unified Dashboard's report sections (2026-11-25).
+  analytics: 'platforms/business/sales-crm/dashboard/frontend/components/sections/ReportSections.tsx',
   analyticsOverview: 'platforms/business/sales-crm/analytics/frontend/components/OverviewParts.tsx',
   analyticsManagers: 'platforms/business/sales-crm/analytics/frontend/components/ManagerParts.tsx',
   analyticsLifecycle: 'platforms/business/sales-crm/analytics/frontend/components/LifecycleParts.tsx',
@@ -73,8 +76,9 @@ describe('WP-21A evidence is complete and explicit', () => {
 });
 describe('WP-21A preserved operational surfaces', () => {
   it('keeps the familiar Dashboard controls and content', () => {
-    for (const marker of ['Personal', 'Team', 'Sales Dashboard', 'All Time', 'Export', 'Share', 'Quick Add']) expect(source.dashboardHeader).toContain(marker);
-    for (const marker of ['Total Leads', 'Active Leads', 'Requirements', 'Active Deals', 'New Leads', 'Conversion Rate', 'Pipeline Value', 'Revenue']) expect(source.dashboardKpis).toContain(marker);
+    for (const marker of ['Sales Analytics', 'Data as of', 'Export', 'Import', 'Quick Add', 'SectionTabs']) expect(source.dashboardHeader).toContain(marker);
+    for (const marker of ['Total Leads', 'Active Leads', 'New Leads', 'Requirements', 'Overdue Follow-ups', 'Leads with No Task']) expect(source.dashboardKpis).toContain(marker);
+    for (const marker of ['Pipeline Value', 'Won Revenue', 'Connected Calls', 'Meetings']) expect(source.dashboardReports).toContain(marker);
     expect(source.dashboardFunnel).toContain('Lead funnel');
     expect(source.dashboardActions).toContain("Today&apos;s Action Board");
   });
@@ -92,9 +96,9 @@ describe('WP-21A preserved operational surfaces', () => {
     for (const marker of ['Empanelled trainers', 'Ready / available', 'Assigned / on role', 'Average rating', 'Trainer directory', 'Add trainer', 'List view', 'Grid view']) expect(source.trainers).toContain(marker);
   });
 
-  it('keeps all three Analytics views and their familiar sub-surfaces', () => {
-    for (const marker of ['Overview', 'Manager analysis', 'Lead lifecycle']) expect(source.analytics).toContain(marker);
-    expect(source.analytics).toContain('Stage distribution');
+  it('keeps the Analytics content inside the Dashboard sections, with its familiar sub-surfaces', () => {
+    for (const marker of ['Pipeline Snapshot', 'Stage Change', 'Activity by person', 'Follow-up trend', 'Requirements by client', 'Missing fields', 'Revenue trend']) expect(source.analytics).toContain(marker);
+    for (const marker of ['StageDistributionChart', 'LifecycleGrid', 'RecentPatternChart', 'FollowupChart']) expect(source.analytics).toContain(marker);
     expect(source.analyticsOverview).toContain('Company-based analysis');
     for (const marker of ['Follow-up performance', 'Employee performance details']) expect(source.analyticsManagers).toContain(marker);
     for (const marker of ['Stage movement numerical heatmap', 'Hide zero values']) expect(source.analyticsLifecycle).toContain(marker);

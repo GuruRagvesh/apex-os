@@ -21,7 +21,6 @@ import { dispatchSalesCrmShellSearch } from '@apex/sales-crm-shared';
 import {
   type LucideIcon,
   Search,
-  BarChart3,
   Import,
   Linkedin,
   Plus,
@@ -56,7 +55,6 @@ export const locationErrorMessage = (code?: number) => {
 
 const PAGE_ICONS: Record<string, LucideIcon> = {
   '/sales-crm/dashboard': LayoutDashboard,
-  '/sales-crm/analytics': BarChart3,
   '/sales-crm/leads': Target,
   '/sales-crm/requirements-sourcing': ClipboardList,
   '/sales-crm/deals': Handshake,
@@ -68,7 +66,6 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
 
 const PAGE_LABELS: Record<string, string> = {
   '/sales-crm/dashboard': 'Dashboard',
-  '/sales-crm/analytics': 'Analytics',
   '/sales-crm/leads': 'Leads',
   '/sales-crm/requirements-sourcing': 'Requirements & Sourcing',
   '/sales-crm/deals': 'Deals',
@@ -83,7 +80,8 @@ export const isPageOrChild = (pathname: string, base: string) => pathname === ba
 
 /** The page's import action, from where the person is. Pages without an import entry return null. */
 export function importActionFor(pathname: string): 'leads.import' | 'database.import' | null {
-  if (pathname === '/sales-crm' || pathname === '/sales-crm/dashboard' || isPageOrChild(pathname, '/sales-crm/leads')) return 'leads.import';
+  // The Dashboard carries its own Import (Admin / Super Admin only) in its header, so the top bar offers none there.
+  if (isPageOrChild(pathname, '/sales-crm/leads')) return 'leads.import';
   if (isPageOrChild(pathname, '/sales-crm/database')) return 'database.import';
   return null;
 }
@@ -139,6 +137,21 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
   const searchQuery = searchDraft.pathname === pathname ? searchDraft.value : searchParams.get('search') ?? '';
   const searchTarget = shellSearchTarget(pathname);
   const searchPlaceholder = shellSearchPlaceholder(pathname);
+
+  // Leads search is server-driven. Debounce URL updates so typing does not issue one list/summary request per keystroke;
+  // submitting the form still applies immediately and Dashboard search still navigates explicitly.
+  useEffect(() => {
+    if (searchTarget !== pathname || pathname !== '/sales-crm/leads') return;
+    const query = searchQuery.trim();
+    if ((searchParams.get('search') ?? '') === query) return;
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (query) params.set('search', query); else params.delete('search');
+      const next = params.toString();
+      router.replace(next ? `${pathname}?${next}` : pathname);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [pathname, router, searchParams, searchQuery, searchTarget]);
 
   // The dialog belongs to the person who opened it: a different account on the same screen never sees it.
   const importOwnerId = user?.id ?? '';
@@ -199,6 +212,7 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
   // Identity belongs here, not authorization. Never expose the entitlement's function/action list in the account label.
   // The position is the Apex-resolved value (/auth/me `position`), never a CRM role label. Blank or missing reads "Position not set".
   const positionLabel = user.position?.trim() || 'Position not set';
+  const positionMissing = positionLabel === 'Position not set';
 
   const refreshLocation = () => {
     const geolocation = globalThis.navigator?.geolocation;
@@ -376,7 +390,10 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
             </div>
             <div className={shell['topbar-user-details']}>
               <span className={shell['topbar-user-name']}>{user.name}</span>
-              <span className={shell['topbar-user-role']} title={positionLabel} style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
+              <span
+                className={`${shell['topbar-user-role']} ${positionMissing ? shell['topbar-user-role-muted'] : ''}`}
+                title={positionLabel}
+              >
                 {positionLabel}
               </span>
             </div>
@@ -455,7 +472,7 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
                   tabIndex={-1}
                   ref={(el) => { menuItemRefs.current[4] = el; }}
                   className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
-                  style={{ color: 'var(--color-danger)' }}
+                  style={{ color: 'var(--nb-alert-ink)' }}
                   onClick={() => {
                     logout();
                     router.replace('/login');

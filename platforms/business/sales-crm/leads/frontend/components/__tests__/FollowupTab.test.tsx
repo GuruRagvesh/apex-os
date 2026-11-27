@@ -91,14 +91,14 @@ describe("FollowupTab: what is shown for each follow-up", () => {
 });
 
 describe("FollowupTab: adding", () => {
-  it("offers Add Follow-up only to someone who may edit the lead and holds followups.manage", async () => {
+  it("offers Add Follow-up from the narrow server capability without requiring the broad action", async () => {
     const { rerenderWithQuery } = renderWithQuery(<FollowupTab lead={makeLead()} onUpdate={jest.fn()} />);
     expect(await screen.findByRole("button", { name: /Add Follow-up/i })).toBeInTheDocument();
     mockActions = ["leads.view"];
     rerenderWithQuery(<FollowupTab lead={makeLead()} onUpdate={jest.fn()} />);
-    expect(screen.queryByRole("button", { name: /Add Follow-up/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Add Follow-up/i })).toBeInTheDocument();
     mockActions = OWNER_ACTIONS;
-    rerenderWithQuery(<FollowupTab lead={makeLead({ access: { canViewContact: true, canEdit: false, isFormerOwner: true, isReadOnly: true } })} onUpdate={jest.fn()} />);
+    rerenderWithQuery(<FollowupTab lead={makeLead({ access: { canViewContact: true, canEdit: false, isFormerOwner: true, isReadOnly: true, canManageFollowups: false } })} onUpdate={jest.fn()} />);
     expect(screen.queryByRole("button", { name: /Add Follow-up/i })).not.toBeInTheDocument();
   });
 
@@ -181,14 +181,14 @@ describe("FollowupTab: completing", () => {
     await waitFor(() => expect(mockApi.list.mock.calls.length).toBeGreaterThanOrEqual(2));
   });
 
-  it("no Complete button on a completed follow-up or for someone without followups.manage", async () => {
+  it("shows no Complete button on a completed follow-up or without the narrow capability", async () => {
     mockApi.list.mockResolvedValue([followupRow({ status: "Completed", completedAt: "2026-11-02T08:00:00.000Z" })]);
     const { rerenderWithQuery } = renderWithQuery(<FollowupTab lead={makeLead()} onUpdate={jest.fn()} />);
     await screen.findByText("Ring back");
     expect(screen.queryByRole("button", { name: /Complete/ })).not.toBeInTheDocument();
     mockApi.list.mockResolvedValue([followupRow()]);
     mockActions = ["leads.view"];
-    rerenderWithQuery(<FollowupTab lead={makeLead({ id: "l2" })} onUpdate={jest.fn()} />);
+    rerenderWithQuery(<FollowupTab lead={makeLead({ id: "l2", access: { canViewContact: false, canEdit: false, isFormerOwner: false, isReadOnly: true, canManageFollowups: false } })} onUpdate={jest.fn()} />);
     await screen.findByText("Ring back");
     expect(screen.queryByRole("button", { name: /Complete/ })).not.toBeInTheDocument();
   });

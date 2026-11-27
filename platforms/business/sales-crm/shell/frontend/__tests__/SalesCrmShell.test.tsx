@@ -5,6 +5,7 @@
  *   - the overlay is aria-hidden and closes the drawer; the sidebar and nav are labelled; the current page is marked
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import SalesCrmShell from "../components/SalesCrmShell";
 
 let mockPath = "/sales-crm/leads";
@@ -45,16 +46,59 @@ describe("semantics", () => {
     expect(current.map((link) => link.textContent?.trim())).toEqual(["Leads"]);
   });
 
-  it("restores Pipeline as an expandable navigation group with the canonical Clients child", () => {
+  it("Pipeline starts collapsed: aria-expanded is false and Clients is not rendered", () => {
+    mount();
+    const pipeline = within(sidebar()).getByRole("button", { name: "Pipeline" });
+    expect(pipeline).toHaveAttribute("aria-expanded", "false");
+    expect(pipeline).toHaveAttribute("aria-controls", "sales-crm-pipeline-children");
+    expect(within(sidebar()).queryByRole("link", { name: "Clients" })).not.toBeInTheDocument();
+    expect(document.getElementById("sales-crm-pipeline-children")).toBeNull();
+  });
+
+  it("clicking Pipeline expands it with the canonical Clients child, and clicking again collapses it", () => {
+    mount();
+    const pipeline = within(sidebar()).getByRole("button", { name: "Pipeline" });
+    const chevron = () => pipeline.querySelector(".lucide-chevron-down") as SVGElement;
+    const closedChevron = chevron().getAttribute("class");
+    fireEvent.click(pipeline);
+    expect(pipeline).toHaveAttribute("aria-expanded", "true");
+    expect(within(sidebar()).getByRole("link", { name: "Clients" })).toHaveAttribute("href", "/sales-crm/clients");
+    expect(chevron().getAttribute("class")).not.toBe(closedChevron); // the chevron rotates open
+    fireEvent.click(pipeline);
+    expect(pipeline).toHaveAttribute("aria-expanded", "false");
+    expect(within(sidebar()).queryByRole("link", { name: "Clients" })).not.toBeInTheDocument();
+    expect(chevron().getAttribute("class")).toBe(closedChevron);
+  });
+
+  it("stays collapsed on a refresh of the Clients page; once opened, Clients keeps its active-page marking", () => {
     mockPath = "/sales-crm/clients";
     mount();
     const pipeline = within(sidebar()).getByRole("button", { name: "Pipeline" });
-    const clients = within(sidebar()).getByRole("link", { name: "Clients" });
-    expect(pipeline).toHaveAttribute("aria-expanded", "true");
-    expect(clients).toHaveAttribute("href", "/sales-crm/clients");
-    expect(clients).toHaveAttribute("aria-current", "page");
-    fireEvent.click(pipeline);
     expect(pipeline).toHaveAttribute("aria-expanded", "false");
+    expect(within(sidebar()).queryByRole("link", { name: "Clients" })).not.toBeInTheDocument();
+    fireEvent.click(pipeline);
+    expect(within(sidebar()).getByRole("link", { name: "Clients" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("keyboard activation (Enter and Space on the native button) toggles Pipeline", async () => {
+    const user = userEvent.setup();
+    mount();
+    const pipeline = within(sidebar()).getByRole("button", { name: "Pipeline" });
+    pipeline.focus();
+    await user.keyboard("{Enter}");
+    expect(pipeline).toHaveAttribute("aria-expanded", "true");
+    expect(within(sidebar()).getByRole("link", { name: "Clients" })).toBeInTheDocument();
+    await user.keyboard(" ");
+    expect(pipeline).toHaveAttribute("aria-expanded", "false");
+    expect(within(sidebar()).queryByRole("link", { name: "Clients" })).not.toBeInTheDocument();
+  });
+
+  it("starts collapsed in the collapsed (icon-only) sidebar and in the mobile drawer too", () => {
+    localStorage.setItem("salescrm-sidebar-collapsed", "true");
+    mount();
+    expect(within(sidebar()).getByRole("button", { name: "Pipeline" })).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(hamburger());
+    expect(within(sidebar()).getByRole("button", { name: "Pipeline" })).toHaveAttribute("aria-expanded", "false");
     expect(within(sidebar()).queryByRole("link", { name: "Clients" })).not.toBeInTheDocument();
   });
 
@@ -66,7 +110,9 @@ describe("semantics", () => {
 
   it("reports the live Apex workspace accurately in the footer", () => {
     mount();
-    expect(within(sidebar()).getByText("Sales CRM · All workspace pages live on Apex OS")).toBeInTheDocument();
+    const footer = within(sidebar()).getByText("Sales CRM · All workspace pages live on Apex OS");
+    expect(footer).toBeInTheDocument();
+    expect(footer).toHaveAttribute("title", "Sales CRM · All workspace pages live on Apex OS");
     expect(sidebar()).not.toHaveTextContent(/pending migration/i);
   });
 

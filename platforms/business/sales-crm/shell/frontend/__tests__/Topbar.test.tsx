@@ -62,7 +62,7 @@ beforeEach(() => {
 });
 
 describe("F-U11 import entry", () => {
-  it.each([["/sales-crm"], ["/sales-crm/dashboard"], ["/sales-crm/leads"], ["/sales-crm/leads/anything"]])("%s: lead import appears with leads.import", (path) => {
+  it.each([["/sales-crm/leads"], ["/sales-crm/leads/anything"]])("%s: lead import appears with leads.import", (path) => {
     mockPath = path;
     entitle(["leads.import"]);
     renderTopbar();
@@ -91,7 +91,8 @@ describe("F-U11 import entry", () => {
     expect(importButton()).not.toBeInTheDocument();
   });
 
-  it.each([["/sales-crm/deals"], ["/sales-crm/clients"], ["/sales-crm/clients/abc"], ["/sales-crm/trainers"], ["/sales-crm/analytics"], ["/sales-crm/settings"], ["/sales-crm/requirements-sourcing"]])("%s: no import entry even with both actions", (path) => {
+  // The Dashboard carries its own Admin-only Import in its header, so the top bar offers none there (2026-11-25).
+  it.each([["/sales-crm"], ["/sales-crm/dashboard"], ["/sales-crm/deals"], ["/sales-crm/clients"], ["/sales-crm/clients/abc"], ["/sales-crm/trainers"], ["/sales-crm/analytics"], ["/sales-crm/settings"], ["/sales-crm/requirements-sourcing"]])("%s: no import entry even with both actions", (path) => {
     mockPath = path;
     entitle(["leads.import", "database.import"]);
     renderTopbar();
@@ -177,7 +178,7 @@ describe("F-U11 import entry", () => {
 
 describe("import action path matching", () => {
   it.each([
-    ["/sales-crm", "leads.import"], ["/sales-crm/dashboard", "leads.import"], ["/sales-crm/leads", "leads.import"], ["/sales-crm/leads/abc", "leads.import"],
+    ["/sales-crm", null], ["/sales-crm/dashboard", null], ["/sales-crm/leads", "leads.import"], ["/sales-crm/leads/abc", "leads.import"],
     ["/sales-crm/database", "database.import"], ["/sales-crm/database/anything", "database.import"],
   ])("%s -> %s", (path, action) => { expect(importActionFor(path)).toBe(action); });
 
@@ -201,7 +202,7 @@ describe("page heading for every live page, list and detail", () => {
   it.each([
     ["/sales-crm", "Dashboard"], ["/sales-crm/dashboard", "Dashboard"], ["/sales-crm/leads", "Leads"], ["/sales-crm/leads/abc", "Leads"],
     ["/sales-crm/requirements-sourcing", "Requirements & Sourcing"], ["/sales-crm/requirements-sourcing/r1", "Requirements & Sourcing"],
-    ["/sales-crm/deals", "Deals"], ["/sales-crm/database", "Database"], ["/sales-crm/analytics", "Analytics"], ["/sales-crm/settings", "Settings"],
+    ["/sales-crm/deals", "Deals"], ["/sales-crm/database", "Database"], ["/sales-crm/settings", "Settings"],
     ["/sales-crm/clients", "Clients"], ["/sales-crm/clients/c1", "Clients"],
     ["/sales-crm/trainers", "Trainers"], ["/sales-crm/trainers/t1", "Trainers"],
   ])("%s is headed %s", (path, heading) => {

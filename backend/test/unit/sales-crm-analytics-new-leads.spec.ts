@@ -136,9 +136,9 @@ describe('New leads added: the service feeds both views the same accessible, fil
   const row = (id: string, createdById: string | null, createdAt: string) => ({ id, ownerId: 'u2', createdById, company: id, companyId: null, poc: 'P', leadStage: 'Level 2', leadSource: 'Referral', score: null, createdAt: at(createdAt) });
   const build = (leadRows: any[], fallback: Array<{ leadId: string; createdById: string }> = []) => {
     const calls: any[] = [];
-    const empty = { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) };
+    const empty = { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) };
     const prisma: any = new Proxy({}, { get: (_t, model: string) => {
-      if (model === 'lead') return { findMany: jest.fn(async (args: any) => { calls.push(args); return leadRows; }) };
+      if (model === 'lead') return { findMany: jest.fn(async (args: any) => { calls.push(args); return leadRows; }), count: jest.fn(async () => 0) };
       if (model === 'user') return { findMany: jest.fn(async () => [uma, ravi].map((p) => ({ id: p.id, name: p.name, salesCrmMember: null, departmentId: 'dep1', department: { name: 'dep1' }, role: { name: 'EMPLOYEE' } }))) };
       if (model === 'leadActivity') return { findMany: jest.fn(async (args: any) => { calls.push({ activity: args }); return args.where?.activityType?.in?.includes('Created') ? fallback : []; }) };
       return empty;
@@ -177,7 +177,7 @@ describe('New leads added: the service feeds both views the same accessible, fil
 
   it('uses the one snapshot loader for both views', () => {
     const source = require('fs').readFileSync(require.resolve('../../src/modules/business/sales-crm/analytics/analytics.service.ts'), 'utf8') as string;
-    expect(source.match(/await this\.snapshot\(/g)!.length).toBeGreaterThanOrEqual(3);
+    expect(source.match(/await this\.snapshot\(/g)!.length).toBeGreaterThanOrEqual(2); // overview and managers (the retired drilldown was the third caller)
     expect(source).toMatch(/computeOverview\(\{[^}]*creationActors/);
     expect(source).toMatch(/computeManagers\(\{[^}]*creationActors/);
   });

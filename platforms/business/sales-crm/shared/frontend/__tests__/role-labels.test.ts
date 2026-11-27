@@ -80,7 +80,6 @@ describe("Sales CRM role wording stays central and CRM-only", () => {
 
   it("the components that render a role choice still import the canonical mapping (they are valid and must stay)", () => {
     for (const file of [
-      join("analytics", "frontend", "components", "ProfileModal.tsx"),
       join("settings", "frontend", "components", "RolePermissions.tsx"),
       join("settings", "frontend", "components", "UserManagement.tsx"),
       join("settings", "frontend", "components", "UserFormModal.tsx"),

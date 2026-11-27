@@ -78,11 +78,9 @@ export default function Integrations({ userId }: Props) {
             <section key={key} className={ui["ui-card"]} aria-labelledby={`wp19-channel-${key}`}>
               <div className={ui["ui-card-body"]}>
                 <h3 id={`wp19-channel-${key}`} className={ui["ui-card-title"]}>{label}</h3>
-                <p className={ui["ui-card-subtitle"]}>{modeText(mode)}.</p>
                 <dl className={styles["wp18-detail-list"]}>
                   <dt>Mode</dt><dd>{mode === "DISABLED" ? "Disabled" : "Log only"}</dd>
                   <dt>Live delivery</dt><dd>Not available in this build</dd>
-                  <dt>Status</dt><dd>Logged only — not sent</dd>
                 </dl>
               </div>
             </section>

@@ -41,11 +41,16 @@ function mount() {
 }
 const openArchived = async () => { fireEvent.click(await screen.findByRole("button", { name: "Archived" })); };
 
+const setActiveRows = (items: any[]) => {
+  mockApi.getPage.mockResolvedValue({ items, total: items.length, page: 1, pageSize: 50 });
+  mockApi.getSummary.mockResolvedValue({ totalLeads: items.length, activeLeads: items.length, pendingFollowups: 0, qualifiedLeads: 0 });
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockActions = ADMIN_ACTIONS;
   mockParams = new URLSearchParams();
-  mockApi.getAll.mockResolvedValue([row(1), row(2)]);
+  setActiveRows([row(1), row(2)]);
   mockApi.getColumns.mockResolvedValue({ columns: [] });
   mockApi.getOwnerFilterOptions.mockResolvedValue([]);
   mockApi.listArchived.mockResolvedValue(page([]));
@@ -165,6 +170,8 @@ describe("Archived view", () => {
 
   it("switching back to Active restores the same filtered list without mixing archived rows", async () => {
     mockParams = new URLSearchParams("search=Company 2");
+    mockApi.getPage.mockResolvedValue({ items: [row(2)], total: 1, page: 1, pageSize: 50 });
+    mockApi.getSummary.mockResolvedValue({ totalLeads: 1, activeLeads: 1, pendingFollowups: 0, qualifiedLeads: 0 });
     mockApi.listArchived.mockResolvedValue(page([archived(1)]));
     mount();
     expect(await screen.findByText("Company 2")).toBeInTheDocument();
@@ -228,8 +235,8 @@ describe("Row menu: Archive Lead", () => {
     expect(mockApi.remove).not.toHaveBeenCalled();
   });
 
-  it("Archive calls the one archive mutation exactly once, then refreshes every dependent cache and shows a notice", async () => {
-    const { invalidate } = mount();
+  it("Archive calls the one archive mutation exactly once, removes the row in place, refreshes the dependent caches and shows a notice", async () => {
+    const { invalidate, client } = mount();
     await openMenu();
     fireEvent.click(screen.getByRole("button", { name: "Archive Lead" }));
     const confirm = await screen.findByRole("button", { name: "Archive" });
@@ -239,14 +246,21 @@ describe("Row menu: Archive Lead", () => {
     expect(mockApi.remove).toHaveBeenCalledWith("l1");
     expect(await screen.findByRole("status")).toHaveTextContent("Lead archived. It can now be reviewed in Archived Leads.");
     const keys = invalidate.mock.calls.map((call) => JSON.stringify((call[0] as any).queryKey));
-    for (const expected of ['["sales-crm","leads","u1"]', '["sales-crm","lead","u1"]', '["sales-crm","lead-owners","u1"]', '["sales-crm","leads-archived"]', '["sales-crm","dashboard"]', '["sales-crm","analytics"]']) {
+    for (const expected of ['["sales-crm","leads-archived"]', '["sales-crm","dashboard"]', '["sales-crm","analytics"]']) {
       expect(keys).toContain(expected);
     }
+    // Mutation cache sync: the archived row leaves the cached list in place; the loaded lead list is not re-downloaded.
+    expect(keys).not.toContain('["sales-crm","leads","u1"]');
+    expect(mockApi.getPage).toHaveBeenCalledTimes(1);
+    const cached = client.getQueriesData<any>({ queryKey: ["sales-crm", "leads", "u1"] })
+      .map(([, value]) => value)
+      .find((value) => Array.isArray(value?.pages));
+    expect(cached.pages.flatMap((page: any) => page.items).map((lead: any) => lead.id)).toEqual(["l2"]);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("the lead leaves Active after the refresh and appears in Archived", async () => {
-    mockApi.getAll.mockResolvedValueOnce([row(1), row(2)]).mockResolvedValue([row(2)]);
+    mockApi.getPage.mockResolvedValueOnce({ items: [row(1), row(2)], total: 2, page: 1, pageSize: 50 }).mockResolvedValue({ items: [row(2)], total: 1, page: 1, pageSize: 50 });
     mockApi.listArchived.mockResolvedValue(page([archived(1)])); // first fetched only when Archived is opened, after the archive
     mount();
     await openMenu();

@@ -13,7 +13,8 @@ export function LifecycleGrid({
   hideZeros = false,
 }: {
   data: LifecycleAnalytics;
-  onCell: (previous: string, next: string) => void;
+  /** Opens a movement's details; without it the grid is read-only (each cell still announces its count). */
+  onCell?: (previous: string, next: string) => void;
   hideZeros?: boolean;
 }) {
   const stages = data.stages.length ? data.stages : [...ANALYTICS_STAGES];
@@ -127,7 +128,8 @@ export function LifecycleGrid({
                           : "",
                       ].filter(Boolean).join(" ")}
                       style={count ? ({ "--hm-intensity": `${intensity}%` } as React.CSSProperties) : undefined}
-                      onClick={() => onCell(previous, next)}
+                      onClick={onCell ? () => onCell(previous, next) : undefined}
+                      aria-disabled={onCell ? undefined : true}
                       aria-label={`${previous} to ${next}: ${count} movements, ${share.toFixed(1)} percent of outgoing movements`}
                     >
                       {count || !hideZeros ? <strong>{count}</strong> : null}
@@ -162,7 +164,8 @@ export function LifecycleGrid({
     </div>
   );
 }
-export function PersonTransitionMatrix({ data }: { data: LifecycleAnalytics }) {
+/** `onPerson` (optional) turns each employee name into a control that narrows the report to that person. */
+export function PersonTransitionMatrix({ data, onPerson }: { data: LifecycleAnalytics; onPerson?: (personId: string) => void }) {
   const movements = Array.from(
     new Set(
       data.transitions.map((row) => `${row.previousStage} → ${row.newStage}`),
@@ -210,7 +213,7 @@ export function PersonTransitionMatrix({ data }: { data: LifecycleAnalytics }) {
             );
             return (
               <tr key={person.id}>
-                <td>{person.name}</td>
+                <td>{onPerson ? <button type="button" className={styles.linkButton} onClick={() => onPerson(person.id)} aria-label={`Show only ${person.name}`}>{person.name}</button> : person.name}</td>
                 <td>{person.department || "—"}</td>
                 {values.map((value, index) => (
                   <td key={movements[index]}>{value}</td>

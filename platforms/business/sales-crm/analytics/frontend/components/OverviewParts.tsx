@@ -81,7 +81,7 @@ export function StageDistributionChart({
                 width={step * 0.64}
                 height={barHeight}
                 rx="5"
-                fill="#22B8CF"
+                fill="var(--nb-series-2)"
               />
               <text
                 x={x + step * 0.32}
@@ -105,7 +105,7 @@ export function StageDistributionChart({
         <polyline
           points={points}
           fill="none"
-          stroke="#C0268E"
+          stroke="var(--nb-series-1)"
           strokeWidth="3"
         />
         {rows.map((row, index) => {
@@ -113,7 +113,7 @@ export function StageDistributionChart({
           const y =
             top + plotHeight - (row.percentageOfTotal / 100) * plotHeight;
           return (
-            <circle key={row.stage} cx={x} cy={y} r="5" fill="#C0268E">
+            <circle key={row.stage} cx={x} cy={y} r="5" fill="var(--nb-series-1)">
               <title>{`${row.percentageOfTotal}% of total`}</title>
             </circle>
           );

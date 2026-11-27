@@ -1,116 +1,52 @@
 "use client";
 
 import { useState } from "react";
-import { Lead, classifyCrmError } from "@apex/sales-crm-shared";
-import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import type { Lead } from "@apex/sales-crm-shared";
+import { RequirementForm } from "@apex/sales-crm-requirements";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
-export default function RequirementTab({ lead, onUpdate }: { lead: Lead, onUpdate: (l: Lead) => void }) {
-  // Requirement capture from a stage change and the full requirement screens arrive with WP-12; this tab keeps the existing add.
-  const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
-  const canAdd = Boolean(lead.access?.canEdit) && actions.includes("requirements.manage");
-  const [saveError, setSaveError] = useState("");
+export default function RequirementTab({ lead, onUpdate }: { lead: Lead; onUpdate: (lead: Lead) => void }) {
+  // The server exposes a narrow per-lead creation capability and re-checks it on submit.
+  const canAdd = Boolean(lead.access?.canAddRequirement);
   const [showForm, setShowForm] = useState(false);
-  const [title, setTitle] = useState("");
-  const [details, setDetails] = useState("");
-  const [priority, setPriority] = useState<"High" | "Medium" | "Low">("Medium");
-  const [timeline, setTimeline] = useState("");
-  const [status, setStatus] = useState<"New Requirement" | "In Discussion" | "Fulfillment" | "Proposal" | "Deal">("New Requirement");
-
-  const handleSave = async () => {
-    if (!title.trim()) return;
-
-    setSaveError("");
-    try {
-      await salesCrmLeadsApi.addRequirement(lead.id, { title, details, priority, status, timeline });
-    } catch (err) {
-      setSaveError(classifyCrmError(err).message);
-      return;
-    }
-    onUpdate(lead);
-
-    setShowForm(false);
-    setTitle("");
-    setDetails("");
-    setTimeline("");
-  };
 
   return (
     <div>
       <div className={styles["lead-tab-header"]}>
         {canAdd && (
-          <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setShowForm(true)}>
-          + Add Requirement
-        </button>
+          <button
+            type="button"
+            className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`}
+            onClick={() => setShowForm(true)}
+          >
+            + Add Requirement
+          </button>
         )}
       </div>
 
       {showForm && (
-        <div className={ui["ui-modal-overlay"]}>
-          <div className={ui["ui-modal"]}>
-            <div className={ui["ui-modal-header"]}>
-              <h3 className={ui["ui-modal-title"]}>Add Requirement</h3>
-              <button className={ui["ui-modal-close"]} onClick={() => setShowForm(false)}>X</button>
-            </div>
-            <div className={ui["ui-modal-body"]}>
-              <div className={ui["ui-form-grid"]}>
-              <input type="text" className={ui["ui-input"]} placeholder="Title" value={title} onChange={e => setTitle(e.target.value)} />
-              <select className={ui["ui-select"]} value={priority} onChange={e => setPriority(e.target.value as "High" | "Medium" | "Low")}>
-                <option value="High">High</option>
-                <option value="Medium">Medium</option>
-                <option value="Low">Low</option>
-              </select>
-              <input type="text" className={ui["ui-input"]} placeholder="Timeline (e.g. Q3)" value={timeline} onChange={e => setTimeline(e.target.value)} />
-              <select className={ui["ui-select"]} value={status} onChange={e => setStatus(e.target.value as "New Requirement" | "In Discussion" | "Fulfillment" | "Proposal" | "Deal")}>
-                <option value="New Requirement">New Requirement</option>
-                <option value="In Discussion">In Discussion</option>
-                <option value="Fulfillment">Fulfillment</option>
-                <option value="Proposal">Proposal</option>
-                <option value="Deal">Deal</option>
-              </select>
-
-              </div>
-
-              <div className={`${ui["ui-form-group"]} ui-col-span-2`}>
-                <input type="text" className={ui["ui-input"]} placeholder="Details" value={details} onChange={e => setDetails(e.target.value)} />
-              </div>
-            </div>
-            {saveError && <div role="alert" className={styles["lead-field-error-text"]}>{saveError}</div>}
-            <div className={ui["ui-modal-footer"]}>
-              <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setShowForm(false)}>Cancel</button>
-              <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={handleSave}>Save Requirement</button>
-            </div>
-          </div>
-        </div>
+        <RequirementForm
+          mode="create"
+          leadContext={{ id: lead.id, companyId: lead.companyId, companyName: lead.company, pocName: lead.poc }}
+          onClose={() => setShowForm(false)}
+          onSaved={() => { setShowForm(false); onUpdate(lead); }}
+        />
       )}
 
       {lead.requirements.length === 0 ? (
-        <div className={ui["ui-empty-state"]}>
-          No requirement captured yet.
-        </div>
+        <div className={ui["ui-empty-state"]}>No requirement captured yet.</div>
       ) : (
         <div className={styles["lead-inner-table-container"]}>
           <table className={`${ui["ui-table"]} ${styles["lead-inner-table"]}`}>
-            <thead>
-              <tr>
-                <th>Requirement</th>
-                <th>Details</th>
-                <th>Timeline</th>
-                <th>Status</th>
-              </tr>
-            </thead>
+            <thead><tr><th>Requirement</th><th>Details</th><th>Timeline</th><th>Status</th></tr></thead>
             <tbody>
-              {lead.requirements.map(req => (
-                <tr key={req.id}>
-                  <td className="ui-font-medium">{req.title}</td>
-                  <td className="ui-text-muted">{req.details}</td>
-                  <td>{req.timeline}</td>
-                  <td>
-                    <span className={`${ui["ui-badge"]} ui-bg-surface-hover`}>
-                      {req.status}
-                    </span>
-                  </td>
+              {lead.requirements.map((requirement) => (
+                <tr key={requirement.id}>
+                  <td className="ui-font-medium">{requirement.title}</td>
+                  <td className="ui-text-muted">{requirement.details}</td>
+                  <td>{requirement.timeline}</td>
+                  <td><span className={`${ui["ui-badge"]} ui-bg-surface-hover`}>{requirement.status}</span></td>
                 </tr>
               ))}
             </tbody>

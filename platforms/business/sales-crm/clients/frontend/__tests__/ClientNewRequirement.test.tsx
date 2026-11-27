@@ -40,6 +40,12 @@ const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
   return screen.getByRole("dialog", { name: "New requirement" });
 };
 
+const fillRequiredDetails = async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) => {
+  await user.type(within(dialog).getByLabelText(/^Training category/), "Technical");
+  await user.type(within(dialog).getByLabelText(/^Technologies \/ tools/), "Kafka");
+  await user.type(within(dialog).getByLabelText(/^Delivery mode/), "Online");
+};
+
 describe("Client page: New requirement", () => {
   it("is offered only with requirements.manage", async () => {
     mockActions = SALES_ACTIONS;
@@ -66,6 +72,7 @@ describe("Client page: New requirement", () => {
     const dialog = await openDialog(user);
     await waitFor(() => expect((within(dialog).getByRole("combobox", { name: /Client contact/ }) as HTMLSelectElement).value).toBe("k1"));
     await user.type(within(dialog).getByLabelText(/^Title/), "Kafka basics");
+    await fillRequiredDetails(user, dialog);
     const getsBefore = mockApi.get.mock.calls.length;
     const listBefore = mockApi.requirements.mock.calls.length;
     await user.click(within(dialog).getByRole("button", { name: "Create requirement" }));
@@ -87,6 +94,7 @@ describe("Client page: New requirement", () => {
     const dialog = await openDialog(user);
     await waitFor(() => expect((within(dialog).getByRole("combobox", { name: /Client contact/ }) as HTMLSelectElement).value).toBe("k1"));
     await user.type(within(dialog).getByLabelText(/^Title/), "Kafka basics");
+    await fillRequiredDetails(user, dialog);
     const submit = () => within(dialog).getByRole("button", { name: /Create requirement|Saving…/ });
     await user.click(submit());
     expect(await within(dialog).findByText("The server had a problem. Please try again.")).toBeInTheDocument();
@@ -106,6 +114,7 @@ describe("Client page: New requirement", () => {
     expect(within(dialog).getByText("Give the requirement a title")).toBeInTheDocument();
     expect(mockRequirementsApi.createDirect).not.toHaveBeenCalled();
     await user.type(within(dialog).getByLabelText(/^Title/), "Kafka basics");
+    await fillRequiredDetails(user, dialog);
     mockRequirementsApi.createDirect.mockRejectedValueOnce(serverError(409, "This creation key was already used for a different request.", { code: "SALES_CRM_IDEMPOTENCY_CONFLICT" }));
     await user.click(within(dialog).getByRole("button", { name: "Create requirement" }));
     expect(await within(dialog).findByText(/already used for a different request/)).toBeInTheDocument();

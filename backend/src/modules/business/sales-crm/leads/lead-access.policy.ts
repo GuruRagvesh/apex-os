@@ -1,5 +1,16 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
+
+/**
+ * The operations a non-owner may perform on a lead visible in the shared CRM directory, each tied to the existing action
+ * entitlement that stays authoritative. Nothing here widens `canMutate` (stage, core fields, owner, archive).
+ */
+export const LEAD_OPERATION_ACTIONS = {
+  addActivity: 'leads.activity.create',
+  manageFollowups: 'followups.manage',
+  addRequirement: 'requirements.manage',
+} as const;
+export type LeadOperation = keyof typeof LEAD_OPERATION_ACTIONS;
 
 export interface LeadAccessRecord {
   ownerId?: string | null;
@@ -23,6 +34,14 @@ export interface LeadAccessRecord {
 export class LeadAccessPolicy {
   constructor(private readonly access: AccessPolicyService) {}
 
+  /** Keep policy evaluation compatible with both hydrated users and JWT-shaped users. */
+  private roleName(user: any): string {
+    const resolver = (this.access as any)?.roleName;
+    if (typeof resolver === 'function') return resolver.call(this.access, user);
+    const raw = user?.role?.name ?? user?.role ?? user?.roleName ?? '';
+    return String(raw).trim().toUpperCase();
+  }
+
   isAdmin(user: any): boolean {
     return this.access.isAdmin(user);
   }
@@ -42,12 +61,55 @@ export class LeadAccessPolicy {
    */
   private isScopedManager(user: any): boolean {
     const actions: string[] = user?.salesCrmEntitlement?.actions ?? [];
-    return user?.role?.name === 'MANAGER' && actions.includes('leads.update');
+    return this.roleName(user) === 'MANAGER' && actions.includes('leads.update');
   }
 
   /** Owner, a scoped Manager, or Admin / Super Admin. A former owner is read-only. */
   canMutate(lead: LeadAccessRecord, user: any): boolean {
     return this.isAdmin(user) || this.isOwner(lead, user) || this.isScopedManager(user);
+  }
+
+  /**
+   * Stage change: the owner or Admin / Super Admin only. Kept separate from `canMutate` so the shared-lead operations below can
+   * never reach the stage, and so a scoped Manager's other rights are decided on their own.
+   */
+  canChangeStage(lead: LeadAccessRecord, user: any): boolean {
+    return this.isAdmin(user) || this.isOwner(lead, user);
+  }
+
+  private hasAction(user: any, action: string): boolean {
+    const actions: string[] = user?.salesCrmEntitlement?.actions ?? [];
+    return actions.includes(action);
+  }
+
+  /**
+   * Shared-lead operational access: add an ordinary activity, add or complete a follow-up, add a requirement. The caller must
+   * first resolve the lead through `SalesAccessService.findDirectoryLead`, which proves that it is an active lead visible in
+   * the shared directory. Ordinary Employee, Team Lead and Manager roles hold this narrow collaboration capability; other
+   * roles need the operation's explicit action entitlement.
+   * Ownership is not required, and nothing else (stage, core fields, owner, archive, contact data) follows from it.
+   */
+  canPerformOperation(user: any, operation: LeadOperation): boolean {
+    if (this.hasAction(user, LEAD_OPERATION_ACTIONS[operation])) return true;
+    // The shared-directory collaboration slice is a narrow role capability for ordinary CRM workers. Keeping it here,
+    // instead of adding the broad existing actions to their entitlement, prevents it from unlocking call logs, notes,
+    // messages, voice notes, stage changes, core edits or ownership changes that reuse those wider action ids elsewhere.
+    return ['EMPLOYEE', 'TEAM_LEAD', 'MANAGER'].includes(this.roleName(user))
+      && user?.salesCrmEntitlement?.hasWorkspaceAccess !== false;
+  }
+
+  /**
+   * Service-level check for a shared-lead operation; call it only after the lead was loaded with
+   * `findDirectoryLead(...)` (which already proved directory visibility). The route guard has already required the
+   * workspace guard has already established active CRM access. The operation-specific policy is repeated here so this path
+   * never implies any broader lead mutation right. The owner and administrators keep exactly their existing behaviour.
+   */
+  assertOperation(lead: LeadAccessRecord, user: any, operation: LeadOperation): void {
+    if (this.isAdmin(user) || this.isOwner(lead, user)) return;
+    if (!this.canPerformOperation(user, operation)) {
+      const action = LEAD_OPERATION_ACTIONS[operation];
+      throw new ForbiddenException({ code: 'SALES_CRM_ACTION_REQUIRED', message: 'Your Sales CRM access does not include this action.', actions: [action] });
+    }
   }
 
   private hasContactAction(user: any): boolean {

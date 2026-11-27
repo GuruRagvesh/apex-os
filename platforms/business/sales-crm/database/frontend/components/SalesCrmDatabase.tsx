@@ -158,7 +158,7 @@ function DatabasePageContent() {
     <div className={styles["db-page-container"]} aria-busy={loading || mutationBusy}>
       <div className={styles["db-page-header"]}>
         <div><span className={`${ui["ui-badge"]} ${ui["ui-badge-primary"]}`}>Data Hub</span><h1 className={styles["db-page-title"]}>Master Database</h1></div>
-        <div className={styles["db-header-actions"]}>{canExport && <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void exportSelected()} disabled={mutationBusy}>Export CSV</button>}{canImport && <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setImportOpen(true)} disabled={mutationBusy}>Import Data</button>}</div>
+        <div className={styles["db-header-actions"]}>{canExport && <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void exportSelected()} disabled={mutationBusy}>Export CSV</button>}</div>
       </div>
       <div className={styles["db-switcher-container"]}><div className={styles["db-switcher"]}>{DATASETS.map((item) => (
         <button key={item.name} className={`${styles["db-switch-button"]} ${selectedDataset === item.name ? styles["db-switch-button-active"] : ""}`} onClick={() => setSelectedDataset(item.name)}>

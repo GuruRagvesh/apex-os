@@ -110,6 +110,15 @@ function DealsContent({ userId }: { userId: string }) {
         {data && (
           <div className={styles["deal-table-wrap"]}>
             <table className={styles["deal-table"]} aria-label="Deal list">
+              <colgroup>
+                <col className={styles["deal-col-company"]} />
+                <col className={styles["deal-col-stage"]} />
+                <col className={styles["deal-col-value"]} />
+                <col className={styles["deal-col-payment"]} />
+                <col className={styles["deal-col-status"]} />
+                <col className={styles["deal-col-close"]} />
+                <col className={styles["deal-col-action"]} />
+              </colgroup>
               <thead>
                 <tr>
                   <th scope="col">Company</th>
@@ -124,7 +133,9 @@ function DealsContent({ userId }: { userId: string }) {
               <tbody>
                 {data.items.length === 0 ? (
                   <tr>
-                    <td colSpan={DEAL_COLUMN_COUNT} className={styles["deal-empty"]}>{filtered ? "No deals match these filters." : "No deals have been added yet."}</td>
+                    <td colSpan={DEAL_COLUMN_COUNT} className={styles["deal-empty"]}>
+                      {filtered ? "No deals match these filters." : <><span>No deals have been added yet.</span> <Link href="/sales-crm/leads">Open Leads to continue the sales workflow.</Link></>}
+                    </td>
                   </tr>
                 ) : data.items.map((item) => (
                   <tr key={item.id}>

@@ -1,6 +1,6 @@
 import { MoneyRule } from '../dashboard/dashboard-formulas';
-import { ANALYTICS_ACTIVE_STAGES, FOLLOWUP_OVERDUE_MS } from './analytics.constants';
-import { classifyFollowup, completedFollowupId, informationAddedCount, isConnectedCall, isEngagementActivity, leader, percentage } from './analytics-metrics';
+import { FOLLOWUP_OVERDUE_MS, HIGH_SCORE_THRESHOLD } from './analytics.constants';
+import { classifyFollowup, completedFollowupId, informationAddedCount, isCompletedCall, isCompletedMeeting, isConnectedCall, isEngagementActivity, leader, percentage } from './analytics-metrics';
 import { UNASSIGNED_PERSON_ID, UNASSIGNED_PERSON_NAME, canonicalNewLeads, newLeadsByCreator } from './analytics-new-leads';
 import { money } from './analytics-overview';
 import { Period, bucketOfDay, inPeriod, localDateKey, patternGranularity } from './analytics-time';
@@ -18,6 +18,7 @@ interface PerfRow {
   newLeads: number;
   calls: number;
   connectedCalls: number;
+  meetings: number;
   stageChanges: number;
   informationAdded: number;
   engagementActivities: number;
@@ -34,6 +35,7 @@ interface PatternRow {
   newLeads: number;
   calls: number;
   connectedCalls: number;
+  meetings: number;
   engagements: number;
   stageChanges: number;
   informationAdded: number;
@@ -43,7 +45,7 @@ interface PatternRow {
   missedFollowups: number;
 }
 
-const emptyPattern = (): PatternRow => ({ newLeads: 0, calls: 0, connectedCalls: 0, engagements: 0, stageChanges: 0, informationAdded: 0, onTimeFollowups: 0, completedLateFollowups: 0, overdueFollowups: 0, missedFollowups: 0 });
+const emptyPattern = (): PatternRow => ({ newLeads: 0, calls: 0, connectedCalls: 0, meetings: 0, engagements: 0, stageChanges: 0, informationAdded: 0, onTimeFollowups: 0, completedLateFollowups: 0, overdueFollowups: 0, missedFollowups: 0 });
 
 /**
  * A10: the manager analysis. `leads` are the scoped leads (portfolio, tasks, attention counts); `activities`,
@@ -65,18 +67,24 @@ export function computeManagers(input: {
   /** Creator of each lead's earliest creation activity, for leads whose own creator is missing (see `canonicalNewLeads`). */
   creationActors?: ReadonlyMap<string, string | null>;
   employeeId?: string | null;
+  /** The chart grouping the person chose (By Day / Week / Month); otherwise derived from the period length. */
+  granularity?: 'day' | 'week' | 'month';
+  /** Leads with No Task under the approved rule (`isLeadWithNoTask`), counted by the caller from the database. */
+  leadsWithNoTask?: number;
 }) {
   const { leads, period, now, timezone, rule, filters, trackedPeople, activities, followups, wonDeals, highScoreLeadIds, creationActors, employeeId } = input;
   const inP = (date: Date) => inPeriod(date, period);
   const performance = new Map<string, PerfRow>();
   const pipelineDeals = new Map<string, ADeal[]>();
   const revenueDeals = new Map<string, ADeal[]>();
+  // Won revenue by the canonical won date (`wonAt`), bucketed like the pattern chart; a bucket holding a hidden deal is null.
+  const revenueBuckets = new Map<string, ADeal[]>();
   const ensure = (person: AnalyticsPerson): PerfRow => {
     const existing = performance.get(person.id);
     if (existing) return existing;
     const created: PerfRow = {
       personId: person.id, personName: person.name, role: person.role, department: person.departmentName,
-      newLeads: 0, calls: 0, connectedCalls: 0, stageChanges: 0, informationAdded: 0, engagementActivities: 0, onTimeFollowups: 0, completedLateFollowups: 0,
+      newLeads: 0, calls: 0, connectedCalls: 0, meetings: 0, stageChanges: 0, informationAdded: 0, engagementActivities: 0, onTimeFollowups: 0, completedLateFollowups: 0,
       pendingFollowups: 0, overdueFollowups: 0, missedFollowups: 0, conversionsPerformed: 0, currentLeadPortfolio: 0,
     };
     performance.set(person.id, created);
@@ -86,7 +94,7 @@ export function computeManagers(input: {
   const trackedIds = new Set(trackedPeople.map((person) => person.id));
 
   const recentPattern = new Map<string, PatternRow>();
-  const granularity = patternGranularity(period);
+  const granularity = input.granularity ?? patternGranularity(period);
   const patternRowOfDay = (day: string) => {
     const key = bucketOfDay(day, granularity);
     const row = recentPattern.get(key) ?? emptyPattern();
@@ -98,7 +106,8 @@ export function computeManagers(input: {
   for (const activity of activities) {
     const row = ensure(activity.person);
     const pattern = patternRow(activity.occurredAt);
-    if (activity.activityType === 'Call') {
+    if (isCompletedMeeting(activity.activityType)) { row.meetings++; pattern.meetings++; }
+    if (isCompletedCall(activity.activityType)) {
       row.calls++; pattern.calls++;
       if (isConnectedCall(activity.stageDetails)) { row.connectedCalls++; pattern.connectedCalls++; }
     }
@@ -125,11 +134,16 @@ export function computeManagers(input: {
     const list = revenueDeals.get(person.id) ?? [];
     list.push(deal);
     revenueDeals.set(person.id, list);
+    const bucket = bucketOfDay(localDateKey(deal.wonAt as Date, timezone), granularity);
+    const inBucket = revenueBuckets.get(bucket) ?? [];
+    inBucket.push(deal);
+    revenueBuckets.set(bucket, inBucket);
   }
 
   const timeline = new Map<string, { onTime: number; completedLate: number; missed: number; overdue: number; pending: number }>();
   let onTime = 0, missed = 0, completedLate = 0, pending = 0, overdue = 0;
-  let overdueTasks = 0, missedTasks = 0, leadsWithNoTask = 0, highScoreEngagements = 0;
+  let overdueTasks = 0, missedTasks = 0, highScoreEngagements = 0;
+  const leadsWithNoTask = input.leadsWithNoTask ?? 0;
 
   for (const lead of leads) {
     const ownerRow = lead.ownerId ? performance.get(lead.ownerId) : undefined;
@@ -139,9 +153,7 @@ export function computeManagers(input: {
       list.push(...lead.deals.filter((deal) => !['Won', 'Lost', 'Closed', 'Cancelled'].includes(deal.stage) && !['Won', 'Lost', 'Closed', 'Cancelled'].includes(deal.status)));
       pipelineDeals.set(lead.ownerId, list);
     }
-    const openFollowups = lead.followups.filter((followup) => followup.status !== 'Completed');
-    if ((ANALYTICS_ACTIVE_STAGES as readonly string[]).includes(lead.stage) && openFollowups.length === 0) leadsWithNoTask++;
-    if (highScoreLeadIds ? highScoreLeadIds.has(lead.id) : (lead.leadScore ?? 0) >= 80 && lead.activities.some((activity) => isEngagementActivity(activity.activityType) && inP(activity.occurredAt))) highScoreEngagements++;
+    if (highScoreLeadIds ? highScoreLeadIds.has(lead.id) : (lead.leadScore ?? 0) >= HIGH_SCORE_THRESHOLD && lead.activities.some((activity) => isEngagementActivity(activity.activityType) && inP(activity.occurredAt))) highScoreEngagements++;
   }
 
   // The completion activity of each follow-up (who completed it), for the on-time and late credit.
@@ -183,7 +195,7 @@ export function computeManagers(input: {
   }
 
   const unassignedRow: PerfRow[] = attributed.unassigned > 0 ? [{
-    personId: UNASSIGNED_PERSON_ID, personName: UNASSIGNED_PERSON_NAME, role: null, department: null, newLeads: attributed.unassigned, calls: 0, connectedCalls: 0, stageChanges: 0, informationAdded: 0,
+    personId: UNASSIGNED_PERSON_ID, personName: UNASSIGNED_PERSON_NAME, role: null, department: null, newLeads: attributed.unassigned, calls: 0, connectedCalls: 0, meetings: 0, stageChanges: 0, informationAdded: 0,
     engagementActivities: 0, onTimeFollowups: 0, completedLateFollowups: 0, pendingFollowups: 0, overdueFollowups: 0, missedFollowups: 0, conversionsPerformed: 0, currentLeadPortfolio: 0,
   }] : [];
   const people = [...performance.values(), ...unassignedRow]
@@ -202,17 +214,18 @@ export function computeManagers(input: {
       newLeadsAdded: sum.newLeadsAdded + row.newLeads,
       callCount: sum.callCount + row.calls,
       connectedCalls: sum.connectedCalls + row.connectedCalls,
+      meetings: sum.meetings + row.meetings,
       engagements: sum.engagements + row.engagementActivities,
       stageChanges: sum.stageChanges + row.stageChanges,
       informationAdded: sum.informationAdded + row.informationAdded,
     }),
-    { newLeadsAdded: 0, callCount: 0, connectedCalls: 0, engagements: 0, stageChanges: 0, informationAdded: 0 },
+    { newLeadsAdded: 0, callCount: 0, connectedCalls: 0, meetings: 0, engagements: 0, stageChanges: 0, informationAdded: 0 },
   );
   const pendingTasks = followups.filter((followup) => followup.status !== 'Completed' && now.getTime() - followup.dueAt.getTime() < FOLLOWUP_OVERDUE_MS).length;
 
   return {
     filters,
-    kpis: { ...totals, newLeadsUnassigned: attributed.unassigned },
+    kpis: { ...totals, otherCalls: Math.max(0, totals.callCount - totals.connectedCalls), newLeadsUnassigned: attributed.unassigned },
     attentionCounts: { overdueTasks, missedTasks, pendingTasks, leadsWithNoTask, highScoreEngagements, informationAdded: totals.informationAdded },
     followups: {
       onTime, completedLate, missed, overdue, pending,
@@ -220,7 +233,7 @@ export function computeManagers(input: {
       timeline: [...timeline].map(([date, values]) => ({ date, ...values })).sort((a, b) => a.date.localeCompare(b.date)),
     },
     recentPattern: {
-      granularity: patternGranularity(period),
+      granularity,
       timeline: [...recentPattern].map(([date, values]) => ({ date, ...values })).sort((a, b) => a.date.localeCompare(b.date)),
     },
     leaders: {
@@ -228,7 +241,13 @@ export function computeManagers(input: {
       calling: leader(namedPeople, 'calls'),
       stageMovement: leader(namedPeople, 'stageChanges'),
       information: leader(namedPeople, 'informationAdded'),
+      // Unified Dashboard Activity Leaders (2026-11-25): explicit completed work only.
+      connectedCalls: leader(namedPeople, 'connectedCalls'),
+      meetings: leader(namedPeople, 'meetings'),
+      followups: leader(namedPeople.map((row) => ({ ...row, followupsCompleted: row.onTimeFollowups + row.completedLateFollowups })), 'followupsCompleted'),
+      engagements: leader(namedPeople, 'engagementActivities'),
     },
     personPerformance: people,
+    revenueTrend: [...revenueBuckets].map(([date, deals]) => ({ date, value: money(deals, rule), deals: deals.length })).sort((a, b) => a.date.localeCompare(b.date)),
   };
 }

@@ -53,7 +53,7 @@ describe('WP-09 concurrency', () => {
         $transaction: jest.fn(async (cb: any) => cb(tx)),
         lead: { findUniqueOrThrow: jest.fn(async () => leadRow({ owner: { id: 'u2' } })) },
       };
-      const access: any = { findAccessibleLead: jest.fn(async () => lead), assertCanChangeLeadOwner: jest.fn(async () => undefined) };
+      const access: any = { findAccessibleLead: jest.fn(async () => lead), assertCanChangeLeadOwner: jest.fn(async () => undefined), leadScopeFlags: jest.fn(async (ids: string[]) => ({ record: new Set(ids), write: new Set(ids) })) };
       const events: any = { record: jest.fn(async () => []), deliverAfterCommit: jest.fn() };
       const recorder = new LeadOwnershipRecorder();
       const record = jest.spyOn(recorder, 'record').mockResolvedValue(undefined);

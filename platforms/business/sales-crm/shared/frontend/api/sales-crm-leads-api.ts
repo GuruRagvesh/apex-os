@@ -25,7 +25,45 @@ export interface SalesCrmLeadListOptions {
   onPage?: (rows: any[], loaded: number, total: number) => void;
 }
 
-export const LEAD_PAGE_SIZE = 100;
+export const LEAD_PAGE_SIZE = 50;
+
+/** The Leads-page KPI cards, computed by the server for the given filters inside the caller's scope. */
+export interface SalesCrmLeadSummary {
+  totalLeads: number;
+  activeLeads: number;
+  pendingFollowups: number;
+  qualifiedLeads: number;
+}
+
+/** The table filters the server applies to the KPI cards (the same names GET /sales-crm/leads understands). */
+export interface SalesCrmLeadSummaryFilters {
+  search?: string;
+  ownerId?: string;
+  leadStage?: string;
+  leadStages?: string[];
+  leadSource?: string;
+  leadId?: string;
+  /** One Asia/Kolkata calendar day, YYYY-MM-DD. */
+  createdOn?: string;
+  overdueOnly?: boolean;
+  /** Narrows the table only; summary callers deliberately omit it so all four cards remain comparable. */
+  kpi?: 'active' | 'pendingFollowups' | 'qualified';
+}
+
+/** Query params for the summary: empty values are left out, a stage group travels comma separated. */
+export function leadSummaryParams(filters: SalesCrmLeadSummaryFilters): Record<string, string | boolean> {
+  const params: Record<string, string | boolean> = {};
+  if (filters.search) params.search = filters.search;
+  if (filters.ownerId) params.ownerId = filters.ownerId;
+  if (filters.leadStage) params.leadStage = filters.leadStage;
+  else if (filters.leadStages?.length) params.leadStages = filters.leadStages.join(',');
+  if (filters.leadSource) params.leadSource = filters.leadSource;
+  if (filters.leadId) params.leadId = filters.leadId;
+  if (filters.createdOn) params.createdOn = filters.createdOn;
+  if (filters.overdueOnly) params.overdueOnly = true;
+  if (filters.kpi) params.kpi = filters.kpi;
+  return params;
+}
 
 /**
  * Until every client sends page/pageSize the server still answers the legacy
@@ -45,9 +83,9 @@ export function normalizeLeadPage<T = any>(response: unknown): SalesCrmLeadPage<
 
 export const salesCrmLeadsApi = {
   // ── list and read ───────────────────────────────────────────────────────
-  getPage: (page: number, options: Pick<SalesCrmLeadListOptions, 'overdueOnly' | 'signal'> = {}) =>
+  getPage: (page: number, options: SalesCrmLeadSummaryFilters & Pick<SalesCrmLeadListOptions, 'signal'> = {}) =>
     r(api.get('/sales-crm/leads', {
-      params: { page, pageSize: LEAD_PAGE_SIZE, sortBy: 'lastActivityDate', sortDirection: 'desc', ...(options.overdueOnly ? { overdueOnly: true } : {}) },
+      params: { page, pageSize: LEAD_PAGE_SIZE, sortBy: 'lastActivityDate', sortDirection: 'desc', ...leadSummaryParams(options) },
       signal: options.signal,
     })).then((response) => normalizeLeadPage(response)),
   /** Every visible lead, fetched page by page, one after another (D10-2). */
@@ -63,6 +101,9 @@ export const salesCrmLeadsApi = {
     }
     return rows;
   },
+  /** GET /sales-crm/leads/summary: the four KPI counts for these filters, same scope and filter rules as the list. */
+  getSummary: (filters: SalesCrmLeadSummaryFilters = {}, signal?: AbortSignal) =>
+    r<SalesCrmLeadSummary>(api.get('/sales-crm/leads/summary', { params: leadSummaryParams(filters), signal })),
   getOne: (id: string, signal?: AbortSignal) => r(api.get(`/sales-crm/leads/${id}`, { signal })),
   checkIdentity: (phone: string) => r<{ duplicate: boolean }>(api.post('/sales-crm/leads/identity-check', { phone })),
 
