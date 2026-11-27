@@ -487,6 +487,7 @@ model Ticket {
   projectStage           ProjectStage?    @relation("TicketStage", fields: [projectStageId], references: [id])
   taskSubtype            TaskSubtype?     @relation(fields: [taskSubtypeId], references: [id])
   taskType               TaskType?        @relation(fields: [taskTypeId], references: [id])
+  meeting                Meeting?         @relation("MeetingTicket")
 
   @@index([departmentId])
   @@index([assignedToId])
@@ -896,6 +897,8 @@ model BreakLog {
 model Meeting {
   id                       String                    @id @default(cuid())
   topic                    String
+  /// QUICK (pause now, details after) | PLANNED (people and approvers first)
+  kind                     String                    @default("PLANNED")
   meetingType              String
   timingMode               String
   departmentId             String?
@@ -919,6 +922,10 @@ model Meeting {
   status                   String                    @default("PENDING")
   scheduledStartAt         DateTime?
   plannedMinutes           Int?
+  /// When the 5-minute reminder for a planned meeting went out.
+  reminderSentAt           DateTime?
+  /// The meeting ticket: one shared ticket per meeting, sent for approval.
+  ticketId                 String?                   @unique
   requestedAt              DateTime                  @default(now())
   startedAt                DateTime?
   endedAt                  DateTime?
@@ -930,6 +937,7 @@ model Meeting {
   participants             MeetingParticipant[]
   approvalResponses        MeetingApprovalResponse[]
   breakLogs                BreakLog[]
+  ticket                   Ticket?                   @relation("MeetingTicket", fields: [ticketId], references: [id], onDelete: SetNull)
 
   @@index([organizerId, createdAt])
   @@index([counterpartyId, status])
@@ -937,6 +945,7 @@ model Meeting {
   @@index([departmentId])
   @@index([meetingCode, visibility])
   @@index([approvalStatus])
+  @@index([status, kind])
   @@map("meetings")
 }
 

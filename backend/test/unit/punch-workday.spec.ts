@@ -494,6 +494,7 @@ function realWorkdayRig(
     },
     ticketTimeLog: { count: jest.fn().mockResolvedValue(opts.activeTicketLogs ?? 0) },
     breakLog: {
+      count: jest.fn().mockResolvedValue(0),
       update: jest.fn((args: any) => {
         breakUpdates.push(args);
         return Promise.resolve(args);

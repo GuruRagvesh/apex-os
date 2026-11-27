@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { animate, splitText, stagger } from 'animejs';
-import { ArrowLeft, Coffee, Play, UsersRound } from 'lucide-react';
+import { ArrowLeft, Coffee, Play } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/ModalPortal';
 import styles from './WorkPauseOverlay.module.css';
 
@@ -97,9 +97,8 @@ export function WorkPauseOverlay({ kind, elapsedMinutes, plannedMinutes, resumin
         aria-describedby="work-pause-status"
       >
         <div className={styles.content}>
-          <span className={styles.icon} aria-hidden="true">
-            {isMeeting ? <UsersRound size={25} /> : <Coffee size={25} />}
-          </span>
+          {/* No icon above the word for meetings (owner, 2026-11-26); the break keeps its cup. */}
+          {!isMeeting && <span className={styles.icon} aria-hidden="true"><Coffee size={25} /></span>}
           <h2 ref={wordRef} id="work-pause-title" className={`${styles.word} ${isMeeting ? styles.meetingWord : ''}`}>
             {isMeeting ? 'MEETING' : 'BREAK'}
           </h2>

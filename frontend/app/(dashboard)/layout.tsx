@@ -18,6 +18,7 @@ import { ActiveReviewBanner } from '@apex/operations-tickets-lifecycle/component
 import { DesktopNotificationManager } from '@/components/notifications/DesktopNotificationManager';
 import { WorkPauseGuard } from '@/components/workday/WorkPauseGuard';
 import { MeetingInviteCenter } from '@/components/workday/MeetingInviteCenter';
+import { QuickMeetingCenter } from '@/components/workday/QuickMeetingCenter';
 import { AnnouncementOverlayGuard } from '@/components/announcements/AnnouncementOverlayGuard';
 import { BreakWarningCenter } from '@/components/notifications/BreakWarningCenter';
 import { PhoneWorkdayPrompt } from '@/components/workday/PhoneWorkdayPrompt';
@@ -207,6 +208,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <DesktopNotificationManager />
       <WorkPauseGuard />
       <MeetingInviteCenter />
+      <QuickMeetingCenter />
       {/* Right after sign-in: every unread notification, one below the other. */}
       <LoginUnreadPanel />
       <AnnouncementOverlayGuard />

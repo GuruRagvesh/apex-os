@@ -124,11 +124,16 @@ export const workdayApi = {
   startMeetingV2: (data: any) => r(api.post('/workday/meetings/v2/start', data)),
   getActiveMeetingV2: () => r(api.get('/workday/meetings/v2/active')),
   getMeetingInvites: () => r(api.get('/workday/meetings/v2/invites')),
+  getPlannedMeetingsV2: () => r(api.get('/workday/meetings/v2/planned')),
   respondToMeetingInvite: (id: string, accept: boolean) => r(api.post(`/workday/meetings/v2/${id}/respond`, { accept })),
   leaveMeetingV2: (id: string) => r(api.post(`/workday/meetings/v2/${id}/leave`, {})),
   cancelMeetingV2: (id: string) => r(api.post(`/workday/meetings/v2/${id}/cancel`, {})),
   getMeetingApprovals: () => r(api.get('/workday/meetings/v2/approvals')),
   decideMeeting: (id: string, approve: boolean) => r(api.post(`/workday/meetings/v2/${id}/decide`, { approve })),
+  // Quick meeting: pause in one click, add the details after resuming.
+  startQuickMeeting: () => r(api.post('/workday/meetings/v2/quick/start', {})),
+  getPendingQuickMeetings: () => r(api.get('/workday/meetings/v2/quick/pending')),
+  saveQuickMeetingDetails: (breakLogId: string, data: any) => r(api.post(`/workday/meetings/v2/quick/${breakLogId}/details`, data)),
 };
 
 // Sales CRM — Leads: moved in Phase 2C to the Sales CRM shared component,

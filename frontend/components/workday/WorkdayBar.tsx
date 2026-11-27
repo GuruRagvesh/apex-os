@@ -1,13 +1,15 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { shouldRetryTransientQuery, transientQueryRetryDelay, pollWhileHealthy } from '@apex/shared-auth';
 import { workdayApi } from '@/lib/api';
 import toast from 'react-hot-toast';
 import { AlertTriangle, Coffee, LogIn, Timer, UsersRound } from 'lucide-react';
 import { BreakModal } from './BreakModal';
-import { MeetingStartModal } from './MeetingStartModal';
+import { MeetingChooser } from './MeetingChooser';
+import { openQuickMeetingDetails, PENDING_QUICK_MEETINGS_KEY } from './quick-meeting-store';
+import { QuickMeetingCountBadge, useQuickMeetingAttention } from './meeting-button-kit';
 import { showMeetingOverlay } from './meeting-overlay-store';
 import { EndDayModal } from './EndDayModal';
 import { AutoCloseConsentModal } from './AutoCloseConsentModal';
@@ -40,6 +42,7 @@ function formatMinutes(minutes: number) {
  * Other surfaces retain the compact, task-oriented bar they already use.
  */
 export function WorkdayBar({ hero = false }: { hero?: boolean }) {
+  const queryClient = useQueryClient();
   const [showBreakModal, setShowBreakModal] = useState(false);
   const [showMeetingModal, setShowMeetingModal] = useState(false);
   const [showEndModal, setShowEndModal] = useState(false);
@@ -207,7 +210,9 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
       }
       const result = await workdayApi.endBreak() as any;
       if (openBreak?.breakType === 'MEETING') {
-        toast.success('Meeting ended');
+        // A quick meeting: ask for its details now.
+        await queryClient.invalidateQueries({ queryKey: PENDING_QUICK_MEETINGS_KEY });
+        openQuickMeetingDetails();
       } else {
         toast.success(`Break ended — ${result?.durationMinutes ?? 0} min`);
       }
@@ -220,6 +225,8 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
   };
 
   const handleStartMeeting = () => setShowMeetingModal(true);
+  // The Meeting button pulses while a quick meeting is waiting for its details.
+  const { count: quickMeetingCount, pulseClass: meetingPulse } = useQuickMeetingAttention();
 
   // The phone workday prompt asks this bar to run one of its own actions, so
   // there is still exactly one place that starts, pauses or ends a workday.
@@ -499,7 +506,7 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
             onClose={() => { setConsentDismissed(true); refetch(); }}
           />
         )}
-        {showMeetingModal && <MeetingStartModal onClose={() => setShowMeetingModal(false)} onStarted={() => { setShowMeetingModal(false); refetch(); }} />}
+        {showMeetingModal && <MeetingChooser onClose={() => setShowMeetingModal(false)} onStarted={() => { setShowMeetingModal(false); refetch(); }} />}
       </>
     );
   }
@@ -518,7 +525,7 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
             <span className="text-xs text-yellow-700/80 dark:text-yellow-300/80">Start and end a break to continue, or end your day.</span>
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={handleStartMeeting} disabled={!!loading} className="px-3 py-1.5 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700 disabled:opacity-50">Meeting</button>
+            <button onClick={handleStartMeeting} disabled={!!loading} className={`relative px-3 py-1.5 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700 disabled:opacity-50 ${meetingPulse}`}>Meeting<QuickMeetingCountBadge count={quickMeetingCount} /></button>
             <button onClick={() => setShowBreakModal(true)} disabled={!!loading} className="px-3 py-1.5 bg-orange-500 text-white text-sm rounded-lg hover:bg-orange-600 disabled:opacity-50">Take Break</button>
             <button onClick={openEndDay} disabled={!!loading} className="px-3 py-1.5 bg-gray-500 text-white text-sm rounded-lg hover:bg-gray-600 disabled:opacity-50">End Day</button>
           </div>
@@ -530,7 +537,7 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
             onBreakStarted={() => { setShowBreakModal(false); refetch(); }}
           />
         )}
-        {showMeetingModal && <MeetingStartModal onClose={() => setShowMeetingModal(false)} onStarted={() => { setShowMeetingModal(false); refetch(); }} />}
+        {showMeetingModal && <MeetingChooser onClose={() => setShowMeetingModal(false)} onStarted={() => { setShowMeetingModal(false); refetch(); }} />}
         {showEndModal && (
           <EndDayModal
             session={session}
@@ -554,9 +561,9 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
           {!hero && <button
             onClick={handleStartMeeting}
             disabled={!!loading}
-            className="px-3 py-1.5 text-sm font-medium border border-blue-300 text-blue-700 rounded-lg hover:bg-blue-50 transition-colors disabled:opacity-50"
+            className={`relative px-3 py-1.5 text-sm font-medium border border-blue-300 text-blue-700 rounded-lg hover:bg-blue-50 transition-colors disabled:opacity-50 ${meetingPulse}`}
           >
-            Meeting
+            Meeting<QuickMeetingCountBadge count={quickMeetingCount} />
           </button>}
           {!hero && <button
             onClick={() => setShowBreakModal(true)}
@@ -581,7 +588,7 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
           onBreakStarted={() => { setShowBreakModal(false); refetch(); }}
         />
       )}
-      {showMeetingModal && <MeetingStartModal onClose={() => setShowMeetingModal(false)} onStarted={() => { setShowMeetingModal(false); refetch(); }} />}
+      {showMeetingModal && <MeetingChooser onClose={() => setShowMeetingModal(false)} onStarted={() => { setShowMeetingModal(false); refetch(); }} />}
       {showEndModal && (
         <EndDayModal
           session={session}
