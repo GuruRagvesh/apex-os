@@ -8,10 +8,11 @@ import { workdayApi } from '@/lib/api';
 import { ModalPortal } from '../ui/ModalPortal';
 
 /** Apex's shared royal-blue accent; keep this flow visually inside the application. */
-const MEETING_ACCENT = '#2563EB';
+// The button blue (owner, 2026-11-26) — one blue for every meeting pop-up.
+const MEETING_ACCENT = '#18468B';
 
 type MeetingType = 'ONE_ON_ONE' | 'INTERNAL' | 'EXTERNAL' | 'CUSTOM';
-type Person = { id: string; name: string; role: string; departmentId: string | null; departmentName: string | null; inMeeting: boolean };
+type Person = { id: string; name: string; role: string; departmentId: string | null; departmentName: string | null; departmentIds?: string[]; inMeeting: boolean };
 type Options = {
   me: Person;
   canCreateInternal: boolean;
@@ -68,6 +69,21 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
   const [approverQuery, setApproverQuery] = useState('');
   const [approverIds, setApproverIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  // Planned meetings start now, or later today at a chosen time.
+  const [later, setLater] = useState(false);
+  const [laterTime, setLaterTime] = useState(() => {
+    const soon = new Date(Date.now() + 30 * 60_000);
+    return `${String(soon.getHours()).padStart(2, '0')}:${String(soon.getMinutes()).padStart(2, '0')}`;
+  });
+  const startAt = (() => {
+    if (!later) return null;
+    const [h, m] = laterTime.split(':').map(Number);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+    const date = new Date();
+    date.setHours(h, m, 0, 0);
+    return date;
+  })();
+  const laterLabel = startAt ? startAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '';
 
   const me = options?.me;
   const isEmployee = !options?.canCreateInternal;
@@ -89,14 +105,19 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
   /** Who the picker may show for this type and role (the server enforces the same rules). */
   const inScope = (p: Person) => {
     if (!type || !me) return false;
-    const sameDept = Boolean(me.departmentId) && p.departmentId === me.departmentId;
+    // Main or second department (owner, 2026-11-26).
+    const myDepts = me.departmentIds?.length ? me.departmentIds : me.departmentId ? [me.departmentId] : [];
+    const theirDepts = p.departmentIds?.length ? p.departmentIds : p.departmentId ? [p.departmentId] : [];
+    const sameDept = theirDepts.some((id) => myDepts.includes(id));
     if (isAdminRole(p.role)) {
       if (type === 'ONE_ON_ONE') return false;
       if (type === 'INTERNAL') return !isEmployee && includeAdmin;
       return includeAdmin;
     }
+    // Admin and Super Admin see everyone for an Internal meeting (owner, 2026-11-26).
+    if (type === 'INTERNAL' && isAdminRole(me.role)) return true;
     if (type === 'ONE_ON_ONE' || type === 'INTERNAL') return sameDept;
-    if (type === 'EXTERNAL') return p.departmentId !== null && departmentIds.includes(p.departmentId);
+    if (type === 'EXTERNAL') return theirDepts.some((id) => departmentIds.includes(id));
     return true;
   };
 
@@ -166,6 +187,7 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
 
   const problem = (() => {
     if (agenda.trim().length < 3) return 'Add an agenda (at least 3 characters).';
+    if (later && (!startAt || startAt.getTime() <= Date.now() + 60_000)) return 'Choose a time later today.';
     if (!type) return 'Choose a meeting type.';
     if (type === 'ONE_ON_ONE' && selected.length !== 1) return 'A one-on-one has exactly one other person.';
     if (type === 'INTERNAL' && selected.length < 1) return 'Add at least one person from your department.';
@@ -190,8 +212,9 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
         guestNames: type === 'CUSTOM' || type === 'EXTERNAL' ? guestNames.trim() || undefined : undefined,
         isDepartmental,
         approverIds,
+        startAt: startAt ? startAt.toISOString() : undefined,
       });
-      toast.success(selected.length ? 'Meeting started. Invites sent.' : 'Meeting started');
+      toast.success(startAt ? `Meeting planned for ${laterLabel}${selected.length ? '. Invites sent.' : ''}` : selected.length ? 'Meeting started. Invites sent.' : 'Meeting started');
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['workday-today'] }),
         queryClient.invalidateQueries({ queryKey: ['meeting-v2-active'] }),
@@ -215,17 +238,17 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
         style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}
         onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
       >
-        <div className="apex-scale-in flex max-h-[calc(100vh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="meeting-start-title" onClick={(event) => event.stopPropagation()}>
-          <div className="flex items-center gap-3 bg-gradient-to-r from-blue-700 to-blue-600 px-6 py-5">
+        <div className="apex-scale-in flex max-h-[calc(100vh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-[20px] bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="meeting-start-title" onClick={(event) => event.stopPropagation()}>
+          <div className="flex items-center gap-3 border-b border-[#E3E7EE] bg-white px-6 py-5">
             <span className="apex-pulse-dot h-2.5 w-2.5 flex-shrink-0 rounded-full" style={{ backgroundColor: MEETING_ACCENT }} />
-            <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-white/15 text-white">
-              <UsersRound size={16} />
+            <div className="flex flex-shrink-0 items-center justify-center text-[#18468B]">
+              <UsersRound size={20} strokeWidth={1.8} />
             </div>
             <div className="flex-1">
-              <h2 id="meeting-start-title" className="text-base font-semibold text-white">Start a Meeting</h2>
-              <p className="mt-0.5 text-xs text-slate-400">Your work pauses when the meeting starts</p>
+              <h2 id="meeting-start-title" className="text-xl font-bold text-[#0A1B42]">Planned meeting</h2>
+              <p className="sr-only">Your work pauses when the meeting starts</p>
             </div>
-            <button type="button" onClick={onClose} className="text-slate-400 transition-colors hover:text-white" aria-label="Close"><X size={16} /></button>
+            <button type="button" onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E3E7EE] text-[#646C7C] transition-colors hover:text-[#0A1B42]" aria-label="Close"><X size={16} /></button>
           </div>
 
           <div className="flex-1 space-y-4 overflow-y-auto bg-white px-6 py-5">
@@ -238,13 +261,29 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
               </label>
 
               <div>
+                <span className={labelCls}>When</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {([[false, 'Now'], [true, 'Later today']] as const).map(([value, label]) => (
+                    <button key={label} type="button" aria-pressed={later === value} onClick={() => setLater(value)}
+                      className="rounded-xl border px-4 py-2 text-sm font-semibold transition-all"
+                      style={later === value
+                        ? { borderColor: MEETING_ACCENT, backgroundColor: MEETING_ACCENT, color: '#ffffff' }
+                        : { borderColor: '#e2e8f0', color: '#334155' }}>
+                      {label}
+                    </button>
+                  ))}
+                  {later && <input type="time" value={laterTime} onChange={(event) => setLaterTime(event.target.value)} aria-label="Start time" className={`${inputCls} w-32`} />}
+                </div>
+              </div>
+
+              <div>
                 <span className={labelCls}>Meeting type</span>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {TYPES.map((item) => (
                     <button key={item.id} type="button" onClick={() => chooseType(item.id)} aria-pressed={type === item.id}
                       className="rounded-xl border px-3 py-2.5 text-left text-sm font-medium transition-all"
                       style={type === item.id
-                        ? { borderColor: MEETING_ACCENT, backgroundColor: 'rgba(37,99,235,0.08)', color: '#1e40af' }
+                        ? { borderColor: MEETING_ACCENT, backgroundColor: 'rgba(24,70,139,0.08)', color: '#18468B' }
                         : { borderColor: '#e2e8f0', color: '#334155' }}>
                       <span className="block font-semibold">{item.title}</span>
                       <span className="mt-0.5 block text-[11px] text-slate-500">{item.id === 'INTERNAL' && isEmployee ? 'Departmental meeting' : item.hint}</span>
@@ -397,10 +436,10 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
                     {!approvalPlan.candidates.length && <p className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-600">No available Team Leader, Manager or Admin was found. A meeting cannot be validated until the hierarchy is assigned.</p>}
                   </div>
 
-                  <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
-                    <span className="block font-mono text-[11px] uppercase tracking-wider text-emerald-700">Approval goes to</span>
+                  <div className="mt-3 rounded-xl border border-[#C9D6EA] bg-white px-3 py-2.5">
+                    <span className="block font-mono text-[11px] uppercase tracking-wider text-[#18468B]">Approval goes to</span>
                     <span className="block text-sm font-semibold text-slate-800">{selectedApprovers.length ? selectedApprovers.map((candidate) => `${candidate.name} (${ROLE_LABEL[candidate.role]})`).join(', ') : 'Choose an approver'}</span>
-                    <span className="block text-xs text-slate-600">The meeting starts now. These approvals validate the saved meeting time after it ends.</span>
+                    <span className="block text-xs text-slate-600">{later ? `The meeting starts at ${laterLabel}.` : 'The meeting starts now.'} These approvals validate the saved meeting time after it ends.</span>
                   </div>
                 </div>
               </>}
@@ -410,9 +449,9 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
           <div className="flex items-center justify-between gap-3 rounded-b-3xl border-t border-slate-200 bg-slate-50 px-6 py-4">
             <span className="text-xs text-red-600">{(agenda || type) && problem ? problem : ''}</span>
             <div className="flex flex-shrink-0 gap-2">
-              <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100">Cancel</button>
+              <button type="button" onClick={onClose} className="rounded-xl border border-[#18468B] bg-white px-4 py-2 text-sm font-semibold text-[#18468B] transition-colors hover:bg-[#F0F7FF]">Cancel</button>
               <button type="button" onClick={start} disabled={saving || Boolean(problem)} className="rounded-xl px-5 py-2 text-sm font-semibold text-white transition-colors disabled:opacity-50" style={{ backgroundColor: MEETING_ACCENT }}>
-                {saving ? 'Starting…' : 'Start Meeting'}
+                {saving ? (later ? 'Sending…' : 'Starting…') : later ? 'Send invites' : 'Start Meeting'}
               </button>
             </div>
           </div>

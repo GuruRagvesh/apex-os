@@ -143,14 +143,14 @@ export function PunchHandoffQr({
     return (
       <div className="text-center">
         <div className="mb-2 flex items-center justify-center gap-1.5">
-          <Smartphone size={14} className="apex-text-subtle" />
-          <span className="apex-text text-xs font-semibold">Use your phone</span>
+          <Smartphone size={18} className="apex-text-subtle" />
+          <span className="apex-text text-lg font-semibold">Use your phone</span>
         </div>
-        <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+        <p className="text-lg text-red-600 dark:text-red-400">{error}</p>
         {canRetry && (
           <button
             onClick={retry}
-            className="mt-3 rounded-lg border border-[var(--border-secondary)] px-3 py-1.5 text-sm apex-text"
+            className="mt-3 min-h-[56px] rounded-lg border border-[var(--border-secondary)] px-4 py-3 text-lg apex-text"
           >
             Try again
           </button>
@@ -163,13 +163,13 @@ export function PunchHandoffQr({
     return (
       <div className="text-center">
         <div className="mb-2 flex items-center justify-center gap-1.5">
-          <Smartphone size={14} className="apex-text-subtle" />
-          <span className="apex-text text-xs font-semibold">Use your phone</span>
+          <Smartphone size={18} className="apex-text-subtle" />
+          <span className="apex-text text-lg font-semibold">Use your phone</span>
         </div>
-        <p className="apex-text-muted text-sm">This phone link has expired.</p>
+        <p className="apex-text-muted text-lg">This phone link has expired.</p>
         <button
           onClick={retry}
-          className="mt-3 rounded-lg border border-[var(--border-secondary)] px-3 py-1.5 text-sm apex-text"
+          className="mt-3 min-h-[56px] rounded-lg border border-[var(--border-secondary)] px-4 py-3 text-lg apex-text"
         >
           New link
         </button>
@@ -180,8 +180,8 @@ export function PunchHandoffQr({
   return (
     <div className="text-center">
       <div className="mb-2 flex items-center justify-center gap-1.5">
-        <Smartphone size={14} className="apex-text-subtle" />
-        <span className="apex-text text-xs font-semibold">Use your phone</span>
+        <Smartphone size={18} className="apex-text-subtle" />
+        <span className="apex-text text-lg font-semibold">Use your phone</span>
       </div>
 
       <div className="mx-auto flex h-[220px] w-[220px] items-center justify-center rounded-xl bg-white p-2">
@@ -193,10 +193,10 @@ export function PunchHandoffQr({
         )}
       </div>
 
-      <p className="apex-text-muted mt-2 text-xs">
+      <p className="apex-text-muted mt-2 text-lg">
         Scan with your phone camera to finish this punch there.
       </p>
-      <p className="apex-text-subtle mt-1 text-[11px]">
+      <p className="apex-text-subtle mt-1 text-lg">
         You will need to be signed in to Apex OS on your phone.
       </p>
     </div>

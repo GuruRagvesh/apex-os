@@ -332,15 +332,10 @@ export class AttendanceInsightsService {
       },
       select: DAY_SELECT,
     })) as DayRow[];
-    const today = this.tva.companyToday();
-    return rows.map((row) => {
-      const businessDate = businessDateOf(row.date);
-      const facts = classifyDay(row);
-      // "Days missed" are past days only. Today's absence is "Not in, no word"
-      // and can still change before the day ends.
-      if (businessDate >= today) facts.missed = false;
-      return { ...row, businessDate, facts };
-    });
+    // A settled absence counts on the day it is stored, today included, as in
+    // the console's monthly view and the monthly report (owner decision,
+    // 24 Nov 2026). The Today period still shows "Not in, no word" (noWord).
+    return rows.map((row) => ({ ...row, businessDate: businessDateOf(row.date), facts: classifyDay(row) }));
   }
 
   private async people(ids: string[]): Promise<Map<string, Person>> {
@@ -380,10 +375,11 @@ export class AttendanceInsightsService {
   }
 
   /**
-   * "Days with no result": past company working days in [from, until] on
+   * "Days with no result": company working days in [from, until], today included, on
    * which a person in scope was employed and their attendance profile
-   * required attendance, yet no day record is stored. Today is not included
-   * (it is still open). Null when any month's company calendar cannot be read.
+   * required attendance, yet no day record is stored. Today is included (an
+   * expected person with no record yet is "not evaluated", as on the console).
+   * Null when any month's company calendar cannot be read.
    *
    * `days` holds the stored expected days already read; a stored holiday or
    * weekly-off row on a company working day is looked up here, for the people
@@ -395,8 +391,10 @@ export class AttendanceInsightsService {
     until: string,
     days: Day[],
   ): Promise<Array<{ userId: string; businessDate: string }> | null> {
-    const yesterday = addDays(this.tva.companyToday(), -1);
-    const last = until < yesterday ? until : yesterday;
+    // Today is included: an expected person with no record yet is "not evaluated"
+    // today, as on the attendance console (owner decision, 24 Nov 2026).
+    const today = this.tva.companyToday();
+    const last = until < today ? until : today;
     if (last < from) return [];
     const months = [...new Set(daysBetween(from, last).map((d) => d.slice(0, 7)))];
     const calendars = await Promise.all(months.map((m) => this.workingDays(m)));

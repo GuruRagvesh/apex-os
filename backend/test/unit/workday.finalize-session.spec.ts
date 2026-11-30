@@ -55,6 +55,7 @@ describe('WorkdayService.finalizeWorkSession — unified session-closing finaliz
         findUnique: jest.fn(),
       },
       breakLog: {
+        count: jest.fn().mockResolvedValue(0),
         update: jest.fn().mockImplementation(async ({ where, data }: any) => ({ id: where.id, ...data })),
       },
       ticketTimeLog: {
@@ -336,6 +337,7 @@ describe('WorkdayService.endWork — routes through finalizeWorkSession', () => 
         findUnique: jest.fn(),
       },
       breakLog: {
+        count: jest.fn().mockResolvedValue(0),
         update: jest.fn().mockImplementation(async ({ where, data }: any) => ({ id: where.id, ...data })),
       },
       ticketTimeLog: { count: jest.fn().mockResolvedValue(0) },

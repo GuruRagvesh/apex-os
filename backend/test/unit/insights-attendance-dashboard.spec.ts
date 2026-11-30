@@ -107,7 +107,7 @@ describe('attendance dashboard (Night Blue) payload', () => {
 
   it('charts 2, 3, 4 and 6 come from the same rows', () => {
     const out = buildAttendanceDashboard(input());
-    expect(out.charts.todayByStatus).toEqual({ date: '2026-11-19', status: { in: 1, inLate: 1, leave: 1, notIn: 0, toCheck: 0, notEvaluated: 0, expected: 3 } });
+    expect(out.charts.todayByStatus).toEqual({ date: '2026-11-19', status: { in: 1, inLate: 1, leave: 1, halfDay: 0, notIn: 0, toCheck: 0, notEvaluated: 0, expected: 3 } });
     expect(out.charts.presentVsExpected).toEqual([
       { id: 'da', name: 'Alpha', present: 2, expected: 2 },
       { id: 'db', name: 'Beta', present: 0, expected: 1 },
@@ -185,7 +185,7 @@ describe('attendance dashboard (Night Blue) payload', () => {
       { id: null, name: null, present: 0, expected: 1 },
     ]);
     // The two days with no record are "Not evaluated" (as on the attendance console), not "To review".
-    expect(today.charts.todayByStatus.status).toEqual({ in: 1, inLate: 1, leave: 1, notIn: 0, toCheck: 0, notEvaluated: 2, expected: 5 });
+    expect(today.charts.todayByStatus.status).toEqual({ in: 1, inLate: 1, leave: 1, halfDay: 0, notIn: 0, toCheck: 0, notEvaluated: 2, expected: 5 });
     // Coverage next to every rate: 3 of the 5 expected people have a record today.
     expect(today.coverage.kpis).toEqual({ recorded: 3, expected: 5 });
     expect(today.coverage.lastDay).toEqual({ recorded: 3, expected: 5 });
@@ -380,8 +380,9 @@ describe('AttendanceInsightsService day reads (bounded, results unchanged)', () 
     // The only other day read for holidays and offs is the narrow one: the people with attendance, on working days.
     const offLookup = dayReads.find((w) => w.status?.in);
     expect(offLookup.userId).toEqual({ in: ['u1'] });
-    // Working days 16, 17, 18 (19 is today); 17 is a stored weekly off: 2 days with no record.
-    expect(data!.kpis.present).toEqual({ value: 0, of: 2, percent: 0, noResultDays: 2 });
+    // Working days 16, 17, 18 and today (19); 17 is a stored weekly off: 3 days with no record.
+    // Today counts too: an expected person with no record yet is "not evaluated", as on the console.
+    expect(data!.kpis.present).toEqual({ value: 0, of: 3, percent: 0, noResultDays: 3 });
   });
 });
 
@@ -401,6 +402,15 @@ describe('attendance dashboard: coverage (owner decision, 24 Nov 2026)', () => {
     expect(week.coverage.series).toEqual({ recorded: weekRecorded, expected: weekRecorded + 2 });
     // A bucket with only days that have no record still shows them as "Not evaluated".
     expect(week.charts.byDay.rows.find((r) => r.key === '2026-11-17')!.notEvaluated).toBe(1);
+
+    // Today with no records yet (the staging case that read "0 of 0"): everyone expected is
+    // "not evaluated", with numbers, not "—".
+    const empty = buildAttendanceDashboard(
+      input({ days: [], noResultDays: [{ userId: 'a1', businessDate: '2026-11-19' }, { userId: 'b1', businessDate: '2026-11-19' }] }),
+    );
+    expect(empty.kpis.present).toEqual({ value: 0, of: 2, percent: 0, noResultDays: 2 });
+    expect(empty.coverage.kpis).toEqual({ recorded: 0, expected: 2 });
+    expect(empty.charts.todayByStatus.status).toMatchObject({ notEvaluated: 2, expected: 2 });
 
     const unknown = buildAttendanceDashboard(input({ noResultDays: null }));
     expect(unknown.coverage).toEqual({ kpis: null, avgHours: null, series: null, scatter: null, lastDay: null });

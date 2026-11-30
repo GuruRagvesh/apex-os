@@ -1,15 +1,15 @@
 /**
- * Sales CRM membership reconciliation. LOCAL DATABASE ONLY.
+ * Sales CRM membership reconciliation. Loopback databases, or one named non-production remote host (see below).
  *
  * DRY RUN IS THE DEFAULT. Nothing is written unless --apply is passed.
  *
  *   npx ts-node --transpile-only scripts/sales-crm-membership-reconcile.ts             # plan only
  *   npx ts-node --transpile-only scripts/sales-crm-membership-reconcile.ts --apply     # write
- *   ... --actor-email=subrat@technoedgels.com                                           # who the audit rows name (default)
+ *   ... --actor-email=guru.thanumoorthy@technoedgels.com                                # who the audit rows name (default)
  *
  * Safety:
- * - Refuses EVERY non-loopback DATABASE_URL, dry run included. There is no environment-variable or flag bypass. A production
- *   run needs a separately reviewed tool and runbook, not this script.
+ * - A non-loopback DATABASE_URL (dry run included) is refused unless SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL=approved-write:<that
+ *   exact host> is set (e.g. staging, from the Render shell). The production database is refused whatever the variable says.
  * - Accepts and prints no passwords, tokens or connection details. Unknown flags (including anything credential-shaped) are refused.
  * - Writes ONLY through SalesCrmMembershipService (upsert for the approved people, remove for everyone else who is ACTIVE), the
  *   same audited, idempotent path the API uses. It never writes membership rows directly, never edits a user's global role,
@@ -28,9 +28,9 @@ import { ConfigService } from '@nestjs/config';
 import { TVAService } from '../src/common/services/tva.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { SalesCrmMembershipService } from '../src/modules/business/sales-crm/access/sales-crm-membership.service';
-import { ALIGNMENT_REASON, APPROVED_EMAILS, DryRunInput, RECONCILIATION_REASON, RECONCILIATION_REMOVAL_REASON, analyse, hostOf, isLoopback, loadSnapshot } from './sales-crm-membership-dry-run';
+import { ALIGNMENT_REASON, APPROVED_EMAILS, DryRunInput, RECONCILIATION_REASON, RECONCILIATION_REMOVAL_REASON, analyse, APPROVED_CRM_ADMINISTRATOR_EMAIL, assertReconcileTarget, hostOf, isLoopback, loadSnapshot } from './sales-crm-membership-dry-run';
 
-const DEFAULT_ACTOR_EMAIL = 'subrat@technoedgels.com';
+const DEFAULT_ACTOR_EMAIL = APPROVED_CRM_ADMINISTRATOR_EMAIL;
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 
 export interface ReconcileOptions { apply: boolean; actorEmail: string }
@@ -141,7 +141,7 @@ export function run(prisma: PrismaService, options: ReconcileOptions) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  assertLoopbackDatabase(process.env.DATABASE_URL ?? '');
+  assertReconcileTarget(process.env.DATABASE_URL ?? ''); // loopback, or the named non-production host (see assertReconcileTarget)
   const prisma = new PrismaService();
   try {
     const report = await run(prisma, options);

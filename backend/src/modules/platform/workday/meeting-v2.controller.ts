@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Request, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
-import { MeetingV2Service, StartMeetingInput } from './meeting-v2.service';
+import { MeetingV2Service, QuickMeetingDetailsInput, StartMeetingInput } from './meeting-v2.service';
 
 /** Meeting v2: plan → start → invite → join or decline → leave → approve. */
 @ApiTags('Workday')
@@ -25,9 +25,30 @@ export class MeetingV2Controller {
     return this.meetings.start(this.uid(req), body);
   }
 
+  // Quick meeting: start in one click, add the details after resuming.
+  @Post('quick/start')
+  startQuick(@Request() req: any) {
+    return this.meetings.startQuick(this.uid(req));
+  }
+
+  @Get('quick/pending')
+  pendingQuick(@Request() req: any) {
+    return this.meetings.pendingQuick(this.uid(req));
+  }
+
+  @Post('quick/:breakLogId/details')
+  saveQuickDetails(@Request() req: any, @Param('breakLogId') breakLogId: string, @Body() body: QuickMeetingDetailsInput) {
+    return this.meetings.saveQuickDetails(this.uid(req), breakLogId, body);
+  }
+
   @Get('active')
   active(@Request() req: any) {
     return this.meetings.active(this.uid(req));
+  }
+
+  @Get('planned')
+  planned(@Request() req: any) {
+    return this.meetings.plannedLater(this.uid(req));
   }
 
   @Get('invites')

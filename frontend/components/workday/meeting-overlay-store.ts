@@ -33,6 +33,16 @@ function snapshot(): string | null {
   return typeof window === 'undefined' ? null : (read() ?? memory);
 }
 
+/**
+ * The key that "Back to Apex" remembers for the meeting someone is in: the
+ * planned meeting's id, or "quick:<pause id>" for a quick meeting (owner,
+ * 2026-11-26 — Back to Apex for quick meetings too).
+ */
+export function meetingOverlayKey(openBreak: { id?: string; breakType?: string; meetingId?: string | null } | null | undefined): string | null {
+  if (!openBreak || openBreak.breakType !== 'MEETING') return null;
+  return openBreak.meetingId ?? (openBreak.id ? `quick:${openBreak.id}` : null);
+}
+
 /** The id of the meeting whose overlay is hidden, or null. */
 export function useHiddenMeetingId(): string | null {
   return useSyncExternalStore(

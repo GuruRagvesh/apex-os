@@ -1,0 +1,44 @@
+/* A quick meeting is waiting for its details: a reminder that shakes every few
+   seconds until it is filled in, on whatever page the person is on. */
+.reminder {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 9980;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+  transform: translateX(-50%);
+  animation: quick-meeting-shake 4s ease-in-out infinite, quick-meeting-glow 1.6s ease-in-out infinite;
+}
+
+/* The Meeting button itself pulses while details are missing. */
+.pulse {
+  animation: quick-meeting-glow 1.6s ease-in-out infinite;
+}
+
+@keyframes quick-meeting-shake {
+  0%, 84%, 100% { transform: translateX(-50%); }
+  86% { transform: translateX(calc(-50% - 6px)); }
+  88% { transform: translateX(calc(-50% + 6px)); }
+  90% { transform: translateX(calc(-50% - 5px)); }
+  92% { transform: translateX(calc(-50% + 5px)); }
+  94% { transform: translateX(calc(-50% - 3px)); }
+  96% { transform: translateX(calc(-50% + 3px)); }
+}
+
+@keyframes quick-meeting-glow {
+  0%, 100% { box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28), 0 0 0 0 rgba(37, 99, 235, 0.55); }
+  50% { box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28), 0 0 0 10px rgba(37, 99, 235, 0); }
+}
+
+/* Motion turned off on the device: no shaking, but a steady ring so it still stands out. */
+@media (prefers-reduced-motion: reduce) {
+  .reminder, .pulse {
+    animation: none;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28), 0 0 0 4px rgba(37, 99, 235, 0.55);
+  }
+}

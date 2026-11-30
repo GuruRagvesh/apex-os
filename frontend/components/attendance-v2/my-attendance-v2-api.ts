@@ -99,6 +99,8 @@ export interface MyAttendanceDayV2 {
   unavailable: UnavailableField[];
   dataSource: 'APEX_OS' | 'HISTORICAL_RECORD' | null;
   correctionAllowed: boolean;
+  /** Recorded work sessions and their added-up time (gaps between them excluded). */
+  sessionRecord?: { count: number; workedMinutes: number | null } | null;
 }
 
 export interface MyAttendanceSessionBreakV2 {

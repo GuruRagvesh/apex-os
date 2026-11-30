@@ -13,7 +13,7 @@ export const REQUIRED_PORT = '5433';
 export const REQUIRED_DB = 'apex_os_render_clone_20260928';
 
 export const APPROVED_ACCOUNTS: ReadonlyArray<string> = [
-  'subrat@technoedgels.com', 'pavan.lalwani@technoedgels.com', 'krunal.mehta@technoedgels.com', 'tejas.kadam@technoedgels.com',
+  'guru.thanumoorthy@technoedgels.com', 'pavan.lalwani@technoedgels.com', 'krunal.mehta@technoedgels.com', 'tejas.kadam@technoedgels.com',
   'sumedh.sadaphal@technoedgels.com', 'ajay.singh@technoedgels.com', 'gunjan.ranglani@technoedgels.com', 'harshal.tilekar@technoedgels.com',
   'snehal.p@technoedgels.com', 'sushant.gire@technoedgels.com', 'vaishnavi@technoedgels.com', 'mitali.kamble@technoedgels.com',
 ];
@@ -22,7 +22,7 @@ const ALL = 'All modules';
 const MANAGER = 'Dashboard, Leads, Requirements, Clients, Trainers, Deals, Database view, Analytics, Profile, Activity Logs';
 const OWN = 'Function-based own-record access; no Deals, Analytics or Settings';
 export const EXPECTED: Readonly<Record<string, { scope: string; modules: string }>> = {
-  'subrat@technoedgels.com': { scope: 'Company', modules: ALL },
+  'guru.thanumoorthy@technoedgels.com': { scope: 'Company', modules: ALL },
   'pavan.lalwani@technoedgels.com': { scope: 'Company', modules: ALL },
   'krunal.mehta@technoedgels.com': { scope: 'Corporate Training', modules: MANAGER },
   'tejas.kadam@technoedgels.com': { scope: 'Sales & Delivery CRM only', modules: MANAGER },

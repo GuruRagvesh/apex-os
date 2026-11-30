@@ -144,6 +144,7 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
         in: count(onUntil, (d) => d.facts.state === 'IN'),
         inLate: count(onUntil, (d) => d.facts.state === 'IN_LATE'),
         leave: count(onUntil, (d) => d.facts.state === 'LEAVE'),
+        halfDay: count(onUntil, (d) => d.facts.state === 'HALF_DAY'),
         notIn: count(onUntil, (d) => d.facts.state === 'NOT_IN'),
         toCheck: count(onUntil, (d) => d.facts.state === 'TO_CHECK'),
         notEvaluated: noResultOnUntil.length,

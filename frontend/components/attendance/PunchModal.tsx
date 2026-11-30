@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Laptop } from 'lucide-react';
 import { AttendanceCamera } from './AttendanceCamera';
 import { useLocationAcquisition } from './useLocationAcquisition';
 import { PunchHandoffQr } from './PunchHandoffQr';
@@ -48,7 +47,8 @@ export function PunchModal({
   onPunched: (result: PunchResult) => void;
 }) {
   const geo = useLocationAcquisition();
-  // On a phone the punch takes the whole screen and the camera fills it.
+  // Phone and desktop share the same full-screen frame; they differ only in
+  // how the QR handoff is offered.
   const isPhone = useIsPhone();
   const [phase, setPhase] = useState<Phase>('location');
   const [error, setError] = useState<string | null>(null);
@@ -151,159 +151,177 @@ export function PunchModal({
   // it is merely slow is what made this undiagnosable.
   const geoBlocked = geo.phase === 'failed';
 
+  // Phone only: the QR handoff is created when asked for, then stays mounted
+  // until this screen closes, so switching back to the camera and forth again
+  // never cancels and replaces it.
+  const [qrRequested, setQrRequested] = useState(false);
+  const [qrShown, setQrShown] = useState(false);
+  const showQr = () => { setQrRequested(true); setQrShown(true); };
+
+  const capturing = phase === 'location' || phase === 'photo';
+  const bigButton = 'min-h-[56px] rounded-lg px-4 py-3 text-lg font-medium';
+
+  // While location is still being found the camera is already live, but the
+  // capture button waits for it. A failure replaces the capture button with
+  // the reason and, where it can help, Try again.
+  const captureGate = !geoBlocked && geo.phase !== 'ready' ? { label: 'Getting your location…' } : null;
+  // On a phone the person is already holding their phone: the shared message's
+  // closing "or use your phone" is dropped there, and "Show QR code instead"
+  // below the bar is the alternative offered.
+  const locationMessage = isPhone
+    ? (geo.message ?? '').replace(/,?\s*or use your phone\.?\s*$/i, '.')
+    : geo.message;
+  const locationFailure = geoBlocked ? (
+    <div className="flex flex-col gap-2">
+      <p role="alert" className="text-lg font-medium text-red-600 dark:text-red-400">{locationMessage}</p>
+      {/* Try again for every failure that a retry can fix. That includes a
+          refused permission: once the person allows location in the browser's
+          settings, Try again succeeds. Only "not supported" cannot change. */}
+      {geo.failure === 'LOCATION_NOT_SUPPORTED' ? null : (
+        <button type="button" onClick={() => void geo.locate()} className={`${bigButton} bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900`}>
+          Try again
+        </button>
+      )}
+      {isPhone ? null : (
+        <p className="apex-text-subtle text-lg">
+          Or use the QR code on the right: your phone does not need this computer&rsquo;s location.
+        </p>
+      )}
+    </div>
+  ) : null;
+  const phoneQrLink = isPhone ? (
+    <button type="button" onClick={showQr} className="apex-text-subtle min-h-[56px] text-lg underline underline-offset-4">
+      Show QR code instead
+    </button>
+  ) : null;
+
   return (
     <ModalPortal>
-      <div className={isPhone ? 'fixed inset-0 z-50 flex bg-black/50' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4'}>
+      {/* ONE fixed, full-screen punch screen on every device. Nothing inside
+          scrolls: the camera fills the space between a fixed top bar and a
+          fixed bottom bar, so it never moves while the photo is taken. */}
+      <div className="fixed inset-0 z-50 overflow-hidden overscroll-none" style={{ height: '100dvh' }}>
       <div
-        className={isPhone
-          ? 'h-[100dvh] w-full overflow-y-auto bg-white px-4 dark:bg-gray-900'
-          : 'w-full max-w-2xl rounded-2xl bg-white p-5 shadow-xl dark:bg-gray-900'}
-        style={isPhone ? { paddingTop: 'max(12px, env(safe-area-inset-top))', paddingBottom: 'max(12px, env(safe-area-inset-bottom))' } : undefined}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="punch-screen-title"
+        data-punch-frame=""
+        className="flex h-full w-full flex-col overflow-hidden overscroll-none bg-white dark:bg-gray-900"
+        style={{
+          touchAction: 'none',
+          paddingTop: 'env(safe-area-inset-top)',
+          paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
+          paddingLeft: 'env(safe-area-inset-left)',
+          paddingRight: 'env(safe-area-inset-right)',
+        }}
       >
-        <div className="mb-4 flex items-start justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+        <header className="flex min-h-[72px] shrink-0 items-center justify-between gap-3 border-b border-[var(--border-secondary)] px-4 py-2">
+          <div className="min-w-0">
+            <h2 id="punch-screen-title" className="text-xl font-semibold text-gray-900 dark:text-gray-100">
               {TITLES[type]}
             </h2>
-            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-              A live photo and your current location are recorded with this punch.
+            <p className="text-lg leading-snug text-gray-500 dark:text-gray-400">
+              A live photo and your location are recorded
             </p>
           </div>
           <button
             onClick={onClose}
             disabled={phase === 'submitting'}
-            className={`rounded-lg text-gray-400 hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800 ${isPhone ? 'h-12 w-12 text-xl' : 'px-2 py-1 text-sm'}`}
+            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg text-2xl text-gray-500 hover:bg-gray-100 disabled:opacity-40 dark:text-gray-300 dark:hover:bg-gray-800"
             aria-label="Close"
           >
             ✕
           </button>
-        </div>
+        </header>
 
-        {/*
-          TWO INDEPENDENT CAPTURE PATHS, not a path and a fallback.
-          ────────────────────────────────────────────────────────────────────
-          Both columns are rendered under ONE condition, so the phone column is
-          mounted exactly once and SURVIVES the location -> photo transition.
+        <div className="relative flex min-h-0 flex-1">
+          {/*
+            TWO INDEPENDENT CAPTURE PATHS, not a path and a fallback.
+            ──────────────────────────────────────────────────────────────────
+            The QR handoff is mounted exactly ONCE, under one condition that
+            does not change with location -> photo, so it SURVIVES that
+            transition. The QR used to be written out twice, in two separate
+            phase branches, which unmounted one and mounted the other every
+            time the phase changed -- cancelling the live handoff and creating
+            a replacement.
 
-          That is not a cosmetic detail. The QR used to be written out twice, in
-          two separate `phase === ...` branches, which meant React unmounted one
-          and mounted the other every time the phase changed -- cancelling the
-          live handoff and creating a replacement. Combined with an unmemoised
-          `onCompleted`, the employee was frequently looking at a QR that had
-          already been cancelled.
+            Desktop: mounted when the screen opens, as a side panel.
+            Phone: mounted on the first "Show QR code instead", then kept
+            (hidden behind the camera when the person goes back to it).
+            Nothing in the QR path reads the location or the camera.
+          */}
+          {capturing && (
+            <section data-punch-camera="" className={`flex min-h-0 flex-1 flex-col ${isPhone && qrShown ? 'invisible' : ''}`}>
+              <AttendanceCamera
+                layout="frame"
+                onCaptured={handleCaptured}
+                captureGate={captureGate}
+                actionsOverride={locationFailure}
+                footer={phoneQrLink}
+              />
+            </section>
+          )}
 
-          The employee may choose the phone at any moment. Nothing here waits
-          for geolocation, and nothing here waits for the camera: the phone
-          column does not read `geo` at all.
-        */}
-        {(phase === 'location' || phase === 'photo') && (
-          <div className="grid gap-5 md:grid-cols-2 md:divide-x md:divide-[var(--border-secondary)]">
-            <div className="md:pr-5">
-              <div className="mb-2 flex items-center justify-center gap-1.5">
-                <Laptop size={14} className="apex-text-subtle" />
-                <span className="apex-text text-xs font-semibold">Use this device</span>
-              </div>
-
-              {phase === 'location' ? (
-                <div className="py-6 text-center">
-                  {geoBlocked ? (
-                    <>
-                      <p className="text-sm font-medium text-red-600 dark:text-red-400">
-                        {geo.message}
-                      </p>
-                      {/* Only a refused permission is worth explaining as a
-                          setting. A timeout or an unavailable position is
-                          transient, and the phone beside it is usually the
-                          faster answer. */}
-                      {!geo.terminal && (
-                        <button
-                          onClick={() => void geo.locate()}
-                          className="mt-4 rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white dark:bg-gray-100 dark:text-gray-900"
-                        >
-                          Try again
-                        </button>
-                      )}
-                      <p className="apex-text-subtle mt-3 text-[11px]">
-                        Or finish on your phone instead — it does not need this device&rsquo;s
-                        location.
-                      </p>
-                    </>
-                  ) : (
-                    <p className="text-sm text-gray-600 dark:text-gray-300">
-                      Getting your location…
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
-                    Location captured
-                    {geo.sample?.accuracyMeters != null &&
-                      ` · accurate to about ${Math.round(geo.sample.accuracyMeters)} m`}
-                  </p>
-                  <AttendanceCamera onCaptured={handleCaptured} onCancel={onClose} fullScreen={isPhone} />
-                </>
-              )}
-            </div>
-
-            <div className="relative md:pl-5">
-              {/* Reads as a choice, not as a consolation. */}
-              <span className="apex-text-subtle absolute -top-3 left-1/2 hidden -translate-x-1/2 bg-white px-2 text-[10px] font-semibold uppercase tracking-widest md:block dark:bg-gray-900">
-                or
-              </span>
-              <PunchHandoffQr type={type} onCompleted={onClose} />
-            </div>
-          </div>
-        )}
-
-        {phase === 'submitting' && (
-          <p className="py-8 text-center text-sm text-gray-600 dark:text-gray-300">
-            Recording your punch…
-          </p>
-        )}
-
-        {phase === 'done' && result && (
-          <div className="py-6 text-center">
-            <p className="text-sm font-semibold text-green-600 dark:text-green-400">
-              {type === 'PUNCH_IN' ? 'Punched in' : 'Punched out'}
-            </p>
-            {REVIEW_VERDICTS.includes(result.locationVerification) && (
-              // Recorded, flagged, and nothing more. Attendance outcomes are
-              // decided by HR against policy, never announced by this screen.
-              <p className="mx-auto mt-3 max-w-xs rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
-                Location needs review. Your punch was recorded and will be checked by HR.
-              </p>
-            )}
-            <button
-              onClick={onClose}
-              className="mt-5 rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white dark:bg-gray-100 dark:text-gray-900"
+          {capturing && (!isPhone || qrRequested) && (
+            <aside
+              data-punch-qr=""
+              className={isPhone
+                ? (qrShown ? 'absolute inset-0 flex flex-col items-center justify-center gap-4 overflow-hidden bg-white px-4 dark:bg-gray-900' : 'hidden')
+                : 'relative flex w-1/4 min-w-[280px] max-w-[480px] shrink-0 flex-col items-center justify-center gap-4 overflow-hidden border-l border-[var(--border-secondary)] px-5'}
             >
-              Done
-            </button>
-          </div>
-        )}
-
-        {phase === 'failed' && (
-          <div className="py-6 text-center">
-            <p className="text-sm font-medium text-red-600 dark:text-red-400">{error}</p>
-            <div className="mt-4 flex justify-center gap-2">
-              {canRetry && (
-                <button
-                  onClick={() => void send()}
-                  className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white dark:bg-gray-100 dark:text-gray-900"
-                >
-                  Try again
-                </button>
+              {/* Reads as a choice, not as a consolation. */}
+              {isPhone ? null : (
+                <span className="apex-text-subtle text-lg font-semibold uppercase tracking-widest">or</span>
               )}
-              <button
-                onClick={onClose}
-                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 dark:border-gray-700 dark:text-gray-300"
-              >
-                Close
+              <PunchHandoffQr type={type} onCompleted={onClose} />
+              {isPhone ? (
+                <button type="button" onClick={() => setQrShown(false)} className={`${bigButton} w-full border border-gray-300 dark:border-gray-600`}>
+                  Back to camera
+                </button>
+              ) : null}
+            </aside>
+          )}
+
+          {phase === 'submitting' && (
+            <div className="flex flex-1 items-center justify-center px-4">
+              <p className="text-lg text-gray-600 dark:text-gray-300">Recording your punch…</p>
+            </div>
+          )}
+
+          {phase === 'done' && result && (
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 text-center">
+              <p className="text-xl font-semibold text-green-600 dark:text-green-400">
+                {type === 'PUNCH_IN' ? 'Punched in' : 'Punched out'}
+              </p>
+              {REVIEW_VERDICTS.includes(result.locationVerification) && (
+                // Recorded, flagged, and nothing more. Attendance outcomes are
+                // decided by HR against policy, never announced by this screen.
+                <p className="max-w-md rounded-lg bg-amber-50 px-3 py-2 text-lg text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
+                  Location needs review. Your punch was recorded and will be checked by HR.
+                </p>
+              )}
+              <button onClick={onClose} className={`${bigButton} min-w-[200px] bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900`}>
+                Done
               </button>
             </div>
-          </div>
-        )}
+          )}
+
+          {phase === 'failed' && (
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 text-center">
+              <p role="alert" className="text-lg font-medium text-red-600 dark:text-red-400">{error}</p>
+              <div className="flex w-full max-w-md gap-2">
+                {canRetry && (
+                  <button onClick={() => void send()} className={`${bigButton} flex-1 bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900`}>
+                    Try again
+                  </button>
+                )}
+                <button onClick={onClose} className={`${bigButton} flex-1 border border-gray-300 text-gray-700 dark:border-gray-700 dark:text-gray-300`}>
+                  Close
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
       </div>
       <RemediationDialog {...remediation.dialogProps} />

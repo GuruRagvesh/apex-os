@@ -264,7 +264,9 @@ export class AssetWorkbookService {
   private async read(file: Express.Multer.File) {
     if (!file?.originalname?.toLowerCase().endsWith('.xlsx')) throw new BadRequestException('Upload an .xlsx workbook.');
     const wb = new ExcelJS.Workbook();
-    try { await wb.xlsx.load(file.buffer as any); } catch { throw new BadRequestException('The workbook could not be read. It may be damaged or password-protected.'); }
+    // Dropdown lists (data validations) are skipped: HR's sheet has one down to row 1,048,576,
+    // which ExcelJS expands cell by cell (~160 MB), enough to crash the staging server.
+    try { await wb.xlsx.load(file.buffer as any, { ignoreNodes: ['dataValidations'] } as any); } catch { throw new BadRequestException('The workbook could not be read. It may be damaged or password-protected.'); }
     const parsed: ParsedSheet[] = [];
     const ignoredSheets: string[] = [];
     for (const ws of wb.worksheets) {

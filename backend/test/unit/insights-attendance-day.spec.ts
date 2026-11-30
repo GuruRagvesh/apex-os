@@ -37,12 +37,15 @@ describe('classifyDay (words-and-rules table)', () => {
     expect(day({ status: 'LWP', punchInAt: null, punchOutAt: null, calculationReason: 'APPROVED_UNPAID_LEAVE', lwpDeducted: 1 }))
       .toMatchObject({ leaveDays: 1, paidLeave: 0, unpaidLeave: 1, missed: false, state: 'LEAVE' });
     const half = day({ status: 'HALF_DAY', calculationReason: 'APPROVED_HALF_DAY_LEAVE', leaveDeducted: 0.5, workedMinutes: 240 });
-    expect(half).toMatchObject({ leaveDays: 0.5, paidLeave: 0.5, in: true, halfDayLeave: true, state: 'IN' });
+    // Console rule: a half day is counted on its own, never as present.
+    expect(half).toMatchObject({ leaveDays: 0.5, paidLeave: 0.5, in: false, halfDay: true, halfDayLeave: true, state: 'HALF_DAY' });
   });
 
-  it('leave whose pay is not settled counts as leave, in neither paid nor unpaid', () => {
-    const d = day({ status: 'LEAVE', punchInAt: null, punchOutAt: null, calculationReason: 'APPROVED_PARTIALLY_FUNDED_LEAVE', evaluationState: 'NEEDS_REVIEW' });
-    expect(d).toMatchObject({ leaveDays: 1, paidLeave: 0, unpaidLeave: 0, unsettledLeave: 1, toCheck: true });
+  it('leave whose pay is not settled counts as leave, in neither paid nor unpaid; under review it is to check, not leave (console rule)', () => {
+    const settled = day({ status: 'LEAVE', punchInAt: null, punchOutAt: null, calculationReason: 'APPROVED_PARTIALLY_FUNDED_LEAVE' });
+    expect(settled).toMatchObject({ leaveDays: 1, paidLeave: 0, unpaidLeave: 0, unsettledLeave: 1, toCheck: false, state: 'LEAVE' });
+    const review = day({ status: 'LEAVE', punchInAt: null, punchOutAt: null, calculationReason: 'APPROVED_PARTIALLY_FUNDED_LEAVE', evaluationState: 'NEEDS_REVIEW' });
+    expect(review).toMatchObject({ leaveDays: 0, toCheck: true, state: 'TO_CHECK' });
   });
 
   it('emergency leave waiting for approval is not leave and not missed; it is still to check', () => {
@@ -61,9 +64,18 @@ describe('classifyDay (words-and-rules table)', () => {
     expect(d).toMatchObject({ leaveDays: 0, missed: true, state: 'NOT_IN' });
   });
 
-  it('a missing punch-out counts as in, is still to check, and has no worked time', () => {
+  it('a missing punch-out is to check, not present (console rule), and has no worked time', () => {
     const d = day({ status: 'MISSING_PUNCH', punchOutAt: null, evaluationState: 'NEEDS_REVIEW', exceptionFlags: ['MISSING_PUNCH_OUT'], workedMinutes: 0 });
-    expect(d).toMatchObject({ in: true, toCheck: true, forgotPunchOut: true, workedMinutes: null });
+    expect(d).toMatchObject({ in: false, late: false, toCheck: true, state: 'TO_CHECK', forgotPunchOut: true, workedMinutes: null });
+  });
+
+  it('console rules: present needs no punch-in time; a day under review is never present or late', () => {
+    expect(day({ status: 'PRESENT', punchInAt: null, punchOutAt: null })).toMatchObject({ in: true, late: false, state: 'IN', workedMinutes: null });
+    expect(day({ status: 'PRESENT', lateMinutes: 20, evaluationState: 'NEEDS_REVIEW' })).toMatchObject({ in: false, late: false, toCheck: true, state: 'TO_CHECK' });
+    // Late needs a punch-in time, as in the report ("Late by N min" only with a recorded punch-in).
+    expect(day({ status: 'LATE', lateMinutes: 15, punchInAt: null, punchOutAt: null })).toMatchObject({ in: true, late: false });
+    // A worked half day is its own count.
+    expect(day({ status: 'HALF_DAY', calculationReason: 'REFINED_SHORT_DAY' })).toMatchObject({ in: false, halfDay: true, leaveDays: 0, state: 'HALF_DAY' });
   });
 
   it('worked time counts only on closed days', () => {

@@ -8,7 +8,7 @@ import { SalesCrmMembershipService } from '../../src/modules/business/sales-crm/
 import { SalesCrmAuthorizationService } from '../../src/modules/business/sales-crm/access/sales-crm-authorization.service';
 import { CRM_ACTIVE_MEMBER_WHERE } from '../../src/modules/business/sales-crm/access/sales-crm-access.constants';
 import { AnalyticsService } from '../../src/modules/business/sales-crm/analytics/analytics.service';
-import { analyse, TARGETS, UserRow, DryRunInput, ALIGNMENT_REASON, RECONCILIATION_REASON, RECONCILIATION_REMOVAL_REASON } from '../../scripts/sales-crm-membership-dry-run';
+import { analyse, assertReconcileTarget, TARGETS, UserRow, DryRunInput, ALIGNMENT_REASON, RECONCILIATION_REASON, RECONCILIATION_REMOVAL_REASON } from '../../scripts/sales-crm-membership-dry-run';
 import { assertLoopbackDatabase, parseArgs, preflight, run } from '../../scripts/sales-crm-membership-reconcile';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { TVAService } from '../../src/common/services/tva.service';
@@ -339,12 +339,12 @@ describe('membership — reconciliation plan (exact email, 12 people)', () => {
     u('Snehal Intern', 'technointern604@outlook.com', 'INTERN', 'Corporate Training'),
     u('Vaishnavi', 'Vaishnavi@technoedgels.com', 'EMPLOYEE', 'Corporate Training'),
     u('Pavan Lalwani', 'pavan.lalwani@technoedgels.com', 'ADMIN', 'Company / Operations'),
-    u('Subrat SuperAdmin', 'subrat@technoedgels.com', 'SUPER_ADMIN', 'Company / Operations'),
+    u('Guru Ragvesh Thanumoorthy', 'Guru.Thanumoorthy@technoedgels.com', 'SUPER_ADMIN', 'AI and R&D'),
     u('Komal', 'finance@technoedgels.com', 'ADMIN', 'Company / Operations'),
     u('Shubham Suryawanshi', 'hr@technoedgels.com', 'ADMIN', 'Company / Operations'),
   ];
-  const SUBRAT = 'id-subrat@technoedgels.com';
-  const bootstrap = { userId: SUBRAT, state: 'ACTIVE', reason: 'Bootstrap: existing active SUPER_ADMIN', displayName: null, departmentId: null, roleLabel: null };
+  const GURU = 'id-guru.thanumoorthy@technoedgels.com';
+  const bootstrap = { userId: GURU, state: 'ACTIVE', reason: 'Bootstrap: existing active SUPER_ADMIN', displayName: null, departmentId: null, roleLabel: null };
   const input = (users: UserRow[], existing: any[] = [bootstrap]): DryRunInput => ({ users, departments: dept, membershipTableExists: true, existingMembers: existing });
   const row = (report: ReturnType<typeof analyse>, name: string) => report.rows.find((r) => r.crmName === name)!;
   const current = (name: string, over: any = {}) => ({ userId: `id-${TARGETS.find((t) => t.crmName === name)!.email}`, state: 'ACTIVE', reason: 'x', displayName: null, departmentId: null, roleLabel: null, ...over });
@@ -353,7 +353,7 @@ describe('membership — reconciliation plan (exact email, 12 people)', () => {
     const report = analyse(input(clone()), '127.0.0.1', true);
     expect(TARGETS).toHaveLength(12);
     expect(report.rows).toHaveLength(12);
-    expect(report.totals).toMatchObject({ planned: 9, alreadyCurrent: 0, deferred: 2, unresolved: 1, toRemove: 0, blocked: 0, finalExpectedActiveMembers: 9, usersWhoseGlobalFieldsWouldChange: 0 });
+    expect(report.totals).toMatchObject({ planned: 8, alreadyCurrent: 1, deferred: 2, unresolved: 1, toRemove: 0, blocked: 0, finalExpectedActiveMembers: 9, usersWhoseGlobalFieldsWouldChange: 0 });
     expect(report.pendingOnboarding).toEqual(['Mitali Kamble']);
     expect(report.globallyInactiveDeferred.sort()).toEqual(['Ajay Singh', 'Gunjan Ranglani']);
     const mitali = row(report, 'Mitali Kamble');
@@ -368,7 +368,10 @@ describe('membership — reconciliation plan (exact email, 12 people)', () => {
     expect(row(report, 'Snehal Pokharkar').crmDisplayName).toBe('Snehal Pokharkar');
     expect(row(report, 'Vaishnavi Bhandarkawthekar').account!.email).toBe('Vaishnavi@technoedgels.com');
     expect(row(report, 'Vaishnavi Bhandarkawthekar').crmDisplayName).toBe('Vaishnavi Bhandarkawthekar');
-    expect(row(report, 'Subrat Admin').crmDisplayName).toBe('Subrat Admin');
+    expect(row(report, 'Guru Thanumoorthy').account).toMatchObject({ id: GURU, email: 'Guru.Thanumoorthy@technoedgels.com', globalRole: 'SUPER_ADMIN' });
+    expect(row(report, 'Guru Thanumoorthy').crmDisplayName).toBeNull(); // the real Apex name is shown, never a hardcoded label
+    expect(row(report, 'Guru Thanumoorthy').willChange).toBe(false); // the bootstrap row is already exact
+    expect(TARGETS.map((t) => t.email.toLowerCase())).not.toContain('subrat@technoedgels.com');
     expect(JSON.stringify(report)).not.toMatch(/technointern604/);
   });
 
@@ -429,9 +432,9 @@ describe('membership — reconciliation plan (exact email, 12 people)', () => {
 
   it('a role mismatch, a missing required administrator or a missing department blocks the apply', () => {
     const mismatch = clone().map((x) => (x.email === 'pavan.lalwani@technoedgels.com' ? { ...x, role: 'EMPLOYEE' } : x));
-    expect(preflight(input(mismatch), 'subrat@technoedgels.com').blockers.join('|')).toMatch(/Pavan Lalwani: ROLE_MISMATCH/);
-    const noSubrat = clone().filter((x) => x.email !== 'subrat@technoedgels.com');
-    expect(preflight(input(noSubrat, []), 'pavan.lalwani@technoedgels.com').blockers.join('|')).toMatch(/Subrat Admin: NOT_FOUND/);
+    expect(preflight(input(mismatch), 'guru.thanumoorthy@technoedgels.com').blockers.join('|')).toMatch(/Pavan Lalwani: ROLE_MISMATCH/);
+    const noGuru = clone().filter((x) => x.email.toLowerCase() !== 'guru.thanumoorthy@technoedgels.com');
+    expect(preflight(input(noGuru, []), 'pavan.lalwani@technoedgels.com').blockers.join('|')).toMatch(/Guru Thanumoorthy: NOT_FOUND/);
     const noDept = { ...input(clone()), departments: dept.filter((d) => d.id !== TRAINING) };
     expect(analyse(noDept, '', true).blockers.join('|')).toMatch(/DEPARTMENT_NOT_FOUND/);
   });
@@ -460,12 +463,12 @@ describe('membership — reconciliation script (real service composition over an
     mk('Snehal P', 'Snehal.P@technoedgels.com', 'EMPLOYEE', 'Corporate Training'),
     mk('Vaishnavi', 'Vaishnavi@technoedgels.com', 'EMPLOYEE', 'Corporate Training'),
     mk('Pavan Lalwani', 'pavan.lalwani@technoedgels.com', 'ADMIN', 'Company / Operations'),
-    mk('Subrat SuperAdmin', 'subrat@technoedgels.com', 'SUPER_ADMIN', 'Company / Operations'),
+    mk('Guru Ragvesh Thanumoorthy', 'Guru.Thanumoorthy@technoedgels.com', 'SUPER_ADMIN', 'AI and R&D'),
     mk('Komal', 'finance@technoedgels.com', 'ADMIN', 'Company / Operations'),
     mk('Shubham Suryawanshi', 'hr@technoedgels.com', 'ADMIN', 'Company / Operations'),
     mk('Snehal Intern', 'technointern604@outlook.com', 'INTERN', 'Corporate Training'),
   ];
-  const SUBRAT = 'id-subrat@technoedgels.com';
+  const GURU = 'id-guru.thanumoorthy@technoedgels.com';
   const member = (userId: string, reason: string, over: any = {}) => ({ userId, state: 'ACTIVE', displayName: null, departmentId: null, roleLabel: null, reason, activatedAt: NOW, removedAt: null, removalReason: null, ...over });
 
   /**
@@ -478,7 +481,7 @@ describe('membership — reconciliation script (real service composition over an
       users: us.map((x) => ({ id: x.id, isActive: x.isActive, isSystemAccount: false, role: { name: x.role } })),
       departments: dept,
       members: opts.members ?? [
-        member(SUBRAT, 'Bootstrap: existing active SUPER_ADMIN'),
+        member(GURU, 'Bootstrap: existing active SUPER_ADMIN'),
         member('id-finance@technoedgels.com', 'Added by hand'),
         member('id-hr@technoedgels.com', 'Bootstrap: existing active SUPER_ADMIN'),
         member('id-technointern604@outlook.com', 'Approved CRM roster'),
@@ -499,14 +502,14 @@ describe('membership — reconciliation script (real service composition over an
     jest.spyOn(prisma, '$transaction').mockImplementation((async (fn: any) => fn(rawTx)) as any);
     return { ...db, prisma, rawTx };
   }
-  const opts = (apply: boolean) => ({ apply, actorEmail: 'subrat@technoedgels.com' });
+  const opts = (apply: boolean) => ({ apply, actorEmail: 'guru.thanumoorthy@technoedgels.com' });
   afterEach(() => jest.restoreAllMocks());
 
   it('is a dry run by default: it plans additions and removals and writes nothing', async () => {
     const w = world();
     const report = await run(w.prisma, parseArgs([]));
     expect(report.mode).toBe('DRY_RUN');
-    expect(report.counts).toMatchObject({ planned: 9, changed: 0, removalsPlanned: 3, removed: 0, failed: 0, deferred: 2, unresolved: 1, finalExpectedActiveMembers: 9 });
+    expect(report.counts).toMatchObject({ planned: 8, changed: 0, removalsPlanned: 3, removed: 0, failed: 0, deferred: 2, unresolved: 1, finalExpectedActiveMembers: 9 });
     expect(report.removalsPlanned.map((r) => r.email).sort()).toEqual(['finance@technoedgels.com', 'hr@technoedgels.com', 'technointern604@outlook.com']);
     expect(w.audits).toHaveLength(0);
     expect(w.members.filter((m) => m.state === 'ACTIVE')).toHaveLength(4);
@@ -516,7 +519,7 @@ describe('membership — reconciliation script (real service composition over an
     const w = world();
     const report = await run(w.prisma, opts(true));
     expect(report.failed).toBeNull();
-    expect(report.counts).toMatchObject({ planned: 9, changed: 9, removalsPlanned: 3, removed: 3, failed: 0, notAttempted: 0 });
+    expect(report.counts).toMatchObject({ planned: 8, changed: 8, removalsPlanned: 3, removed: 3, failed: 0, notAttempted: 0 });
     const active = w.members.filter((m) => m.state === 'ACTIVE').map((m) => m.userId).sort();
     expect(active).toHaveLength(9);
     expect(active).not.toContain('id-finance@technoedgels.com');
@@ -527,7 +530,7 @@ describe('membership — reconciliation script (real service composition over an
     expect(w.audits.filter((a) => a.action === 'MEMBER_UPDATED').every((a) => a.reason === ALIGNMENT_REASON)).toBe(true);
     expect(w.audits.filter((a) => a.action === 'MEMBER_ADDED' || a.action === 'MEMBER_REACTIVATED').every((a) => a.reason === RECONCILIATION_REASON)).toBe(true);
     expect(w.audits.filter((a) => a.action === 'MEMBER_REMOVED').every((a) => a.reason === RECONCILIATION_REMOVAL_REASON)).toBe(true);
-    expect(w.members.find((m) => m.userId === SUBRAT)).toMatchObject({ state: 'ACTIVE', displayName: 'Subrat Admin', departmentId: null });
+    expect(w.members.find((m) => m.userId === GURU)).toMatchObject({ state: 'ACTIVE', displayName: null, departmentId: null });
     expect(w.members.find((m) => m.userId === 'id-vaishnavi@technoedgels.com')).toMatchObject({ displayName: 'Vaishnavi Bhandarkawthekar', departmentId: TRAINING });
     expect(w.members.some((m) => ['id-ajay.singh@technoedgels.com', 'id-gunjan.ranglani@technoedgels.com'].includes(m.userId))).toBe(false);
     expect(w.tx.user.update).toBeUndefined(); // global accounts are never written
@@ -543,7 +546,7 @@ describe('membership — reconciliation script (real service composition over an
   });
 
   it('apply clears a stale CRM department and display name through the service (explicit null)', async () => {
-    const w = world({ members: [member(SUBRAT, 'Bootstrap', { displayName: 'Subrat Admin' }), member('id-pavan.lalwani@technoedgels.com', 'Approved', { departmentId: SALES }), member('id-harshal.tilekar@technoedgels.com', 'Approved', { departmentId: SALES, displayName: 'Old Name' })] });
+    const w = world({ members: [member(GURU, 'Bootstrap', { displayName: 'Old Admin Label' }), member('id-pavan.lalwani@technoedgels.com', 'Approved', { departmentId: SALES }), member('id-harshal.tilekar@technoedgels.com', 'Approved', { departmentId: SALES, displayName: 'Old Name' })] });
     const report = await run(w.prisma, opts(true));
     expect(report.failed).toBeNull();
     expect(w.members.find((m) => m.userId === 'id-pavan.lalwani@technoedgels.com')!.departmentId).toBeNull();
@@ -562,7 +565,7 @@ describe('membership — reconciliation script (real service composition over an
   });
 
   it('refuses to start when the required administrator is unavailable, so nothing is removed', async () => {
-    const users = baseUsers().map((x) => (x.email === 'subrat@technoedgels.com' ? { ...x, isActive: false } : x));
+    const users = baseUsers().map((x) => (x.email.toLowerCase() === 'guru.thanumoorthy@technoedgels.com' ? { ...x, isActive: false } : x));
     const w = world({ users });
     const report = await run(w.prisma, opts(true));
     expect(report.blockers.join('|')).toMatch(/required administrator|actor must be an active/);
@@ -571,7 +574,7 @@ describe('membership — reconciliation script (real service composition over an
 
   it('an actor who is not an ACTIVE member cannot run it', async () => {
     const w = world({ members: [member('id-finance@technoedgels.com', 'x')] });
-    const report = await run(w.prisma, { apply: true, actorEmail: 'subrat@technoedgels.com' });
+    const report = await run(w.prisma, { apply: true, actorEmail: 'guru.thanumoorthy@technoedgels.com' });
     expect(report.blockers.join('|')).toMatch(/actor must already be an ACTIVE Sales CRM member/);
     expect(w.audits).toHaveLength(0);
   });
@@ -586,7 +589,7 @@ describe('membership — reconciliation script (real service composition over an
     const report = await run(w.prisma, opts(true));
     expect(report.failed).toEqual({ target: 'Sushant Gire', message: 'simulated failure' });
     expect(report.applied.map((a) => a.crmName)).toEqual(['Harshal Tilekar', 'Sumedh Sadaphal']);
-    expect(report.notAttempted).toEqual(['Tejas Kadam', 'Krunal Mehta', 'Snehal Pokharkar', 'Vaishnavi Bhandarkawthekar', 'Pavan Lalwani', 'Subrat Admin', 'finance@technoedgels.com', 'hr@technoedgels.com', 'technointern604@outlook.com']);
+    expect(report.notAttempted).toEqual(['Tejas Kadam', 'Krunal Mehta', 'Snehal Pokharkar', 'Vaishnavi Bhandarkawthekar', 'Pavan Lalwani', 'finance@technoedgels.com', 'hr@technoedgels.com', 'technointern604@outlook.com']);
     expect(report.counts).toMatchObject({ failed: 1, removed: 0 });
     expect(w.members.find((m) => m.userId === 'id-finance@technoedgels.com')!.state).toBe('ACTIVE');
   });
@@ -596,8 +599,23 @@ describe('membership — reconciliation script (real service composition over an
     const removeSpy = jest.spyOn(SalesCrmMembershipService.prototype, 'remove');
     await run(w.prisma, opts(true));
     expect(removeSpy).toHaveBeenCalledTimes(3);
-    expect(w.members.find((m) => m.userId === SUBRAT)!.state).toBe('ACTIVE');
-    expect(w.members.some((m) => m.state === 'ACTIVE' && ['id-pavan.lalwani@technoedgels.com', SUBRAT].includes(m.userId))).toBe(true);
+    expect(w.members.find((m) => m.userId === GURU)!.state).toBe('ACTIVE');
+    expect(w.members.some((m) => m.state === 'ACTIVE' && ['id-pavan.lalwani@technoedgels.com', GURU].includes(m.userId))).toBe(true);
+  });
+
+  it('run target: loopback always; a remote host only with the exact write approval; production never; no credential echoed', () => {
+    const STAGING = 'postgresql://u:SECRETPASS@dpg-db2v0som7kps73ceebd0-a/apex_db';
+    const PROD = 'postgresql://u:SECRETPASS@dpg-d8259omk1jcs73e37fbg-a.oregon-postgres.render.com/apex_db';
+    expect(assertReconcileTarget('postgresql://u:p@127.0.0.1:5433/db', {})).toEqual({ host: '127.0.0.1', local: true });
+    expect(() => assertReconcileTarget(STAGING, {})).toThrow(/needs SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL/);
+    expect(() => assertReconcileTarget(STAGING, { SALES_CRM_RECONCILE_REMOTE_APPROVAL: 'approved:dpg-db2v0som7kps73ceebd0-a' })).toThrow(/needs/); // the read approval is not enough
+    expect(() => assertReconcileTarget(STAGING, { SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL: 'approved-write:some-other-host' })).toThrow(/needs/);
+    expect(assertReconcileTarget(STAGING, { SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL: 'approved-write:dpg-db2v0som7kps73ceebd0-a' })).toEqual({ host: 'dpg-db2v0som7kps73ceebd0-a', local: false });
+    expect(() => assertReconcileTarget(PROD, { SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL: 'approved-write:dpg-d8259omk1jcs73e37fbg-a.oregon-postgres.render.com' })).toThrow(/production database/);
+    expect(() => assertReconcileTarget('postgresql://u:SECRETPASS@dpg-d8259omk1jcs73e37fbg-a/apex_db', { SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL: 'approved-write:dpg-d8259omk1jcs73e37fbg-a' })).toThrow(/production database/);
+    let message = '';
+    try { assertReconcileTarget(STAGING, {}); } catch (e: any) { message = e.message; }
+    expect(message).not.toMatch(/SECRETPASS|dpg-db2v0som7kps73ceebd0-a/);
   });
 
   it('is local-only: every non-loopback database is refused, and no environment variable can change that', () => {
@@ -612,12 +630,37 @@ describe('membership — reconciliation script (real service composition over an
     expect(message).not.toMatch(/SECRETPASS|user/);
   });
 
+  it('2026-11-25 transfer: a former Subrat ACTIVE membership is moved to REMOVED with an audit row; Guru and the others are untouched', async () => {
+    const subrat = mk('Subrat SuperAdmin', 'subrat@technoedgels.com', 'SUPER_ADMIN', 'Company / Operations');
+    const w = world({ users: [...baseUsers(), subrat], members: [member(GURU, 'Bootstrap: existing active SUPER_ADMIN'), member(subrat.id, 'Approved administrator (corrective migration)', { displayName: 'Subrat Admin' })] });
+    const plan = await run(w.prisma, opts(false));
+    expect(plan.removalsPlanned).toEqual([{ email: 'subrat@technoedgels.com', globalRole: 'SUPER_ADMIN', originalReason: 'Approved administrator (corrective migration)' }]);
+    const report = await run(w.prisma, opts(true));
+    expect(report.failed).toBeNull();
+    expect(w.members.find((m) => m.userId === subrat.id)).toMatchObject({ state: 'REMOVED', displayName: 'Subrat Admin', removalReason: RECONCILIATION_REMOVAL_REASON }); // row and history kept
+    expect(w.audits.filter((a) => a.userId === subrat.id).map((a) => a.action)).toEqual(['MEMBER_REMOVED']);
+    expect(w.audits.some((a) => a.userId === GURU)).toBe(false);
+    expect(w.members.find((m) => m.userId === GURU)).toMatchObject({ state: 'ACTIVE', displayName: null });
+  });
+
+  it('2026-11-25 transfer: a REMOVED Guru membership is reactivated with an audit row, and a second run changes nothing', async () => {
+    const w = world({ members: [member(GURU, 'old', { state: 'REMOVED', removedAt: NOW, removalReason: 'x' }), member('id-pavan.lalwani@technoedgels.com', 'Approved')] });
+    const report = await run(w.prisma, { apply: true, actorEmail: 'pavan.lalwani@technoedgels.com' });
+    expect(report.failed).toBeNull();
+    expect(w.members.find((m) => m.userId === GURU)).toMatchObject({ state: 'ACTIVE', displayName: null });
+    expect(w.audits.filter((a) => a.userId === GURU).map((a) => a.action)).toEqual(['MEMBER_REACTIVATED']);
+    const count = w.audits.length;
+    await run(w.prisma, opts(true));
+    expect(w.audits).toHaveLength(count);
+  });
+
   it('accepts no credentials, remote or unknown flags', () => {
     expect(() => parseArgs(['--password=hunter2'])).toThrow(/refused option/);
     expect(() => parseArgs(['--password=hunter2'])).not.toThrow(/hunter2/);
     expect(() => parseArgs(['--allow-remote'])).toThrow(/refused option/);
     expect(() => parseArgs(['--force'])).toThrow(/Unknown/);
-    expect(parseArgs(['--apply', '--actor-email=Subrat@TechnoEdgeLS.com'])).toEqual({ apply: true, actorEmail: 'subrat@technoedgels.com' });
+    expect(parseArgs(['--apply', '--actor-email=Pavan.Lalwani@TechnoEdgeLS.com'])).toEqual({ apply: true, actorEmail: 'pavan.lalwani@technoedgels.com' });
+    expect(parseArgs([])).toEqual({ apply: false, actorEmail: 'guru.thanumoorthy@technoedgels.com' }); // Guru is the default actor, not Subrat
   });
 });
 

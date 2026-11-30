@@ -43,7 +43,7 @@ import { SalesCrmAuthorizationService } from '../src/modules/business/sales-crm/
 import { SalesCrmMembershipService } from '../src/modules/business/sales-crm/access/sales-crm-membership.service';
 import { composeUsersService } from './sales-crm-reactivate-runner';
 import { composeAuthorization } from './sales-crm-access-profile-reconcile';
-import { hostOf, isLoopback } from './sales-crm-membership-dry-run';
+import { APPROVED_CRM_ADMINISTRATOR_EMAIL, hostOf, isLoopback } from './sales-crm-membership-dry-run';
 
 export const TARGET = {
   email: 'mitali.kamble@technoedgels.com',
@@ -54,7 +54,7 @@ export const TARGET = {
   functions: ['PRE_SALES'],
 } as const;
 export const ONBOARDING_REASON = 'Sales CRM onboarding: Mitali Kamble (EMPLOYEE, Sales & Delivery, PRE_SALES) approved 2026-11-23';
-const DEFAULT_ACTOR_EMAIL = 'subrat@technoedgels.com';
+const DEFAULT_ACTOR_EMAIL = APPROVED_CRM_ADMINISTRATOR_EMAIL;
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 const MAX_DAYS_AFTER_JOINING = 2; // the 3-day unreported-absence rule cannot be triggered by days before she was tracked
 

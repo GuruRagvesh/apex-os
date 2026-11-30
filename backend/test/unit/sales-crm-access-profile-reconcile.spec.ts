@@ -27,7 +27,7 @@ const SEEDS: Seed[] = [
   { email: 'krunal.mehta@technoedgels.com', role: 'MANAGER', globalDept: CT, crmDept: CT },
   { email: 'pavan.lalwani@technoedgels.com', role: 'ADMIN', globalDept: OPS, crmDept: null },
   { email: 'snehal.p@technoedgels.com', role: 'EMPLOYEE', globalDept: SD, crmDept: SD, profileFunctions: ['CLIENT_MEETING', 'FOLLOW_UP', 'PRE_SALES', 'SOURCING'] },
-  { email: 'subrat@technoedgels.com', role: 'SUPER_ADMIN', globalDept: OPS, crmDept: null },
+  { email: 'guru.thanumoorthy@technoedgels.com', role: 'SUPER_ADMIN', globalDept: OPS, crmDept: null },
   { email: 'sumedh.sadaphal@technoedgels.com', role: 'TEAM_LEAD', globalDept: SD, crmDept: SD },
   { email: 'sushant.gire@technoedgels.com', role: 'EMPLOYEE', globalDept: SD, crmDept: SD },
   { email: 'tejas.kadam@technoedgels.com', role: 'MANAGER', globalDept: OPS, crmDept: SD, extraManaged: [CT, OPS] },
@@ -55,7 +55,7 @@ function snapshot(seeds: Seed[] = SEEDS, over: { profiles?: Record<string, Entit
   }
   return { accounts, memberships, departments: DEPARTMENTS, loaded, managedDepartmentNames: managed, now: NOW };
 }
-const options = (over: Partial<ReconcileOptions> = {}): ReconcileOptions => ({ apply: false, actorEmail: 'subrat@technoedgels.com', ...over });
+const options = (over: Partial<ReconcileOptions> = {}): ReconcileOptions => ({ apply: false, actorEmail: 'guru.thanumoorthy@technoedgels.com', ...over });
 const person = (plan: ReturnType<typeof planProfiles>, email: string) => plan.people.find((p) => p.email === email)!;
 
 describe('access-profile reconciliation — arguments and safety', () => {
@@ -78,7 +78,7 @@ describe('access-profile reconciliation — arguments and safety', () => {
     const fn = Object.fromEntries(PROFILE_TARGETS.map((t) => [t.email.split('@')[0], t.functions]));
     expect(fn).toEqual({
       'ajay.singh': ['PRE_SALES', 'SOURCING'], 'gunjan.ranglani': ['PRE_SALES'], 'harshal.tilekar': ['PRE_SALES'], 'krunal.mehta': ['LEADERSHIP'], 'pavan.lalwani': null,
-      'snehal.p': ['PRE_SALES', 'SOURCING'], subrat: null, 'sumedh.sadaphal': ['CLIENT_MEETING', 'DEAL_CLOSING', 'FOLLOW_UP', 'LEADERSHIP', 'PRE_SALES', 'SALES'],
+      'snehal.p': ['PRE_SALES', 'SOURCING'], 'guru.thanumoorthy': null, 'sumedh.sadaphal': ['CLIENT_MEETING', 'DEAL_CLOSING', 'FOLLOW_UP', 'LEADERSHIP', 'PRE_SALES', 'SALES'],
       'sushant.gire': ['DELIVERY_OPERATION', 'PRE_SALES', 'SOURCING'], 'tejas.kadam': ['LEADERSHIP'], vaishnavi: ['PRE_SALES', 'SOURCING'], 'mitali.kamble': ['PRE_SALES'],
     });
   });
@@ -101,7 +101,7 @@ describe('access-profile reconciliation — plan', () => {
     expect(plan.blockers).toEqual([]);
     const statuses = Object.fromEntries(plan.people.map((p) => [p.email.split('@')[0], p.status]));
     expect(statuses).toEqual({
-      'ajay.singh': 'READY', 'gunjan.ranglani': 'READY', 'harshal.tilekar': 'READY', 'krunal.mehta': 'READY', 'pavan.lalwani': 'SKIP_ADMIN', 'snehal.p': 'READY', subrat: 'SKIP_ADMIN',
+      'ajay.singh': 'READY', 'gunjan.ranglani': 'READY', 'harshal.tilekar': 'READY', 'krunal.mehta': 'READY', 'pavan.lalwani': 'SKIP_ADMIN', 'snehal.p': 'READY', 'guru.thanumoorthy': 'SKIP_ADMIN',
       'sumedh.sadaphal': 'READY', 'sushant.gire': 'READY', 'tejas.kadam': 'READY', vaishnavi: 'READY', 'mitali.kamble': 'PENDING_ONBOARDING',
     });
     expect(person(plan, 'mitali.kamble@technoedgels.com').accountId).toBeNull();
@@ -175,9 +175,23 @@ describe('access-profile reconciliation — plan', () => {
     expect(plan.people.filter((p) => p.status === 'ALREADY_CURRENT')).toHaveLength(9);
   });
 
+  it('a globally inactive approved person (Ajay before reactivation) is DEFERRED: nothing is written for them and nobody else is blocked', () => {
+    const s = snapshot();
+    const plan = planProfiles({ ...s, accounts: s.accounts.map((a) => (a.email.startsWith('ajay') ? { ...a, isActive: false } : a)) }, options());
+    expect(person(plan, 'ajay.singh@technoedgels.com')).toMatchObject({ status: 'DEFERRED_INACTIVE', blockers: [] });
+    expect(plan.people.filter((p) => p.status === 'BLOCKED')).toEqual([]);
+    expect(person(plan, 'harshal.tilekar@technoedgels.com').status).toBe('READY');
+  });
+
+  it('Gunjan with no account (staging) is pending onboarding, not a blocker', () => {
+    const s = snapshot();
+    const plan = planProfiles({ ...s, accounts: s.accounts.filter((a) => !a.email.startsWith('gunjan')) }, options());
+    expect(person(plan, 'gunjan.ranglani@technoedgels.com').status).toBe('PENDING_ONBOARDING');
+    expect(plan.people.filter((p) => p.status === 'BLOCKED')).toEqual([]);
+  });
+
   it.each([
     ['an ambiguous email', (s: Snapshot) => ({ ...s, accounts: [...s.accounts, { ...s.accounts[0], id: 'dup', email: s.accounts[0].email.toUpperCase() }] }), /more than one account/],
-    ['an inactive account', (s: Snapshot) => ({ ...s, accounts: s.accounts.map((a) => (a.email.startsWith('ajay') ? { ...a, isActive: false } : a)) }), /globally inactive/],
     ['a missing membership', (s: Snapshot) => ({ ...s, memberships: s.memberships.filter((m) => m.userId !== idOf('ajay.singh@technoedgels.com')) }), /no ACTIVE Sales CRM membership/],
     ['a removed membership', (s: Snapshot) => ({ ...s, memberships: s.memberships.map((m) => (m.userId === idOf('ajay.singh@technoedgels.com') ? { ...m, state: 'REMOVED' } : m)) }), /no ACTIVE Sales CRM membership/],
     ['a role mismatch', (s: Snapshot) => ({ ...s, accounts: s.accounts.map((a) => (a.email.startsWith('krunal') ? { ...a, role: 'EMPLOYEE' } : a)) }), /role mismatch/],
@@ -205,7 +219,7 @@ describe('access-profile reconciliation — plan', () => {
 
   it('refuses an actor who is not an active administrator member', () => {
     expect(planProfiles(snapshot(), options({ actorEmail: 'ajay.singh@technoedgels.com' })).blockers.join('|')).toMatch(/active ADMIN or SUPER_ADMIN/);
-    const noMember = snapshot(SEEDS, { memberships: snapshot().memberships.filter((m) => m.userId !== idOf('subrat@technoedgels.com')) });
+    const noMember = snapshot(SEEDS, { memberships: snapshot().memberships.filter((m) => m.userId !== idOf('guru.thanumoorthy@technoedgels.com')) });
     expect(planProfiles(noMember, options()).blockers.join('|')).toMatch(/ACTIVE Sales CRM member/);
   });
 
@@ -316,7 +330,7 @@ describe('access-profile reconciliation — execution through the real administr
     expect(fn('sushant.gire@technoedgels.com')).toEqual(['DELIVERY_OPERATION', 'PRE_SALES', 'SOURCING']);
     expect(fn('vaishnavi@technoedgels.com')).toEqual(['PRE_SALES', 'SOURCING']);
     expect(w.store.has(idOf('pavan.lalwani@technoedgels.com'))).toBe(false);
-    expect(w.store.has(idOf('subrat@technoedgels.com'))).toBe(false);
+    expect(w.store.has(idOf('guru.thanumoorthy@technoedgels.com'))).toBe(false);
     for (const [userId, profile] of w.store.entries()) {
       const scoped = userId === idOf('tejas.kadam@technoedgels.com') || userId === idOf('sumedh.sadaphal@technoedgels.com');
       expect(profile).toMatchObject({ mode: 'DERIVED', scopeLevel: scoped ? 'DEPARTMENT' : null });
@@ -328,7 +342,7 @@ describe('access-profile reconciliation — execution through the real administr
     expect(new Set(w.audits.map((a) => a.reason ?? null))).toEqual(new Set([PROFILE_RECONCILIATION_REASON, SCOPE_RECONCILIATION_REASON])); // documented reasons only
     expect(w.audits.filter((a) => a.reason === SCOPE_RECONCILIATION_REASON)).toHaveLength(2); // exactly Tejas and Sumedh
     expect([...w.store.entries()].every(([userId, p]) => p.reason === (userId === idOf('tejas.kadam@technoedgels.com') || userId === idOf('sumedh.sadaphal@technoedgels.com') ? SCOPE_RECONCILIATION_REASON : PROFILE_RECONCILIATION_REASON))).toBe(true);
-    expect(w.audits.every((a) => a.actorId === idOf('subrat@technoedgels.com'))).toBe(true);
+    expect(w.audits.every((a) => a.actorId === idOf('guru.thanumoorthy@technoedgels.com'))).toBe(true);
     spies.forEach((spy) => expect(spy).not.toHaveBeenCalled());
     expect(w.tx.salesCrmMember.update).not.toHaveBeenCalled();
     expect(w.tx.department.update).not.toHaveBeenCalled();
