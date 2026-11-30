@@ -17,7 +17,6 @@ import { APP_NAME } from '@apex/sales-crm-shared';
 import styles from '../styles/shell.module.css';
 import { CRM_ROUTES, canOpenRoute, isRouteLive, seesUnmigratedPreview, type CrmEntitlementLike } from '../lib/crm-routes';
 import {
-  BarChart3,
   LayoutDashboard,
   Target,
   ClipboardList,
@@ -41,7 +40,6 @@ const ICONS: Record<string, typeof LayoutDashboard> = {
   '/sales-crm/clients': Building2,
   '/sales-crm/trainers': GraduationCap,
   '/sales-crm/database': Database,
-  '/sales-crm/analytics': BarChart3,
   '/sales-crm/settings': Settings,
 };
 
@@ -60,7 +58,8 @@ export const BACK_TO_APEX_HREF = '/dashboard';
 
 export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, entitlement = null }: SidebarProps) {
   const pathname = usePathname();
-  const [pipelineOpen, setPipelineOpen] = useState(true);
+  // Pipeline starts collapsed on every render, including on the Clients page; the person expands it when they need it.
+  const [pipelineOpen, setPipelineOpen] = useState(false);
   // Only pages the backend entitlement allows. Unmigrated pages are marked.
   const preview = seesUnmigratedPreview(entitlement);
   const items = CRM_ROUTES.filter((r) => canOpenRoute(r, entitlement)).map((r) => ({ ...r, icon: ICONS[r.href] ?? LayoutDashboard, pending: !isRouteLive(r) }));
@@ -170,7 +169,9 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, e
       {/* Footer */}
       <div className={styles['sidebar-footer']}>
         <div className={styles['sidebar-footer-divider']} />
-        <p className={styles['sidebar-footer-text']}>{APP_NAME} · All workspace pages live on Apex OS</p>
+        <p className={styles['sidebar-footer-text']} title={`${APP_NAME} · All workspace pages live on Apex OS`}>
+          {APP_NAME} · All workspace pages live on Apex OS
+        </p>
       </div>
     </aside>
   );

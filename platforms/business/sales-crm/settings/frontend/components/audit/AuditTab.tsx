@@ -66,7 +66,7 @@ export default function AuditTab({ userId }: { userId: string }) {
                   <td data-label="Who">{safePersonName(item.actor.name)}{item.actor.kind === "legacy" ? " (former CRM)" : ""}</td>
                   <td data-label="Action">{item.actionLabel}{item.source === "legacy" && <span className={`${ui["ui-badge"]} ${ui["ui-badge-info"]} ${styles["wp18-inline-badge"]}`}>Former CRM</span>}</td>
                   <td data-label="Record">{recordTypeLabel(item.entityType)}</td>
-                  <td><button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${styles["wp18-touch"]}`} onClick={() => setOpenId(item.recordId)} aria-label={`View details of ${item.actionLabel} at ${formatWhen(item.occurredAt)}`}>View</button></td>
+                  <td><button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["wp18-touch"]}`} onClick={() => setOpenId(item.recordId)} aria-label={`View details of ${item.actionLabel} at ${formatWhen(item.occurredAt)}`}>View</button></td>
                 </tr>
               ))}
             </tbody>

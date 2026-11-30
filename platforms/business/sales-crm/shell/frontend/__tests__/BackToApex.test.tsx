@@ -3,7 +3,7 @@
  */
 import { readFileSync } from "fs";
 import { join } from "path";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Sidebar, { BACK_TO_APEX_HREF } from "../components/Sidebar";
 import { CRM_ROUTES, canOpenRoute } from "../lib/crm-routes";
@@ -108,6 +108,9 @@ describe("Back to Apex: module gating is unchanged", () => {
   it("shows exactly the modules the entitlement allows, and the control never appears inside the module list", () => {
     const { aside } = mount(false);
     const nav = within(aside).getByRole("navigation", { name: "Sales CRM pages" });
+    // Pipeline starts collapsed; open it so its Clients child is counted with the other permitted modules.
+    const pipeline = within(nav).queryByRole("button", { name: "Pipeline" });
+    if (pipeline) fireEvent.click(pipeline);
     const shown = within(nav).getAllByRole("link").map((a) => a.getAttribute("href"));
     expect(shown).toEqual(CRM_ROUTES.filter((route) => canOpenRoute(route, ENTITLEMENT)).map((route) => route.href));
     expect(shown).not.toContain("/dashboard");

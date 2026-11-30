@@ -139,8 +139,8 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
 
   if (!ready) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#050505' }} role="status" aria-live="polite">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: '#7c3aed' }} />
+      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#0A1228' }} role="status" aria-live="polite">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: '#7FA3F0' }} />
         <span className="sr-only">Checking your Sales CRM access…</span>
       </div>
     );
@@ -152,7 +152,7 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
       : describeNoAccess(entitlement);
     return (
       <GateCard
-        icon={entitlement?.status === 'SCHEDULED' ? <Clock size={24} style={{ color: '#a78bfa' }} /> : <ShieldAlert size={24} style={{ color: '#a78bfa' }} />}
+        icon={entitlement?.status === 'SCHEDULED' ? <Clock size={24} style={{ color: '#A9C1F8' }} /> : <ShieldAlert size={24} style={{ color: '#A9C1F8' }} />}
         title={copy.title}
         body={copy.body}
         action={state === 'error' ? { label: 'Try again', onClick: () => void refresh(user!.id) } : undefined}
@@ -193,7 +193,7 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
   } else if (route && !isRouteLive(route) && preview) {
     content = (
       <>
-        <div role="note" className="mx-4 mt-4 rounded-lg px-4 py-2 text-xs" style={{ background: 'rgba(234,179,8,0.12)', color: '#facc15', border: '1px solid rgba(234,179,8,0.3)' }}>
+        <div role="note" className="mx-4 mt-4 rounded-lg px-4 py-2 text-xs" style={{ background: 'var(--nb-brand-soft)', color: 'var(--color-text-primary)', border: '1px solid var(--nb-brand-soft-line)' }}>
           Admin preview: this page still shows the standalone CRM&apos;s local sample data and has not migrated to Apex OS. Do not treat it as live records.
         </div>
         {children}
@@ -208,22 +208,22 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
 
 function GateCard({ icon, title, body, action }: { icon: React.ReactNode; title: string; body: string; action?: { label: string; onClick: () => void } }) {
   return (
-    <div className="min-h-screen flex items-center justify-center p-6" style={{ backgroundColor: '#050505' }}>
-      <div role="alert" className="max-w-xl w-full rounded-2xl p-8 text-center space-y-4" style={{ backgroundColor: '#0F172A', border: '1px solid #1E293B' }}>
-        <div className="mx-auto w-12 h-12 rounded-full flex items-center justify-center" style={{ backgroundColor: 'rgba(139,92,246,0.12)' }}>
+    <div className="min-h-screen flex items-center justify-center p-6" style={{ backgroundColor: '#0A1228' }}>
+      <div role="alert" className="max-w-xl w-full rounded-2xl p-8 text-center space-y-4" style={{ backgroundColor: '#141F42', border: '1px solid #1B2F6E' }}>
+        <div className="mx-auto w-12 h-12 rounded-full flex items-center justify-center" style={{ backgroundColor: 'rgba(127,163,240,0.16)' }}>
           {icon}
         </div>
         <div>
           <h1 className="text-lg font-semibold text-white">{title}</h1>
-          <p className="text-sm mt-2" style={{ color: '#94a3b8' }}>{body}</p>
+          <p className="text-sm mt-2" style={{ color: '#D8DEEE' }}>{body}</p>
         </div>
         <div className="flex flex-wrap justify-center gap-3">
           {action && (
-            <button type="button" onClick={action.onClick} className="px-4 py-2 rounded-lg text-sm font-semibold text-white" style={{ border: '1px solid #334155' }}>
+            <button type="button" onClick={action.onClick} className="px-4 py-2 rounded-lg text-sm font-semibold text-white" style={{ border: '1px solid rgba(255,255,255,0.30)' }}>
               {action.label}
             </button>
           )}
-          <Link href="/dashboard" className="inline-flex justify-center px-4 py-2 rounded-lg text-sm font-semibold text-white transition-colors" style={{ backgroundColor: '#7c3aed' }}>
+          <Link href="/dashboard" className="inline-flex justify-center px-4 py-2 rounded-lg text-sm font-semibold text-white transition-colors" style={{ backgroundColor: '#2447B8' }}>
             Back to Apex OS Home
           </Link>
         </div>

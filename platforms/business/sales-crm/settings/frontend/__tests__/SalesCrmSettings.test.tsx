@@ -1,4 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { readFileSync } from "fs";
+import { join } from "path";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
@@ -73,6 +75,22 @@ beforeEach(() => {
 });
 
 describe("Sales CRM settings workspace (WP-18)", () => {
+  it("marks exactly one settings section as current and keeps the active contrast scoped", async () => {
+    renderSettings();
+    const profile = within(nav()).getByRole("button", { name: "Profile" });
+    expect(profile).toHaveAttribute("aria-current", "page");
+    const activity = within(nav()).getByRole("button", { name: "Activity Logs" });
+    expect(activity).not.toHaveAttribute("aria-current");
+    await userEvent.click(activity);
+    expect(activity).toHaveAttribute("aria-current", "page");
+    expect(profile).not.toHaveAttribute("aria-current");
+
+    const css = readFileSync(join(__dirname, "..", "styles", "settings.module.css"), "utf8");
+    expect(css).toMatch(/\.wp18-tab\[aria-current="page"\]\s*\{[^}]*background:\s*var\(--nb-brand\)[^}]*color:\s*var\(--nb-on-brand\)/);
+    expect(css).toMatch(/\.wp18-tab\[aria-current="page"\]:hover\s*\{[^}]*background:\s*var\(--nb-brand-hover\)/);
+    expect(css).not.toMatch(/\.wp18-tab\[aria-current="page"\][^{]*\{[^}]*!important/);
+  });
+
   it("is refused without either settings action and reads nothing", async () => {
     mockEntitlement = entitlement(["crm.workspace.open", "leads.view"]);
     renderSettings();
@@ -303,7 +321,7 @@ describe("Sales CRM settings workspace (WP-18)", () => {
     for (const heading of ["Outlook Email Integration", "WhatsApp Business", "Teams Internal Messaging"]) {
       expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument();
     }
-    expect(screen.getAllByText("Logged only — not sent")).toHaveLength(3);
+    expect(screen.queryByText("Logged only — not sent")).not.toBeInTheDocument();
     expect(screen.getAllByText("Not available in this build")).toHaveLength(3);
     expect(screen.queryByRole("button", { name: /connect/i })).toBeNull();
     expect(screen.queryByText(/MICROSOFT_|WEBHOOK|ACCESS_TOKEN|PHONE_NUMBER_ID/i)).toBeNull();

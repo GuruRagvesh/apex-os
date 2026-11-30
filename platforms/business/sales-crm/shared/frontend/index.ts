@@ -22,10 +22,20 @@ export type { SalesCrmDataMode } from './api/api-connector';
 
 // Shared state panels and the one request-error classifier used by the Leads screens.
 export { LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from './components/StatePanels';
+export { default as ProtectedValue, PROTECTED_MASK } from './components/ProtectedValue';
 export { classifyCrmError, crmErrorMessage } from './lib/crm-errors';
 export type { CrmError, CrmErrorKind } from './lib/crm-errors';
 export * from './lib/display-safe';
 export * from './lib/trainer-rate';
+// Mutation cache sync: this tab's own reconciled mutations are not re-downloaded when their realtime echo arrives.
+export {
+  SALES_CRM_LOCAL_ECHO_WINDOW_MS,
+  expectSalesCrmLocalEcho,
+  cancelSalesCrmLocalEcho,
+  salesCrmLocalEchoCovers,
+  clearSalesCrmLocalEchoes,
+  setSalesCrmLocalEchoClock,
+} from './lib/local-echo';
 export {
   SALES_CRM_SHELL_SEARCH_EVENT,
   dispatchSalesCrmShellSearch,

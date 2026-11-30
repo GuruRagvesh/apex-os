@@ -50,7 +50,7 @@ describe("lead calculations (client side, over the loaded and already redacted s
   });
 
   it("has no owner-option helper derived from the loaded leads: the Owner filter is fed by the server", async () => {
-    const module = await import("../lead-calculations");
-    expect((module as Record<string, unknown>).ownerOptionsFromLeads).toBeUndefined();
+    const calculationsModule = await import("../lead-calculations");
+    expect((calculationsModule as Record<string, unknown>).ownerOptionsFromLeads).toBeUndefined();
   });
 });

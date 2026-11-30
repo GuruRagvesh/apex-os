@@ -45,11 +45,19 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
   // hides what it already knows will be refused; the server still decides every request.
   const access = lead.access;
   const canEdit = Boolean(access?.canEdit) && actions.includes("leads.update");
-  const canLogActivity = Boolean(access?.canEdit) && actions.includes("leads.activity.create");
+  // Stage change: owner or Admin / Super Admin only (server: canChangeStage). Never implied by the shared-lead operations.
+  const canChangeStage = Boolean(access?.canChangeStage) && actions.includes("leads.update");
+  // Shared-lead operation: the server's per-lead canAddActivity capability is deliberately
+  // narrower than the broad leads.activity.create entitlement. It unlocks only an ordinary
+  // activity here and never a stage, note, message or call.
+  const canAddActivity = Boolean(access?.canAddActivity);
+  // Notes, messages and call logging keep their existing owner/manager/admin edit boundary. A shared-lead activity grant
+  // must never become a back door to those separate operations.
+  const canCommunicate = canEdit && actions.includes("leads.activity.create");
   // Ownership changes are immediate. The backend re-checks the action, lead scope and target eligibility.
   const canChangeOwner = actions.includes("leads.reassign") && Boolean(access?.canEdit) && !access?.isFormerOwner && ownerDirectory.length > 0;
   const canViewContacts = Boolean(access?.canViewContact);
-  const canLogCall = canLogActivity && canViewContacts && Boolean(lead.phone);
+  const canLogCall = canCommunicate && canViewContacts && Boolean(lead.phone);
 
   const initialAction = searchParams.get("action") === "add-activity";
   const [isActivityModalOpen, setActivityModalOpen] = useState(initialAction);
@@ -122,7 +130,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
   };
 
   const handleStageChangeClick = (newStage: LeadStage) => {
-    if (!canEdit) return;
+    if (!canChangeStage) return;
     expectedStage.current = lead.leadStage;
     setPendingStage(newStage);
     setPendingNoteOnly(false);
@@ -226,7 +234,9 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
       )}
       {!access?.isFormerOwner && access && !access.canEdit && (
         <div role="status" className={styles["lead-readonly-banner"]}>
-          This lead belongs to someone else. You can read it, but only its owner or an admin can change it.
+          {access.canAddActivity || access.canManageFollowups || access.canAddRequirement
+            ? "This lead belongs to someone else. You can add activities, follow-ups or requirements your access allows, but only its owner or an admin can change its stage or details."
+            : "This lead belongs to someone else. You can read it, but only its owner or an admin can change it."}
         </div>
       )}
       {actionError && !isActivityModalOpen && (
@@ -267,23 +277,29 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
                <Mail size={14} className={styles["lead-mr-2"]} /> Email
              </button>
            )}
-           {(canLogActivity || canEdit) && (
+           {(canAddActivity || canCommunicate || canChangeStage) && (
            <div className={styles["lead-relative"]}>
              <button ref={moreButtonRef} className={`${styles["lead-profile-action"]} ${styles["lead-profile-action-button"]}`} onClick={() => setShowMoreMenu(!showMoreMenu)}>
                 <MoreHorizontal size={14} className={styles["lead-mr-2"]} /> More
              </button>
              {showMoreMenu && (
                <div className={`${ui["ui-card"]} ${styles["lead-absolute"]} ${styles["lead-panel-more-menu"]}`}>
-                 <button className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]} ${styles["lead-w-full"]} ${styles["lead-text-left"]}`} onClick={() => { setPendingNoteOnly(false); setActivityModalOpen(true); }}>
-                   <ActivityIcon size={14} className={styles["lead-mr-2"]} /> Add Activity
-                 </button>
-                 <button className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]} ${styles["lead-w-full"]} ${styles["lead-text-left"]}`} onClick={() => { setPendingNoteOnly(true); setActivityModalOpen(true); }}>
-                   <Edit3 size={14} className={styles["lead-mr-2"]} /> Add Note
-                 </button>
-                 <button className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]} ${styles["lead-w-full"]} ${styles["lead-text-left"]}`} onClick={() => handleStageChangeClick(editLead.leadStage)}>
-                   <ActivityIcon size={14} className={styles["lead-mr-2"]} /> Change Stage
-                 </button>
-                 {canLogActivity && (
+                 {canAddActivity && (
+                   <button className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]} ${styles["lead-w-full"]} ${styles["lead-text-left"]}`} onClick={() => { setPendingStage(undefined); setPendingNoteOnly(false); setActivityModalOpen(true); }}>
+                     <ActivityIcon size={14} className={styles["lead-mr-2"]} /> Add Activity
+                   </button>
+                 )}
+                 {canCommunicate && (
+                   <button className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]} ${styles["lead-w-full"]} ${styles["lead-text-left"]}`} onClick={() => { setPendingStage(undefined); setPendingNoteOnly(true); setActivityModalOpen(true); }}>
+                     <Edit3 size={14} className={styles["lead-mr-2"]} /> Add Note
+                   </button>
+                 )}
+                 {canChangeStage && (
+                   <button className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]} ${styles["lead-w-full"]} ${styles["lead-text-left"]}`} onClick={() => handleStageChangeClick(editLead.leadStage)}>
+                     <ActivityIcon size={14} className={styles["lead-mr-2"]} /> Change Stage
+                   </button>
+                 )}
+                 {canCommunicate && (
                    <button className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]} ${styles["lead-w-full"]} ${styles["lead-text-left"]}`} onClick={() => { setShowMoreMenu(false); setShowMessage(true); }}>
                      <MessageSquare size={14} className={styles["lead-mr-2"]} /> Message (logged only)
                    </button>
@@ -306,7 +322,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
                 <span className={styles["lead-field-label"]}>Stage</span>
                 <select
                   className={`${ui["ui-select"]} ui-select-sm ${styles["lead-flex-1"]}`}
-                  disabled={!canEdit}
+                  disabled={!canChangeStage}
                   value={editLead.leadStage}
                   onChange={e => handleStageChangeClick(e.target.value as LeadStage)}
                 >

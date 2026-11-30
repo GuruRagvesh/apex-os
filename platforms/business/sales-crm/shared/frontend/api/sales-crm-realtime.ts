@@ -14,8 +14,11 @@
 //   4. `n` (the person is a recipient) refreshes the two bell queries; `p` asks for one generic toast.
 //   5. Two screens keep their data in component state, so they are told through a window event with no detail.
 //   6. Reconnect recovery: at most one CRM-wide refetch of active reads plus one entitlement refresh per 30 seconds.
+//   7. A resource this tab has just reconciled from its own mutation (see ../lib/local-echo) is left alone for a few
+//      seconds, so the echo of that mutation does not re-download every loaded lead. Every other resource still refreshes.
 
 import type { QueryClient } from '@tanstack/react-query';
+import { salesCrmLocalEchoCovers } from '../lib/local-echo';
 
 /** The five-field envelope the server sends and `useSocket` has already validated. */
 export interface SalesCrmRealtimeEnvelope {
@@ -76,6 +79,8 @@ export interface SalesCrmRealtimeOptions {
   setTimer?: (callback: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
   dispatchWindowEvent?: (name: string) => void;
+  /** Rule 7: of these resources, the ones this tab has already reconciled for `userId`. Defaults to the local-echo registry. */
+  locallyReconciled?: (userId: string, resources: ReadonlySet<string>) => ReadonlySet<string>;
 }
 
 export interface SalesCrmRealtime {
@@ -96,6 +101,7 @@ export function createSalesCrmRealtime(options: SalesCrmRealtimeOptions): SalesC
   const setTimer = options.setTimer ?? ((callback, ms) => setTimeout(callback, ms));
   const clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>));
   const dispatch = options.dispatchWindowEvent ?? defaultDispatch;
+  const locallyReconciled = options.locallyReconciled ?? ((id: string, resources: ReadonlySet<string>) => salesCrmLocalEchoCovers(id, resources));
 
   let disposed = false;
   let timer: unknown = null;
@@ -128,8 +134,9 @@ export function createSalesCrmRealtime(options: SalesCrmRealtimeOptions): SalesC
     const batch = pending;
     pending = fresh();
     if (!allowed()) return; // the person or their access changed while the batch waited
-    // One invalidation per affected query-key prefix, whichever topics named it.
-    for (const resource of batch.resources) invalidateResource(new Set([resource]));
+    // One invalidation per affected query-key prefix, whichever topics named it, except what this tab just reconciled (rule 7).
+    const reconciled: ReadonlySet<string> = batch.resources.size ? locallyReconciled(userId, batch.resources) : new Set<string>();
+    for (const resource of batch.resources) if (!reconciled.has(resource)) invalidateResource(new Set([resource]));
     for (const name of batch.local) dispatch(name);
     if (batch.bell) {
       void queryClient.invalidateQueries({ queryKey: ['notifications-count'] });
@@ -196,7 +203,6 @@ export const SALES_CRM_SAFE_PATHS: readonly string[] = [
   '/sales-crm/clients',
   '/sales-crm/trainers',
   '/sales-crm/database',
-  '/sales-crm/analytics',
   '/sales-crm/settings',
 ];
 /** Detail pages that take one opaque id: `/sales-crm/<segment>/<id>`. */

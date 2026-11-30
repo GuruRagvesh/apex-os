@@ -42,14 +42,14 @@ describe("RequirementDetail: facts and redaction", () => {
     expect(mockApi.get).toHaveBeenCalledWith("r1", expect.anything());
   });
 
-  it("writes Hidden where the server withheld a budget or a rate, never 0 or blank", async () => {
+  it("uses protected masks where the server withheld a budget or a rate, never 0 or blank", async () => {
     mockApi.get.mockResolvedValue(makeDetail({
       requirementBudget: null, trainerBudget: null, access: { canEdit: false, canMutateBudget: false, canContribute: false, canSource: false, canDeliver: false },
       trainers: [{ id: "m1", trainerId: "t1", status: "REVIEWING", rejectionReason: null, reviewedAt: null, proposedRate: null, approvedRate: null, trainer: { id: "t1", firstName: "Ravi", lastName: "Kumar", technologies: [], availability: "AVAILABLE" } }],
     }));
     renderWithQuery(<RequirementDetail requirementId="r1" />);
     await screen.findByRole("heading", { name: "AWS bootcamp", level: 1 });
-    expect(screen.getAllByText("Hidden").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getAllByRole("img", { name: "Protected information" }).length).toBeGreaterThanOrEqual(3);
     expect(screen.queryByText("₹0")).not.toBeInTheDocument();
   });
 
@@ -195,7 +195,7 @@ describe("RequirementDetail: sourcing and approval (D12-9)", () => {
     renderWithQuery(<RequirementDetail requirementId="r1" />);
     const section = await screen.findByRole("region", { name: "Trainer matches" });
     expect(await within(section).findByText(/#1 Maya Iyer/)).toBeInTheDocument();
-    expect(within(section).getByText("Hidden")).toBeInTheDocument();
+    expect(within(section).getByRole("img", { name: "Protected information" })).toHaveTextContent("******");
     await user.click(within(section).getAllByRole("button", { name: "Select" })[0]);
     await waitFor(() => expect(mockApi.selectTrainer).toHaveBeenCalledWith("r1", { trainerId: "t9" }));
     await user.click(within(section).getByRole("button", { name: "Recalculate" }));
@@ -265,7 +265,7 @@ describe("RequirementDetail: notes, activities, dialogs, account switch and revo
     mockApi.get.mockResolvedValue(makeDetail({ requirementBudget: null }));
     rerenderWithQuery(<RequirementDetail requirementId="r1" />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getAllByText("Hidden").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByRole("img", { name: "Protected information" }).length).toBeGreaterThan(0));
     expect(mockApi.get).toHaveBeenCalledTimes(2);
   });
 

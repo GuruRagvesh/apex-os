@@ -49,6 +49,7 @@ describe("the top-right position line", () => {
     mockUser = person({ designation: value, position: value });
     render(<Topbar onToggleMobile={jest.fn()} />);
     expect(pill()).toHaveTextContent("Position not set");
+    expect(pill().className).toMatch(/topbar-user-role-muted/);
   });
 
   it("trims surrounding whitespace and keeps the value otherwise intact", () => {
@@ -100,7 +101,8 @@ describe("a long position", () => {
     }
     expect(rule(".topbar-account-position")).toMatch(/color: var\(--color-text-secondary\)/);
     expect(rule(".topbar-user-name")).toMatch(/color: var\(--color-text-primary\)/);
-    expect(source).toMatch(/background: 'var\(--color-primary-soft\)', color: 'var\(--color-primary\)'/);
+    expect(rule(".topbar-user-role")).toMatch(/background: var\(--color-primary-soft\)/);
+    expect(rule(".topbar-user-role-muted")).toMatch(/background: transparent/);
   });
 });
 

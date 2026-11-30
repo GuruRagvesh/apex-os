@@ -29,3 +29,18 @@ export function leadDetailInclude(user: any) {
 export function leadListInclude(user: any) {
   return { ...LEAD_OWNER_INCLUDE, ...leadAccessInclude(user) };
 }
+
+/**
+ * The paged Leads table projection. Detail-only profile, commercial and child fields are deliberately absent; opening a
+ * lead performs the one detail read. The access fields are the minimum required for server-side redaction/capabilities.
+ */
+export function leadListSelect(user: any) {
+  return {
+    id: true, ownerId: true, companyId: true, company: true, poc: true, designation: true,
+    email: true, phone: true, alternatePhone: true, location: true, linkedin: true,
+    leadStage: true, leadSource: true, score: true, createdAt: true, updatedAt: true,
+    lastActivityDate: true, nextFollowUpAt: true, deletedAt: true,
+    owner: LEAD_OWNER_INCLUDE.owner,
+    accessGrants: leadAccessInclude(user).accessGrants,
+  };
+}

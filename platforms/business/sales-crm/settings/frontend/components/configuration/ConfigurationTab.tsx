@@ -153,16 +153,18 @@ export default function ConfigurationTab({ userId }: { userId: string }) {
         </div>
       </fieldset>
 
-      <section aria-labelledby="wp18-vocab-title" className={styles["wp18-fieldset"]}>
-        <h3 id="wp18-vocab-title" className={styles["wp18-legend"]}>Managed by Apex (read only)</h3>
-        <p className={styles["wp18-muted"]}>These lists drive Sales CRM workflows and are changed in the product, not here. Service lines are edited in Database.</p>
-        {Object.entries(data.readOnly).map(([name, values]) => (
-          <div key={name} className={styles["wp18-vocab-row"]}>
-            <strong>{READ_ONLY_LABELS[name] ?? name}</strong>
-            <span className={styles["wp18-chip-row"]}>{values.length ? values.map((value) => <span key={value} className={ui["ui-chip"]}>{value}</span>) : <span className={styles["wp18-muted"]}>None</span>}</span>
-          </div>
-        ))}
-      </section>
+      <details className={`${styles["wp18-fieldset"]} ${styles["wp18-reference-details"]}`}>
+        <summary id="wp18-vocab-title" className={styles["wp18-reference-summary"]}>Managed by Apex (read only)</summary>
+        <p className={styles["wp18-muted"]}>These reference lists drive Sales CRM workflows and cannot be edited here. Service lines are edited in Database.</p>
+        <div aria-labelledby="wp18-vocab-title">
+          {Object.entries(data.readOnly).map(([name, values]) => (
+            <div key={name} className={styles["wp18-vocab-row"]}>
+              <strong>{READ_ONLY_LABELS[name] ?? name}</strong>
+              <span className={styles["wp18-chip-row"]}>{values.length ? values.map((value) => <span key={value} className={ui["ui-chip"]}>{value}</span>) : <span className={styles["wp18-muted"]}>None</span>}</span>
+            </div>
+          ))}
+        </div>
+      </details>
 
       {confirming && (
         <ReasonDialog

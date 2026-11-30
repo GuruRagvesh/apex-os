@@ -2,10 +2,8 @@ import 'reflect-metadata';
 import { Prisma } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { SALES_CRM_REQUIREMENTS } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
-import { AnalyticsController } from '../../src/modules/business/sales-crm/analytics/analytics.controller';
-import { AnalyticsDrilldownQueryDto, AnalyticsQueryDto } from '../../src/modules/business/sales-crm/analytics/dto/analytics-query.dto';
-import { computeDrilldown, computeLifecycle } from '../../src/modules/business/sales-crm/analytics/analytics-lifecycle';
+import { AnalyticsQueryDto } from '../../src/modules/business/sales-crm/analytics/dto/analytics-query.dto';
+import { computeLifecycle } from '../../src/modules/business/sales-crm/analytics/analytics-lifecycle';
 import { computeManagers } from '../../src/modules/business/sales-crm/analytics/analytics-managers';
 import { computeOverview } from '../../src/modules/business/sales-crm/analytics/analytics-overview';
 import { resolvePeriod } from '../../src/modules/business/sales-crm/analytics/analytics-time';
@@ -29,13 +27,7 @@ const person = (id: string, name: string): AnalyticsPerson => ({ id, name, depar
 const uma = person('u1', 'Uma');
 const ravi = person('u2', 'Ravi');
 
-describe('WP-17 route contract (decision D1: entitlement, never role names)', () => {
-  const actions = (method: string) => (Reflect.getMetadata(SALES_CRM_REQUIREMENTS, AnalyticsController) ?? []).flatMap((item: any) => item.actions ?? []).concat((Reflect.getMetadata(SALES_CRM_REQUIREMENTS, AnalyticsController.prototype[method as keyof AnalyticsController] as any) ?? []).flatMap((item: any) => item.actions ?? []));
-  it('requires workspace access and analytics.view on every route', () => {
-    const classRequirements = Reflect.getMetadata(SALES_CRM_REQUIREMENTS, AnalyticsController) ?? [];
-    expect(classRequirements.some((item: any) => item.workspace)).toBe(true);
-    for (const method of ['filterOptions', 'overview', 'managers', 'lifecycle', 'drilldown']) expect(actions(method)).toContain('analytics.view');
-  });
+describe('WP-17 calculations contract (decision D1: entitlement, never role names)', () => {
   it('contains no role-name gate', () => {
     const source = require('fs').readFileSync(require.resolve('../../src/modules/business/sales-crm/analytics/analytics.service.ts'), 'utf8') as string;
     expect(source).not.toMatch(/SystemRoleCode|actor\.role|\.role ===|roleName/);
@@ -52,8 +44,6 @@ describe('WP-17 query validation', () => {
     expect((await check(AnalyticsQueryDto, { from: 'x', to: '2026-11-16' })).length).toBeGreaterThan(0);
     expect((await check(AnalyticsQueryDto, { from: '2026-11-01', to: '2026-11-16', stages: 'Level 9' })).length).toBeGreaterThan(0);
     expect((await check(AnalyticsQueryDto, { from: '2026-11-01', to: '2026-11-16', ownerId: 'bad id!' })).length).toBeGreaterThan(0);
-    expect((await check(AnalyticsDrilldownQueryDto, { from: '2026-11-01', to: '2026-11-16', kind: 'nope' })).length).toBeGreaterThan(0);
-    expect(await check(AnalyticsDrilldownQueryDto, { from: '2026-11-01', to: '2026-11-16', kind: 'attention.overdue' })).toHaveLength(0);
   });
 });
 
@@ -158,7 +148,8 @@ describe('WP-17 manager analysis (A10)', () => {
   it('classifies follow-ups with the 5-minute grace and the 24-hour miss, and credits the person who completed', () => {
     const result = run();
     expect(result.followups).toMatchObject({ onTime: 1, completedLate: 1, missed: 1, overdue: 1, pending: 1, onTimeRate: 50 });
-    expect(result.attentionCounts).toMatchObject({ overdueTasks: 1, missedTasks: 1, pendingTasks: 1, leadsWithNoTask: 1, highScoreEngagements: 1 });
+    // Leads with No Task is counted from the database under the approved rule (isLeadWithNoTask) and passed in, never re-derived here.
+    expect(result.attentionCounts).toMatchObject({ overdueTasks: 1, missedTasks: 1, pendingTasks: 1, leadsWithNoTask: 0, highScoreEngagements: 1 });
     const rows = Object.fromEntries(result.personPerformance.map((row) => [row.personId, row]));
     expect(rows.u2.onTimeFollowups).toBe(1); // Ravi completed f1
     expect(rows.u1.missedFollowups).toBe(1);
@@ -178,7 +169,7 @@ describe('WP-17 manager analysis (A10)', () => {
   });
 });
 
-describe('WP-17 lifecycle and drilldown (A11, A12)', () => {
+describe('WP-17 lifecycle (A11)', () => {
   it('groups stage moves by person, department and direction', () => {
     const move = (by: string, from: string, to: string) => ({ createdById: by, personName: by, actorDepartmentId: null, personDepartmentId: 'dep1', personDepartmentName: 'Sales', previousStage: from, newStage: to });
     const result = computeLifecycle({ moves: [move('u1', 'Level 1', 'Level 2'), move('u1', 'Level 1', 'Level 2'), move('u1', 'Level 3', 'Level 2'), move('u2', 'Level 1', 'Level 2'), { ...move('u2', 'Level 1', 'Level 2'), previousStage: null }], departmentNames: new Map(), filters: {} });
@@ -187,34 +178,5 @@ describe('WP-17 lifecycle and drilldown (A11, A12)', () => {
     const forward = result.transitions.find((row) => row.employeeId === 'u1' && row.previousStage === 'Level 1')!;
     expect(forward).toMatchObject({ movementCount: 2, direction: 'forward', departmentName: 'Sales' });
     expect(result.transitions.find((row) => row.previousStage === 'Level 3')!.direction).toBe('backward');
-  });
-
-  it('lists the records behind each attention metric', () => {
-    const leads = [
-      lead({ id: 'o', followups: [{ id: 'x1', status: 'Pending', dueAt: new Date('2026-11-16T11:00:00Z'), completedAt: null, createdById: 'u1' }] }),
-      lead({ id: 'mi', followups: [{ id: 'x2', status: 'Pending', dueAt: new Date('2026-11-10T11:00:00Z'), completedAt: null, createdById: 'u1' }] }),
-      lead({ id: 'none', stage: 'Level 3' }),
-      lead({ id: 'closed', stage: 'Closed' }),
-      lead({ id: 'hs', leadScore: 80, activities: [activity('Call', '2026-11-08')] }),
-      lead({ id: 'info', activities: [activity('Lead Updated', '2026-11-08')] }),
-    ];
-    const ids = (kind: any) => computeDrilldown({ kind, key: '', leads, period, now: NOW }).records.map((record: any) => record.leadId);
-    expect(ids('attention.overdue')).toEqual(['o']);
-    expect(ids('attention.missed')).toEqual(['mi']);
-    expect(ids('attention.pending')).toEqual([]);
-    expect(ids('attention.no-task')).toEqual(['none', 'hs', 'info']);
-    expect(ids('attention.high-score')).toEqual(['hs']);
-    expect(ids('attention.information')).toEqual(['info']);
-  });
-
-  it('finds a company by key and a stage movement in the period, exposing no phone or email', () => {
-    const leads = [lead({ id: 'k1', companyId: 'c9', company: 'Nine', activities: [activity('Status Changed', '2026-11-08', 'u1', { previousStage: 'Level 1', newStage: 'Level 2' })] })];
-    const company = computeDrilldown({ kind: 'company', key: 'c9', leads, period, now: NOW });
-    expect(company.title).toBe('Nine');
-    expect(Object.keys(company.records[0]).sort()).toEqual(['company', 'leadId', 'owner', 'poc', 'stage']);
-    const movement: any = computeDrilldown({ kind: 'stage-movement', key: 'Level 1|Level 2', leads, period, now: NOW });
-    expect(movement.records).toHaveLength(1);
-    expect(movement.records[0]).toMatchObject({ previousStage: 'Level 1', newStage: 'Level 2', changedBy: 'Uma' });
-    expect((computeDrilldown({ kind: 'company', key: 'zzz', leads, period, now: NOW })).title).toBe('Company');
   });
 });

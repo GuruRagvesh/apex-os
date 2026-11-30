@@ -122,6 +122,24 @@
   text-overflow: ellipsis;
 }
 
+.lead-col-owner { width: 15%; }
+.lead-col-company { width: 14%; }
+.lead-col-poc { width: 17%; }
+.lead-col-contact { width: 18%; }
+.lead-col-stage { width: 10%; }
+.lead-col-score { width: 7%; }
+.lead-col-activity { width: 14%; }
+.lead-col-action { width: 56px; }
+
+.lead-col-owner,
+.lead-col-company,
+.lead-col-poc,
+.lead-col-contact,
+.lead-col-activity {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+
 .lead-table .wrap-cell {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -222,8 +240,8 @@
   width: 56px;
   height: 56px;
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, var(--color-primary), var(--color-primary-hover));
-  color: #ffffff;
+  background: var(--nb-brand);
+  color: var(--nb-on-brand);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -352,32 +370,29 @@
 .lead-stat-card {
   position: relative;
   overflow: hidden;
-  border-top: 4px solid transparent;
+  border-radius: var(--nb-radius-kpi);
 }
 
+/* Night Blue KPI cards: no coloured edge or tint; the icon is the kit's solid brand square. */
 .lead-stat-primary {
-  border-top-color: var(--color-primary);
-  background: linear-gradient(to bottom, var(--color-primary-soft), transparent 30%);
+  background: var(--color-surface);
 }
 .lead-stat-primary .lead-stat-icon { color: var(--color-primary); }
 
 .lead-stat-success {
-  border-top-color: var(--color-success);
-  background: linear-gradient(to bottom, var(--color-success-soft), transparent 30%);
+  background: var(--color-surface);
 }
-.lead-stat-success .lead-stat-icon { color: var(--color-success); }
+.lead-stat-success .lead-stat-icon { color: var(--color-primary); }
 
 .lead-stat-warning {
-  border-top-color: var(--color-warning);
-  background: linear-gradient(to bottom, var(--color-warning-soft), transparent 30%);
+  background: var(--color-surface);
 }
-.lead-stat-warning .lead-stat-icon { color: var(--color-warning); }
+.lead-stat-warning .lead-stat-icon { color: var(--color-primary); }
 
 .lead-stat-info {
-  border-top-color: var(--color-info);
-  background: linear-gradient(to bottom, var(--color-info-soft), transparent 30%);
+  background: var(--color-surface);
 }
-.lead-stat-info .lead-stat-icon { color: var(--color-info); }
+.lead-stat-info .lead-stat-icon { color: var(--color-primary); }
 
 .lead-stat-header {
   display: flex;
@@ -588,7 +603,7 @@
 .lead-w-40 { width: 40px; }
 .lead-tag-container { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
 .lead-tag { padding: 0 4px; }
-.lead-activity-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-1); border-bottom: 1px solid var(--color-border); padding-bottom: var(--space-1); min-width: 0; }
+.lead-activity-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); border-bottom: 1px solid var(--color-border); padding: var(--space-1) 0 var(--space-2); min-width: 0; }
 .lead-tab-custom-container { display: flex; align-items: center; gap: var(--space-2); min-width: 0; overflow-x: auto; }
 .lead-activity-actions { display: flex; align-items: center; gap: var(--space-2); flex: 0 0 auto; }
 .lead-tab-custom { padding: 4px 12px; border: none; background: transparent; border-radius: var(--radius-sm); cursor: pointer; color: var(--color-text-primary); }
@@ -643,7 +658,7 @@
 
 
 /* Lead Info Panel Redesign */
-.lead-panel-primary-border { border-top: 4px solid var(--color-primary); }
+.lead-panel-primary-border { border-top: 1px solid var(--color-border); }
 .lead-panel-avatar-lg { width: 48px; height: 48px; font-size: 1.2rem; }
 .lead-flex-1 { flex: 1; }
 .lead-panel-company-title { font-size: 1.25rem; margin: 0; }
@@ -699,7 +714,7 @@
   content: "";
   display: block;
   height: 48px;
-  background: linear-gradient(135deg, var(--color-primary), var(--color-info));
+  background: var(--nb-panel);
 }
 
 .lead-profile-identity {
@@ -1165,25 +1180,25 @@
 .lead-timeline-marker.active {
   border-color: var(--color-primary);
   color: var(--color-primary);
-  background-color: rgba(99, 102, 241, 0.1);
+  background-color: var(--nb-brand-soft);
 }
 
 .lead-timeline-marker.warning {
-  border-color: var(--color-warning);
+  border-color: var(--color-border-strong);
   color: var(--color-warning);
-  background-color: rgba(245, 158, 11, 0.1);
+  background-color: var(--color-warning-soft);
 }
 
 .lead-timeline-marker.danger {
   border-color: var(--color-danger);
   color: var(--color-danger);
-  background-color: rgba(239, 68, 68, 0.1);
+  background-color: var(--nb-alert-soft);
 }
 
 .lead-timeline-marker.success {
   border-color: var(--color-success);
   color: var(--color-success);
-  background-color: rgba(16, 185, 129, 0.1);
+  background-color: var(--nb-brand-soft);
 }
 
 .lead-timeline-content {
@@ -1205,8 +1220,8 @@
 }
 
 .lead-timeline-card.danger {
-  border-color: rgba(239, 68, 68, 0.3);
-  background-color: rgba(239, 68, 68, 0.02);
+  border-color: var(--nb-alert);
+  box-shadow: var(--nb-shadow-alert-soft);
 }
 
 .lead-timeline-card-header {
@@ -1509,8 +1524,7 @@
 .lead-readonly-banner {
   padding: var(--space-3) var(--space-4);
   margin-bottom: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-left: 4px solid var(--color-warning, #f59e0b);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface-hover);
   color: var(--color-text-primary);
@@ -1821,10 +1835,10 @@
   cursor: pointer;
 }
 
-.ownership-btn-reject { background: var(--color-danger-soft); color: var(--color-danger); border: 1px solid var(--color-danger); }
-.ownership-btn-reject:hover { background: var(--color-danger); color: var(--color-text-inverse); }
-.ownership-btn-approve { background: var(--color-success); color: #fff; border: 1px solid var(--color-success); }
-.ownership-btn-approve:hover { filter: brightness(1.1); }
+.ownership-btn-reject { background: var(--color-surface); color: var(--nb-alert-ink); border: 1px solid var(--nb-alert); }
+.ownership-btn-reject:hover { background: var(--nb-alert); color: #FFFFFF; }
+.ownership-btn-approve { background: var(--nb-brand); color: var(--nb-on-brand); border: 1px solid var(--nb-brand); }
+.ownership-btn-approve:hover { background: var(--nb-brand-hover); border-color: var(--nb-brand-hover); }
 
 .ownership-progress { display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--color-text-muted); margin-right: auto; }
 .ownership-progress-bar { width: 60px; height: 5px; border-radius: var(--radius-full); background: var(--color-surface-hover); overflow: hidden; }
@@ -1849,4 +1863,69 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ownership-card, .ownership-progress-fill { transition: none; }
+}
+
+/* ============================================================
+   Lead detail: internal scrolling for Activity Dashboard, Follow-up and Requirement.
+   The tab list and the Back button sit above this region and never move; the lead
+   summary column keeps its place because the page itself no longer grows with the
+   list. The height follows the viewport (no fixed pixel height); a short or empty
+   list stays short, so no scrollbar appears until the content overflows.
+   ============================================================ */
+.lead-tab-scroll {
+  max-height: max(320px, calc(100vh - var(--lead-tab-scroll-offset, 220px)));
+  max-height: max(320px, calc(100dvh - var(--lead-tab-scroll-offset, 220px)));
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* A wheel or swipe that reaches the end of the list does not scroll the page behind it. */
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: auto;
+  min-width: 0;
+}
+
+.lead-tab-scroll:focus-visible {
+  outline: 2px solid var(--color-primary, currentColor);
+  outline-offset: -2px;
+}
+
+/* Each tab's own heading row (sub-tabs and its add button) stays in view while its list scrolls. */
+.lead-tab-scroll .lead-activity-toolbar,
+.lead-tab-scroll .lead-tab-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--color-surface);
+}
+
+.lead-tab-scroll img,
+.lead-tab-scroll pre,
+.lead-tab-scroll table {
+  max-width: 100%;
+}
+
+@media (max-width: 1023px) {
+  /* Single-column layout: the summary is above the tabs, so give the list most of the screen. */
+  .lead-tab-scroll {
+    max-height: max(320px, calc(100vh - 160px));
+    max-height: max(320px, calc(100dvh - 160px));
+  }
+}
+
+@media (max-width: 639px) {
+  /* Phones: a touch that reaches the end of the list may carry on to the page, so no control is ever out of reach. */
+  .lead-tab-scroll {
+    max-height: 75vh;
+    max-height: 75dvh;
+    overscroll-behavior-y: auto;
+  }
+}
+.lead-load-sentinel {
+  width: 100%;
+  height: 1px;
+}
+
+.lead-load-more-button {
+  display: block;
+  margin: var(--space-3, 0.75rem) auto 0;
 }

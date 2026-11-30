@@ -43,7 +43,7 @@ const sharedRow = (over: Record<string, unknown> = {}) => ({
   id: "abcd", ownerId: "subrat", owner: { id: "subrat", name: "Subrat" }, company: "abcd", poc: "werwef", designation: null, email: null, phone: null,
   alternatePhone: null, linkedin: null, tags: [], leadStage: "Level 2", leadSource: "Referral", priority: "High", score: 42,
   createdAt: "2026-11-01T10:00:00Z", lastActivityDate: "2026-11-02T10:00:00Z",
-  access: { canViewContact: false, canEdit: false, isFormerOwner: false, isReadOnly: true, isSharedOnly: true }, ...over,
+  access: { canViewContact: false, canEdit: false, isFormerOwner: false, isReadOnly: true, isSharedOnly: true, canChangeStage: false, canAddActivity: true, canManageFollowups: true, canAddRequirement: true }, ...over,
 });
 const ownedRow = (over: Record<string, unknown> = {}) => ({
   id: "own1", ownerId: "snehal", owner: { id: "snehal", name: "Snehal" }, company: "Own Co", poc: "Priya", designation: "CTO", email: "own@own.test", phone: "+919700000001",
@@ -56,11 +56,21 @@ function mount() {
   return render(<QueryClientProvider client={client}><SalesCrmLeads /></QueryClientProvider>);
 }
 
+function setRows(rows: any[]) {
+  mockApi.getPage.mockResolvedValue({ items: rows, total: rows.length, page: 1, pageSize: 50 });
+  mockApi.getSummary.mockResolvedValue({
+    totalLeads: rows.length,
+    activeLeads: rows.filter((lead) => !["Closed", "Invalid", "Hold"].includes(lead.leadStage)).length,
+    pendingFollowups: 0,
+    qualifiedLeads: 0,
+  });
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockActions = OWNER_ACTIONS;
   mockUserId = "snehal";
-  mockApi.getAll.mockResolvedValue([sharedRow()]);
+  setRows([sharedRow()]);
   mockApi.getColumns.mockResolvedValue({ columns: [] });
   mockApi.getOwnerFilterOptions.mockResolvedValue([{ id: "subrat", name: "Subrat" }, { id: "snehal", name: "Snehal" }]);
 });
@@ -94,21 +104,22 @@ describe("Leads page for a viewer of someone else's lead", () => {
     await waitFor(() => expect(mockApi.getOwnerFilterOptions).toHaveBeenCalled());
   });
 
-  it("disables contact and every change action in the row menu, and offers no archive", async () => {
+  it("enables only the narrow shared activity action while contact and lead changes stay disabled", async () => {
     mockActions = [...ADMIN_ACTIONS, "leads.contact.view"].filter((a) => a !== "leads.contact.view");
     mount();
     await screen.findByText("abcd");
     fireEvent.click(document.querySelector("[data-lead-actions='abcd']") as HTMLElement);
     const menu = await screen.findByRole("group", { name: "Lead actions" });
-    for (const name of [/Email/, /Call/, /Add Activity/, /Message/, /Change Owner/]) {
+    for (const name of [/Email/, /Call/, /Message/, /Change Owner/]) {
       expect(within(menu).getByRole("button", { name })).toBeDisabled();
     }
+    expect(within(menu).getByRole("button", { name: /Add Activity/ })).toBeEnabled();
     expect(within(menu).queryByRole("button", { name: /Log Call/ })).not.toBeInTheDocument();
     expect(within(menu).queryByRole("button", { name: /Archive/ })).not.toBeInTheDocument();
   });
 
   it("leaves the owner's own row unchanged: contact visible, actions enabled", async () => {
-    mockApi.getAll.mockResolvedValue([sharedRow(), ownedRow()]);
+    setRows([sharedRow(), ownedRow()]);
     mount();
     expect(await screen.findByText("own@own.test")).toBeInTheDocument();
     expect(screen.getByText("+919700000001")).toBeInTheDocument();
@@ -123,7 +134,7 @@ describe("Leads page for a viewer of someone else's lead", () => {
     mockUserId = "subrat";
     mockActions = ADMIN_ACTIONS;
     mockApi.getEligibleOwners.mockResolvedValue([{ id: "subrat", name: "Subrat" }, { id: "snehal", name: "Snehal" }]);
-    mockApi.getAll.mockResolvedValue([sharedRow({ poc: "Ravi", email: SECRET_EMAIL, phone: SECRET_PHONE, access: { canViewContact: true, canEdit: true, isFormerOwner: false, isReadOnly: false, isSharedOnly: false } })]);
+    setRows([sharedRow({ poc: "Ravi", email: SECRET_EMAIL, phone: SECRET_PHONE, access: { canViewContact: true, canEdit: true, isFormerOwner: false, isReadOnly: false, isSharedOnly: false } })]);
     mount();
     expect(await screen.findByText(SECRET_EMAIL)).toBeInTheDocument();
     fireEvent.click(document.querySelector("[data-lead-actions='abcd']") as HTMLElement);
@@ -146,7 +157,7 @@ describe("Leads page for a viewer of someone else's lead", () => {
 
 describe("Missing versus protected values", () => {
   it("keeps the ordinary empty representation for a missing score while masking only protected fields", async () => {
-    mockApi.getAll.mockResolvedValue([sharedRow({ score: null })]);
+    setRows([sharedRow({ score: null })]);
     mount();
     const rowEl = (await screen.findByText("abcd")).closest("tr") as HTMLElement;
     expect(within(rowEl).getAllByText("******")).toHaveLength(3);
@@ -168,7 +179,7 @@ describe("Missing versus protected values", () => {
   it("shows the owner and an administrator the real values, with no mask", async () => {
     mockUserId = "subrat";
     mockActions = ADMIN_ACTIONS;
-    mockApi.getAll.mockResolvedValue([sharedRow({ designation: "CTO", email: SECRET_EMAIL, phone: SECRET_PHONE, access: { canViewContact: true, canEdit: true, isFormerOwner: false, isReadOnly: false } })]);
+    setRows([sharedRow({ designation: "CTO", email: SECRET_EMAIL, phone: SECRET_PHONE, access: { canViewContact: true, canEdit: true, isFormerOwner: false, isReadOnly: false } })]);
     mount();
     expect(await screen.findByText(SECRET_EMAIL)).toBeInTheDocument();
     expect(screen.getByText(SECRET_PHONE)).toBeInTheDocument();
@@ -182,14 +193,16 @@ describe("Shared lead detail", () => {
     followups: [{ id: "f1", note: "******", nextAction: "******", status: "Pending", dueAt: "2026-12-01T10:00:00Z", followupType: "Call", voiceNote: null }],
   }));
 
-  it("is read-only: banner shown, no clickable Phone or Email, no More menu", () => {
+  it("keeps contact and lead changes read-only while exposing only the narrow activity action", () => {
     const { container } = renderWithQuery(<LeadInfoPanel lead={sharedLead()} onUpdate={jest.fn()} />);
     expect(screen.getByRole("status")).toHaveTextContent(/only its owner or an admin can change it/);
     expect(screen.getAllByText("werwef").length).toBeGreaterThan(0);
     expect(container.querySelector("a[href^='tel:'], a[href^='mailto:']")).toBeNull();
     expect(screen.getByRole("button", { name: /Phone/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Email/ })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: /More/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /More/ }));
+    expect(screen.getByRole("button", { name: /Add Activity/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Message|Log Call|Add Note|Change Stage/ })).not.toBeInTheDocument();
     expect(screen.queryByTestId("comm-history")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(SECRET_EMAIL);
     expect(document.body.textContent).not.toContain(SECRET_PHONE);
@@ -203,11 +216,12 @@ describe("Shared lead detail", () => {
     expect(screen.getByTestId("comm-history")).toBeInTheDocument();
   });
 
-  it("shows the redacted follow-ups that arrived with the lead, asks the follow-up route for nothing and offers no add control", async () => {
+  it("shows redacted follow-ups without refetching and permits the narrow add/complete operation", async () => {
     mockActions = OWNER_ACTIONS;
     renderWithQuery(<FollowupTab lead={sharedLead()} onUpdate={jest.fn()} />);
     await waitFor(() => expect(screen.queryByText("No follow-ups scheduled.")).not.toBeInTheDocument());
     expect(mockFollowups.list).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: /Schedule|Add Follow/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Schedule|Add Follow/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Complete/i })).toBeInTheDocument();
   });
 });

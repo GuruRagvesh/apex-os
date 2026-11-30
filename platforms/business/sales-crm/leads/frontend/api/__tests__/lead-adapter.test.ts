@@ -17,7 +17,10 @@ describe("lead adapter: server response to screen shape", () => {
       alternateNumber: "+919000000002", nextFollowUpAt: "2026-11-09T05:00:00Z", nextFollowUpDate: "2026-11-09", createdDate: "2026-11-01T10:00:00Z",
       duplicateWarnings: [{ type: "EMAIL", count: 2 }], technologies: ["aws"],
     });
-    expect(lead.access).toEqual({ canViewContact: true, canEdit: true, isFormerOwner: false, isReadOnly: false, isSharedOnly: false });
+    expect(lead.access).toEqual({
+      canViewContact: true, canEdit: true, isFormerOwner: false, isReadOnly: false, isSharedOnly: false,
+      canChangeStage: true, canAddActivity: true, canManageFollowups: true, canAddRequirement: true,
+    });
   });
 
   it("turns redacted contact fields (null) into empty strings and keeps the server's verdict that they are hidden", () => {

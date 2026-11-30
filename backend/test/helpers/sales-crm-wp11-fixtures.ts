@@ -50,6 +50,7 @@ export function buildFollowups(opts: { lead?: any; locks?: LockRows; followup?: 
     $transaction: jest.fn(async (cb: any) => { order.push('tx:begin'); const out = await cb(tx); order.push('tx:commit'); return out; }),
   };
   const access: any = {
+    findDirectoryLead: jest.fn(async () => { if (opts.accessError) throw opts.accessError; return lead; }),
     findAccessibleLead: jest.fn(async () => { if (opts.accessError) throw opts.accessError; return lead; }),
   };
   const lifecycle: any = {

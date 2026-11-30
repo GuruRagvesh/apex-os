@@ -10,10 +10,9 @@ import { UpdateFollowupDto } from './dto/update-followup.dto';
 import { FollowupsService } from './followups.service';
 import { FollowupVoiceNotesService } from './followup-voice-notes.service';
 
-// Authentication and Sales CRM workspace access apply to the whole class; each
-// route adds its typed action. Record scope and owner/admin rules live in
-// FollowupsService. Edit and delete use `leads.sensitive.edit`, which only
-// Admin and Super Admin can hold.
+// Authentication and Sales CRM workspace access apply to the whole class. Creating and completing a follow-up use the narrow
+// shared-lead collaboration policy in FollowupsService; the remaining routes add their typed action. Record scope and
+// owner/admin rules remain service-side. Edit and delete use `leads.sensitive.edit`, which only Admin and Super Admin can hold.
 @ApiTags('Sales CRM — Follow-ups')
 @ApiBearerAuth()
 @RequireSalesCrmAccess()
@@ -28,7 +27,6 @@ export class FollowupsController {
   }
 
   @Post('leads/:id/followups')
-  @RequireSalesCrmAction('followups.manage')
   create(@Param('id') id: string, @Body() dto: CreateFollowupDto, @CurrentUser() user: any) {
     return this.followups.create(id, dto, user);
   }
@@ -46,7 +44,6 @@ export class FollowupsController {
   }
 
   @Post('leads/:id/followups/:followupId/complete')
-  @RequireSalesCrmAction('followups.manage')
   complete(@Param('id') id: string, @Param('followupId') followupId: string, @Body() dto: CompleteFollowupDto, @CurrentUser() user: any) {
     return this.followups.complete(id, followupId, dto, user);
   }

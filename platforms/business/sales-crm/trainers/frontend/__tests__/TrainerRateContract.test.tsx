@@ -51,14 +51,14 @@ describe("Trainer detail: the three readings", () => {
     renderWithQuery(<TrainerDetail />);
     await screen.findByRole("heading", { name: "Ravi Kumar" });
     expect(rateRow()).toHaveTextContent("Not recorded");
-    expect(rateRow()).not.toHaveTextContent("Hidden");
+    expect(rateRow()).not.toHaveTextContent("******");
   });
 
-  it("a person who may not see rates reads Hidden, never Not recorded, and no value", async () => {
+  it("a person who may not see rates reads the protected mask, never Not recorded, and no value", async () => {
     mockApi.get.mockResolvedValue(makeDetail({ dailyRate: null, canViewRate: false }));
     renderWithQuery(<TrainerDetail />);
     await screen.findByRole("heading", { name: "Ravi Kumar" });
-    expect(rateRow()).toHaveTextContent("Hidden");
+    expect(within(rateRow()).getByRole("img", { name: "Protected information" })).toHaveTextContent("******");
     expect(rateRow()).not.toHaveTextContent("Not recorded");
   });
 
@@ -73,13 +73,13 @@ describe("Trainer detail: the three readings", () => {
     mockApi.get.mockResolvedValue(makeDetail({ dailyRate: "15000.00", canViewRate: false }));
     renderWithQuery(<TrainerDetail />);
     await screen.findByRole("heading", { name: "Ravi Kumar" });
-    expect(rateRow()).toHaveTextContent("Hidden");
+    expect(within(rateRow()).getByRole("img", { name: "Protected information" })).toHaveTextContent("******");
     expect(rateRow()).not.toHaveTextContent("15,000");
   });
 });
 
 describe("Trainer list: the three readings, and agreement with the detail", () => {
-  it("shows Not recorded, Hidden and a value in the matching rows", async () => {
+  it("shows Not recorded, a protected mask and a value in the matching rows", async () => {
     mockApi.list.mockResolvedValue(makeListPage([
       makeListItem({ id: "a", firstName: "Asha", lastName: "Empty", dailyRate: null, canViewRate: true }),
       makeListItem({ id: "b", firstName: "Bala", lastName: "Withheld", dailyRate: null, canViewRate: false }),
@@ -94,7 +94,7 @@ describe("Trainer list: the three readings, and agreement with the detail", () =
       return node as HTMLElement;
     };
     expect(within(card("Asha Empty")).getAllByText("Not recorded").length).toBeGreaterThan(0);
-    expect(within(card("Bala Withheld")).getAllByText("Hidden").length).toBeGreaterThan(0);
+    expect(within(card("Bala Withheld")).getAllByRole("img", { name: "Protected information" }).length).toBeGreaterThan(0);
     expect(card("Chitra Priced")).toHaveTextContent("₹9,500");
   });
 });

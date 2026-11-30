@@ -34,12 +34,14 @@ export default function Chart({ type, data, title, height = 250 }: ChartProps) {
 
   const maxValue = Math.max(...data.map((d) => d.value));
   const getPaletteColor = (index: number) => {
+    // Night Blue series 1-6, in order (the legend swatches use the same six).
     const palette = [
-      "var(--color-primary)",
-      "var(--color-success)",
-      "var(--color-warning)",
-      "var(--color-info)",
-      "var(--color-danger)",
+      "var(--nb-series-1)",
+      "var(--nb-series-2)",
+      "var(--nb-series-3)",
+      "var(--nb-series-4)",
+      "var(--nb-series-5)",
+      "var(--nb-series-6)",
     ];
     return palette[index % palette.length];
   };
@@ -121,7 +123,7 @@ export default function Chart({ type, data, title, height = 250 }: ChartProps) {
         <div className={styles["analytics-chart-pie-legend"]}>
           {data.map((d, i) => (
             <div key={i} className={styles["analytics-chart-legend-item"]}>
-              <div className={`${styles["analytics-chart-legend-swatch"]} ${styles[`analytics-swatch-${i % 5}`]}`} />
+              <div className={`${styles["analytics-chart-legend-swatch"]} ${styles[`analytics-swatch-${i % 6}`]}`} />
               <span>{d.label}</span>
             </div>
           ))}
@@ -149,14 +151,14 @@ export default function Chart({ type, data, title, height = 250 }: ChartProps) {
           <line x1="0" y1="50" x2="100" y2="50" stroke="var(--color-border)" strokeWidth="0.5" strokeDasharray="2 2" />
           <line x1="0" y1="75" x2="100" y2="75" stroke="var(--color-border)" strokeWidth="0.5" strokeDasharray="2 2" />
 
-          {isArea && <polyline points={areaPoints} fill="var(--color-primary)" opacity="0.2" />}
-          <polyline points={points} fill="none" stroke="var(--color-primary)" strokeWidth="2" />
+          {isArea && <polyline points={areaPoints} fill="var(--nb-series-1)" opacity="0.2" />}
+          <polyline points={points} fill="none" stroke="var(--nb-series-1)" strokeWidth="2" />
 
           {data.map((d, i) => {
             const x = (i / (data.length - 1 || 1)) * 100;
             const y = 100 - (maxValue > 0 ? (d.value / maxValue) * 100 : 0);
             return (
-              <circle key={i} cx={x} cy={y} r="3" fill="var(--color-primary)"><title>{`${d.label}: ${d.value}`}</title></circle>
+              <circle key={i} cx={x} cy={y} r="3" fill="var(--nb-series-1)"><title>{`${d.label}: ${d.value}`}</title></circle>
             );
           })}
         </svg>

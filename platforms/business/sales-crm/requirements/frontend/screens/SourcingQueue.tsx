@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, type RequirementQueueView } from "@apex/sales-crm-shared";
+import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, ProtectedValue, classifyCrmError, useAuth, type RequirementQueueView } from "@apex/sales-crm-shared";
 import { salesCrmRequirementsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate, formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
@@ -146,7 +146,7 @@ function SourcingQueueContent({ userId, headerActions }: { userId: string; heade
                   <span>Selected {item.trainerCounts.selected}</span>
                   <span>In review {item.trainerCounts.reviewing}</span>
                   <span>Approved {item.trainerCounts.approved}</span>
-                  <span>Budget: {item.requirementBudget === null ? <span className={styles["req-hidden"]}>Hidden</span> : <strong>{formatMoney(item.requirementBudget)}</strong>}</span>
+                  <span>Budget: {item.requirementBudget === null ? <ProtectedValue /> : <strong>{formatMoney(item.requirementBudget)}</strong>}</span>
                 </div>
               </article>
             ))}

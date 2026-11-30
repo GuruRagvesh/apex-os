@@ -45,13 +45,13 @@ describe("SourcingQueue", () => {
     expect(mockApi.queue).toHaveBeenCalledWith({ view: "all", search: "", page: 1, pageSize: 25 }, expect.anything());
   });
 
-  it("keeps the richer card view and writes Hidden for a withheld budget", async () => {
+  it("keeps the richer card view and masks a withheld budget", async () => {
     mockApi.queue.mockResolvedValue(makeQueuePage([makeQueueItem({ requirementBudget: null })]));
     renderWithQuery(<SourcingQueue />);
     await screen.findByRole("link", { name: "AWS bootcamp" });
     await userEvent.setup().click(screen.getByRole("button", { name: "Cards" }));
     expect(screen.getByText("Selected 1")).toBeInTheDocument();
-    expect(screen.getByText("Hidden")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Protected information" })).toHaveTextContent("******");
   });
 
   it("switches the view and searches, starting again on page 1", async () => {
@@ -160,6 +160,9 @@ describe("FulfilledRequirements", () => {
     await user.selectOptions(await within(dialog).findByLabelText(/^Client \(required\)/), "c1");
     await user.selectOptions(await within(dialog).findByRole("combobox", { name: /Client contact/ }), "p1");
     await user.type(within(dialog).getByLabelText(/^Title/), "Kafka basics");
+    await user.type(within(dialog).getByLabelText(/^Training category/), "Technical");
+    await user.type(within(dialog).getByLabelText(/^Technologies \/ tools/), "Kafka");
+    await user.type(within(dialog).getByLabelText(/^Delivery mode/), "Online");
     await user.click(within(dialog).getByRole("button", { name: "Create requirement" }));
     expect(await within(dialog).findByText("The server had a problem. Please try again.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Create requirement" }));

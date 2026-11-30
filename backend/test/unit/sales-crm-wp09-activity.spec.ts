@@ -38,7 +38,10 @@ function kit(leadOverrides: Record<string, any> = {}) {
     salesCrmIdempotencyKey: { findUnique: jest.fn(async () => null) },
     salesCrmLeadColumnPreference: { findUnique: jest.fn(async () => ({ columns: [{ id: 'company' }] })), upsert: jest.fn(async ({ create }: any) => ({ id: 'pref1', ...create })) },
   };
-  const access: any = { findAccessibleLead: jest.fn(async () => lead) };
+  const access: any = {
+    findAccessibleLead: jest.fn(async () => lead),
+    findDirectoryLead: jest.fn(async () => lead),
+  };
   const events: any = { record: jest.fn(async () => [{ userId: 'n' }]), deliverAfterCommit: jest.fn() };
   const eventLogger: any = { log: jest.fn(async () => undefined) };
   const real = new SalesCrmIdempotencyService({} as any);
@@ -129,10 +132,10 @@ describe('WP-09 activities', () => {
       raced.tx.followUp.findUnique.mockResolvedValueOnce({ leadId: 'l1', status: 'Pending' });
       await expect(raced.activities.add('l1', { activityType: 'Follow-up Done', completedFollowupId: 'f1' }, owner)).rejects.toBeInstanceOf(ConflictException);
     });
-    it('uses the write intent so a former owner cannot add activities', async () => {
+    it('uses the shared directory lookup for the narrowly permitted add-activity operation', async () => {
       const k = kit();
       await k.activities.add('l1', { activityType: 'Note' }, owner);
-      expect(k.access.findAccessibleLead).toHaveBeenCalledWith('l1', owner, expect.anything(), 'write');
+      expect(k.access.findDirectoryLead).toHaveBeenCalledWith('l1', owner, expect.anything());
     });
   });
 
