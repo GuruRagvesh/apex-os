@@ -323,7 +323,8 @@ describe('DashboardSectionsService authority', () => {
   it('an in-scope person filter is owner-attributed for lead metrics and actor-attributed for work metrics', async () => {
     const { service, analytics, user } = build(TEAM_LEAD);
     const result = await service.section('leads', { personId: 'm1', period: 'week', stage: 'Level 1', source: 'Web', companyKey: 'acme' }, user);
-    expect(analytics.overview.mock.calls[0][0]).toMatchObject({ ownerId: 'm1', stages: ['Level 1'], leadSource: 'Web', companyKey: 'acme', from: '2026-11-23' });
+    const thisWeek = resolveDashboardRange({ period: 'week' }, true, TZ, new Date()).from;
+    expect(analytics.overview.mock.calls[0][0]).toMatchObject({ ownerId: 'm1', stages: ['Level 1'], leadSource: 'Web', companyKey: 'acme', from: thisWeek });
     expect(analytics.overview.mock.calls[0][0].employeeId).toBeUndefined();
     expect(analytics.managers.mock.calls[0][0]).toMatchObject({ employeeId: 'm1' });
     expect(analytics.lifecycle.mock.calls[0][0]).toMatchObject({ employeeId: 'm1' });

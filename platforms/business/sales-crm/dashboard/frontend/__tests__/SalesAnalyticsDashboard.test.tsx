@@ -7,6 +7,7 @@ import SalesCrmDashboard from "../components/SalesCrmDashboard";
 import AnalyticsRedirect from "../components/AnalyticsRedirect";
 import { dashboardAccess } from "../lib/dashboard-access";
 import { FILTER_KEYS, legacyAnalyticsTarget, parseFilters, resetFilters, resolveSection, withRangeChoice, writeDashboardParams } from "../lib/dashboard-url";
+import { defaultCalendarRange } from "../components/DateRangePicker";
 
 const mockSection = jest.fn();
 const mockOptions = jest.fn();
@@ -380,7 +381,7 @@ describe("Export, Import and Quick Add", () => {
     await screen.findByText("Total Leads");
     await userEvent.click(screen.getByRole("button", { name: /^Export$/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Download PDF" }));
-    await waitFor(() => expect(mockExport).toHaveBeenCalledWith("leads", { personId: "u2", ranges: "2026-11-01:2026-11-27" }, "pdf"));
+    await waitFor(() => expect(mockExport).toHaveBeenCalledWith("leads", { personId: "u2", ranges: defaultCalendarRange() }, "pdf"));
     expect(mockDownload.mock.calls[0][0]).toEqual({ format: "pdf", fileName: "sales-analytics-leads" });
     expect(mockDownload.mock.calls[0][1]).toMatchObject({ title: "Sales Analytics: Leads", context: { Scope: "Your team" }, filters: { Person: "Mona" } });
     expect(mockCsv).not.toHaveBeenCalled();
@@ -396,7 +397,7 @@ describe("Export, Import and Quick Add", () => {
     await screen.findByText("Reached Level 5/6");
     await userEvent.click(screen.getByRole("button", { name: /^Export$/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Download CSV" }));
-    await waitFor(() => expect(mockCsv).toHaveBeenCalledWith("leads", { source: "Web", ranges: "2026-11-01:2026-11-27" }));
+    await waitFor(() => expect(mockCsv).toHaveBeenCalledWith("leads", { source: "Web", ranges: defaultCalendarRange() }));
     expect(created).toHaveBeenCalled();
     expect(mockExport).not.toHaveBeenCalled();
   });
