@@ -3,7 +3,7 @@ import { FOLLOWUP_OVERDUE_MS, HIGH_SCORE_THRESHOLD } from './analytics.constants
 import { classifyFollowup, completedFollowupId, informationAddedCount, isCompletedCall, isCompletedMeeting, isConnectedCall, isEngagementActivity, leader, percentage } from './analytics-metrics';
 import { UNASSIGNED_PERSON_ID, UNASSIGNED_PERSON_NAME, canonicalNewLeads, newLeadsByCreator } from './analytics-new-leads';
 import { money } from './analytics-overview';
-import { Period, bucketOfDay, inPeriod, localDateKey, patternGranularity } from './analytics-time';
+import { Period, bucketOfDay, inPeriod, inPeriods, localDateKey, patternGranularity } from './analytics-time';
 import { AActivity, ADeal, AFollowup, ALead, AnalyticsPerson } from './analytics.types';
 
 export interface ManagerActivity extends AActivity { person: AnalyticsPerson }
@@ -54,6 +54,7 @@ const emptyPattern = (): PatternRow => ({ newLeads: 0, calls: 0, connectedCalls:
 export function computeManagers(input: {
   leads: ALead[];
   period: Period;
+  periods?: readonly Period[];
   now: Date;
   timezone: string;
   rule: MoneyRule;
@@ -72,8 +73,8 @@ export function computeManagers(input: {
   /** Leads with No Task under the approved rule (`isLeadWithNoTask`), counted by the caller from the database. */
   leadsWithNoTask?: number;
 }) {
-  const { leads, period, now, timezone, rule, filters, trackedPeople, activities, followups, wonDeals, highScoreLeadIds, creationActors, employeeId } = input;
-  const inP = (date: Date) => inPeriod(date, period);
+  const { leads, period, periods, now, timezone, rule, filters, trackedPeople, activities, followups, wonDeals, highScoreLeadIds, creationActors, employeeId } = input;
+  const inP = (date: Date) => periods?.length ? inPeriods(date, periods) : inPeriod(date, period);
   const performance = new Map<string, PerfRow>();
   const pipelineDeals = new Map<string, ADeal[]>();
   const revenueDeals = new Map<string, ADeal[]>();
@@ -124,7 +125,7 @@ export function computeManagers(input: {
   }
 
   // New leads are distinct lead records (never creation activities), dated by the lead's own createdAt, credited to the lead's creator.
-  const newLeads = canonicalNewLeads({ leads, period, creationActors, employeeId });
+  const newLeads = canonicalNewLeads({ leads, period, periods, creationActors, employeeId });
   const attributed = newLeadsByCreator(newLeads, trackedIds);
   for (const [personId, count] of attributed.byPerson) { const row = performance.get(personId); if (row) row.newLeads += count; }
   for (const { lead } of newLeads) patternRow(lead.createdAt).newLeads++;

@@ -3,7 +3,7 @@ import { MoneyRule, visibleSum } from '../dashboard/dashboard-formulas';
 import { ANALYTICS_ACTIVE_STAGES, ANALYTICS_STAGES } from './analytics.constants';
 import { isActiveDeal, isConnectedCall, isEngagementActivity, leadInformationCompleteness, normalizedCompanyKey, percentage } from './analytics-metrics';
 import { canonicalNewLeads } from './analytics-new-leads';
-import { Period, inPeriod } from './analytics-time';
+import { Period, inPeriod, inPeriods } from './analytics-time';
 import { ADeal, ALead } from './analytics.types';
 
 /** Sum of deal amounts for the caller: a number, or null when any deal in the sum is hidden from them (decision D6). */
@@ -95,19 +95,20 @@ export function stageAgeDays(lead: ALead, now: Date): number {
   return Math.max(0, differenceInCalendarDays(now, latest?.occurredAt ?? lead.createdAt));
 }
 
-function businessComparison(leads: ALead[], period: Period, now: Date, rule: MoneyRule) {
+function businessComparison(leads: ALead[], period: Period, now: Date, rule: MoneyRule, periods?: readonly Period[]) {
+  const inP = (date: Date) => periods?.length ? inPeriods(date, periods) : inPeriod(date, period);
   return [...companyRows(leads).values()]
     .flatMap((row) => {
       const level5 = row.leads.find((lead) => lead.stage === 'Level 5');
       const level6 = row.leads.find((lead) => lead.stage === 'Level 6');
       const lead = level5 ?? level6;
       if (!lead) return [];
-      const activities = row.leads.flatMap((item) => item.activities.filter((activity) => inPeriod(activity.occurredAt, period) && isEngagementActivity(activity.activityType)));
-      const completedFollowups = row.leads.flatMap((item) => item.followups.filter((followup) => followup.completedAt && inPeriod(followup.completedAt, period)));
+      const activities = row.leads.flatMap((item) => item.activities.filter((activity) => inP(activity.occurredAt) && isEngagementActivity(activity.activityType)));
+      const completedFollowups = row.leads.flatMap((item) => item.followups.filter((followup) => followup.completedAt && inP(followup.completedAt)));
       const level5LeadIds = new Set(row.leads.filter((item) => item.stage === 'Level 5').map((item) => item.id));
       const level6LeadIds = new Set(row.leads.filter((item) => item.stage === 'Level 6').map((item) => item.id));
       const newBusinessPipeline = money(row.deals.filter((deal) => level5LeadIds.has(deal.leadId) && isActiveDeal(deal)), rule);
-      const repeatRevenue = money(row.deals.filter((deal) => level6LeadIds.has(deal.leadId) && deal.stage === 'Won' && deal.wonAt && inPeriod(deal.wonAt, period)), rule);
+      const repeatRevenue = money(row.deals.filter((deal) => level6LeadIds.has(deal.leadId) && deal.stage === 'Won' && deal.wonAt && inP(deal.wonAt)), rule);
       const businessValue = addMoney(newBusinessPipeline, repeatRevenue);
       const latest = [...activities].sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())[0];
       return [{
@@ -138,11 +139,11 @@ function businessComparison(leads: ALead[], period: Period, now: Date, rule: Mon
 }
 
 /** A01-A09. `leads` are the actor's scoped, non-archived leads after the request filters. */
-export function computeOverview(input: { leads: ALead[]; period: Period; now: Date; rule: MoneyRule; filters: unknown; creationActors?: ReadonlyMap<string, string | null>; employeeId?: string | null }) {
-  const { leads, period, now, rule, filters, creationActors, employeeId } = input;
-  const inP = (date: Date) => inPeriod(date, period);
+export function computeOverview(input: { leads: ALead[]; period: Period; periods?: readonly Period[]; now: Date; rule: MoneyRule; filters: unknown; creationActors?: ReadonlyMap<string, string | null>; employeeId?: string | null }) {
+  const { leads, period, periods, now, rule, filters, creationActors, employeeId } = input;
+  const inP = (date: Date) => periods?.length ? inPeriods(date, periods) : inPeriod(date, period);
   // The canonical "New leads added": the same distinct-lead rule the manager analysis uses, so the two always reconcile.
-  const leadsCreatedInPeriod = canonicalNewLeads({ leads, period, creationActors, employeeId }).map(({ lead }) => lead);
+  const leadsCreatedInPeriod = canonicalNewLeads({ leads, period, periods, creationActors, employeeId }).map(({ lead }) => lead);
   const newLeadApproaches = leadsCreatedInPeriod.reduce(
     (sum, lead) => sum + lead.activities.filter((activity) => inP(activity.occurredAt) && isEngagementActivity(activity.activityType)).length,
     0,
@@ -227,7 +228,7 @@ export function computeOverview(input: { leads: ALead[]; period: Period; now: Da
         averageStageAgeDays: stageLeads.length ? Math.round(stageLeads.reduce((sum, lead) => sum + stageAgeDays(lead, now), 0) / stageLeads.length) : 0,
       };
     }),
-    newBusinessVsRepeatBusiness: businessComparison(leads, period, now, rule),
+    newBusinessVsRepeatBusiness: businessComparison(leads, period, now, rule, periods),
     companyAnalysis,
     requirementContributors,
     companyWiseLeads,

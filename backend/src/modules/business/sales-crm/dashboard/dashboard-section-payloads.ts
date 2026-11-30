@@ -35,7 +35,7 @@ export function sumMoney(values: Array<number | null>): number | null {
   return values.some((value) => value === null) ? null : values.reduce<number>((sum, value) => sum + (value as number), 0);
 }
 
-/** Keeps only rows for the people a Person / Business Unit filter selected (all rows when there is no such filter). */
+/** Keeps only rows for the selected Person (all rows when no Person filter is active). */
 function forPeople<T>(rows: T[], idOf: (row: T) => string, people: ReadonlySet<string> | null): T[] {
   return people ? rows.filter((row) => people.has(idOf(row))) : rows;
 }
@@ -71,22 +71,34 @@ export function dashboardSection(input: {
   };
 }
 
-export function leadsSection(input: { overview: Overview; managers: Managers; lifecycle: Lifecycle }) {
-  const { overview, managers, lifecycle } = input;
+export function leadsSection(input: {
+  overview: Overview; managers: Managers; noTask: NoTask; lifecycle: Lifecycle;
+  person: { id: string; isSelf: boolean };
+  window: { from: string; to: string };
+  newLeadsWindow: { from: string; to: string };
+  actionBoard: { timezone: string; counts: Record<string, number>; preview: Record<string, unknown[]> };
+  newLeads: Array<{ key: string; label: string; count: number }>;
+  transitions: Array<{ previousStage: string; newStage: string; label: string; leads: number }>;
+}) {
+  const { overview, managers, noTask, lifecycle } = input;
   return {
     kpis: {
-      leadsAdded: managers.kpis.newLeadsAdded,
       totalLeads: overview.stageDistribution.reduce((sum, row) => sum + row.leadCount, 0),
       activeLeads: overview.activeLeads,
-      stageChanges: lifecycle.totalMovements,
+      newLeads: managers.kpis.newLeadsAdded,
+      requirements: overview.kpis.requirementsAdded,
+      overdueFollowups: managers.attentionCounts.overdueTasks + managers.attentionCounts.missedTasks,
+      leadsWithNoTask: noTask.count,
       conversionRate: overview.kpis.conversionRate,
     },
-    leadsAddedOverTime: managers.recentPattern.timeline.map((row) => ({ date: row.date, value: row.newLeads })),
+    person: input.person,
+    window: input.window,
+    newLeadsWindow: input.newLeadsWindow,
+    actionBoard: input.actionBoard,
+    newLeadsOverTime: input.newLeads,
+    stageTransitions: input.transitions,
     pipelineSnapshot: overview.stageDistribution,
-    progression: funnelFromStages(overview.stageDistribution),
     lifecycle: { totalMovements: lifecycle.totalMovements, stages: lifecycle.stages, transitions: lifecycle.transitions },
-    sources: overview.sourceBreakdown,
-    people: managers.personPerformance.map((row) => ({ personId: row.personId, personName: row.personName, newLeads: row.newLeads, stageChanges: row.stageChanges, conversionsPerformed: row.conversionsPerformed, currentLeadPortfolio: row.currentLeadPortfolio })),
     companies: overview.companyWiseLeads.slice(0, 100).map(({ companyId, companyName, leadCount, owners, currentStageDistribution, averageLeadScore }) => ({ companyKey: companyId, companyName, leadCount, owners, currentStageDistribution, averageLeadScore })),
   };
 }
@@ -128,11 +140,12 @@ export function followupSection(input: { managers: Managers; worklist: Worklist 
       onTimeRate: managers.followups.onTimeRate,
     },
     followups: managers.followups,
-    people: managers.personPerformance
+    activityPeople: managers.personPerformance
       .filter((row) => !UNASSIGNED_IDS.has(row.personId))
-      .map((row) => ({ personId: row.personId, personName: row.personName, onTime: row.onTimeFollowups, completedLate: row.completedLateFollowups, pending: row.pendingFollowups, overdue: row.overdueFollowups, missed: row.missedFollowups })),
-    overdueList: worklist.overdue,
-    overdueTotal: worklist.overdueCount,
+      .map((row) => ({
+        personId: row.personId, personName: row.personName, calls: row.calls, connectedCalls: row.connectedCalls, otherCalls: row.otherCalls, connectionRate: row.connectionRate,
+        meetings: row.meetings, engagements: row.engagementActivities, informationAdded: row.informationAdded, stageChanges: row.stageChanges,
+      })),
   };
 }
 
@@ -222,11 +235,13 @@ export function exportTables(section: string, payload: any): ExportTable[] {
       ];
     case 'leads':
       return [
-        kpiTable({ leadsAdded: 'Leads added', totalLeads: 'Total leads', activeLeads: 'Active leads', stageChanges: 'Stage changes', conversionRate: 'Lifetime conversion rate (%)' }),
+        kpiTable({ totalLeads: 'Total leads', activeLeads: 'Active leads', newLeads: 'New leads', requirements: 'Requirements', overdueFollowups: 'Overdue follow-ups', leadsWithNoTask: 'Leads with no task', conversionRate: 'Reached Level 5/6 - lifetime share (%)' }),
+        { title: "Today's Action Board (Asia/Kolkata)", rows: [['calls', 'Calls due'], ['followups', 'Follow-ups due'], ['meetings', 'Meetings scheduled'], ['requirements', 'Requirements pending (last 7 days)']].map(([key, label]) => ({ Category: label, Count: payload.actionBoard.counts[key] })) },
+        { title: 'New leads over time', rows: payload.newLeadsOverTime.map((row: any) => ({ Period: row.label, 'Starts on': row.key, 'New leads': row.count })) },
+        { title: 'Company breakdown', rows: payload.companies.map((row: any) => ({ Company: row.companyName, Leads: row.leadCount, Owners: row.owners, 'Average score': row.averageLeadScore })) },
+        { title: 'Stage changes by person (unique leads per transition)', rows: payload.stageTransitions.map((row: any) => ({ Transition: row.label, Leads: row.leads })) },
         { title: 'Pipeline snapshot', rows: payload.pipelineSnapshot.map((row: any) => ({ Stage: row.stage, Leads: row.leadCount, 'Share (%)': row.percentageOfTotal, Requirements: row.requirementsCount, 'Average days in stage': row.averageStageAgeDays })) },
         { title: 'Stage changes', rows: payload.lifecycle.transitions.map((row: any) => ({ Person: row.employeeName, From: row.previousStage, To: row.newStage, Direction: row.direction, Movements: row.movementCount })) },
-        { title: 'Lead source', rows: payload.sources.map((row: any) => ({ Source: row.source, Leads: row.leads, Active: row.active, 'Reached Level 3+': row.advanced, 'Level 5/6': row.converted, 'Advance rate (%)': row.advanceRate })) },
-        { title: 'People', rows: payload.people.map((row: any) => ({ Person: row.personName, 'Leads added': row.newLeads, 'Stage changes': row.stageChanges, 'Moved to Level 5/6': row.conversionsPerformed, 'Current portfolio': row.currentLeadPortfolio })) },
       ];
     case 'activity':
       return [
@@ -236,8 +251,8 @@ export function exportTables(section: string, payload: any): ExportTable[] {
     case 'follow-up':
       return [
         kpiTable({ pending: 'Pending', dueToday: 'Due today', overdue: 'Overdue', missed: 'Missed', completedOnTime: 'Completed on time', completedLate: 'Completed late', onTimeRate: 'On-time rate (%)' }),
-        { title: 'Follow-ups by person', rows: payload.people.map((row: any) => ({ Person: row.personName, 'On time': row.onTime, Late: row.completedLate, Pending: row.pending, Overdue: row.overdue, Missed: row.missed })) },
-        { title: 'Overdue follow-ups', rows: payload.overdueList.map((row: any) => ({ Company: row.company, Type: row.type, 'Next action': row.nextAction, Due: row.dueAt, Responsible: row.responsible, Status: row.status })) },
+        { title: 'Follow-up trend', rows: payload.followups.timeline.map((row: any) => ({ Period: row.date, 'On time': row.onTime, Late: row.completedLate, Pending: row.pending, Overdue: row.overdue, Missed: row.missed })) },
+        { title: 'Activity by person', rows: payload.activityPeople.map((row: any) => ({ Person: row.personName, Calls: row.calls, Connected: row.connectedCalls, Other: row.otherCalls, 'Connection rate (%)': row.connectionRate, Meetings: row.meetings, Engagements: row.engagements, 'Information added': row.informationAdded, 'Stage changes': row.stageChanges })) },
       ];
     case 'requirements-clients':
       return [

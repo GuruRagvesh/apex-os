@@ -18,6 +18,7 @@ import {
   defaultGroupBy,
   isDashboardSection,
   resolveDashboardRange,
+  resolveDashboardRanges,
 } from './dashboard-sections';
 import {
   activitySection,
@@ -75,18 +76,19 @@ interface SectionContext {
   section: DashboardSection;
   actions: string[];
   range: ResolvedRange;
+  ranges: Array<{ from: string; to: string }>;
   groupBy: 'day' | 'week' | 'month';
   /** Owner-attributed lead filters (lead counts, stages, sources, companies, data health, pipeline). */
   leadQuery: AnalyticsQueryDto;
   /** Actor-attributed filters (new leads by creator; stage changes, calls, meetings, follow-ups and won deals by the person who did them). */
   workQuery: AnalyticsQueryDto;
-  /** The people a Person / Business Unit filter selected; null when neither was used. */
+  /** The person filter selection; null when no person was selected. */
   people: Set<string> | null;
   scopeLevel: string;
   applied: Record<string, string | null>;
   /** The one person the main Dashboard blocks show: the validated Person filter, else the signed-in user. */
-  blockPersonId: string;
-  /** The Business Unit and Company / Lead filters (the only ones Today's Action Board uses). */
+  blockPersonId?: string;
+  /** Department and Company / Lead filters used by Today's Action Board besides Person. */
   boardFilters: { departmentId?: string; companyKey?: string };
 }
 
@@ -98,7 +100,7 @@ interface SectionContext {
  *   - active CRM membership and workspace access (the guard), then the section's typed action (`SECTION_ACTION`);
  *   - the main filters only for people holding `dashboard.analytics.view`; anyone else sending one is refused, so a hidden parameter
  *     can neither widen nor narrow their own-data view, and they always see their lifetime totals;
- *   - Person and Business Unit must be inside the caller's effective scope (ACTIVE members only), otherwise the same refusal;
+ *   - Person must be inside the caller's effective scope (ACTIVE members only), otherwise the same refusal;
  *   - record scope always comes from the entitlement (`SalesAccessService`), never from the request;
  *   - money keeps the `deals.amount.view` / own-lead rule (null = hidden), and outside Revenue appears only for `dashboard.revenue.view`.
  */
@@ -123,13 +125,12 @@ export class DashboardSectionsService {
     const today = new Date().toISOString().slice(0, 10);
     const base = await this.analytics.filterOptions({ from: today, to: today } as AnalyticsQueryDto, user);
     const companies = await this.analytics.companyOptions(user);
-    const units = new Map<string, string>();
-    for (const person of scope.people) if (person.departmentId) units.set(person.departmentId, person.departmentName ?? 'Department');
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+    const departmentMap = new Map(scope.people.flatMap((person) => person.departmentId && person.departmentName ? [[person.departmentId, person.departmentName] as const] : []));
     return {
       scopeLevel: scope.level,
-      people: scope.people.map(({ id, name }) => ({ id, name })).sort(byName),
-      businessUnits: [...units].map(([id, name]) => ({ id, name })).sort(byName),
+      departments: [...departmentMap].map(([id, name]) => ({ id, name })).sort(byName),
+      people: scope.people.map(({ id, name, departmentId }) => ({ id, name, departmentId })).sort(byName),
       companies,
       stages: [...ANALYTICS_STAGES],
       sources: base.leadSources,
@@ -188,7 +189,15 @@ export class DashboardSectionsService {
     const kind = DASHBOARD_DRILLDOWN_KINDS.find((candidate) => candidate === kindParam);
     if (!kind) throw new ForbiddenException(SECTION_REFUSED);
     const { previousStage, newStage, ...sectionQuery } = query;
-    const host: DashboardSection = kind === 'stage-movement' ? 'leads' : kind === 'high-score' || kind === 'information-added' ? 'activity' : 'dashboard';
+    const reportViewer = dashboardCapabilities(user?.salesCrmEntitlement?.actions ?? []).filters;
+    if (!reportViewer && (kind === 'high-score' || kind === 'information-added')) {
+      throw new ForbiddenException(SECTION_REFUSED);
+    }
+    const host: DashboardSection = kind === 'stage-movement'
+      ? 'leads'
+      : kind === 'high-score' || kind === 'information-added'
+        ? (reportViewer ? 'follow-up' : 'dashboard')
+        : (reportViewer ? 'leads' : 'dashboard');
     const context = await this.context(host, sectionQuery, user);
     const result = await this.analytics.drilldownRecords(kind, context.workQuery, user, { previousStage, newStage });
     return { ...result, snapshotAt: new Date().toISOString(), range: context.range, filters: context.applied };
@@ -204,9 +213,11 @@ export class DashboardSectionsService {
       const first = await this.analytics.firstCreatedLead(user, context.workQuery, context.blockPersonId);
       from = first ? localDay(first) : range.to;
     }
-    const period = resolvePeriod(from, range.to, DASHBOARD_TZ);
-    if (!period) throw new BadRequestException('From must not be later than To');
-    return { from, to: range.to, period };
+    const selected = dashboardCapabilities(context.actions).filters ? context.ranges : [{ from, to: range.to }];
+    const ranges = range.basis === 'lifetime' ? [{ from, to: range.to }] : selected;
+    const periods = ranges.map((item) => resolvePeriod(item.from, item.to, DASHBOARD_TZ));
+    if (periods.some((period) => !period)) throw new BadRequestException('From must not be later than To');
+    return { from, to: range.to, ranges, periods: periods as NonNullable<(typeof periods)[number]>[] };
   }
 
   /** Today's Action Board rows for the block person, by category, in each category's stable order. */
@@ -227,27 +238,25 @@ export class DashboardSectionsService {
     return categories;
   }
 
-  private async overviewBlocks(context: SectionContext, user: any, now: Date) {
+  private async overviewBlocks(context: SectionContext, user: any, now: Date, includeFunnel = true) {
     const [rows, window] = await Promise.all([this.actionBoardRows(context, user, now), this.graphWindow(context, user, now)]);
-    const { period } = window;
-    // "By Month" is an annual view: always return Jan-Dec for the year selected by the
-    // active range (the current year by default). Keep the other Dashboard blocks on
-    // their original shared range; only this locally-grouped chart expands to the year.
+    const annual = context.groupBy === 'month' && context.range.basis === 'lifetime';
     const year = Number(window.to.slice(0, 4));
-    const newLeadsWindow = context.groupBy === 'month'
-      ? { from: `${year}-01-01`, to: `${year}-12-31`, period: resolvePeriod(`${year}-01-01`, `${year}-12-31`, DASHBOARD_TZ)! }
-      : window;
-    const newLeadsQuery = context.groupBy === 'month'
-      ? Object.assign(new AnalyticsQueryDto(), { ...context.workQuery, from: newLeadsWindow.from, to: newLeadsWindow.to })
+    const annualRange = { from: `${year}-01-01`, to: `${year}-12-31` };
+    const annualPeriod = resolvePeriod(annualRange.from, annualRange.to, DASHBOARD_TZ)!;
+    const newLeadsWindow = annual ? { ...window, ...annualRange, ranges: [annualRange], periods: [annualPeriod] } : window;
+    const newLeadsQuery = annual
+      ? Object.assign(new AnalyticsQueryDto(), { ...context.workQuery, from: annualRange.from, to: annualRange.to, selectedRanges: [annualRange] })
       : context.workQuery;
+    const envelopePeriod = { from: newLeadsWindow.periods[0].from, toExclusive: newLeadsWindow.periods.at(-1)!.toExclusive };
     const [instants, stages, pairs] = await Promise.all([
-      this.analytics.createdLeadInstants(user, newLeadsQuery, context.blockPersonId, newLeadsWindow.period.from, newLeadsWindow.period.toExclusive),
-      this.analytics.funnelStageCounts(user, context.workQuery, context.blockPersonId, period.from, period.toExclusive),
-      this.analytics.transitionPairs(user, context.workQuery, context.blockPersonId, period.from, period.toExclusive),
+      this.analytics.createdLeadInstants(user, newLeadsQuery, context.blockPersonId, envelopePeriod.from, envelopePeriod.toExclusive, newLeadsWindow.periods),
+      includeFunnel ? this.analytics.funnelStageCounts(user, context.workQuery, context.blockPersonId, envelopePeriod.from, envelopePeriod.toExclusive, window.periods) : Promise.resolve([]),
+      this.analytics.transitionPairs(user, context.workQuery, context.blockPersonId, envelopePeriod.from, envelopePeriod.toExclusive, window.periods),
     ]);
     const strip = ({ at, ...row }: ActionRow) => { void at; return row; };
     return {
-      person: { id: context.blockPersonId, isSelf: context.blockPersonId === user.id },
+      person: { id: context.blockPersonId ?? '', isSelf: context.blockPersonId === user.id },
       window: { from: window.from, to: window.to },
       newLeadsWindow: { from: newLeadsWindow.from, to: newLeadsWindow.to },
       actionBoard: {
@@ -256,21 +265,25 @@ export class DashboardSectionsService {
         // Ten per category: the board shows five, and the next ones move up at once when a shown item is completed.
         preview: { calls: rows.calls.slice(0, 10).map(strip), followups: rows.followups.slice(0, 10).map(strip), meetings: rows.meetings.slice(0, 10).map(strip), requirements: rows.requirements.slice(0, 10).map(strip) },
       },
-      newLeads: fillBuckets(chartBuckets(newLeadsWindow.from, newLeadsWindow.to, context.groupBy), instants).map(({ key, label, count }) => ({ key, label, count })),
+      newLeads: fillBuckets(
+        [...new Map(newLeadsWindow.ranges.flatMap((item) => chartBuckets(item.from, item.to, context.groupBy)).map((bucket) => [bucket.key, bucket])).values()],
+        instants,
+      ).map(({ key, label, count }) => ({ key, label, count })),
       stageCounts: stages,
       transitions: transitionCounts(pairs),
     };
   }
 
   /**
-   * One page of a Today's Action Board category (the View all list): the same person, Business Unit and Company / Lead rules and the
+   * One page of a Today's Action Board category (the View all list): the same Person and Company / Lead rules and the
    * same scope as the board, ordered by due time then id (requirements: newest first, then id), continued with an opaque cursor.
    */
   async actionBoardList(categoryParam: string, query: DashboardActionListQueryDto, user: any) {
     const category = ACTION_CATEGORIES.find((candidate) => candidate === categoryParam);
     if (!category) throw new ForbiddenException(SECTION_REFUSED);
     const { cursor, limit, ...filters } = query;
-    const context = await this.context('dashboard', filters, user);
+    const host: DashboardSection = dashboardCapabilities(user?.salesCrmEntitlement?.actions ?? []).filters ? 'leads' : 'dashboard';
+    const context = await this.context(host, filters, user);
     const now = new Date();
     const rows = await this.actionBoardRows(context, user, now);
     const list = rows[category];
@@ -287,9 +300,10 @@ export class DashboardSectionsService {
   async transitionDrilldown(query: DashboardDrilldownQueryDto, user: any) {
     const { previousStage, newStage, ...sectionQuery } = query;
     if (!previousStage || !newStage) throw new BadRequestException('previousStage and newStage are required');
-    const context = await this.context('dashboard', sectionQuery, user);
-    const { period } = await this.graphWindow(context, user, new Date());
-    const result = await this.analytics.transitionLeads(user, context.workQuery, context.blockPersonId, period.from, period.toExclusive, { previousStage, newStage });
+    const host: DashboardSection = dashboardCapabilities(user?.salesCrmEntitlement?.actions ?? []).filters ? 'leads' : 'dashboard';
+    const context = await this.context(host, sectionQuery, user);
+    const window = await this.graphWindow(context, user, new Date());
+    const result = await this.analytics.transitionLeads(user, context.workQuery, context.blockPersonId, window.periods[0].from, window.periods.at(-1)!.toExclusive, { previousStage, newStage }, 200, window.periods);
     return { kind: 'stage-transition', ...result, snapshotAt: new Date().toISOString(), filters: context.applied };
   }
 
@@ -303,49 +317,55 @@ export class DashboardSectionsService {
     if (!capabilities.filters && sent.length) throw new ForbiddenException(FILTER_REFUSED);
 
     let range: ResolvedRange;
+    let ranges: Array<{ from: string; to: string }>;
     try {
-      range = resolveDashboardRange(query, capabilities.filters, analyticsTimezone(user), new Date());
+      ({ range, ranges } = resolveDashboardRanges(query, capabilities.filters, analyticsTimezone(user), new Date()));
     } catch (error) {
       if (error instanceof DashboardRangeError) throw new BadRequestException(error.message);
       throw error;
     }
 
     const scope = await this.analytics.scopePeople(user);
-    const applied: Record<string, string | null> = { person: null, businessUnit: null, company: query.companyKey ?? null, stage: query.stage ?? null, source: query.source ?? null };
+    const applied: Record<string, string | null> = {
+      department: null,
+      person: null,
+      company: query.companyKey ?? null,
+      stage: query.stage ?? null,
+      source: query.source ?? null,
+      ranges: ranges.map((item) => `${item.from}:${item.to}`).join(','),
+    };
+    if (query.departmentId) {
+      const department = scope.people.find((candidate) => candidate.departmentId === query.departmentId);
+      if (!department) throw new ForbiddenException(FILTER_REFUSED);
+      applied.department = department.departmentName;
+    }
     let people: Set<string> | null = null;
     if (query.personId) {
       const person = scope.people.find((candidate) => candidate.id === query.personId);
-      if (!person) throw new ForbiddenException(FILTER_REFUSED);
+      if (!person || (query.departmentId && person.departmentId !== query.departmentId)) throw new ForbiddenException(FILTER_REFUSED);
       applied.person = person.name;
       people = new Set([person.id]);
     }
-    if (query.businessUnitId) {
-      const members = scope.people.filter((candidate) => candidate.departmentId === query.businessUnitId);
-      if (!members.length) throw new ForbiddenException(FILTER_REFUSED);
-      applied.businessUnit = members[0].departmentName;
-      const inUnit = new Set(members.map((member) => member.id));
-      people = people ? new Set([...people].filter((id) => inUnit.has(id))) : inUnit;
-    }
-
     if (query.companyKey && !(await this.analytics.companyInScope(user, query.companyKey))) throw new ForbiddenException(FILTER_REFUSED);
     const shared = {
       from: range.from,
       to: range.to,
-      departmentId: query.businessUnitId,
       leadSource: query.source,
       stages: query.stage ? [query.stage] : undefined,
       companyKey: query.companyKey,
+      departmentId: query.departmentId,
     };
     return {
       section: sectionParam,
       actions,
       range,
+      ranges,
       // The main Dashboard's New Leads chart opens By Week; the other sections keep grouping by the range length.
-      groupBy: query.groupBy ?? (sectionParam === 'dashboard' ? 'week' : defaultGroupBy(range)),
-      blockPersonId: query.personId ?? user.id,
-      boardFilters: { departmentId: query.businessUnitId, companyKey: query.companyKey },
-      leadQuery: Object.assign(new AnalyticsQueryDto(), { ...shared, ownerId: query.personId }),
-      workQuery: Object.assign(new AnalyticsQueryDto(), { ...shared, employeeId: query.personId }),
+      groupBy: query.groupBy ?? (sectionParam === 'dashboard' || sectionParam === 'leads' ? 'week' : defaultGroupBy(range)),
+      blockPersonId: query.personId ?? (query.departmentId ? undefined : user.id),
+      boardFilters: { departmentId: query.departmentId, companyKey: query.companyKey },
+      leadQuery: Object.assign(new AnalyticsQueryDto(), { ...shared, ownerId: query.personId, selectedRanges: ranges }),
+      workQuery: Object.assign(new AnalyticsQueryDto(), { ...shared, employeeId: query.personId, selectedRanges: ranges }),
       people,
       scopeLevel: scope.level,
       applied,
@@ -371,12 +391,14 @@ export class DashboardSectionsService {
         return dashboardSection({ overview, managers, noTask, ...blocks });
       }
       case 'leads': {
-        const [overview, managers, lifecycle] = await Promise.all([
+        const noTask = await this.analytics.leadsWithNoTask(leadQuery, user);
+        const [overview, managers, lifecycle, blocks] = await Promise.all([
           this.analytics.overview(leadQuery, user),
-          this.analytics.managers(workQuery, user, { granularity: groupBy, leadsWithNoTask: 0 }),
+          this.analytics.managers(workQuery, user, { granularity: groupBy, leadsWithNoTask: noTask.count }),
           this.analytics.lifecycle(workQuery, user),
+          this.overviewBlocks(context, user, new Date(), false),
         ]);
-        return leadsSection({ overview, managers, lifecycle });
+        return leadsSection({ overview, managers, noTask, lifecycle, ...blocks });
       }
       case 'activity':
         return activitySection({ managers: await this.analytics.managers(workQuery, user, { granularity: groupBy, leadsWithNoTask: 0 }) });

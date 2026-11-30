@@ -11,13 +11,15 @@ import type {
   RevenueSectionData,
 } from "@apex/sales-crm-shared";
 import Chart from "@apex/sales-crm-shared/components/Chart";
-import { FollowupChart, LifecycleGrid, PersonTransitionMatrix, RecentPatternChart, StageDistributionChart } from "@apex/sales-crm-analytics";
+import { FollowupChart, LifecycleGrid, RecentPatternChart, StageDistributionChart } from "@apex/sales-crm-analytics";
 import { BarList, Card, CompanyCell, DataTable, GroupByControl, KpiStrip, Money, PersonCell, SectionGrid, percent } from "../analytics-ui";
 import CompanyAnalyticsChart, { visibleCompanies } from "../CompanyAnalyticsChart";
+import ActionBoard, { type BoardFilters } from "../ActionBoard";
+import { NewLeadsChart, StageTransitionsChart } from "../DashboardCharts";
 import type { DrillRequest } from "../RecordsDialog";
 import type { DashboardView } from "../../lib/dashboard-url";
 import { DashboardLinks } from "../../lib/dashboard-view";
-import { REQUIREMENTS_HREF, leadHref, leadsHref, ownerHref, stagesHref } from "../../lib/dashboard-url";
+import { REQUIREMENTS_HREF, leadHref, leadsHref, ownerHref } from "../../lib/dashboard-url";
 import styles from "../../styles/sales-analytics.module.css";
 
 /**
@@ -37,52 +39,34 @@ interface Common {
 
 const dayLabel = (iso: string) => new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
-export function LeadsSection({ data, links, groupBy, onGroupBy, onPerson, onCompany, onDrill }: Common & { data: LeadsSectionData }) {
+export function LeadsSection({ data, links, groupBy, onGroupBy, onCompany, onDrill, boardFilters, userId, personName, canComplete }: Common & {
+  data: LeadsSectionData;
+  boardFilters: BoardFilters;
+  userId: string;
+  personName: string;
+  canComplete: boolean;
+}) {
   const { kpis } = data;
+  const who = data.person.isSelf ? "You" : personName;
+  const newLeadsWindow = data.newLeadsWindow ?? data.window;
   return (
     <>
-      <KpiStrip label="Leads headline figures" items={[
-        { key: "leadsAdded", label: "Leads Added", value: kpis.leadsAdded, hint: "Credited to the creator" },
-        { key: "totalLeads", label: "Total Leads", value: kpis.totalLeads, hint: "Current portfolio", href: links.leads ? leadsHref() : undefined },
-        { key: "activeLeads", label: "Active Leads", value: kpis.activeLeads, href: links.leads ? leadsHref({ kpi: "active" }) : undefined },
-        { key: "stageChanges", label: "Stage Changes", value: kpis.stageChanges, hint: "Credited to who changed it" },
+      <KpiStrip label="Leads headline figures" layout="seven" items={[
+        { key: "totalLeads", label: "Total Leads", value: kpis.totalLeads, hint: "Every lead in your view", href: links.leads ? leadsHref() : undefined },
+        { key: "activeLeads", label: "Active Leads", value: kpis.activeLeads, hint: "Not closed, invalid or on hold", href: links.leads ? leadsHref({ kpi: "active" }) : undefined },
+        { key: "newLeads", label: "New Leads", value: kpis.newLeads, hint: "Selected period" },
+        { key: "requirements", label: "Requirements", value: kpis.requirements, hint: "Requirements on these leads", href: links.requirements ? REQUIREMENTS_HREF : undefined },
+        { key: "overdueFollowups", label: "Overdue Follow-ups", value: kpis.overdueFollowups, hint: kpis.overdueFollowups ? "Past due, needs action" : "Nothing overdue", onOpen: () => onDrill({ kind: "followups-overdue", title: "Overdue follow-ups" }), alert: kpis.overdueFollowups > 0 },
+        { key: "leadsWithNoTask", label: "Leads with No Task", value: kpis.leadsWithNoTask, hint: "No work after creation", alert: kpis.leadsWithNoTask > 0 },
         { key: "conversionRate", label: "Reached Level 5/6", value: percent(kpis.conversionRate), hint: "Lifetime share of leads" },
       ]} />
-      <SectionGrid>
-        <Card title="Leads Added" wide actions={<GroupByControl value={groupBy} onChange={onGroupBy} label="Group leads added" />}>
-          <div className={styles.chartBox}><Chart type="column" data={data.leadsAddedOverTime.map((point) => ({ label: point.date, value: point.value }))} /></div>
+      <p className={styles.blocksFor} role="status">Details for <strong>{who}</strong>.</p>
+      <div className={styles.overviewGrid} data-testid="leads-overview-grid">
+        <ActionBoard data={data.actionBoard} filters={boardFilters} userId={userId} canComplete={canComplete} canOpenRequirements={links.requirements} />
+        <Card title="New Leads over time" note={`${newLeadsWindow.from} to ${newLeadsWindow.to} · leads ${data.person.isSelf ? "you" : who} created`} actions={<GroupByControl value={groupBy} onChange={onGroupBy} label="Group new leads" />}>
+          <NewLeadsChart buckets={data.newLeadsOverTime} />
         </Card>
-        <Card title="Pipeline Snapshot" wide note="Where every lead stands today, by stage.">
-          <StageDistributionChart data={data.pipelineSnapshot} />
-        </Card>
-        <Card title="Lead Progression" note="Leads per stage group; the marked group holds the most open leads.">
-          <BarList label="Lead progression" empty="No leads match these filters." rows={data.progression.map((group) => ({ key: group.groupName, label: group.groupName, value: group.count, href: links.leads ? stagesHref(group.stages) : undefined }))} />
-        </Card>
-        <Card title="Lead Source" note="A lead naming several sources counts once for each.">
-          <DataTable caption="Lead source" empty="No sources recorded." rowKey={(row) => row.source} rows={data.sources} columns={[
-            { key: "source", label: "Source", render: (row) => (links.leads ? <Link className={styles.link} href={leadsHref({ source: row.source })}>{row.source}</Link> : row.source) },
-            { key: "leads", label: "Leads", numeric: true, render: (row) => row.leads },
-            { key: "active", label: "Active", numeric: true, render: (row) => row.active },
-            { key: "advanced", label: "Level 3+", numeric: true, render: (row) => row.advanced },
-            { key: "converted", label: "Level 5/6", numeric: true, render: (row) => row.converted },
-          ]} />
-        </Card>
-        <Card title="Stage Change" wide note="Previous stage down, new stage across. Credited to the person who made the change. Select a number to list those changes.">
-          <LifecycleGrid data={{ filters: { from: "", to: "" }, ...data.lifecycle }} hideZeros onCell={(previousStage, newStage) => onDrill({ kind: "stage-movement", title: `${previousStage} to ${newStage}`, previousStage, newStage })} />
-        </Card>
-        <Card title="Stage changes by person" wide>
-          <PersonTransitionMatrix data={{ filters: { from: "", to: "" }, ...data.lifecycle }} onPerson={onPerson} />
-        </Card>
-        <Card title="People" wide note="Leads added are credited to the creator; the portfolio is the leads each person owns now.">
-          <DataTable caption="Lead work by person" empty="No people in this view." rowKey={(row) => row.personId} rows={data.people} columns={[
-            { key: "person", label: "Person", render: (row) => <PersonCell id={row.personId} name={row.personName} onPerson={onPerson} /> },
-            { key: "newLeads", label: "Leads added", numeric: true, render: (row) => row.newLeads },
-            { key: "stageChanges", label: "Stage changes", numeric: true, render: (row) => row.stageChanges },
-            { key: "conversions", label: "Moved to Level 5/6", numeric: true, render: (row) => row.conversionsPerformed },
-            { key: "portfolio", label: "Portfolio", numeric: true, render: (row) => (links.leads && !row.personId.startsWith("__") ? <Link className={styles.link} href={ownerHref(row.personId)}>{row.currentLeadPortfolio}</Link> : row.currentLeadPortfolio) },
-          ]} />
-        </Card>
-        <Card title="Company breakdown" wide>
+        <Card title="Company Breakdown">
           <DataTable caption="Leads by company" empty="No companies in this view." rowKey={(row) => row.companyKey} rows={data.companies} columns={[
             { key: "company", label: "Company", render: (row) => <CompanyCell companyKey={row.companyKey} name={row.companyName} onCompany={onCompany} /> },
             { key: "leads", label: "Leads", numeric: true, render: (row) => row.leadCount },
@@ -90,7 +74,16 @@ export function LeadsSection({ data, links, groupBy, onGroupBy, onPerson, onComp
             { key: "score", label: "Avg score", numeric: true, render: (row) => row.averageLeadScore },
           ]} />
         </Card>
-      </SectionGrid>
+        <Card title="Stage Changes by Person" note={`${who} · unique leads per stage change, ${data.window.from} to ${data.window.to}`}>
+          <StageTransitionsChart rows={data.stageTransitions} onSelect={(row) => onDrill({ kind: "stage-transition", title: `${row.label} (${who})`, previousStage: row.previousStage, newStage: row.newStage })} />
+        </Card>
+        <Card title="Pipeline Snapshot" wide note="Where every lead stands today, by stage.">
+          <StageDistributionChart data={data.pipelineSnapshot} />
+        </Card>
+        <Card title="Stage Change" wide note="Previous stage down, new stage across. Credited to the person who made the change. Select a number to list those changes.">
+          <LifecycleGrid data={{ filters: { from: "", to: "" }, ...data.lifecycle }} hideZeros onCell={(previousStage, newStage) => onDrill({ kind: "stage-movement", title: `${previousStage} to ${newStage}`, previousStage, newStage })} />
+        </Card>
+      </div>
     </>
   );
 }
@@ -132,7 +125,7 @@ export function ActivitySection({ data, groupBy, onGroupBy, onPerson, onDrill }:
   );
 }
 
-export function FollowupSection({ data, links, onPerson, onDrill }: Common & { data: FollowupSectionData }) {
+export function FollowupSection({ data, onPerson, onDrill }: Common & { data: FollowupSectionData }) {
   const { kpis } = data;
   return (
     <>
@@ -148,24 +141,17 @@ export function FollowupSection({ data, links, onPerson, onDrill }: Common & { d
         <Card title="Follow-up trend" wide note="By due date in the period. Scheduled follow-ups are never counted as calls or meetings.">
           <FollowupChart data={data.followups} />
         </Card>
-        <Card title="Follow-up performance by person" wide note="Credited to the follow-up's creator; on-time and late to whoever completed it.">
-          <DataTable caption="Follow-ups by person" empty="No follow-ups in this view." rowKey={(row) => row.personId} rows={data.people} columns={[
+        <Card title="Activity by person" wide note="Credited to the person who did the work.">
+          <DataTable caption="Activity by person" empty="No activity in this period." rowKey={(row) => row.personId} rows={data.activityPeople} columns={[
             { key: "person", label: "Person", render: (row) => <PersonCell id={row.personId} name={row.personName} onPerson={onPerson} /> },
-            { key: "onTime", label: "On time", numeric: true, render: (row) => row.onTime },
-            { key: "late", label: "Late", numeric: true, render: (row) => row.completedLate },
-            { key: "pending", label: "Pending", numeric: true, render: (row) => row.pending },
-            { key: "overdue", label: "Overdue", numeric: true, render: (row) => row.overdue },
-            { key: "missed", label: "Missed", numeric: true, render: (row) => row.missed },
-          ]} />
-        </Card>
-        <Card title="Overdue follow-ups" wide note={data.overdueTotal > data.overdueList.length ? `Oldest ${data.overdueList.length} of ${data.overdueTotal}.` : undefined}>
-          <DataTable caption="Overdue follow-ups" empty="Nothing is overdue." rowKey={(row) => row.followupId} rows={data.overdueList} columns={[
-            { key: "company", label: "Lead", render: (row) => (links.leads ? <Link className={styles.link} href={leadHref(row.leadId)}>{row.company}</Link> : row.company) },
-            { key: "type", label: "Type", render: (row) => row.type },
-            { key: "next", label: "Next action", render: (row) => row.nextAction || "—" },
-            { key: "due", label: "Due", render: (row) => dayLabel(row.dueAt) },
-            { key: "who", label: "Responsible", render: (row) => row.responsible },
-            { key: "status", label: "Status", render: (row) => (row.status === "missed" ? "Missed" : "Overdue") },
+            { key: "calls", label: "Calls", numeric: true, render: (row) => row.calls },
+            { key: "connected", label: "Connected", numeric: true, render: (row) => row.connectedCalls },
+            { key: "other", label: "Other", numeric: true, render: (row) => row.otherCalls },
+            { key: "rate", label: "Connect rate", numeric: true, render: (row) => percent(row.connectionRate) },
+            { key: "meetings", label: "Meetings", numeric: true, render: (row) => row.meetings },
+            { key: "engagements", label: "Engagements", numeric: true, render: (row) => row.engagements },
+            { key: "info", label: "Info added", numeric: true, render: (row) => row.informationAdded },
+            { key: "stage", label: "Stage changes", numeric: true, render: (row) => row.stageChanges },
           ]} />
         </Card>
       </SectionGrid>

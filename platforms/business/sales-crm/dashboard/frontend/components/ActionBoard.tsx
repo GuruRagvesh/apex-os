@@ -18,7 +18,7 @@ export const ACTION_TABS: Array<[ActionCategory, string]> = [["calls", "Calls Du
 const PREVIEW = 5;
 const PAGE = 20;
 
-export interface BoardFilters { personId?: string; businessUnitId?: string; companyKey?: string }
+export interface BoardFilters { departmentId?: string; personId?: string; companyKey?: string }
 
 const time = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "");
 const day = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) : "");

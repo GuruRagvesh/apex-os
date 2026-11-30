@@ -37,6 +37,18 @@ export function inPeriod(date: Date, period: Period): boolean {
   return date >= period.from && date < period.toExclusive;
 }
 
+export function inPeriods(date: Date, periods: readonly Period[]): boolean {
+  return periods.some((period) => inPeriod(date, period));
+}
+
+export function periodEnvelope(periods: readonly Period[]): Period {
+  if (!periods.length) throw new Error('At least one reporting period is required');
+  return {
+    from: new Date(Math.min(...periods.map((period) => period.from.getTime()))),
+    toExclusive: new Date(Math.max(...periods.map((period) => period.toExclusive.getTime()))),
+  };
+}
+
 export function patternGranularity(period: Period): 'day' | 'week' | 'month' {
   const days = differenceInCalendarDays(period.toExclusive, period.from);
   if (days <= 31) return 'day';

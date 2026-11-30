@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SalesCrmDashboard from "../components/SalesCrmDashboard";
@@ -60,7 +60,7 @@ const ROLES: Record<string, string[]> = {
 ROLES.SUPER_ADMIN = ROLES.ADMIN;
 const entitle = (actions: string[]) => ({ hasWorkspaceAccess: true, actions, scope: { level: "OWN", overridden: false } });
 
-const overview = {
+const employeeOverview = {
   kpis: { totalLeads: 17, activeLeads: 14, newLeads: 9, requirements: 6, overdueFollowups: 2, leadsWithNoTask: 3 },
   person: { id: "u1", isSelf: true },
   window: { from: "2026-11-01", to: "2026-11-25" },
@@ -68,6 +68,23 @@ const overview = {
   newLeadsOverTime: [{ key: "2026-10-26", label: "26 Oct – 01 Nov", count: 4 }],
   funnel: [{ groupName: "Level 2", stages: ["Level 2"], count: 4, meaning: "Qualified", color: "#3B82F6", isBottleneck: true }],
   stageTransitions: [{ previousStage: "Level 1", newStage: "Level 2", label: "Level 1 → Level 2", leads: 5 }],
+};
+const leads = {
+  kpis: { ...employeeOverview.kpis, conversionRate: 41 },
+  person: employeeOverview.person,
+  window: employeeOverview.window,
+  newLeadsWindow: employeeOverview.window,
+  actionBoard: employeeOverview.actionBoard,
+  newLeadsOverTime: employeeOverview.newLeadsOverTime,
+  stageTransitions: employeeOverview.stageTransitions,
+  pipelineSnapshot: [{ stage: "Level 2", leadCount: 4 }],
+  lifecycle: { totalMovements: 3, stages: ["Level 1", "Level 2"], transitions: [] },
+  companies: [{ companyKey: "acme", companyName: "Acme", leadCount: 4, owners: ["User One"], averageLeadScore: 72 }],
+};
+const followup = {
+  kpis: { pending: 2, dueToday: 0, overdue: 0, missed: 1, completedOnTime: 0, completedLate: 0, onTimeRate: 0 },
+  followups: { onTime: 0, completedLate: 0, missed: 1, overdue: 0, pending: 2, onTimeRate: 0, timeline: [] },
+  activityPeople: [{ personId: "u2", personName: "Mona", calls: 1, connectedCalls: 1, otherCalls: 0, connectionRate: 100, meetings: 0, engagements: 1, informationAdded: 0, stageChanges: 0 }],
 };
 const revenue = {
   kpis: { pipelineValue: null, wonRevenue: 0, newBusinessPipeline: null, repeatRevenue: 0 },
@@ -83,10 +100,10 @@ const renderPage = (ui = <SalesCrmDashboard />) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockParams = new URLSearchParams("section=dashboard");
+  mockParams = new URLSearchParams("section=leads");
   mockEntitlement = entitle(ROLES.TEAM_LEAD);
-  mockSection.mockImplementation(async (section: string) => envelope(section, section === "revenue" ? revenue : overview));
-  mockOptions.mockResolvedValue({ scopeLevel: "TEAM", people: [{ id: "u2", name: "Mona" }], businessUnits: [{ id: "d1", name: "Sales" }], companies: [{ key: "acme", name: "Acme" }], stages: ["Level 1"], sources: ["Web"], periods: ["month"] });
+  mockSection.mockImplementation(async (section: string) => envelope(section, section === "revenue" ? revenue : section === "follow-up" ? followup : section === "dashboard" ? employeeOverview : leads));
+  mockOptions.mockResolvedValue({ scopeLevel: "TEAM", departments: [{ id: "d1", name: "Sales" }], people: [{ id: "u2", name: "Mona", departmentId: "d1" }], companies: [{ key: "acme", name: "Acme" }], stages: ["Level 1"], sources: ["Web"], periods: ["month"] });
   mockLeads.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 100 });
 });
 
@@ -94,10 +111,10 @@ describe("role matrix in the page", () => {
   const tabs = () => within(screen.queryByRole("navigation", { name: "Report sections" }) ?? document.createElement("div")).queryAllByRole("button").map((b) => b.textContent);
   it.each([
     ["EMPLOYEE", [], false, false, false],
-    ["TEAM_LEAD", ["Dashboard", "Leads", "Activity", "Follow-up", "Requirements & Clients"], true, true, false],
-    ["MANAGER", ["Dashboard", "Leads", "Activity", "Follow-up", "Requirements & Clients", "Data Health", "Revenue"], true, true, false],
-    ["ADMIN", ["Dashboard", "Leads", "Activity", "Follow-up", "Requirements & Clients", "Data Health", "Revenue"], true, true, true],
-    ["SUPER_ADMIN", ["Dashboard", "Leads", "Activity", "Follow-up", "Requirements & Clients", "Data Health", "Revenue"], true, true, true],
+    ["TEAM_LEAD", ["Leads", "Follow-up", "Requirements & Clients"], true, true, false],
+    ["MANAGER", ["Leads", "Follow-up", "Requirements & Clients", "Data Health", "Revenue"], true, true, false],
+    ["ADMIN", ["Leads", "Follow-up", "Requirements & Clients", "Data Health", "Revenue"], true, true, true],
+    ["SUPER_ADMIN", ["Leads", "Follow-up", "Requirements & Clients", "Data Health", "Revenue"], true, true, true],
   ])("%s: tabs, filter bar, Export, Import and Quick Add", async (role, expectedTabs, filters, exportButton, importButton) => {
     mockEntitlement = entitle(ROLES[role]);
     renderPage();
@@ -126,8 +143,8 @@ describe("role matrix in the page", () => {
     mockParams = new URLSearchParams("section=revenue");
     renderPage();
     await screen.findByText("Total Leads");
-    expect(mockSection.mock.calls.map((call) => call[0])).toEqual(["dashboard"]);
-    expect(replace).toHaveBeenCalledWith(expect.stringContaining("section=dashboard"), { scroll: false });
+    expect(mockSection.mock.calls.map((call) => call[0])).toEqual(["leads"]);
+    expect(replace).toHaveBeenCalledWith(expect.stringContaining("section=leads"), { scroll: false });
   });
 
   it("without workspace access nothing is requested and the access panel shows", () => {
@@ -139,20 +156,46 @@ describe("role matrix in the page", () => {
 });
 
 describe("URL-backed sections and filters", () => {
-  it("choosing a tab and a filter writes the address; filters reach the server as sent", async () => {
-    mockParams = new URLSearchParams("section=dashboard&personId=u2&period=week");
+  it("shows Department first, narrows Person choices, and enables Reset only for applied URL filters", async () => {
+    mockOptions.mockResolvedValue({
+      scopeLevel: "COMPANY",
+      departments: [{ id: "d1", name: "Sales" }, { id: "d2", name: "Training" }],
+      people: [
+        { id: "u1", name: "User One", departmentId: "d1" },
+        { id: "u2", name: "Mona", departmentId: "d1" },
+        { id: "u3", name: "Ravi", departmentId: "d2" },
+      ],
+      companies: [], stages: [], sources: ["Web"], periods: ["month"],
+    });
     renderPage();
     await screen.findByText("Total Leads");
-    expect(mockSection).toHaveBeenCalledWith("dashboard", { personId: "u2", period: "week" }, expect.anything());
-    await userEvent.click(screen.getByRole("button", { name: "Leads" }));
-    expect(push).toHaveBeenLastCalledWith(expect.stringMatching(/section=leads.*personId=u2|personId=u2.*section=leads/), { scroll: false });
+    const selects = screen.getAllByRole("combobox");
+    expect(selects.slice(0, 5).map((select) => select.getAttribute("aria-label") ?? select.closest("label")?.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("Department")]));
+    expect(selects[0]).toHaveAccessibleName("Department");
+    expect(selects[1]).toHaveAccessibleName("Person");
+    expect(screen.getByRole("button", { name: "Reset" })).toBeDisabled();
+    await userEvent.selectOptions(selects[0], "d1");
+    expect(push.mock.calls.at(-1)?.[0]).toContain("departmentId=d1");
+
+    mockParams = new URLSearchParams("section=leads&source=Web");
+    renderPage();
+    expect((await screen.findAllByRole("button", { name: "Reset" })).at(-1)).toBeEnabled();
+  });
+
+  it("choosing a tab and a filter writes the address; filters reach the server as sent", async () => {
+    mockParams = new URLSearchParams("section=leads&personId=u2&period=week");
+    renderPage();
+    await screen.findByText("Total Leads");
+    expect(mockSection).toHaveBeenCalledWith("leads", { personId: "u2", period: "week" }, expect.anything());
+    await userEvent.click(screen.getByRole("button", { name: "Follow-up" }));
+    expect(push).toHaveBeenLastCalledWith(expect.stringMatching(/section=follow-up.*personId=u2|personId=u2.*section=follow-up/), { scroll: false });
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Source" })).not.toBeDisabled());
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Source" }), "Web");
     expect(push.mock.calls.at(-1)?.[0]).toContain("source=Web");
   });
 
-  it("Dashboard: Person defaults to the signed-in user with no 'All people'; another person can be chosen; the KPI request is unchanged", async () => {
-    mockOptions.mockResolvedValue({ scopeLevel: "TEAM", people: [{ id: "u1", name: "User One" }, { id: "u2", name: "Mona" }], businessUnits: [], companies: [], stages: [], sources: [], periods: ["month"] });
+  it("Leads: Person defaults to the signed-in user with no 'All people'; another person can be chosen", async () => {
+    mockOptions.mockResolvedValue({ scopeLevel: "TEAM", departments: [{ id: "d1", name: "Sales" }], people: [{ id: "u1", name: "User One", departmentId: "d1" }, { id: "u2", name: "Mona", departmentId: "d1" }], companies: [], stages: [], sources: [], periods: ["month"] });
     renderPage();
     await screen.findByText("Total Leads");
     const person = screen.getByRole("combobox", { name: "Person" });
@@ -160,14 +203,14 @@ describe("URL-backed sections and filters", () => {
     expect(person).toHaveValue("u1");
     expect(within(person).getAllByRole("option").map((o) => o.textContent)).toEqual(["You (User One)", "Mona"]);
     expect(within(person).queryByRole("option", { name: /All people/ })).toBeNull();
-    // By default no Person filter is sent, so the six KPI cards are calculated exactly as before.
+    // By default no Person filter is sent, so the report resolves the signed-in person server-side.
     expect(mockSection.mock.calls[0][1]).not.toHaveProperty("personId");
     await userEvent.selectOptions(person, "u2");
     expect(push.mock.calls.at(-1)?.[0]).toContain("personId=u2");
   });
 
-  it("Dashboard: choosing yourself again clears the Person filter instead of sending your id", async () => {
-    mockParams = new URLSearchParams("section=dashboard&personId=u2");
+  it("Leads: choosing yourself again clears the Person filter instead of sending your id", async () => {
+    mockParams = new URLSearchParams("section=leads&personId=u2");
     renderPage();
     await screen.findByText("Total Leads");
     const person = screen.getByRole("combobox", { name: "Person" });
@@ -177,7 +220,7 @@ describe("URL-backed sections and filters", () => {
     expect(push.mock.calls.at(-1)?.[0]).not.toContain("personId");
   });
 
-  it.each(["MANAGER", "ADMIN", "SUPER_ADMIN"])("%s: the Dashboard Person selector also starts on the signed-in user", async (role) => {
+  it.each(["MANAGER", "ADMIN", "SUPER_ADMIN"])("%s: the Leads Person selector starts on the signed-in user", async (role) => {
     mockEntitlement = entitle(ROLES[role]);
     renderPage();
     await screen.findByText("Total Leads");
@@ -186,31 +229,54 @@ describe("URL-backed sections and filters", () => {
     expect(within(person).queryByRole("option", { name: /All people/ })).toBeNull();
   });
 
-  it("other sections keep 'All people in your view'", async () => {
-    mockParams = new URLSearchParams("section=leads");
-    mockSection.mockResolvedValueOnce(envelope("leads", { kpis: { leadsAdded: 1, totalLeads: 1, activeLeads: 1, stageChanges: 0, conversionRate: 0 }, leadsAddedOverTime: [], pipelineSnapshot: [], progression: [], lifecycle: { totalMovements: 0, stages: [], transitions: [] }, sources: [], people: [], companies: [] }));
+  it("Requirements keeps 'All people in your view'", async () => {
+    mockParams = new URLSearchParams("section=requirements-clients");
+    mockSection.mockResolvedValueOnce(envelope("requirements-clients", { kpis: { total: 0, addedInPeriod: 0, pending: 0, converted: 0, fulfilled: 0, cancelled: 0 }, byStatus: [], byClient: [], byOwner: [], trainerSelection: [], companies: [], clientActivity: [], clientPipeline: [], moneyIncluded: false }));
     renderPage();
-    await screen.findAllByText("Leads Added");
+    await screen.findByText("Company Analytics");
     expect(within(screen.getByRole("combobox", { name: "Person" })).getByRole("option", { name: "All people in your view" })).toBeInTheDocument();
   });
 
   it("Reset removes only the Dashboard filter keys", async () => {
     mockParams = new URLSearchParams("section=leads&personId=u2&source=Web&groupBy=week&other=keep");
-    mockSection.mockResolvedValueOnce(envelope("leads", { kpis: { leadsAdded: 1, totalLeads: 1, activeLeads: 1, stageChanges: 0, conversionRate: 0 }, leadsAddedOverTime: [], pipelineSnapshot: [], progression: [], lifecycle: { totalMovements: 0, stages: [], transitions: [] }, sources: [], people: [], companies: [] }));
+    mockSection.mockResolvedValueOnce(envelope("leads", leads));
     renderPage();
-    await screen.findAllByText("Leads Added");
+    await screen.findByText("Reached Level 5/6");
     await userEvent.click(screen.getByRole("button", { name: "Reset" }));
     const target = new URLSearchParams(push.mock.calls.at(-1)?.[0].split("?")[1]);
     expect(Object.fromEntries(target)).toEqual({ section: "leads", groupBy: "week", other: "keep" });
   });
 
-  it("From later than To is flagged and never sent", async () => {
+  it("a custom range with From later than To cannot be applied", async () => {
     renderPage();
     await screen.findByText("Total Leads");
+    await userEvent.click(screen.getByLabelText("Date range"));
     await userEvent.type(screen.getByLabelText("From"), "2026-11-20");
     await userEvent.type(screen.getByLabelText("To"), "2026-11-10");
-    expect(screen.getByRole("alert")).toHaveTextContent("From must not be later than To.");
-    expect(push.mock.calls.some((call) => String(call[0]).includes("from=2026-11-20"))).toBe(false);
+    expect(screen.getByRole("button", { name: "Use dates" })).toBeDisabled();
+    expect(push.mock.calls.some((call) => String(call[0]).includes("ranges=2026-11-20"))).toBe(false);
+  });
+
+  it("Ctrl-select keeps separate months and Apply writes both ranges without the gap", async () => {
+    renderPage();
+    await screen.findByText("Total Leads");
+    await userEvent.click(screen.getByLabelText("Date range"));
+    await userEvent.click(screen.getByRole("button", { name: "Apr" }));
+    fireEvent.click(screen.getByRole("button", { name: "Jun" }), { ctrlKey: true });
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    const target = new URLSearchParams(String(push.mock.calls.at(-1)?.[0]).split("?")[1]);
+    expect(target.get("ranges")).toBe("2026-04-01:2026-04-30,2026-06-01:2026-06-30");
+  });
+
+  it("selects complete Monday-to-Sunday weeks even when they cross a month boundary", async () => {
+    renderPage();
+    await screen.findByText("Total Leads");
+    await userEvent.click(screen.getByLabelText("Date range"));
+    await userEvent.click(screen.getByRole("button", { name: "Choose weeks in Apr" }));
+    await userEvent.click(screen.getByRole("button", { name: /W1.*30 Mar.*5 Apr/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    const target = new URLSearchParams(String(push.mock.calls.at(-1)?.[0]).split("?")[1]);
+    expect(target.get("ranges")).toBe("2026-03-30:2026-04-05");
   });
 
   it("helpers: section fallback, well-formed filters only, precedence of one range choice, legacy redirect", () => {
@@ -221,7 +287,7 @@ describe("URL-backed sections and filters", () => {
     expect(Object.fromEntries(resetFilters(writeDashboardParams(new URLSearchParams("x=1"), { section: "leads", filters: { stage: "Level 1" }, groupBy: "month" })))).toEqual({ x: "1", section: "leads", groupBy: "month" });
     expect(FILTER_KEYS).not.toContain("section");
     const manager = dashboardAccess(entitle(ROLES.MANAGER));
-    expect(legacyAnalyticsTarget(new URLSearchParams("view=managers&from=2026-11-01&to=2026-11-10"), manager)).toBe("/sales-crm/dashboard?section=activity&from=2026-11-01&to=2026-11-10");
+    expect(legacyAnalyticsTarget(new URLSearchParams("view=managers&from=2026-11-01&to=2026-11-10"), manager)).toBe("/sales-crm/dashboard?section=follow-up&from=2026-11-01&to=2026-11-10");
     expect(legacyAnalyticsTarget(new URLSearchParams("view=lifecycle&from=bad"), manager)).toBe("/sales-crm/dashboard?section=leads");
     expect(legacyAnalyticsTarget(new URLSearchParams("view=managers&from=2026-11-01&to=2026-11-10"), dashboardAccess(entitle(ROLES.EMPLOYEE)))).toBe("/sales-crm/dashboard?section=dashboard");
   });
@@ -230,7 +296,7 @@ describe("URL-backed sections and filters", () => {
 describe("states", () => {
   it("loading first, then the section", async () => {
     renderPage();
-    expect(screen.getByText("Loading Dashboard…")).toBeInTheDocument();
+    expect(screen.getByText("Loading Leads…")).toBeInTheDocument();
     expect(await screen.findByText("Total Leads")).toBeInTheDocument();
     expect(screen.getByText(/Data as of/)).toBeInTheDocument();
   });
@@ -238,6 +304,13 @@ describe("states", () => {
     mockSection.mockRejectedValueOnce({ status: 500, message: "Boom" });
     renderPage();
     expect(await screen.findByText("This report could not be loaded")).toBeInTheDocument();
+  });
+  it("an old Leads payload after hot reload shows a recoverable error instead of crashing", async () => {
+    mockSection.mockResolvedValueOnce(envelope("leads", { kpis: { totalLeads: 1 }, pipelineSnapshot: [], lifecycle: {}, companies: [] }));
+    renderPage();
+    expect(await screen.findByText("This report could not be loaded")).toBeInTheDocument();
+    expect(screen.getByText(/outdated Leads report/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
   it("a 403 shows the access panel", async () => {
     mockSection.mockRejectedValueOnce({ status: 403, message: "This report is not part of your Sales CRM access" });
@@ -276,13 +349,15 @@ describe("drilldowns and protected data", () => {
     expect(document.body.innerHTML).not.toMatch(/@|linkedin\.com|\+91/);
   });
 
-  it("a person row narrows the Dashboard for people with the filter bar", async () => {
-    mockParams = new URLSearchParams("section=activity");
-    mockSection.mockResolvedValueOnce(envelope("activity", { kpis: { calls: 1, connectedCalls: 1, otherCalls: 0, meetings: 0, engagements: 1, informationAdded: 0, stageChanges: 0 }, pattern: { granularity: "day", timeline: [] }, leaders: {}, people: [{ personId: "u2", personName: "Mona", calls: 1, connectedCalls: 1, otherCalls: 0, connectionRate: 100, meetings: 0, engagements: 1, informationAdded: 0, stageChanges: 0 }] }));
+  it("the combined Follow-up report keeps Activity by Person and a person row narrows the view", async () => {
+    mockParams = new URLSearchParams("section=follow-up");
+    mockSection.mockResolvedValueOnce(envelope("follow-up", followup));
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Show only Mona" }));
     expect(push.mock.calls.at(-1)?.[0]).toContain("personId=u2");
-    expect(screen.getByText(/No daily target is configured/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Activity by person" })).toBeInTheDocument();
+    expect(screen.queryByText("Follow-up performance by person")).toBeNull();
+    expect(screen.queryByText("Overdue follow-ups")).toBeNull();
   });
 });
 
@@ -291,37 +366,37 @@ describe("Export, Import and Quick Add", () => {
     renderPage();
     await screen.findByText("Total Leads");
     await userEvent.click(screen.getByRole("button", { name: /^Export$/ }));
-    const dialog = await screen.findByRole("dialog", { name: /Export Dashboard/ });
+    const dialog = await screen.findByRole("dialog", { name: /Export Leads/ });
     const labels = within(dialog).getAllByRole("button").map((b) => b.textContent?.trim()).filter((t) => /Download/.test(t ?? ""));
     expect(labels).toEqual(["Download PDF", "Download CSV"]);
     expect(within(dialog).queryByText(/Excel|JSON/i)).toBeNull();
   });
 
   it("PDF asks the server for the active section with the current filters, then draws the file from that payload", async () => {
-    mockParams = new URLSearchParams("section=dashboard&personId=u2");
-    mockExport.mockResolvedValue({ format: "pdf", fileName: "sales-analytics-dashboard", section: "dashboard", snapshotAt: "2026-11-25T06:30:00.000Z", scopeLevel: "TEAM", range: { from: "2026-11-01", to: "2026-11-25", basis: "period" }, filters: { person: "Mona" }, tables: [{ title: "Headline figures", rows: [] }] });
-    mockDownload.mockResolvedValue("sales-analytics-dashboard.pdf");
+    mockParams = new URLSearchParams("section=leads&personId=u2");
+    mockExport.mockResolvedValue({ format: "pdf", fileName: "sales-analytics-leads", section: "leads", snapshotAt: "2026-11-25T06:30:00.000Z", scopeLevel: "TEAM", range: { from: "2026-11-01", to: "2026-11-25", basis: "period" }, filters: { person: "Mona" }, tables: [{ title: "Headline figures", rows: [] }] });
+    mockDownload.mockResolvedValue("sales-analytics-leads.pdf");
     renderPage();
     await screen.findByText("Total Leads");
     await userEvent.click(screen.getByRole("button", { name: /^Export$/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Download PDF" }));
-    await waitFor(() => expect(mockExport).toHaveBeenCalledWith("dashboard", { personId: "u2" }, "pdf"));
-    expect(mockDownload.mock.calls[0][0]).toEqual({ format: "pdf", fileName: "sales-analytics-dashboard" });
-    expect(mockDownload.mock.calls[0][1]).toMatchObject({ title: "Sales Analytics: Dashboard", context: { Scope: "Your team" }, filters: { Person: "Mona" } });
+    await waitFor(() => expect(mockExport).toHaveBeenCalledWith("leads", { personId: "u2", ranges: "2026-11-01:2026-11-27" }, "pdf"));
+    expect(mockDownload.mock.calls[0][0]).toEqual({ format: "pdf", fileName: "sales-analytics-leads" });
+    expect(mockDownload.mock.calls[0][1]).toMatchObject({ title: "Sales Analytics: Leads", context: { Scope: "Your team" }, filters: { Person: "Mona" } });
     expect(mockCsv).not.toHaveBeenCalled();
   });
 
   it("CSV downloads the server-written file for the active section and filters", async () => {
     mockParams = new URLSearchParams("section=leads&source=Web");
-    mockSection.mockResolvedValueOnce(envelope("leads", { kpis: { leadsAdded: 1, totalLeads: 1, activeLeads: 1, stageChanges: 0, conversionRate: 0 }, leadsAddedOverTime: [], pipelineSnapshot: [], progression: [], lifecycle: { totalMovements: 0, stages: [], transitions: [] }, sources: [], people: [], companies: [] }));
+    mockSection.mockResolvedValueOnce(envelope("leads", leads));
     mockCsv.mockResolvedValue({ blob: new Blob(["a,b"]), fileName: "sales-analytics-leads-2026-11-01-to-2026-11-25.csv" });
     const created = jest.fn(() => "blob:x");
     Object.assign(URL, { createObjectURL: created, revokeObjectURL: jest.fn() });
     renderPage();
-    await screen.findAllByText("Leads Added");
+    await screen.findByText("Reached Level 5/6");
     await userEvent.click(screen.getByRole("button", { name: /^Export$/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Download CSV" }));
-    await waitFor(() => expect(mockCsv).toHaveBeenCalledWith("leads", { source: "Web" }));
+    await waitFor(() => expect(mockCsv).toHaveBeenCalledWith("leads", { source: "Web", ranges: "2026-11-01:2026-11-27" }));
     expect(created).toHaveBeenCalled();
     expect(mockExport).not.toHaveBeenCalled();
   });
@@ -366,13 +441,13 @@ describe("section tabs at narrow widths", () => {
       await screen.findByText("Pipeline Value");
       const nav = screen.getByRole("navigation", { name: "Report sections" });
       const tabs = within(nav).getAllByRole("button").filter((b) => !/sections$/.test(b.getAttribute("aria-label") ?? ""));
-      expect(tabs.map((t) => t.textContent)).toEqual(["Dashboard", "Leads", "Activity", "Follow-up", "Requirements & Clients", "Data Health", "Revenue"]);
+      expect(tabs.map((t) => t.textContent)).toEqual(["Leads", "Follow-up", "Requirements & Clients", "Data Health", "Revenue"]);
       expect(scrolled).toContain("Revenue");
       tabs[0].focus();
       await userEvent.keyboard("{End}");
-      expect(document.activeElement).toBe(tabs[6]);
+      expect(document.activeElement).toBe(tabs[4]);
       await userEvent.keyboard("{ArrowLeft}");
-      expect(document.activeElement).toBe(tabs[5]);
+      expect(document.activeElement).toBe(tabs[3]);
       await userEvent.keyboard("{Home}");
       expect(document.activeElement).toBe(tabs[0]);
       await userEvent.keyboard("{ArrowRight}");
@@ -495,7 +570,7 @@ describe("drilldowns", () => {
 
   it("Stage Movement cell (click or keyboard) opens the matching record list with exact lead links", async () => {
     mockParams = new URLSearchParams("section=leads&period=week");
-    mockSection.mockResolvedValueOnce(envelope("leads", { kpis: { leadsAdded: 1, totalLeads: 1, activeLeads: 1, stageChanges: 3, conversionRate: 0 }, leadsAddedOverTime: [], pipelineSnapshot: [], progression: [], lifecycle: { totalMovements: 3, stages: [], transitions: [] }, sources: [], people: [], companies: [] }));
+    mockSection.mockResolvedValueOnce(envelope("leads", leads));
     mockDrill.mockResolvedValue({ kind: "stage-movement", total: 1, records: [{ id: "a1", leadId: "lead-1", company: "Acme", previousStage: "Level 1", newStage: "Level 2", actor: "Mona", changedAt: "2026-11-20T06:00:00.000Z" }], snapshotAt: "x", filters: {} });
     renderPage();
     const cell = await screen.findByRole("button", { name: /Level 1 to Level 2: 3 movements/ });
@@ -509,7 +584,7 @@ describe("drilldowns", () => {
 
   it("Pending and Missed follow-up cards open their own lists", async () => {
     mockParams = new URLSearchParams("section=follow-up");
-    mockSection.mockResolvedValue(envelope("follow-up", { kpis: { pending: 2, dueToday: 0, overdue: 0, missed: 1, completedOnTime: 0, completedLate: 0, onTimeRate: 0 }, followups: { onTime: 0, completedLate: 0, missed: 1, overdue: 0, pending: 2, onTimeRate: 0, timeline: [] }, people: [], overdueList: [], overdueTotal: 0 }));
+    mockSection.mockResolvedValue(envelope("follow-up", followup));
     mockDrill.mockImplementation(async (kind: string) => ({ kind, total: 1, records: [{ id: "f1", leadId: "lead-2", company: "Globex", type: "Call", dueAt: "2026-11-20T06:00:00.000Z", status: kind === "followups-missed" ? "Missed" : "Pending", responsible: "Mona", daysOverdue: kind === "followups-missed" ? 3 : 0 }], snapshotAt: "x", filters: {} }));
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: /^Pending: 2/ }));
@@ -523,22 +598,16 @@ describe("drilldowns", () => {
     expect(mockDrill.mock.calls.map((c) => c[0])).toEqual(["followups-pending", "followups-missed"]);
   });
 
-  it("Activity: High-score and Information Added open their lists; leaders apply the Person filter; empty leaders say so", async () => {
-    mockParams = new URLSearchParams("section=activity");
-    mockSection.mockResolvedValue(envelope("activity", { kpis: { calls: 2, connectedCalls: 1, otherCalls: 1, meetings: 0, engagements: 2, informationAdded: 4, stageChanges: 0, highScoreEngagements: 1 }, pattern: { granularity: "day", timeline: [] }, leaders: { calling: { personId: "u2", personName: "Mona", metric: "calls", value: 2 }, meetings: null }, people: [] }));
-    mockDrill.mockImplementation(async (kind: string) => ({ kind, total: 1, records: kind === "high-score" ? [{ id: "l3", leadId: "l3", company: "Initech", stage: "Level 3", score: 90, owner: "Mona" }] : [{ id: "a1", leadId: "l1", company: "Acme", actor: "Mona", addedAt: "2026-11-20T06:00:00.000Z", fieldsAdded: 2, fields: ["industry", "website"] }], snapshotAt: "x", filters: {} }));
+  it("the combined Leads report shows the approved seven cards and block order without the removed funnel", async () => {
     renderPage();
-    const leaders = await screen.findByRole("region", { name: "Activity leaders" });
-    expect(within(leaders).getAllByText("No activity in this view yet").length).toBeGreaterThan(0);
-    await userEvent.click(within(leaders).getByRole("button", { name: "Show only Mona" }));
-    expect(push.mock.calls.at(-1)?.[0]).toContain("personId=u2");
-    await userEvent.click(screen.getByRole("button", { name: /^High-score Engagements: 1/ }));
-    let dialog = await screen.findByRole("dialog", { name: "High-score engagements" });
-    expect(await within(dialog).findByText("90")).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    await userEvent.click(screen.getByRole("button", { name: /^Information Added: 4/ }));
-    dialog = await screen.findByRole("dialog", { name: "Information added" });
-    expect(await within(dialog).findByText("industry, website")).toBeInTheDocument();
+    await screen.findByText("Reached Level 5/6");
+    expect(screen.getByText("41%")).toBeInTheDocument();
+    const grid = screen.getByTestId("leads-overview-grid");
+    const headings = within(grid).getAllByRole("heading").map((heading) => heading.textContent);
+    expect(headings).toEqual(["Today's Action Board", "New Leads over time", "Company Breakdown", "Stage Changes by Person", "Pipeline Snapshot", "Stage Change"]);
+    expect(screen.queryByText("Lead funnel")).toBeNull();
+    expect(screen.queryByText("Lead Progression")).toBeNull();
+    expect(screen.queryByText("Lead Source")).toBeNull();
   });
 
   it("drilldowns use push, so the browser Back button returns to the same Dashboard view", async () => {

@@ -27,7 +27,11 @@ export function isDashboardSection(value: unknown): value is DashboardSection {
 /** The sections a person may open, in tab order. */
 export function allowedSections(actions: readonly string[]): DashboardSection[] {
   if (!actions.includes('crm.workspace.open')) return [];
-  return DASHBOARD_SECTIONS.filter((section) => actions.includes(SECTION_ACTION[section]));
+  // Employees keep the original personal Dashboard. Report viewers get the consolidated
+  // Leads and Follow-up sections; the former Dashboard and Activity tabs are not separate.
+  if (!actions.includes('dashboard.analytics.view')) return ['dashboard'];
+  return (['leads', 'follow-up', 'requirements-clients', 'data-health', 'revenue'] as DashboardSection[])
+    .filter((section) => actions.includes(SECTION_ACTION[section]));
 }
 
 /** What the page may show besides the sections. The main filter bar comes with the report sections (Team Lead and above). */
@@ -44,7 +48,7 @@ export function dashboardCapabilities(actions: readonly string[]) {
 }
 
 /** The main filter keys. A person without the filter bar may send none of them: hidden parameters never widen or narrow their view. */
-export const MAIN_FILTER_KEYS = ['personId', 'businessUnitId', 'companyKey', 'stage', 'source', 'period', 'month', 'from', 'to'] as const;
+export const MAIN_FILTER_KEYS = ['departmentId', 'personId', 'companyKey', 'stage', 'source', 'ranges', 'period', 'month', 'from', 'to'] as const;
 export const DASHBOARD_PERIODS = ['today', 'week', 'month', 'quarter', 'year', 'all'] as const;
 export type DashboardPeriod = (typeof DASHBOARD_PERIODS)[number];
 export const GROUP_BY = ['day', 'week', 'month'] as const;
@@ -55,6 +59,7 @@ export const LIFETIME_FROM = '2000-01-01';
 
 export interface RangeInput { period?: string; month?: string; from?: string; to?: string }
 export interface ResolvedRange { from: string; to: string; basis: 'custom' | 'month' | 'period' | 'lifetime'; period: DashboardPeriod | null; month: string | null }
+export interface ResolvedDateRange { from: string; to: string }
 
 export class DashboardRangeError extends Error {}
 
@@ -88,6 +93,34 @@ export function resolveDashboardRange(input: RangeInput, filtersAllowed: boolean
     : period === 'year' ? startOfYear(today)
     : startOfMonth(today);
   return { from: day(start), to: day(today), basis: 'period', period, month: null };
+}
+
+/** Parse, sort and merge the multi-range calendar value. Old period/month/from/to links remain valid. */
+export function resolveDashboardRanges(input: RangeInput & { ranges?: string }, filtersAllowed: boolean, timezone: string, now: Date): { range: ResolvedRange; ranges: ResolvedDateRange[] } {
+  if (!filtersAllowed || !input.ranges) {
+    const range = resolveDashboardRange(input, filtersAllowed, timezone, now);
+    return { range, ranges: [{ from: range.from, to: range.to }] };
+  }
+  const parts = input.ranges.split(',').filter(Boolean);
+  if (!parts.length || parts.length > 24) throw new DashboardRangeError('Select between 1 and 24 date ranges');
+  const parsed = parts.map((part) => {
+    const match = /^(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(part.trim());
+    const realDate = (value: string) => {
+      const date = new Date(`${value}T00:00:00Z`);
+      return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    };
+    if (!match || !realDate(match[1]) || !realDate(match[2]) || match[1] > match[2]) throw new DashboardRangeError('The selected date ranges are invalid');
+    return { from: match[1], to: match[2] };
+  }).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+  const merged: ResolvedDateRange[] = [];
+  for (const current of parsed) {
+    const previous = merged.at(-1);
+    const adjacent = previous && new Date(`${current.from}T00:00:00Z`).getTime() <= new Date(`${previous.to}T00:00:00Z`).getTime() + 86_400_000;
+    if (previous && adjacent) previous.to = previous.to > current.to ? previous.to : current.to;
+    else merged.push({ ...current });
+  }
+  const range: ResolvedRange = { from: merged[0].from, to: merged.at(-1)!.to, basis: 'custom', period: null, month: null };
+  return { range, ranges: merged };
 }
 
 /** The default chart grouping for a range when the person has not chosen one. */

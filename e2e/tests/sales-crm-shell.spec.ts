@@ -74,6 +74,27 @@ function answer(method: string, path: string): { status: number; body: unknown }
   if (path === '/sales-crm/dashboard/summary') return { status: 200, body: { totalLeads: 0, activeLeads: 0, activeLeadsPercentage: 0, newLeads: 0, conversionRate: 0, convertedLeads: 0, opportunityPipeline: 0, opportunityValue: 0, revenue: 0, requirementsCaptured: { total: 0, new: 0, inProgress: 0, converted: 0 }, activeDeals: { count: 0, value: 0 }, leadFunnel: [], moneyHidden: false, meta: META } };
   if (path === '/sales-crm/dashboard/action-board') return { status: 200, body: { summary: { callsDue: 0, followupsOverdue: 0, followupsDue: 0, meetingsToday: 0, requirementsPending: 0 }, overdueFollowups: [], workList: [], meta: META } };
   if (path === '/sales-crm/dashboard/owner-performance' || path === '/sales-crm/dashboard/needs-attention') return { status: 200, body: [] };
+  // The unified Sales Analytics Dashboard (sections contract): an employee with own-scope data and no report filters.
+  if (path === '/sales-crm/dashboard/capabilities') return { status: 200, body: { sections: ['dashboard'], filters: false, export: false, import: true, quickAdd: true, scopeLevel: 'OWN' } };
+  if (path === '/sales-crm/dashboard/sections/dashboard') {
+    const today = new Date().toISOString().slice(0, 10);
+    const none = { calls: [], followups: [], meetings: [], requirements: [] };
+    return {
+      status: 200,
+      body: {
+        section: 'dashboard', snapshotAt: new Date().toISOString(), scopeLevel: 'OWN', groupBy: 'week', filters: {},
+        range: { from: today, to: today, basis: 'lifetime', period: null, month: null },
+        data: {
+          kpis: { totalLeads: 0, activeLeads: 0, newLeads: 0, requirements: 0, overdueFollowups: 0, leadsWithNoTask: 0 },
+          person: { id: USER.id, isSelf: true }, window: { from: today, to: today }, newLeadsWindow: { from: today, to: today },
+          actionBoard: { timezone: 'Asia/Kolkata', counts: { calls: 0, followups: 0, meetings: 0, requirements: 0 }, preview: none },
+          newLeadsOverTime: [], funnel: [], stageTransitions: [],
+        },
+      },
+    };
+  }
+  if (path === '/sales-crm/leads/summary') return { status: 200, body: { totalLeads: 0, activeLeads: 0, pendingFollowups: 0, qualifiedLeads: 0 } };
+  if (path === '/sales-crm/lead-owners' || path === '/sales-crm/lead-owners/filter-options') return { status: 200, body: [] };
   if (path === '/sales-crm/leads/columns' || path === '/sales-crm/ownership-requests') return { status: 200, body: [] };
   if (path === '/sales-crm/requirements/sourcing') return {
     status: 200,
@@ -187,8 +208,11 @@ test.describe('E-1 no page-level horizontal overflow', () => {
         await page.keyboard.press('Escape');
 
         const importButton = page.getByRole('button', { name: /^Import (leads|master data)$/ });
+        // The Dashboard carries its own Import in its header (Admin / Super Admin), so the top bar offers none there.
+        if (route === '/sales-crm/dashboard') await expect(importButton).toHaveCount(0);
+        const dashboardImport = page.getByRole('button', { name: 'Import', exact: true });
         if (route.startsWith('/sales-crm/leads') || route === '/sales-crm/dashboard') {
-          await importButton.click();
+          await (route === '/sales-crm/dashboard' ? dashboardImport : importButton).click();
           await expect(page.getByRole('dialog', { name: 'Import leads' })).toBeVisible();
           await check(route, 'import dialog open');
           await page.keyboard.press('Escape');
@@ -277,7 +301,8 @@ test.describe('E-3 keyboard only', () => {
     await page.keyboard.press('Enter');
     await panel.getByRole('button', { name: /Older update/ }).focus();
     await page.keyboard.press('Space');
-    await expect(page).toHaveURL(/\/sales-crm(\/dashboard)?$/);
+    // The Dashboard writes its open section into the address once it loads.
+    await expect(page).toHaveURL(/\/sales-crm(\/dashboard)?(\?section=dashboard)?$/);
 
     // import dialog: open, Tab stays inside, Escape closes, focus returns to Import
     await open(page, '/sales-crm/leads');
@@ -329,7 +354,8 @@ test.describe('E-3 keyboard only', () => {
     await page.keyboard.press('Enter');
     await expect(hamburger).toHaveAttribute('aria-expanded', 'true');
     const drawer = page.locator('#sales-crm-sidebar');
-    await expect(drawer.getByRole('link').first()).toBeFocused();
+    // Focus lands on the first navigation link (Back to Apex sits above the nav and is reached with Shift+Tab).
+    await expect(drawer.locator('nav').getByRole('link').first()).toBeFocused();
     for (let i = 0; i < 14; i++) {
       await page.keyboard.press('Tab');
       expect(await drawer.evaluate((el) => el.contains(document.activeElement))).toBe(true);
@@ -384,7 +410,12 @@ test.describe('WP-21A S2 familiar shell smoke', () => {
       const sidebar = page.locator('#sales-crm-sidebar');
       const pipeline = sidebar.getByRole('button', { name: 'Pipeline' });
       const clients = sidebar.getByRole('link', { name: 'Clients' });
+      // Pipeline starts collapsed on every page, the Clients page included; the person expands it when needed.
+      await expect(pipeline).toHaveAttribute('aria-expanded', 'false');
+      await expect(clients).toBeHidden();
+      await pipeline.click();
       await expect(pipeline).toHaveAttribute('aria-expanded', 'true');
+      await expect(clients).toBeVisible();
       await expect(clients).toHaveAttribute('href', '/sales-crm/clients');
       await expect(clients).toHaveAttribute('aria-current', 'page');
       await pipeline.click();
@@ -428,23 +459,24 @@ test.describe('WP-21A S2 familiar shell smoke', () => {
   });
 
   test('unsupported and detail pages do not expose a decorative shell search', async ({ page }) => {
-    for (const route of ['/sales-crm/analytics', '/sales-crm/settings', '/sales-crm/clients/c1', '/sales-crm/trainers/t1']) {
+    for (const route of ['/sales-crm/settings', '/sales-crm/clients/c1', '/sales-crm/trainers/t1']) {
       await open(page, route);
       await expect(page.getByRole('banner').getByRole('searchbox')).toHaveCount(0);
     }
+    // The old Analytics address is no longer a page of its own: it opens the matching Sales Analytics Dashboard section.
+    await open(page, '/sales-crm/analytics');
+    await expect(page).toHaveURL(/\/sales-crm(\/dashboard)?\?section=[a-z-]+/);
   });
 });
 
 test.describe('WP-21A S3 familiar Leads placement', () => {
-  test('approval work precedes KPIs and the three header entries are present once', async ({ page }) => {
+  test('the KPIs lead the page (no ownership pipeline panel) and the three header entries are present once', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page, '/sales-crm/leads');
 
-    const pipeline = page.getByRole('region', { name: 'Ownership approval pipeline' });
-    const totalLeads = page.getByText('Total Leads', { exact: true });
-    await expect(pipeline).toBeVisible();
-    await expect(totalLeads).toBeVisible();
-    expect(await pipeline.evaluate((node, kpi) => Boolean(node.compareDocumentPosition(kpi as Node) & Node.DOCUMENT_POSITION_FOLLOWING), await totalLeads.elementHandle())).toBe(true);
+    // The standalone ownership approval panel was retired from the Leads page; approvals live in the approval flow.
+    await expect(page.getByText('Total Leads', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: /ownership approval pipeline/i })).toHaveCount(0);
 
     await expect(page.getByRole('button', { name: 'Import leads' })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Add LinkedIn lead' })).toHaveCount(1);
@@ -478,7 +510,8 @@ test.describe('WP-21A S4 familiar sourcing workflow', () => {
     await page.getByRole('button', { name: 'Cards' }).click();
     await expect(page.getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByText('Selected 1')).toBeVisible();
-    await expect(page.getByText('Hidden', { exact: true })).toBeVisible();
+    // A withheld budget is masked, never shown and never zero.
+    await expect(page.getByRole('img', { name: 'Protected information' })).toBeVisible();
 
     await summary.getByRole('button', { name: /Delayed Requirements.*1/ }).click();
     await expect(page.getByLabel('Status')).toHaveValue('delayed');

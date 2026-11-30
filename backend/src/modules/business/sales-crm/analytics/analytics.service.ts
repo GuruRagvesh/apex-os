@@ -16,7 +16,7 @@ import { canonicalNewLeads } from './analytics-new-leads';
 import { computeLifecycle, LifecycleMove } from './analytics-lifecycle';
 import { computeManagers, ManagerActivity, ManagerFollowup, ManagerWonDeal } from './analytics-managers';
 import { computeOverview } from './analytics-overview';
-import { Period, analyticsTimezone, resolvePeriod } from './analytics-time';
+import { Period, analyticsTimezone, periodEnvelope, resolvePeriod } from './analytics-time';
 import { AActivity, ADeal, AFollowup, ALead, ARequirement, AnalyticsPerson } from './analytics.types';
 import { AnalyticsQueryDto } from './dto/analytics-query.dto';
 import { crmDisplayName } from '../common/sales-crm-person';
@@ -117,14 +117,14 @@ export class AnalyticsService {
   }
 
   async overview(query: AnalyticsQueryDto, user: any) {
-    const { leads, period, now } = await this.snapshot(query, user, { activities: 'overview', info: true, followups: 'completed', requirements: true, deals: true });
+    const { leads, period, periods, now } = await this.snapshot(query, user, { activities: 'overview', info: true, followups: 'completed', requirements: true, deals: true });
     const creationActors = await this.creationActors(leads, period);
-    return computeOverview({ leads, period, now, rule: this.moneyRule(user), filters: query, creationActors, employeeId: query.employeeId ?? null });
+    return computeOverview({ leads, period, periods, now, rule: this.moneyRule(user), filters: query, creationActors, employeeId: query.employeeId ?? null });
   }
 
   async managers(query: AnalyticsQueryDto, user: any, options: { granularity?: 'day' | 'week' | 'month'; leadsWithNoTask?: number } = {}) {
     const scope = await this.scope(user);
-    const { leads, period, now } = await this.snapshot(query, user, { activities: 'none', info: false, followups: 'open', requirements: false, deals: true });
+    const { leads, period, periods, now } = await this.snapshot(query, user, { activities: 'none', info: false, followups: 'open', requirements: false, deals: true });
     const timezone = analyticsTimezone(user);
     const trackedPeople = scope.people.filter((person) => (!query.employeeId || person.id === query.employeeId) && (!query.ownerId || person.id === query.ownerId) && (!query.departmentId || person.departmentId === query.departmentId));
     const trackedIds = new Set(trackedPeople.map((person) => person.id));
@@ -142,12 +142,12 @@ export class AnalyticsService {
       query.departmentId ? { OR: [{ [departmentField]: query.departmentId }, { [departmentField]: null, [personRelation]: { departmentId: query.departmentId } }] } : {};
 
     // The period's work of the people in scope: the common columns for every row, `stageDetails` only for the types that read it.
-    const activityWhere: Prisma.LeadActivityWhereInput = { AND: [byPerson('createdById', 'actorTeamId'), department('actorDepartmentId', 'createdBy'), { occurredAt: { gte: period.from, lt: period.toExclusive } }, { createdBy: { isNot: null } }, { lead: leadFilter }] };
+    const activityWhere: Prisma.LeadActivityWhereInput = { AND: [byPerson('createdById', 'actorTeamId'), department('actorDepartmentId', 'createdBy'), this.timeWhere('occurredAt', periods), { createdBy: { isNot: null } }, { lead: leadFilter }] };
     const highScoreWhere: Prisma.LeadWhereInput = {
       AND: [
         ...this.snapshotFilters(await this.scopedLeadWhere(user), query),
         { score: { gte: HIGH_SCORE_THRESHOLD } },
-        { activities: { some: { occurredAt: { gte: period.from, lt: period.toExclusive }, activityType: { notIn: [...ANALYTICS_SYSTEM_ACTIVITY_TYPES] } } } },
+        { activities: { some: { AND: [this.timeWhere('occurredAt', periods), { activityType: { notIn: [...ANALYTICS_SYSTEM_ACTIVITY_TYPES] } }] } } },
       ],
     };
     const [lightRows, detailRows] = canRead
@@ -169,7 +169,7 @@ export class AnalyticsService {
             orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
           }),
           this.prisma.deal.findMany({
-            where: { AND: [byPerson('wonById', 'wonByTeamId'), query.departmentId ? { wonByDepartmentId: query.departmentId } : {}, { stage: 'Won', wonAt: { gte: period.from, lt: period.toExclusive } }, { wonBy: { isNot: null } }, { lead: leadFilter }] },
+            where: { AND: [byPerson('wonById', 'wonByTeamId'), query.departmentId ? { wonByDepartmentId: query.departmentId } : {}, { stage: 'Won' }, this.timeWhere('wonAt', periods), { wonBy: { isNot: null } }, { lead: leadFilter }] },
             select: { id: true, leadId: true, stage: true, status: true, valueNext: true, wonAt: true, wonById: true, lead: { select: { ownerId: true } } },
             orderBy: [{ wonAt: 'asc' }, { id: 'asc' }],
           }),
@@ -186,12 +186,12 @@ export class AnalyticsService {
     const wonDeals: ManagerWonDeal[] = wonRows.map((row) => ({ deal: { id: row.id, leadId: row.leadId, leadOwnerId: row.lead.ownerId, stage: row.stage, status: row.status, amount: row.valueNext, wonAt: row.wonAt }, person: person(row.wonById) }));
     // Leads scored 80 or more with an engagement activity in the period are read in the same parallel batch as the work rows, so no lead's activity list is loaded.
     const creationActors = await this.creationActors(leads, period);
-    return computeManagers({ leads, period, now, timezone, rule: this.moneyRule(user), filters: query, trackedPeople, activities, followups, wonDeals, highScoreLeadIds: new Set(highScore.map((lead) => lead.id)), creationActors, employeeId: query.employeeId ?? null, granularity: options.granularity, leadsWithNoTask: options.leadsWithNoTask ?? (await this.leadsWithNoTask(query, user)).count });
+    return computeManagers({ leads, period, periods, now, timezone, rule: this.moneyRule(user), filters: query, trackedPeople, activities, followups, wonDeals, highScoreLeadIds: new Set(highScore.map((lead) => lead.id)), creationActors, employeeId: query.employeeId ?? null, granularity: options.granularity, leadsWithNoTask: options.leadsWithNoTask ?? (await this.leadsWithNoTask(query, user)).count });
   }
 
   async lifecycle(query: AnalyticsQueryDto, user: any) {
     const scope = await this.scope(user);
-    const period = this.period(query, user);
+    const periods = this.periods(query, user);
     const personIds = scope.people.map(({ id }) => id);
     if (query.employeeId && !personIds.includes(query.employeeId) && !scope.unrestricted) throw new ForbiddenException('Employee is outside the analytics scope');
     const canRead = scope.unrestricted || personIds.length > 0 || scope.teamIds.length > 0;
@@ -208,7 +208,7 @@ export class AnalyticsService {
               actor,
               { activityType: 'Status Changed' },
               query.departmentId ? { OR: [{ actorDepartmentId: query.departmentId }, { actorDepartmentId: null, createdBy: { departmentId: query.departmentId } }] } : {},
-              { occurredAt: { gte: period.from, lt: period.toExclusive } },
+              this.timeWhere('occurredAt', periods),
               { createdBy: { isNot: null } },
               { lead },
             ],
@@ -323,7 +323,8 @@ export class AnalyticsService {
    */
   async requirementsReport(query: AnalyticsQueryDto, user: any) {
     this.assertEntitled(user);
-    const period = this.period(query, user);
+    const periods = this.periods(query, user);
+    const period = periodEnvelope(periods);
     const effective = await this.scopedLeadWhere(user);
     const empty = { kpis: { total: 0, addedInPeriod: 0, pending: 0, converted: 0, fulfilled: 0, cancelled: 0 }, byStatus: [], byClient: [], byOwner: [], trainerSelection: [] };
     if (Array.isArray((effective as any)?.id?.in) && (effective as any).id.in.length === 0) return empty;
@@ -344,7 +345,7 @@ export class AnalyticsService {
     return computeRequirementsReport(rows.map((row) => ({
       status: row.status, createdAt: row.createdAt, responsibleId: row.ownerId ?? row.createdById, responsibleName: people.get((row.ownerId ?? row.createdById) as string)?.name ?? null,
       clientName: row.client?.companyName ?? null, trainerStatuses: row.trainerMappings.map((mapping) => String(mapping.status)),
-    })), period);
+    })), period, periods);
   }
 
   /**
@@ -358,13 +359,13 @@ export class AnalyticsService {
    */
   async drilldownRecords(kind: DashboardDrilldownKind, query: AnalyticsQueryDto, user: any, params: { previousStage?: string; newStage?: string } = {}, limit = 200) {
     this.assertEntitled(user);
-    const period = this.period(query, user);
+    const periods = this.periods(query, user);
     const effective = await this.scopedLeadWhere(user);
     const empty = { kind, total: 0, records: [] as Array<Record<string, string | number | null | string[]>> };
     if (Array.isArray((effective as any)?.id?.in) && (effective as any).id.in.length === 0) return empty;
     const person = query.employeeId ?? query.ownerId;
     const leadScope: Prisma.LeadWhereInput = { AND: this.snapshotFilters(effective, { ...query, ownerId: undefined, employeeId: undefined, departmentId: undefined }) };
-    const inPeriodWhere = { gte: period.from, lt: period.toExclusive };
+    const occurredInPeriod = this.timeWhere('occurredAt', periods);
     const actorDepartment: Prisma.LeadActivityWhereInput = query.departmentId ? { OR: [{ actorDepartmentId: query.departmentId }, { actorDepartmentId: null, createdBy: { departmentId: query.departmentId } }] } : {};
     const actorScope = async (): Promise<Prisma.LeadActivityWhereInput> => {
       if (person) return { createdById: person };
@@ -376,7 +377,7 @@ export class AnalyticsService {
 
     if (kind === 'stage-movement') {
       if (!params.previousStage || !params.newStage) throw new BadRequestException('previousStage and newStage are required');
-      const where: Prisma.LeadActivityWhereInput = { AND: [{ activityType: 'Status Changed' }, { previousStage: params.previousStage }, { newStage: params.newStage }, { occurredAt: inPeriodWhere }, { createdBy: { isNot: null } }, await actorScope(), actorDepartment, { lead: leadScope }] };
+      const where: Prisma.LeadActivityWhereInput = { AND: [{ activityType: 'Status Changed' }, { previousStage: params.previousStage }, { newStage: params.newStage }, occurredInPeriod, { createdBy: { isNot: null } }, await actorScope(), actorDepartment, { lead: leadScope }] };
       const [total, rows] = await Promise.all([
         this.prisma.leadActivity.count({ where }),
         this.prisma.leadActivity.findMany({ where, select: { id: true, occurredAt: true, previousStage: true, newStage: true, createdById: true, lead: { select: { id: true, company: true } } }, orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }], take: limit }),
@@ -405,7 +406,7 @@ export class AnalyticsService {
     }
 
     if (kind === 'high-score') {
-      const where: Prisma.LeadWhereInput = { AND: [...this.snapshotFilters(effective, query), { score: { gte: HIGH_SCORE_THRESHOLD } }, { activities: { some: { occurredAt: inPeriodWhere, activityType: { notIn: [...ANALYTICS_SYSTEM_ACTIVITY_TYPES] } } } }] };
+      const where: Prisma.LeadWhereInput = { AND: [...this.snapshotFilters(effective, query), { score: { gte: HIGH_SCORE_THRESHOLD } }, { activities: { some: { AND: [occurredInPeriod, { activityType: { notIn: [...ANALYTICS_SYSTEM_ACTIVITY_TYPES] } }] } } }] };
       const [total, rows] = await Promise.all([
         this.prisma.lead.count({ where }),
         this.prisma.lead.findMany({ where, select: { id: true, company: true, leadStage: true, score: true, ownerId: true }, orderBy: [{ score: 'desc' }, { id: 'asc' }], take: limit }),
@@ -415,7 +416,7 @@ export class AnalyticsService {
     }
 
     // information-added
-    const where: Prisma.LeadActivityWhereInput = { AND: [{ activityType: 'Lead Updated' }, { occurredAt: inPeriodWhere }, { createdBy: { isNot: null } }, await actorScope(), actorDepartment, { lead: { AND: [leadScope, this.workLeadWhere(query)] } }] };
+    const where: Prisma.LeadActivityWhereInput = { AND: [{ activityType: 'Lead Updated' }, occurredInPeriod, { createdBy: { isNot: null } }, await actorScope(), actorDepartment, { lead: { AND: [leadScope, this.workLeadWhere(query)] } }] };
     const rows = await this.prisma.leadActivity.findMany({ where, select: { id: true, occurredAt: true, stageDetails: true, createdById: true, lead: { select: { id: true, company: true } } }, orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }] });
     const matching = rows.filter((row) => informationAddedCount(row.stageDetails) > 0);
     const people = await names(matching.slice(0, limit).map((row) => row.createdById));
@@ -444,7 +445,7 @@ export class AnalyticsService {
    * lead scope, with only the Business Unit and Company / Lead filters (Stage, Source and dates never apply). Reads are bounded: open
    * follow-ups due on the given Asia/Kolkata day, and requirements created in the given window. Rows carry safe fields only.
    */
-  async actionBoardRows(user: any, filters: { personId: string; departmentId?: string; companyKey?: string }, today: { start: Date; end: Date }, requirementsSince: Date) {
+  async actionBoardRows(user: any, filters: { personId?: string; departmentId?: string; companyKey?: string }, today: { start: Date; end: Date }, requirementsSince: Date) {
     this.assertEntitled(user);
     const effective = await this.scopedLeadWhere(user);
     if (Array.isArray((effective as any)?.id?.in) && (effective as any).id.in.length === 0) return { followups: [], requirements: [] };
@@ -454,7 +455,7 @@ export class AnalyticsService {
       this.prisma.followUp.findMany({
         where: {
           AND: [
-            { lead: leadScope }, { createdById: filters.personId }, { dueAt: { gte: today.start, lt: today.end } }, { status: { notIn: ['Completed', 'Cancelled', 'Canceled'] } },
+            { lead: leadScope }, filters.personId ? { createdById: filters.personId } : {}, { dueAt: { gte: today.start, lt: today.end } }, { status: { notIn: ['Completed', 'Cancelled', 'Canceled'] } },
             department ? { OR: [{ assignedDepartmentId: department }, { assignedDepartmentId: null, createdBy: { departmentId: department } }] } : {},
           ],
         },
@@ -464,7 +465,7 @@ export class AnalyticsService {
       this.prisma.requirement.findMany({
         where: {
           AND: [
-            { lead: leadScope }, { createdAt: { gt: requirementsSince } }, { OR: [{ ownerId: filters.personId }, { ownerId: null, createdById: filters.personId }] },
+            { lead: leadScope }, { createdAt: { gt: requirementsSince } }, filters.personId ? { OR: [{ ownerId: filters.personId }, { ownerId: null, createdById: filters.personId }] } : {},
             department ? { OR: [{ owner: { departmentId: department } }, { ownerId: null, createdBy: { departmentId: department } }] } : {},
           ],
         },
@@ -486,35 +487,35 @@ export class AnalyticsService {
   }
 
   /** New Leads over time: `Lead.createdAt` of leads the person created in [from, to), under the shared graph filters. */
-  async createdLeadInstants(user: any, query: AnalyticsQueryDto, personId: string, from: Date, toExclusive: Date): Promise<Date[]> {
+  async createdLeadInstants(user: any, query: AnalyticsQueryDto, personId: string | undefined, from: Date, toExclusive: Date, periods: Period[] = [{ from, toExclusive }]): Promise<Date[]> {
     this.assertEntitled(user);
     const where = await this.graphLeadWhere(user, query);
     if (!where) return [];
-    const rows = await this.prisma.lead.findMany({ where: { AND: [where, { createdById: personId }, { createdAt: { gte: from, lt: toExclusive } }] }, select: { createdAt: true } });
+    const rows = await this.prisma.lead.findMany({ where: { AND: [where, personId ? { createdById: personId } : {}, this.timeWhere('createdAt', periods)] }, select: { createdAt: true } });
     return rows.map((row) => row.createdAt);
   }
 
   /** The person's earliest created lead under the filters (where an "All time" chart starts). */
-  async firstCreatedLead(user: any, query: AnalyticsQueryDto, personId: string): Promise<Date | null> {
+  async firstCreatedLead(user: any, query: AnalyticsQueryDto, personId?: string): Promise<Date | null> {
     const where = await this.graphLeadWhere(user, query);
     if (!where) return null;
-    const row = await this.prisma.lead.findFirst({ where: { AND: [where, { createdById: personId }] }, select: { createdAt: true }, orderBy: [{ createdAt: 'asc' }] });
+    const row = await this.prisma.lead.findFirst({ where: { AND: [where, personId ? { createdById: personId } : {}] }, select: { createdAt: true }, orderBy: [{ createdAt: 'asc' }] });
     return row?.createdAt ?? null;
   }
 
   /** Lead Funnel: leads the person owns that were created in [from, to), counted by their CURRENT stage (one grouped query). */
-  async funnelStageCounts(user: any, query: AnalyticsQueryDto, personId: string, from: Date, toExclusive: Date): Promise<Array<{ stage: string; leadCount: number }>> {
+  async funnelStageCounts(user: any, query: AnalyticsQueryDto, personId: string | undefined, from: Date, toExclusive: Date, periods: Period[] = [{ from, toExclusive }]): Promise<Array<{ stage: string; leadCount: number }>> {
     this.assertEntitled(user);
     const where = await this.graphLeadWhere(user, query);
     if (!where) return [];
-    const rows = await this.prisma.lead.groupBy({ by: ['leadStage'], where: { AND: [where, { ownerId: personId }, { createdAt: { gte: from, lt: toExclusive } }] }, _count: { _all: true } });
+    const rows = await this.prisma.lead.groupBy({ by: ['leadStage'], where: { AND: [where, personId ? { ownerId: personId } : {}, this.timeWhere('createdAt', periods)] }, _count: { _all: true } });
     return rows.map((row) => ({ stage: row.leadStage, leadCount: row._count._all }));
   }
 
-  private transitionWhere(where: Prisma.LeadWhereInput, personId: string, from: Date, toExclusive: Date, pair?: { previousStage: string; newStage: string }): Prisma.LeadActivityWhereInput {
+  private transitionWhere(where: Prisma.LeadWhereInput, personId: string | undefined, from: Date, toExclusive: Date, pair?: { previousStage: string; newStage: string }, periods: Period[] = [{ from, toExclusive }]): Prisma.LeadActivityWhereInput {
     return {
       AND: [
-        { activityType: 'Status Changed' }, { createdById: personId }, { occurredAt: { gte: from, lt: toExclusive } },
+        { activityType: 'Status Changed' }, personId ? { createdById: personId } : {}, this.timeWhere('occurredAt', periods),
         pair ? { previousStage: pair.previousStage, newStage: pair.newStage } : { previousStage: { not: null }, newStage: { not: null } },
         { lead: where },
       ],
@@ -525,19 +526,19 @@ export class AnalyticsService {
    * Stage Changes by Person: one row per (lead, previous stage, new stage) the person moved in [from, to) by `occurredAt`, de-duplicated
    * in the database (DISTINCT), so a lead moved Level 1 → Level 2 three times is one row.
    */
-  async transitionPairs(user: any, query: AnalyticsQueryDto, personId: string, from: Date, toExclusive: Date) {
+  async transitionPairs(user: any, query: AnalyticsQueryDto, personId: string | undefined, from: Date, toExclusive: Date, periods: Period[] = [{ from, toExclusive }]) {
     this.assertEntitled(user);
     const where = await this.graphLeadWhere(user, query);
     if (!where) return [];
-    return this.prisma.leadActivity.findMany({ where: this.transitionWhere(where, personId, from, toExclusive), distinct: ['leadId', 'previousStage', 'newStage'], select: { leadId: true, previousStage: true, newStage: true } });
+    return this.prisma.leadActivity.findMany({ where: this.transitionWhere(where, personId, from, toExclusive, undefined, periods), distinct: ['leadId', 'previousStage', 'newStage'], select: { leadId: true, previousStage: true, newStage: true } });
   }
 
   /** The unique leads behind one transition bar (one row per lead, newest change first), safe fields only. */
-  async transitionLeads(user: any, query: AnalyticsQueryDto, personId: string, from: Date, toExclusive: Date, pair: { previousStage: string; newStage: string }, limit = 200) {
+  async transitionLeads(user: any, query: AnalyticsQueryDto, personId: string | undefined, from: Date, toExclusive: Date, pair: { previousStage: string; newStage: string }, limit = 200, periods: Period[] = [{ from, toExclusive }]) {
     this.assertEntitled(user);
     const where = await this.graphLeadWhere(user, query);
     if (!where) return { total: 0, records: [] };
-    const activityWhere = this.transitionWhere(where, personId, from, toExclusive, pair);
+    const activityWhere = this.transitionWhere(where, personId, from, toExclusive, pair, periods);
     const rows = await this.prisma.leadActivity.findMany({ where: activityWhere, distinct: ['leadId'], select: { leadId: true, occurredAt: true, lead: { select: { company: true, leadStage: true } } }, orderBy: [{ leadId: 'asc' }, { occurredAt: 'desc' }] });
     const sorted = rows.sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || a.leadId.localeCompare(b.leadId));
     return {
@@ -572,9 +573,20 @@ export class AnalyticsService {
   }
 
   private period(query: AnalyticsQueryDto, user: any): Period {
-    const period = resolvePeriod(query.from, query.to, analyticsTimezone(user));
-    if (!period) throw new BadRequestException('from must be before or equal to to');
-    return period;
+    return periodEnvelope(this.periods(query, user));
+  }
+
+  private periods(query: AnalyticsQueryDto, user: any): Period[] {
+    const timezone = analyticsTimezone(user);
+    const inputs = query.selectedRanges?.length ? query.selectedRanges : [{ from: query.from, to: query.to }];
+    const periods = inputs.map((range) => resolvePeriod(range.from, range.to, timezone));
+    if (periods.some((period) => !period)) throw new BadRequestException('from must be before or equal to to');
+    return periods as Period[];
+  }
+
+  private timeWhere(field: string, periods: readonly Period[]): any {
+    const clauses = periods.map((period) => ({ [field]: { gte: period.from, lt: period.toExclusive } }));
+    return clauses.length === 1 ? clauses[0] : { OR: clauses };
   }
 
   /** The leads the caller's entitlement reaches (never archived, former-owner grants not counted). */
@@ -645,18 +657,20 @@ export class AnalyticsService {
     return { resolved, unrestricted, people: rows.map(toPerson), teamIds };
   }
 
-  private async snapshot(query: AnalyticsQueryDto, user: any, options: SnapshotOptions): Promise<{ leads: ALead[]; period: Period; now: Date }> {
+  private async snapshot(query: AnalyticsQueryDto, user: any, options: SnapshotOptions): Promise<{ leads: ALead[]; period: Period; periods: Period[]; now: Date }> {
     this.assertEntitled(user);
-    const period = this.period(query, user);
+    const periods = this.periods(query, user);
+    const period = periodEnvelope(periods);
     const effective = await this.scopedLeadWhere(user);
     const noRecords = Array.isArray((effective as any)?.id?.in) && (effective as any).id.in.length === 0;
-    if (noRecords) return { leads: [], period, now: new Date() };
+    if (noRecords) return { leads: [], period, periods, now: new Date() };
     const leadWhere: Prisma.LeadWhereInput = { AND: this.snapshotFilters(effective, query) };
-    const inPeriod = { gte: period.from, lt: period.toExclusive };
+    const occurredInPeriod = this.timeWhere('occurredAt', periods);
+    const completedInPeriod = this.timeWhere('completedAt', periods);
 
     const noActivities = options.activities === 'none';
-    const activityWhere: Prisma.LeadActivityWhereInput = { lead: leadWhere, ...(options.activities === 'overview' ? { OR: [{ activityType: 'Status Changed' }, { occurredAt: inPeriod }] } : { occurredAt: inPeriod }) };
-    const followupWhere: Prisma.FollowUpWhereInput = { lead: leadWhere, dueAt: { not: null }, ...(options.followups === 'completed' ? { OR: [{ status: { not: 'Completed' } }, { completedAt: inPeriod }] } : { status: { not: 'Completed' } }) };
+    const activityWhere: Prisma.LeadActivityWhereInput = { lead: leadWhere, ...(options.activities === 'overview' ? { OR: [{ activityType: 'Status Changed' }, occurredInPeriod] } : occurredInPeriod) };
+    const followupWhere: Prisma.FollowUpWhereInput = { lead: leadWhere, dueAt: { not: null }, ...(options.followups === 'completed' ? { OR: [{ status: { not: 'Completed' } }, completedInPeriod] } : { status: { not: 'Completed' } }) };
     const [rows, activityRows, followupRows, requirementRows, dealRows, detailRows, commentRows] = await Promise.all([
       this.prisma.lead.findMany({ where: leadWhere, select: options.info ? LEAD_SELECT : LEAD_BASE_SELECT, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }) as Promise<LeadRow[]>,
       noActivities ? Promise.resolve([]) : this.prisma.leadActivity.findMany({ where: activityWhere, select: ACTIVITY_LIGHT, orderBy: ACTIVITY_ORDER }),
@@ -664,9 +678,9 @@ export class AnalyticsService {
       options.requirements ? this.prisma.requirement.findMany({ where: { lead: leadWhere }, select: { id: true, leadId: true, status: true, createdAt: true, createdById: true, ownerId: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }) : Promise.resolve([]),
       options.deals ? this.prisma.deal.findMany({ where: { lead: leadWhere }, select: { id: true, leadId: true, stage: true, status: true, valueNext: true, wonAt: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }) : Promise.resolve([]),
       // Call outcomes are read only by the overview's business comparison.
-      options.activities === 'overview' ? this.prisma.leadActivity.findMany({ where: { lead: leadWhere, occurredAt: inPeriod, activityType: 'Call' }, select: { id: true, stageDetails: true } }) : Promise.resolve([]),
+      options.activities === 'overview' ? this.prisma.leadActivity.findMany({ where: { lead: leadWhere, ...occurredInPeriod, activityType: 'Call' }, select: { id: true, stageDetails: true } }) : Promise.resolve([]),
       // The latest-activity text is shown only for Level 5 and Level 6 businesses.
-      options.activities === 'overview' ? this.prisma.leadActivity.findMany({ where: { AND: [{ lead: leadWhere }, { lead: { leadStage: { in: ['Level 5', 'Level 6'] } } }, { occurredAt: inPeriod }] }, select: { id: true, comment: true, message: true } }) : Promise.resolve([]),
+      options.activities === 'overview' ? this.prisma.leadActivity.findMany({ where: { AND: [{ lead: leadWhere }, { lead: { leadStage: { in: ['Level 5', 'Level 6'] } } }, occurredInPeriod] }, select: { id: true, comment: true, message: true } }) : Promise.resolve([]),
     ]);
 
     const people = await this.peopleByIds([...rows.map((r) => r.ownerId), ...rows.map((r) => r.createdById), ...activityRows.map((r) => r.createdById), ...requirementRows.flatMap((r) => [r.createdById, r.ownerId])], []);
@@ -686,6 +700,7 @@ export class AnalyticsService {
     return {
       leads: rows.map((row) => this.toLead(row, people, strip(activitiesBy.get(row.id)) as AActivity[], strip(followupsBy.get(row.id)) as AFollowup[], strip(requirementsBy.get(row.id)) as ARequirement[], dealsBy.get(row.id) ?? [])),
       period,
+      periods,
       now: new Date(),
     };
   }

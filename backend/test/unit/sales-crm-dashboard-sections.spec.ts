@@ -15,7 +15,7 @@ import { AnalyticsService } from '../../src/modules/business/sales-crm/analytics
 import { DashboardSectionsService } from '../../src/modules/business/sales-crm/dashboard/dashboard-sections.service';
 import { DashboardSectionsController } from '../../src/modules/business/sales-crm/dashboard/dashboard-sections.controller';
 import { SALES_CRM_REQUIREMENTS } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
-import { LIFETIME_FROM, allowedSections, dashboardCapabilities, defaultGroupBy, resolveDashboardRange } from '../../src/modules/business/sales-crm/dashboard/dashboard-sections';
+import { LIFETIME_FROM, allowedSections, dashboardCapabilities, defaultGroupBy, resolveDashboardRange, resolveDashboardRanges } from '../../src/modules/business/sales-crm/dashboard/dashboard-sections';
 import { exportTables, funnelFromStages, requirementsClientsSection, revenueSection, sumMoney } from '../../src/modules/business/sales-crm/dashboard/dashboard-section-payloads';
 
 const NOW = new Date('2026-11-25T06:30:00.000Z'); // 12:00 in Asia/Kolkata
@@ -33,13 +33,13 @@ const profile = (functions: string[], overrides: EntitlementProfileInput['action
 const entitle = (roleName: string, functions: string[] = ['SALES'], overrides: EntitlementProfileInput['actionOverrides'] = []) =>
   evaluateSalesCrmEntitlement(person({ roleName }), profile(functions, overrides), { managedDepartmentIds: ['dept-sales'], ledTeamIds: ['team-a'] }, NOW);
 
-const ALL = ['dashboard', 'leads', 'activity', 'follow-up', 'requirements-clients', 'data-health', 'revenue'];
+const REPORTS = ['leads', 'follow-up', 'requirements-clients', 'data-health', 'revenue'];
 const MATRIX: Record<string, { sections: string[]; filters: boolean; export: boolean; import: boolean; scope: string }> = {
   EMPLOYEE: { sections: ['dashboard'], filters: false, export: false, import: false, scope: 'OWN' },
-  TEAM_LEAD: { sections: ['dashboard', 'leads', 'activity', 'follow-up', 'requirements-clients'], filters: true, export: true, import: false, scope: 'TEAM' },
-  MANAGER: { sections: ALL, filters: true, export: true, import: false, scope: 'DEPARTMENT' },
-  ADMIN: { sections: ALL, filters: true, export: true, import: true, scope: 'COMPANY' },
-  SUPER_ADMIN: { sections: ALL, filters: true, export: true, import: true, scope: 'COMPANY' },
+  TEAM_LEAD: { sections: ['leads', 'follow-up', 'requirements-clients'], filters: true, export: true, import: false, scope: 'TEAM' },
+  MANAGER: { sections: REPORTS, filters: true, export: true, import: false, scope: 'DEPARTMENT' },
+  ADMIN: { sections: REPORTS, filters: true, export: true, import: true, scope: 'COMPANY' },
+  SUPER_ADMIN: { sections: REPORTS, filters: true, export: true, import: true, scope: 'COMPANY' },
 };
 
 describe('approved role matrix', () => {
@@ -233,6 +233,15 @@ describe('filter contract', () => {
     expect(() => resolveDashboardRange({ from: '2026-11-10', to: '2026-11-01' }, true, TZ, NOW)).toThrow('From must not be later than To');
     expect(() => resolveDashboardRange({ from: '2026-11-10' }, true, TZ, NOW)).toThrow('together');
   });
+  it('normalizes calendar ranges, merges overlaps and adjacent days, and keeps real gaps excluded', () => {
+    expect(resolveDashboardRanges({ ranges: '2026-06-01:2026-06-30,2026-04-01:2026-04-30' }, true, TZ, NOW)).toEqual({
+      range: { from: '2026-04-01', to: '2026-06-30', basis: 'custom', period: null, month: null },
+      ranges: [{ from: '2026-04-01', to: '2026-04-30' }, { from: '2026-06-01', to: '2026-06-30' }],
+    });
+    expect(resolveDashboardRanges({ ranges: '2026-04-01:2026-04-30,2026-05-01:2026-05-07' }, true, TZ, NOW).ranges)
+      .toEqual([{ from: '2026-04-01', to: '2026-05-07' }]);
+    expect(() => resolveDashboardRanges({ ranges: '2026-06-30:2026-06-01' }, true, TZ, NOW)).toThrow('invalid');
+  });
   it('chart grouping defaults from the range length', () => {
     expect(defaultGroupBy({ from: '2026-11-01', to: '2026-11-25' } as any)).toBe('day');
     expect(defaultGroupBy({ from: '2026-09-01', to: '2026-11-25' } as any)).toBe('week');
@@ -295,18 +304,17 @@ describe('DashboardSectionsService authority', () => {
     expect(analytics.createdLeadInstants.mock.calls[0][2]).toBe('tl');
     expect(result.data).toMatchObject({ person: { id: 'tl', isSelf: true } });
     void dashboard;
-    for (const query of [{ personId: 'm1' }, { businessUnitId: 'dept-sales' }, { period: 'all' }, { from: '2026-01-01', to: '2026-02-01' }, { source: 'Web' }, { stage: 'Level 1' }, { companyKey: 'acme' }, { month: '2026-01' }]) {
+    for (const query of [{ departmentId: 'dept-sales' }, { personId: 'm1' }, { period: 'all' }, { from: '2026-01-01', to: '2026-02-01' }, { source: 'Web' }, { stage: 'Level 1' }, { companyKey: 'acme' }, { month: '2026-01' }]) {
       await expect(service.section('dashboard', query as any, user)).rejects.toBeInstanceOf(ForbiddenException);
     }
     // The local chart grouping is not a main filter.
     await expect(service.section('dashboard', { groupBy: 'month' }, user)).resolves.toMatchObject({ groupBy: 'month' });
   });
 
-  it('a person or business unit outside the scope is refused with the same message as a missing one', async () => {
+  it('a person outside the scope is refused with the same message as a missing one', async () => {
     const { service, user } = build(TEAM_LEAD);
     const outside = await service.section('leads', { personId: 'stranger' }, user).catch((e) => e);
-    const unit = await service.section('leads', { businessUnitId: 'other-dept' }, user).catch((e) => e);
-    for (const error of [outside, unit]) {
+    for (const error of [outside]) {
       expect(error).toBeInstanceOf(ForbiddenException);
       expect(error.getResponse().message).toBe('This filter is outside your Sales CRM access');
     }
@@ -322,26 +330,38 @@ describe('DashboardSectionsService authority', () => {
     expect(result.filters).toMatchObject({ person: 'Mona' });
   });
 
-  it('the four Dashboard blocks default to the signed-in user and follow a validated Person filter; the removed blocks are gone', async () => {
+  it('validates the department inside the caller scope and applies it to every report query and the Action Board', async () => {
+    const { service, analytics, user } = build(TEAM_LEAD);
+    const result = await service.section('leads', { departmentId: 'dept-sales', period: 'week' }, user);
+    expect(result.filters).toMatchObject({ department: 'Sales' });
+    expect(analytics.overview.mock.calls.at(-1)[0]).toMatchObject({ departmentId: 'dept-sales' });
+    expect(analytics.managers.mock.calls.at(-1)[0]).toMatchObject({ departmentId: 'dept-sales' });
+    expect(analytics.actionBoardRows.mock.calls.at(-1)[1]).toMatchObject({ departmentId: 'dept-sales' });
+    await expect(service.section('leads', { departmentId: 'outside' }, user)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('the combined Leads report defaults to the signed-in user and contains only the approved blocks', async () => {
     const { service, analytics, dashboard, user } = build(TEAM_LEAD);
-    const own: any = await service.section('dashboard', {}, user);
+    const own: any = await service.section('leads', {}, user);
     expect(own.data.person).toEqual({ id: 'tl', isSelf: true });
-    expect(Object.keys(own.data).sort()).toEqual(['actionBoard', 'funnel', 'kpis', 'newLeadsOverTime', 'newLeadsWindow', 'person', 'stageTransitions', 'window']);
+    expect(Object.keys(own.data).sort()).toEqual(['actionBoard', 'companies', 'kpis', 'lifecycle', 'newLeadsOverTime', 'newLeadsWindow', 'person', 'pipelineSnapshot', 'stageTransitions', 'window']);
     expect(own.groupBy).toBe('week');
-    const other: any = await service.section('dashboard', { personId: 'm1', stage: 'Level 1', source: 'Web', period: 'week' }, user);
+    const other: any = await service.section('leads', { personId: 'm1', stage: 'Level 1', source: 'Web', period: 'week' }, user);
     expect(other.data.person).toEqual({ id: 'm1', isSelf: false });
-    for (const fn of [analytics.createdLeadInstants, analytics.funnelStageCounts, analytics.transitionPairs]) expect(fn.mock.calls.at(-1)[2]).toBe('m1');
-    // Action Board: Person, Business Unit and Company only — never Stage, Source or dates.
+    for (const fn of [analytics.createdLeadInstants, analytics.transitionPairs]) expect(fn.mock.calls.at(-1)[2]).toBe('m1');
+    expect(analytics.funnelStageCounts).not.toHaveBeenCalled();
+    // Action Board: Person and Company only — never Stage, Source or dates.
     expect(analytics.actionBoardRows.mock.calls.at(-1)[1]).toEqual({ personId: 'm1', departmentId: undefined, companyKey: undefined });
     expect(dashboard.actionBoard).not.toHaveBeenCalled();
     expect(dashboard.needsAttention).not.toHaveBeenCalled();
     expect(dashboard.ownerPerformance).not.toHaveBeenCalled();
-    await expect(service.section('dashboard', { personId: 'stranger' }, user)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.section('leads', { personId: 'stranger' }, user)).rejects.toBeInstanceOf(ForbiddenException);
+    for (const removed of ['dashboard', 'activity']) await expect(service.section(removed, {}, user)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('From later than To is a 400', async () => {
     const { service, user } = build(TEAM_LEAD);
-    await expect(service.section('dashboard', { from: '2026-11-10', to: '2026-11-01' }, user)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.section('leads', { from: '2026-11-10', to: '2026-11-01' }, user)).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('filter options need the filter bar and stay inside the scope', async () => {
@@ -350,15 +370,16 @@ describe('DashboardSectionsService authority', () => {
     const lead = build(TEAM_LEAD);
     const options = await lead.service.filterOptions(lead.user);
     expect(options.people.map((p) => p.id).sort()).toEqual(['m1', 'tl']);
-    expect(options.businessUnits).toEqual([{ id: 'dept-sales', name: 'Sales' }]);
+    expect(options.departments).toEqual([{ id: 'dept-sales', name: 'Sales' }]);
+    expect(options).not.toHaveProperty('businessUnits');
   });
 
   it('export: refused without dashboard.export; otherwise logged with filters, scope and range, without internal ids', async () => {
     const employee = build(EMPLOYEE, 'OWN');
     await expect(employee.service.export('dashboard', {}, employee.user)).rejects.toBeInstanceOf(ForbiddenException);
     const { service, exportsService, user } = build(TEAM_LEAD);
-    const result = await service.export('dashboard', { personId: 'm1', format: 'pdf' }, user);
-    expect(exportsService.recordGeneratedExport).toHaveBeenCalledWith(expect.objectContaining({ collection: 'dashboard.dashboard', format: 'pdf', actorId: 'tl', filters: expect.objectContaining({ person: 'Mona', scopeLevel: 'TEAM' }) }));
+    const result = await service.export('leads', { personId: 'm1', format: 'pdf' }, user);
+    expect(exportsService.recordGeneratedExport).toHaveBeenCalledWith(expect.objectContaining({ collection: 'dashboard.leads', format: 'pdf', actorId: 'tl', filters: expect.objectContaining({ person: 'Mona', scopeLevel: 'TEAM' }) }));
     expect(result).toMatchObject({ scopeLevel: 'TEAM', filters: { person: 'Mona' } });
     expect(JSON.stringify((result as any).tables)).not.toMatch(/"(ownerId|personId|leadId|companyKey)"/);
     await expect(service.export('revenue', {}, user)).rejects.toBeInstanceOf(ForbiddenException);
@@ -372,10 +393,11 @@ describe('DashboardSectionsService authority', () => {
     expect(tables[1].rows).toEqual([{ Period: '2026-11-01', 'Won revenue': 'Hidden', 'Deals won': 1 }]);
   });
 
-  it('a manager opens every section', async () => {
+  it('a manager opens every combined report and not the removed Dashboard or Activity sections', async () => {
     const { service, analytics, user } = build(MANAGER, 'DEPARTMENT');
     analytics.requirementsReport.mockResolvedValue({ kpis: {}, byStatus: [], byClient: [], byOwner: [], trainerSelection: [] });
-    for (const section of ALL) await expect(service.section(section, {}, user)).resolves.toMatchObject({ section, scopeLevel: 'DEPARTMENT' });
+    for (const section of REPORTS) await expect(service.section(section, {}, user)).resolves.toMatchObject({ section, scopeLevel: 'DEPARTMENT' });
+    for (const removed of ['dashboard', 'activity']) await expect(service.section(removed, {}, user)).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
 
@@ -470,16 +492,16 @@ describe('export logging and authority', () => {
 
   it('PDF returns the report data and writes exactly one log row', async () => {
     const { service, exportsService, user } = setup(TL);
-    const result: any = await service.export('dashboard', { format: 'pdf' }, user);
-    expect(result).toMatchObject({ format: 'pdf', section: 'dashboard', scopeLevel: 'TEAM' });
+    const result: any = await service.export('leads', { format: 'pdf' }, user);
+    expect(result).toMatchObject({ format: 'pdf', section: 'leads', scopeLevel: 'TEAM' });
     expect(exportsService.recordGeneratedExport).toHaveBeenCalledTimes(1);
-    expect(exportsService.recordGeneratedExport.mock.calls[0][0]).toMatchObject({ format: 'pdf', collection: 'dashboard.dashboard' });
+    expect(exportsService.recordGeneratedExport.mock.calls[0][0]).toMatchObject({ format: 'pdf', collection: 'dashboard.leads' });
   });
 
   it('CSV returns the file and writes exactly one log row named like the file', async () => {
     const { service, exportsService, user } = setup(TL);
-    const result: any = await service.export('dashboard', { format: 'csv' }, user);
-    expect(result.fileName).toMatch(/^sales-analytics-dashboard-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.csv$/);
+    const result: any = await service.export('leads', { format: 'csv' }, user);
+    expect(result.fileName).toMatch(/^sales-analytics-leads-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.csv$/);
     expect(result.csv).toContain('Headline figures');
     expect(exportsService.recordGeneratedExport).toHaveBeenCalledTimes(1);
     expect(exportsService.recordGeneratedExport.mock.calls[0][0]).toMatchObject({ format: 'csv', fileName: result.fileName });
@@ -506,8 +528,8 @@ describe('export logging and authority', () => {
   });
 
   it('a shared link carries no authority: the same address is revalidated against the opener, who cannot inherit a wider scope', async () => {
-    const shared = { personId: 'm9', businessUnitId: 'd9', companyKey: 'acme', period: 'month' as const };
-    const narrower = setup(TL); // the opener's scope does not hold m9 or d9
+    const shared = { personId: 'm9', companyKey: 'acme', period: 'month' as const };
+    const narrower = setup(TL); // the opener's scope does not hold m9
     await expect(narrower.service.section('leads', shared, narrower.user)).rejects.toBeInstanceOf(ForbiddenException);
     const employee = setup([]);
     await expect(employee.service.section('dashboard', { period: 'month' }, employee.user)).rejects.toBeInstanceOf(ForbiddenException);

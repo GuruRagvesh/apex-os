@@ -19,9 +19,9 @@ export interface KpiItem {
   alert?: boolean;
 }
 
-export function KpiStrip({ items, label }: { items: KpiItem[]; label: string }) {
+export function KpiStrip({ items, label, layout = "default" }: { items: KpiItem[]; label: string; layout?: "default" | "seven" }) {
   return (
-    <section className={styles.kpis} aria-label={label}>
+    <section className={`${styles.kpis} ${layout === "seven" ? styles.kpisSeven : ""}`} aria-label={label}>
       {items.map((item) => {
         const body = (
           <>

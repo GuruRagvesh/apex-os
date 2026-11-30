@@ -51,6 +51,18 @@ describe('New leads added: one canonical, distinct-lead calculation', () => {
     expect(canonicalNewLeads({ leads: [l, l], period })).toHaveLength(1);
   });
 
+  it('counts the union of separate calendar ranges and excludes the gap', () => {
+    const april = resolvePeriod('2026-04-01', '2026-04-30', TZ)!;
+    const june = resolvePeriod('2026-06-01', '2026-06-30', TZ)!;
+    const envelope = resolvePeriod('2026-04-01', '2026-06-30', TZ)!;
+    const leads = [
+      lead({ id: 'apr', createdAt: at('2026-04-10T06:00:00Z') }),
+      lead({ id: 'gap', createdAt: at('2026-05-10T06:00:00Z') }),
+      lead({ id: 'jun', createdAt: at('2026-06-10T06:00:00Z') }),
+    ];
+    expect(canonicalNewLeads({ leads, period: envelope, periods: [april, june] }).map(({ lead: item }) => item.id)).toEqual(['apr', 'jun']);
+  });
+
   it('credits the creator, not the current owner', () => {
     const r = both([lead({ id: 'moved', createdById: 'u1', ownerId: 'u2', ownerName: 'Ravi' })]);
     const byId = Object.fromEntries(r.rows.map((row) => [row.personId, row.newLeads]));

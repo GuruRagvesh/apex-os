@@ -18,11 +18,13 @@ export interface DashboardCapabilities {
 
 /** The main filters (Team Lead and above). `groupBy` is the local chart control and is allowed for everyone. */
 export interface DashboardSectionFilters {
+  departmentId?: string;
   personId?: string;
-  businessUnitId?: string;
   companyKey?: string;
   stage?: string;
   source?: string;
+  /** Normalized inclusive ranges: `yyyy-MM-dd:yyyy-MM-dd`, comma-separated. */
+  ranges?: string;
   period?: DashboardPeriod;
   month?: string;
   from?: string;
@@ -35,8 +37,8 @@ export interface DashboardSectionParams extends DashboardSectionFilters {
 
 export interface DashboardFilterOptions {
   scopeLevel: string;
-  people: Array<{ id: string; name: string }>;
-  businessUnits: Array<{ id: string; name: string }>;
+  departments: Array<{ id: string; name: string }>;
+  people: Array<{ id: string; name: string; departmentId: string | null }>;
   companies: Array<{ key: string; name: string }>;
   stages: string[];
   sources: string[];
@@ -88,13 +90,15 @@ export interface DashboardOverviewData {
 }
 
 export interface LeadsSectionData {
-  kpis: { leadsAdded: number; totalLeads: number; activeLeads: number; stageChanges: number; conversionRate: number };
-  leadsAddedOverTime: Array<{ date: string; value: number }>;
+  kpis: { totalLeads: number; activeLeads: number; newLeads: number; requirements: number; overdueFollowups: number; leadsWithNoTask: number; conversionRate: number };
+  person: { id: string; isSelf: boolean };
+  window: { from: string; to: string };
+  newLeadsWindow: { from: string; to: string };
+  actionBoard: DashboardOverviewData['actionBoard'];
+  newLeadsOverTime: DashboardOverviewData['newLeadsOverTime'];
+  stageTransitions: DashboardOverviewData['stageTransitions'];
   pipelineSnapshot: OverviewAnalytics['stageDistribution'];
-  progression: DashboardFunnelGroup[];
   lifecycle: Omit<LifecycleAnalytics, 'filters'>;
-  sources: Array<{ source: string; leads: number; active: number; advanced: number; converted: number; advanceRate: number }>;
-  people: Array<{ personId: string; personName: string; newLeads: number; stageChanges: number; conversionsPerformed: number; currentLeadPortfolio: number }>;
   companies: Array<{ companyKey: string; companyName: string; leadCount: number; owners: string[]; currentStageDistribution: Record<string, number>; averageLeadScore: number }>;
 }
 
@@ -108,9 +112,7 @@ export interface ActivitySectionData {
 export interface FollowupSectionData {
   kpis: { pending: number; dueToday: number; overdue: number; missed: number; completedOnTime: number; completedLate: number; onTimeRate: number };
   followups: ManagerAnalytics['followups'];
-  people: Array<{ personId: string; personName: string; onTime: number; completedLate: number; pending: number; overdue: number; missed: number }>;
-  overdueList: Array<{ followupId: string; leadId: string; company: string; type: string; nextAction: string; dueAt: string; responsible: string; status: 'overdue' | 'missed' }>;
-  overdueTotal: number;
+  activityPeople: ActivitySectionData['people'];
 }
 
 export interface RequirementsClientsSectionData {

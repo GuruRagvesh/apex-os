@@ -1,4 +1,4 @@
-import { Period, inPeriod } from './analytics-time';
+import { Period, inPeriod, inPeriods } from './analytics-time';
 
 /**
  * Requirements & Clients (unified Dashboard, 2026-11-25) as a pure function over canonical Requirement rows.
@@ -42,7 +42,7 @@ export interface ReportRequirement {
 const NO_CLIENT = 'No client record';
 const UNASSIGNED = 'Unassigned';
 
-export function computeRequirementsReport(rows: ReportRequirement[], period: Period) {
+export function computeRequirementsReport(rows: ReportRequirement[], period: Period, periods?: readonly Period[]) {
   const kpis = { total: rows.length, addedInPeriod: 0, pending: 0, converted: 0, fulfilled: 0, cancelled: 0 };
   const byStatus = new Map<string, number>();
   const byClient = new Map<string, { clientName: string; requirements: number; pending: number; converted: number; fulfilled: number }>();
@@ -51,7 +51,7 @@ export function computeRequirementsReport(rows: ReportRequirement[], period: Per
   for (const row of rows) {
     const group = requirementGroup(row.status);
     kpis[group]++;
-    if (inPeriod(row.createdAt, period)) kpis.addedInPeriod++;
+    if (periods?.length ? inPeriods(row.createdAt, periods) : inPeriod(row.createdAt, period)) kpis.addedInPeriod++;
     byStatus.set(row.status, (byStatus.get(row.status) ?? 0) + 1);
     const clientName = row.clientName?.trim() || NO_CLIENT;
     const client = byClient.get(clientName.toLocaleLowerCase('en-US')) ?? { clientName, requirements: 0, pending: 0, converted: 0, fulfilled: 0 };

@@ -20,13 +20,14 @@ import ImportWorkflowDialog from "@apex/sales-crm-shared/components/ImportWorkfl
 import Toast from "@apex/sales-crm-shared/components/Toast";
 import QuickAdd from "./QuickAdd";
 import FilterBar from "./FilterBar";
+import { defaultCalendarRange } from "./DateRangePicker";
 import SectionView from "./SectionView";
 import SectionTabs from "./SectionTabs";
 import ExportDialog, { type ExportFormat } from "./ExportDialog";
 import RecordsDialog, { type DrillRequest } from "./RecordsDialog";
 import { dashboardAccess } from "../lib/dashboard-access";
 import { exportArtifact } from "../lib/dashboard-export";
-import { SECTION_LABELS, parseFilters, parseGroupBy, parseView, resetFilters, resolveSection, shareUrl, writeDashboardParams, writeView, type DashboardView } from "../lib/dashboard-url";
+import { FILTER_KEYS, SECTION_LABELS, VIEW_KEYS, parseFilters, parseGroupBy, parseView, resetFilters, resolveSection, shareUrl, writeDashboardParams, writeView, type DashboardView } from "../lib/dashboard-url";
 import { linksFor } from "../lib/dashboard-view";
 import { downloadReportExport } from "@apex/sales-crm-shared/lib/report-output";
 import styles from "../styles/sales-analytics.module.css";
@@ -44,6 +45,7 @@ export default function SalesCrmDashboard() {
 }
 
 type Dialog = "quickAdd" | "export" | "import" | null;
+const DASHBOARD_PAYLOAD_VERSION = "combined-reports-v2";
 
 function DashboardWorkspace({ userId, userName }: { userId: string; userName: string }) {
   const router = useRouter();
@@ -57,9 +59,14 @@ function DashboardWorkspace({ userId, userName }: { userId: string; userName: st
 
   // An unknown or refused section never renders or loads: the first allowed one is used and the address is corrected.
   const section = resolveSection(params, access.sections);
-  const filters = useMemo(() => parseFilters(params, access.filters), [params, access.filters]);
+  const filters = useMemo(() => {
+    const parsed = parseFilters(params, access.filters);
+    if (access.filters && !parsed.ranges && !parsed.period && !parsed.month && !parsed.from && !parsed.to) parsed.ranges = defaultCalendarRange();
+    return parsed;
+  }, [params, access.filters]);
   const chosenGroupBy = parseGroupBy(params);
   const view = useMemo(() => parseView(params), [params]);
+  const resetDisabled = ![...FILTER_KEYS, ...VIEW_KEYS].some((key) => params.has(key));
   useEffect(() => {
     if (section && params.get("section") !== section) router.replace(`${pathname}?${writeDashboardParams(new URLSearchParams(params.toString()), { section }).toString()}`, { scroll: false });
   }, [section, params, pathname, router]);
@@ -77,14 +84,19 @@ function DashboardWorkspace({ userId, userName }: { userId: string; userName: st
   const [shareMessage, setShareMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const requestParams = { ...filters, ...(chosenGroupBy ? { groupBy: chosenGroupBy } : {}) };
-  const base = ["sales-crm", "dashboard", userId] as const;
+  // Keep pre-consolidation Dashboard/Leads responses out of this component after a hot reload.
+  const base = ["sales-crm", "dashboard", DASHBOARD_PAYLOAD_VERSION, userId] as const;
   const sectionQuery = useQuery({
     queryKey: [...base, "section", section, JSON.stringify(requestParams)],
     enabled: Boolean(userId) && Boolean(section),
     retry: false,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
-    queryFn: ({ signal }) => salesCrmDashboardApi.section(section as DashboardSectionId, requestParams, signal),
+    queryFn: async ({ signal }) => {
+      const response = await salesCrmDashboardApi.section(section as DashboardSectionId, requestParams, signal);
+      assertCurrentSectionPayload(response.section, response.data);
+      return response;
+    },
   });
   const optionsQuery = useQuery({
     queryKey: [...base, "filter-options"],
@@ -106,7 +118,7 @@ function DashboardWorkspace({ userId, userName }: { userId: string; userName: st
     const options = optionsQuery.data;
     const url = shareUrl(window.location.origin, pathname, {
       section, filters, groupBy: chosenGroupBy, view,
-      allowedPeople: new Set(options?.people.map((p) => p.id) ?? []), allowedUnits: new Set(options?.businessUnits.map((u) => u.id) ?? []),
+      allowedPeople: new Set(options?.people.map((p) => p.id) ?? []),
     });
     try {
       if (navigator.clipboard?.writeText) {
@@ -141,7 +153,9 @@ function DashboardWorkspace({ userId, userName }: { userId: string; userName: st
     }
   };
 
-  const refresh = useCallback(() => { void qc.invalidateQueries({ queryKey: ["sales-crm", "dashboard", userId] }); }, [qc, userId]);
+  const refresh = useCallback(() => {
+    void qc.invalidateQueries({ queryKey: ["sales-crm", "dashboard", DASHBOARD_PAYLOAD_VERSION, userId] });
+  }, [qc, userId]);
   useEffect(() => {
     window.addEventListener("salescrm:refresh-dashboard", refresh);
     return () => window.removeEventListener("salescrm:refresh-dashboard", refresh);
@@ -179,7 +193,7 @@ function DashboardWorkspace({ userId, userName }: { userId: string; userName: st
         </div>
         {access.sections.length > 1 && <SectionTabs sections={access.sections} active={section} onSelect={setSection} />}
         {access.filters && (
-          <FilterBar filters={filters} options={optionsQuery.data ?? null} loading={optionsQuery.isPending} onChange={setFilters} onReset={() => navigate(resetFilters(current()))} self={section === "dashboard" ? { id: userId, name: userName } : undefined} />
+          <FilterBar filters={filters} options={optionsQuery.data ?? null} loading={optionsQuery.isPending} onChange={setFilters} onReset={() => navigate(resetFilters(current()))} resetDisabled={resetDisabled} self={section === "dashboard" || section === "leads" ? { id: userId, name: userName } : undefined} />
         )}
       </header>
 
@@ -203,9 +217,11 @@ function DashboardWorkspace({ userId, userName }: { userId: string; userName: st
           onView={setView}
           canFilter={access.filters}
           overview={{
-            boardFilters: { personId: filters.personId, businessUnitId: filters.businessUnitId, companyKey: filters.companyKey },
+            boardFilters: { departmentId: filters.departmentId, personId: filters.personId, companyKey: filters.companyKey },
             userId,
-            personName: optionsQuery.data?.people.find((person) => person.id === filters.personId)?.name ?? "the selected person",
+            personName: optionsQuery.data?.people.find((person) => person.id === filters.personId)?.name
+              ?? optionsQuery.data?.departments.find((department) => department.id === filters.departmentId)?.name
+              ?? "your scope",
             canComplete: (entitlement?.actions ?? []).includes("followups.manage"),
           }}
         />
@@ -245,4 +261,27 @@ function copyWithSelection(text: string) {
   const copied = document.execCommand("copy");
   field.remove();
   if (!copied) throw new Error("copy refused");
+}
+
+function assertCurrentSectionPayload(section: DashboardSectionId, data: unknown): void {
+  if (!data || typeof data !== "object") throw dashboardPayloadError("The Dashboard API returned an invalid report. Refresh and try again.");
+  const value = data as Record<string, unknown>;
+  if (section === "leads") {
+    const person = value.person as Record<string, unknown> | undefined;
+    const valid = person && typeof person.isSelf === "boolean"
+      && value.actionBoard && Array.isArray(value.newLeadsOverTime)
+      && Array.isArray(value.stageTransitions) && Array.isArray(value.pipelineSnapshot)
+      && value.lifecycle && Array.isArray(value.companies);
+    if (!valid) throw dashboardPayloadError("The Dashboard API returned an outdated Leads report. Refresh after the backend has reloaded.");
+  }
+  if (section === "follow-up" && !Array.isArray(value.activityPeople)) {
+    throw dashboardPayloadError("The Dashboard API returned an outdated Follow-up report. Refresh after the backend has reloaded.");
+  }
+}
+
+function dashboardPayloadError(message: string): Error & { status: number; code: string } {
+  return Object.assign(new Error(message), {
+    status: 409,
+    code: "SALES_CRM_DASHBOARD_PAYLOAD_OUTDATED",
+  });
 }

@@ -24,4 +24,6 @@ export class AnalyticsQueryDto {
   /** One company: its CRM company id, or its lower-cased name when the lead has no company record (`normalizedCompanyKey`). */
   @IsOptional() @IsString() @MaxLength(200) companyKey?: string;
   @IsOptional() @Transform(({ value }) => stringArray(value)) @IsArray() @IsIn(ANALYTICS_STAGES as unknown as string[], { each: true }) stages?: string[];
+  /** Internal normalized Dashboard calendar ranges; never trusted directly from an Analytics route. */
+  selectedRanges?: Array<{ from: string; to: string }>;
 }

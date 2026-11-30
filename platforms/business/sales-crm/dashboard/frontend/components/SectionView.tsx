@@ -27,7 +27,7 @@ export default function SectionView({ section, data, links, groupBy, onGroupBy, 
   const common = { links, groupBy, onGroupBy, onPerson, onCompany, onDrill, view, onView };
   switch (section) {
     case "dashboard": return <OverviewSection data={data as DashboardSectionDataMap["dashboard"]} links={links} groupBy={groupBy} onGroupBy={onGroupBy} canFilter={canFilter} onDrill={onDrill} {...overview} />;
-    case "leads": return <LeadsSection {...common} data={data as DashboardSectionDataMap["leads"]} />;
+    case "leads": return <LeadsSection {...common} {...overview} data={data as DashboardSectionDataMap["leads"]} />;
     case "activity": return <ActivitySection {...common} data={data as DashboardSectionDataMap["activity"]} />;
     case "follow-up": return <FollowupSection {...common} data={data as DashboardSectionDataMap["follow-up"]} />;
     case "requirements-clients": return <RequirementsClientsSection {...common} data={data as DashboardSectionDataMap["requirements-clients"]} />;

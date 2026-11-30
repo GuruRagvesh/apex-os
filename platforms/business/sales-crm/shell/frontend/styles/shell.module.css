@@ -904,3 +904,10 @@
     transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
   }
 }
+
+/* Touch widths: the account menu rows keep the 44 px minimum target (the compact 36 px row above is desktop only). */
+@media (max-width: 1023px) {
+  .topbar-account-menu .topbar-menu-item {
+    min-height: 44px;
+  }
+}

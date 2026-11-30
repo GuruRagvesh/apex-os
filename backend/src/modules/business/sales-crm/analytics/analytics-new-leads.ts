@@ -1,4 +1,4 @@
-import { Period, inPeriod } from './analytics-time';
+import { Period, inPeriod, inPeriods } from './analytics-time';
 import { ALead } from './analytics.types';
 
 /** The row that holds new leads whose creator is unknown or is not one of the people the view lists. */
@@ -18,12 +18,12 @@ export const UNASSIGNED_PERSON_NAME = 'Unassigned';
  *   The current owner never matters: a lead created by one person and since reassigned still counts for its creator.
  * - With an employee filter only the leads that employee created are counted, in every view.
  */
-export function canonicalNewLeads(input: { leads: ALead[]; period: Period; creationActors?: ReadonlyMap<string, string | null>; employeeId?: string | null }): Array<{ lead: ALead; creatorId: string | null }> {
-  const { leads, period, creationActors, employeeId } = input;
+export function canonicalNewLeads(input: { leads: ALead[]; period: Period; periods?: readonly Period[]; creationActors?: ReadonlyMap<string, string | null>; employeeId?: string | null }): Array<{ lead: ALead; creatorId: string | null }> {
+  const { leads, period, periods, creationActors, employeeId } = input;
   const seen = new Set<string>();
   const out: Array<{ lead: ALead; creatorId: string | null }> = [];
   for (const lead of leads) {
-    if (seen.has(lead.id) || !inPeriod(lead.createdAt, period)) continue;
+    if (seen.has(lead.id) || !(periods?.length ? inPeriods(lead.createdAt, periods) : inPeriod(lead.createdAt, period))) continue;
     seen.add(lead.id);
     const creatorId = lead.createdById ?? creationActors?.get(lead.id) ?? null;
     if (employeeId && creatorId !== employeeId) continue;

@@ -27,9 +27,13 @@ export interface DashboardAccess {
 export function dashboardAccess(entitlement: { hasWorkspaceAccess?: boolean; actions?: readonly string[] } | null | undefined): DashboardAccess {
   const actions = entitlement?.hasWorkspaceAccess ? entitlement.actions ?? [] : [];
   const open = actions.includes("crm.workspace.open");
+  const reports = open && actions.includes("dashboard.analytics.view");
+  const sections = reports
+    ? (["leads", "follow-up", "requirements-clients", "data-health", "revenue"] as DashboardSectionId[]).filter((section) => actions.includes(SECTION_ACTION[section]))
+    : open ? (["dashboard"] as DashboardSectionId[]) : [];
   return {
-    sections: open ? SECTION_ORDER.filter((section) => actions.includes(SECTION_ACTION[section])) : [],
-    filters: open && actions.includes("dashboard.analytics.view"),
+    sections: SECTION_ORDER.filter((section) => sections.includes(section)),
+    filters: reports,
     export: open && actions.includes("dashboard.export"),
     // Admin / Super Admin only: the admin-only Database import action marks it, and the lead import action runs it.
     import: open && actions.includes("database.import") && actions.includes("leads.import"),

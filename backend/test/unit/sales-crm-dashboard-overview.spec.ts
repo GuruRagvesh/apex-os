@@ -182,8 +182,9 @@ describe('DashboardSectionsService: main Dashboard blocks', () => {
     const analytics: any = {
       scopePeople: jest.fn().mockResolvedValue({ level, unrestricted: level === 'COMPANY', people }),
       companyInScope: jest.fn().mockResolvedValue(true),
-      overview: jest.fn().mockResolvedValue({ stageDistribution: [{ stage: 'Level 1', leadCount: 4 }], activeLeads: 3, kpis: { requirementsAdded: 2 } }),
+      overview: jest.fn().mockResolvedValue({ stageDistribution: [{ stage: 'Level 1', leadCount: 4 }], activeLeads: 3, kpis: { requirementsAdded: 2, conversionRate: 25 }, companyWiseLeads: [] }),
       managers: jest.fn().mockResolvedValue({ kpis: { newLeadsAdded: 5 }, attentionCounts: { overdueTasks: 1, missedTasks: 1 } }),
+      lifecycle: jest.fn().mockResolvedValue({ totalMovements: 1, transitions: [], stages: [] }),
       leadsWithNoTask: jest.fn().mockResolvedValue({ count: 7, records: [] }),
       actionBoardRows: jest.fn().mockResolvedValue({
         followups: [
@@ -214,34 +215,33 @@ describe('DashboardSectionsService: main Dashboard blocks', () => {
 
   it('KPIs are unchanged; the action board counts and 5-row previews follow the rules; no category double-counts', async () => {
     const { service, user } = build();
-    const result: any = await service.section('dashboard', {}, user);
-    expect(result.data.kpis).toEqual({ totalLeads: 4, activeLeads: 3, newLeads: 5, requirements: 2, overdueFollowups: 2, leadsWithNoTask: 7 });
+    const result: any = await service.section('leads', {}, user);
+    expect(result.data.kpis).toEqual({ totalLeads: 4, activeLeads: 3, newLeads: 5, requirements: 2, overdueFollowups: 2, leadsWithNoTask: 7, conversionRate: 25 });
     expect(result.data.actionBoard.counts).toEqual({ calls: 7, followups: 1, meetings: 1, requirements: 1 });
     expect(result.data.actionBoard.preview.calls.map((r: any) => r.id)).toEqual(['f1', 'ca', 'cb', 'cc', 'cd', 'ce', 'cg']); // up to ten, the board shows five
     expect(result.data.actionBoard.preview.requirements.map((r: any) => r.id)).toEqual(['r1']);
     expect(JSON.stringify(result.data.actionBoard)).not.toMatch(/"at"|phone|email|linkedin/i);
   });
 
-  it('the Action Board asks only for the person, business unit and company; Kolkata today and a 168-hour requirement window', async () => {
+  it('the Action Board asks only for the person and company; Kolkata today and a 168-hour requirement window', async () => {
     const { service, analytics, user } = build();
-    await service.section('dashboard', { personId: 'm1', businessUnitId: 'd1', companyKey: 'acme', stage: 'Level 1', source: 'Web', period: 'week', from: undefined }, user);
+    await service.section('leads', { personId: 'm1', companyKey: 'acme', stage: 'Level 1', source: 'Web', period: 'week', from: undefined }, user);
     const [, filters, today, since] = analytics.actionBoardRows.mock.calls[0];
-    expect(filters).toEqual({ personId: 'm1', departmentId: 'd1', companyKey: 'acme' });
+    expect(filters).toEqual({ personId: 'm1', companyKey: 'acme' });
     expect(today.start.toISOString()).toBe('2026-11-25T18:30:00.000Z');
     expect(today.end.toISOString()).toBe('2026-11-26T18:30:00.000Z');
     expect(since.toISOString()).toBe(new Date(NOW.getTime() - 168 * HOUR).toISOString());
   });
 
-  it('graphs: By Week over the current month by default with zero weeks, the funnel by current stage, unique transitions', async () => {
+  it('combined Leads: By Week over the current month with zero weeks, pipeline snapshot and unique transitions, without a funnel read', async () => {
     const { service, analytics, user } = build();
-    const result: any = await service.section('dashboard', {}, user);
+    const result: any = await service.section('leads', {}, user);
     expect(result.groupBy).toBe('week');
     expect(result.data.window).toEqual({ from: '2026-11-01', to: '2026-11-26' });
     expect(result.data.newLeadsOverTime.map((b: any) => [b.key, b.count])).toEqual([['2026-10-26', 0], ['2026-11-02', 1], ['2026-11-09', 0], ['2026-11-16', 0], ['2026-11-23', 0]]);
-    expect(result.data.funnel.find((g: any) => g.groupName === 'Level 2').count).toBe(3);
+    expect(result.data.pipelineSnapshot).toEqual([{ stage: 'Level 1', leadCount: 4 }]);
     expect(result.data.stageTransitions).toEqual([{ previousStage: 'Level 1', newStage: 'Level 2', label: 'Level 1 → Level 2', leads: 1 }]);
-    const [, , , from, to] = analytics.funnelStageCounts.mock.calls[0];
-    expect([from.toISOString(), to.toISOString()]).toEqual(['2026-10-31T18:30:00.000Z', '2026-11-26T18:30:00.000Z']);
+    expect(analytics.funnelStageCounts).not.toHaveBeenCalled();
   });
 
   it('an Employee always sees themself, with this month for the graphs while the KPIs stay lifetime', async () => {
@@ -255,7 +255,7 @@ describe('DashboardSectionsService: main Dashboard blocks', () => {
 
   it('All time starts the graphs at the person\'s first lead', async () => {
     const { service, user } = build();
-    const result: any = await service.section('dashboard', { period: 'all', groupBy: 'month' }, user);
+    const result: any = await service.section('leads', { period: 'all', groupBy: 'month' }, user);
     expect(result.data.window.from).toBe('2026-10-20');
     expect(result.data.newLeadsWindow).toEqual({ from: '2026-01-01', to: '2026-12-31' });
     expect(result.data.newLeadsOverTime).toHaveLength(12);

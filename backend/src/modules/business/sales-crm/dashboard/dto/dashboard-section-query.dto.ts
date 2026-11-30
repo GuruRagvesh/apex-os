@@ -14,14 +14,14 @@ import { DASHBOARD_PERIODS, GROUP_BY } from '../dashboard-sections';
  *   - stage changes, calls, meetings, engagements and information added: the person who DID the activity;
  *   - follow-ups: their creator (the canonical assignee); requirements: their owner, else their creator;
  *   - won revenue: the person who won the deal.
- * Business Unit is the CRM department of that same person.
  */
 export class DashboardSectionQueryDto {
+  @IsOptional() @IsCrmId() departmentId?: string;
   @IsOptional() @IsCrmId() personId?: string;
-  @IsOptional() @IsCrmId() businessUnitId?: string;
   @IsOptional() @IsString() @MaxLength(200) companyKey?: string;
   @IsOptional() @IsIn(ANALYTICS_STAGES as unknown as string[]) stage?: string;
   @IsOptional() @IsString() @MaxLength(100) source?: string;
+  @IsOptional() @IsString() @MaxLength(800) @Matches(/^\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2}(,\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2})*$/) ranges?: string;
   @IsOptional() @IsIn(DASHBOARD_PERIODS as unknown as string[]) period?: string;
   @IsOptional() @Matches(/^\d{4}-(0[1-9]|1[0-2])$/) month?: string;
   @IsOptional() @IsDateString() from?: string;
@@ -42,12 +42,12 @@ export class DashboardDrilldownQueryDto extends DashboardSectionQueryDto {
 }
 
 /**
- * A page of one Today's Action Board category (the View all list). Only the board's own filters: Person, Business Unit and Company /
+ * A page of one Today's Action Board category (the View all list). Only the board's own filters: Person and Company /
  * Lead (validated against the caller's scope like every Dashboard filter); `cursor` is the opaque value the previous page returned.
  */
 export class DashboardActionListQueryDto {
+  @IsOptional() @IsCrmId() departmentId?: string;
   @IsOptional() @IsCrmId() personId?: string;
-  @IsOptional() @IsCrmId() businessUnitId?: string;
   @IsOptional() @IsString() @MaxLength(200) companyKey?: string;
   @IsOptional() @IsString() @MaxLength(300) cursor?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit?: number;

@@ -47,8 +47,8 @@ export const salesCrmDashboardApi = {
         return { blob: data, fileName: named && /^[A-Za-z0-9._-]+$/.test(named) ? named : `sales-analytics-${section}.csv` };
       }],
     })),
-  /** One page of a Today's Action Board category (View all): Person, Business Unit and Company only, continued by cursor. */
-  actionBoardPage: (category: ActionCategory, params: { personId?: string; businessUnitId?: string; companyKey?: string; cursor?: string; limit?: number }, signal?: AbortSignal) =>
+  /** One page of a Today's Action Board category (View all): Person and Company only, continued by cursor. */
+  actionBoardPage: (category: ActionCategory, params: { departmentId?: string; personId?: string; companyKey?: string; cursor?: string; limit?: number }, signal?: AbortSignal) =>
     r<ActionBoardPage>(api.get(`${base}/action-board/${encodeURIComponent(category)}`, { params: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== '')), signal })),
   /** A record list behind a metric, under the same filters and scope as the section that shows it. */
   drilldown: (kind: DashboardDrilldownKind, params: DashboardSectionParams & { previousStage?: string; newStage?: string }, signal?: AbortSignal) =>

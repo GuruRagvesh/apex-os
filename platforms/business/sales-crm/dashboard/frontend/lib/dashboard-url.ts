@@ -16,12 +16,13 @@ export const SECTION_LABELS: Record<DashboardSectionId, string> = {
   revenue: "Revenue",
 };
 
-export const FILTER_KEYS = ["personId", "businessUnitId", "companyKey", "stage", "source", "period", "month", "from", "to"] as const;
+export const FILTER_KEYS = ["departmentId", "personId", "companyKey", "stage", "source", "ranges", "period", "month", "from", "to"] as const;
 export const PERIOD_LABELS: Record<DashboardPeriod, string> = { today: "Today", week: "This week", month: "This month", quarter: "This quarter", year: "This year", all: "All time" };
 const PERIODS = new Set(Object.keys(PERIOD_LABELS));
 const GROUPS = new Set<DashboardGroupBy>(["day", "week", "month"]);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const RANGES = /^\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2}(,\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2})*$/;
 
 type ParamsLike = { get(name: string): string | null };
 
@@ -40,7 +41,11 @@ export function parseFilters(params: ParamsLike, filtersAllowed: boolean): Dashb
   if (!filtersAllowed) return {};
   const value = (key: string) => (params.get(key) ?? "").trim();
   const filters: DashboardSectionFilters = {};
-  for (const key of ["personId", "businessUnitId", "companyKey", "stage", "source"] as const) if (value(key)) filters[key] = value(key).slice(0, 200);
+  for (const key of ["departmentId", "personId", "companyKey", "stage", "source"] as const) if (value(key)) filters[key] = value(key).slice(0, 200);
+  if (RANGES.test(value("ranges")) && value("ranges").length <= 800) {
+    filters.ranges = value("ranges");
+    return filters;
+  }
   if (PERIODS.has(value("period"))) filters.period = value("period") as DashboardPeriod;
   if (MONTH.test(value("month"))) filters.month = value("month");
   const from = value("from"), to = value("to");
@@ -96,16 +101,15 @@ export function resetFilters(current: URLSearchParams): URLSearchParams {
 
 /**
  * The Share link: only the Dashboard's own state (section, validated filters, grouping, Company Analytics options), never any other key.
- * A Person or Business Unit is included only if it is one of the viewer's own server-scoped choices. The link grants nothing: whoever
+ * A Person is included only if it is one of the viewer's own server-scoped choices. The link grants nothing: whoever
  * opens it is checked again by the server under their own access, so a narrower viewer never inherits a wider scope.
  */
 export function shareUrl(origin: string, pathname: string, state: {
   section: DashboardSectionId; filters: DashboardSectionFilters; groupBy?: DashboardGroupBy; view: DashboardView;
-  allowedPeople: ReadonlySet<string>; allowedUnits: ReadonlySet<string>;
+  allowedPeople: ReadonlySet<string>;
 }): string {
   const filters = { ...state.filters };
   if (filters.personId && !state.allowedPeople.has(filters.personId)) delete filters.personId;
-  if (filters.businessUnitId && !state.allowedUnits.has(filters.businessUnitId)) delete filters.businessUnitId;
   let out = writeDashboardParams(new URLSearchParams(), { section: state.section, filters, groupBy: state.groupBy ?? null });
   out = writeView(out, state.view);
   return `${origin}${pathname}?${out.toString()}`;
@@ -117,10 +121,16 @@ export function shareUrl(origin: string, pathname: string, state: {
  */
 export function withRangeChoice(filters: DashboardSectionFilters, choice: { period?: DashboardPeriod; month?: string; from?: string; to?: string }): DashboardSectionFilters {
   const next = { ...filters };
-  delete next.period; delete next.month; delete next.from; delete next.to;
+  delete next.ranges; delete next.period; delete next.month; delete next.from; delete next.to;
   if (choice.from !== undefined || choice.to !== undefined) { next.from = choice.from; next.to = choice.to; }
   else if (choice.month) next.month = choice.month;
   else if (choice.period) next.period = choice.period;
+  return next;
+}
+
+export function withCalendarRanges(filters: DashboardSectionFilters, ranges: string): DashboardSectionFilters {
+  const next = { ...filters, ranges };
+  delete next.period; delete next.month; delete next.from; delete next.to;
   return next;
 }
 
@@ -135,7 +145,7 @@ export const stagesHref = (stages: readonly string[]) => (stages.length === 1 ? 
 export const ownerHref = (ownerId: string) => leadsHref({ owner: ownerId });
 export const REQUIREMENTS_HREF = "/sales-crm/requirements-sourcing";
 
-const LEGACY_VIEW_SECTION: Record<string, DashboardSectionId> = { overview: "dashboard", managers: "activity", lifecycle: "leads" };
+const LEGACY_VIEW_SECTION: Record<string, DashboardSectionId> = { overview: "leads", managers: "follow-up", lifecycle: "leads" };
 
 /** Where an old `/sales-crm/analytics` address goes: the closest allowed Dashboard section, with only a valid date pair kept. */
 export function legacyAnalyticsTarget(params: ParamsLike, access: { sections: readonly DashboardSectionId[]; filters: boolean }): string {
