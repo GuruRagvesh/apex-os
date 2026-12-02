@@ -244,11 +244,13 @@ describe('DashboardSectionsService: main Dashboard blocks', () => {
     expect(analytics.funnelStageCounts).not.toHaveBeenCalled();
   });
 
-  it('an Employee always sees themself, with this month for the graphs while the KPIs stay lifetime', async () => {
+  it('an Employee always sees themself, with this month for the graphs while the KPIs and the funnel stay lifetime', async () => {
     const { service, analytics, user } = build([], 'OWN');
     const result: any = await service.section('dashboard', {}, user);
     expect(result.range.basis).toBe('lifetime');
     expect(result.data.window).toEqual({ from: '2026-11-01', to: '2026-11-26' });
+    // 2026-12-02: the funnel matches the cards (All time), not the graphs' month.
+    expect(analytics.funnelStageCounts.mock.calls[0][5]).toBeNull();
     expect(analytics.actionBoardRows.mock.calls[0][1].personId).toBe('tl');
     await expect(service.section('dashboard', { personId: 'm1' }, user)).rejects.toBeInstanceOf(ForbiddenException);
   });
@@ -352,6 +354,10 @@ describe('AnalyticsService: Dashboard block queries stay in scope and use the ri
     const { service, calls, user } = build();
     await service.createdLeadInstants(user, query, 'u2', from, to);
     await service.funnelStageCounts(user, query, 'u2', from, to);
+    await service.funnelStageCounts(user, query, 'u2', from, to, null);
+    // All time (null periods): no creation-date limit, same owner and stage grouping.
+    expect(JSON.stringify(calls.lead[2].where)).not.toContain('"createdAt"');
+    expect(JSON.stringify(calls.lead[2].where)).toContain('"ownerId":"u2"');
     const created = JSON.stringify(calls.lead[0].where);
     expect(created).toContain('"createdById":"u2"');
     expect(created).toContain(`"createdAt":{"gte":"${from.toISOString()}","lt":"${to.toISOString()}"}`);

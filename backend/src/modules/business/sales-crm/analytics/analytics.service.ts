@@ -521,11 +521,12 @@ export class AnalyticsService {
   }
 
   /** Lead Funnel: leads the person owns that were created in [from, to), counted by their CURRENT stage (one grouped query). */
-  async funnelStageCounts(user: any, query: AnalyticsQueryDto, personId: string | undefined, from: Date, toExclusive: Date, periods: Period[] = [{ from, toExclusive }]): Promise<Array<{ stage: string; leadCount: number }>> {
+  /** Leads by current stage for the funnel. `periods: null` means All time: no creation-date limit. */
+  async funnelStageCounts(user: any, query: AnalyticsQueryDto, personId: string | undefined, from: Date, toExclusive: Date, periods: Period[] | null = [{ from, toExclusive }]): Promise<Array<{ stage: string; leadCount: number }>> {
     this.assertEntitled(user);
     const where = await this.graphLeadWhere(user, query);
     if (!where) return [];
-    const rows = await this.prisma.lead.groupBy({ by: ['leadStage'], where: { AND: [where, personId ? { ownerId: personId } : {}, this.timeWhere('createdAt', periods)] }, _count: { _all: true } });
+    const rows = await this.prisma.lead.groupBy({ by: ['leadStage'], where: { AND: [where, personId ? { ownerId: personId } : {}, periods ? this.timeWhere('createdAt', periods) : {}] }, _count: { _all: true } });
     return rows.map((row) => ({ stage: row.leadStage, leadCount: row._count._all }));
   }
 

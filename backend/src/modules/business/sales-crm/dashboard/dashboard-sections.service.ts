@@ -292,7 +292,9 @@ export class DashboardSectionsService {
     const envelopePeriod = { from: newLeadsWindow.periods[0].from, toExclusive: newLeadsWindow.periods.at(-1)!.toExclusive };
     const [instants, stages, pairs] = await Promise.all([
       this.analytics.createdLeadInstants(user, newLeadsQuery, context.blockPersonId, envelopePeriod.from, envelopePeriod.toExclusive, newLeadsWindow.periods),
-      includeFunnel ? this.analytics.funnelStageCounts(user, context.workQuery, context.blockPersonId, envelopePeriod.from, envelopePeriod.toExclusive, window.periods) : Promise.resolve([]),
+      // The funnel covers the same period as the KPI cards above it (2026-12-02): All time when the cards are lifetime (always, for the
+      // personal Dashboard), otherwise the selected range. It no longer follows the graphs' this-month window.
+      includeFunnel ? this.analytics.funnelStageCounts(user, context.workQuery, context.blockPersonId, envelopePeriod.from, envelopePeriod.toExclusive, context.range.basis === 'lifetime' ? null : window.periods) : Promise.resolve([]),
       this.analytics.transitionPairs(user, context.workQuery, context.blockPersonId, envelopePeriod.from, envelopePeriod.toExclusive, window.periods),
     ]);
     const strip = ({ at, ...row }: ActionRow) => { void at; return row; };
