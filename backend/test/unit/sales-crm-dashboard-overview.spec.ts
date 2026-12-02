@@ -207,7 +207,7 @@ describe('DashboardSectionsService: main Dashboard blocks', () => {
     const dashboard: any = { actionBoard: jest.fn(), needsAttention: jest.fn(), ownerPerformance: jest.fn() };
     const exportsService: any = { recordGeneratedExport: jest.fn().mockResolvedValue({}) };
     const user = { id: 'tl', salesCrmEntitlement: { userId: 'tl', hasWorkspaceAccess: true, actions: ['crm.workspace.open', ...actions], scope: { level } } };
-    return { service: new DashboardSectionsService(analytics, dashboard, exportsService), analytics, dashboard, exportsService, user };
+    return { service: new DashboardSectionsService(analytics, dashboard, exportsService, {} as any), analytics, dashboard, exportsService, user };
   };
 
   beforeEach(() => { jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate'] }); });

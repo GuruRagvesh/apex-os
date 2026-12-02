@@ -1,6 +1,8 @@
 import type { AnalyticsService } from '../analytics/analytics.service';
 import type { DashboardService } from './dashboard.service';
 import { FUNNEL_GROUPS } from './dashboard.constants';
+import { CATEGORY_COLUMNS, CATEGORY_LABELS, SOURCES, computeActivitySection } from '../analytics/analytics-activity';
+import type { AchievementsPayload } from '../analytics/analytics-achievements';
 
 /**
  * The unified Dashboard's section payloads, shaped from already-computed results (pure; the service loads). Each builder picks the
@@ -103,8 +105,15 @@ export function leadsSection(input: {
   };
 }
 
-export function activitySection(input: { managers: Managers }) {
-  const { managers } = input;
+type ActivityReport = ReturnType<typeof computeActivitySection> & { achievements?: AchievementsPayload };
+
+/**
+ * Activity (final structure, 2026-12-01). `summary`, the six visuals and `table` come from the canonical activity model
+ * (`analytics-activity`), one classification for all of them. `kpis` keeps the earlier activity figures only because Overview's approved
+ * cards (Total Calls, Total Meetings, Total Engagements) read them; the Activity tab does not draw them.
+ */
+export function activitySection(input: { managers: Managers; report: ActivityReport; granularity: 'day' | 'week' | 'month'; buckets: Array<{ key: string; label: string }> }) {
+  const { managers, report } = input;
   return {
     kpis: {
       calls: managers.kpis.callCount,
@@ -116,16 +125,24 @@ export function activitySection(input: { managers: Managers }) {
       stageChanges: managers.kpis.stageChanges,
       highScoreEngagements: managers.attentionCounts.highScoreEngagements,
     },
-    pattern: managers.recentPattern,
-    leaders: managers.leaders,
-    people: managers.personPerformance
-      .filter((row) => !UNASSIGNED_IDS.has(row.personId))
-      .map((row) => ({
-        personId: row.personId, personName: row.personName, calls: row.calls, connectedCalls: row.connectedCalls, otherCalls: row.otherCalls, connectionRate: row.connectionRate,
-        meetings: row.meetings, engagements: row.engagementActivities, informationAdded: row.informationAdded, stageChanges: row.stageChanges,
-      })),
+    summary: report.kpis,
+    granularity: input.granularity,
+    buckets: input.buckets,
+    categories: CATEGORY_COLUMNS.map((key) => ({ key, label: CATEGORY_LABELS[key] })),
+    sources: SOURCES.map((key) => ({ key, label: SOURCE_LABELS[key] })),
+    typeByPerson: report.typeByPerson,
+    typeOverTime: report.typeOverTime,
+    stageChangeRate: report.stageChangeRate,
+    informationAddedRate: report.informationAddedRate,
+    callsMeetingsOverTime: report.callsMeetingsOverTime,
+    workDistribution: report.workDistribution,
+    table: report.table,
+    // Overview's eight achievement cards (2026-12-02); optional, so a payload without it still reads.
+    ...(report.achievements ? { achievements: report.achievements } : {}),
   };
 }
+
+const SOURCE_LABELS: Record<(typeof SOURCES)[number], string> = { lead: 'Lead work', followup: 'Follow-up work', requirement: 'Requirement work', client: 'Client work' };
 
 export function followupSection(input: { managers: Managers; worklist: Worklist }) {
   const { managers, worklist } = input;
@@ -146,6 +163,43 @@ export function followupSection(input: { managers: Managers; worklist: Worklist 
         personId: row.personId, personName: row.personName, calls: row.calls, connectedCalls: row.connectedCalls, otherCalls: row.otherCalls, connectionRate: row.connectionRate,
         meetings: row.meetings, engagements: row.engagementActivities, informationAdded: row.informationAdded, stageChanges: row.stageChanges,
       })),
+  };
+}
+
+/**
+ * Leads & Follow-up (2026-11-30): the two existing reports side by side, each exactly as its own builder shapes it. Nothing is
+ * recalculated, merged or dropped here; choosing the final cards and blocks is a later, confirmed decision.
+ */
+export function leadsFollowupSection(input: { leads: ReturnType<typeof leadsSection>; followup: ReturnType<typeof followupSection>; visuals: LeadsFollowupVisuals }) {
+  return { leads: input.leads, followup: input.followup, visuals: input.visuals };
+}
+
+/** The six approved Leads & Follow-up visuals (2026-12-01), chart-ready (`AnalyticsService.leadsFollowupVisuals`). */
+type LeadsFollowupVisuals = Omit<Awaited<ReturnType<AnalyticsService['leadsFollowupVisuals']>>, 'createdByOwnerDepartment'> & {
+  granularity: 'day' | 'week' | 'month';
+  buckets: Array<{ key: string; label: string }>;
+  /** Leads created in the period by the current owner's department, one entry per sales department the viewer's scope reaches. */
+  leadsByDepartment: Array<{ departmentId: string; departmentName: string; leads: number }>;
+  /** Leads created in the period whose owner is in neither sales department (or who have no owner): in no slice. */
+  leadsOutsideSalesDepartments: number;
+};
+
+type TrainerPool = { empanelledTrainers: number; readyAvailable: number; assignedOnRole: number; averageRating: number | null };
+
+/**
+ * Trainers (2026-11-30): the trainer pool figures the Trainers page already shows (company-wide, as every `trainers.view` read is),
+ * and Trainer selection from the scoped, filtered requirements report. No trainer-performance metric is invented here.
+ */
+export function trainersSection(input: { pool: TrainerPool; requirements: RequirementsReport }) {
+  return {
+    poolScope: 'company' as const,
+    kpis: {
+      empanelledTrainers: input.pool.empanelledTrainers,
+      readyAvailable: input.pool.readyAvailable,
+      assignedOnRole: input.pool.assignedOnRole,
+      averageRating: input.pool.averageRating,
+    },
+    trainerSelection: input.requirements.trainerSelection,
   };
 }
 
@@ -216,6 +270,12 @@ export function revenueSection(input: { overview: Overview; managers: Managers }
 
 export interface ExportTable { title: string; rows: Array<Record<string, unknown>> }
 
+/** The eight Activity measures, in the order the KPI cards and the table show them. */
+const ACTIVITY_KPI_LABELS: Record<string, string> = {
+  totalActivities: 'Total activities', leadActivities: 'Lead activities', completedCalls: 'Completed calls', meetingsHeld: 'Meetings held',
+  requirementActivities: 'Requirement activities', followupsCompleted: 'Follow-ups completed', informationFieldsAdded: 'Information fields added', stageChanges: 'Stage changes',
+};
+
 const money = (value: number | null | undefined) => (value === null || value === undefined ? 'Hidden' : value);
 
 /** The tables a section export contains: labelled columns only, never internal ids, money as "Hidden" when it is hidden. */
@@ -225,6 +285,17 @@ export function exportTables(section: string, payload: any): ExportTable[] {
     rows: Object.entries(labels).map(([key, label]) => ({ Measure: label, Value: moneyKeys.includes(key) ? money(payload.kpis[key]) : payload.kpis[key] })),
   });
   switch (section) {
+    case 'leads-followup':
+      // The two reports' own tables, each title marked with its part.
+      return [
+        ...exportTables('leads', payload.leads).map((table) => ({ ...table, title: `Leads: ${table.title}` })),
+        ...exportTables('follow-up', payload.followup).map((table) => ({ ...table, title: `Follow-up: ${table.title}` })),
+      ];
+    case 'trainers':
+      return [
+        kpiTable({ empanelledTrainers: 'Empanelled trainers (company-wide)', readyAvailable: 'Ready and available', assignedOnRole: 'Assigned on a role', averageRating: 'Average rating' }),
+        { title: 'Trainer selection', rows: payload.trainerSelection.map((row: any) => ({ Status: row.label, Requirements: row.count })) },
+      ];
     case 'dashboard':
       return [
         kpiTable({ totalLeads: 'Total leads', activeLeads: 'Active leads', newLeads: 'New leads', requirements: 'Requirements', overdueFollowups: 'Overdue follow-ups', leadsWithNoTask: 'Leads with no task' }),
@@ -244,9 +315,10 @@ export function exportTables(section: string, payload: any): ExportTable[] {
         { title: 'Stage changes', rows: payload.lifecycle.transitions.map((row: any) => ({ Person: row.employeeName, From: row.previousStage, To: row.newStage, Direction: row.direction, Movements: row.movementCount })) },
       ];
     case 'activity':
+      // The canonical activity model, exactly as the Activity tab shows it.
       return [
-        kpiTable({ calls: 'Calls', connectedCalls: 'Connected calls', otherCalls: 'Other calls', meetings: 'Meetings', engagements: 'Engagement activities', informationAdded: 'Information added', stageChanges: 'Stage changes', highScoreEngagements: 'High-score engagements' }),
-        { title: 'Activity by person', rows: payload.people.map((row: any) => ({ Person: row.personName, Calls: row.calls, Connected: row.connectedCalls, Other: row.otherCalls, 'Connection rate (%)': row.connectionRate, Meetings: row.meetings, Engagements: row.engagements, 'Information added': row.informationAdded, 'Stage changes': row.stageChanges })) },
+        { title: 'Headline figures', rows: Object.entries(ACTIVITY_KPI_LABELS).map(([key, label]) => ({ Measure: label, Value: payload.summary[key] })) },
+        { title: 'Activity by person', rows: payload.table.map((row: any) => ({ Person: row.personName, ...Object.fromEntries(Object.entries(ACTIVITY_KPI_LABELS).map(([key, label]) => [label, row[key]])) })) },
       ];
     case 'follow-up':
       return [

@@ -5,7 +5,24 @@ import { ResolvedCrmScope, SalesAccessService } from '../../../../common/service
 import { CRM_ACTIVE_MEMBER_WHERE } from '../access/sales-crm-access.constants';
 import { MoneyRule } from '../dashboard/dashboard-formulas';
 import { ANALYTICS_ACTIVE_STAGES, ANALYTICS_STAGES, HIGH_SCORE_THRESHOLD, ANALYTICS_SYSTEM_ACTIVITY_TYPES, LEAD_CREATED_ACTIVITY_TYPES } from './analytics.constants';
-import { classifyFollowup, informationAddedCount, normalizedCompanyKey } from './analytics-metrics';
+import { classifyFollowup, completedFollowupId, informationAddedCount, normalizedCompanyKey, percentage } from './analytics-metrics';
+import {
+  ActivityEvent,
+  TimeBucket,
+  bucketIndex,
+  classifyClientActivity,
+  classifyLeadActivity,
+  classifyRequirementActivity,
+  computeActivitySection,
+  conversionByPersonOverTime,
+  countByPersonOverTime,
+  dedupeEvents,
+  followupEvents,
+} from './analytics-activity';
+import { AchievementsPayload, LeadStageHistory, REPEAT_FROM, computeAchievements, unavailableAchievements } from './analytics-achievements';
+import { followupCategory } from '../dashboard/dashboard-overview';
+
+const STAGE_CHANGE_ACTIVITY_TYPES = ['Status Changed', 'Stage Change'];
 
 /** The Dashboard record lists (see `drilldownRecords`). */
 export const DASHBOARD_DRILLDOWN_KINDS = ['stage-movement', 'followups-pending', 'followups-overdue', 'followups-missed', 'high-score', 'information-added'] as const;
@@ -545,6 +562,228 @@ export class AnalyticsService {
       total: sorted.length,
       records: sorted.slice(0, limit).map((row) => ({ id: row.leadId, leadId: row.leadId, company: row.lead.company, previousStage: pair.previousStage, newStage: pair.newStage, currentStage: row.lead.leadStage, changedAt: row.occurredAt.toISOString() })),
     };
+  }
+
+  // ── canonical activity (2026-12-01) ───────────────────────────────────────
+
+  /**
+   * The authorized people a work report covers: the caller's scope (ACTIVE members), narrowed by the Department filter (the person's
+   * department) and the Owner / Person filter (the actor). A person filter outside the scope is refused, never answered empty.
+   */
+  private async trackedPeople(query: AnalyticsQueryDto, user: any): Promise<AnalyticsPerson[]> {
+    const scope = await this.scope(user);
+    const person = query.employeeId ?? query.ownerId;
+    const tracked = scope.people.filter((p) => (!person || p.id === person) && (!query.departmentId || p.departmentId === query.departmentId));
+    if (person && !tracked.some((p) => p.id === person)) throw new ForbiddenException('Employee is outside the analytics scope');
+    return tracked;
+  }
+
+  /**
+   * Canonical activity events (`analytics-activity`) performed by the people in view during the period. Actor-attributed: each event
+   * belongs to the person who did it. The lead filters (Company / Lead, Stage, Source) apply to every lead-linked event through its lead;
+   * requirement activities apply them through the requirement's lead; client activities have no lead, so they are included only when no
+   * lead filter is set (a lead filter is never matched by a record it cannot describe). A fixed number of bounded queries, run together.
+   */
+  async activityEvents(query: AnalyticsQueryDto, user: any): Promise<{ events: ActivityEvent[]; people: AnalyticsPerson[] }> {
+    this.assertEntitled(user);
+    const people = await this.trackedPeople(query, user);
+    const ids = people.map((person) => person.id);
+    if (!ids.length) return { events: [], people };
+    const periods = this.periods(query, user);
+    const leadFilter: Prisma.LeadWhereInput = this.workLeadWhere({ ...query, ownerId: undefined, employeeId: undefined } as AnalyticsQueryDto);
+    const leadLevelFilter = Boolean(query.companyKey || query.leadSource || query.stages?.length);
+    const actors = { createdById: { in: ids } };
+    const occurred = this.timeWhere('occurredAt', periods);
+
+    const [leadRows, detailRows, doneRows, createdFollowups, requirementRows, clientRows] = await Promise.all([
+      this.prisma.leadActivity.findMany({ where: { AND: [actors, occurred, { lead: leadFilter }] }, select: { id: true, leadId: true, activityType: true, newStage: true, occurredAt: true, createdById: true } }),
+      this.prisma.leadActivity.findMany({ where: { AND: [actors, occurred, { lead: leadFilter }, { activityType: 'Lead Updated' }] }, select: { id: true, stageDetails: true } }),
+      // Who completed which follow-up: every Follow-up Done row of the period (any actor), so a completion is credited to its real completer.
+      this.prisma.leadActivity.findMany({ where: { AND: [occurred, { activityType: 'Follow-up Done' }, { createdById: { not: null } }, { lead: leadFilter }] }, select: { createdById: true, stageDetails: true } }),
+      this.prisma.followUp.findMany({ where: { AND: [actors, this.timeWhere('createdAt', periods), { lead: leadFilter }] }, select: { id: true, leadId: true, createdAt: true, createdById: true, completedAt: true, status: true } }),
+      this.prisma.salesCrmRequirementActivity.findMany({
+        where: { AND: [actors, occurred, leadLevelFilter ? { requirement: { lead: leadFilter } } : {}] },
+        select: { id: true, requirementId: true, activityType: true, metadata: true, occurredAt: true, createdById: true, requirement: { select: { leadId: true } } },
+      }),
+      leadLevelFilter ? Promise.resolve([]) : this.prisma.salesCrmClientActivity.findMany({ where: { AND: [actors, occurred] }, select: { id: true, activityType: true, occurredAt: true, createdById: true } }),
+    ]);
+
+    const completer = new Map<string, string>();
+    for (const row of doneRows) {
+      const id = completedFollowupId(row.stageDetails);
+      if (id && row.createdById && !completer.has(id)) completer.set(id, row.createdById);
+    }
+    const tracked = new Set(ids);
+    const completedFollowups = await this.prisma.followUp.findMany({
+      where: { AND: [{ status: 'Completed' }, this.timeWhere('completedAt', periods), { lead: leadFilter }, { OR: [actors, { id: { in: [...completer].filter(([, actor]) => tracked.has(actor)).map(([id]) => id) } }] }] },
+      select: { id: true, leadId: true, createdAt: true, createdById: true, completedAt: true, status: true },
+    });
+
+    const details = new Map(detailRows.map((row) => [row.id, row.stageDetails]));
+    const events = dedupeEvents([
+      ...leadRows.map((row) => classifyLeadActivity({ ...row, stageDetails: details.get(row.id) })),
+      ...createdFollowups.flatMap((row) => followupEvents(row, null, { created: true, completed: false })),
+      ...completedFollowups.flatMap((row) => followupEvents(row, completer.get(row.id) ?? null, { created: false, completed: true })),
+      ...requirementRows.map((row) => classifyRequirementActivity({ ...row, leadId: row.requirement?.leadId ?? null })),
+      ...clientRows.map((row) => classifyClientActivity(row)),
+    ]).filter((event) => tracked.has(event.actorId));
+    return { events, people };
+  }
+
+  /**
+   * The Leads & Follow-up visuals (2026-12-01), aggregated here so only chart-ready numbers leave the server:
+   *   leads over time   distinct leads by `Lead.createdAt` in each bucket (lead filters, Owner = current owner);
+   *   leads by person   distinct leads by current owner, every authorized person (zeros kept), no date window (a state, like Total Leads);
+   *   leads by stage    distinct leads by current stage, all 17 stages in CRM order (zeros kept), no date window;
+   *   follow-ups created by person over time   distinct follow-ups by `createdAt`, credited to their creator;
+   *   follow-ups due by person over time       distinct open follow-ups (not Completed / Cancelled) by `dueAt`, credited to their creator
+   *                                            (the existing follow-up responsibility rule);
+   *   conversion rate by person over time      see `conversionByPersonOverTime`.
+   */
+  async leadsFollowupVisuals(leadQuery: AnalyticsQueryDto, workQuery: AnalyticsQueryDto, user: any, buckets: TimeBucket[]) {
+    this.assertEntitled(user);
+    const periods = this.periods(leadQuery, user);
+    const people = await this.trackedPeople(workQuery, user);
+    const ids = people.map((person) => person.id);
+    const effective = await this.scopedLeadWhere(user);
+    const noRecords = Array.isArray((effective as any)?.id?.in) && (effective as any).id.in.length === 0;
+    const leadWhere: Prisma.LeadWhereInput = { AND: this.snapshotFilters(effective, leadQuery) };
+    const workLead = this.workLeadWhere({ ...workQuery, ownerId: undefined, employeeId: undefined } as AnalyticsQueryDto);
+    const creators = { createdById: { in: ids } };
+    const [created, createdByOwner, byOwner, byStage, followupsCreated, followupsDue, activity] = await Promise.all([
+      noRecords ? Promise.resolve([]) : this.prisma.lead.findMany({ where: { AND: [leadWhere, this.timeWhere('createdAt', periods)] }, select: { createdAt: true } }),
+      // Leads created in the period by current owner (one grouped query), for Leads by Department.
+      noRecords ? Promise.resolve([]) : this.prisma.lead.groupBy({ by: ['ownerId'], where: { AND: [leadWhere, this.timeWhere('createdAt', periods)] }, _count: { _all: true } }),
+      noRecords ? Promise.resolve([]) : this.prisma.lead.groupBy({ by: ['ownerId'], where: leadWhere, _count: { _all: true } }),
+      noRecords ? Promise.resolve([]) : this.prisma.lead.groupBy({ by: ['leadStage'], where: leadWhere, _count: { _all: true } }),
+      ids.length ? this.prisma.followUp.findMany({ where: { AND: [creators, this.timeWhere('createdAt', periods), { lead: workLead }] }, select: { createdById: true, createdAt: true } }) : Promise.resolve([]),
+      ids.length ? this.prisma.followUp.findMany({ where: { AND: [creators, { status: { notIn: ['Completed', 'Cancelled', 'Canceled'] } }, { completedAt: null }, this.timeWhere('dueAt', periods), { lead: workLead }] }, select: { createdById: true, dueAt: true } }) : Promise.resolve([]),
+      this.activityEvents(workQuery, user),
+    ]);
+    const leadsOverTime = buckets.map(() => 0);
+    for (const row of created) { const index = bucketIndex(buckets, row.createdAt); if (index >= 0) leadsOverTime[index]++; }
+    const owned = new Map(byOwner.map((row) => [row.ownerId, row._count._all]));
+    const stageCounts = new Map(byStage.map((row) => [row.leadStage, row._count._all]));
+    const stageTotal = byStage.reduce((sum, row) => sum + row._count._all, 0);
+    const refs = people.map(({ id, name }) => ({ id, name }));
+    // Created leads by the current owner's department: one row per department (null = no owner or an owner without a department).
+    const owners = await this.peopleByIds(createdByOwner.map((row) => row.ownerId), people);
+    const byDepartment = new Map<string | null, { departmentId: string | null; departmentName: string | null; leads: number }>();
+    for (const row of createdByOwner) {
+      const owner = row.ownerId ? owners.get(row.ownerId) : undefined;
+      const key = owner?.departmentId ?? null;
+      const entry = byDepartment.get(key) ?? { departmentId: key, departmentName: owner?.departmentName ?? null, leads: 0 };
+      entry.leads += row._count._all;
+      byDepartment.set(key, entry);
+    }
+    return {
+      createdByOwnerDepartment: [...byDepartment.values()],
+      leadsOverTime,
+      leadsByPerson: refs
+        .map((person) => ({ personId: person.id, personName: person.name, leads: owned.get(person.id) ?? 0 }))
+        .sort((a, b) => b.leads - a.leads || a.personName.localeCompare(b.personName, 'en', { sensitivity: 'base' })),
+      leadsByStage: ANALYTICS_STAGES.map((stage) => ({ stage, leads: stageCounts.get(stage) ?? 0, percent: percentage(stageCounts.get(stage) ?? 0, stageTotal) })),
+      stageTotal,
+      followupsCreated: countByPersonOverTime(followupsCreated.map((row) => ({ personId: row.createdById, at: row.createdAt })), refs, buckets),
+      followupsDue: countByPersonOverTime(followupsDue.map((row) => ({ personId: row.createdById, at: row.dueAt as Date })), refs, buckets),
+      conversion: conversionByPersonOverTime(activity.events, refs, buckets),
+    };
+  }
+
+  /**
+   * The Activity section from canonical events: KPIs, the visuals and the person table (`computeActivitySection`), plus the Overview's
+   * eight achievement cards from the same events (`achievements`). An achievement read that fails marks only its cards unavailable.
+   */
+  async activityReport(workQuery: AnalyticsQueryDto, user: any, buckets: TimeBucket[]) {
+    const { events, people } = await this.activityEvents(workQuery, user);
+    const refs = people.map(({ id, name }) => ({ id, name }));
+    const achievements = await this.achievements(workQuery, user, events, refs).catch(() => unavailableAchievements());
+    return { ...computeActivitySection(events, refs, buckets), achievements };
+  }
+
+  /**
+   * The rows behind the achievement cards (see `analytics-achievements`), for the people in view and the selected period, with the
+   * same lead filters as the canonical events. A fixed number of bounded queries; each one that fails leaves its cards unavailable.
+   */
+  private async achievements(query: AnalyticsQueryDto, user: any, events: ActivityEvent[], people: Array<{ id: string; name: string }>): Promise<AchievementsPayload> {
+    const ids = people.map((person) => person.id);
+    if (!ids.length) return computeAchievements({ people, events, createdLeads: [], transitions: [], callsDone: [], callsDue: [], level6History: [] });
+    const periods = this.periods(query, user);
+    const leadFilter: Prisma.LeadWhereInput = this.workLeadWhere({ ...query, ownerId: undefined, employeeId: undefined } as AnalyticsQueryDto);
+    const tracked = new Set(ids);
+    const occurred = this.timeWhere('occurredAt', periods);
+    const safe = <T>(promise: Promise<T>): Promise<T | null> => promise.catch(() => null);
+
+    const createdLeads = safe((async () => {
+      const rows = await this.prisma.lead.findMany({ where: { AND: [leadFilter, this.timeWhere('createdAt', periods), { OR: [{ createdById: { in: ids } }, { createdById: null }] }] }, select: { id: true, createdById: true } });
+      const missing = rows.filter((row) => !row.createdById).map((row) => row.id);
+      const creators = new Map<string, string>();
+      for (let i = 0; i < missing.length; i += 5000) {
+        const found = await this.prisma.leadActivity.findMany({
+          where: { leadId: { in: missing.slice(i, i + 5000) }, activityType: { in: [...LEAD_CREATED_ACTIVITY_TYPES] }, createdById: { not: null } },
+          select: { leadId: true, createdById: true }, orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+        });
+        for (const row of found) if (!creators.has(row.leadId) && row.createdById) creators.set(row.leadId, row.createdById);
+      }
+      return rows.map((row) => ({ leadId: row.id, creatorId: row.createdById ?? creators.get(row.id) ?? null }));
+    })());
+
+    const transitions = safe(this.prisma.leadActivity.findMany({
+      where: { AND: [{ createdById: { in: ids } }, occurred, { activityType: { in: STAGE_CHANGE_ACTIVITY_TYPES } }, { lead: leadFilter }] },
+      select: { id: true, leadId: true, createdById: true, previousStage: true, newStage: true, occurredAt: true },
+    }).then((rows) => rows.map((row) => ({ id: row.id, leadId: row.leadId, actorId: row.createdById as string, previousStage: row.previousStage, newStage: row.newStage, occurredAt: row.occurredAt }))));
+
+    // Completed call follow-ups, credited to the completer named by their Follow-up Done row (else the scheduler).
+    const callsDone = safe((async () => {
+      const doneRows = await this.prisma.leadActivity.findMany({ where: { AND: [occurred, { activityType: 'Follow-up Done' }, { createdById: { not: null } }, { lead: leadFilter }] }, select: { createdById: true, stageDetails: true } });
+      const completer = new Map<string, string>();
+      for (const row of doneRows) { const id = completedFollowupId(row.stageDetails); if (id && row.createdById && !completer.has(id)) completer.set(id, row.createdById); }
+      const byTracked = [...completer].filter(([, actor]) => tracked.has(actor)).map(([id]) => id);
+      const rows = await this.prisma.followUp.findMany({
+        where: { AND: [{ status: 'Completed' }, this.timeWhere('completedAt', periods), { lead: leadFilter }, { OR: [{ createdById: { in: ids } }, ...(byTracked.length ? [{ id: { in: byTracked } }] : [])] }] },
+        select: { id: true, leadId: true, type: true, createdById: true },
+      });
+      return rows.flatMap((row) => {
+        const by = completer.get(row.id) ?? row.createdById;
+        return followupCategory(row.type) === 'calls' && by && tracked.has(by) ? [{ id: row.id, leadId: row.leadId, completerId: by }] : [];
+      });
+    })());
+
+    // Call follow-ups due in the period, by the person who scheduled them (cancelled ones were never due to be made).
+    const callsDue = safe(this.prisma.followUp.findMany({
+      where: { AND: [{ createdById: { in: ids } }, this.timeWhere('dueAt', periods), { status: { notIn: ['Cancelled', 'Canceled'] } }, { lead: leadFilter }] },
+      select: { id: true, type: true, createdById: true, status: true },
+    }).then((rows) => rows.flatMap((row) => (followupCategory(row.type) === 'calls' && row.createdById ? [{ id: row.id, creatorId: row.createdById, completed: row.status.trim().toLowerCase() === 'completed' }] : []))));
+
+    // Stage history of the worked leads that were ever at Level 6 (current stage, or any recorded move into or out of it).
+    const level6History = safe((async () => {
+      const leadIds = [...new Set(events.flatMap((event) => (event.leadId ? [event.leadId] : [])))];
+      const histories: LeadStageHistory[] = [];
+      for (let i = 0; i < leadIds.length; i += 5000) {
+        const chunk = leadIds.slice(i, i + 5000);
+        const leads = await this.prisma.lead.findMany({
+          where: { id: { in: chunk }, OR: [{ leadStage: REPEAT_FROM }, { activities: { some: { activityType: { in: STAGE_CHANGE_ACTIVITY_TYPES }, OR: [{ newStage: REPEAT_FROM }, { previousStage: REPEAT_FROM }] } } }] },
+          select: { id: true, leadStage: true },
+        });
+        if (!leads.length) continue;
+        const changes = await this.prisma.leadActivity.findMany({
+          where: { leadId: { in: leads.map((lead) => lead.id) }, activityType: { in: STAGE_CHANGE_ACTIVITY_TYPES } },
+          select: { id: true, leadId: true, previousStage: true, newStage: true, occurredAt: true }, orderBy: ACTIVITY_ORDER,
+        });
+        const byLead = new Map<string, LeadStageHistory['changes']>();
+        for (const change of changes) {
+          if (change.previousStage && change.newStage && change.previousStage.trim() === change.newStage.trim()) continue;
+          const list = byLead.get(change.leadId) ?? [];
+          list.push({ id: change.id, previousStage: change.previousStage, newStage: change.newStage, occurredAt: change.occurredAt });
+          byLead.set(change.leadId, list);
+        }
+        for (const lead of leads) histories.push({ leadId: lead.id, currentStage: lead.leadStage, changes: byLead.get(lead.id) ?? [] });
+      }
+      return histories;
+    })());
+
+    const [created, moved, done, due, history] = await Promise.all([createdLeads, transitions, callsDone, callsDue, level6History]);
+    return computeAchievements({ people, events, createdLeads: created, transitions: moved, callsDone: done, callsDue: due, level6History: history });
   }
 
   // ── scope and loaders ─────────────────────────────────────────────────────

@@ -6,14 +6,15 @@ import { ArrowRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { classifyCrmError } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
-import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
-import styles from "@apex/sales-crm-shared/styles/dashboard.module.css";
-import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
+import CrmDialog from "./CrmDialog";
+import styles from "../styles/dashboard.module.css";
+import ui from "../styles/primitives.module.css";
 
 /**
  * Quick Add hands off to the existing Leads workflow, so lead creation and activity logging keep their own permissions,
  * validation and duplicate checks. A choice is offered only if the person holds the action; the lead list is the person's
  * own scoped list from the server. It closes if their CRM access is revoked, and a second click cannot navigate twice.
+ * 2026-11-30: moved from the Dashboard component to shared, unchanged, so the Sales CRM top bar opens it on every page.
  */
 export default function QuickAdd({ userId, onClose }: { userId: string; onClose: () => void }) {
   const router = useRouter();

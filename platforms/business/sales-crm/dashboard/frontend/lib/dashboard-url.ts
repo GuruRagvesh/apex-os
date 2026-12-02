@@ -5,16 +5,33 @@ import type { CompanyMetric, DashboardGroupBy, DashboardPeriod, DashboardSection
  *   `?section=` the open report section; the main filters (below); `groupBy=` the local By Day / Week / Month control.
  * Only these keys belong to the Dashboard. Reset removes the filter keys and nothing else.
  */
-export const SECTION_ORDER: DashboardSectionId[] = ["dashboard", "leads", "activity", "follow-up", "requirements-clients", "data-health", "revenue"];
-export const SECTION_LABELS: Record<DashboardSectionId, string> = {
+
+/**
+ * A Dashboard tab: a server section, or the report viewers' Overview, which the page composes from the report sections it summarises
+ * (each fetched through its own server section with the same filters, so no figure is calculated twice or outside the viewer's scope).
+ */
+export type DashboardTab = "overview" | DashboardSectionId;
+/** The report sections Overview summarises, in tab order (each only when the viewer may open it). */
+export const OVERVIEW_SOURCES = ["leads-followup", "activity", "requirements-clients", "revenue", "trainers"] as const satisfies readonly DashboardSectionId[];
+export const isReportSection = (tab: DashboardTab | null): tab is DashboardSectionId => tab !== null && tab !== "overview";
+
+/** Tab order. The legacy keys at the end are never offered as tabs (see `LEGACY_SECTION_TARGET`). */
+export const SECTION_ORDER: DashboardTab[] = ["dashboard", "overview", "leads-followup", "activity", "requirements-clients", "revenue", "trainers", "leads", "follow-up", "data-health"];
+export const SECTION_LABELS: Record<DashboardTab, string> = {
   dashboard: "Dashboard",
-  leads: "Leads",
+  overview: "Overview",
+  "leads-followup": "Leads & Follow-up",
   activity: "Activity",
-  "follow-up": "Follow-up",
   "requirements-clients": "Requirements & Clients",
-  "data-health": "Data Health",
   revenue: "Revenue",
+  trainers: "Trainers",
+  leads: "Leads",
+  "follow-up": "Follow-up",
+  "data-health": "Data Health",
 };
+
+/** Retired tab addresses and the tab that replaced them (2026-11-30). `data-health` has none: it falls back to the first tab. */
+export const LEGACY_SECTION_TARGET: Partial<Record<string, DashboardTab>> = { leads: "leads-followup", "follow-up": "leads-followup" };
 
 export const FILTER_KEYS = ["departmentId", "personId", "companyKey", "stage", "source", "ranges", "period", "month", "from", "to"] as const;
 export const PERIOD_LABELS: Record<DashboardPeriod, string> = { today: "Today", week: "This week", month: "This month", quarter: "This quarter", year: "This year", all: "All time" };
@@ -26,10 +43,15 @@ const RANGES = /^\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2}(,\d{4}-\d{2}-\d{2}:\d{4}-\d
 
 type ParamsLike = { get(name: string): string | null };
 
-/** The section asked for, if it is one this person may open; otherwise the first section they may open (no flash of a refused one). */
-export function resolveSection(params: ParamsLike, allowed: readonly DashboardSectionId[]): DashboardSectionId | null {
-  const asked = params.get("section");
-  if (asked && (allowed as readonly string[]).includes(asked)) return asked as DashboardSectionId;
+/**
+ * The section asked for, if it is one this person may open; otherwise the first section they may open (no flash of a refused one).
+ * A retired tab is mapped to the tab that replaced it (`leads` and `follow-up` open Leads & Follow-up); one with no replacement, such as
+ * `section=data-health`, falls back the same way: to Overview for report viewers. The page then corrects the address.
+ */
+export function resolveSection(params: ParamsLike, allowed: readonly DashboardTab[]): DashboardTab | null {
+  const raw = params.get("section");
+  const asked = (raw && LEGACY_SECTION_TARGET[raw]) || raw;
+  if (asked && (allowed as readonly string[]).includes(asked)) return asked as DashboardTab;
   return allowed[0] ?? null;
 }
 
@@ -59,8 +81,30 @@ export function parseGroupBy(params: ParamsLike): DashboardGroupBy | undefined {
   return value && GROUPS.has(value as DashboardGroupBy) ? (value as DashboardGroupBy) : undefined;
 }
 
+/**
+ * Visuals with their own Day / Week / Month (2026-12-01): Leads Over Time (Leads & Follow-up) and Completed Calls vs Meetings (Activity).
+ * Each choice lives in its own address key, so the main filters, Reset and the other visuals never touch it. Without a choice of its own a
+ * visual follows the page grouping.
+ */
+export const VISUAL_GROUP_KEYS = { leadsOverTime: "leadsGroupBy", callsMeetings: "callsGroupBy" } as const;
+export type GroupedVisual = keyof typeof VISUAL_GROUP_KEYS;
+export type VisualGroupings = Partial<Record<GroupedVisual, DashboardGroupBy>>;
+export function parseVisualGroupings(params: ParamsLike): VisualGroupings {
+  const out: VisualGroupings = {};
+  for (const [visual, key] of Object.entries(VISUAL_GROUP_KEYS) as Array<[GroupedVisual, string]>) {
+    const value = params.get(key);
+    if (value && GROUPS.has(value as DashboardGroupBy)) out[visual] = value as DashboardGroupBy;
+  }
+  return out;
+}
+export function writeVisualGrouping(current: URLSearchParams, visual: GroupedVisual, value: DashboardGroupBy): URLSearchParams {
+  const out = new URLSearchParams(current.toString());
+  out.set(VISUAL_GROUP_KEYS[visual], value);
+  return out;
+}
+
 /** A new address with the section and filters rewritten. Keys that do not belong to the Dashboard are kept as they are. */
-export function writeDashboardParams(current: URLSearchParams, next: { section?: DashboardSectionId; filters?: DashboardSectionFilters; groupBy?: DashboardGroupBy | null }): URLSearchParams {
+export function writeDashboardParams(current: URLSearchParams, next: { section?: DashboardTab; filters?: DashboardSectionFilters; groupBy?: DashboardGroupBy | null }): URLSearchParams {
   const out = new URLSearchParams(current.toString());
   if (next.section) out.set("section", next.section);
   if (next.filters) {
@@ -92,6 +136,17 @@ export function writeView(current: URLSearchParams, view: Partial<DashboardView>
   return out;
 }
 
+/**
+ * Whether the address holds a filter the person applied; Reset exists only then. The default date range is filled in by the page and
+ * never written to the address, so it never counts; neither does a `ranges` value equal to that default, nor an empty parameter.
+ */
+export function hasExplicitFilters(params: ParamsLike, defaultRanges: string): boolean {
+  return [...FILTER_KEYS, ...VIEW_KEYS].some((key) => {
+    const value = (params.get(key) ?? "").trim();
+    return value !== "" && !(key === "ranges" && value === defaultRanges);
+  });
+}
+
 /** Reset: the main filters and the Company Analytics options go back to their defaults; the section, grouping and unrelated keys stay. */
 export function resetFilters(current: URLSearchParams): URLSearchParams {
   const out = new URLSearchParams(current.toString());
@@ -105,13 +160,14 @@ export function resetFilters(current: URLSearchParams): URLSearchParams {
  * opens it is checked again by the server under their own access, so a narrower viewer never inherits a wider scope.
  */
 export function shareUrl(origin: string, pathname: string, state: {
-  section: DashboardSectionId; filters: DashboardSectionFilters; groupBy?: DashboardGroupBy; view: DashboardView;
-  allowedPeople: ReadonlySet<string>;
+  section: DashboardTab; filters: DashboardSectionFilters; groupBy?: DashboardGroupBy; view: DashboardView;
+  allowedPeople: ReadonlySet<string>; visualGroupings?: VisualGroupings;
 }): string {
   const filters = { ...state.filters };
   if (filters.personId && !state.allowedPeople.has(filters.personId)) delete filters.personId;
   let out = writeDashboardParams(new URLSearchParams(), { section: state.section, filters, groupBy: state.groupBy ?? null });
   out = writeView(out, state.view);
+  for (const [visual, value] of Object.entries(state.visualGroupings ?? {}) as Array<[GroupedVisual, DashboardGroupBy]>) out = writeVisualGrouping(out, visual, value);
   return `${origin}${pathname}?${out.toString()}`;
 }
 
@@ -145,10 +201,10 @@ export const stagesHref = (stages: readonly string[]) => (stages.length === 1 ? 
 export const ownerHref = (ownerId: string) => leadsHref({ owner: ownerId });
 export const REQUIREMENTS_HREF = "/sales-crm/requirements-sourcing";
 
-const LEGACY_VIEW_SECTION: Record<string, DashboardSectionId> = { overview: "leads", managers: "follow-up", lifecycle: "leads" };
+const LEGACY_VIEW_SECTION: Record<string, DashboardTab> = { overview: "overview", managers: "leads-followup", lifecycle: "leads-followup" };
 
 /** Where an old `/sales-crm/analytics` address goes: the closest allowed Dashboard section, with only a valid date pair kept. */
-export function legacyAnalyticsTarget(params: ParamsLike, access: { sections: readonly DashboardSectionId[]; filters: boolean }): string {
+export function legacyAnalyticsTarget(params: ParamsLike, access: { sections: readonly DashboardTab[]; filters: boolean }): string {
   const wanted = LEGACY_VIEW_SECTION[params.get("view") ?? ""] ?? "dashboard";
   const section = access.sections.includes(wanted) ? wanted : access.sections[0] ?? "dashboard";
   const out = new URLSearchParams({ section });

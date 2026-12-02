@@ -3,7 +3,11 @@
 import type { LifecycleAnalytics, ManagerAnalytics, OverviewAnalytics } from './analytics';
 import type { DashboardFunnelGroup } from './dashboard';
 
-export type DashboardSectionId = 'dashboard' | 'leads' | 'activity' | 'follow-up' | 'requirements-clients' | 'data-health' | 'revenue';
+/**
+ * Server sections. Report tabs (2026-11-30): `leads-followup`, `activity`, `requirements-clients`, `revenue`, `trainers`. The server still
+ * answers the earlier `leads`, `follow-up` and `data-health` keys under their own actions; no tab shows them.
+ */
+export type DashboardSectionId = 'dashboard' | 'leads-followup' | 'activity' | 'requirements-clients' | 'revenue' | 'trainers' | 'leads' | 'follow-up' | 'data-health';
 export type DashboardPeriod = 'today' | 'week' | 'month' | 'quarter' | 'year' | 'all';
 export type DashboardGroupBy = 'day' | 'week' | 'month';
 
@@ -102,17 +106,98 @@ export interface LeadsSectionData {
   companies: Array<{ companyKey: string; companyName: string; leadCount: number; owners: string[]; currentStageDistribution: Record<string, number>; averageLeadScore: number }>;
 }
 
+/** One person's work in the earlier activity analysis (the legacy Follow-up report's "Activity by person" rows). */
+export interface ActivityPersonRow { personId: string; personName: string; calls: number; connectedCalls: number; otherCalls: number; connectionRate: number; meetings: number; engagements: number; informationAdded: number; stageChanges: number }
+
+/** A chart bucket of the report window (Monday–Sunday weeks, months, days); every chart series is aligned to these. */
+export interface ChartBucket { key: string; label: string }
+export type ActivityCategoryKey = 'otherLead' | 'call' | 'meeting' | 'followup' | 'requirement' | 'client' | 'informationAdded' | 'stageChange';
+export type ActivitySourceKey = 'lead' | 'followup' | 'requirement' | 'client';
+
+/** The eight Activity measures of the canonical activity model (KPI cards, table rows and export use the same names). */
+export interface ActivityTotals {
+  totalActivities: number; leadActivities: number; completedCalls: number; meetingsHeld: number;
+  requirementActivities: number; followupsCompleted: number; informationFieldsAdded: number; stageChanges: number;
+}
+
+/**
+ * Activity (final structure, 2026-12-01), from the server's canonical activity model: every unique user-performed CRM event (lead
+ * activities, follow-up creation and completion, requirement and client activities), one primary category each. `kpis` keeps the earlier
+ * figures that Overview's approved cards read; the Activity tab draws `summary`, the six visuals and `table`.
+ */
 export interface ActivitySectionData {
   kpis: { calls: number; connectedCalls: number; otherCalls: number; meetings: number; engagements: number; informationAdded: number; stageChanges: number; highScoreEngagements: number };
-  pattern: ManagerAnalytics['recentPattern'];
-  leaders: ManagerAnalytics['leaders'];
-  people: Array<{ personId: string; personName: string; calls: number; connectedCalls: number; otherCalls: number; connectionRate: number; meetings: number; engagements: number; informationAdded: number; stageChanges: number }>;
+  summary: ActivityTotals;
+  granularity: DashboardGroupBy;
+  buckets: ChartBucket[];
+  /** Column / stack order of the category charts, with labels. */
+  categories: Array<{ key: ActivityCategoryKey; label: string }>;
+  sources: Array<{ key: ActivitySourceKey; label: string }>;
+  /** Counts aligned to `categories`. */
+  typeByPerson: Array<{ personId: string; personName: string; counts: number[]; total: number }>;
+  /** Counts aligned to `categories`, one row per bucket. */
+  typeOverTime: Array<{ key: string; label: string; counts: number[]; total: number }>;
+  stageChangeRate: Array<{ personId: string; personName: string; numerator: number; denominator: number; rate: number }>;
+  informationAddedRate: Array<{ personId: string; personName: string; numerator: number; denominator: number; rate: number; fieldsAdded: number }>;
+  callsMeetingsOverTime: Array<{ key: string; label: string; calls: number; meetings: number }>;
+  /** Counts aligned to `sources`, sorted by total. */
+  workDistribution: Array<{ personId: string; personName: string; total: number; counts: number[] }>;
+  table: Array<{ personId: string; personName: string } & ActivityTotals>;
+  /** Overview's eight achievement cards (2026-12-02). Optional: a payload without it shows the cards as unavailable. */
+  achievements?: OverviewAchievements;
 }
+
+export type AchievementKey = 'leadGeneration' | 'topCalling' | 'meetingMaker' | 'meetingCompletion' | 'topRequirement' | 'trainingCompletion' | 'leadClosure' | 'repeatBusiness';
+export interface AchievementCallBreakdown { total: number; completedFollowups: number; scheduledDue: number; scheduledCompleted: number; unscheduled: number }
+export interface AchievementLeader { personId: string; personName: string; count: number; numerator: number; denominator: number; percent: number | null; calls?: AchievementCallBreakdown }
+/** One achievement card, ranked on the server by count (a tie keeps every leader, each with their own percentage). */
+export interface AchievementCard {
+  key: AchievementKey;
+  title: string;
+  unit: 'lead' | 'call';
+  status: 'ok' | 'none' | 'unavailable';
+  leaders: AchievementLeader[];
+  /** The lagging side ("vs", 2026-12-02): lowest count among people with at least one item; absent in older payloads. */
+  laggards?: AchievementLeader[];
+  definition: string;
+  formula: string;
+  denominatorLabel: string;
+  transition: string | null;
+  notes: string[];
+  reason?: string;
+}
+export interface OverviewAchievements { cards: AchievementCard[] }
 
 export interface FollowupSectionData {
   kpis: { pending: number; dueToday: number; overdue: number; missed: number; completedOnTime: number; completedLate: number; onTimeRate: number };
   followups: ManagerAnalytics['followups'];
-  activityPeople: ActivitySectionData['people'];
+  activityPeople: ActivityPersonRow[];
+}
+
+/** A per-person series aligned to the section's buckets. */
+export interface PersonSeries { personId: string; personName: string; counts: number[]; total: number }
+
+/** The six Leads & Follow-up visuals (2026-12-01), aggregated on the server. */
+export interface LeadsFollowupVisuals {
+  granularity: DashboardGroupBy;
+  buckets: ChartBucket[];
+  /** Distinct leads created per bucket (`Lead.createdAt`). */
+  leadsOverTime: number[];
+  /** Distinct leads by current owner, every authorized person (zeros kept), highest first. */
+  leadsByPerson: Array<{ personId: string; personName: string; leads: number }>;
+  /** All 17 stages in CRM order, zeros kept. */
+  leadsByStage: Array<{ stage: string; leads: number; percent: number }>;
+  stageTotal: number;
+  /** Follow-ups created per bucket, by creator. */
+  followupsCreated: PersonSeries[];
+  /** Open follow-ups due per bucket, by the responsible person. */
+  followupsDue: PersonSeries[];
+  /** Converted ÷ worked × 100 per bucket (see the server's conversion rule). */
+  conversion: Array<{ personId: string; personName: string; converted: number[]; worked: number[]; rate: number[] }>;
+  /** Leads created in the period by the current owner's department: one entry per sales department the viewer's scope reaches. */
+  leadsByDepartment: Array<{ departmentId: string; departmentName: string; leads: number }>;
+  /** Leads created in the period owned outside the two sales departments (or unowned): in no slice. */
+  leadsOutsideSalesDepartments: number;
 }
 
 export interface RequirementsClientsSectionData {
@@ -144,14 +229,33 @@ export interface RevenueSectionData {
   people: Array<{ personId: string; personName: string; pipelineOwned: number | null; revenueGenerated: number | null }>;
 }
 
+/** Leads & Follow-up: the existing Leads and Follow-up reports, each exactly as its own section shapes it (one request). */
+export interface LeadsFollowupSectionData {
+  leads: LeadsSectionData;
+  followup: FollowupSectionData;
+  visuals: LeadsFollowupVisuals;
+}
+
+/**
+ * Trainers: the trainer pool figures the Trainers page shows (company-wide for `trainers.view`, so the report filters do not apply to
+ * them) and Trainer selection from the scoped, filtered requirements report. No rate or contact detail is ever included.
+ */
+export interface TrainersSectionData {
+  poolScope: 'company';
+  kpis: { empanelledTrainers: number; readyAvailable: number; assignedOnRole: number; averageRating: number | null };
+  trainerSelection: RequirementsClientsSectionData['trainerSelection'];
+}
+
 export interface DashboardSectionDataMap {
   dashboard: DashboardOverviewData;
-  leads: LeadsSectionData;
+  'leads-followup': LeadsFollowupSectionData;
   activity: ActivitySectionData;
-  'follow-up': FollowupSectionData;
   'requirements-clients': RequirementsClientsSectionData;
-  'data-health': DataHealthSectionData;
   revenue: RevenueSectionData;
+  trainers: TrainersSectionData;
+  leads: LeadsSectionData;
+  'follow-up': FollowupSectionData;
+  'data-health': DataHealthSectionData;
 }
 
 export interface DashboardExportPayload {

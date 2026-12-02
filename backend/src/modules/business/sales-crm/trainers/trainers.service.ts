@@ -47,7 +47,7 @@ export class TrainersService {
       query.sortBy === 'name'
         ? [{ firstName: direction }, { lastName: direction }, { id: 'asc' }]
         : [{ [query.sortBy]: { sort: direction, nulls: 'last' } } as any, { firstName: 'asc' }, { id: 'asc' }];
-    const [rows, total, empanelled, available, assigned, averageRating] = await Promise.all([
+    const [rows, total, stats] = await Promise.all([
       this.prisma.salesCrmTrainer.findMany({
         where,
         orderBy,
@@ -60,10 +60,7 @@ export class TrainersService {
         },
       }),
       this.prisma.salesCrmTrainer.count({ where }),
-      this.prisma.salesCrmTrainer.count({ where: { archivedAt: null, status: 'Active' } }),
-      this.prisma.salesCrmTrainer.count({ where: { archivedAt: null, availability: 'AVAILABLE' } }),
-      this.prisma.salesCrmTrainer.count({ where: { archivedAt: null, availability: 'ASSIGNED_BUSY' } }),
-      this.prisma.salesCrmTrainerFeedback.aggregate({ where: { trainer: { archivedAt: null } }, _avg: { rating: true } }),
+      this.poolStats(),
     ]);
     const ratings = await this.ratingsFor(rows.map((row) => row.id));
     return {
@@ -90,8 +87,22 @@ export class TrainersService {
       total,
       page: query.page,
       pageSize: query.pageSize,
-      stats: { empanelledTrainers: empanelled, readyAvailable: available, assignedOnRole: assigned, averageRating: averageRating._avg.rating ?? null },
+      stats,
     };
+  }
+
+  /**
+   * The trainer pool figures the Trainers page header shows (unarchived trainers; company-wide, as every `trainers.view` read is).
+   * Shared with the Sales Analytics Dashboard's Trainers section so the two can never disagree.
+   */
+  async poolStats(): Promise<{ empanelledTrainers: number; readyAvailable: number; assignedOnRole: number; averageRating: number | null }> {
+    const [empanelled, available, assigned, averageRating] = await Promise.all([
+      this.prisma.salesCrmTrainer.count({ where: { archivedAt: null, status: 'Active' } }),
+      this.prisma.salesCrmTrainer.count({ where: { archivedAt: null, availability: 'AVAILABLE' } }),
+      this.prisma.salesCrmTrainer.count({ where: { archivedAt: null, availability: 'ASSIGNED_BUSY' } }),
+      this.prisma.salesCrmTrainerFeedback.aggregate({ where: { trainer: { archivedAt: null } }, _avg: { rating: true } }),
+    ]);
+    return { empanelledTrainers: empanelled, readyAvailable: available, assignedOnRole: assigned, averageRating: averageRating._avg.rating ?? null };
   }
 
   /** Light list for pickers (the sourcing selection modal): never a rate. */

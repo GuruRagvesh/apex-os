@@ -78,7 +78,8 @@ describe('WP-21A preserved operational surfaces', () => {
   it('keeps the familiar Dashboard controls and content', () => {
     for (const marker of ['Sales Analytics', 'Data as of', 'Export', 'Import', 'Quick Add', 'SectionTabs']) expect(source.dashboardHeader).toContain(marker);
     for (const marker of ['Total Leads', 'Active Leads', 'New Leads', 'Requirements', 'Overdue Follow-ups', 'Leads with No Task']) expect(source.dashboardKpis).toContain(marker);
-    for (const marker of ['Pipeline Value', 'Won Revenue', 'Connected Calls', 'Meetings']) expect(source.dashboardReports).toContain(marker);
+    // 2026-12-01: the approved Activity structure replaced Connected Calls with Completed Calls (canonical activity model).
+    for (const marker of ['Pipeline Value', 'Won Revenue', 'Completed Calls', 'Meetings']) expect(source.dashboardReports).toContain(marker);
     expect(source.dashboardFunnel).toContain('Lead funnel');
     expect(source.dashboardActions).toContain("Today&apos;s Action Board");
   });
@@ -98,7 +99,8 @@ describe('WP-21A preserved operational surfaces', () => {
 
   it('keeps the Analytics content inside the Dashboard sections, with its familiar sub-surfaces', () => {
     for (const marker of ['Pipeline Snapshot', 'Stage Change', 'Activity by person', 'Follow-up trend', 'Requirements by client', 'Missing fields', 'Revenue trend']) expect(source.analytics).toContain(marker);
-    for (const marker of ['StageDistributionChart', 'LifecycleGrid', 'RecentPatternChart', 'FollowupChart']) expect(source.analytics).toContain(marker);
+    // 2026-12-02: the approved Activity cards replaced Activity Type over Time (StackedColumns) with the participation donut and lollipop.
+    for (const marker of ['StageDistributionChart', 'LifecycleGrid', 'ParticipationDonut', 'LollipopChart', 'FollowupChart']) expect(source.analytics).toContain(marker);
     expect(source.analyticsOverview).toContain('Company-based analysis');
     for (const marker of ['Follow-up performance', 'Employee performance details']) expect(source.analyticsManagers).toContain(marker);
     for (const marker of ['Stage movement numerical heatmap', 'Hide zero values']) expect(source.analyticsLifecycle).toContain(marker);

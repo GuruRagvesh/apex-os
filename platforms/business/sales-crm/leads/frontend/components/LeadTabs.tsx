@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Lead, Activity } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
@@ -28,6 +28,25 @@ export default function LeadTabs({ lead, onUpdate, onBack }: { lead: Lead, onUpd
     else if (queryTab === "requirement") setActiveTab("Requirement");
     else setActiveTab("Activity");
   }
+
+  // (2026-12-02) The tab's sticky heading row can wrap to any height, so its measured height is handed to CSS as --lead-sticky-top:
+  // the date headings stick just under it instead of sliding over it.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const region = scrollRef.current;
+    if (!region) return;
+    const selector = [styles["lead-activity-toolbar"], styles["lead-tab-header"]].filter(Boolean).map((name) => `.${name}`).join(", ");
+    const measure = () => {
+      const heading = selector ? region.querySelector<HTMLElement>(selector) : null;
+      region.style.setProperty("--lead-sticky-top", `${heading ? heading.offsetHeight : 0}px`);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    const heading = selector ? region.querySelector<HTMLElement>(selector) : null;
+    if (heading) observer.observe(heading);
+    return () => observer.disconnect();
+  }, [activeTab]);
 
   // The server decides every write; these only hide controls it would refuse.
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
@@ -90,6 +109,7 @@ export default function LeadTabs({ lead, onUpdate, onBack }: { lead: Lead, onUpd
       {/* The tab's own scroll region (keyed by tab, so a newly opened tab starts at its top). Focusable for keyboard scrolling. */}
       <div
         key={activeTab}
+        ref={scrollRef}
         className={`${ui["ui-card-body"]} ${ui["ui-tab-panel"]} ui-flex-col ${styles["lead-tab-scroll"]}`}
         data-testid="lead-tab-scroll"
         role="region"

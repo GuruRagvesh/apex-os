@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
+import { InHero } from "./HeroSlot";
 import styles from "../styles/sales-analytics.module.css";
 
 /** Presentation-only building blocks of the unified Dashboard. Every number arrives calculated from the server. */
@@ -19,9 +20,18 @@ export interface KpiItem {
   alert?: boolean;
 }
 
-export function KpiStrip({ items, label, layout = "default" }: { items: KpiItem[]; label: string; layout?: "default" | "seven" }) {
+/** A section's KPI cards. On the report viewers' Dashboard they are drawn inside the hero (see HeroSlot); elsewhere in place. */
+/** `seven` / `eight`: that many equal columns on a wide container (one row), wrapping below the container breakpoint. */
+type KpiLayout = "default" | "seven" | "eight";
+const LAYOUT_CLASS: Record<KpiLayout, string> = { default: "", seven: styles.kpisSeven, eight: styles.kpisEight };
+
+export function KpiStrip({ items, label, layout = "default" }: { items: KpiItem[]; label: string; layout?: KpiLayout }) {
+  return <InHero><KpiCards items={items} label={label} layout={layout} /></InHero>;
+}
+
+function KpiCards({ items, label, layout }: { items: KpiItem[]; label: string; layout: KpiLayout }) {
   return (
-    <section className={`${styles.kpis} ${layout === "seven" ? styles.kpisSeven : ""}`} aria-label={label}>
+    <section className={`${styles.kpis} ${LAYOUT_CLASS[layout] ?? ""}`} aria-label={label}>
       {items.map((item) => {
         const body = (
           <>
@@ -42,14 +52,20 @@ export function KpiStrip({ items, label, layout = "default" }: { items: KpiItem[
   );
 }
 
-export function Card({ title, note, actions, wide, children, id }: { title: string; note?: string; actions?: ReactNode; wide?: boolean; children: ReactNode; id?: string }) {
+/**
+ * A report card. `note` is a visible sentence under the heading; `description` is the same kind of definition kept out of sight: it is
+ * the heading's hover tooltip and the card's accessible description, for cards that keep their face clean (Leads & Follow-up).
+ */
+export function Card({ title, note, description, actions, wide, children, id }: { title: string; note?: string; description?: string; actions?: ReactNode; wide?: boolean; children: ReactNode; id?: string }) {
   const headingId = id ?? `card-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  const descriptionId = description ? `${headingId}-description` : undefined;
   return (
-    <section className={`${styles.card} ${wide ? styles.wide : ""}`} aria-labelledby={headingId}>
+    <section className={`${styles.card} ${wide ? styles.wide : ""}`} aria-labelledby={headingId} aria-describedby={descriptionId}>
       <div className={styles.cardHead}>
-        <h3 id={headingId}>{title}</h3>
+        <h3 id={headingId} title={description}>{title}</h3>
         {actions}
       </div>
+      {description ? <p id={descriptionId} className="sr-only">{description}</p> : null}
       {note ? <p className={styles.cardNote}>{note}</p> : null}
       {children}
     </section>

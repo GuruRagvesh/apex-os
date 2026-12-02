@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type WheelEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import type { DashboardSectionId } from "@apex/sales-crm-shared";
-import { SECTION_LABELS } from "../lib/dashboard-url";
+import { SECTION_LABELS, type DashboardTab } from "../lib/dashboard-url";
 import styles from "../styles/sales-analytics.module.css";
 
 /**
@@ -11,9 +10,9 @@ import styles from "../styles/sales-analytics.module.css";
  * ‹ › buttons show there is more, a vertical wheel or trackpad scrolls it sideways, touch swipes it, Left / Right / Home / End move
  * between tabs, and the selected tab is always scrolled into view. Only sections the person may open are ever rendered.
  */
-export default function SectionTabs({ sections, active, onSelect }: { sections: DashboardSectionId[]; active: DashboardSectionId; onSelect: (section: DashboardSectionId) => void }) {
+export default function SectionTabs({ sections, active, onSelect }: { sections: DashboardTab[]; active: DashboardTab; onSelect: (section: DashboardTab) => void }) {
   const rowRef = useRef<HTMLDivElement>(null);
-  const tabRefs = useRef(new Map<DashboardSectionId, HTMLButtonElement>());
+  const tabRefs = useRef(new Map<DashboardTab, HTMLButtonElement>());
   const [edges, setEdges] = useState({ start: false, end: false });
 
   const measure = useCallback(() => {

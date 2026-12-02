@@ -5,6 +5,7 @@ export interface DashboardLinks {
   leads: boolean;
   requirements: boolean;
   deals: boolean;
+  trainers: boolean;
 }
 
 export function linksFor(actions: readonly string[]): DashboardLinks {
@@ -12,6 +13,7 @@ export function linksFor(actions: readonly string[]): DashboardLinks {
     leads: actions.includes("leads.view"),
     requirements: actions.some((action) => ["requirements.manage", "sourcing.work", "delivery.work"].includes(action)),
     deals: actions.includes("deals.work"),
+    trainers: actions.includes("trainers.view"),
   };
 }
 
