@@ -1,23 +1,31 @@
-import type { DashboardSectionId } from "@apex/sales-crm-shared";
-import { SECTION_ORDER } from "./dashboard-url";
+import { SECTION_ORDER, type DashboardTab } from "./dashboard-url";
 
 /**
  * What the unified Dashboard shows, read from the evaluated entitlement's typed actions (never from a role name). It mirrors the
- * server's `dashboardCapabilities`; the server checks every section, filter, export and import again on each request, so this only
- * decides what is drawn and what is never requested.
+ * server's `allowedSections` / `dashboardCapabilities`; the server checks every section, filter, export and import again on each
+ * request, so this only decides what is drawn and what is never requested.
+ *
+ * Report tabs (2026-11-30): Overview, Leads & Follow-up, Activity, Requirements & Clients, Revenue (`dashboard.revenue.view`) and
+ * Trainers (`trainers.view`), each also needing `dashboard.analytics.view`. Data Health and the separate Leads / Follow-up tabs are
+ * not offered; their server sections stay for other consumers.
  */
-const SECTION_ACTION: Record<DashboardSectionId, string> = {
+const SECTION_ACTION: Record<DashboardTab, string> = {
   dashboard: "crm.workspace.open",
-  leads: "dashboard.analytics.view",
+  overview: "dashboard.analytics.view",
+  "leads-followup": "dashboard.analytics.view",
   activity: "dashboard.analytics.view",
-  "follow-up": "dashboard.analytics.view",
   "requirements-clients": "dashboard.analytics.view",
-  "data-health": "dashboard.data_health.view",
   revenue: "dashboard.revenue.view",
+  trainers: "trainers.view",
+  leads: "dashboard.analytics.view",
+  "follow-up": "dashboard.analytics.view",
+  "data-health": "dashboard.data_health.view",
 };
 
+const REPORT_TABS: DashboardTab[] = ["overview", "leads-followup", "activity", "requirements-clients", "revenue", "trainers"];
+
 export interface DashboardAccess {
-  sections: DashboardSectionId[];
+  sections: DashboardTab[];
   filters: boolean;
   export: boolean;
   import: boolean;
@@ -29,8 +37,8 @@ export function dashboardAccess(entitlement: { hasWorkspaceAccess?: boolean; act
   const open = actions.includes("crm.workspace.open");
   const reports = open && actions.includes("dashboard.analytics.view");
   const sections = reports
-    ? (["leads", "follow-up", "requirements-clients", "data-health", "revenue"] as DashboardSectionId[]).filter((section) => actions.includes(SECTION_ACTION[section]))
-    : open ? (["dashboard"] as DashboardSectionId[]) : [];
+    ? REPORT_TABS.filter((section) => actions.includes(SECTION_ACTION[section]))
+    : open ? (["dashboard"] as DashboardTab[]) : [];
   return {
     sections: SECTION_ORDER.filter((section) => sections.includes(section)),
     filters: reports,

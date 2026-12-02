@@ -1894,8 +1894,27 @@
 .lead-tab-scroll .lead-tab-header {
   position: sticky;
   top: 0;
-  z-index: 2;
+  /* Above the timeline cards (z-index 2) and the date headings that stick under it. */
+  z-index: 6;
   background: var(--color-surface);
+}
+
+/* (2026-12-02) No gap above the sticky heading row: the scroll region's top padding moves into the heading itself, so nothing
+   scrolls through a strip above it. */
+.lead-tab-scroll.lead-tab-scroll {
+  padding-top: 0;
+}
+.lead-tab-scroll .lead-tab-header {
+  padding-top: var(--space-4);
+}
+.lead-tab-scroll .lead-activity-toolbar {
+  padding-top: calc(var(--space-4) + var(--space-1));
+}
+
+/* (2026-12-02) Date headings stick just under the heading row (its measured height, --lead-sticky-top) instead of sliding over it. */
+.lead-tab-scroll .lead-timeline-date {
+  top: var(--lead-sticky-top, 0px);
+  z-index: 4;
 }
 
 .lead-tab-scroll img,

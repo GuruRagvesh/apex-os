@@ -284,3 +284,41 @@ describe("graphs", () => {
     expect(axisTicks(1234).at(-1)).toBeGreaterThanOrEqual(1234);
   });
 });
+
+describe("Lead Funnel as an inverted triangle (2026-12-02)", () => {
+  const groups = [
+    { groupName: "Created / Cold", stages: ["Created", "Cold"], count: 10, meaning: "New or unengaged", color: "#64748B", isBottleneck: false },
+    { groupName: "Level 2", stages: ["Level 2"], count: 30, meaning: "Qualified, discovering needs", color: "#3B82F6", isBottleneck: true },
+    { groupName: "Closed", stages: ["Closed"], count: 0, meaning: "Ended", color: "#94A3B8", isBottleneck: false },
+  ];
+
+  it("one blue band per group, narrowing evenly to a point whatever the counts; count and share beside each band; links to Leads", () => {
+    renderOverview({ data: data({ funnel: groups }) });
+    const funnel = screen.getByRole("list", { name: "Lead funnel" });
+    const rows = within(funnel).getAllByTestId("funnel-row");
+    expect(rows).toHaveLength(3);
+    const bands = rows.map((row) => row.querySelector<HTMLElement>("[aria-hidden='true'] > span")!);
+    expect(bands.map((band) => band.style.clipPath)).toEqual([
+      "polygon(0% 0, 100% 0, 83.33333333333334% 100%, 16.666666666666664% 100%)",
+      "polygon(16.666666666666664% 0, 83.33333333333334% 0, 66.66666666666667% 100%, 33.33333333333333% 100%)",
+      "polygon(33.33333333333333% 0, 66.66666666666667% 0, 50% 100%, 50% 100%)",
+    ]);
+    // Shades of blue, pale at the top to deep at the tip; never the old per-group colours.
+    expect(bands.map((band) => band.style.background)).toEqual(["rgb(191, 211, 247)", "rgb(157, 186, 242)", "rgb(122, 160, 234)"]);
+    expect(rows[1]).toHaveTextContent("Level 2");
+    expect(rows[1]).toHaveTextContent("30");
+    expect(rows[1]).toHaveTextContent("75%");
+    expect(rows[2]).toHaveTextContent("0%");
+    expect(within(rows[1]).getByRole("link")).toHaveAttribute("href", "/sales-crm/leads?stage=Level+2");
+    expect(within(rows[1]).getByRole("link")).toHaveAccessibleName("Level 2: 30 leads, 75% of the funnel");
+    expect(within(rows[1]).getByText(/Bottleneck/)).toBeInTheDocument();
+    expect(within(rows[0]).getByRole("link")).toHaveAttribute("href", "/sales-crm/leads?stages=Created%2CCold");
+  });
+
+  it("without access to Leads the bands are not links, and an empty funnel shows 0% rather than dividing by zero", () => {
+    renderOverview({ data: data({ funnel: groups.map((group) => ({ ...group, count: 0 })) }), links: linksFor(["crm.workspace.open"]) });
+    const funnel = screen.getByRole("list", { name: "Lead funnel" });
+    expect(within(funnel).queryByRole("link")).toBeNull();
+    expect(within(funnel).getAllByText("0%")).toHaveLength(3);
+  });
+});

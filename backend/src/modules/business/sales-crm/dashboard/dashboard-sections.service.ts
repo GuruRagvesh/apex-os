@@ -19,6 +19,9 @@ import {
   isDashboardSection,
   resolveDashboardRange,
   resolveDashboardRanges,
+  SALES_ANALYTICS_DEPARTMENTS,
+  salesDepartmentIndex,
+  servedSections,
 } from './dashboard-sections';
 import {
   activitySection,
@@ -27,10 +30,14 @@ import {
   exportCsv,
   exportTables,
   followupSection,
+  leadsFollowupSection,
   leadsSection,
   requirementsClientsSection,
   revenueSection,
+  trainersSection,
 } from './dashboard-section-payloads';
+import { TrainersService } from '../trainers/trainers.service';
+import type { TimeBucket } from '../analytics/analytics-activity';
 import { DashboardActionListQueryDto, DashboardDrilldownQueryDto, DashboardExportQueryDto, DashboardSectionQueryDto } from './dto/dashboard-section-query.dto';
 import { resolvePeriod } from '../analytics/analytics-time';
 import {
@@ -68,6 +75,26 @@ export const ACTION_PAGE_MAX = 50;
 const localDay = (instant: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: DASHBOARD_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(instant);
 import { DASHBOARD_DRILLDOWN_KINDS } from '../analytics/analytics.service';
 
+/**
+ * Leads by Department (2026-12-01): leads created in the period, by the CURRENT owner's department, one slice for each sales department
+ * the viewer's scope reaches (in SALES_ANALYTICS_DEPARTMENTS order). Leads with no owner or owned in another department belong to
+ * neither slice; they are reported as `leadsOutsideSalesDepartments`, never folded into a slice. Everything else is passed through.
+ */
+export function visualsWithDepartments<T extends { createdByOwnerDepartment: Array<{ departmentId: string | null; departmentName: string | null; leads: number }> }>(visuals: T, scopeDepartments: Array<{ id: string; name: string }>) {
+  const { createdByOwnerDepartment, ...rest } = visuals;
+  const slices = SALES_ANALYTICS_DEPARTMENTS.map(() => 0);
+  let outside = 0;
+  for (const row of createdByOwnerDepartment) {
+    const index = row.departmentId ? salesDepartmentIndex({ id: row.departmentId, name: row.departmentName }) : -1;
+    if (index >= 0) slices[index] += row.leads; else outside += row.leads;
+  }
+  const leadsByDepartment = SALES_ANALYTICS_DEPARTMENTS.flatMap((department, index) => {
+    const authorized = scopeDepartments.find((candidate) => salesDepartmentIndex(candidate) === index);
+    return authorized ? [{ departmentId: authorized.id, departmentName: authorized.name || department.name, leads: slices[index] }] : [];
+  });
+  return { ...rest, leadsByDepartment, leadsOutsideSalesDepartments: outside };
+}
+
 /** One message for every refused section or filter, so a refusal never tells whether a section, a person or a department exists. */
 const SECTION_REFUSED = { code: SALES_CRM_ERROR.ACTION_REQUIRED, message: 'This report is not part of your Sales CRM access' };
 const FILTER_REFUSED = { code: SALES_CRM_ERROR.ACTION_REQUIRED, message: 'This filter is outside your Sales CRM access' };
@@ -90,6 +117,8 @@ interface SectionContext {
   blockPersonId?: string;
   /** Department and Company / Lead filters used by Today's Action Board besides Person. */
   boardFilters: { departmentId?: string; companyKey?: string };
+  /** The sales departments (SALES_ANALYTICS_DEPARTMENTS) the viewer's scope reaches. */
+  scopeDepartments: Array<{ id: string; name: string }>;
 }
 
 /**
@@ -110,6 +139,7 @@ export class DashboardSectionsService {
     private readonly analytics: AnalyticsService,
     private readonly dashboard: DashboardService,
     private readonly exportsService: SalesCrmExportsService,
+    private readonly trainers: TrainersService,
   ) {}
 
   capabilities(user: any) {
@@ -126,7 +156,8 @@ export class DashboardSectionsService {
     const base = await this.analytics.filterOptions({ from: today, to: today } as AnalyticsQueryDto, user);
     const companies = await this.analytics.companyOptions(user);
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-    const departmentMap = new Map(scope.people.flatMap((person) => person.departmentId && person.departmentName ? [[person.departmentId, person.departmentName] as const] : []));
+    // Only the two sales departments are offered (2026-12-01), and only those the viewer's own scope reaches.
+    const departmentMap = new Map(scope.people.flatMap((person) => person.departmentId && person.departmentName && salesDepartmentIndex({ id: person.departmentId, name: person.departmentName }) >= 0 ? [[person.departmentId, person.departmentName] as const] : []));
     return {
       scopeLevel: scope.level,
       departments: [...departmentMap].map(([id, name]) => ({ id, name })).sort(byName),
@@ -220,6 +251,16 @@ export class DashboardSectionsService {
     return { from, to: range.to, ranges, periods: periods as NonNullable<(typeof periods)[number]>[] };
   }
 
+  /**
+   * The zero-filled chart buckets of the report window (the same window the other Dashboard charts use; All time starts at the first lead),
+   * by the section's grouping: Monday–Sunday weeks, calendar months, local days. Several selected ranges share one ordered bucket list.
+   */
+  private async chartBucketsFor(context: SectionContext, user: any): Promise<TimeBucket[]> {
+    const window = await this.graphWindow(context, user, new Date());
+    const all = new Map(window.ranges.flatMap((item) => chartBuckets(item.from, item.to, context.groupBy)).map((bucket) => [bucket.key, bucket]));
+    return [...all.values()].sort((a, b) => a.start.getTime() - b.start.getTime()).map(({ key, label, start, end }) => ({ key, label, start, end }));
+  }
+
   /** Today's Action Board rows for the block person, by category, in each category's stable order. */
   private async actionBoardRows(context: SectionContext, user: any, now: Date) {
     const today = kolkataToday(now);
@@ -251,7 +292,9 @@ export class DashboardSectionsService {
     const envelopePeriod = { from: newLeadsWindow.periods[0].from, toExclusive: newLeadsWindow.periods.at(-1)!.toExclusive };
     const [instants, stages, pairs] = await Promise.all([
       this.analytics.createdLeadInstants(user, newLeadsQuery, context.blockPersonId, envelopePeriod.from, envelopePeriod.toExclusive, newLeadsWindow.periods),
-      includeFunnel ? this.analytics.funnelStageCounts(user, context.workQuery, context.blockPersonId, envelopePeriod.from, envelopePeriod.toExclusive, window.periods) : Promise.resolve([]),
+      // The funnel covers the same period as the KPI cards above it (2026-12-02): All time when the cards are lifetime (always, for the
+      // personal Dashboard), otherwise the selected range. It no longer follows the graphs' this-month window.
+      includeFunnel ? this.analytics.funnelStageCounts(user, context.workQuery, context.blockPersonId, envelopePeriod.from, envelopePeriod.toExclusive, context.range.basis === 'lifetime' ? null : window.periods) : Promise.resolve([]),
       this.analytics.transitionPairs(user, context.workQuery, context.blockPersonId, envelopePeriod.from, envelopePeriod.toExclusive, window.periods),
     ]);
     const strip = ({ at, ...row }: ActionRow) => { void at; return row; };
@@ -312,7 +355,8 @@ export class DashboardSectionsService {
   private async context(sectionParam: string, query: DashboardSectionQueryDto, user: any): Promise<SectionContext> {
     const actions: string[] = user?.salesCrmEntitlement?.actions ?? [];
     const capabilities = dashboardCapabilities(actions);
-    if (!isDashboardSection(sectionParam) || !capabilities.sections.includes(sectionParam)) throw new ForbiddenException(SECTION_REFUSED);
+    // The tabs plus the legacy report keys the same actions still open; anything else gets the one refusal.
+    if (!isDashboardSection(sectionParam) || !servedSections(actions).includes(sectionParam)) throw new ForbiddenException(SECTION_REFUSED);
     const sent = MAIN_FILTER_KEYS.filter((key) => query[key] !== undefined && query[key] !== '');
     if (!capabilities.filters && sent.length) throw new ForbiddenException(FILTER_REFUSED);
 
@@ -336,9 +380,12 @@ export class DashboardSectionsService {
     };
     if (query.departmentId) {
       const department = scope.people.find((candidate) => candidate.departmentId === query.departmentId);
-      if (!department) throw new ForbiddenException(FILTER_REFUSED);
+      // A department outside the scope, or one that is not a sales department, is the same uniform refusal.
+      if (!department || salesDepartmentIndex({ id: department.departmentId, name: department.departmentName }) < 0) throw new ForbiddenException(FILTER_REFUSED);
       applied.department = department.departmentName;
     }
+    // The sales departments this viewer's scope reaches (Leads by Department draws a slice only for these).
+    const scopeDepartments = [...new Map(scope.people.flatMap((p) => (p.departmentId && salesDepartmentIndex({ id: p.departmentId, name: p.departmentName }) >= 0 ? [[p.departmentId, p.departmentName ?? ''] as const] : []))).entries()].map(([id, name]) => ({ id, name }));
     let people: Set<string> | null = null;
     if (query.personId) {
       const person = scope.people.find((candidate) => candidate.id === query.personId);
@@ -361,13 +408,15 @@ export class DashboardSectionsService {
       range,
       ranges,
       // The main Dashboard's New Leads chart opens By Week; the other sections keep grouping by the range length.
-      groupBy: query.groupBy ?? (sectionParam === 'dashboard' || sectionParam === 'leads' ? 'week' : defaultGroupBy(range)),
+      // Week by default where the approved charts say so (the personal Dashboard, Leads, Leads & Follow-up and Activity).
+      groupBy: query.groupBy ?? (['dashboard', 'leads', 'leads-followup', 'activity'].includes(sectionParam) ? 'week' : defaultGroupBy(range)),
       blockPersonId: query.personId ?? (query.departmentId ? undefined : user.id),
       boardFilters: { departmentId: query.departmentId, companyKey: query.companyKey },
       leadQuery: Object.assign(new AnalyticsQueryDto(), { ...shared, ownerId: query.personId, selectedRanges: ranges }),
       workQuery: Object.assign(new AnalyticsQueryDto(), { ...shared, employeeId: query.personId, selectedRanges: ranges }),
       people,
       scopeLevel: scope.level,
+      scopeDepartments,
       applied,
     };
   }
@@ -400,8 +449,41 @@ export class DashboardSectionsService {
         ]);
         return leadsSection({ overview, managers, noTask, lifecycle, ...blocks });
       }
-      case 'activity':
-        return activitySection({ managers: await this.analytics.managers(workQuery, user, { granularity: groupBy, leadsWithNoTask: 0 }) });
+      case 'leads-followup': {
+        // Leads and Follow-up in one request. Both reports come from their own unchanged builders; they share the one managers read
+        // (its `leadsWithNoTask` count feeds only the Leads card, so the Follow-up figures are identical to the separate section's).
+        const noTask = await this.analytics.leadsWithNoTask(leadQuery, user);
+        const buckets = await this.chartBucketsFor(context, user);
+        const [overview, managers, lifecycle, blocks, worklist, visuals] = await Promise.all([
+          this.analytics.overview(leadQuery, user),
+          this.analytics.managers(workQuery, user, { granularity: groupBy, leadsWithNoTask: noTask.count }),
+          this.analytics.lifecycle(workQuery, user),
+          this.overviewBlocks(context, user, new Date(), false),
+          this.analytics.followupWorklist(workQuery, user),
+          this.analytics.leadsFollowupVisuals(leadQuery, workQuery, user, buckets),
+        ]);
+        return leadsFollowupSection({
+          leads: leadsSection({ overview, managers, noTask, lifecycle, ...blocks }),
+          followup: followupSection({ managers, worklist }),
+          visuals: { granularity: groupBy, buckets: buckets.map(({ key, label }) => ({ key, label })), ...visualsWithDepartments(visuals, context.scopeDepartments) },
+        });
+      }
+      case 'activity': {
+        // The legacy figures stay for Overview's approved cards (Total Calls, Meetings, Engagements); everything the Activity tab draws
+        // comes from the canonical activity model.
+        const buckets = await this.chartBucketsFor(context, user);
+        const [managers, report] = await Promise.all([
+          this.analytics.managers(workQuery, user, { granularity: groupBy, leadsWithNoTask: 0 }),
+          this.analytics.activityReport(workQuery, user, buckets),
+        ]);
+        return activitySection({ managers, report, granularity: groupBy, buckets: buckets.map(({ key, label }) => ({ key, label })) });
+      }
+      case 'trainers': {
+        // Trainer records are company-wide for `trainers.view` (as on the Trainers page), so the pool figures ignore the report filters;
+        // Trainer selection comes from the scoped, filtered requirements report the Requirements & Clients section already uses.
+        const [pool, requirements] = await Promise.all([this.trainers.poolStats(), this.analytics.requirementsReport(workQuery, user)]);
+        return trainersSection({ pool, requirements });
+      }
       case 'follow-up': {
         const [managers, worklist] = await Promise.all([
           this.analytics.managers(workQuery, user, { granularity: groupBy, leadsWithNoTask: 0 }),

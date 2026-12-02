@@ -5,9 +5,10 @@
  *   F-U14 (Topbar part) the account menu and the import button work from the keyboard; focus returns to the opener
  * Also: the injected bell slot, the person's business position instead of access details, and the shell/platform boundary.
  */
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Topbar, { importActionFor, isPageOrChild, shellSearchPlaceholder, shellSearchTarget } from "../components/Topbar";
 import { CRM_ROUTES } from "../lib/crm-routes";
 import { SALES_CRM_SAFE_PATHS } from "@apex/sales-crm-shared/api";
@@ -617,5 +618,64 @@ describe("S7 Topbar accessibility", () => {
     expect(importButton()?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
     for (const item of screen.getAllByRole("menuitem")) expect(item.className).toMatch(/topbar-menu-item/);
+  });
+});
+
+describe("Quick Add in the top bar (moved from the Dashboard header, 2026-11-30)", () => {
+  const renderWithQueries = (props: Record<string, unknown> = {}) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    return render(<QueryClientProvider client={client}><Topbar onToggleMobile={jest.fn()} {...props} /></QueryClientProvider>);
+  };
+  const quickAdd = () => screen.queryByRole("button", { name: "Quick Add" });
+
+  it.each([["/sales-crm"], ["/sales-crm/dashboard"], ["/sales-crm/settings"], ["/sales-crm/database"]])("%s: every authorized CRM user gets it, immediately before the theme and notification controls", (path) => {
+    mockPath = path;
+    entitle([]);
+    renderWithQueries({ notificationBell: <button type="button">Notifications</button> });
+    const button = quickAdd();
+    expect(button).toBeInTheDocument();
+    const theme = screen.getByRole("button", { name: "Switch to dark theme" });
+    expect(button?.nextElementSibling).toBe(theme);
+    expect(theme.nextElementSibling).toBe(screen.getByRole("button", { name: "Notifications" }));
+    expect(button?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it.each([["/sales-crm/leads"], ["/sales-crm/leads/lead-1"]])("%s: not on the Leads page, which already has Add Lead and Add LinkedIn Lead (2026-12-02)", (path) => {
+    mockPath = path;
+    entitle(["leads.create"]);
+    renderWithQueries();
+    expect(quickAdd()).toBeNull();
+  });
+
+  it("is not offered without Sales CRM workspace access", () => {
+    mockPath = "/sales-crm/dashboard";
+    mockEntitlement = { hasWorkspaceAccess: false, actions: ["crm.workspace.open"], functions: [] };
+    renderWithQueries();
+    expect(quickAdd()).toBeNull();
+  });
+
+  it("opens the existing Quick Add popup; Escape closes it and focus returns to the button", async () => {
+    mockPath = "/sales-crm/dashboard";
+    entitle(["leads.create"]);
+    renderWithQueries();
+    const button = quickAdd() as HTMLButtonElement;
+    button.focus();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("dialog", { name: /Quick Add/ });
+    expect(within(dialog).getByRole("button", { name: /Continue to Add Lead/ })).toBeEnabled();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Quick Add/ })).toBeNull());
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("there is one Quick Add implementation: the shared popup; the Dashboard no longer carries its own", () => {
+    expect(readSource("components", "Topbar.tsx")).toMatch(/from '@apex\/sales-crm-shared\/components\/QuickAdd'/);
+    expect(existsSync(join(__dirname, "..", "..", "..", "dashboard", "frontend", "components", "QuickAdd.tsx"))).toBe(false);
+    expect(readFileSync(join(__dirname, "..", "..", "..", "dashboard", "frontend", "components", "SalesCrmDashboard.tsx"), "utf8")).not.toMatch(/import QuickAdd|<QuickAdd/);
+  });
+
+  it("keeps a 44px touch target below 1024px", () => {
+    const css = readSource("styles", "shell.module.css").replace(/\s+/g, " ");
+    expect(css).toMatch(/\.topbar-quick-add \{ min-width: 44px; min-height: 44px; \}/);
   });
 });

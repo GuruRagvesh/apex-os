@@ -430,6 +430,12 @@
 }
 
 /* Theme toggle */
+/* Quick Add (every authorized CRM user, every page), just before the theme toggle. Icon only below 1024px; never shrinks or wraps. */
+.topbar-quick-add {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 /* The Topbar's own icon buttons (theme toggle and the like) */
 .topbar-theme-toggle {
   display: flex;
@@ -765,6 +771,11 @@
   .topbar-actions button,
   .topbar-user-info,
   .topbar-menu-item {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .topbar-quick-add {
     min-width: 44px;
     min-height: 44px;
   }

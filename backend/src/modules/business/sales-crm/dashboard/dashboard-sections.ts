@@ -6,32 +6,68 @@ import { SalesCrmAction } from '../access/sales-crm-access.constants';
  * The unified Sales Analytics Dashboard (2026-11-25): its sections, which typed action opens each one, and the main filter contract.
  * Pure: no database and no clock of its own, so every rule here is unit-tested.
  */
-export const DASHBOARD_SECTIONS = ['dashboard', 'leads', 'activity', 'follow-up', 'requirements-clients', 'data-health', 'revenue'] as const;
+export const DASHBOARD_SECTIONS = ['dashboard', 'leads-followup', 'activity', 'requirements-clients', 'revenue', 'trainers', 'leads', 'follow-up', 'data-health'] as const;
 export type DashboardSection = (typeof DASHBOARD_SECTIONS)[number];
 
-/** The action that opens each section. The Dashboard overview needs only workspace access. */
+/** The action that opens each section. The Dashboard overview needs only workspace access; every report also needs `dashboard.analytics.view`. */
 export const SECTION_ACTION: Record<DashboardSection, SalesCrmAction> = {
   dashboard: 'crm.workspace.open',
-  leads: 'dashboard.analytics.view',
+  'leads-followup': 'dashboard.analytics.view',
   activity: 'dashboard.analytics.view',
-  'follow-up': 'dashboard.analytics.view',
   'requirements-clients': 'dashboard.analytics.view',
-  'data-health': 'dashboard.data_health.view',
   revenue: 'dashboard.revenue.view',
+  // Trainer records are read with `trainers.view` everywhere else in the CRM; the Dashboard asks for the same action.
+  trainers: 'trainers.view',
+  leads: 'dashboard.analytics.view',
+  'follow-up': 'dashboard.analytics.view',
+  'data-health': 'dashboard.data_health.view',
 };
+
+/**
+ * The two sales departments Sales Analytics reports on (2026-12-01): the Department filter offers only these (within the viewer's own
+ * scope) and Leads by Department has one slice for each. Matched by the department record id, else by the exact department name, so an
+ * environment whose records carry other ids still resolves them. Department records and every other department selector are untouched.
+ */
+export const SALES_ANALYTICS_DEPARTMENTS = [
+  { id: 'cmp5643g8000axwtfu2tl62zn', name: 'Sales & Delivery' },
+  { id: 'cmp5643990009xwtfspzipam6', name: 'Corporate Training' },
+] as const;
+
+/** The index of the sales department a department record is, or -1 for any other department. */
+export function salesDepartmentIndex(department: { id: string | null; name: string | null }): number {
+  const byId = SALES_ANALYTICS_DEPARTMENTS.findIndex((candidate) => candidate.id === department.id);
+  if (byId >= 0) return byId;
+  const name = (department.name ?? '').trim().toLowerCase();
+  return SALES_ANALYTICS_DEPARTMENTS.findIndex((candidate) => candidate.name.toLowerCase() === name);
+}
+
+/** The report tabs, in order (2026-11-30): Leads and Follow-up are one section; Activity and Trainers are their own. */
+export const REPORT_SECTIONS = ['leads-followup', 'activity', 'requirements-clients', 'revenue', 'trainers'] as const satisfies readonly DashboardSection[];
+/**
+ * Earlier report keys. No tab shows them, but the server still answers them under their original actions, so old exports, the
+ * drilldown and Action Board hosts and any saved API caller keep working. The browser normalizes `leads` / `follow-up` to `leads-followup`.
+ */
+export const LEGACY_REPORT_SECTIONS = ['leads', 'follow-up', 'data-health'] as const satisfies readonly DashboardSection[];
 
 export function isDashboardSection(value: unknown): value is DashboardSection {
   return typeof value === 'string' && (DASHBOARD_SECTIONS as readonly string[]).includes(value);
 }
 
+const opens = (actions: readonly string[], section: DashboardSection) => actions.includes(SECTION_ACTION[section]);
+
 /** The sections a person may open, in tab order. */
 export function allowedSections(actions: readonly string[]): DashboardSection[] {
   if (!actions.includes('crm.workspace.open')) return [];
-  // Employees keep the original personal Dashboard. Report viewers get the consolidated
-  // Leads and Follow-up sections; the former Dashboard and Activity tabs are not separate.
+  // Employees keep the original personal Dashboard; report viewers get the report tabs their actions allow.
   if (!actions.includes('dashboard.analytics.view')) return ['dashboard'];
-  return (['leads', 'follow-up', 'requirements-clients', 'data-health', 'revenue'] as DashboardSection[])
-    .filter((section) => actions.includes(SECTION_ACTION[section]));
+  return REPORT_SECTIONS.filter((section) => opens(actions, section));
+}
+
+/** Every section the server answers for this person: the tabs plus the legacy report keys their actions still allow. */
+export function servedSections(actions: readonly string[]): DashboardSection[] {
+  const tabs = allowedSections(actions);
+  if (!actions.includes('dashboard.analytics.view')) return tabs;
+  return [...tabs, ...LEGACY_REPORT_SECTIONS.filter((section) => opens(actions, section))];
 }
 
 /** What the page may show besides the sections. The main filter bar comes with the report sections (Team Lead and above). */
