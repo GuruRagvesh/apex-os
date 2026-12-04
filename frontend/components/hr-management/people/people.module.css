@@ -1,0 +1,512 @@
+/* HR Management -> People, emerald theme (owner's design hr-people.html).
+   Uses the --hr-* variables set on .root in hr-management.module.css. */
+.tab {
+  --p-h2: #053f30;
+  --p-line2: #e4eae6;
+  --p-faint: #565e5a;
+  --p-alert: #d93f44;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* Filter row */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.control {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--hr-line);
+  border-radius: 10px;
+  background: var(--hr-card);
+  color: var(--hr-text);
+  font-size: 14px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.control:focus-visible,
+.chip:focus-visible,
+.btn:focus-visible,
+.seg button:focus-visible {
+  outline: 2px solid var(--hr-accent);
+  outline-offset: 2px;
+}
+
+.search {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.dateWrap {
+  position: relative;
+}
+
+.dateBtn {
+  composes: control;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.popover {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(320px, calc(100vw - 48px));
+  padding: 12px;
+  border: 1px solid var(--hr-line);
+  border-radius: 14px;
+  background: var(--hr-card);
+  box-shadow: 0 12px 32px rgb(5 63 48 / 14%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1px solid var(--hr-line);
+  border-radius: 999px;
+  background: var(--hr-card);
+  color: var(--hr-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.chipOn {
+  border-color: var(--hr-brand);
+  background: var(--hr-brand);
+  color: #fff;
+}
+
+.chipCount {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--hr-brand-soft);
+  color: var(--hr-brand);
+  font-size: 12px;
+  text-align: center;
+}
+
+.chipOn .chipCount {
+  background: rgb(255 255 255 / 22%);
+  color: #fff;
+}
+
+.monthRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.monthRow label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--p-faint);
+}
+
+.btn {
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--hr-line);
+  border-radius: 10px;
+  background: var(--hr-card);
+  color: var(--hr-brand);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btnPrimary {
+  border-color: var(--hr-brand);
+  background: var(--hr-brand);
+  color: #fff;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* Notes */
+.notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 13px;
+  color: var(--p-faint);
+}
+
+.confirm {
+  display: inline-flex;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fff4e5;
+  color: #8a4b00;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Cards */
+.card {
+  border: 1px solid var(--hr-line);
+  border-radius: 16px;
+  background: var(--hr-card);
+  padding: 20px;
+  min-width: 0;
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.h2 {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--p-h2);
+}
+
+.h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--p-h2);
+}
+
+.sub {
+  font-size: 13px;
+  color: var(--p-faint);
+}
+
+/* KPI grid */
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kpi {
+  composes: card;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kpiLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hr-muted);
+}
+
+.info {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--hr-brand-soft);
+  color: var(--hr-brand);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: help;
+}
+
+.kpiValue {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--p-h2);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpiValueAlert {
+  color: var(--p-alert);
+}
+
+.kpiFoot {
+  font-size: 12.5px;
+  color: var(--p-faint);
+  line-height: 1.45;
+}
+
+.bar {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--p-line2);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+  color: var(--hr-muted);
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 4px;
+}
+
+/* Two-up chart grid */
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.chartBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.empty {
+  padding: 24px 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--p-faint);
+}
+
+/* Tables */
+.tableWrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.table th {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--hr-line);
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--p-faint);
+  white-space: nowrap;
+}
+
+.table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--p-line2);
+  color: var(--hr-text);
+  vertical-align: top;
+}
+
+.status {
+  display: inline-flex;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--hr-brand-soft);
+  color: var(--hr-brand);
+}
+
+.statusLeft {
+  background: #fde8e8;
+  color: #a12a2e;
+}
+
+.statusNotice {
+  background: #eceeed;
+  color: #3a3f3c;
+}
+
+.seg {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--hr-line);
+  border-radius: 999px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.seg button {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--hr-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.seg .segOn {
+  background: var(--hr-brand);
+  color: #fff;
+}
+
+/* Heatmap */
+.heat {
+  display: grid;
+  grid-template-columns: 88px repeat(12, minmax(0, 1fr)) minmax(96px, auto);
+  gap: 3px;
+  font-size: 11.5px;
+}
+
+.heatCell {
+  height: 26px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.heatSelected {
+  outline: 2px solid var(--p-h2);
+  outline-offset: -2px;
+}
+
+.heatHead {
+  color: var(--p-faint);
+  text-align: center;
+}
+
+.heatYear {
+  display: flex;
+  align-items: center;
+  color: var(--hr-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.heatTotal {
+  display: flex;
+  align-items: center;
+  padding-left: 6px;
+  color: var(--hr-muted);
+  white-space: nowrap;
+}
+
+.footer {
+  font-size: 12.5px;
+  color: var(--p-faint);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 1279px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1199px) {
+  .hideMid {
+    display: none;
+  }
+}
+
+@media (max-width: 1023px) {
+  .grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 559px) {
+  .kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .card {
+    padding: 14px;
+  }
+
+  .hideNarrow {
+    display: none;
+  }
+
+  /* Heatmap: twelve months across, the year total on its own line. */
+  .heat {
+    grid-template-columns: 46px repeat(12, minmax(0, 1fr));
+    gap: 1px;
+    font-size: 11.5px;
+  }
+
+  .heatTotal {
+    grid-column: 1 / -1;
+    padding: 0 0 6px;
+  }
+
+  .heatHeadTotal {
+    display: none;
+  }
+
+  .heatYear {
+    font-size: 10px;
+    white-space: normal;
+    line-height: 1.1;
+  }
+
+  .heatHead {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 10px;
+    letter-spacing: -0.2px;
+  }
+}
+
+.pill {
+  display: inline-flex;
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--hr-brand-soft);
+  color: var(--hr-brand);
+  font-size: 12.5px;
+  font-weight: 600;
+}
