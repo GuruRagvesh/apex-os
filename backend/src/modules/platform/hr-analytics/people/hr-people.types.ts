@@ -21,6 +21,8 @@ export interface PeopleRange {
   today: string;
   /** First month of the financial year (from the setting; 4 = April). */
   fyStartMonth: number;
+  /** First month anyone in view was employed (at most ten years back), for "All time"; null when no one has dates. */
+  earliestMonth: string | null;
 }
 
 export interface PeopleKpis {

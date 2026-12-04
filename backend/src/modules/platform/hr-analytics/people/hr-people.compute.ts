@@ -118,6 +118,8 @@ export function addMonths(month: string, n: number): string {
   const d = new Date(Date.UTC(y, m - 1 + n, 1));
   return d.toISOString().slice(0, 7);
 }
+const maxMonth = (a: string, b: string) => (a > b ? a : b);
+
 export function monthsFromTo(from: string, to: string): string[] {
   const out: string[] = [];
   for (let m = from; m <= to; m = addMonths(m, 1)) out.push(m);
@@ -479,9 +481,13 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
   ];
   if (noDates > 0) dataGaps.push({ key: 'noDates', text: 'People with no joining date or employment record are left out.', count: noDates });
 
+  // "All time" in the date picker: the first month anyone in view was employed, at most ten years back.
+  const firstStart = all.flatMap((x) => x.spans.map((sp) => sp.start)).sort()[0] ?? null;
+  const earliestMonth = firstStart ? maxMonth(firstStart.slice(0, 7), addMonths(monthOf(today), -119)) : null;
+
   return {
     scope: input.scope,
-    range: { fromMonth: input.fromMonth, toMonth: input.toMonth, from, to, until, today, fyStartMonth: input.fyStartMonth },
+    range: { fromMonth: input.fromMonth, toMonth: input.toMonth, from, to, until, today, fyStartMonth: input.fyStartMonth, earliestMonth },
     canExportCsv: input.canExportCsv,
     assumptions: {
       attritionFlagLevel: { value: ATTRITION_FLAG_LEVEL, toConfirm: true },

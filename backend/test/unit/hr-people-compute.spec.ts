@@ -76,7 +76,7 @@ describe('People: KPIs on the hand-counted set', () => {
   const k = data.kpis;
 
   it('headcount on the last day counted: A B C D F J (E left, G no dates, H not yet, I unknown)', () => {
-    expect(data.range).toMatchObject({ from: '2026-04-01', to: '2026-12-31', until: '2026-12-04' });
+    expect(data.range).toMatchObject({ from: '2026-04-01', to: '2026-12-31', until: '2026-12-04', fyStartMonth: 4 });
     expect(k.headcount).toBe(6);
   });
 
@@ -119,6 +119,21 @@ describe('People: KPIs on the hand-counted set', () => {
     expect(data.dataGaps.find((g) => g.key === 'noDates')!.count).toBe(1);
     expect(data.assumptions.attritionFlagLevel).toEqual({ value: 0.15, toConfirm: true });
     expect(data.assumptions.probationLengthMonths.toConfirm).toBe(true);
+  });
+});
+
+describe('People: earliest month for "All time"', () => {
+  it('is the first month anyone in view was employed (J since 2018-04)', () => {
+    expect(computePeopleTab(input()).range.earliestMonth).toBe('2018-04');
+  });
+
+  it('goes back at most ten years (119 months before this month)', () => {
+    const old = person('K', { start: '2005-02-01', department: D3 });
+    expect(computePeopleTab(input({ people: [...PEOPLE, old] })).range.earliestMonth).toBe('2017-01');
+  });
+
+  it('is null when no one has employment dates', () => {
+    expect(computePeopleTab(input({ people: [person('G', {})], exits: [] })).range.earliestMonth).toBeNull();
   });
 });
 
