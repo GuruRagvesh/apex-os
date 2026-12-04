@@ -15,7 +15,7 @@ import {
   Eye, EyeOff, Lock, Tags, Bell, UsersRound, Clock3,
   ExternalLink, Globe2, IndianRupee, Mail, MapPin,
   ArrowLeft, Network,
-  BookOpenCheck,
+  BookOpenCheck, ToggleRight,
 } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
 import { useTheme, type ThemeId, type ThemeChoice, type AccentId } from '@apex/shared-utilities/use-theme';
@@ -28,6 +28,7 @@ import { ComplianceSettings } from '@/components/transitions/ComplianceSettings'
 import { BreakSoundPicker, DEFAULT_BREAK_SOUND, isBreakSoundId } from '@/components/notifications/BreakSoundPicker';
 import { MyPoliciesSection } from './MyPoliciesSection';
 import { PolicyAdministrationSection } from './PolicyAdministrationSection';
+import { FeatureSwitchesSettings } from '@/components/hr-management/FeatureSwitchesSettings';
 
 // ── Shared CSS-variable-aware styles ──────────────────────────────────────────
 const inputCls  = 'apex-input';
@@ -1908,7 +1909,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
 // ─────────────────────────────────────────────────────────────────────────────
 type SectionId =
   | 'profile' | 'appearance' | 'notifications' | 'security' | 'team'
-  | 'my-policies' | 'policy-admin' | 'company' | 'ticket-classification' | 'hierarchy' | 'compliance';
+  | 'my-policies' | 'policy-admin' | 'company' | 'ticket-classification' | 'hierarchy' | 'compliance' | 'feature-switches';
 
 type SettingsNavItem = { id: SectionId; label: string; icon: React.ReactNode; keywords: string };
 type SettingsNavGroup = { label: string; items: SettingsNavItem[] };
@@ -1935,6 +1936,7 @@ export function SettingsCenter() {
     { id: 'ticket-classification', label: 'Ticket classification', icon: <Tags size={16} />, keywords: 'ticket types subtypes departments request categories taxonomy' },
     { id: 'hierarchy', label: 'Organization hierarchy', icon: <Network size={16} />, keywords: 'organization chart reporting manager team lead department structure roles hierarchy' },
     { id: 'compliance', label: 'Compliance', icon: <Shield size={16} />, keywords: 'retention record legal hold delete rollout switch transfer resignation payroll acknowledgement' },
+    ...(roleName === 'SUPER_ADMIN' ? [{ id: 'feature-switches' as const, label: 'Feature switches', icon: <ToggleRight size={16} />, keywords: 'feature switch flag rollout hr management people attendance assets my assets' }] : []),
   ] : [];
   const groups: SettingsNavGroup[] = [
     { label: 'My account', items: accountItems },
@@ -2001,6 +2003,7 @@ export function SettingsCenter() {
           {active === 'company' && isAdmin && <div className="space-y-7"><CompanySection /><AppearanceSettings mode="company" /></div>}
           {active === 'ticket-classification' && isAdmin && <TaskTypesSettings />}
           {active === 'hierarchy' && isAdmin && <OrganizationHierarchySection />}
+          {active === 'feature-switches' && roleName === 'SUPER_ADMIN' && <FeatureSwitchesSettings />}
           {active === 'compliance' && isAdmin && <ComplianceSettings me={user ? { id: user.id } : undefined} isSuperAdmin={roleName === 'SUPER_ADMIN'} />}
         </main>
       </div>
