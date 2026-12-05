@@ -50,6 +50,12 @@ const RECURRENCE_LABELS: Record<string, string> = {
   '6_months': 'Daily for 6 months',
 };
 
+/** Time spent as days, hours and minutes, e.g. "7d 16h 31m". A day is 24 hours, as in the ticket's other timers. */
+function formatSpent(totalMins: number): string {
+  const parts = [[Math.floor(totalMins / 1440), 'd'], [Math.floor(totalMins / 60) % 24, 'h'], [totalMins % 60, 'm']] as const;
+  return parts.filter(([value]) => value > 0).map(([value, unit]) => `${value}${unit}`).join(' ');
+}
+
 // ─── Work timer status (display only) ─────────────────────────────────────────
 // "Running" comes only from the backend ledger (timers.activeClock), never from
 // ticket.status: an IN_PROGRESS ticket is paused while its assignee is on break,
@@ -2351,11 +2357,7 @@ export default function TicketDetailPage() {
                 const ms = new Date(ticket.actualCompletedAt).getTime() - new Date(ticket.actualStartAt).getTime();
                 const totalMins = Math.max(0, Math.floor(ms / 60000));
                 if (totalMins <= 0) return null;
-                const hours = Math.floor(totalMins / 60);
-                const mins = totalMins % 60;
-                const display = hours > 0
-                  ? mins > 0 ? `${hours}h ${mins}m` : `${hours}h`
-                  : `${mins}m`;
+                const display = formatSpent(totalMins);
                 const vsEstimate = ticket.estimatedMinutes
                   ? totalMins <= ticket.estimatedMinutes
                     ? { label: `${ticket.estimatedMinutes - totalMins}m under`, color: 'text-green-600' }
@@ -2379,11 +2381,7 @@ export default function TicketDetailPage() {
                 const ms = new Date(ticket.submittedAt).getTime() - new Date(ticket.actualStartAt).getTime();
                 const totalMins = Math.max(0, Math.floor(ms / 60000));
                 if (totalMins <= 0) return null;
-                const hours = Math.floor(totalMins / 60);
-                const mins = totalMins % 60;
-                const display = hours > 0
-                  ? mins > 0 ? `${hours}h ${mins}m` : `${hours}h`
-                  : `${mins}m`;
+                const display = formatSpent(totalMins);
                 return (
                   <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg" style={{ backgroundColor: 'rgba(168,85,247,0.08)' }}>
                     <Clock size={12} className="text-purple-500 flex-shrink-0" />
@@ -2399,18 +2397,14 @@ export default function TicketDetailPage() {
                 const totalMins = budget ? budget.workedMinutes : Math.max(0, Math.floor((ticket.workBudget.workedSeconds ?? 0) / 60));
                 const cycleEstimate = budget ? budget.estimatedMinutes : ticket.workBudget.estimatedMinutes;
                 if (totalMins <= 0) return null;
-                const hours = Math.floor(totalMins / 60);
-                const mins = totalMins % 60;
-                const display = hours > 0
-                  ? mins > 0 ? `${hours}h ${mins}m` : `${hours}h`
-                  : `${mins}m`;
+                const display = formatSpent(totalMins);
                 const isOverEst = cycleEstimate && totalMins > cycleEstimate;
                 return (
                   <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-blue-50 rounded-lg">
                     <Clock size={12} className="text-blue-500 flex-shrink-0" />
                     <div>
                       <span className="text-xs font-semibold text-blue-700">Spent so far: {display}</span>
-                      {cycleEstimate && (
+                      {!!cycleEstimate && (
                         <span className={`ml-1.5 text-[10px] font-medium ${isOverEst ? 'text-orange-500' : 'text-slate-500'}`}>
                           ({budget?.cycle === 'REWORK' ? 'Rework est' : 'Est'}: {cycleEstimate}m)
                         </span>

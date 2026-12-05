@@ -3,28 +3,22 @@
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { Menu, Search, Plus } from 'lucide-react';
+import { Menu, Search } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { workdayApi } from '@/lib/api';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSocket } from '@/hooks/useSocket';
 import { CommandPalette } from '@apex/apps-web/components/command-palette';
 import { PersonalHighlightsTopbar } from '@apex/intelligence-dashboard';
 import toast from 'react-hot-toast';
-import { pollWhileHealthy } from '@apex/shared-auth';
 import { NotificationBell, handleApexNotificationNew } from '@/components/notifications/NotificationBell';
 import { DepartmentFilter } from '@/components/layout/DefaultDepartment';
-import { CreateTicketLink } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
 
 // /hrms and /sales-crm are standalone workspace pages (frontend/app/(workspaces)) —
 // they no longer render inside the dashboard shell, so TopBar never mounts for them.
 export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => void; menuOpen?: boolean } = {}) {
-  const router = useRouter();
   const { user } = useAuthStore();
   const qc = useQueryClient();
   const [paletteOpen,     setPaletteOpen]     = useState(false);
-  const [showWorkdayMenu, setShowWorkdayMenu] = useState(false);
   // Global keyboard shortcut: Ctrl+K / Cmd+K
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -37,15 +31,6 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  const { data: workdayData } = useQuery({
-    queryKey: ['workday-today'],
-    queryFn: () => workdayApi.getToday() as Promise<any>,
-    refetchInterval: pollWhileHealthy(60000),
-    staleTime: 30000,
-    enabled: !!user,
-  });
-  const workStatus = (workdayData as any)?.session?.status ?? 'OFFLINE';
-
   // Real-time socket: bump count + toast when a new notification arrives
   useSocket({
     onNotificationNew: ({ notification }) => handleApexNotificationNew(qc, notification),
@@ -57,20 +42,6 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
       });
     },
   });
-
-  const workStatusColor =
-    workStatus === 'WORKING' ? '#10B981' :
-    workStatus === 'ON_BREAK' ? '#F97316' :
-    workStatus === 'IDLE' ? '#FBBF24' :
-    workStatus === 'ON_LEAVE' ? '#3B82F6' :
-    '#94A3B8';
-
-  const workStatusLabel =
-    workStatus === 'WORKING' ? 'Working' :
-    workStatus === 'ON_BREAK' ? 'On break' :
-    workStatus === 'IDLE' ? 'Idle' :
-    workStatus === 'ON_LEAVE' ? 'On Leave' :
-    workStatus === 'LOGGED_OUT' ? 'Ended' : 'Not started'; // never "Offline": it read as a lost connection
 
   const desktopSearchTrigger = (
     <button
@@ -131,8 +102,8 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
         </span>
       </Link>
 
-      {/* The command bar keeps global search in the visual centre on every page. */}
-      <div className="flex min-w-0 flex-1 justify-center">
+      {/* The command bar keeps global search beside the company name on every page. */}
+      <div className="flex min-w-0 flex-1 justify-center lg:justify-start lg:pl-10">
         {desktopSearchTrigger}
       </div>
 
@@ -147,51 +118,9 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
         >
           <Search size={16} />
         </button>
-        <CreateTicketLink
-          href="/tickets/new"
-          className="hidden h-9 items-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 sm:inline-flex"
-        >
-          <Plus size={16} />
-          {/* Icon only on narrower screens, so the search bar keeps its room. */}
-          <span className="sr-only xl:not-sr-only">New ticket</span>
-        </CreateTicketLink>
         <DepartmentFilter />
         {user && <PersonalHighlightsTopbar role={typeof user.role === 'string' ? user.role : (user.role as any)?.name ?? ''} />}
-        {/* Keep the compact workday state in the header; detailed attendance remains on Home. */}
-        <div className="relative">
-          <button
-            onClick={() => setShowWorkdayMenu((value) => !value)}
-            className="flex items-center gap-1.5 rounded-xl px-2 py-2 transition-colors"
-            style={{ color: 'var(--text-secondary)' }}
-            onMouseEnter={(event) => (event.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
-            onMouseLeave={(event) => (event.currentTarget.style.backgroundColor = 'transparent')}
-            title="Workday status"
-          >
-            <span className="h-2.5 w-2.5 flex-shrink-0 rounded-full" style={{ backgroundColor: workStatusColor }} />
-            <span className="hidden text-xs sm:inline" style={{ color: 'var(--text-primary)' }}>{workStatusLabel}</span>
-          </button>
-
-          {showWorkdayMenu && (
-            <div
-              className="absolute right-0 top-10 z-50 w-52 rounded-xl p-3"
-              style={{ backgroundColor: 'var(--surface-elevated)', border: '1px solid var(--border-primary)', boxShadow: 'var(--shadow-lg)' }}
-            >
-              <p className="mb-2 text-xs font-semibold" style={{ color: 'var(--text-tertiary)' }}>Workday</p>
-              <p className="mb-3 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                {workStatusLabel}
-              </p>
-              <button
-                onClick={() => { setShowWorkdayMenu(false); router.push('/dashboard'); }}
-                className="w-full text-center text-xs hover:underline"
-                style={{ color: 'var(--accent)' }}
-              >
-                Go to Home
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Notifications bell (shared component, WP-20 S4) */}
+        {/* Notifications bell (shared component, WP-20 S4). Its colour is the person's work status. */}
         <NotificationBell />
 
       </div>
