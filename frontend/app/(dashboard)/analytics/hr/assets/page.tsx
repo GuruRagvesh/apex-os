@@ -1,5 +1,5 @@
-import { HrTabPlaceholder } from '@/components/hr-management/hr-tab-placeholder';
+import { AssetsTab } from '@/components/hr-management/assets/assets-tab';
 
 export default function HrAssetsPage() {
-  return <HrTabPlaceholder tab="assets" />;
+  return <AssetsTab />;
 }

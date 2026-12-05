@@ -1,0 +1,410 @@
+'use client';
+
+// Self-service -> My assets: the owner's employee design (my-assets-employee.html),
+// with its own scoped styles (my-assets.module.css). Only the signed-in person's
+// own records, through existing self-service endpoints:
+//   What I have     GET  /assets/users/:me/allocations  (refuses anyone else's id)
+//   My requests     GET  /assets/requests/mine
+//   Raise a request GET  /asset-tickets/options, POST /asset-tickets (New, Replacement, Return)
+// Repair, Give to a colleague, Lost or stolen, "Needed by", signing in Apex,
+// downloading the form, uploading a signed copy and cancelling need the approved
+// schema change: they stay visible, greyed out, with a short note.
+import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, unwrap as r } from '@apex/shared-auth';
+import { useAuthStore } from '@apex/core-identity';
+import { httpMessage } from '../http-error';
+import type { AssetForm } from '@/app/(dashboard)/(operations)/assets/asset-form-shared';
+import s from './my-assets.module.css';
+
+const c = (...n: Array<string | false | null | undefined>) => n.filter(Boolean).map((k) => s[k as string] ?? k).join(' ');
+export const SCHEMA_NOTE = 'Needs the approved schema change';
+
+interface MyAllocation { id: string; fromDate: string; asset?: { id?: string; assetCode?: string; brandModel?: string | null; specification?: string | null; status?: string; assetType?: { name?: string } | null } | null }
+interface MyRequestRow { id: string; requestCode: string; requestType: string; requestedAssetType: string | null; requestedItems: unknown; reason: string; status: string; priority: string; adminRemark: string | null; createdAt: string }
+interface TicketOptions { types: string[]; held: Array<{ id: string; assetCode: string; assetType: string | null; brandModel: string | null }>; handlerName: string | null }
+
+export const myAssetsApi = {
+  allocations: (userId: string) => r<MyAllocation[]>(api.get(`/assets/users/${encodeURIComponent(userId)}/allocations`)),
+  requests: () => r<MyRequestRow[]>(api.get('/assets/requests/mine')),
+  forms: () => r<AssetForm[]>(api.get('/asset-forms/mine')),
+  options: () => r<TicketOptions>(api.get('/asset-tickets/options')),
+  raise: (body: Record<string, unknown>) => r<{ ticketId: string; ticketCode: string }>(api.post('/asset-tickets', body)),
+};
+
+/* ── what the page shows (the live page and the dev fixture fill the same shapes) ── */
+export interface MeInfo { name: string; designation: string | null; department: string | null; employeeCode: string | null; manager: string | null }
+export interface MyItem { assetId: string | null; tag: string; type: string; brandModel: string; spec: string | null; since: string | null; inRepair: boolean }
+export interface MyReq { id: string; kind: string; items: string[]; daysAgo: number; urgent: boolean; state: 'p' | 'r' | 'a' | 'd'; reason: string; hrNote: string | null }
+export interface MyAssetsData { me: MeInfo; items: MyItem[]; types: string[]; handler: string | null; requests: MyReq[] }
+type Kind = 'new' | 'replace' | 'repair' | 'return' | 'transfer' | 'lost';
+
+const ico = (p: ReactNode) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{p}</svg>;
+const EK: Array<[Kind, string, string, () => ReactNode, boolean]> = [
+  ['new', 'New item', 'Ask for something you don’t have yet', () => <path key="a" d="M12 5v14M5 12h14" />, true],
+  ['replace', 'Replacement', 'Swap an item that is old, slow or worn out', () => <><path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2" /><path d="M20 4v5h-5M4 20v-5h5" /></>, true],
+  ['repair', 'Repair or damage', 'Something is broken or not working', () => <path key="a" d="M14 6a4 4 0 0 0-5 5L4 16l4 4 5-5a4 4 0 0 0 5-5l-3 3-3-3z" />, false],
+  ['return', 'Return', 'Hand an item back to HR', () => <><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></>, true],
+  ['transfer', 'Give to a colleague', 'Pass an item to someone else', () => <path key="a" d="M7 7h11l-3-3M17 17H6l3 3" />, false],
+  ['lost', 'Lost or stolen', 'Report an item you can’t find', () => <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5M11 8v4M11 15h.01" /></>, false],
+];
+const STAGES = ['Submitted', 'Manager approved', 'HR approved', 'Ready to collect', 'Done'];
+const REASONS: Record<'new' | 'replace' | 'return', string[]> = {
+  new: ['New joiner setup', 'Need a second screen', 'Work needs it', 'Lost the old one'],
+  replace: ['Too slow for my work', 'Old / worn out', 'Keeps breaking', 'Wrong spec for my role'],
+  return: ['Leaving the company', 'No longer needed', 'Changing role', 'Got a replacement'],
+};
+const TICO: Record<string, () => ReactNode> = {
+  laptop: () => <><rect x="4" y="5" width="16" height="11" rx="1.5" /><path d="M2 19h20" /></>,
+  'desktop pc': () => <><rect x="7" y="3" width="10" height="18" rx="1.5" /><circle cx="12" cy="16" r="1" /></>,
+  monitor: () => <><rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M9 20h6M12 16v4" /></>,
+  keyboard: () => <><rect x="2" y="7" width="20" height="10" rx="2" /><path d="M6 11h.01M10 11h.01M14 11h.01M18 11h.01M7 14h10" /></>,
+  mouse: () => <><rect x="7" y="3" width="10" height="18" rx="5" /><path d="M12 7v4" /></>,
+  headset: () => <><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="14" width="4" height="6" rx="1" /><rect x="17" y="14" width="4" height="6" rx="1" /></>,
+  cables: () => <path d="M7 4v6a5 5 0 0 0 10 0V4M5 4h4M15 4h4M12 15v5" />,
+  charger: () => <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
+  mobile: () => <><rect x="7" y="2" width="10" height="20" rx="2" /><path d="M11 18h2" /></>,
+  phone: () => <><rect x="7" y="2" width="10" height="20" rx="2" /><path d="M11 18h2" /></>,
+  sim: () => <><path d="M7 2h7l5 5v15H7z" /><rect x="10" y="11" width="6" height="7" rx="1" /></>,
+};
+const tIco = (t: string) => ico(TICO[t.toLowerCase()]?.() ?? <rect x="4" y="4" width="16" height="16" rx="3" />);
+/** "LAPTOP" -> "Laptop", "DESKTOP PC" -> "Desktop PC", "SIM" stays. */
+export function typeName(t: string | null | undefined): string {
+  const v = (t ?? '').trim();
+  if (!v) return 'Item';
+  if (v !== v.toUpperCase()) return v;
+  return v.split(/\s+/).map((w) => (w.length <= 3 ? w : w[0] + w.slice(1).toLowerCase())).join(' ');
+}
+
+interface Draft { why?: string; txt?: string; urg?: 'Normal' | 'Urgent'; cond?: Record<string, 'GOOD' | 'DAMAGED'>; lwd?: string }
+const KIND_TITLE: Record<'new' | 'replace' | 'return', string> = { new: 'New asset request', replace: 'Asset replacement', return: 'Asset return' };
+
+/** The request body for POST /asset-tickets (the existing Help ticket asset part). Exported for the tests. */
+export function ticketBody(kind: 'new' | 'replace' | 'return', sel: string[], qty: Record<string, number>, d: Draft) {
+  const note = d.txt?.trim();
+  const why = d.why ?? '';
+  const description = [why && `Why: ${why}`, note].filter(Boolean).join('. ') || undefined;
+  const base = { title: KIND_TITLE[kind], description, priority: d.urg === 'Urgent' ? 'URGENT' : 'MEDIUM' };
+  if (kind === 'new') return { ...base, kind: 'NEW', items: sel.map((t) => ({ assetType: t, quantity: qty[t] ?? 1 })) };
+  if (kind === 'replace') return { ...base, kind: 'REPLACE', items: sel.map((id) => ({ assetId: id, problem: [why, note].filter(Boolean).join(' — ') })) };
+  const leaving = why === 'Leaving the company';
+  return {
+    ...base, kind: 'RETURN', items: sel.map((id) => ({ assetId: id, condition: d.cond?.[id] ?? 'GOOD' })),
+    returnReason: leaving ? 'LEAVING' : 'NOT_NEEDED', lastWorkingDay: leaving ? d.lwd : undefined,
+  };
+}
+
+function Locked({ children, className }: { children: ReactNode; className?: string }) {
+  return <button type="button" className={c(className, 'off')} disabled title={SCHEMA_NOTE} aria-disabled="true">{children}</button>;
+}
+
+/** The page itself. `top` (dev fixture only) adds the design's own top bar, for the pixel check. */
+export function MyAssetsView({ data, onSend, top }: { data: MyAssetsData; onSend: (body: Record<string, unknown>) => Promise<{ ticketCode: string }>; top?: boolean }) {
+  const [tab, setTab] = useState<'raise' | 'mine' | 'reqs'>('raise');
+  const [kind, setKind] = useState<Kind | ''>('');
+  const [sel, setSel] = useState<Record<string, boolean>>({});
+  const [qty, setQty] = useState<Record<string, number>>({});
+  const [d, setD] = useState<Draft>({});
+  const [step, setStep] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [toast, setToast] = useState('');
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(''), 2800);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const { me, items, types, handler, requests } = data;
+  const held = items.filter((i) => i.assetId && !i.inRepair);
+  const picked = Object.keys(sel).filter((k) => sel[k]);
+  const reset = () => { setKind(''); setSel({}); setQty({}); setD({}); setStep(0); setErr(''); };
+  const valid = step === 0 ? !!kind : step === 1 ? picked.length > 0 : step === 2 ? !!d.why && (d.why !== 'Leaving the company' || kind !== 'return' || !!d.lwd) : true;
+  const label = (k: string) => (kind === 'new' ? `${(qty[k] ?? 1) > 1 ? `${qty[k]} × ` : ''}${typeName(k)}` : (() => { const i = items.find((x) => x.assetId === k); return i ? `${typeName(i.type)} ${i.tag}` : k; })());
+
+  const send = async () => {
+    if (kind !== 'new' && kind !== 'replace' && kind !== 'return') return;
+    setBusy(true);
+    setErr('');
+    try {
+      const out = await onSend(ticketBody(kind, picked, qty, d));
+      reset();
+      setTab('reqs');
+      setToast(`Request ${out.ticketCode} sent to HR`);
+    } catch (e) {
+      setErr(httpMessage(e) ?? 'Could not send the request. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const quick = (k: 'replace' | 'return', id: string) => { reset(); setTab('raise'); setKind(k); setSel({ [id]: true }); setStep(2); };
+  const pending = requests.filter((q) => q.state === 'p').length;
+  const meLine = [me.designation, me.department, me.employeeCode].filter(Boolean).join(' · ') || '—';
+
+  const raise = () => {
+    const st = ['What do you need?', 'Which items?', 'Details', 'Check and send'];
+    let body: ReactNode;
+    if (step === 0) {
+      body = (
+        <>
+          <div className={c('ekinds')}>
+            {EK.map(([k, n, dsc, p, on]) => (on ? (
+              <button key={k} type="button" className={c('ek', kind === k && 'on')} onClick={() => { setKind(k); setSel({}); setQty({}); setD({}); }}><i>{ico(p())}</i><b>{n}</b><span>{dsc}</span></button>
+            ) : (
+              <Locked key={k} className="ek"><i>{ico(p())}</i><b>{n}</b><span>{dsc}</span></Locked>
+            )))}
+          </div>
+        </>
+      );
+    } else if (step === 1) {
+      if (kind === 'new') {
+        body = (
+          <>
+            <p className={c('ehint')}>Tap everything you need. Use + for more than one.</p>
+            <div className={c('etypes')}>
+              {types.map((t) => {
+                const on = !!sel[t];
+                return (
+                  <div key={t} role="button" tabIndex={0} aria-pressed={on} className={c('etyp', on && 'on')} onClick={() => { const n = { ...sel, [t]: !on }; if (on) { const q = { ...qty }; delete q[t]; setQty(q); } setSel(n); }}>
+                    <i>{tIco(typeName(t))}</i><b>{typeName(t)}</b>
+                    {on ? (
+                      <div className={c('eq')} onClick={(e) => e.stopPropagation()}>
+                        <button type="button" aria-label={`One less ${typeName(t)}`} onClick={() => setQty({ ...qty, [t]: Math.max(1, (qty[t] ?? 1) - 1) })}>−</button>
+                        <span>{qty[t] ?? 1}</span>
+                        <button type="button" aria-label={`One more ${typeName(t)}`} onClick={() => setQty({ ...qty, [t]: Math.min(20, (qty[t] ?? 1) + 1) })}>+</button>
+                      </div>
+                    ) : <small>Tap to add</small>}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        );
+      } else {
+        body = held.length ? (
+          <>
+            <p className={c('ehint')}>Tick the items this is about.</p>
+            <div className={c('egrid')}>
+              {held.map((a) => (
+                <div key={a.assetId} role="checkbox" tabIndex={0} aria-checked={!!sel[a.assetId!]} className={c('eitem', 'pick', sel[a.assetId!] && 'on')} onClick={() => setSel({ ...sel, [a.assetId!]: !sel[a.assetId!] })}>
+                  <span className={c('ck')}>{sel[a.assetId!] ? '✓' : ''}</span><i>{tIco(typeName(a.type))}</i>
+                  <div className={c('eb')}><b>{typeName(a.type)}</b><span>{a.brandModel}</span><small>{a.tag}{a.spec ? ` · ${a.spec}` : ''}</small></div>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : <div className={c('eempty')}>You don’t hold any items, so there is nothing to choose here. Go back and pick “New item”.</div>;
+      }
+    } else if (step === 2) {
+      const R = REASONS[kind as 'new' | 'replace' | 'return'] ?? [];
+      body = (
+        <>
+          <label className={c('el')}>Why?</label>
+          <div className={c('echips')}>{R.map((x) => <button key={x} type="button" className={c('ec', d.why === x && 'on')} onClick={() => setD({ ...d, why: x })}>{x}</button>)}</div>
+          <label className={c('el')}>Anything else (optional)<textarea placeholder="Add a note for HR" maxLength={1000} value={d.txt ?? ''} onChange={(e) => setD({ ...d, txt: e.target.value })} /></label>
+          {kind === 'return' && (
+            <>
+              {picked.map((id) => (
+                <label key={id} className={c('el')}>Condition of {label(id)}
+                  <div className={c('eseg')}>
+                    {(['GOOD', 'DAMAGED'] as const).map((v) => <button key={v} type="button" className={c((d.cond?.[id] ?? 'GOOD') === v && 'on')} onClick={() => setD({ ...d, cond: { ...d.cond, [id]: v } })}>{v === 'GOOD' ? 'Good' : 'Damaged'}</button>)}
+                  </div>
+                </label>
+              ))}
+              {d.why === 'Leaving the company' && <div className={c('e2')}><label className={c('el')}>Last working day<input type="date" value={d.lwd ?? ''} onChange={(e) => setD({ ...d, lwd: e.target.value })} /></label></div>}
+            </>
+          )}
+          {(kind === 'new' || kind === 'replace') && (
+            <>
+              <div className={c('e2')}>
+                <label className={c('el')}>Needed by<input type="date" disabled className={c('off')} title={SCHEMA_NOTE} /></label>
+                <label className={c('el')}>How urgent?
+                  <div className={c('eseg')}>
+                    <button type="button" className={c(d.urg !== 'Urgent' && 'on')} onClick={() => setD({ ...d, urg: 'Normal' })}>Normal</button>
+                    <button type="button" className={c(d.urg === 'Urgent' && 'on')} onClick={() => setD({ ...d, urg: 'Urgent' })}>Urgent</button>
+                  </div>
+                </label>
+              </div>
+            </>
+          )}
+        </>
+      );
+    } else {
+      const kindName = EK.find((x) => x[0] === kind)?.[1] ?? '';
+      body = (
+        <>
+          <div className={c('erev')}>
+            <div className={c('ers')}>
+              <div><small>Request</small><b>{kindName}</b></div>
+              <div><small>Items</small><b>{picked.map(label).join(', ')}</b></div>
+              <div><small>Reason</small><b>{d.why ?? '—'}</b></div>
+              {(kind === 'new' || kind === 'replace') && <div><small>When</small><b>{d.urg === 'Urgent' ? 'Urgent' : 'Normal'}</b></div>}
+              {d.txt?.trim() && <div className={c('w')}><small>Note</small><b style={{ fontWeight: 500 }}>{d.txt.trim()}</b></div>}
+              <div className={c('w')}><small>Goes to</small><b>HR{handler ? ` (${handler})` : ''}</b></div>
+            </div>
+            <div className={c('esig')}>
+              <label className={c('el')}>Your signature</label>
+              <div className={c('eseg')}><Locked className="on">Draw</Locked><Locked>Upload</Locked><Locked>Sign on paper later</Locked></div>
+              <div><canvas width={520} height={140} className={c('off')} aria-label="Signature (not available yet)" /><div className={c('ecv')}><span>Signing in Apex needs the approved schema change.</span></div></div>
+            </div>
+          </div>
+          <p className={c('ehint')}>HR gets this in Requests and movements and decides it there; you see each step under My requests.</p>
+        </>
+      );
+    }
+    const navNote = step === 0
+      ? 'Repair, Give to a colleague and Lost or stolen open after the approved schema change.'
+      : step === 2 && (kind === 'new' || kind === 'replace') ? '“Needed by” needs the approved schema change.' : '';
+    return (
+      <section className={c('ecard')}>
+        <div className={c('esteps')}>{st.map((x, k) => <div key={x} className={c('es', k === step && 'on', k < step && 'done')}><i>{k < step ? '✓' : k + 1}</i><span>{x}</span></div>)}</div>
+        <div>{body}</div>
+        {err && <p role="alert" className={c('enote')} style={{ color: 'var(--alert)', fontWeight: 600 }}>{err}</p>}
+        <div className={c('enav')}>
+          {navNote && <span className={c('enote')} style={{ margin: '0 auto 0 0', alignSelf: 'center' }}>{navNote}</span>}
+          {step > 0 && <button type="button" className={c('eb2')} onClick={() => setStep(step - 1)}>Back</button>}
+          <button type="button" className={c('eb1')} disabled={!valid || busy} onClick={() => (step === 3 ? send() : setStep(step + 1))}>{step === 3 ? (busy ? 'Sending…' : 'Send request') : 'Next'}</button>
+        </div>
+      </section>
+    );
+  };
+
+  return (
+    <div className={c('emp')}>
+      {top && (
+        <header className={c('etop')}>
+          <div className={c('ebr')}><i><svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2"><path d="M5 20V10M12 20V4M19 20v-7" /></svg></i><b>Apex OS</b><span>My assets</span></div>
+        </header>
+      )}
+      <div className={c('emain')}>
+        <section className={c('ehero')}>
+          <div className={c('eid')}><b>{me.name}</b><span>{meLine}</span><span>Manager: {me.manager || '—'}</span></div>
+          <nav className={c('etabs')} aria-label="My assets">
+            <button type="button" className={c(tab === 'raise' && 'on')} aria-pressed={tab === 'raise'} onClick={() => setTab('raise')}>Raise a request</button>
+            <button type="button" className={c(tab === 'mine' && 'on')} aria-pressed={tab === 'mine'} onClick={() => setTab('mine')}>What I have</button>
+            <button type="button" className={c(tab === 'reqs' && 'on')} aria-pressed={tab === 'reqs'} onClick={() => setTab('reqs')}>My requests <span className={c('enum')}>{pending || ''}</span></button>
+          </nav>
+        </section>
+
+        {tab === 'raise' && raise()}
+
+        {tab === 'mine' && (
+          <section className={c('ecard')}>
+            <div className={c('eh')}><h2>What I have</h2><span>{items.length} item{items.length === 1 ? '' : 's'} with you today</span></div>
+            {items.length ? (
+              <div className={c('egrid')}>
+                {items.map((a) => (
+                  <div key={a.tag} className={c('eitem', a.inRepair && 'rp')}>
+                    <i>{tIco(typeName(a.type))}</i>
+                    <div className={c('eb')}>
+                      <b>{typeName(a.type)}</b><span>{a.brandModel}</span><small>{a.tag}{a.spec ? ` · ${a.spec}` : ''}</small>
+                      <small>With you since {a.since ?? '—'}{a.inRepair ? <> · <b>in repair</b></> : null}</small>
+                    </div>
+                    <div className={c('ea')}>
+                      <Locked>Report problem</Locked>
+                      {a.assetId && !a.inRepair ? <button type="button" onClick={() => quick('replace', a.assetId!)}>Replace</button> : <Locked>Replace</Locked>}
+                      {a.assetId && !a.inRepair ? <button type="button" onClick={() => quick('return', a.assetId!)}>Return</button> : <Locked>Return</Locked>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : <div className={c('eempty')}>Nothing with you yet. Use “Raise a request” to ask for what you need.</div>}
+          </section>
+        )}
+
+        {tab === 'reqs' && (
+          <section className={c('ecard')}>
+            <div className={c('eh')}><h2>My requests</h2><span>{requests.length} request{requests.length === 1 ? '' : 's'}</span></div>
+            {requests.length ? (
+              <>
+                {requests.map((q) => {
+                  const rej = q.state === 'r';
+                  const stage = q.state === 'd' ? 5 : q.state === 'a' ? 3 : 1;
+                  return (
+                    <div key={q.id} className={c('ereq')}>
+                      <div className={c('erh')}>
+                        <div><b>{q.kind}</b> · {q.items.join(', ')}<small>{q.id} · {q.daysAgo ? `${q.daysAgo} day${q.daysAgo === 1 ? '' : 's'} ago` : 'today'}{q.urgent ? <> · <b style={{ color: 'var(--alert)' }}>Urgent</b></> : null}</small></div>
+                        <span className={c('est', rej ? 'r' : stage >= 4 && 'd')}>{rej ? 'Not approved' : STAGES[stage - 1]}</span>
+                      </div>
+                      <div className={c('etl')}>
+                        {STAGES.map((x, k) => (
+                          // No manager step exists yet: that dot never lights up.
+                          <div key={x} className={c(rej && k >= stage ? 'x' : k < stage && k !== 1 && 'on')} title={k === 1 ? SCHEMA_NOTE : undefined}><i /><span>{x}</span></div>
+                        ))}
+                      </div>
+                      {q.reason && <div className={c('erm')}>{q.reason}{rej && q.hrNote ? <><br /><b>HR:</b> {q.hrNote}</> : null}</div>}
+                      <div className={c('era')}>
+                        <Locked>Download form</Locked>
+                        {q.state === 'p' && <Locked className="ecx">Cancel</Locked>}
+                      </div>
+                    </div>
+                  );
+                })}
+                <p className={c('enote')}>Download form and Cancel need the approved schema change.</p>
+              </>
+            ) : <div className={c('eempty')}>No requests yet.</div>}
+          </section>
+        )}
+
+        <p className={c('efoot')}>Requests sent here appear for HR in Assets → Requests and movements; HR’s decisions show up here under My requests.</p>
+      </div>
+      <div className={c('eToast', !!toast && 'on')} role="status">{toast}</div>
+    </div>
+  );
+}
+
+/* ── live data ── */
+const fd = (v?: string | null) => (v ? new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }).format(new Date(v)) : null);
+const KIND_LABEL: Record<string, string> = { ASSET_REQUEST: 'New', ASSET_REPLACEMENT: 'Replacement', ASSET_RETURN: 'Return', REPAIR: 'Repair' };
+
+/** Maps the stored request rows to what the page shows. Exported for the tests. */
+export function toMyReqs(rows: MyRequestRow[], now = Date.now()): MyReq[] {
+  return rows.map((q) => {
+    const list = Array.isArray(q.requestedItems) ? (q.requestedItems as Array<{ assetType?: string; quantity?: number; assetCode?: string }>) : [];
+    const items = list.length
+      ? list.map((i) => (i.assetType ? `${(i.quantity ?? 1) > 1 ? `${i.quantity} × ` : ''}${typeName(i.assetType)}` : i.assetCode ?? 'Item'))
+      : [q.requestedAssetType ? typeName(q.requestedAssetType) : 'Item'];
+    const st = q.status.toUpperCase();
+    const state: MyReq['state'] = st === 'REJECTED' ? 'r' : ['FULFILLED', 'CLOSED', 'COMPLETED', 'DONE'].includes(st) ? 'd' : ['APPROVED', 'ACCEPTED', 'PARTIAL'].includes(st) ? 'a' : 'p';
+    return {
+      id: q.requestCode, kind: KIND_LABEL[q.requestType] ?? typeName(q.requestType), items,
+      daysAgo: Math.max(0, Math.floor((now - new Date(q.createdAt).getTime()) / 86_400_000)),
+      urgent: ['URGENT', 'HIGH'].includes((q.priority ?? '').toUpperCase()), state, reason: q.reason, hrNote: q.adminRemark,
+    };
+  });
+}
+
+export function MyAssets() {
+  const client = useQueryClient();
+  const { user, hasHydrated } = useAuthStore();
+  const u = (user ?? {}) as { id?: string; name?: string; designation?: string | null; employeeId?: string | null; reportingManager?: string | null; department?: { name?: string } | null };
+  const me = u.id ?? '';
+  const base = { retry: false, staleTime: 30_000, meta: { persist: false } } as const;
+  const alloc = useQuery({ ...base, queryKey: ['my-assets', 'items', me], queryFn: () => myAssetsApi.allocations(me), enabled: hasHydrated && !!me });
+  const reqs = useQuery({ ...base, queryKey: ['my-assets', 'requests'], queryFn: myAssetsApi.requests, enabled: hasHydrated });
+  const opts = useQuery({ ...base, queryKey: ['my-assets', 'options'], queryFn: myAssetsApi.options, enabled: hasHydrated });
+
+  if (alloc.isLoading || reqs.isLoading || opts.isLoading || !hasHydrated) return <div className={c('emp')}><div className={c('emain')}><p className={c('ehint')}>Loading your assets…</p></div></div>;
+  if (alloc.isError || reqs.isError) return <div className={c('emp')}><div className={c('emain')}><div className={c('eempty')}>Your assets could not load. Try again later.</div></div></div>;
+
+  const data: MyAssetsData = {
+    me: { name: u.name ?? '—', designation: u.designation ?? null, department: u.department?.name ?? null, employeeCode: u.employeeId ?? null, manager: u.reportingManager ?? null },
+    items: (alloc.data ?? []).map((a) => ({
+      assetId: a.asset?.id ?? null, tag: a.asset?.assetCode ?? '—', type: a.asset?.assetType?.name ?? 'Item', brandModel: a.asset?.brandModel ?? '—',
+      spec: a.asset?.specification ?? null, since: fd(a.fromDate), inRepair: a.asset?.status === 'IN_REPAIR',
+    })),
+    types: opts.data?.types ?? [],
+    handler: opts.data?.handlerName ?? null,
+    requests: toMyReqs(reqs.data ?? []),
+  };
+  return (
+    <MyAssetsView
+      data={data}
+      onSend={async (body) => {
+        const out = await myAssetsApi.raise(body);
+        await client.invalidateQueries({ queryKey: ['my-assets'] });
+        return out;
+      }}
+    />
+  );
+}
