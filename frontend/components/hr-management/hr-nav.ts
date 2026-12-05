@@ -70,3 +70,43 @@ export function splitSelfService<T extends { href: string }>(
     selfService: [myAttendance ?? { href: MY_ATTENDANCE_HREF, label: 'My Attendance', icon: CalendarCheck }, myAssets],
   };
 }
+
+// ── Retiring the old pages (behind analytics.hrManagement) ─────────────────
+// With the master switch on, the five pages HR Management replaces leave the
+// sidebar and their URLs open the matching HR Management tab or view. The old
+// page code stays in place (hidden, not deleted); switching off restores it.
+
+/** Sidebar hrefs of the retired pages: My Team, Analytics, Attendance Console, Inventory Management, Insights. */
+export const RETIRED_HREFS = ['/team', '/analytics', '/attendance/admin', '/assets', '/insights'] as const;
+
+const retiring = (access: HrAccess | null | undefined) => access?.retireOldPages === true;
+
+/** The items with the retired pages removed when the switch is on; unchanged otherwise. */
+export function withoutRetired<T extends { href: string }>(items: T[], access: HrAccess | null | undefined): T[] {
+  if (!retiring(access)) return items;
+  return items.filter((i) => !(RETIRED_HREFS as readonly string[]).includes(i.href));
+}
+
+const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
+
+/**
+ * Where a retired page's URL should go, or null to stay. A matching tab the
+ * person may open wins; otherwise HR Management if they see it, else Home.
+ */
+export function retiredRedirectTarget(pathname: string, search: string, access: HrAccess | null | undefined): string | null {
+  if (!retiring(access)) return null;
+  const tabs = access!.tabs ?? { people: false, attendance: false, assets: false };
+  const home = access!.visible ? HR_BASE : '/dashboard';
+  const tab = (key: HrTab, hash = '') => (tabs[key] ? `${HR_BASE}/${key}${hash}` : home);
+  if (pathname === '/attendance/admin') {
+    const t = new URLSearchParams(search).get('tab');
+    return tab('attendance', t === 'reviews' ? '#requests' : t === 'attendance' ? '#daily' : '');
+  }
+  if (under(pathname, '/attendance/reviews')) return tab('attendance', '#requests');
+  if (under(pathname, '/assets')) return tab('assets', '#register');
+  if (under(pathname, '/asset-forms')) return tab('assets', '#requests');
+  if (under(pathname, '/team')) return tab('people');
+  if (under(pathname, '/insights')) return home;
+  if (pathname === '/analytics') return home;
+  return null;
+}

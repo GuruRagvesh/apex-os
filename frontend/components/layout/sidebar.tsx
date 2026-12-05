@@ -23,7 +23,7 @@ import { markDeliberateSignOut } from '@/lib/return-path';
 import { useInsightsAccess } from '@/components/insights/use-insights-access';
 import { insightsNavItem } from '@/components/insights/insights-nav';
 import { useHrAccess } from '@/components/hr-management/use-hr-access';
-import { HR_BASE, hrManagementNavItem, splitSelfService } from '@/components/hr-management/hr-nav';
+import { HR_BASE, hrManagementNavItem, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -242,8 +242,14 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   const scopedMainNav = BASE_NAV.filter((item) => item.href !== '/departments' || showScopedDepartments);
   // My assets switched on: My attendance moves from Main to Self-service. Off: Main is unchanged.
   const { main: mainNav, selfService: selfServiceNav } = splitSelfService(scopedMainNav, hrAccess);
-  const showTeam      = isTeamLead;
-  const showReports   = isTeamLead;
+  // analytics.hrManagement on: My Team, Analytics, Attendance Console, Inventory
+  // Management and Insights leave the sidebar (their URLs redirect). Off: unchanged.
+  const teamNav       = withoutRetired(TEAMLEAD_NAV, hrAccess);
+  const managerNav    = withoutRetired(MANAGER_NAV, hrAccess);
+  const adminNav      = withoutRetired(ADMIN_NAV, hrAccess);
+  const mainExtra     = insightsItem ? withoutRetired([insightsItem], hrAccess) : [];
+  const showTeam      = isTeamLead && teamNav.length > 0;
+  const showReports   = isTeamLead && managerNav.length > 0;
   const showAdminSect = isAdmin;
 
   // Workspace module switcher (HRMS / Sales CRM) — separate "rooms" from the main
@@ -478,13 +484,13 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
       <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
         <SectionLabel>Main</SectionLabel>
 
-        {(insightsItem ? [...mainNav, insightsItem] : mainNav).map((item) => <NavItem key={item.href} {...item} />)}
+        {[...mainNav, ...mainExtra].map((item) => <NavItem key={item.href} {...item} />)}
 
         {/* Team — team leads and above */}
         {showTeam && (
           <>
             <SectionLabel>Team</SectionLabel>
-            {TEAMLEAD_NAV.map((item) => <NavItem key={item.href} {...item} />)}
+            {teamNav.map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 
@@ -493,7 +499,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
           <>
             <SectionLabel>Analytics</SectionLabel>
             {hrItem && <NavItem key={hrItem.href} {...hrItem} />}
-            {showReports && MANAGER_NAV.map((item) => <NavItem key={item.href} {...item} />)}
+            {showReports && managerNav.map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 
@@ -509,7 +515,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         {showAdminSect && (
           <>
             <SectionLabel>Admin</SectionLabel>
-            {ADMIN_NAV.map((item) => <NavItem key={item.href} {...item} />)}
+            {adminNav.map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 

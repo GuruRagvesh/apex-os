@@ -126,8 +126,14 @@ describe('HR access: what the sidebar may show', () => {
         scope: expect.any(String),
         tabs: { people: false, attendance: false, assets: false },
         selfService: { myAssets: false },
+        retireOldPages: false,
       });
     }
+  });
+
+  it('the old pages retire only with the main switch, for everyone', async () => {
+    expect((await access({ ...ALL_ON, 'analytics.hrManagement': false }).access(SUPER)).retireOldPages).toBe(false);
+    for (const viewer of [SUPER, MANAGER, EMPLOYEE]) expect((await access({ ...ALL_OFF, 'analytics.hrManagement': true }).access(viewer)).retireOldPages).toBe(true);
   });
 
   it('tab switches without the main switch show nothing', async () => {
@@ -149,6 +155,7 @@ describe('HR access: what the sidebar may show', () => {
         scope: 'NONE',
         tabs: { people: false, attendance: false, assets: false },
         selfService: { myAssets: true },
+        retireOldPages: true,
       });
     }
   });
@@ -160,6 +167,7 @@ describe('HR access: what the sidebar may show', () => {
         scope: kind,
         tabs: { people: true, attendance: true, assets: true },
         selfService: { myAssets: true },
+        retireOldPages: true,
       });
     }
   });

@@ -8,6 +8,7 @@ import { applyDisplayPreferences, readAppearancePreference, resolveTheme } from 
 import { settingsApi } from '@/lib/api';
 import { loginUrlFor } from '@/lib/return-path';
 import { Sidebar } from '@/components/layout/sidebar';
+import { RetiredPageRedirect } from '@/components/hr-management/retired-page-redirect';
 import { TopBar } from '@/components/layout/topbar';
 import { PageCrumbProvider } from '@apex/shared-ui';
 import { LoginUnreadPanel } from '@/components/notifications/LoginUnreadPanel';
@@ -190,6 +191,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex h-screen overflow-hidden" style={{ backgroundColor: 'var(--bg-primary)' }}>
+      <RetiredPageRedirect />
       <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         <TopBar onOpenMenu={() => setMobileNavOpen(true)} menuOpen={mobileNavOpen} />

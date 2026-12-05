@@ -11,6 +11,8 @@ export interface HrAccess {
   scope: HrScopeKind;
   tabs: Record<HrTab, boolean>;
   selfService: { myAssets: boolean };
+  /** analytics.hrManagement is on: the five old pages leave the sidebar and redirect. */
+  retireOldPages?: boolean;
 }
 
 /** GET /hr-analytics/tabs/:tab (PR 1 placeholder). */
