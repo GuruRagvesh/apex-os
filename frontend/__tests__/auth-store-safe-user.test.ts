@@ -1,4 +1,6 @@
-import { SAFE_USER_KEYS, safeUser, useAuthStore } from '@/store/auth.store';
+import { useAuthStore } from '@apex/core-identity';
+
+const SAFE = ['id', 'email', 'name', 'avatar', 'photoUrl', 'bio', 'designation', 'position', 'mustChangePassword', 'isActive', 'roleId', 'departmentId', 'employeeId', 'reportingManager', 'currentStatus', 'role', 'department'];
 
 const leaked = {
   id: 'u1', email: 'person@integration.invalid', name: 'Test Person', designation: 'Analyst', position: 'Analyst',
@@ -11,12 +13,13 @@ const SENSITIVE = ['ctcAnnual', 'basicSalary', 'bankName', 'accountNumber', 'ifs
 describe('auth store keeps only safe user fields', () => {
   beforeEach(() => { localStorage.clear(); useAuthStore.setState({ user: null, token: null, isAuthenticated: false }); });
 
-  it('safeUser drops pay, bank, ID and personal fields and trims role and department', () => {
-    const out: any = safeUser(leaked);
+  it('drops pay, bank, ID and personal fields and trims role and department', () => {
+    useAuthStore.getState().setAuth(leaked as any, 'token');
+    const out: any = useAuthStore.getState().user;
     for (const k of SENSITIVE) expect(out).not.toHaveProperty(k);
     expect(out.role).toEqual({ id: 'r1', name: 'EMPLOYEE', level: 5 });
     expect(out.department).toEqual({ id: 'd1', name: 'Ops', color: '#10b981' });
-    for (const k of Object.keys(out)) expect(SAFE_USER_KEYS as readonly string[]).toContain(k);
+    for (const k of Object.keys(out)) expect(SAFE).toContain(k);
   });
 
   it('setAuth and updateUser never store them, and the saved copy has none', () => {
