@@ -1,5 +1,5 @@
-import { HrTabPlaceholder } from '@/components/hr-management/hr-tab-placeholder';
+import { AttendanceTab } from '@/components/hr-management/attendance/attendance-tab';
 
 export default function HrAttendancePage() {
-  return <HrTabPlaceholder tab="attendance" />;
+  return <AttendanceTab />;
 }

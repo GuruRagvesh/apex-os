@@ -1,105 +1,147 @@
-/* HR Management: emerald theme from the owner's designs (hr-people.html),
+/* HR Management: the owner's design (docs/design/hr-management/hr-people.html),
    scoped to this area only. The app-wide stylesheet is not changed. */
 .root {
-  --hr-brand: #0b7a58;
-  --hr-brand-deep: #053f30;
-  --hr-brand-soft: #e7f4ee;
-  --hr-accent: #3fb58c;
-  --hr-page: #f6f7f3;
-  --hr-card: #ffffff;
-  --hr-line: #d3e3db;
-  --hr-text: #0c0f0e;
-  --hr-muted: #3e4541;
+  /* Design tokens. The --hr-* names are kept for the PR 1 pieces that use them. */
+  --panel: #000;
+  --brand: #0b7a58;
+  --brand-soft: #e7f4ee;
+  --accent: #3fb58c;
+  --h1: #070a09;
+  --h2: #053f30;
+  --h3: #0b7a58;
+  --h4: #3fb58c;
+  --s1: #054a37;
+  --s2: #0f8a63;
+  --s3: #57c39b;
+  --s4: #3a3f3c;
+  --s5: #a9dcc6;
+  --s6: #d4d9d6;
+  --page: #f6f7f3;
+  --card: #fff;
+  --text: #0c0f0e;
+  --muted: #3e4541;
+  --faint: #565e5a;
+  --line: #d3e3db;
+  --line2: #e4eae6;
+  --head: #f4f6f4;
+  --alert: #d93f44;
+  --alert-soft: #fdeeee;
+  --r: 14px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --hr-brand: var(--brand);
+  --hr-brand-deep: var(--h2);
+  --hr-brand-soft: var(--brand-soft);
+  --hr-accent: var(--accent);
+  --hr-page: var(--page);
+  --hr-card: var(--card);
+  --hr-line: var(--line);
+  --hr-text: var(--text);
+  --hr-muted: var(--muted);
 
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  width: 100%;
-  max-width: 1600px;
-  margin: 0 auto;
-  padding: 16px;
-  border-radius: 20px;
-  background: var(--hr-page);
-  color: var(--hr-text);
   min-width: 0;
+  color: var(--text);
+  font: 400 13.5px/1.45 var(--hr-font), Inter, 'Segoe UI', system-ui, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
-.header {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
+/* The app sets a font on every element; inside HR Management the design's font wins. */
+.root,
+.root * {
+  font-family: var(--hr-font), Inter, 'Segoe UI', system-ui, Arial, sans-serif;
 }
 
-.breadcrumb {
+.root *,
+.root *::before,
+.root *::after {
+  box-sizing: border-box;
+}
+
+.root :where(button, input, select) {
+  font: inherit;
+  color: inherit;
+}
+
+/* Green header */
+.hero {
+  position: relative;
+  border-radius: 18px;
+  padding: 18px 22px 22px;
+  color: #fff;
+  background: linear-gradient(105deg, var(--h1), var(--h2) 45%, var(--h3) 80%, var(--h4));
+}
+
+.top {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--hr-muted);
+  justify-content: space-between;
+  gap: 16px;
 }
 
-.breadcrumb a {
-  color: var(--hr-muted);
-  text-decoration: none;
+.crumb {
+  font-size: 11.5px;
+  color: #a9dcc6;
+  font-weight: 500;
+  letter-spacing: 0.02em;
 }
 
-.breadcrumb a:hover {
-  color: var(--hr-brand);
+.ttl {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
 }
 
-.title {
-  font-size: 26px;
+.ttl h1 {
+  margin: 2px 0 0;
+  font-size: 22px;
   font-weight: 700;
-  color: var(--hr-brand-deep);
-  line-height: 1.2;
+  letter-spacing: -0.01em;
+  line-height: 1.45;
+  color: #fff;
 }
 
 .tabs {
-  display: inline-flex;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--hr-line);
-  border-radius: 999px;
-  background: var(--hr-card);
-  width: max-content;
-  max-width: 100%;
-  overflow-x: auto;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 28%);
+  border: 1px solid rgb(255 255 255 / 12%);
 }
 
-.tab {
-  padding: 6px 16px;
-  border-radius: 999px;
-  font-size: 14px;
+.tabs a {
+  border: 0;
+  background: transparent;
+  color: rgb(255 255 255 / 78%);
   font-weight: 600;
-  color: var(--hr-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 6px 14px;
+  border-radius: 7px;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background 0.2s, color 0.2s;
 }
 
-.tab:hover {
-  color: var(--hr-brand);
+.tabs a:hover {
+  color: #fff;
 }
 
-.tabActive {
-  background: var(--hr-brand);
-  color: #ffffff;
+.tabs a.on {
+  background: #fff;
+  color: var(--s1);
 }
 
-.tabActive:hover {
-  color: #ffffff;
-}
-
-.tab:focus-visible {
-  outline: 2px solid var(--hr-accent);
+.tabs a:focus-visible {
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
+/* Placeholder tabs (PR 1) */
 .card {
-  border: 1px solid var(--hr-line);
-  border-radius: 16px;
-  background: var(--hr-card);
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--card);
   padding: 24px;
   min-width: 0;
 }
@@ -107,11 +149,11 @@
 .cardTitle {
   font-size: 18px;
   font-weight: 700;
-  color: var(--hr-brand-deep);
+  color: var(--h2);
 }
 
 .muted {
-  color: var(--hr-muted);
+  color: var(--muted);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -122,8 +164,8 @@
   gap: 6px;
   padding: 2px 10px;
   border-radius: 999px;
-  background: var(--hr-brand-soft);
-  color: var(--hr-brand);
+  background: var(--brand-soft);
+  color: var(--brand);
   font-size: 13px;
   font-weight: 600;
 }
@@ -131,13 +173,42 @@
 .list {
   margin: 12px 0 0;
   padding-left: 18px;
-  color: var(--hr-muted);
+  color: var(--muted);
   font-size: 14px;
   line-height: 1.7;
 }
 
+@media (max-width: 1024px) {
+  .top {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 720px) {
+  .hero {
+    padding: 14px;
+    border-radius: 14px;
+  }
+
+  .tabs {
+    width: 100%;
+  }
+
+  .tabs a {
+    flex: 1;
+    padding: 7px 6px;
+    text-align: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .ttl h1 {
+    font-size: 20px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .tab {
+  .tabs a {
     transition: none;
   }
 }

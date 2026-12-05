@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { PrismaService } from '../../../prisma/prisma.service';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
 import type { FeatureFlag, FeatureFlagMap } from '../feature-flags/feature-flags.definitions';
-import { HrScopeService, type HrScopeKind } from './hr-scope.service';
+import { HrScopeService, type HrScope, type HrScopeKind } from './hr-scope.service';
 
 export const HR_TABS = ['people', 'attendance', 'assets'] as const;
 export type HrTab = (typeof HR_TABS)[number];
@@ -58,13 +58,23 @@ export class HrAccessService {
   }
 
   async tab(viewer: any, tab: HrTab): Promise<HrTabView> {
+    const scope = await this.assertTab(viewer, tab);
+    const peopleInScope = await this.prisma.user.count({ where: this.scope.userWhere(scope) });
+    return { tab, scope: scope.kind, peopleInScope };
+  }
+
+  /**
+   * The gate every HR Management tab endpoint passes first: 404 while the tab
+   * is switched off (as if it did not exist), 403 for employees and interns,
+   * otherwise the viewer's scope.
+   */
+  async assertTab(viewer: any, tab: HrTab): Promise<Exclude<HrScope, { kind: 'NONE' }>> {
     if (!isTab(tab)) throw new NotFoundException();
     const flags = await this.flags.getAll();
     if (!this.tabOn(flags, tab)) throw new NotFoundException();
     const scope = await this.scope.resolve(viewer);
     if (scope.kind === 'NONE') throw new ForbiddenException('HR Management is for team leads, managers, HR and admins.');
-    const peopleInScope = await this.prisma.user.count({ where: this.scope.userWhere(scope) });
-    return { tab, scope: scope.kind, peopleInScope };
+    return scope;
   }
 
   private tabOn(flags: FeatureFlagMap, tab: HrTab): boolean {

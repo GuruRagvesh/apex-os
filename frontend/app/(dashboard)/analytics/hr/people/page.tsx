@@ -1,5 +1,5 @@
-import { HrTabPlaceholder } from '@/components/hr-management/hr-tab-placeholder';
+import { PeopleTab } from '@/components/hr-management/people/people-tab';
 
 export default function HrPeoplePage() {
-  return <HrTabPlaceholder tab="people" />;
+  return <PeopleTab />;
 }
