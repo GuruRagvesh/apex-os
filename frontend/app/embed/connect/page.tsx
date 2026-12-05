@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useAuthStore } from '@/store/auth.store';
+import { useAuthStore } from '@apex/core-identity';
 import { loginUrlFor } from '@/lib/return-path';
 import { sendEmbedSession } from '@/components/workday/widget/embed-session';
 

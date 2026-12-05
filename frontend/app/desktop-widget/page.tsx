@@ -2,7 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuthStore } from '@/store/auth.store';
+import { useAuthStore } from '@apex/core-identity';
 import { loginUrlFor } from '@/lib/return-path';
 import { DesktopWorkdayWidget } from '@/components/workday/widget/WorkdayWidget';
 import { desktopBridge } from '@/components/workday/widget/desktop-bridge';

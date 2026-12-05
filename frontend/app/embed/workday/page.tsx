@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useAuthStore } from '@/store/auth.store';
+import { useAuthStore } from '@apex/core-identity';
 import { getMyAttendanceTodayV2 } from '@/components/attendance-v2/my-attendance-v2-api';
 import { SmokeTimer } from '@/components/workday/widget/SmokeTimer';
 import { SMOKE_STYLE } from '@/components/workday/widget/smoke-renderer';
