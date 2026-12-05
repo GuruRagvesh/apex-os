@@ -53,6 +53,15 @@ describe('Phase 3 connected frontend contract', () => {
     expect(legacyRoute).toContain("redirect(`/attendance/admin?");
   });
 
+  it('hands review links on to HR Attendance → Requests only when that switch is on', () => {
+    const workspace = source('frontend/components/attendance/AttendanceConsoleWorkspace.tsx');
+    expect(workspace).toContain('useReviewsHandOff(openedOn)');
+    const handOff = source('frontend/components/hr-management/reviews-hand-off.ts');
+    expect(handOff).toContain("input.initialTab !== 'reviews' || input.reload");
+    expect(handOff).toContain('input.attendanceOn === true ? HR_REQUESTS_HREF : null');
+    expect(handOff).toContain('#requests');
+  });
+
   it('personal balances show the single Annual pool, never a separate Emergency pool', () => {
     const api = source('frontend/components/attendance/leave-balance-api.ts');
     expect(api).toContain("PERSONAL_LEAVE_TYPES = ['ANNUAL']");
