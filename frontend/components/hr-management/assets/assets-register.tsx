@@ -11,8 +11,9 @@ import type { AssetsRegisterData, RegisterAssetRow } from './assets-types';
 import { AssetFormDialog, BackFromRepairDialog, IssueDialog, RepairDialog, ReturnDialog, StoryPanel } from './assets-dialogs';
 import { DASH, Locked, StatePill, cx, day, inr, todayIso } from './assets-ui';
 
-export const ADMIN_ONLY = 'Admins only until you approve HR access (proposal question 7)';
+export const ADMIN_ONLY = 'Admins only';
 const REGISTER_ONLY = 'HR or admins only';
+const STOCK_ONLY = 'HR or admins only';
 export const FORMS_LATER = 'Asset forms need the approved schema change';
 
 type Act = { kind: 'edit' | 'issue' | 'return' | 'repair' | 'back' | 'resolve' | 'story'; row: RegisterAssetRow };
@@ -23,10 +24,10 @@ export function rowActions(row: RegisterAssetRow, can: AssetsRegisterData['can']
   if (row.state === 'LEFT') return out;
   out.push({ kind: 'edit', label: 'Edit', locked: can.register ? undefined : REGISTER_ONLY });
   if (row.unclear && row.allocationId) out.push({ kind: 'resolve', label: 'Resolve', locked: can.register ? undefined : REGISTER_ONLY });
-  if (row.state === 'SPARE') out.push({ kind: 'issue', label: 'Issue', locked: can.adminActions ? undefined : ADMIN_ONLY });
-  if ((row.state === 'IN_USE' || row.state === 'WITH_LEAVER') && row.allocationId && !row.unclear) out.push({ kind: 'return', label: 'Return', locked: can.adminActions ? undefined : ADMIN_ONLY });
-  if (row.state === 'SPARE' || row.state === 'IN_USE') out.push({ kind: 'repair', label: 'Repair', locked: can.adminActions ? undefined : ADMIN_ONLY });
-  if (row.state === 'IN_REPAIR' && row.openRepairId) out.push({ kind: 'back', label: 'Back from repair', locked: can.adminActions ? undefined : ADMIN_ONLY });
+  if (row.state === 'SPARE') out.push({ kind: 'issue', label: 'Issue', locked: can.stockActions ? undefined : STOCK_ONLY });
+  if ((row.state === 'IN_USE' || row.state === 'WITH_LEAVER') && row.allocationId && !row.unclear) out.push({ kind: 'return', label: 'Return', locked: can.stockActions ? undefined : STOCK_ONLY });
+  if (row.state === 'SPARE' || row.state === 'IN_USE') out.push({ kind: 'repair', label: 'Repair', locked: can.stockActions ? undefined : STOCK_ONLY });
+  if (row.state === 'IN_REPAIR' && row.openRepairId) out.push({ kind: 'back', label: 'Back from repair', locked: can.stockActions ? undefined : STOCK_ONLY });
   return out;
 }
 

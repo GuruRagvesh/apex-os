@@ -8,8 +8,9 @@ import { ADMIN_ONLY, AssetsRegister, rowActions } from '../assets/assets-registe
 import { AssetsRequests, decideLock } from '../assets/assets-requests';
 import type { AssetRequestRow, AssetsCan, AssetsRegisterData, AssetsRequestsData, RegisterAssetRow } from '../assets/assets-types';
 
-const ADMIN: AssetsCan = { register: true, adminActions: true };
-const HR: AssetsCan = { register: true, adminActions: false };
+const ADMIN: AssetsCan = { register: true, stockActions: true, adminActions: true };
+const HR: AssetsCan = { register: true, stockActions: true, adminActions: false };
+const LOCKED: AssetsCan = { register: true, stockActions: false, adminActions: false };
 
 const row = (over: Partial<RegisterAssetRow> = {}): RegisterAssetRow => ({
   id: 'a-1', code: 'L001', typeId: 't-1', type: 'LAPTOP', brandModel: 'Dell 5420', specification: null, serial: null, ownership: 'OWNED', vendor: null,
@@ -27,27 +28,30 @@ describe('register row actions', () => {
     expect(kinds(row({ state: 'IN_USE', allocationId: 'al-1', unclear: true }), ADMIN)).toEqual(['story', 'edit', 'resolve', 'repair']);
     expect(kinds(row({ state: 'LEFT' }), ADMIN)).toEqual(['story']);
   });
-  it('HR without admin rights: Inventory /assets/* actions are greyed out, register actions stay open', () => {
-    expect(kinds(row(), HR)).toEqual(['story', 'edit', 'issue!', 'repair!']);
-    expect(kinds(row({ state: 'IN_USE', allocationId: 'al-1', unclear: true }), HR)).toEqual(['story', 'edit', 'resolve', 'repair!']);
-    expect(rowActions(row(), HR).find((a) => a.kind === 'issue')?.locked).toBe(ADMIN_ONLY);
+  it('HR without admin rights: issue, return and repair are open (question 7)', () => {
+    expect(kinds(row(), HR)).toEqual(['story', 'edit', 'issue', 'repair']);
+    expect(kinds(row({ state: 'IN_USE', allocationId: 'al-1', unclear: true }), HR)).toEqual(['story', 'edit', 'resolve', 'repair']);
+  });
+  it('without stock rights the actions are greyed out with the reason, not hidden', () => {
+    expect(kinds(row(), LOCKED)).toEqual(['story', 'edit', 'issue!', 'repair!']);
+    expect(rowActions(row(), LOCKED).find((a) => a.kind === 'issue')?.locked).toBe('HR or admins only');
   });
 });
 
 const REG: AssetsRegisterData = {
   view: 'asset', assets: [row(), row({ id: 'a-2', code: 'L002', state: 'IN_USE', allocationId: 'al-2', holder: { id: 'u-2', name: 'Ravi Test', department: 'Ops' }, since: '2026-11-02' })],
-  people: [], attentionCount: 0, total: 2, can: HR, types: [{ id: 't-1', label: 'LAPTOP', codePrefix: 'L' }],
+  people: [], attentionCount: 0, total: 2, can: LOCKED, types: [{ id: 't-1', label: 'LAPTOP', codePrefix: 'L' }],
 };
 const noop = () => undefined;
 
 describe('asset register', () => {
   it('shows greyed actions with the reason instead of hiding them, and "—" for no value', () => {
     render(<AssetsRegister data={REG} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
-    const issue = screen.getByRole('button', { name: `Issue (${ADMIN_ONLY})` });
+    const issue = screen.getByRole('button', { name: 'Issue (HR or admins only)' });
     expect(issue).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Edit L001' })).toBeEnabled();
     const r2 = screen.getByText('L002').closest('tr')!;
-    expect(within(r2).getByRole('button', { name: `Return (${ADMIN_ONLY})` })).toBeDisabled();
+    expect(within(r2).getByRole('button', { name: 'Return (HR or admins only)' })).toBeDisabled();
     expect(within(screen.getByText('L001').closest('tr')!).getAllByText('—').length).toBeGreaterThan(0);
     expect(screen.queryByText(/₹0/)).not.toBeInTheDocument();
   });

@@ -79,6 +79,7 @@ export const ASSETS_DESIGN_FIXTURE = {
   },
   "can": {
    "register": true,
+   "stockActions": true,
    "adminActions": false
   },
   "kpis": {
@@ -8278,6 +8279,7 @@ export const ASSETS_DESIGN_FIXTURE = {
   "total": 194,
   "can": {
    "register": true,
+   "stockActions": true,
    "adminActions": false
   },
   "types": [
@@ -8729,6 +8731,7 @@ export const ASSETS_DESIGN_FIXTURE = {
   ],
   "can": {
    "register": true,
+   "stockActions": true,
    "adminActions": false
   },
   "alertDays": 3

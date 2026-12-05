@@ -116,14 +116,14 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     expect(t.kpis.unassigned90).toBe(1);
     expect(t.kpis.monthlyRent.amount).toBe(500);
     expect(t.kpis.repairCost.amount).toBe(700);
-    expect(t.can).toEqual({ register: true, adminActions: true });
+    expect(t.can).toEqual({ register: true, stockActions: true, adminActions: true });
     expect(await rowCounts()).toEqual(before);
   });
 
   it('HR sees the company but not the admin-only actions', async () => {
     const t = await svc.analytics(viewer(P('hr')));
     expect(t.kpis.total).toBe(4);
-    expect(t.can).toEqual({ register: true, adminActions: false });
+    expect(t.can).toEqual({ register: true, stockActions: true, adminActions: false });
   });
 
   it('managers get 403 (manager step not approved), employees 403, switch off 404', async () => {

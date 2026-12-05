@@ -150,7 +150,8 @@ export class HrAssetsService {
 
   private can(viewer: any): AssetsCan {
     const role = typeof viewer?.role === 'string' ? viewer.role : viewer?.role?.name ?? '';
-    return { register: true, adminActions: ADMIN_ROLES.includes(role) };
+    // Everyone who reaches the tab is HR or an admin (company scope), so stock actions are open to all of them.
+    return { register: true, stockActions: true, adminActions: ADMIN_ROLES.includes(role) };
   }
 
   private filters(q: AssetsFilterDto) {

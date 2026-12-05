@@ -30,7 +30,9 @@ export interface AssetsFilterOptions {
 export interface AssetsCan {
   /** Add one asset, edit an asset, resolve an unclear record (HR flag or admin). */
   register: boolean;
-  /** Issue, return, repair, back from repair, new type, decide old-style requests (/assets/*: admins only today). */
+  /** Issue, return, repair, back from repair: HR flag or admin (question 7). */
+  stockActions: boolean;
+  /** New type and deciding old-style requests: admins only. */
   adminActions: boolean;
 }
 

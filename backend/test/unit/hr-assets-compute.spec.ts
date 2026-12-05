@@ -69,7 +69,7 @@ const WORLD: AssetWorld = {
   types: [{ id: 'tl', name: 'Laptop', codePrefix: 'L' }, { id: 'tm', name: 'Monitor', codePrefix: 'M' }],
   departments: [D1, D2],
 };
-const CAN = { register: true, adminActions: false };
+const CAN = { register: true, stockActions: true, adminActions: false };
 const tab = (over: Partial<TabInput> = {}) =>
   computeAssetsTab({
     ...WORLD,
