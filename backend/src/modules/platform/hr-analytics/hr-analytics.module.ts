@@ -5,6 +5,7 @@ import { HrAccessService } from './hr-access.service';
 import { HrScopeService } from './hr-scope.service';
 import { HrPeopleService } from './people/hr-people.service';
 import { HrAttendanceService } from './attendance/hr-attendance.service';
+import { HrAssetsService } from './assets/hr-assets.service';
 
 /**
  * Analytics → HR Management (People, Attendance, Assets). PR 1: access and
@@ -14,7 +15,7 @@ import { HrAttendanceService } from './attendance/hr-attendance.service';
 @Module({
   imports: [FeatureFlagsModule],
   controllers: [HrAnalyticsController],
-  providers: [HrScopeService, HrAccessService, HrPeopleService, HrAttendanceService],
+  providers: [HrScopeService, HrAccessService, HrPeopleService, HrAttendanceService, HrAssetsService],
   exports: [HrScopeService],
 })
 export class HrAnalyticsModule {}

@@ -153,14 +153,22 @@ describe('HR access: what the sidebar may show', () => {
     }
   });
 
-  it('all on: company and team viewers see all three tabs', async () => {
+  it('all on: company viewers see all three tabs; team viewers see People and Attendance, not Assets (manager step not approved)', async () => {
     for (const [viewer, kind] of [[SUPER, 'COMPANY'], [ADMIN, 'COMPANY'], [HR_EMPLOYEE, 'COMPANY'], [MANAGER, 'TEAM'], [TEAM_LEAD, 'TEAM']] as const) {
       expect(await access(ALL_ON).access(viewer)).toEqual({
         visible: true,
         scope: kind,
-        tabs: { people: true, attendance: true, assets: true },
+        tabs: { people: true, attendance: true, assets: kind === 'COMPANY' },
         selfService: { myAssets: true },
       });
+    }
+  });
+
+  it('the Assets endpoint refuses managers and team leads (403) until the manager step is approved', async () => {
+    const service = new HrAccessService(flags(ALL_ON) as any, new HrScopeService(hierarchy() as any), counting() as any);
+    for (const viewer of [MANAGER, TEAM_LEAD]) {
+      await expect(service.assertTab(viewer, 'assets')).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.assertTab(viewer, 'people')).resolves.toMatchObject({ kind: 'TEAM' });
     }
   });
 });

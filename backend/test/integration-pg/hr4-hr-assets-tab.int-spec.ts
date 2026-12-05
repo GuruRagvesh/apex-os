@@ -1,0 +1,165 @@
+/**
+ * HR Management -> Assets against real PostgreSQL: the figures equal plain SQL
+ * counts of the stored rows, only HR and admins get in (managers 403 until the
+ * manager step is approved), the CSV is formula-safe, and nothing is written.
+ *
+ * "Today" is 2026-12-05. People (synthetic): ADM admin, HR employee with the
+ * HR flag, MGR manager, E1 employee, E2 employee who left on 2026-11-30.
+ * Items: L-1 held by E1, L-2 still held by E2 (a leaver), L-3 in repair,
+ * M-1 spare (returned by E1 in August), M-2 scrapped. One open asset ticket.
+ */
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { formatInTimeZone } from 'date-fns-tz';
+import { PrismaService } from '../../src/prisma/prisma.service';
+import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
+import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope.service';
+import { HrAccessService } from '../../src/modules/platform/hr-analytics/hr-access.service';
+import { HrAssetsService } from '../../src/modules/platform/hr-analytics/assets/hr-assets.service';
+import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
+import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
+
+const TODAY = '2026-12-05';
+const DA = 'd-hr4-alpha';
+const DB = 'd-hr4-beta';
+const P = (s: string) => `u-hr4-${s}`;
+const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
+const PEOPLE: Record<string, { name: string; role: string; dept: string; isHR?: boolean; left?: string }> = {
+  [P('adm')]: { name: 'Person Adm', role: 'ADMIN', dept: DA },
+  [P('hr')]: { name: 'Person Hr', role: 'EMPLOYEE', dept: DA, isHR: true },
+  [P('mgr')]: { name: 'Person Mgr', role: 'MANAGER', dept: DA },
+  [P('e1')]: { name: 'Person One', role: 'EMPLOYEE', dept: DA },
+  [P('e2')]: { name: 'Person Two', role: 'EMPLOYEE', dept: DB, left: '2026-11-30' },
+};
+
+describe('HR Management Assets tab (real PostgreSQL)', () => {
+  let prisma: PrismaService;
+  let svc: HrAssetsService;
+  const viewer = (id: string) => ({ id, role: { name: PEOPLE[id].role }, isHR: PEOPLE[id].isHR === true, departmentId: PEOPLE[id].dept });
+  const rowCounts = async () => ({
+    assets: await prisma.companyAsset.count(),
+    allocations: await prisma.assetAllocation.count(),
+    repairs: await prisma.assetRepair.count(),
+    requests: await prisma.assetRequest.count(),
+    audit: await prisma.assetAuditEvent.count(),
+    settings: await prisma.appSetting.count(),
+  });
+
+  beforeAll(async () => {
+    assertIsolatedDatabase();
+    prisma = new PrismaService();
+    await prisma.$connect();
+    await assertServerIdentity(prisma as any);
+    await prisma.$executeRawUnsafe(`
+      TRUNCATE TABLE asset_form_items, asset_forms, asset_audit_events, asset_requests, asset_repairs, asset_rental_payments, asset_allocations,
+        company_assets, asset_types, hierarchy_assignments, organization_reporting_lines, manager_dept_access, app_settings, users, roles, departments RESTART IDENTITY CASCADE
+    `);
+    await prisma.department.createMany({ data: [{ id: DA, name: 'HR4 Alpha' }, { id: DB, name: 'HR4 Beta' }] as any });
+    const roleIds: Record<string, string> = {};
+    for (const [name, level] of [['SUPER_ADMIN', 0], ['ADMIN', 1], ['MANAGER', 2], ['TEAM_LEAD', 3], ['EMPLOYEE', 4], ['INTERN', 5]] as const) {
+      roleIds[name] = (await prisma.role.create({ data: { id: `r-hr4-${name.toLowerCase()}`, name, level } as any })).id;
+    }
+    for (const [id, p] of Object.entries(PEOPLE)) {
+      await prisma.user.create({
+        data: {
+          id, roleId: roleIds[p.role], name: p.name, departmentId: p.dept, email: `${id}@integration.invalid`, password: 'x',
+          isHR: p.isHR === true, isActive: !p.left, joiningDate: d('2024-01-01'), lastWorkingDate: p.left ? d(p.left) : null, employmentType: 'Full-time',
+        } as any,
+      });
+    }
+    await prisma.assetType.createMany({ data: [{ id: 't-hr4-l', name: 'Laptop', codePrefix: 'L' }, { id: 't-hr4-m', name: 'Monitor', codePrefix: 'M' }] as any });
+    const asset = (id: string, code: string, typeId: string, status: string, extra: Record<string, unknown> = {}) =>
+      prisma.companyAsset.create({ data: { id, assetCode: code, assetTypeId: typeId, brandModel: code === 'M-1' ? '=CMD()' : 'Model X', ownership: 'OWNED', status, acquisitionDate: d('2025-01-01'), purchaseCost: 1000, ...extra } as any });
+    await asset('a-hr4-l1', 'L-1', 't-hr4-l', 'ALLOCATED');
+    await asset('a-hr4-l2', 'L-2', 't-hr4-l', 'ALLOCATED');
+    await asset('a-hr4-l3', 'L-3', 't-hr4-l', 'IN_REPAIR', { ownership: 'RENTED', purchaseCost: null, monthlyRent: 500 });
+    await asset('a-hr4-m1', 'M-1', 't-hr4-m', 'AVAILABLE');
+    await asset('a-hr4-m2', 'M-2', 't-hr4-m', 'SCRAPPED');
+    await prisma.assetAllocation.createMany({
+      data: [
+        { id: 'x-hr4-1', assetId: 'a-hr4-l1', employeeId: P('e1'), employeeName: 'Person One', fromDate: d('2026-05-01') },
+        { id: 'x-hr4-2', assetId: 'a-hr4-l2', employeeId: P('e2'), employeeName: 'Person Two', fromDate: d('2025-02-01') },
+        { id: 'x-hr4-3', assetId: 'a-hr4-m1', employeeId: P('e1'), employeeName: 'Person One', fromDate: d('2026-02-01'), toDate: d('2026-08-01'), returned: true },
+      ] as any,
+    });
+    await prisma.assetRepair.create({ data: { id: 'r-hr4-1', assetId: 'a-hr4-l3', brand: 'Model X', issues: 'Fan noise', reportedDate: d('2026-11-01'), estimatedCost: 700, status: 'IN_PROGRESS' } as any });
+    await prisma.assetRentalPayment.create({ data: { assetId: 'a-hr4-l3', periodMonth: d('2026-12-01'), monthlyRent: 500 } as any });
+    await prisma.assetRequest.create({
+      data: { id: 'q-hr4-1', requestCode: 'AR-HR4-1', requestType: 'NEW_ASSET', employeeId: P('e1'), employeeName: 'Person One', reason: 'Second screen', status: 'SUBMITTED', ticketId: 'tk-hr4-1', createdAt: new Date('2026-12-01T05:00:00Z') } as any,
+    });
+    await prisma.appSetting.create({ data: { key: 'feature_flags', value: { 'analytics.hrManagement': true, 'analytics.hrManagement.assets': true } } as any });
+
+    const hierarchy = new OperationalHierarchyScopeService(prisma);
+    const scope = new HrScopeService(hierarchy);
+    const access = new HrAccessService(new FeatureFlagsService(prisma), scope, prisma);
+    const tva = {
+      companyToday: () => TODAY,
+      companyTimezone: () => 'Asia/Kolkata',
+      financialYearBounds: () => ({ start: d('2026-04-01') }),
+      financialYearStartMonth: () => 4,
+      companyBusinessDate: (at: Date) => formatInTimeZone(at, 'Asia/Kolkata', 'yyyy-MM-dd'),
+      now: () => new Date(`${TODAY}T06:00:00Z`),
+    };
+    svc = new HrAssetsService(prisma, tva as any, access, scope);
+  });
+
+  afterAll(async () => {
+    await prisma?.$disconnect();
+  });
+
+  it('the cards equal plain SQL counts of the stored rows', async () => {
+    const before = await rowCounts();
+    const t = await svc.analytics(viewer(P('adm')));
+    const sql: any[] = await prisma.$queryRawUnsafe(`SELECT count(*)::int AS n FROM company_assets WHERE status NOT IN ('RETURNED_TO_VENDOR','SCRAPPED')`);
+    expect(t.kpis.total).toBe(sql[0].n);
+    expect([t.kpis.total, t.kpis.inUse, t.kpis.spare]).toEqual([4, 1, 1]);
+    expect(t.kpis.needsAttention).toMatchObject({ count: 2, inRepair: 1, withLeavers: 1, longRepairs: 1, damaged: null, missing: null });
+    expect(t.kpis.unassigned90).toBe(1);
+    expect(t.kpis.monthlyRent.amount).toBe(500);
+    expect(t.kpis.repairCost.amount).toBe(700);
+    expect(t.can).toEqual({ register: true, adminActions: true });
+    expect(await rowCounts()).toEqual(before);
+  });
+
+  it('HR sees the company but not the admin-only actions', async () => {
+    const t = await svc.analytics(viewer(P('hr')));
+    expect(t.kpis.total).toBe(4);
+    expect(t.can).toEqual({ register: true, adminActions: false });
+  });
+
+  it('managers get 403 (manager step not approved), employees 403, switch off 404', async () => {
+    await expect(svc.analytics(viewer(P('mgr')))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc.register(viewer(P('e1')))).rejects.toBeInstanceOf(ForbiddenException);
+    await prisma.appSetting.update({ where: { key: 'feature_flags' }, data: { value: { 'analytics.hrManagement': true } } as any });
+    try {
+      await expect(svc.analytics(viewer(P('adm')))).rejects.toBeInstanceOf(NotFoundException);
+    } finally {
+      await prisma.appSetting.update({ where: { key: 'feature_flags' }, data: { value: { 'analytics.hrManagement': true, 'analytics.hrManagement.assets': true } } as any });
+    }
+  });
+
+  it('register: holders matched to people, leaver marked, department filter', async () => {
+    const r = await svc.register(viewer(P('hr')), { view: 'person' });
+    expect(r.people.map((p) => [p.person.name, p.left, p.items.map((i) => i.code)])).toEqual([['Person One', false, ['L-1']], ['Person Two', true, ['L-2']]]);
+    const alpha = await svc.register(viewer(P('hr')), { departmentId: DA });
+    expect(alpha.assets.map((a) => a.code)).toEqual(['L-1']);
+  });
+
+  it('CSV: every stock row, no scrapped item, formula-safe', async () => {
+    const { body } = await svc.registerCsv(viewer(P('adm')));
+    const lines = body.trim().split('\r\n');
+    expect(lines).toHaveLength(1 + 4);
+    expect(body).toContain("'=CMD()");
+    expect(body).not.toContain('M-2,');
+  });
+
+  it('requests: the open ticket, decided through the ticket endpoint', async () => {
+    const q = await svc.requests(viewer(P('adm')));
+    expect(q.requests.map((r) => [r.code, r.open, r.via, r.waitingDays])).toEqual([['AR-HR4-1', true, 'ticket', 4]]);
+  });
+
+  it("one item's story", async () => {
+    const s = await svc.story(viewer(P('adm')), 'a-hr4-m1');
+    expect(s.events.map((e) => e.kind)).toEqual(['REGISTERED', 'GIVEN', 'RETURNED']);
+    await expect(svc.story(viewer(P('adm')), 'missing-id')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});

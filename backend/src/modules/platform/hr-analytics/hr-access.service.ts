@@ -28,6 +28,12 @@ export interface HrTabView {
   peopleInScope: number;
 }
 
+/**
+ * Tabs that need COMPANY scope. Assets: managers and team leads do not see it
+ * until the manager step of the Assets schema proposal is approved (owner, 5 Dec).
+ */
+const COMPANY_ONLY_TABS: readonly HrTab[] = ['assets'];
+
 const isTab = (value: unknown): value is HrTab => typeof value === 'string' && (HR_TABS as readonly string[]).includes(value);
 
 /**
@@ -48,7 +54,7 @@ export class HrAccessService {
   async access(viewer: any): Promise<HrAccessView> {
     const flags = await this.flags.getAll();
     const kind = this.scope.kindOf(viewer);
-    const tabs = Object.fromEntries(HR_TABS.map((t) => [t, this.tabOn(flags, t) && kind !== 'NONE'])) as Record<HrTab, boolean>;
+    const tabs = Object.fromEntries(HR_TABS.map((t) => [t, this.tabOn(flags, t) && kind !== 'NONE' && (kind === 'COMPANY' || !COMPANY_ONLY_TABS.includes(t))])) as Record<HrTab, boolean>;
     return {
       visible: HR_TABS.some((t) => tabs[t]),
       scope: kind,
@@ -74,6 +80,7 @@ export class HrAccessService {
     if (!this.tabOn(flags, tab)) throw new NotFoundException();
     const scope = await this.scope.resolve(viewer);
     if (scope.kind === 'NONE') throw new ForbiddenException('HR Management is for team leads, managers, HR and admins.');
+    if (scope.kind !== 'COMPANY' && COMPANY_ONLY_TABS.includes(tab)) throw new ForbiddenException('Assets is for HR and admins until the manager step is approved.');
     return scope;
   }
 
