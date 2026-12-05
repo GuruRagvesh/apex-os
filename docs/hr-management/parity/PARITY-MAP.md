@@ -31,6 +31,29 @@ Every **NO HOME** row is for you to decide. Nothing will be built or removed unt
 
 Each row below now ends with its decision: **HOME**, **Deferred → <dashboard>**, **Retired**, **Out of scope** or **Open: not decided**.
 
+## Overnight defaults for the 15 open rows (5 Dec 2026)
+
+Rule applied (owner's written default): build it when an existing endpoint and the same permission allow it; otherwise "Deferred → <future dashboard>", with the old code kept hidden, not deleted.
+
+| Page · row | Item | Decision | Why |
+|---|---|---|---|
+| Console 4 | Daily KPI "vs yesterday" delta | **Home exists: Daily register tiles** | The daily register endpoint already returns `vsYesterday` per tile and the tiles show it ("—" when the day before has no records). |
+| Console 6 | "Needs attention" list | **Deferred → HR Attendance follow-up** | No single existing endpoint returns this list at company or team scope; it would need new aggregation. Tiles keep the counts. |
+| Console 12 | Filter by the day a request is for | **Built** (`feat/hr-parity-defaults`) | Same requests endpoint and permission; rows now carry `forFrom`/`forTo`, and a "Request for" day picker keeps requests that cover the day. |
+| Console 16 | Sort by request date | **Built** (`feat/hr-parity-defaults`) | Same data; "Oldest first / Newest first" in the requests header. Rows are not paged, so the sort is exact. |
+| Console 19 | Creator confirms own recovery decision | **Deferred → Attendance imports/recovery follow-up** | Absent from the live Console too; manual recovery stays on `/attendance/import`. |
+| Console 36 | Held corrections and apply | **Deferred → HR Attendance follow-up** | No UI exists today; the server behaviour is unchanged. |
+| Console 37 | Unreported-absence decisions (3-day rule) | **Deferred → HR Attendance follow-up** | No UI exists today; the server rule keeps running. |
+| Console 38 | Evaluate / finalize a day | **Deferred → HR Attendance follow-up** | No UI exists today; the scheduled evaluation is unchanged. |
+| Inventory 19 | Import workbook | **Deferred → Assets import (later)** | Existing endpoints are admin-only with their own preview flow; the old screen stays in the code, hidden behind the retirement switch. |
+| Inventory 23 | Edit an allocation with reason | **Deferred → Assets follow-up** | Possible with the existing endpoint, but not built tonight; old code kept. |
+| Inventory 27 | Send again / cancel a waiting form | **Deferred → Assets forms builder** | Belongs to the forms builder, which needs the schema migration (not applied on staging tonight). |
+| Inventory 31 | Employee asks for one more asset | **Home: My assets → Request new** | Same ticket endpoint the employee already uses; no separate action needed. |
+| Inventory 33 | Automatic form reminders | **No UI needed** | The server reminder job keeps running unchanged. |
+| Inventory 34 | Who issues assets | **Issuer = the signed-in person** | The allocation flow already records who acted; no issuer list. |
+| Inventory 37 | Partial approval and extra items on a ticket | **Deferred → Assets follow-up** | Existing endpoint, but its UI lives on the retired Inventory page; kept in code, hidden. |
+
+
 ## How to read this
 
 - **New home**: the HR Management tab and view. Tabs: People, Attendance, Assets. Attendance views: Analytics, Daily register, Requests, Monthly register. Assets and My assets are only placeholders today.

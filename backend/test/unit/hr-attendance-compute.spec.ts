@@ -261,7 +261,7 @@ describe('HR Attendance: requests', () => {
   it('waiting requests, oldest first, with plain labels', () => {
     const r = computeRequests({ ...base, corrections, leaves });
     expect(r.rows.map((x) => x.id)).toEqual(['r3', 'r1', 'l1']);
-    expect(r.rows.find((x) => x.id === 'l1')).toMatchObject({ what: 'Paid leave · 3 days', forLabel: '2–4 Dec 2026', state: 'p', waitingDays: 4 });
+    expect(r.rows.find((x) => x.id === 'l1')).toMatchObject({ what: 'Paid leave · 3 days', forLabel: '2–4 Dec 2026', forFrom: '2026-12-02', forTo: '2026-12-04', state: 'p', waitingDays: 4 });
     expect(r.rows.find((x) => x.id === 'r1')).toMatchObject({ what: 'Missing punch', waitingDays: 5 });
   });
 
