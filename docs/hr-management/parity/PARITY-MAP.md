@@ -59,7 +59,7 @@ Each row below now ends with its decision: **HOME**, **Deferred → <dashboard>*
    - F&F adjustments
    - Sales CRM access requests
    - punch-evidence system alerts
-   
+
    Retiring the Console leaves them undecidable.
 6. **Orphan pages.**
    - `/attendance/import` (imports, manual recovery, data health) and `/attendance/payroll` (month close, send to Finance) have no sidebar link; they are reached through the Console.
@@ -317,7 +317,7 @@ a) **Imports.** Where should attendance imports live after the Console goes? Opt
    - keep `/attendance/import` as its own page, with a link from HR Attendance;
    - add an Imports view inside HR Attendance;
    - leave it reachable only by URL.
-   
+
    The same question covers manual recovery and data health, which sit inside imports today.
 
 b) **My Team for managers.** Which My Team functions do managers still need before the Team dashboard exists? Candidates:
@@ -335,7 +335,7 @@ e) **Accounts and the Monthly register.** Should Accounts get the Monthly regist
    - managers and team leads can download the console register for their team;
    - the payroll workbook is HR/Admin only;
    - the Monthly register view is COMPANY/TEAM scope.
-   
+
    Should Accounts (which role or flag?) see the view, download the payroll workbook, or both?
 
 Plus the conflicts above that need a decision:
