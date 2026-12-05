@@ -219,6 +219,9 @@ export interface RequestRow {
   department: string;
   raisedOn: string;
   forLabel: string;
+  /** First and last day the request is for (YYYY-MM-DD). */
+  forFrom?: string;
+  forTo?: string;
   /** Correction type or leave summary, e.g. "Missing punch" or "Paid leave · 3 days". */
   what: string;
   reason: string;

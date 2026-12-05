@@ -28,6 +28,13 @@ const MIN_REASON = 3;
 
 const io = (a: string | null, b: string | null) => (a == null && b == null ? 'none' : `${a ?? 'no in'} – ${b ?? 'no out'}`);
 
+/** Parity rows 12 and 16: keep requests that cover `forDay` (YYYY-MM-DD, '' for all), sorted by the day raised. */
+export function shownRequests(rows: RequestRow[], forDay: string, order: 'old' | 'new'): RequestRow[] {
+  const kept = forDay ? rows.filter((r) => !!r.forFrom && !!r.forTo && r.forFrom <= forDay && forDay <= r.forTo) : rows;
+  if (order === 'old') return kept; // the server's order: oldest first
+  return [...kept].reverse();
+}
+
 export type Decide = (row: RequestRow, action: 'ok' | 'no', reason: string, grantedStatus?: GrantedAttendanceStatus) => Promise<void>;
 
 /** Said when a correction cannot be applied because the day has no official result. */
@@ -163,6 +170,8 @@ export function AttendanceRequests({
   alertDays: number;
 }) {
   const [act, setAct] = useState<{ row: RequestRow; action: 'ok' | 'no' } | null>(null);
+  const [forDay, setForDay] = useState('');
+  const [order, setOrder] = useState<'old' | 'new'>('old');
   const [move, setMove] = useState<RequestRow | null>(null);
   const [toast, setToast] = useState('');
   useEffect(() => {
@@ -194,6 +203,16 @@ export function AttendanceRequests({
               <option value="90">Last 90 days</option>
             </select>
           </label>
+          <label className={cx('dsel')} title="Only requests that cover this day">
+            <IconCalendar />
+            <input type="date" aria-label="Request for" value={forDay} onChange={(e) => setForDay(e.target.value)} style={{ border: 0, background: 'transparent', font: 'inherit', color: 'inherit' }} />
+          </label>
+          <label className={cx('dsel')}>
+            <select aria-label="Sort" value={order} onChange={(e) => setOrder(e.target.value as 'old' | 'new')}>
+              <option value="old">Oldest first</option>
+              <option value="new">Newest first</option>
+            </select>
+          </label>
         </div>
       </div>
       <div className={cx('tiles')} style={{ gridTemplateColumns: 'repeat(4,minmax(0,1fr))' }}>
@@ -222,7 +241,7 @@ export function AttendanceRequests({
               </tr>
             </thead>
             <tbody>
-              {data.rows.map((r) => (
+              {shownRequests(data.rows, forDay, order).map((r) => (
                 <tr key={`${r.kind}-${r.id}`}>
                   <td>
                     <div className={cx('who')}>
@@ -269,7 +288,7 @@ export function AttendanceRequests({
               ))}
               <tr>
                 <td colSpan={7} style={{ color: 'var(--faint)' }}>
-                  {data.rows.length} request{data.rows.length === 1 ? '' : 's'} · oldest first · approve or reject each one; every decision is recorded with who and when
+                  {shownRequests(data.rows, forDay, order).length} request{shownRequests(data.rows, forDay, order).length === 1 ? '' : 's'} · {order === 'old' ? 'oldest first' : 'newest first'}{forDay ? ' · for the chosen day' : ''} · approve or reject each one; every decision is recorded with who and when
                 </td>
               </tr>
             </tbody>
