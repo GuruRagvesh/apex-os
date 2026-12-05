@@ -22,6 +22,7 @@ import { QuickMeetingCenter } from '@/components/workday/QuickMeetingCenter';
 import { AnnouncementOverlayGuard } from '@/components/announcements/AnnouncementOverlayGuard';
 import { BreakWarningCenter } from '@/components/notifications/BreakWarningCenter';
 import { PhoneWorkdayPrompt } from '@/components/workday/PhoneWorkdayPrompt';
+import { WorkdayWidget } from '@/components/workday/widget/WorkdayWidget';
 import { syncStoredOwner } from '@apex/operations-tickets-lifecycle/shared/ticket-nav-state';
 import {
   Ticket, CalendarDays, AlertTriangle, FolderKanban,
@@ -206,6 +207,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       />
       {/* Device push opt-in. Reminder timing and delivery are owned by the backend. */}
       <DesktopNotificationManager />
+      <WorkdayWidget />
       <WorkPauseGuard />
       <MeetingInviteCenter />
       <QuickMeetingCenter />

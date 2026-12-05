@@ -25,6 +25,7 @@ import { TeamLeadershipSection } from './TeamLeadershipSection';
 import { AvailabilityControl } from '@/components/profile/AvailabilityControl';
 import { OrganizationHierarchySection } from './OrganizationHierarchySection';
 import { ComplianceSettings } from '@/components/transitions/ComplianceSettings';
+import { WidgetAppearanceSetting } from '@/components/workday/widget/WidgetAppearanceSetting';
 import { BreakSoundPicker, DEFAULT_BREAK_SOUND, isBreakSoundId } from '@/components/notifications/BreakSoundPicker';
 import { MyPoliciesSection } from './MyPoliciesSection';
 import { PolicyAdministrationSection } from './PolicyAdministrationSection';
@@ -1753,6 +1754,8 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
           </div>
         </div>
       </div>
+
+      <WidgetAppearanceSetting userId={userId} toggle={(checked, onChange) => <Toggle checked={checked} onChange={onChange} label="Show workday widget" />} />
 
       {/* Font Size */}
       <div>

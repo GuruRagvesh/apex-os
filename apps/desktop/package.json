@@ -1,0 +1,30 @@
+{
+  "name": "apex-os-desktop-widget",
+  "productName": "Apex OS Workday",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Apex OS workday widget on the desktop, above other apps, for Windows and macOS.",
+  "main": "main.js",
+  "apexUrl": "https://apex-os-frontend-staging.vercel.app",
+  "scripts": {
+    "start": "electron .",
+    "start:local": "cross-env APEX_URL=http://localhost:3000 electron .",
+    "test": "node --test test/main.test.js",
+    "build:win": "electron-builder --win nsis",
+    "build:mac": "electron-builder --mac dmg"
+  },
+  "build": {
+    "appId": "com.technoedge.apexos.workday",
+    "productName": "Apex OS Workday",
+    "files": ["main.js", "preload.js", "assets/**", "package.json"],
+    "directories": { "output": "dist" },
+    "win": { "icon": "assets/icon.png", "target": "nsis" },
+    "nsis": { "oneClick": true, "perMachine": false },
+    "mac": { "icon": "assets/icon.png", "category": "public.app-category.productivity", "target": "dmg", "extendInfo": { "LSUIElement": true } }
+  },
+  "devDependencies": {
+    "cross-env": "^10.1.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}
