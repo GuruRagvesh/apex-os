@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import type { DailyRegisterData, DailyStatus } from './attendance-types';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, cx, hm, initials, longWeekday, useTermProps, weekdayDate } from './attendance-ui';
+import Link from 'next/link';
 import { Info, IconDownload, IconNext, IconPrev } from '../people/people-ui';
 
 const DST: Record<DailyStatus, [string, string]> = {
@@ -23,6 +24,7 @@ const inTile = (s: DailyStatus) => s === 'in' || s === 'lt' || s === 'mp';
 
 export function AttendanceDaily({
   data,
+  onPick,
   onPrev,
   onNext,
   onDownload,
@@ -30,6 +32,8 @@ export function AttendanceDaily({
   filtered,
 }: {
   data: DailyRegisterData;
+  /** Open the person's day (the Attendance Console's day panel). */
+  onPick?: (row: DailyRegisterData['rows'][number]) => void;
   onPrev: () => void;
   onNext: () => void;
   onDownload: () => void;
@@ -49,6 +53,9 @@ export function AttendanceDaily({
           Daily register <Info tip="One row per person for the chosen day: status, every session (punch-in to punch-out) and hours worked." />
         </h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {data.canExport && (
+            <Link href="/attendance/import" className={cx('btn')}>Imports</Link>
+          )}
           {data.canExport && (
             <button type="button" className={cx('dl')} onClick={onDownload} disabled={downloading || !data.processed}>
               <IconDownload />
@@ -105,7 +112,7 @@ export function AttendanceDaily({
                     <td>
                       <div className={cx('who')}>
                         <i>{initials(r.name)}</i>
-                        <span><b>{r.name}</b><small>{r.employeeCode ?? DASH}</small></span>
+                        <span>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s day`}><b>{r.name}</b></button> : <b>{r.name}</b>}<small>{r.employeeCode ?? DASH}</small></span>
                       </div>
                     </td>
                     <td>{r.department}</td>

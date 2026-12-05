@@ -1037,3 +1037,11 @@ tr.tot td {
   border-bottom: 0;
   background: var(--head);
 }
+
+/* A person's name that opens their day or month: looks like the plain name. */
+.lnk { all: unset; cursor: pointer; display: block; }
+.lnk:hover b { text-decoration: underline; }
+.lnk:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+/* The Attendance Console's day panel, shown over the page from the right. */
+.dayPanel { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); z-index: 60; overflow-y: auto; background: #fff; box-shadow: 0 24px 60px rgba(4,20,14,.32); }
+.dayPanel > aside { position: static; max-height: none; border: 0; border-radius: 0; }

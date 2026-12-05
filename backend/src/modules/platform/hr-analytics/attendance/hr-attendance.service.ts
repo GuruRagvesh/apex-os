@@ -81,6 +81,7 @@ const CORRECTION_SELECT = {
   originalPunchOut: true,
   requestedPunchIn: true,
   requestedPunchOut: true,
+  policyCorrectionType: true,
 } as const;
 
 const LEAVE_SELECT = {
@@ -237,7 +238,9 @@ export class HrAttendanceService {
       days,
       shifts,
       closeStatus: (close as any)?.status ?? null,
-      canDownloadReport: scope.kind === 'COMPANY',
+      // The download is the Attendance Console's register export, which applies the Console's own
+      // scope on the server: HR and admins get everyone, managers and team leads their team.
+      canDownloadReport: true,
       generatedAt: this.tva.now().toISOString(),
     });
   }
@@ -407,6 +410,7 @@ export class HrAttendanceService {
       recordedOut: c.originalPunchOut ? this.clock(c.originalPunchOut) : null,
       requestedIn: c.requestedPunchIn ? this.clock(c.requestedPunchIn) : null,
       requestedOut: c.requestedPunchOut ? this.clock(c.requestedPunchOut) : null,
+      grantsStatus: c.policyCorrectionType === 'INCORRECT_ATTENDANCE_STATUS',
     };
   }
 

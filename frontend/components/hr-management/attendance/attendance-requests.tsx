@@ -1,10 +1,13 @@
 'use client';
 
 // Requests: every leave and attendance correction request, with how long it
-// has waited. Approve and Reject call the EXISTING decision endpoints,
-// unchanged, and those endpoints check who may decide. Removed by the owner:
-// "Transfer to…", "Looks like a test entry", and work from home.
-import { useEffect, useRef, useState } from 'react';
+// has waited, plus "Other approvals". Approve, Reject and "Transfer to…" call
+// the Attendance Console's review-queue endpoint, unchanged, and the server
+// checks who may decide. Removed by the owner: "Looks like a test entry" and
+// work from home.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { GRANTED_STATUS_OPTIONS, type GrantedAttendanceStatus } from '../../attendance/review-queue-api';
+import { TransferDialog, type TransferApi } from './attendance-transfer';
 import type { RequestFilters } from './attendance-api';
 import type { RequestRow, RequestsData } from './attendance-types';
 import { DASH, Empty, cx, dayMonth, fullDate, initials } from './attendance-ui';
@@ -25,7 +28,7 @@ const MIN_REASON = 3;
 
 const io = (a: string | null, b: string | null) => (a == null && b == null ? 'none' : `${a ?? 'no in'} – ${b ?? 'no out'}`);
 
-export type Decide = (row: RequestRow, action: 'ok' | 'no', reason: string) => Promise<void>;
+export type Decide = (row: RequestRow, action: 'ok' | 'no', reason: string, grantedStatus?: GrantedAttendanceStatus) => Promise<void>;
 
 /** Said when a correction cannot be applied because the day has no official result. */
 export const NOT_APPLIED_TEXT =
@@ -44,6 +47,7 @@ function errorText(e: unknown, row: RequestRow, action: 'ok' | 'no'): string {
 
 function DecisionDialog({ row, action, onClose, onDone, decide }: { row: RequestRow; action: 'ok' | 'no'; onClose: () => void; onDone: (msg: string) => void; decide: Decide }) {
   const [note, setNote] = useState('');
+  const [grant, setGrant] = useState<GrantedAttendanceStatus | ''>('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -58,6 +62,8 @@ function DecisionDialog({ row, action, onClose, onDone, decide }: { row: Request
   // the approve/reject endpoints take no text, so no box is shown for leave.
   const takesNote = row.kind === 'cor';
   const needsReason = takesNote && action === 'no';
+  // An "incorrect attendance status" correction is approved FOR a status, as in the Console.
+  const needsGrant = row.kind === 'cor' && row.grantsStatus === true && action === 'ok';
   const what =
     row.kind === 'cor' ? (
       <>{row.what} on {row.forLabel}: set in / out to <b>{row.requested?.in ?? DASH} / {row.requested?.out ?? DASH}</b></>
@@ -70,10 +76,14 @@ function DecisionDialog({ row, action, onClose, onDone, decide }: { row: Request
       setErr('Please give a reason.');
       return;
     }
+    if (needsGrant && !grant) {
+      setErr('Choose the status to grant.');
+      return;
+    }
     setBusy(true);
     setErr('');
     try {
-      await decide(row, action, note.trim());
+      await decide(row, action, note.trim(), needsGrant && grant ? grant : undefined);
       onDone(action === 'ok' ? 'Approved. The decision is recorded with your name and the time.' : 'Rejected. The decision is recorded with your name and the time.');
     } catch (e) {
       setErr(errorText(e, row, action));
@@ -87,6 +97,19 @@ function DecisionDialog({ row, action, onClose, onDone, decide }: { row: Request
         <div className={cx('ch')}><h3 id="att-decide-title">{action === 'ok' ? 'Approve request' : 'Reject request'}</h3></div>
         <div className={cx('bd')}>
           <p style={{ margin: '0 0 10px' }}><b>{row.name}</b>{row.employeeCode ? ` (${row.employeeCode})` : ''} · {what}</p>
+          {needsGrant && (
+            <fieldset className={cx('fl')} style={{ border: 0, padding: 0, margin: '0 0 10px' }}>
+              <legend style={{ padding: 0, marginBottom: 6 }}>Status to grant <span style={{ color: 'var(--alert)' }}>*</span></legend>
+              <span role="radiogroup" aria-label="Status to grant" style={{ display: 'flex', gap: 16 }}>
+                {GRANTED_STATUS_OPTIONS.map((o) => (
+                  <label key={o.value} style={{ display: 'flex', gap: 6, alignItems: 'center', fontWeight: 600, cursor: 'pointer' }}>
+                    <input type="radio" name="att-grant" value={o.value} checked={grant === o.value} onChange={() => setGrant(o.value)} />
+                    {o.label}
+                  </label>
+                ))}
+              </span>
+            </fieldset>
+          )}
           {takesNote ? (
             <label className={cx('fl')}>
               {needsReason ? <>Reason for rejecting <span style={{ color: 'var(--alert)' }}>*</span></> : 'Note (optional)'}
@@ -123,6 +146,8 @@ export function AttendanceRequests({
   q,
   setQ,
   decide,
+  transfer,
+  other,
   readOnly,
   alertDays,
 }: {
@@ -130,10 +155,15 @@ export function AttendanceRequests({
   q: RequestFilters;
   setQ: (q: RequestFilters) => void;
   decide: Decide;
+  /** "Transfer to…" (the Console's forward). No button without it. */
+  transfer?: TransferApi;
+  /** The "Other approvals" list, shown when that type is chosen. */
+  other?: ReactNode;
   readOnly?: boolean;
   alertDays: number;
 }) {
   const [act, setAct] = useState<{ row: RequestRow; action: 'ok' | 'no' } | null>(null);
+  const [move, setMove] = useState<RequestRow | null>(null);
   const [toast, setToast] = useState('');
   useEffect(() => {
     if (!toast) return;
@@ -177,9 +207,11 @@ export function AttendanceRequests({
       <div className={cx('fbar')}>
         <Toggle label="Whose requests" value={q.people} onChange={(v) => setQ({ ...q, people: v })} options={[['team', 'My team'], ['all', 'All']]} />
         <Toggle label="Status" value={q.state} onChange={(v) => setQ({ ...q, state: v })} options={[['p', 'Pending'], ['a', 'Approved'], ['r', 'Rejected'], ['all', 'All']]} />
-        <Toggle label="Type" value={q.kind} onChange={(v) => setQ({ ...q, kind: v })} options={[['all', 'All types'], ['cor', 'Corrections'], ['lv', 'Leave']]} />
+        <Toggle label="Type" value={q.kind} onChange={(v) => setQ({ ...q, kind: v })} options={[['all', 'All types'], ['cor', 'Corrections'], ['lv', 'Leave'], ['other', 'Other approvals']]} />
       </div>
-      {data.rows.length === 0 && data.total === 0 && s.waiting === 0 && q.state === 'p' ? (
+      {q.kind === 'other' ? (
+        other ?? <Empty text="Nothing waiting" h={120} />
+      ) : data.rows.length === 0 && data.total === 0 && s.waiting === 0 && q.state === 'p' ? (
         <Empty text="Nothing waiting" h={120} />
       ) : (
         <div className={cx('tw')}>
@@ -223,6 +255,7 @@ export function AttendanceRequests({
                       <div className={cx('acts')}>
                         <button type="button" className={cx('ab', 'ok')} onClick={() => setAct({ row: r, action: 'ok' })}>Approve</button>
                         <button type="button" className={cx('ab', 'no')} onClick={() => setAct({ row: r, action: 'no' })}>Reject</button>
+                        {transfer && <button type="button" className={cx('ab')} onClick={() => setMove(r)}>Transfer to…</button>}
                       </div>
                     ) : (
                       <div className={cx('dec')}>
@@ -244,6 +277,16 @@ export function AttendanceRequests({
         </div>
       )}
       {act && <DecisionDialog row={act.row} action={act.action} decide={decide} onClose={() => setAct(null)} onDone={(m) => { setAct(null); setToast(m); }} />}
+      {move && transfer && (
+        <TransferDialog
+          type={move.kind === 'cor' ? 'ATTENDANCE_CORRECTION' : 'LEAVE_REQUEST'}
+          id={move.id}
+          title={`${move.name} · ${move.what} · ${move.forLabel}`}
+          api={transfer}
+          onClose={() => setMove(null)}
+          onDone={(m) => { setMove(null); setToast(m); }}
+        />
+      )}
       {toast && <div className={cx('toast')} role="status">{toast}</div>}
     </section>
   );

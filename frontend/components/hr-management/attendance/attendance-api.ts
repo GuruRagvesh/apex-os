@@ -1,7 +1,19 @@
-// Attendance tab client: the four HR reads, the daily Excel download, and the
-// EXISTING decision endpoints (unchanged) for Approve / Reject.
+// Attendance tab client: the four HR reads and the daily Excel download. Every
+// decision, transfer, monthly download and "other approval" goes through the
+// Attendance Console's OWN client functions (imported, not copied), so the
+// endpoint, the body and the server's rules are the Console's exactly.
 import { api, unwrap as r } from '@apex/shared-auth';
-import { downloadPayrollWorkbook } from '../../attendance/payroll-api';
+import { downloadRegister } from '../../attendance/console-api';
+import {
+  decideUnifiedRequest,
+  forwardUnifiedRequest,
+  getForwardCandidates,
+  getUnifiedReviewCounts,
+  getUnifiedReviewQueue,
+  reviewSystemAlert,
+  type GrantedAttendanceStatus,
+  type UnifiedReviewItem,
+} from '../../attendance/review-queue-api';
 import type { EmploymentBucket } from '../people/people-types';
 import type { AttendanceTabData, DailyRegisterData, MonthlyRegisterData, RequestsData } from './attendance-types';
 
@@ -15,7 +27,8 @@ export interface AttendanceFilters {
 
 export interface RequestFilters {
   state: 'p' | 'a' | 'r' | 'all';
-  kind: 'cor' | 'lv' | 'all';
+  /** 'other': transfers, retention, legal holds, F&F, Sales CRM access and punch-evidence alerts (review queue). */
+  kind: 'cor' | 'lv' | 'other' | 'all';
   within: 'all' | '7' | '30' | '90';
   people: 'all' | 'team';
 }
@@ -46,23 +59,49 @@ export const attendanceApi = {
   daily: (f: AttendanceFilters, date: string) => r<DailyRegisterData>(api.get('/hr-analytics/attendance/daily', { params: params({ date, ...person(f) }) })),
   monthly: (f: AttendanceFilters, month: string) => r<MonthlyRegisterData>(api.get('/hr-analytics/attendance/monthly', { params: params({ month, ...person(f) }) })),
   requests: (f: AttendanceFilters, q: RequestFilters) => r<RequestsData>(api.get('/hr-analytics/attendance/requests', { params: params({ ...q, ...person(f) }) })),
+  /**
+   * Other approvals: the Console's review queue (same endpoint, same scope rules), without the
+   * corrections and leave the HR requests already list. Punch-evidence alerts come from the
+   * system list, which the server gives only to people with the company view.
+   */
+  otherApprovals: async (): Promise<UnifiedReviewItem[]> => {
+    const counts = await getUnifiedReviewCounts();
+    const scope = counts.canViewCompany ? 'company' : 'team';
+    const [list, system] = await Promise.all([
+      getUnifiedReviewQueue(scope),
+      counts.canViewCompany ? getUnifiedReviewQueue('company', 'system') : Promise.resolve({ items: [] as UnifiedReviewItem[] }),
+    ]);
+    return [...list.items.filter((i) => i.requestType !== 'ATTENDANCE_CORRECTION' && i.requestType !== 'LEAVE_REQUEST'), ...system.items];
+  },
   /** HR and admins only; the server refuses everyone else. Authenticated, so not a plain link. */
   downloadDaily: async (f: AttendanceFilters, date: string) => {
     const blob = await r<Blob>(api.get('/hr-analytics/attendance/daily/export.xlsx', { params: params({ date, ...person(f) }), responseType: 'blob' }));
     await save(blob, `daily-register-${date}.xlsx`);
   },
-  /** The existing monthly report download, unchanged (HR and admins only): the console's own helper. */
-  downloadMonthlyReport: (month: string) => downloadPayrollWorkbook(month),
-  // ── decisions: the existing endpoints, unchanged ──
   /**
-   * Attendance correction: the Attendance Console's own decision endpoint. It checks the reviewer
-   * (nobody decides their own), sends the record fingerprint, and uses the single-decision
-   * workflow only when that is switched on; otherwise the current two-step rules apply.
+   * The monthly register report: the Attendance Console's register export, same endpoint and same
+   * file. `xlsx` is the workbook, `zip` the CSV package. The server applies the Console's scope:
+   * managers and team leads get their team.
    */
-  decideCorrection: (id: string, decision: 'APPROVE' | 'REJECT', reason: string) =>
-    r(api.patch(`/review-queue/ATTENDANCE_CORRECTION/${encodeURIComponent(id)}/decision`, { decision, ...(reason ? { reason } : {}) })),
-  approveLeave: (id: string) => r(api.patch(`/leave/${encodeURIComponent(id)}/approve`)),
-  rejectLeave: (id: string) => r(api.patch(`/leave/${encodeURIComponent(id)}/reject`)),
+  downloadMonthlyReport: (month: string, format: 'xlsx' | 'zip' = 'xlsx') => downloadRegister(month, format),
+  // ── decisions: the Console's review-queue endpoint for everything ──
+  /**
+   * Attendance correction. The server checks the reviewer (nobody decides their own), sends the
+   * record fingerprint, and needs `grantedStatus` for an "incorrect attendance status" correction.
+   */
+  decideCorrection: (id: string, decision: 'APPROVE' | 'REJECT', reason: string, grantedStatus?: GrantedAttendanceStatus) =>
+    decideUnifiedRequest({ requestType: 'ATTENDANCE_CORRECTION', id }, decision, reason || undefined, grantedStatus),
+  /** Leave, as the Console decides it: routing to an eligible decider, the forward lock, no self-review. */
+  decideLeave: (id: string, decision: 'APPROVE' | 'REJECT') => decideUnifiedRequest({ requestType: 'LEAVE_REQUEST', id }, decision),
+  /** Any other review-queue item (transfer, retention, legal hold, F&F, Sales CRM access). */
+  decideOther: (item: Pick<UnifiedReviewItem, 'requestType' | 'id'>, decision: 'APPROVE' | 'REJECT', reason: string) =>
+    decideUnifiedRequest(item, decision, reason || undefined),
+  /** Punch-evidence alert: Mark reviewed, or Dismiss with a reason. Attendance is never changed. */
+  reviewAlert: (item: Pick<UnifiedReviewItem, 'requestType' | 'id'>, action: 'MARK_REVIEWED' | 'DISMISS', reason: string) =>
+    reviewSystemAlert(item, action, reason || undefined),
+  /** "Transfer to…": the Console's forward, with its candidate list. */
+  forwardCandidates: getForwardCandidates,
+  forward: forwardUnifiedRequest,
 };
 
 export const attendanceKeys = {

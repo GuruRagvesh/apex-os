@@ -31,6 +31,7 @@ function Code({ code, label }: { code: DayCode; label: string }) {
 
 export function AttendanceMonthly({
   data,
+  onPick,
   onPrev,
   onNext,
   canPrev,
@@ -40,10 +41,12 @@ export function AttendanceMonthly({
   target,
 }: {
   data: MonthlyRegisterData;
+  /** Open the person's month (the Attendance Console's employee-days drawer). */
+  onPick?: (row: MonthlyRegisterData['rows'][number]) => void;
   onPrev: () => void;
   onNext: () => void;
   canPrev: boolean;
-  onDownload: () => void;
+  onDownload: (format: 'xlsx' | 'zip') => void;
   downloading: boolean;
   filtered: boolean;
   target: number;
@@ -61,7 +64,7 @@ export function AttendanceMonthly({
     <section className={cx('card', 'mt')}>
       <div className={cx('ch')}>
         <h3>
-          Monthly register <Info tip="The month's attendance for every person, counted with the monthly report rules. Used by Accounts for salary." />
+          Monthly register <Info tip="The month's attendance for every person you can see, counted with the monthly report rules. The download is the monthly register report: the workbook, or the same tables as a CSV package." />
         </h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <div className={cx('tg')} role="group" aria-label="Register layout">
@@ -69,10 +72,15 @@ export function AttendanceMonthly({
             <button type="button" className={cx(mode === 'day' && 'on')} aria-pressed={mode === 'day'} onClick={() => setMode('day')}>Day by day</button>
           </div>
           {data.canDownloadReport && (
-            <button type="button" className={cx('dl')} onClick={onDownload} disabled={downloading}>
-              <IconDownload />
-              {downloading ? 'Preparing…' : 'Download monthly report'}
-            </button>
+            <>
+              <button type="button" className={cx('dl')} onClick={() => onDownload('xlsx')} disabled={downloading}>
+                <IconDownload />
+                {downloading ? 'Preparing…' : 'Download monthly report'}
+              </button>
+              <button type="button" className={cx('btn')} onClick={() => onDownload('zip')} disabled={downloading}>
+                CSV package (.zip)
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -113,7 +121,7 @@ export function AttendanceMonthly({
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.personId}>
-                    <td><div className={cx('who')}><i>{initials(r.name)}</i><span><b>{r.name}</b><small>{r.employeeCode ?? DASH}</small></span></div></td>
+                    <td><div className={cx('who')}><i>{initials(r.name)}</i><span>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s month`}><b>{r.name}</b></button> : <b>{r.name}</b>}<small>{r.employeeCode ?? DASH}</small></span></div></td>
                     <td>{r.department}</td>
                     <td className={cx('num')}>{r.shift ?? DASH}</td>
                     <td className={cx('n')}>{r.workingDays}</td>
@@ -163,7 +171,7 @@ export function AttendanceMonthly({
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.personId}>
-                    <td className={cx('stk')}><b>{r.name}</b></td>
+                    <td className={cx('stk')}>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s month`}><b>{r.name}</b></button> : <b>{r.name}</b>}</td>
                     {r.codes.map((c, i) => <td key={i} className={cx('dg')}><Code code={c} label={`${r.name} · ${i + 1} ${data.label}`} /></td>)}
                     <td className={cx('n')}>{r.present}</td>
                     <td className={cx('n')}>{red(r.noShow, r.noShow > 0)}</td>

@@ -230,6 +230,8 @@ export interface RequestRow {
   decidedAt: string | null;
   /** False when the request is not waiting, or is the viewer's own: nobody decides their own request. */
   canDecide: boolean;
+  /** Approving needs a granted status (Present or Half Day), as in the Console. Corrections only. */
+  grantsStatus?: boolean;
 }
 
 export interface RequestsData {

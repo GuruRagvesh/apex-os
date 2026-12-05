@@ -121,6 +121,8 @@ export interface CorrectionInput {
   recordedOut: string | null;
   requestedIn: string | null;
   requestedOut: string | null;
+  /** An "incorrect attendance status" correction: approved for a status (Present or Half Day). */
+  grantsStatus?: boolean;
 }
 
 export interface LeaveInput {
@@ -362,6 +364,7 @@ export function requestPool(input: {
       decidedBy: state === 'p' ? null : c.decidedBy,
       decidedAt: state === 'p' || !c.decidedAt ? null : c.decidedAt.toISOString(),
       canDecide: state === 'p',
+      grantsStatus: c.grantsStatus === true,
     });
   }
   for (const l of input.leaves) {

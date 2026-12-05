@@ -9,6 +9,9 @@ import { AttendanceMonthly } from '../attendance/attendance-monthly';
 import { AttendanceRequests, NOT_APPLIED_TEXT } from '../attendance/attendance-requests';
 import { AttendanceKpis } from '../attendance/attendance-kpis';
 import { ATTENDANCE_DESIGN_FIXTURE as FX } from '../attendance/attendance-design-fixture';
+import { OtherApprovals } from '../attendance/attendance-other-approvals';
+import type { UnifiedReviewItem } from '../../attendance/review-queue-api';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const noop = () => undefined;
 const daily = (over = {}) => render(<AttendanceDaily data={{ ...FX.daily, ...over }} onPrev={noop} onNext={noop} onDownload={noop} downloading={false} filtered={false} />);
@@ -51,7 +54,7 @@ describe('Attendance requests', () => {
   const own = { ...FX.requests.rows[0], id: 'own-1', name: 'Self Person', canDecide: false };
   const data = { ...FX.requests, rows: [own, ...FX.requests.rows] };
 
-  it('shows no Approve/Reject on your own request, and no Transfer or test-entry anywhere', () => {
+  it('shows no Approve/Reject on your own request, no Transfer without the transfer action, and no test-entry anywhere', () => {
     render(<AttendanceRequests data={data} q={q} setQ={noop} decide={jest.fn()} alertDays={3} />);
     const row = screen.getByText('Self Person').closest('tr')!;
     expect(within(row).queryByRole('button')).not.toBeInTheDocument();
@@ -73,7 +76,7 @@ describe('Attendance requests', () => {
     expect(decide).not.toHaveBeenCalled();
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'No punch on the device.' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
-    await waitFor(() => expect(decide).toHaveBeenCalledWith(expect.objectContaining({ id: cor.id }), 'no', 'No punch on the device.'));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith(expect.objectContaining({ id: cor.id }), 'no', 'No punch on the device.', undefined));
   });
 
   it('shows the server message when a decision is refused', async () => {
@@ -113,6 +116,96 @@ describe('Attendance requests', () => {
     });
     const dialog = await approveCorrection(refusal);
     await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Attendance does not apply to this employee on 2026-11-04'));
+  });
+
+  it('a status correction needs "Status to grant" (Present or Half Day) before it is approved', async () => {
+    const decide = jest.fn().mockResolvedValue(undefined);
+    const cor = { ...FX.requests.rows.find((r) => r.kind === 'cor')!, id: 'grant-1', name: 'Grant Person', grantsStatus: true, canDecide: true, state: 'p' as const };
+    render(<AttendanceRequests data={{ ...FX.requests, rows: [cor] }} q={q} setQ={noop} decide={decide} alertDays={3} />);
+    fireEvent.click(within(screen.getByText('Grant Person').closest('tr')!).getByRole('button', { name: 'Approve' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Choose the status to grant.');
+    expect(decide).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Half Day' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith(expect.objectContaining({ id: 'grant-1' }), 'ok', '', 'HALF_DAY'));
+  });
+
+  it('an ordinary correction shows no status picker', () => {
+    const cor = { ...FX.requests.rows.find((r) => r.kind === 'cor')!, id: 'plain-1', name: 'Plain Person', grantsStatus: false, canDecide: true, state: 'p' as const };
+    render(<AttendanceRequests data={{ ...FX.requests, rows: [cor] }} q={q} setQ={noop} decide={jest.fn()} alertDays={3} />);
+    fireEvent.click(within(screen.getByText('Plain Person').closest('tr')!).getByRole('button', { name: 'Approve' }));
+    expect(within(screen.getByRole('dialog')).queryByRole('radio')).not.toBeInTheDocument();
+  });
+
+  it('"Transfer to…" lists the reviewers the server offers and transfers to the chosen one', async () => {
+    const forward = jest.fn().mockResolvedValue({});
+    const candidates = jest.fn().mockResolvedValue({ items: [{ id: 'u-9', employeeId: 'E9', name: 'Ravi Kumar', role: 'MANAGER', department: { id: 'd', name: 'Ops' } }] });
+    const lv = { ...FX.requests.rows.find((r) => r.kind === 'lv')!, id: 'lv-t', name: 'Leave Person', canDecide: true, state: 'p' as const };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AttendanceRequests data={{ ...FX.requests, rows: [lv] }} q={q} setQ={noop} decide={jest.fn()} transfer={{ candidates, forward }} alertDays={3} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Transfer to…' }));
+    const dialog = screen.getByRole('dialog');
+    expect(candidates).toHaveBeenCalledWith('LEAVE_REQUEST', 'lv-t');
+    fireEvent.click(await within(dialog).findByRole('radio'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Transfer' }));
+    await waitFor(() => expect(forward).toHaveBeenCalledWith({ requestType: 'LEAVE_REQUEST', id: 'lv-t' }, 'u-9', undefined));
+  });
+
+  it('"Other approvals" shows the review-queue list in place of the requests table', () => {
+    render(<AttendanceRequests data={FX.requests} q={{ ...q, kind: 'other' }} setQ={noop} decide={jest.fn()} other={<p>OTHER LIST</p>} alertDays={3} />);
+    expect(screen.getByText('OTHER LIST')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Other approvals', () => {
+  const item = {
+    id: 's-1', applicationId: 'a', requestType: 'SALES_CRM_ACCESS_REQUEST', requestTypeLabel: 'Sales CRM Access', subjectUserId: 'u1',
+    employee: { id: 'u1', employeeId: 'E1', name: 'Mira Shah', avatar: null, photoUrl: null, designation: null, role: null, department: { id: 'd', name: 'Sales' } },
+    reason: 'Needs pipeline access', requestDate: '2026-12-01T05:00:00.000Z', status: 'PENDING', sourceStatus: 'PENDING', details: {},
+    assignedReviewer: null, origin: 'USER', generatedBy: null, requester: null, affectedEmployee: null, requiresApproval: true, reviewActions: ['APPROVE', 'REJECT'],
+  } as unknown as UnifiedReviewItem;
+  it('offers the actions the server lists; Reject needs a reason and goes to the review queue', async () => {
+    const decide = jest.fn().mockResolvedValue({});
+    render(<OtherApprovals items={[item]} loading={false} error={null} api={{ decide, review: jest.fn() }} transfer={{ candidates: jest.fn(), forward: jest.fn() }} />);
+    expect(screen.getByText('Sales CRM Access')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Transfer to…' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Please give a reason.');
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Not needed now' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith(item, 'REJECT', 'Not needed now'));
+  });
+});
+
+describe('Register clicks and the Imports button', () => {
+  it('clicking a name in the daily register opens that person; HR sees the Imports button', () => {
+    const onPick = jest.fn();
+    render(<AttendanceDaily data={FX.daily} onPick={onPick} onPrev={noop} onNext={noop} onDownload={noop} downloading={false} filtered={false} />);
+    const first = FX.daily.rows[0];
+    fireEvent.click(screen.getByRole('button', { name: `Open ${first.name}'s day` }));
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ personId: first.personId }));
+    expect(screen.getByRole('link', { name: 'Imports' })).toHaveAttribute('href', '/attendance/import');
+  });
+
+  it('managers do not see the Imports button', () => {
+    daily({ canExport: false, scope: 'TEAM' });
+    expect(screen.queryByRole('link', { name: 'Imports' })).not.toBeInTheDocument();
+  });
+
+  it('the monthly register offers the workbook and the CSV package', () => {
+    const onDownload = jest.fn();
+    render(<AttendanceMonthly data={FX.monthly} onPick={jest.fn()} onPrev={noop} onNext={noop} canPrev onDownload={onDownload} downloading={false} filtered={false} target={90} />);
+    fireEvent.click(screen.getByRole('button', { name: /download monthly report/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'CSV package (.zip)' }));
+    expect(onDownload.mock.calls).toEqual([['xlsx'], ['zip']]);
   });
 });
 
