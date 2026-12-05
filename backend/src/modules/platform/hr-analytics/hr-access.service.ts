@@ -19,6 +19,8 @@ export interface HrAccessView {
   scope: HrScopeKind;
   tabs: Record<HrTab, boolean>;
   selfService: { myAssets: boolean };
+  /** analytics.hrManagement is on: the five pages it replaces leave the sidebar and redirect. */
+  retireOldPages: boolean;
 }
 
 export interface HrTabView {
@@ -54,6 +56,7 @@ export class HrAccessService {
       scope: kind,
       tabs,
       selfService: { myAssets: flags['selfService.myAssets'] },
+      retireOldPages: flags['analytics.hrManagement'] === true,
     };
   }
 
