@@ -9,7 +9,7 @@ import type { RequestFilters } from './attendance-api';
 import type { RequestRow, RequestsData } from './attendance-types';
 import { DASH, Empty, cx, dayMonth, fullDate, initials } from './attendance-ui';
 import { IconCalendar, Info } from '../people/people-ui';
-import { httpMessage, httpStatus } from '../http-error';
+import { httpCode, httpMessage, httpStatus } from '../http-error';
 
 const RT: Record<RequestRow['kind'], [string, string, string]> = {
   cor: ['Attendance correction', '#E7F4EE', '#054A37'],
@@ -27,8 +27,19 @@ const io = (a: string | null, b: string | null) => (a == null && b == null ? 'no
 
 export type Decide = (row: RequestRow, action: 'ok' | 'no', reason: string) => Promise<void>;
 
-function errorText(e: unknown): string {
-  return httpMessage(e) ?? (httpStatus(e) === 403 ? 'You cannot decide this request.' : 'Could not save the decision. Try again.');
+/** Said when a correction cannot be applied because the day has no official result. */
+export const NOT_APPLIED_TEXT =
+  "This correction could not be applied: the day has not been processed, or this person has no attendance setup for it. Check the person's attendance setup, then decide again.";
+
+function errorText(e: unknown, row: RequestRow, action: 'ok' | 'no'): string {
+  const status = httpStatus(e);
+  // The server refuses with this code when the day cannot be made official
+  // (setup missing, exempt, or not employed); its message says which.
+  if (httpCode(e) === 'ATTENDANCE_NOT_OFFICIAL') return httpMessage(e) ?? NOT_APPLIED_TEXT;
+  // Until that refusal is deployed the same cases fail on the server, so a
+  // server failure on approving a correction gets the plain explanation.
+  if (status !== undefined && status >= 500) return row.kind === 'cor' && action === 'ok' ? NOT_APPLIED_TEXT : 'Could not save the decision. Try again.';
+  return httpMessage(e) ?? (status === 403 ? 'You cannot decide this request.' : 'Could not save the decision. Try again.');
 }
 
 function DecisionDialog({ row, action, onClose, onDone, decide }: { row: RequestRow; action: 'ok' | 'no'; onClose: () => void; onDone: (msg: string) => void; decide: Decide }) {
@@ -65,7 +76,7 @@ function DecisionDialog({ row, action, onClose, onDone, decide }: { row: Request
       await decide(row, action, note.trim());
       onDone(action === 'ok' ? 'Approved. The decision is recorded with your name and the time.' : 'Rejected. The decision is recorded with your name and the time.');
     } catch (e) {
-      setErr(errorText(e));
+      setErr(errorText(e, row, action));
       setBusy(false);
     }
   };

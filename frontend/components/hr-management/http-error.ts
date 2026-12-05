@@ -3,7 +3,7 @@
 // failure with no response body reaches the caller as an AxiosError.
 import { isAxiosError } from 'axios';
 
-type Fields = { status?: unknown; message?: unknown };
+type Fields = { status?: unknown; message?: unknown; code?: unknown };
 
 function textOf(m: unknown): string | null {
   if (typeof m === 'string' && m.trim()) return m;
@@ -24,4 +24,10 @@ export function httpMessage(e: unknown): string | null {
   if (isAxiosError(e)) return textOf((e.response?.data as Fields | undefined)?.message);
   if (e instanceof Error && typeof (e as Fields).status === 'number') return textOf((e as Fields).message);
   return null;
+}
+
+/** The server's error code (e.g. ATTENDANCE_NOT_OFFICIAL), or null. */
+export function httpCode(e: unknown): string | null {
+  const c = isAxiosError(e) ? (e.response?.data as Fields | undefined)?.code : (e as Fields | null)?.code;
+  return typeof c === 'string' && c ? c : null;
 }

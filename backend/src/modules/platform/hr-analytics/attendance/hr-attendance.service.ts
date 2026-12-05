@@ -137,11 +137,10 @@ export class HrAttendanceService {
     const loadTo = until > today ? until : today;
 
     const where = this.scopes.userWhere(scope);
-    const [people, exits, days, shifts, rangeCorrections, corrections, leaves, closes] = await Promise.all([
+    const [people, exits, { days, shifts }, rangeCorrections, corrections, leaves, closes] = await Promise.all([
       this.people(where),
       this.exits(where),
       this.days(where, loadFrom, loadTo),
-      this.shifts(),
       this.prisma.attendanceRegularization.findMany({
         where: { user: where, date: { gte: dateOnly(from), lte: dateOnly(until) } },
         select: { userId: true, date: true, requestType: true },
@@ -222,11 +221,10 @@ export class HrAttendanceService {
     if (month > today.slice(0, 7)) throw new BadRequestException('month cannot be after this month');
     if (month < addMonths(today.slice(0, 7), -(MAX_MONTHS - 1))) throw new BadRequestException('month is too far back');
     const where = this.scopes.userWhere(scope);
-    const [people, exits, days, shifts, close] = await Promise.all([
+    const [people, exits, { days, shifts }, close] = await Promise.all([
       this.people(where),
       this.exits(where),
       this.days(where, `${month}-01`, monthEnd(month)),
-      this.shifts(),
       this.prisma.attendanceMonthClose.findUnique({ where: { month }, select: { status: true } }),
     ]);
     return computeMonthlyRegister({
@@ -289,7 +287,7 @@ export class HrAttendanceService {
     if (date > today) throw new BadRequestException('date cannot be after today');
     const where = this.scopes.userWhere(scope);
     const previous = addDays(date, -1);
-    const [people, exits, days, shifts] = await Promise.all([this.people(where), this.exits(where), this.days(where, previous, date), this.shifts()]);
+    const [people, exits, { days, shifts }] = await Promise.all([this.people(where), this.exits(where), this.days(where, previous, date)]);
     const ids = [...new Set(days.filter((d) => d.date === date).map((d) => d.userId))];
     const sessions = ids.length
       ? await this.prisma.workSession.findMany({
@@ -328,17 +326,45 @@ export class HrAttendanceService {
     return rows.map((e: any) => ({ userId: e.userId, resignedOn: businessDateOf(e.resignedOn), lastWorkingDay: businessDateOf(e.lastWorkingDay) }));
   }
 
-  private async days(where: any, from: string, to: string): Promise<AttDay[]> {
-    const rows = await this.prisma.dailyAttendance.findMany({
-      where: { user: where, date: { gte: dateOnly(from), lte: dateOnly(to) } },
-      select: DAY_SELECT,
+  /**
+   * Daily records with their shift. The shift comes from the attendance profile
+   * in force on each day, through the profile's own assignedShift relation, the
+   * way the monthly attendance report reads it. The returned shifts are the ones
+   * those profiles assign; each day's shiftPolicyId is set to its profile's shift.
+   */
+  private async days(where: any, from: string, to: string): Promise<{ days: AttDay[]; shifts: AttShift[] }> {
+    const [rows, profiles] = await Promise.all([
+      this.prisma.dailyAttendance.findMany({
+        where: { user: where, date: { gte: dateOnly(from), lte: dateOnly(to) } },
+        select: DAY_SELECT,
+      }),
+      this.prisma.employeeAttendanceProfile.findMany({
+        where: {
+          user: where,
+          effectiveFrom: { lte: this.tva.companyDayEnd(new Date(`${to}T12:00:00.000Z`)) },
+          OR: [{ effectiveTo: null }, { effectiveTo: { gte: this.tva.companyDayStart(new Date(`${from}T12:00:00.000Z`)) } }],
+        },
+        select: { userId: true, effectiveFrom: true, effectiveTo: true, assignedShift: { select: { id: true, startTime: true, endTime: true, minimumWorkingMinutes: true } } },
+      }),
+    ]);
+    const periods = new Map<string, Array<{ from: string; to: string | null; shiftId: string | null }>>();
+    const shifts = new Map<string, AttShift>();
+    for (const p of profiles as any[]) {
+      if (p.assignedShift) shifts.set(p.assignedShift.id, p.assignedShift);
+      const list = periods.get(p.userId) ?? [];
+      list.push({ from: this.tva.companyBusinessDate(p.effectiveFrom), to: p.effectiveTo ? this.tva.companyBusinessDate(p.effectiveTo) : null, shiftId: p.assignedShift?.id ?? null });
+      periods.set(p.userId, list);
+    }
+    // The latest profile that has started by the day and not ended before it.
+    const shiftOn = (userId: string, date: string) =>
+      (periods.get(userId) ?? [])
+        .filter((x) => x.from <= date && (x.to === null || x.to >= date))
+        .sort((a, b) => b.from.localeCompare(a.from))[0]?.shiftId ?? null;
+    const days = rows.map((r: any) => {
+      const date = businessDateOf(r.date);
+      return { ...r, date, shiftPolicyId: shiftOn(r.userId, date), exceptionFlags: r.exceptionFlags ?? [] };
     });
-    return rows.map((r: any) => ({ ...r, date: businessDateOf(r.date), exceptionFlags: r.exceptionFlags ?? [] }));
-  }
-
-  /** Shift times by id, for the shift id each daily record already stores (no version is resolved here). */
-  private async shifts(): Promise<AttShift[]> {
-    return this.prisma.shiftPolicy.findMany({ select: { id: true, startTime: true, endTime: true, minimumWorkingMinutes: true } });
+    return { days, shifts: [...shifts.values()] };
   }
 
   private async names(ids: Array<string | null | undefined>): Promise<Map<string, string>> {

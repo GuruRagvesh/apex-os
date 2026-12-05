@@ -14,6 +14,7 @@
  */
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
+import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope.service';
@@ -72,7 +73,7 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE daily_attendance, attendance_regularizations, leave_requests, work_sessions, attendance_month_closes,
         exit_cases, employment_periods, hierarchy_assignments, organization_reporting_lines, manager_dept_access,
-        app_settings, operational_events, users, roles, departments RESTART IDENTITY CASCADE
+        app_settings, operational_events, employee_attendance_profiles, shift_policies, attendance_policies, users, roles, departments RESTART IDENTITY CASCADE
     `);
     await prisma.department.createMany({ data: [{ id: DA, name: 'HR3 Alpha' }, { id: DB, name: 'HR3 Beta' }] as any });
     const roleIds: Record<string, string> = {};
@@ -87,6 +88,16 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
         } as any,
       });
     }
+    // E1 works the general shift through their attendance profile; E2 has no profile, so no shift.
+    const policy = await prisma.attendancePolicy.create({
+      data: { policyKey: 'ATT-HR3', version: 1, status: 'ACTIVE', effectiveFrom: d('2026-04-01'), financialYear: '2026-27', name: 'HR3 policy', isActive: true, minimumWorkingMinutes: 480 } as any,
+    });
+    const shift = await prisma.shiftPolicy.create({
+      data: { policyKey: 'SHIFT-HR3', version: 1, status: 'ACTIVE', effectiveFrom: d('2026-04-01'), attendancePolicyId: policy.id, name: 'HR3 general', category: 'REGULAR_EMPLOYEE', startTime: '09:30', endTime: '18:30' } as any,
+    });
+    await prisma.employeeAttendanceProfile.create({
+      data: { userId: P('e1'), category: 'REGULAR_EMPLOYEE', attendanceRequired: true, effectiveFrom: d('2026-04-01'), assignedShiftId: shift.id } as any,
+    });
     await prisma.hierarchyAssignment.create({
       data: { id: 'ha-hr3-e1', scope: 'EMPLOYEE', role: 'MANAGER', subjectUserId: P('e1'), assigneeUserId: P('mgr'), effectiveFrom: d('2026-01-01') } as any,
     });
@@ -119,6 +130,9 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
       companyTimezone: () => 'Asia/Kolkata',
       financialYearBounds: () => ({ start: d('2026-04-01') }),
       financialYearStartMonth: () => 4,
+      companyDayStart: (at: Date) => new Date(`${formatInTimeZone(at, 'Asia/Kolkata', 'yyyy-MM-dd')}T00:00:00+05:30`),
+      companyDayEnd: (at: Date) => new Date(`${formatInTimeZone(at, 'Asia/Kolkata', 'yyyy-MM-dd')}T23:59:59.999+05:30`),
+      companyBusinessDate: (at: Date) => formatInTimeZone(at, 'Asia/Kolkata', 'yyyy-MM-dd'),
       now: () => new Date(`${TODAY}T06:00:00Z`),
     };
     att = new HrAttendanceService(prisma, tva as any, access, scope, hierarchy);
@@ -150,6 +164,9 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     expect(data.rows.length).toBe(await sqlCount(`date = DATE '2026-11-04'`));
     expect(data.rows.find((r) => r.personId === P('e1'))?.status).toBe('ab');
     expect(data.rows.find((r) => r.personId === P('e2'))?.note).toBe('Half day');
+    // The shift is read through each person's attendance profile (E2 has none).
+    expect(data.rows.find((r) => r.personId === P('e1'))?.shift).toBe('09:30–18:30');
+    expect(data.rows.find((r) => r.personId === P('e2'))?.shift).toBeNull();
     expect(data.canExport).toBe(true);
   });
 
@@ -158,6 +175,7 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     const e1 = data.rows.find((r) => r.personId === P('e1'))!;
     expect(e1.codes.slice(1, 6)).toEqual(['P', 'P', 'A', 'L', 'LWP']);
     expect(e1.noShow).toBe(1);
+    expect(e1.shift).toBe('09:30–18:30');
     expect(data.rows.find((r) => r.personId === P('e2'))!.codes.slice(1, 6)).toEqual(['P', 'P', 'HD', 'WO', '?']);
   });
 

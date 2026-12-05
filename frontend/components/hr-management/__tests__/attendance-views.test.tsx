@@ -6,7 +6,7 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AttendanceDaily } from '../attendance/attendance-daily';
 import { AttendanceMonthly } from '../attendance/attendance-monthly';
-import { AttendanceRequests } from '../attendance/attendance-requests';
+import { AttendanceRequests, NOT_APPLIED_TEXT } from '../attendance/attendance-requests';
 import { AttendanceKpis } from '../attendance/attendance-kpis';
 import { ATTENDANCE_DESIGN_FIXTURE as FX } from '../attendance/attendance-design-fixture';
 
@@ -87,6 +87,32 @@ describe('Attendance requests', () => {
     expect(within(dialog).getByText(/do not take a note/i)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('This request is not awaiting its approver'));
+  });
+
+  const approveCorrection = async (rejection: unknown) => {
+    const decide = jest.fn().mockRejectedValue(rejection);
+    render(<AttendanceRequests data={data} q={q} setQ={noop} decide={decide} alertDays={3} />);
+    const cor = FX.requests.rows.find((r) => r.kind === 'cor' && r.canDecide)!;
+    const row = screen.getAllByText(cor.name).map((e) => e.closest('tr')!).find((tr) => within(tr).queryByRole('button', { name: 'Approve' }))!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    return dialog;
+  };
+
+  it('an approval the server cannot apply (day not processed, no attendance setup) gets a plain message, not "Internal server error"', async () => {
+    const dialog = await approveCorrection(Object.assign(new Error('Internal server error'), { status: 500 }));
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent(NOT_APPLIED_TEXT));
+    expect(within(dialog).queryByText(/internal server error/i)).not.toBeInTheDocument();
+  });
+
+  it("the server's refusal for a day that cannot be made official is shown as it says it", async () => {
+    const refusal = Object.assign(new Error('Attendance does not apply to this employee on 2026-11-04, so there is no attendance day to correct.'), {
+      status: 409,
+      code: 'ATTENDANCE_NOT_OFFICIAL',
+    });
+    const dialog = await approveCorrection(refusal);
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Attendance does not apply to this employee on 2026-11-04'));
   });
 });
 

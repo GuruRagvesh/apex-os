@@ -87,6 +87,7 @@ export interface AttPerson extends PersonInput {
 export interface AttDay extends StoredDay {
   userId: string;
   date: string;
+  /** The shift whose times apply that day: the service sets it from the attendance profile in force on the day. */
   shiftPolicyId: string | null;
 }
 

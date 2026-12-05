@@ -1,5 +1,5 @@
 import { AxiosError, AxiosHeaders } from 'axios';
-import { httpMessage, httpStatus } from '../http-error';
+import { httpCode, httpMessage, httpStatus } from '../http-error';
 
 // The shared API client rejects with its own Error carrying the server's fields
 // (status, message); a request with no response body stays an AxiosError.
@@ -37,5 +37,15 @@ describe('httpMessage', () => {
   it('is null when there is no usable text', () => {
     expect(httpMessage(new AxiosError('Network Error'))).toBeNull();
     expect(httpMessage(undefined)).toBeNull();
+  });
+});
+
+describe('httpCode', () => {
+  it('reads the server code from the shared client error or an AxiosError, else null', () => {
+    expect(httpCode(clientError({ status: 409, code: 'ATTENDANCE_NOT_OFFICIAL', message: 'x' }))).toBe('ATTENDANCE_NOT_OFFICIAL');
+    const axios = new AxiosError('fail', 'ERR', undefined, undefined, { status: 409, statusText: '', headers: {}, config: { headers: new AxiosHeaders() }, data: { code: 'C1' } });
+    expect(httpCode(axios)).toBe('C1');
+    expect(httpCode(new Error('plain'))).toBeNull();
+    expect(httpCode(null)).toBeNull();
   });
 });

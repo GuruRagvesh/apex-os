@@ -26,7 +26,6 @@ const ALLOWED = new Map<string, string>([
   ['modules/platform/attendance/recovery/recovery-read.service.ts', 'maps historical references by id; resolves nothing'],
   ['modules/core/users/transitions/fnf/working-calendar.ts', 'F&F working calendar: the profile calendar and weekly-off policy in force on the last working day, by id'],
   ['modules/platform/settings/settings.service.ts', "Settings Center's governing leave version per series, through the resolver"],
-  ['modules/platform/hr-analytics/attendance/hr-attendance.service.ts', 'HR Attendance: maps the shift id stored on each daily record to its times, by id; resolves nothing'],
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {
