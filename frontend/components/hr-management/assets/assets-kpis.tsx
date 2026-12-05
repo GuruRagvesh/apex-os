@@ -1,8 +1,9 @@
 'use client';
 
 // The Assets KPI cards in the design's three groups: What we have (today),
-// Health (today) and Money. Numbers come from the server; a figure that needs
-// the schema change, or has no data, shows "—", never 0.
+// Health (today) and Money, with the design's small pictures (owned/rented
+// bar, rings, dots, mini bars). Numbers come from the server; a figure that
+// needs the schema change, or has no data, shows "—", never 0.
 import type { ReactNode } from 'react';
 import type { AssetsTabData } from './assets-types';
 import { DASH, IN, cx, inrShort } from './assets-ui';
@@ -36,42 +37,60 @@ function Group({ title, d, children }: { title: string; d: number; children: Rea
   );
 }
 
-function Bars({ values }: { values: number[] }) {
-  const mx = Math.max(1, ...values);
+function Ring({ pct }: { pct: number | null }) {
   return (
-    <div className={cx('mb2')} style={{ display: 'flex', alignItems: 'flex-end', gap: 2 }}>
-      {values.map((v, i) => <i key={i} style={{ height: Math.max(2, (v / mx) * 24), width: 6 }} />)}
-    </div>
+    <svg className={cx('ring')} viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="16" className={cx('rb')} />
+      <circle cx="20" cy="20" r="16" className={cx('rf')} pathLength={100} strokeDasharray={`${pct == null ? 0 : pct.toFixed(1)} 100`} />
+    </svg>
   );
 }
 
+function Dots({ on, n = 10 }: { on: number; n?: number }) {
+  return <div className={cx('dots')} aria-hidden="true">{Array.from({ length: n }, (_, k) => <i key={k} style={{ ['--i' as string]: k }} className={cx(k < on && 'on')} />)}</div>;
+}
+
+function Bars({ values, colors }: { values: Array<number | null>; colors?: string[] }) {
+  const mx = Math.max(1, ...values.map((v) => v ?? 0));
+  return <div className={cx('mb5')} aria-hidden="true">{values.map((v, i) => <i key={i} style={{ height: Math.max(2, ((v ?? 0) / mx) * 24), ...(colors ? { background: colors[i] } : null) }} />)}</div>;
+}
+
 const whole = (v: number) => IN(v);
+const pct1 = (v: number) => `${v.toFixed(1)}%`;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function AssetsKpis({ data }: { data: AssetsTabData }) {
   const k = data.kpis;
   const na = k.needsAttention;
-  const inUsePct = k.total ? (k.inUse / k.total) * 100 : 0;
+  const n = k.total;
+  const inUsePct = n ? (k.inUse / n) * 100 : null;
+  const laptopsReady = data.available.find((a) => a.type.toLowerCase() === 'laptop')?.ready;
+  const repairs = data.repairsByMonth.reduce((s, m) => s + m.count, 0);
+  const rentMonth = MONTHS[Number(data.range.today.slice(5, 7)) - 1];
+  const D = <b>{DASH}</b>;
   return (
     <section className={cx('kpis', 'kg')} aria-label="Key numbers">
       <Group title="What we have · today" d={0}>
         <Card
           label="Total assets"
           tip={tipText('Total assets', 'Every item Apex records today, owned and rented. Items returned to the vendor or scrapped are not counted.')}
-          value={<Count value={k.total} format={whole} />}
-          sub={<><b>{k.byOwnership.owned}</b> owned · <b>{k.byOwnership.rented}</b> rented</>}
+          value={<Count value={n} format={whole} />}
+          viz={n ? <div className={cx('sbar')}><i style={{ width: `${(k.byOwnership.owned / n) * 100}%`, background: 'var(--s2)' }} /><i style={{ width: `${(k.byOwnership.rented / n) * 100}%`, background: 'var(--s4)' }} /></div> : null}
+          sub={<>{data.byType.length} type{data.byType.length === 1 ? '' : 's'} · <span className={cx('term')}>owned</span> <b>{k.byOwnership.owned}</b> · <span className={cx('term')}>rented</span> <b>{k.byOwnership.rented}</b></>}
         />
         <Card
           label="In use"
-          tip={tipText('In use', 'Items given to a current employee. The rest are spare, in repair or still with leavers.')}
-          value={<Count value={k.inUse} format={whole} />}
-          viz={<div className={cx('pbar')}><i style={{ width: `${inUsePct}%` }} /></div>}
-          sub={k.total ? <><b>{Math.round(inUsePct)}%</b> of all items</> : DASH}
+          tip={tipText('In use', 'Share of items given to a current employee. The rest are spare, in repair or still with leavers.')}
+          value={<Count value={inUsePct} format={pct1} />}
+          viz={<Ring pct={inUsePct} />}
+          sub={<><b>{k.inUse}</b> items · held by {D} people</>}
         />
         <Card
           label="Spare"
           tip={tipText('Spare', 'Items in the office, not given to anyone. Compared with joiners starting in the next 30 days.')}
           value={<Count value={k.spare} format={whole} />}
-          sub={<><b>{k.joinersNext30}</b> joiner{k.joinersNext30 === 1 ? '' : 's'} in the next 30 days</>}
+          viz={<Dots on={Math.min(10, k.spare)} n={Math.min(10, k.spare)} />}
+          sub={<><b>{n ? `${((k.spare / n) * 100).toFixed(1)}%` : DASH}</b> · <b>{laptopsReady ?? DASH}</b> laptops ready</>}
         />
       </Group>
       <Group title="Health · today" d={1}>
@@ -83,20 +102,22 @@ export function AssetsKpis({ data }: { data: AssetsTabData }) {
             <>Items in repair, still with a leaver, or with an unclear record.<br />In repair: <b>{na.inRepair}</b> · With leavers: <b>{na.withLeavers}</b> · Unclear: <b>{na.unclear}</b><br />Damaged and missing need the schema change, so they are not counted yet.<br />Red when a repair has been out more than {data.assumptions.longRepairDays} days.</>,
           )}
           value={<Count value={na.count} format={whole} />}
-          sub={<>{na.longRepairs ? <><b>{na.longRepairs}</b> repair{na.longRepairs === 1 ? '' : 's'} out {data.assumptions.longRepairDays}+ days</> : <>repair <b>{na.inRepair}</b> · leavers <b>{na.withLeavers}</b></>}</>}
+          viz={<Bars values={[na.inRepair, na.damaged, na.missing, na.withLeavers]} colors={['var(--s3)', '#E07A7E', 'var(--alert)', 'var(--s4)']} />}
+          sub={<><b>{na.inRepair}</b> repair · {D} damaged · {D} missing · <b>{na.withLeavers}</b> leavers</>}
         />
         <Card
           label="Health rate"
           tip={tipText('Health rate', 'Items not needing attention ÷ all items. Damaged and missing are not counted until the schema change.')}
-          value={<Count value={k.healthRate.pct} format={(v) => `${v.toFixed(1)}%`} />}
-          viz={<div className={cx('pbar')}><i style={{ width: `${k.healthRate.pct ?? 0}%` }} /></div>}
-          sub={k.healthRate.total ? <><b>{k.healthRate.healthy}</b> of <b>{k.healthRate.total}</b> items</> : DASH}
+          value={<Count value={k.healthRate.pct} format={pct1} />}
+          viz={<Ring pct={k.healthRate.pct} />}
+          sub={k.healthRate.total ? <>working or spare · <b>{k.healthRate.total - k.healthRate.healthy}</b> not</> : DASH}
         />
         <Card
           label={`Unassigned ${data.assumptions.unassignedDays}+ days`}
           tip={tipText(`Unassigned ${data.assumptions.unassignedDays}+ days`, `Spare items nobody has used for more than ${data.assumptions.unassignedDays} days (since their last return, or since they were registered). Stock we may not need.`)}
           value={<Count value={k.unassigned90} format={whole} />}
-          sub={<>of <b>{k.spare}</b> spare</>}
+          viz={<Dots on={Math.round((k.unassigned90 / Math.max(1, k.spare)) * 10)} />}
+          sub={<>of <b>{k.spare}</b> spare · worth {D}</>}
         />
       </Group>
       <Group title="Money" d={2}>
@@ -104,15 +125,15 @@ export function AssetsKpis({ data }: { data: AssetsTabData }) {
           label="Monthly rent"
           tip={tipText('Monthly rent', 'Rent recorded for this month for rented items; "—" until this month is recorded. Bars = last 6 months.')}
           value={<Count value={k.monthlyRent.amount} format={inrShort} />}
-          viz={<Bars values={k.monthlyRent.bars.map((b) => b.amount)} />}
-          sub={k.monthlyRent.amount == null ? 'Not recorded for this month' : 'this month'}
+          viz={<Bars values={k.monthlyRent.bars.map((b) => b.amount)} colors={k.monthlyRent.bars.map(() => 'var(--s4)')} />}
+          sub={<><b>{k.byOwnership.rented}</b> rented items · {rentMonth}</>}
         />
         <Card
           label="Repair cost"
           tip={tipText('Repair cost', 'Final cost (or the estimate, when there is no final cost) of repairs reported in the dates picked. Bars = by month.')}
           value={<Count value={k.repairCost.amount} format={inrShort} />}
-          viz={<Bars values={k.repairCost.bars.slice(-6).map((b) => b.amount)} />}
-          sub="in the dates picked"
+          viz={<Bars values={k.repairCost.bars.slice(-6).map((b) => b.amount)} colors={k.repairCost.bars.slice(-6).map(() => 'var(--s2)')} />}
+          sub={repairs ? <><b>{repairs}</b> repairs · avg {D} days out</> : 'No repairs in these dates'}
         />
       </Group>
     </section>

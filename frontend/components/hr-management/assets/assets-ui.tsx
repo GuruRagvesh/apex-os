@@ -1,45 +1,63 @@
 'use client';
 
 // Small shared pieces of the Assets tab: number and date formats, item states,
-// the dialog frame and two chart shapes (rows of stacked bars, columns by
-// month). Styles come from the People and Attendance modules (cx), so the
-// cards, tables and dialogs look like the other HR tabs.
+// the dialog frame and the design's chart shapes (rows of bars, columns by
+// month). Looks come from the Assets design itself (assets.module.css, a port
+// of hr-assets.html); People pieces are reused for logic only (width, tips).
 import { useEffect, useRef, type ReactNode } from 'react';
-import { cx } from '../attendance/attendance-ui';
 import { Chart } from '../people/people-charts';
 import { TipBody, useTip } from '../people/people-ui';
+import s from './assets.module.css';
 import type { AssetState } from './assets-types';
 
-export { cx };
+/** Class names from the Assets design module; unknown names are dropped. */
+export function cx(...names: Array<string | false | null | undefined>): string {
+  return names
+    .filter((n): n is string => !!n)
+    .map((n) => s[n])
+    .filter(Boolean)
+    .join(' ');
+}
+/** The scope class every Assets rule hangs from (.as). */
+export const AS_ROOT = s.as;
+
 export const DASH = '—';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export const IN = (v: number) => Math.round(v).toLocaleString('en-IN');
 /** ₹ with Indian grouping; "—" for no value. */
 export const inr = (v: number | null | undefined) => (v === null || v === undefined ? DASH : `₹${Math.round(v).toLocaleString('en-IN')}`);
-/** ₹1.2L / ₹3.4Cr for card values. */
+/** ₹4.31L / ₹12.1k, as the design's card values. */
 export function inrShort(v: number | null | undefined): string {
   if (v === null || v === undefined) return DASH;
-  if (Math.abs(v) >= 1e7) return `₹${(v / 1e7).toFixed(1)}Cr`;
-  if (Math.abs(v) >= 1e5) return `₹${(v / 1e5).toFixed(1)}L`;
-  return inr(v);
+  if (Math.abs(v) >= 1e5) return `₹${(v / 1e5).toFixed(2)}L`;
+  if (Math.abs(v) >= 1e3) return `₹${(v / 1e3).toFixed(1)}k`;
+  return `₹${Math.round(v)}`;
 }
 /** 'yyyy-MM-dd' -> "02 Dec 2026". */
 export const day = (d: string | null | undefined) => (d ? `${d.slice(8, 10)} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : DASH);
+/** 'yyyy-MM-dd' or 'yyyy-MM' -> "Nov 2026". */
+export const monthOf = (d: string | null | undefined) => (d ? `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : DASH);
 export const todayIso = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 
+/** Item states with the design's names and colours (With people, Spare, In repair, With leavers). */
 export const STATE: Record<AssetState, [string, string]> = {
-  IN_USE: ['In use', 'var(--s1)'],
-  SPARE: ['Spare', 'var(--s2)'],
+  IN_USE: ['With people', 'var(--s2)'],
+  SPARE: ['Spare', 'var(--s5)'],
   RESERVED: ['Reserved for a form', 'var(--s3)'],
-  IN_REPAIR: ['In repair', 'var(--s4)'],
-  WITH_LEAVER: ['With a leaver', 'var(--alert)'],
-  LEFT: ['Left the company', 'var(--faint)'],
+  IN_REPAIR: ['In repair', 'var(--s3)'],
+  WITH_LEAVER: ['With leavers', 'var(--s4)'],
+  LEFT: ['Left the company', '#E07A7E'],
 };
 
 export function StatePill({ state, unclear }: { state: AssetState; unclear?: boolean }) {
-  const [label, c] = unclear ? ['Unclear record', 'var(--alert)'] : STATE[state];
-  return <span className={cx('pill')} style={{ ['--c' as string]: c }}>{label}</span>;
+  const [label, c] = STATE[state];
+  return (
+    <>
+      <span className={cx('pill', 'st')} style={{ ['--c' as string]: c }}>{label}</span>
+      {unclear ? <> <span className={cx('why', 'r')}>Unclear record</span></> : null}
+    </>
+  );
 }
 
 /** The HR dialog frame: Escape and a click outside close it (not while saving). */
@@ -52,7 +70,7 @@ export function Dialog({ title, id, busy, onClose, children, foot, wide }: { tit
     return () => document.removeEventListener('keydown', onKey);
   }, [busy, onClose]);
   return (
-    <div className={cx('mdl')} role="dialog" aria-modal="true" aria-labelledby={id} onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+    <div className={cx('mdl', 'on')} role="dialog" aria-modal="true" aria-labelledby={id} onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className={cx('mbox')} ref={box} style={wide ? { width: 'min(720px, 96vw)' } : undefined}>
         <div className={cx('ch')}><h3 id={id}>{title}</h3></div>
         <div className={cx('bd')} style={{ maxHeight: '70vh', overflowY: 'auto' }}>{children}</div>
@@ -84,54 +102,84 @@ export function Field({ label, required, hint, children }: { label: string; requ
   );
 }
 
-/** A greyed-out action with the reason in its tooltip. */
-/** Outline style for the register's small row buttons (the Attendance .ab has no border of its own). */
-export const ROW_BTN = { border: '1px solid var(--line2)', background: '#fff', color: 'var(--text)' } as const;
-/** Row buttons sit side by side and wrap, instead of Attendance's one-per-line stack. */
-export const ROW_ACTS = { flexDirection: 'row', flexWrap: 'wrap', minWidth: 210, maxWidth: 290 } as const;
-
-export function Locked({ label, why }: { label: string; why: string }) {
-  return <button type="button" className={cx('ab')} disabled title={why} aria-label={`${label} (${why})`} style={{ ...ROW_BTN, opacity: 0.45, cursor: 'not-allowed' }}>{label}</button>;
+/** A greyed-out action (the design's small .afb button) with the reason in its tooltip. */
+export function Locked({ label, why, del }: { label: string; why: string; del?: boolean }) {
+  return <button type="button" className={cx('afb', del && 'del', 'locked')} disabled title={why} aria-label={`${label} (${why})`}>{label}</button>;
 }
 
-export function NeedsSchema({ what }: { what: string }) {
+/** The design's dashed empty box. */
+export function Empty({ text, h = 150 }: { text: ReactNode; h?: number }) {
+  return <div className={cx('empty')} style={{ minHeight: h }}>{text}</div>;
+}
+
+/** A design part that needs the approved schema change. */
+export function NeedsSchema({ what, h = 150 }: { what: string; h?: number }) {
   return (
-    <div className={cx('empty')} style={{ minHeight: 110, display: 'grid', placeItems: 'center', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
+    <div className={cx('empty', 'nsc')} style={{ minHeight: h }}>
       <span><b>Needs the approved schema change</b><br />{what}</span>
     </div>
   );
 }
 
-export interface Part { v: number; color: string; name: string }
+/** The design's pill legend. */
+export function Lg({ items, style }: { items: Array<[string, string]>; style?: React.CSSProperties }) {
+  return <div className={cx('lg')} style={style}>{items.map(([n, c]) => <span key={n} style={{ ['--c' as string]: c }}>{n}</span>)}</div>;
+}
 
-/** One row per label, its parts stacked left to right. Clicking a row label calls onPick. */
-export function StackRows({ label, rows, onPick, unit = 'items' }: { label: string; rows: Array<{ key: string; name: string; parts: Part[] }>; onPick?: (key: string) => void; unit?: string }) {
+/** A design card: green-tinted head with a title, the right-hand part, then the body. */
+export function Card({ title, right, className, children, label }: { title: string; right?: ReactNode; className?: string; children: ReactNode; label?: string }) {
+  return (
+    <section className={[cx('card'), className].filter(Boolean).join(' ')} aria-label={label ?? title}>
+      <div className={cx('ch')}><h3>{title}</h3>{right}</div>
+      {children}
+    </section>
+  );
+}
+
+const lwf = (W: number) => Math.round(Math.min(170, Math.max(110, W * 0.3)));
+const LIGHT = /s5|A9DC|F2A0|BFE6|C9D3/;
+
+export interface HRow { key: string; name: string; parts: number[]; colors?: string[]; right?: string }
+
+/** The design's horizontal bars (hbars): one row per label, parts stacked, total at the end. */
+export function HBars({ label, rows, colors, names, fmt = (v: number) => String(v), tot = true, totFmt, right, onPick }: {
+  label: string; rows: HRow[]; colors: string[]; names: string[]; fmt?: (v: number) => string; tot?: boolean; totFmt?: (v: number) => string; right?: boolean; onPick?: (key: string) => void;
+}) {
   const tipProps = useTip();
   return (
     <Chart label={label}>
-      {(W) => {
-        const lw = Math.round(Math.min(170, Math.max(110, W * 0.3)));
-        const rh = 34;
-        const mx = Math.max(1, ...rows.map((r) => r.parts.reduce((s, p) => s + p.v, 0))) * 1.1;
-        const u = (W - lw - 54) / mx;
+      {(W0) => {
+        const W = Math.max(300, Math.round(W0 || 500));
+        const lw = lwf(W);
+        const rh = 38;
+        const T = rows.map((r) => r.parts.reduce((a, b) => a + b, 0));
+        const mx = Math.max(1e-9, ...T) * 1.15;
+        const u = (W - lw - (right ? 110 : 56)) / mx;
         return (
           <svg className={cx('c')} viewBox={`0 0 ${W} ${rows.length * rh + 6}`}>
             {rows.map((r, i) => {
-              const y = i * rh + 6;
+              const y = i * rh + 8;
+              const cs = r.colors ?? colors;
+              const tip = <TipBody label={r.name} rows={r.parts.map((v, j) => [fmt(v), names[j], cs[j]] as [string, string, string])} />;
               let x = lw;
-              const total = r.parts.reduce((s, p) => s + p.v, 0);
-              const tip = <TipBody label={r.name} rows={r.parts.filter((p) => p.v).map((p) => [String(p.v), p.name, p.color] as [string, string, string])} />;
+              const pick = onPick ? { className: cx('flt'), onClick: () => onPick(r.key) } : {};
               return (
-                <g key={r.key} style={onPick ? { cursor: 'pointer' } : undefined} onClick={onPick ? () => onPick(r.key) : undefined}>
-                  <text x={lw - 10} y={y + 14} textAnchor="end" style={{ fontSize: 12, fontWeight: 600, fill: 'var(--text)' }}>{r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name}</text>
-                  {r.parts.map((p) => {
-                    if (!p.v) return null;
-                    const w = p.v * u;
-                    const el = <rect key={p.name} className={cx('bar', 'growx')} x={x} y={y} width={Math.max(1, w - 1)} height={20} rx={3} fill={p.color} {...tipProps(tip)} />;
+                <g key={r.key}>
+                  <text x={lw - 12} y={y + 14} textAnchor="end" style={{ fontSize: 12, fontWeight: 600, fill: 'var(--text)' }}>{r.name}</text>
+                  <rect x={0} y={y - 6} width={W} height={rh - 4} fill="transparent" {...tipProps(tip)} {...pick} />
+                  {r.parts.map((v, j) => {
+                    if (!v) return null;
+                    const w = v * u;
+                    const x0 = x;
                     x += w;
-                    return el;
+                    return (
+                      <g key={j}>
+                        <rect className={cx('bar', 'growx', onPick && 'flt')} style={{ animationDelay: `${i * 50}ms` }} x={x0} y={y} width={Math.max(2, w - 2)} height={20} rx={4} fill={cs[j]} {...tipProps(tip)} onClick={onPick ? () => onPick(r.key) : undefined} />
+                        {r.parts.length > 1 && w > 26 && <text x={x0 + w / 2 - 1} y={y + 14} textAnchor="middle" style={{ fontSize: 10.5, fontWeight: 700, fill: LIGHT.test(cs[j]) ? 'var(--s1)' : '#fff', pointerEvents: 'none' }}>{fmt(v)}</text>}
+                      </g>
+                    );
                   })}
-                  <text className={cx('vl')} x={x + 8} y={y + 15}>{total} {total === 1 ? unit.replace(/s$/, '') : unit}</text>
+                  {tot && <text className={cx('vl')} x={x + 8} y={y + 15}>{(totFmt ?? fmt)(T[i])}{right && r.right ? <tspan style={{ fill: 'var(--muted)', fontWeight: 500 }}> {r.right}</tspan> : null}</text>}
                 </g>
               );
             })}
@@ -142,32 +190,64 @@ export function StackRows({ label, rows, onPick, unit = 'items' }: { label: stri
   );
 }
 
-/** Columns by month (or year), one or two series side by side. */
-export function Columns({ label, cols, series, format = (v: number) => String(v) }: { label: string; cols: Array<{ key: string; label: string; values: number[] }>; series: Array<{ name: string; color: string }>; format?: (v: number) => string }) {
+const nice = (v: number) => {
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  const m = v / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+};
+
+/** The design's columns by month or year (colsC): side by side, or stacked. */
+export function Cols({ label, cols, series, colors, names, fmt = (v: number) => String(v), H = 200, stack = false }: {
+  label: string; cols: Array<{ key: string; label: string; prov?: boolean }>; series: number[][]; colors: string[]; names: string[]; fmt?: (v: number) => string; H?: number; stack?: boolean;
+}) {
   const tipProps = useTip();
   return (
     <Chart label={label}>
-      {(W) => {
-        const H = 190;
-        const top = 14;
-        const base = H - 26;
-        const mx = Math.max(1, ...cols.flatMap((c) => c.values)) * 1.12;
-        const cw = (W - 16) / Math.max(1, cols.length);
-        const bw = Math.max(4, Math.min(26, (cw - 8) / series.length));
+      {(W0) => {
+        const W = Math.max(300, Math.round(W0 || 500));
+        const pl = 44, pb = 24, pt = 20, n = Math.max(1, cols.length), gw = (W - pl) / n, k = series.length;
+        const tot = cols.map((_, i) => series.reduce((a, x) => a + (x[i] ?? 0), 0));
+        const mx = nice(Math.max(1, ...(stack ? tot : series.flat())) * 1.15);
+        const sc = (v: number) => ((H - pb - pt) * v) / mx;
+        const bw = stack ? Math.min(30, gw * 0.5) : Math.min(18, gw * 0.32);
         return (
           <svg className={cx('c')} viewBox={`0 0 ${W} ${H}`}>
-            <line x1={8} x2={W - 8} y1={base} y2={base} stroke="var(--line)" />
-            {cols.map((c, i) => {
-              const x0 = 8 + i * cw + (cw - bw * series.length) / 2;
-              const tip = <TipBody label={c.label} rows={series.map((s, j) => [format(c.values[j] ?? 0), s.name, s.color] as [string, string, string])} />;
+            {[0, mx / 2, mx].map((v) => {
+              const y = H - pb - sc(v);
               return (
-                <g key={c.key}>
-                  {series.map((s, j) => {
-                    const v = c.values[j] ?? 0;
-                    const h = (v / mx) * (base - top);
-                    return v > 0 ? <rect key={s.name} className={cx('bar', 'grow')} x={x0 + j * bw} y={base - h} width={bw - 2} height={h} rx={3} fill={s.color} {...tipProps(tip)} /> : null;
+                <g key={v}>
+                  <line x1={pl} x2={W} y1={y} y2={y} stroke="var(--line2)" />
+                  <text className={cx('ax')} x={pl - 6} y={y + 4} textAnchor="end">{fmt(v)}</text>
+                </g>
+              );
+            })}
+            {cols.map((b, i) => {
+              const cxm = pl + gw * i + gw / 2;
+              const tip = <TipBody label={b.label + (b.prov ? ' · month not over' : '')} rows={series.map((x, j) => [fmt(x[i] ?? 0), names[j], colors[j]] as [string, string, string])} />;
+              let yb = H - pb;
+              return (
+                <g key={b.key}>
+                  <rect x={cxm - gw / 2} y={pt} width={gw} height={H - pb - pt} fill="transparent" {...tipProps(tip)} />
+                  {series.map((x, j) => {
+                    const v = x[i] ?? 0;
+                    if (!v) return null;
+                    const h = sc(v);
+                    if (stack) {
+                      const el = <rect key={j} className={cx('bar', 'grow')} style={{ animationDelay: `${i * 25}ms`, opacity: b.prov ? 0.55 : 1 }} x={cxm - bw / 2} y={yb - h} width={bw} height={Math.max(0, h - 1.5)} rx={3} fill={colors[j]} {...tipProps(tip)} />;
+                      yb -= h;
+                      return el;
+                    }
+                    const x0 = cxm - (k * bw + (k - 1) * 3) / 2 + j * (bw + 3);
+                    const y = H - pb - h;
+                    return (
+                      <g key={j}>
+                        <path className={cx('bar', 'grow')} style={{ animationDelay: `${i * 25}ms`, opacity: b.prov ? 0.55 : 1 }} d={`M${x0},${H - pb}V${y + 3}q0-3 3-3h${bw - 6}q3 0 3 3V${H - pb}z`} fill={colors[j]} {...tipProps(tip)} />
+                        {n <= 12 && <text className={cx('vl')} x={x0 + bw / 2} y={y - 4} textAnchor="middle" style={{ fontSize: 10.5 }}>{fmt(v)}</text>}
+                      </g>
+                    );
                   })}
-                  <text className={cx('ax')} x={8 + i * cw + cw / 2} y={H - 8} textAnchor="middle">{c.label}</text>
+                  {stack && n <= 14 && tot[i] ? <text className={cx('vl')} x={cxm} y={yb - 5} textAnchor="middle" style={{ fontSize: 10.5 }}>{fmt(tot[i])}</text> : null}
+                  {(gw >= 46 || i % 2 === 0) && <text className={cx('ax')} x={cxm} y={H - 6} textAnchor="middle">{b.label}</text>}
                 </g>
               );
             })}

@@ -5,32 +5,45 @@
 // movements. Reads go through /hr-analytics/assets*, which checks the HR
 // scope on the server. Actions call the existing Inventory endpoints with
 // their own rules; what the viewer's role would be refused is greyed out.
+// Looks come from the Assets design (assets.module.css).
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import p from '../people/people.module.css';
 import { HrHero } from '../hr-shell';
 import { httpStatus } from '../http-error';
 import { DatePicker, type Preset } from '../people/people-tab';
 import { pickOf } from '../people/people-range';
-import { IconSearch, TipProvider } from '../people/people-ui';
+import { TipProvider } from '../people/people-ui';
 import { assetsApi, assetsKeys, type AssetsFilters } from './assets-api';
 import { AssetsKpis } from './assets-kpis';
 import { AssetsAnalytics } from './assets-analytics';
 import { AssetsRegister } from './assets-register';
 import { AssetsRequests } from './assets-requests';
 import { AssetFormDialog } from './assets-dialogs';
-import { cx } from './assets-ui';
+import type { AssetsRegisterData, AssetsRequestsData, AssetsTabData } from './assets-types';
+import { AS_ROOT, cx } from './assets-ui';
+
+/** Dev only: the data to show instead of calling the server (the design fixture). */
+export interface AssetsFixture {
+  analytics: AssetsTabData;
+  /** Every item and every holder; the fixture filters "Needs attention" itself. */
+  register: AssetsRegisterData;
+  requests: AssetsRequestsData;
+}
 
 const EMPTY: AssetsFilters = { from: '', to: '', departmentId: '', typeId: '', search: '' };
 const VIEWS = ['analytics', 'register', 'requests'] as const;
 type View = (typeof VIEWS)[number];
 
 const VIEW_CARDS: Array<{ key: View | 'add'; title: string; text: string; icon: React.ReactNode }> = [
-  { key: 'analytics', title: 'Asset analytics', text: 'Stock, health, age and money', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg> },
-  { key: 'register', title: 'Asset register', text: 'Every item and who has it · download', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg> },
-  { key: 'requests', title: 'Requests and movements', text: 'Approve requests · forms · given and returned', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 4h16v12H8l-4 4z" /><path d="M8 9h8M8 12h5" /></svg> },
-  { key: 'add', title: 'Add asset', text: 'Register one new item', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> },
+  { key: 'analytics', title: 'Asset analytics', text: 'Inventory, health, specs, lifecycle, cost', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg> },
+  { key: 'register', title: 'Asset register', text: 'Who has what · every item', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg> },
+  { key: 'requests', title: 'Requests and movements', text: 'Requests, asset forms, given and returned', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3" /></svg> },
+  { key: 'add', title: 'Add asset', text: 'New item or type', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> },
 ];
+
+/** The design's other header filters (the server cannot filter by these yet), at the design's widths. */
+const LATER: Array<[string, number]> = [['All categories', 147], ['All companies', 129], ['All models', 177], ['All statuses', 119], ['Owned or rented', 145], ['Any year added', 144], ['Any warranty', 158], ['Any age', 128]];
+const LATER_WHY = 'Not available yet: needs the approved schema change';
 
 function viewFromHash(): View {
   const h = window.location.hash.slice(1);
@@ -46,18 +59,21 @@ function failText(error: unknown, what: string) {
   return status === 403 ? `You do not have access to ${what}.` : status === 404 ? 'Assets is not switched on.' : `Could not load ${what}. Try again later.`;
 }
 
-export function AssetsTab() {
+/** `fixture` (dev only): render this data instead of calling the server, to compare the page with the design. */
+export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
   const client = useQueryClient();
   const [filters, setFilters] = useState<AssetsFilters>(EMPTY);
   const [preset, setPreset] = useState<Preset | null>(null);
   const [searchText, setSearchText] = useState('');
-  const [regView, setRegView] = useState<'asset' | 'person'>('asset');
-  const [attention, setAttention] = useState(false);
+  const [regView, setRegView] = useState<'asset' | 'person'>('person');
+  const [attention, setAttention] = useState(true);
   const [adding, setAdding] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [toast, setToast] = useState('');
   const [note, setNote] = useState('');
 
+  // "Needs attention" only narrows the By asset list (the design's default there).
+  const attOn = regView === 'asset' && attention;
   const view = useSyncExternalStore(onHashChange, viewFromHash, () => 'analytics' as View);
   useEffect(() => {
     const t = setTimeout(() => setFilters((f) => (f.search === searchText.trim() ? f : { ...f, search: searchText.trim() })), 300);
@@ -75,20 +91,22 @@ export function AssetsTab() {
   };
 
   const base = { retry: false, staleTime: 60_000, placeholderData: keepPreviousData, meta: { persist: false } } as const;
-  const analytics = useQuery({ ...base, queryKey: assetsKeys.analytics(filters), queryFn: () => assetsApi.analytics(filters) });
+  const analytics = useQuery({ ...base, queryKey: assetsKeys.analytics(filters), queryFn: () => assetsApi.analytics(filters), enabled: !fixture });
   // The register also feeds Add asset (the types and their ID prefixes).
-  const register = useQuery({ ...base, queryKey: assetsKeys.register(filters, regView, attention), queryFn: () => assetsApi.register(filters, regView, attention), enabled: view === 'register' || adding });
-  const requests = useQuery({ ...base, queryKey: assetsKeys.requests(filters), queryFn: () => assetsApi.requests(filters), enabled: view === 'requests' });
+  const register = useQuery({ ...base, queryKey: assetsKeys.register(filters, regView, attOn), queryFn: () => assetsApi.register(filters, regView, attOn), enabled: !fixture && (view === 'register' || adding) });
+  const requests = useQuery({ ...base, queryKey: assetsKeys.requests(filters), queryFn: () => assetsApi.requests(filters), enabled: !fixture && view === 'requests' });
 
   const done = async (msg: string) => {
     setToast(msg);
+    if (fixture) return;
     await client.invalidateQueries({ queryKey: assetsKeys.all });
   };
   const download = async () => {
+    if (fixture) return;
     setDownloading(true);
     setNote('');
     try {
-      await assetsApi.downloadCsv(filters, attention);
+      await assetsApi.downloadCsv(filters, attOn);
     } catch {
       setNote('The download did not work. Try again.');
     } finally {
@@ -96,9 +114,14 @@ export function AssetsTab() {
     }
   };
 
-  const data = analytics.data;
-  if (analytics.isError && !data) return <section className={p.card}><p className={p.sub}>{failText(analytics.error, 'Assets')}</p></section>;
-  if (!data) return <section className={p.card}><p className={p.sub}>Loading Assets…</p></section>;
+  const data = fixture?.analytics ?? analytics.data;
+  const registerData: AssetsRegisterData | undefined = fixture
+    ? { ...fixture.register, view: regView, assets: attOn ? fixture.register.assets.filter((a) => a.attention) : fixture.register.assets }
+    : register.data;
+  const requestsData = fixture?.requests ?? requests.data;
+  const wrap = (body: React.ReactNode) => <div className={AS_ROOT}><section className={cx('card')}><p className={cx('sub')} style={{ margin: 0, paddingTop: 16 }}>{body}</p></section></div>;
+  if (analytics.isError && !data) return wrap(failText(analytics.error, 'Assets'));
+  if (!data) return wrap('Loading Assets…');
 
   const range = { from: filters.from || data.range.fromMonth, to: filters.to || data.range.toMonth };
   const shownPreset = preset ?? pickOf(range.from, range.to, data.range.today.slice(0, 7), data.range.fyStartMonth);
@@ -106,39 +129,48 @@ export function AssetsTab() {
     setFilters(EMPTY);
     setPreset(null);
     setSearchText('');
-    setAttention(false);
+    setAttention(true);
   };
-  const loading = (what: string) => <section className={cx('card', 'mt')}><p className={p.sub}>Loading {what}…</p></section>;
-  const failed = (e: unknown, what: string) => <section className={cx('card', 'mt')}><p className={p.sub}>{failText(e, what)}</p></section>;
+  const box = (text: string) => <section className={cx('card', 'mt')}><p className={cx('sub')} style={{ margin: 0, paddingTop: 16 }}>{text}</p></section>;
 
   return (
     <TipProvider>
       <HrHero>
-        <div className={p.fr} role="search" aria-label="Assets filters">
-          <DatePicker data={{ range: { ...data.range, earliestMonth: null } }} value={range} preset={shownPreset} onApply={(r, pr) => { setFilters({ ...filters, ...r }); setPreset(pr); }} />
-          <div className={p.sel}>
-            <select aria-label="Department" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
-              <option value="">All departments</option>
-              {data.filters.departments.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-            </select>
+        <div className={AS_ROOT}>
+          <div className={cx('fr')} role="search" aria-label="Assets filters">
+            <DatePicker data={{ range: { ...data.range, earliestMonth: null } }} value={range} preset={shownPreset} onApply={(r, pr) => { setFilters({ ...filters, ...r }); setPreset(pr); }} />
+            <div className={cx('sel')}>
+              <select aria-label="Department" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
+                <option value="">All departments</option>
+                {data.filters.departments.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+              </select>
+            </div>
+            <div className={cx('sel', 'later')} title={LATER_WHY}>
+              <select aria-label={`${LATER[0][0]} (${LATER_WHY})`} disabled style={{ ['--w' as string]: `${LATER[0][1]}px` }}><option>{LATER[0][0]}</option></select>
+            </div>
+            <div className={cx('sel')}>
+              <select aria-label="Asset type" value={filters.typeId} onChange={(e) => setFilters({ ...filters, typeId: e.target.value })}>
+                <option value="">All asset types</option>
+                {data.filters.types.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </select>
+            </div>
+            <div className={cx('search')}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+              <input placeholder="Person, asset tag or model" aria-label="Search by person, asset tag or model" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} />
+            </div>
+            {LATER.slice(1).map(([l, w]) => (
+              <div key={l} className={cx('sel', 'later')} title={LATER_WHY}>
+                <select aria-label={`${l} (${LATER_WHY})`} disabled style={{ ['--w' as string]: `${w}px` }}><option>{l}</option></select>
+              </div>
+            ))}
+            <button type="button" className={cx('reset')} onClick={reset}>Reset</button>
           </div>
-          <div className={p.sel}>
-            <select aria-label="Asset type" value={filters.typeId} onChange={(e) => setFilters({ ...filters, typeId: e.target.value })}>
-              <option value="">All asset types</option>
-              {data.filters.types.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-            </select>
-          </div>
-          <div className={p.search}>
-            <IconSearch />
-            <input placeholder="Search asset ID, model or person" aria-label="Search asset ID, model or person" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} />
-          </div>
-          <button type="button" className={p.reset} onClick={reset}>Reset</button>
+          <AssetsKpis data={data} />
         </div>
-        <AssetsKpis data={data} />
       </HrHero>
 
-      <div aria-busy={analytics.isFetching}>
-        <nav className={cx('vsw')} aria-label="Assets views">
+      <div className={AS_ROOT} aria-busy={!fixture && analytics.isFetching}>
+        <nav className={cx('vsw', 'av')} aria-label="Asset views">
           {VIEW_CARDS.map((v) => {
             const on = v.key === view;
             const locked = v.key === 'add' && !data.can.register;
@@ -147,7 +179,7 @@ export function AssetsTab() {
                 key={v.key}
                 type="button"
                 data-v={v.key}
-                className={cx(on && 'on')}
+                className={cx(on && 'on', v.key === 'add' && 'act')}
                 aria-pressed={v.key === 'add' ? undefined : on}
                 disabled={locked}
                 title={locked ? 'HR or admins only' : undefined}
@@ -170,9 +202,9 @@ export function AssetsTab() {
         )}
 
         {view === 'register' &&
-          (register.data ? (
+          (registerData ? (
             <AssetsRegister
-              data={register.data}
+              data={registerData}
               view={regView}
               attention={attention}
               onView={setRegView}
@@ -181,21 +213,21 @@ export function AssetsTab() {
               downloading={downloading}
               onDone={done}
             />
-          ) : register.isError ? failed(register.error, 'the register') : loading('the register'))}
+          ) : register.isError ? box(failText(register.error, 'the register')) : box('Loading the register…'))}
 
         {view === 'requests' &&
-          (requests.data ? <AssetsRequests data={requests.data} onDone={done} /> : requests.isError ? failed(requests.error, 'requests') : loading('requests'))}
+          (requestsData ? <AssetsRequests data={requestsData} onDone={done} /> : requests.isError ? box(failText(requests.error, 'requests')) : box('Loading requests…'))}
 
-        {note && <p className={p.sub} role="alert" style={{ color: 'var(--alert)' }}>{note}</p>}
-        <div className={p.foot}>
-          The date picker drives Repair cost and the charts over time; Department, Asset type and Search also filter the register and requests. Today&apos;s cards count every item now. Add, edit, issue, return and repair use the existing Inventory actions and rules, unchanged. Damaged, missing, condition and the manager view need the schema proposal, so they show &quot;—&quot; or a note.
+        {note && <p className={cx('sub')} role="alert" style={{ color: 'var(--alert)' }}>{note}</p>}
+        <div className={cx('foot')}>
+          &ldquo;Today&rdquo; cards and tables are live; repairs, movement, purchases and rent follow the dates picked. Department, Asset type and Search filter everything. Add, edit, issue, return and repair use the existing Inventory actions and rules, unchanged. Damaged, missing, condition, company, structured specs and the manager view need the schema proposal, so they show &quot;—&quot; or a note.
         </div>
-      </div>
 
-      {adding && (register.data ? (
-        <AssetFormDialog types={register.data.types} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); void done(m); }} />
-      ) : null)}
-      {toast && <div className={cx('toast')} role="status">{toast}</div>}
+        {adding && (registerData ? (
+          <AssetFormDialog types={registerData.types} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); void done(m); }} />
+        ) : null)}
+        {toast && <div className={cx('toast', 'on')} role="status">{toast}</div>}
+      </div>
     </TipProvider>
   );
 }

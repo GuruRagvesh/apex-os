@@ -1,18 +1,19 @@
 'use client';
 
-// Asset register: every item (By asset) or every holder (By person), with a
-// "Needs attention" switch and the CSV of the rows shown. Each row's actions
-// open the existing Inventory action through the Assets dialogs. Actions the
+// Asset register, as the design draws it: By person (one row per holder, one
+// column per asset type) or By asset (every item, with a "Needs attention" /
+// "All items" switch), and the CSV of the rows shown. Each row's actions open
+// the existing Inventory action through the Assets dialogs. Actions the
 // viewer's role would be refused are greyed out with the reason, never hidden.
 import { useState } from 'react';
 import { ResolveRecordDialog } from '@/app/(dashboard)/(operations)/assets/record-dialogs';
 import type { AssetsRegisterData, RegisterAssetRow } from './assets-types';
 import { AssetFormDialog, BackFromRepairDialog, IssueDialog, RepairDialog, ReturnDialog, StoryPanel } from './assets-dialogs';
-import { DASH, Locked, ROW_ACTS, ROW_BTN, StatePill, cx, day, inr } from './assets-ui';
-import { Empty } from '../attendance/attendance-ui';
+import { DASH, Locked, StatePill, cx, day, inr, todayIso } from './assets-ui';
 
 export const ADMIN_ONLY = 'Admins only until you approve HR access (proposal question 7)';
 const REGISTER_ONLY = 'HR or admins only';
+export const FORMS_LATER = 'Asset forms need the approved schema change';
 
 type Act = { kind: 'edit' | 'issue' | 'return' | 'repair' | 'back' | 'resolve' | 'story'; row: RegisterAssetRow };
 
@@ -29,6 +30,16 @@ export function rowActions(row: RegisterAssetRow, can: AssetsRegisterData['can']
   return out;
 }
 
+/** Why an item needs attention, in the design's small tags (red = act soon). */
+function whyTags(r: RegisterAssetRow): Array<[string, boolean]> {
+  const w: Array<[string, boolean]> = [];
+  if (r.state === 'WITH_LEAVER') w.push(['With a leaver', true]);
+  if (r.state === 'IN_REPAIR') w.push(['In repair', false]);
+  if (r.unclear) w.push(['Holder not linked', false]);
+  if (!r.acquiredOn) w.push(['No purchase date', false]);
+  return w;
+}
+
 function Toggle<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<[T, string]>; onChange: (v: T) => void }) {
   return (
     <div className={cx('tg')} role="group" aria-label={label}>
@@ -37,6 +48,18 @@ function Toggle<T extends string>({ label, value, options, onChange }: { label: 
       ))}
     </div>
   );
+}
+
+const sub = (t: string | null | undefined) => <div style={{ fontSize: 11, color: 'var(--muted)' }}>{t ?? DASH}</div>;
+const COMPUTER = /laptop|desktop/i;
+/** The person matrix drops the company prefix, as the design does (the full code is in the item's story). */
+const short = (code: string) => code.replace(/^TE-/, '');
+
+/** Age in years from the date bought or rented. */
+function ageOf(acquiredOn: string | null, today: string): string {
+  if (!acquiredOn) return DASH;
+  const y = (Date.parse(today) - Date.parse(acquiredOn)) / (365.25 * 86400000);
+  return y < 0 ? DASH : `${y.toFixed(1)} y`;
 }
 
 export function AssetsRegister({
@@ -55,81 +78,112 @@ export function AssetsRegister({
   const close = () => setAct(null);
   const done = (msg: string) => { setAct(null); onDone(msg); };
   const byId = new Map(data.assets.map((a) => [a.id, a]));
+  const [today] = useState(todayIso);
+  const cols = data.types.map((t) => t.label);
+  const items = data.people.reduce((s, p) => s + p.items.length, 0);
+  const count = view === 'person' ? `${data.people.length} people · ${items} items` : `${data.assets.length} item${data.assets.length === 1 ? '' : 's'}`;
 
   return (
     <section className={cx('card', 'mt')} aria-label="Asset register">
       <div className={cx('ch')}>
         <h3>Asset register</h3>
-        <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <Toggle label="Show" value={view} onChange={onView} options={[['asset', 'By asset'], ['person', 'By person']]} />
-          <Toggle label="Needs attention" value={attention ? '1' : '0'} onChange={(v) => onAttention(v === '1')} options={[['0', 'All'], ['1', `Needs attention (${data.attentionCount})`]]} />
-          <button type="button" className={cx('btn')} disabled={downloading} onClick={onDownload}>{downloading ? 'Preparing…' : 'Download CSV'}</button>
-        </span>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className={cx('sub')}>{count}</span>
+          <Toggle label="Show" value={view} onChange={onView} options={[['person', 'By person'], ['asset', 'By asset']]} />
+          <button type="button" className={cx('dl')} disabled={downloading} onClick={onDownload}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16" /></svg>
+            {downloading ? 'Preparing…' : 'CSV'}
+          </button>
+        </div>
       </div>
 
-      {view === 'asset' ? (
-        data.assets.length === 0 ? (
-          <Empty text={attention ? 'Nothing needs attention' : 'No items match'} h={120} />
-        ) : (
-          <div className={cx('tw')}>
-            <table className={cx('rTab')}>
-              <thead>
-                <tr>
-                  <th>Asset ID</th><th>Type</th><th>Brand / model</th><th>State</th><th>With</th><th>Since</th><th>Owned / rented</th><th className={cx('stickyR')}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.assets.map((r) => (
-                  <tr key={r.id}>
-                    <td className={cx('num')}><b>{r.code}</b></td>
-                    <td>{r.type}</td>
-                    <td style={{ whiteSpace: 'normal', minWidth: 150 }}>{r.brandModel}{r.specification ? <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{r.specification}</div> : null}</td>
-                    <td><StatePill state={r.state} unclear={r.unclear} /></td>
-                    <td>{r.holder ? <span><b>{r.holder.name}</b>{r.holder.department ? <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{r.holder.department}</div> : null}</span> : DASH}</td>
-                    <td className={cx('num')}>{day(r.since)}</td>
-                    <td>{r.ownership.toUpperCase() === 'RENTED' ? `Rented · ${inr(r.rent)}/mo` : `Owned · ${inr(r.cost)}`}</td>
-                    <td className={cx('stickyR')}>
-                      <div className={cx('acts')} style={ROW_ACTS}>
-                        {rowActions(r, data.can).map((a) => (a.locked ? <Locked key={a.kind} label={a.label} why={a.locked} /> : (
-                          <button key={a.kind} type="button" className={cx('ab')} style={ROW_BTN} onClick={() => setAct({ kind: a.kind, row: r })} aria-label={`${a.label} ${r.code}`}>{a.label}</button>
-                        )))}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                <tr><td colSpan={8} style={{ color: 'var(--faint)' }}>{data.assets.length} of {data.total} item{data.total === 1 ? '' : 's'} · actions use the Inventory rules and are recorded with who and when</td></tr>
-              </tbody>
-            </table>
-          </div>
-        )
-      ) : data.people.length === 0 ? (
-        <Empty text="Nobody holds an item that matches" h={120} />
-      ) : (
+      {view === 'person' ? (
         <div className={cx('tw')}>
-          <table className={cx('rTab')}>
-            <thead><tr><th>Person</th><th className={cx('n')}>Items</th><th>What they have</th></tr></thead>
+          <table className={cx('whot')}>
+            <thead>
+              <tr><th className={cx('stk')}>Employee</th>{cols.map((c) => <th key={c}>{c}</th>)}<th className={cx('n')}>Items</th><th className={cx('n')}>Rent a month</th><th>Form</th></tr>
+            </thead>
             <tbody>
-              {data.people.map((p) => (
-                <tr key={p.person.id ?? p.person.name}>
-                  <td><b>{p.person.name}</b><div style={{ fontSize: 11.5, color: p.left ? 'var(--alert)' : 'var(--muted)' }}>{p.left ? 'Has left · items to collect' : p.person.department ?? DASH}</div></td>
-                  <td className={cx('n')}>{p.items.length}</td>
-                  <td style={{ whiteSpace: 'normal' }}>
-                    {p.items.map((i, n) => {
-                      const row = byId.get(i.assetId);
+              {data.people.length === 0 ? (
+                <tr><td colSpan={cols.length + 4} className={cx('empty')}>Nobody holds an item that matches</td></tr>
+              ) : data.people.map((p) => {
+                const rent = p.items.reduce((s, i) => s + (byId.get(i.assetId)?.rent ?? 0), 0);
+                return (
+                  <tr key={p.person.id ?? p.person.name} className={cx(p.left && 'lvr')}>
+                    <td className={cx('stk')}><b>{p.person.name}</b>{p.left ? <> <span className={cx('why', 'r')}>Left</span></> : null}{sub(`${DASH} · ${p.person.department ?? DASH}`)}</td>
+                    {cols.map((c) => {
+                      const mine = p.items.filter((i) => i.type === c);
                       return (
-                        <span key={i.allocationId}>
-                          {n > 0 && ' · '}
-                          {row ? <button type="button" className={cx('lnk')} onClick={() => setAct({ kind: 'story', row })}>{i.code}</button> : <b>{i.code}</b>} {i.type}{i.unclear ? <span style={{ color: 'var(--alert)' }}> (unclear)</span> : null}
-                          <span style={{ color: 'var(--muted)' }}> since {day(i.since)}</span>
-                        </span>
+                        <td key={c}>
+                          {mine.length ? mine.map((i) => {
+                            const row = byId.get(i.assetId);
+                            const cls = cx('ac', row?.state === 'IN_REPAIR' && 'rp');
+                            const body = <>{short(i.code)}{COMPUTER.test(c) ? <small>{i.brandModel}</small> : null}</>;
+                            return row
+                              ? <button key={i.allocationId} type="button" className={cls} onClick={() => setAct({ kind: 'story', row })} aria-label={`Story ${i.code}`}>{body}</button>
+                              : <span key={i.allocationId} className={cls}>{body}</span>;
+                          }) : <span className={cx('no')}>{DASH}</span>}
+                        </td>
                       );
                     })}
-                  </td>
-                </tr>
-              ))}
+                    <td className={cx('n')}><b>{p.items.length}</b></td>
+                    <td className={cx('n')}>{rent ? inr(rent) : DASH}</td>
+                    <td><Locked label={p.left ? 'Return' : 'Form'} why={FORMS_LATER} /></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
+      ) : (
+        <>
+          <div className={cx('bar3')}>
+            <Toggle label="Needs attention" value={attention ? '1' : '0'} onChange={(v) => onAttention(v === '1')} options={[['1', 'Needs attention'], ['0', 'All items']]} />
+          </div>
+          <div className={cx('tw')}>
+            <table className={cx('rg')}>
+              <thead>
+                <tr>
+                  <th>Asset tag</th><th>Type</th><th>Brand / model</th><th>Spec</th><th>Holder</th><th>Department</th><th>Since</th><th>Status</th><th>Owned or rented</th><th>From</th><th className={cx('n')}>Age</th><th>Warranty</th>{attention && <th>Why</th>}<th />
+                </tr>
+              </thead>
+              <tbody>
+                {data.assets.length === 0 ? (
+                  <tr><td colSpan={14} style={{ textAlign: 'center', color: 'var(--muted)', padding: 18 }}>{attention ? 'Nothing needs attention' : 'No items match'}</td></tr>
+                ) : data.assets.map((r) => {
+                  const rented = r.ownership.toUpperCase() === 'RENTED';
+                  return (
+                    <tr key={r.id}>
+                      <td><b>{r.code}</b></td>
+                      <td>{r.type}</td>
+                      <td>{r.brandModel}</td>
+                      <td>{r.specification ?? DASH}</td>
+                      <td>{r.holder ? <>{r.holder.name}{r.unclear ? <> <span className={cx('tc')}>unclear</span></> : null}</> : DASH}</td>
+                      <td>{r.holder?.department ?? DASH}</td>
+                      <td className={cx('num')}>{day(r.since)}</td>
+                      <td><StatePill state={r.state} /></td>
+                      <td>{rented ? 'Rented' : 'Owned'}{rented ? (r.rent ? sub(`${inr(r.rent)} a month`) : null) : (r.cost ? sub(inr(r.cost)) : null)}</td>
+                      <td>{r.vendor ?? DASH}</td>
+                      <td className={cx('n')}>{ageOf(r.acquiredOn, today)}</td>
+                      <td className={cx('num')}>{DASH}</td>
+                      {attention && <td style={{ whiteSpace: 'normal' }}>{whyTags(r).map(([t, red], k) => <span key={t}>{k > 0 && ' '}<span className={cx('why', red && 'r')}>{t}</span></span>)}</td>}
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        {rowActions(r, data.can).map((a, k) => (
+                          <span key={a.kind}>
+                            {k > 0 && ' '}
+                            {a.locked ? <Locked label={a.label} why={a.locked} /> : (
+                              <button type="button" className={cx('afb')} onClick={() => setAct({ kind: a.kind, row: r })} aria-label={`${a.label} ${r.code}`}>{a.label}</button>
+                            )}
+                          </span>
+                        ))}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       {act?.kind === 'story' && <StoryPanel id={act.row.id} onClose={close} />}
