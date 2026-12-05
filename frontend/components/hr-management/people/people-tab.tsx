@@ -6,7 +6,7 @@
 // the green header (through HrHero), the rest of the tab below it.
 import { useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { isAxiosError } from 'axios';
+import { httpStatus } from '../http-error';
 import s from './people.module.css';
 import { peopleApi, peopleKeys, type PeopleFilters } from './people-api';
 import type { EmploymentBucket, PeopleTabData } from './people-types';
@@ -23,15 +23,16 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /** How far back the picker goes (the server allows the same ten years). */
 const MAX_BACK = 119;
 
-type Preset = QuickPick | 'all';
+export type Preset = QuickPick | 'all';
 const PRESETS: Array<{ key: Preset; label: string }> = [...QUICK_PICKS, { key: 'all', label: 'All time' }, { key: 'custom', label: 'Custom' }];
 
-interface Range { from: string; to: string }
+export interface Range { from: string; to: string }
 
 const fyLabel = (start: string) => `FY ${start.slice(0, 4)}–${String((Number(start.slice(0, 4)) + 1) % 100).padStart(2, '0')}`;
 const monthsBetween = (from: string, to: string) => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1;
 
-function DatePicker({ data, value, preset, onApply }: { data: PeopleTabData; value: Range; preset: Preset; onApply: (r: Range, p: Preset) => void }) {
+/** The design's date pop-up (also used by the Attendance tab). */
+export function DatePicker({ data, value, preset, onApply }: { data: { range: { today: string; fyStartMonth: number; earliestMonth?: string | null } }; value: Range; preset: Preset; onApply: (r: Range, p: Preset) => void }) {
   const thisMonth = data.range.today.slice(0, 7);
   const fy = data.range.fyStartMonth;
   const oldest = addMonths(thisMonth, -MAX_BACK);
@@ -164,7 +165,7 @@ export function PeopleTab({ fixture }: { fixture?: PeopleTabData } = {}) {
   const data = fixture ?? query.data;
 
   if (query.isError && !data) {
-    const status = isAxiosError(query.error) ? query.error.response?.status : undefined;
+    const status = httpStatus(query.error);
     return (
       <section className={s.card}>
         <p className={s.sub}>{status === 403 ? 'You do not have access to People.' : status === 404 ? 'People is not switched on.' : 'Could not load People. Try again later.'}</p>

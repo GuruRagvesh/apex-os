@@ -20,7 +20,7 @@ const lwf = (W: number) => Math.round(Math.min(140, Math.max(120, W * 0.3)));
 const signed = (n: number) => `${n > 0 ? '+' : ''}${n}`;
 const delay = (ms: number) => ({ animationDelay: `${ms}ms` });
 
-function HiddenTable({ caption, head, rows }: { caption: string; head: string[]; rows: Array<Array<string | number>> }) {
+export function HiddenTable({ caption, head, rows }: { caption: string; head: string[]; rows: Array<Array<string | number>> }) {
   return (
     // A table ignores width: 1px, so the clipping box is a div around it.
     <div className={s.srOnly}>
@@ -33,7 +33,7 @@ function HiddenTable({ caption, head, rows }: { caption: string; head: string[];
   );
 }
 
-function ChartCard({ title, info, right, className = '', children }: { title: string; info: string; right?: ReactNode; className?: string; children: ReactNode }) {
+export function ChartCard({ title, info, right, className = '', children }: { title: string; info: string; right?: ReactNode; className?: string; children: ReactNode }) {
   return (
     <section className={`${s.card} ${className}`}>
       <div className={s.ch}>
@@ -45,7 +45,7 @@ function ChartCard({ title, info, right, className = '', children }: { title: st
   );
 }
 
-function Legend({ items }: { items: Array<[string, string]> }) {
+export function Legend({ items }: { items: Array<[string, string]> }) {
   return (
     <div className={s.lg}>
       {items.map(([label, c]) => <span key={label} style={{ ['--c' as string]: c }}>{label}</span>)}
@@ -54,7 +54,7 @@ function Legend({ items }: { items: Array<[string, string]> }) {
 }
 
 /** A box whose width drives the SVG, as the design's cw(). */
-function Chart({ label, children }: { label: string; children: (W: number) => ReactNode }) {
+export function Chart({ label, children }: { label: string; children: (W: number) => ReactNode }) {
   const [ref, W] = useBoxWidth<HTMLDivElement>();
   return (
     <div ref={ref} role="img" aria-label={label}>
