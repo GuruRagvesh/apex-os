@@ -1,0 +1,742 @@
+/**
+ * HR Management -> Assets: the rules, as pure functions of rows already read.
+ * No database access here, so every figure is unit-tested with a hand-counted
+ * data set (test/unit/hr-assets-compute.spec.ts).
+ *
+ * Where an item is today (AssetState):
+ *   LEFT        status RETURNED_TO_VENDOR or SCRAPPED: not stock, not counted
+ *   IN_REPAIR   status IN_REPAIR
+ *   WITH_LEAVER an open allocation whose holder has left the company
+ *   IN_USE      an open allocation held by a current employee (or ALLOCATED / RETURN_PENDING)
+ *   RESERVED    status RESERVED (on an open asset form)
+ *   SPARE       anything else (AVAILABLE, nobody holds it)
+ */
+import type {
+  AssetRequestRow,
+  AssetsCan,
+  AssetsRegisterData,
+  AssetsRequestsData,
+  AssetState,
+  AssetStory,
+  AssetsTabData,
+  AttentionRow,
+  MonthAmount,
+  PersonRef,
+  RegisterAssetRow,
+  RegisterPersonRow,
+} from './hr-assets.types';
+
+export const GONE_STATUSES = ['RETURNED_TO_VENDOR', 'SCRAPPED'];
+export const CHECK_WITH_HR = 'CHECK_WITH_HR';
+export const WAITING_ALERT_DAYS = 3;
+export const UNASSIGNED_DAYS = 90;
+export const LONG_REPAIR_DAYS = 14;
+export const MOVEMENT_MONTHS = 4;
+export const NEEDS_SCHEMA = [
+  'Damaged and Missing (condition, missing-since)',
+  'Health by company and repair rate by company (company entity)',
+  'Repairs by problem (problem category)',
+  'Right laptop for the job (laptop tiers)',
+];
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const AGE_BUCKETS = ['Under 1 y', '1–2 y', '2–3 y', '3–4 y', '4+ y', 'Unknown'] as const;
+
+export interface AssetIn {
+  id: string;
+  code: string;
+  typeId: string | null;
+  typeName: string | null;
+  brandModel: string;
+  specification: string | null;
+  serial: string | null;
+  ownership: string;
+  vendor: string | null;
+  acquiredOn: string | null;
+  vendorReturnOn: string | null;
+  cost: number | null;
+  rent: number | null;
+  status: string;
+  chargerIncluded: boolean;
+  notes: string | null;
+  createdOn: string;
+  updatedOn: string;
+}
+
+export interface AllocIn {
+  id: string;
+  assetId: string;
+  /** The matched user id, or null when the plain-text employee could not be matched. */
+  holderId: string | null;
+  employeeName: string;
+  fromDate: string;
+  toDate: string | null;
+  returned: boolean;
+  workflowStatus: string;
+  conditionAtReturn: string | null;
+  createdOn: string;
+  updatedOn: string;
+}
+
+export interface PersonIn {
+  id: string;
+  name: string;
+  departmentId: string | null;
+  departmentName: string | null;
+  /** Last day, when it has passed (or the account is inactive): the person has left. */
+  leftOn: string | null;
+  /** A future last working day (within reach of "Next 30 days"). */
+  leavesOn: string | null;
+  /** A future joining date. */
+  joinsOn: string | null;
+}
+
+export interface RepairIn {
+  id: string;
+  assetId: string | null;
+  reportedOn: string;
+  completedOn: string | null;
+  cost: number | null;
+  status: string;
+}
+
+export interface RentIn {
+  assetId: string;
+  month: string;
+  amount: number;
+}
+
+export interface AuditIn {
+  actor: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  on: string;
+}
+
+export interface Filters {
+  departmentId?: string;
+  typeId?: string;
+  search?: string;
+}
+
+export interface AssetWorld {
+  today: string;
+  assets: AssetIn[];
+  allocations: AllocIn[];
+  people: PersonIn[];
+  types: Array<{ id: string; name: string; codePrefix: string | null }>;
+  departments: Array<{ id: string; name: string }>;
+  /** Asset id -> its open repair id (for Back from repair). */
+  openRepairs?: Map<string, string>;
+}
+
+// ---------- small helpers ----------
+
+export const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ’${m.slice(2, 4)}`;
+
+export function addMonths(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export function monthsFromTo(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let m = from; m <= to; m = addMonths(m, 1)) out.push(m);
+  return out;
+}
+
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.UTC(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8, 10)) - Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10))) / 86400000);
+}
+
+export function addDaysTo(day: string, n: number): string {
+  const d = new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10) + n));
+  return d.toISOString().slice(0, 10);
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+const typeLabel = (a: AssetIn) => (a.typeName ?? '').trim() || 'No type';
+const typeKey = (a: AssetIn) => a.typeId ?? 'none';
+const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
+
+/** The current holder of each asset: the latest open allocation. */
+function openByAsset(allocations: AllocIn[]): Map<string, AllocIn> {
+  const out = new Map<string, AllocIn>();
+  for (const a of allocations) {
+    if (a.returned) continue;
+    const prev = out.get(a.assetId);
+    if (!prev || a.fromDate > prev.fromDate) out.set(a.assetId, a);
+  }
+  return out;
+}
+
+export function stateOf(asset: AssetIn, open: AllocIn | undefined, people: Map<string, PersonIn>): AssetState {
+  const status = asset.status.toUpperCase();
+  if (GONE_STATUSES.includes(status)) return 'LEFT';
+  if (status === 'IN_REPAIR') return 'IN_REPAIR';
+  if (open) {
+    const p = open.holderId ? people.get(open.holderId) : undefined;
+    if (p?.leftOn) return 'WITH_LEAVER';
+    return 'IN_USE';
+  }
+  if (status === 'ALLOCATED' || status === 'RETURN_PENDING') return 'IN_USE';
+  if (status === 'RESERVED') return 'RESERVED';
+  return 'SPARE';
+}
+
+function personRef(open: AllocIn | undefined, people: Map<string, PersonIn>): PersonRef | null {
+  if (!open) return null;
+  const p = open.holderId ? people.get(open.holderId) : undefined;
+  return { id: p?.id ?? null, name: p?.name ?? open.employeeName, department: p?.departmentName ?? null };
+}
+
+/** Every asset with its state, holder and the filters applied. */
+export function registerRows(world: AssetWorld, filters: Filters, includeLeft = false): RegisterAssetRow[] {
+  const people = new Map(world.people.map((p) => [p.id, p]));
+  const open = openByAsset(world.allocations);
+  const q = (filters.search ?? '').trim().toLowerCase();
+  const rows: RegisterAssetRow[] = [];
+  for (const a of world.assets) {
+    const o = open.get(a.id);
+    const state = stateOf(a, o, people);
+    if (state === 'LEFT' && !includeLeft) continue;
+    if (filters.typeId && typeKey(a) !== filters.typeId) continue;
+    const holder = personRef(o, people);
+    const holderPerson = o?.holderId ? people.get(o.holderId) : undefined;
+    if (filters.departmentId) {
+      const dep = holderPerson ? holderPerson.departmentId ?? 'none' : null;
+      if (dep !== filters.departmentId) continue;
+    }
+    if (q && ![a.code, a.brandModel, a.serial ?? '', holder?.name ?? '', typeLabel(a)].some((s) => s.toLowerCase().includes(q))) continue;
+    const unclear = o?.workflowStatus === CHECK_WITH_HR;
+    rows.push({
+      id: a.id,
+      code: a.code,
+      typeId: a.typeId,
+      type: typeLabel(a),
+      brandModel: a.brandModel,
+      specification: a.specification,
+      serial: a.serial,
+      ownership: a.ownership,
+      vendor: a.vendor,
+      acquiredOn: a.acquiredOn,
+      cost: a.cost,
+      rent: a.rent,
+      status: a.status,
+      state,
+      holder,
+      since: o?.fromDate ?? null,
+      allocationId: o?.id ?? null,
+      openRepairId: world.openRepairs?.get(a.id) ?? null,
+      unclear,
+      attention: unclear || state === 'IN_REPAIR' || state === 'WITH_LEAVER',
+      chargerIncluded: a.chargerIncluded,
+      notes: a.notes,
+    });
+  }
+  return rows.sort((x, y) => x.code.localeCompare(y.code, undefined, { numeric: true }));
+}
+
+function ageBucket(acquiredOn: string | null, today: string): number {
+  if (!acquiredOn) return 5;
+  const years = daysBetween(acquiredOn, today) / 365.25;
+  return years < 1 ? 0 : years < 2 ? 1 : years < 3 ? 2 : years < 4 ? 3 : 4;
+}
+
+/** The last day an item stopped being used: its last return, else its registration. */
+function idleSince(asset: AssetIn, allocations: AllocIn[]): string {
+  const returns = allocations.filter((x) => x.assetId === asset.id && x.returned).map((x) => x.toDate ?? x.updatedOn);
+  return returns.length ? returns.sort().at(-1)! : asset.acquiredOn ?? asset.createdOn;
+}
+
+const GOOD = /^(good|ok|okay|fine|working|excellent|new|like new)\b/i;
+
+// ---------- the tab ----------
+
+export interface TabInput extends AssetWorld {
+  fyStartMonth: number;
+  fromMonth: string;
+  toMonth: string;
+  filters: Filters;
+  can: AssetsCan;
+  repairs: RepairIn[];
+  rents: RentIn[];
+  audit: AuditIn[];
+  generatedAt: string;
+}
+
+export function computeAssetsTab(input: TabInput): AssetsTabData {
+  const { today, filters } = input;
+  const thisMonth = today.slice(0, 7);
+  const from = `${input.fromMonth}-01`;
+  const lastDay = monthEndOf(input.toMonth);
+  const until = lastDay < today ? lastDay : today;
+  const people = new Map(input.people.map((p) => [p.id, p]));
+  const rows = registerRows(input, filters);
+  const ids = new Set(rows.map((r) => r.id));
+  const assetById = new Map(input.assets.map((a) => [a.id, a]));
+  const allocations = input.allocations.filter((x) => ids.has(x.assetId));
+  const repairs = input.repairs.filter((r) => r.assetId && ids.has(r.assetId));
+  const inRange = (d: string) => d >= from && d <= until;
+
+  // KPIs: today
+  const count = (s: AssetState) => rows.filter((r) => r.state === s).length;
+  const inRepair = count('IN_REPAIR');
+  const withLeavers = count('WITH_LEAVER');
+  const unclear = rows.filter((r) => r.unclear && r.state !== 'IN_REPAIR' && r.state !== 'WITH_LEAVER').length;
+  const needs = inRepair + withLeavers + unclear;
+  const openRepairs = repairs.filter((r) => !r.completedOn && !['COMPLETED', 'CANCELLED'].includes(r.status.toUpperCase()));
+  const longRepairs = openRepairs.filter((r) => daysBetween(r.reportedOn, today) > LONG_REPAIR_DAYS).length;
+  const spareRows = rows.filter((r) => r.state === 'SPARE');
+  const unassigned90 = spareRows.filter((r) => daysBetween(idleSince(assetById.get(r.id)!, input.allocations), today) > UNASSIGNED_DAYS).length;
+
+  const rentMonths = monthsFromTo(addMonths(thisMonth, -5), thisMonth);
+  const rents = input.rents.filter((r) => ids.has(r.assetId));
+  const rentOf = (m: string) => round2(sum(rents.filter((r) => r.month === m).map((r) => r.amount)));
+  const repairCostOf = (r: RepairIn) => r.cost ?? 0;
+  const rangeMonths = monthsFromTo(input.fromMonth, input.toMonth);
+  const rangeRepairs = repairs.filter((r) => inRange(r.reportedOn));
+
+  // Next 30 days
+  const horizon = addDaysTo(today, 30);
+  const heldBy = new Map<string, number>();
+  for (const r of rows) if (r.holder?.id && (r.state === 'IN_USE' || r.state === 'WITH_LEAVER')) heldBy.set(r.holder.id, (heldBy.get(r.holder.id) ?? 0) + 1);
+  const depOk = (p: PersonIn) => !filters.departmentId || (p.departmentId ?? 'none') === filters.departmentId;
+  const joiners = input.people
+    .filter((p) => p.joinsOn && p.joinsOn > today && p.joinsOn <= horizon && depOk(p))
+    .map((p) => ({ id: p.id, name: p.name, department: p.departmentName, joinsOn: p.joinsOn!, items: heldBy.get(p.id) ?? 0 }))
+    .sort((a, b) => a.joinsOn.localeCompare(b.joinsOn));
+  const leavers = input.people
+    .filter((p) => p.leavesOn && p.leavesOn >= today && p.leavesOn <= horizon && (heldBy.get(p.id) ?? 0) > 0 && depOk(p))
+    .map((p) => ({ id: p.id, name: p.name, department: p.departmentName, leavesOn: p.leavesOn!, items: heldBy.get(p.id) ?? 0 }))
+    .sort((a, b) => a.leavesOn.localeCompare(b.leavesOn));
+
+  // By type
+  const typeLines = new Map<string, AssetsTabData['byType'][number]>();
+  for (const r of rows) {
+    const key = r.typeId ?? 'none';
+    const line = typeLines.get(key) ?? { id: key, label: r.type, total: 0, inUse: 0, spare: 0, reserved: 0, inRepair: 0, withLeavers: 0 };
+    line.total += 1;
+    if (r.state === 'IN_USE') line.inUse += 1;
+    else if (r.state === 'SPARE') line.spare += 1;
+    else if (r.state === 'RESERVED') line.reserved += 1;
+    else if (r.state === 'IN_REPAIR') line.inRepair += 1;
+    else if (r.state === 'WITH_LEAVER') line.withLeavers += 1;
+    typeLines.set(key, line);
+  }
+  const byType = [...typeLines.values()].sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
+
+  // By department (items held, by the holder's department)
+  const depLines = new Map<string, { id: string; label: string; items: number; people: Set<string>; inRepair: number; withLeavers: number }>();
+  for (const r of rows) {
+    if (!r.holder || (r.state !== 'IN_USE' && r.state !== 'WITH_LEAVER' && r.state !== 'IN_REPAIR')) continue;
+    const p = r.holder.id ? people.get(r.holder.id) : undefined;
+    const id = p ? p.departmentId ?? 'none' : 'unmatched';
+    const label = p ? p.departmentName ?? 'No department' : 'Not matched to a person';
+    const line = depLines.get(id) ?? { id, label, items: 0, people: new Set<string>(), inRepair: 0, withLeavers: 0 };
+    line.items += 1;
+    line.people.add(r.holder.id ?? `name:${r.holder.name}`);
+    if (r.state === 'IN_REPAIR') line.inRepair += 1;
+    if (r.state === 'WITH_LEAVER') line.withLeavers += 1;
+    depLines.set(id, line);
+  }
+  const byDepartment = [...depLines.values()]
+    .map((l) => ({ id: l.id, label: l.label, items: l.items, people: l.people.size, perPerson: l.people.size ? round2(l.items / l.people.size) : null, inRepair: l.inRepair, withLeavers: l.withLeavers }))
+    .sort((a, b) => b.items - a.items || a.label.localeCompare(b.label));
+
+  // Top holders
+  const holders = new Map<string, { person: PersonRef; items: number; types: Set<string> }>();
+  for (const r of rows) {
+    if (!r.holder || (r.state !== 'IN_USE' && r.state !== 'WITH_LEAVER')) continue;
+    const key = r.holder.id ?? `name:${r.holder.name}`;
+    const h = holders.get(key) ?? { person: r.holder, items: 0, types: new Set<string>() };
+    h.items += 1;
+    h.types.add(r.type);
+    holders.set(key, h);
+  }
+  const topHolders = [...holders.values()]
+    .map((h) => ({ person: h.person, items: h.items, types: [...h.types].sort() }))
+    .sort((a, b) => b.items - a.items || a.person.name.localeCompare(b.person.name))
+    .slice(0, 12);
+
+  // Available stock: ready, or check first (the last return noted a condition other than good)
+  const lastReturn = new Map<string, AllocIn>();
+  for (const x of allocations) if (x.returned) { const p = lastReturn.get(x.assetId); if (!p || (x.toDate ?? '') > (p.toDate ?? '')) lastReturn.set(x.assetId, x); }
+  const avail = new Map<string, { type: string; ready: number; checkFirst: number }>();
+  for (const r of spareRows) {
+    const line = avail.get(r.type) ?? { type: r.type, ready: 0, checkFirst: 0 };
+    const cond = lastReturn.get(r.id)?.conditionAtReturn?.trim();
+    if (cond && !GOOD.test(cond)) line.checkFirst += 1;
+    else line.ready += 1;
+    avail.set(r.type, line);
+  }
+  const available = [...avail.values()].sort((a, b) => b.ready + b.checkFirst - (a.ready + a.checkFirst) || a.type.localeCompare(b.type));
+
+  // Needing attention
+  const repairSince = new Map<string, string>();
+  for (const r of openRepairs) if (r.assetId) { const p = repairSince.get(r.assetId); if (!p || r.reportedOn < p) repairSince.set(r.assetId, r.reportedOn); }
+  const attention: AttentionRow[] = rows
+    .filter((r) => r.attention)
+    .map((r) => {
+      const reason: AttentionRow['reason'] = r.state === 'IN_REPAIR' ? 'IN_REPAIR' : r.state === 'WITH_LEAVER' ? 'WITH_LEAVER' : 'UNCLEAR';
+      const holderLeft = r.holder?.id ? people.get(r.holder.id)?.leftOn ?? null : null;
+      const since = reason === 'IN_REPAIR' ? repairSince.get(r.id) ?? null : reason === 'WITH_LEAVER' ? holderLeft : r.since;
+      return { assetId: r.id, code: r.code, type: r.type, reason, holder: r.holder, since, days: since ? daysBetween(since, today) : null };
+    })
+    .sort((a, b) => (b.days ?? -1) - (a.days ?? -1));
+
+  // Repairs by month (dates picked)
+  const repairsByMonth = rangeMonths.map((m) => {
+    const rs = rangeRepairs.filter((r) => r.reportedOn.startsWith(m));
+    return { month: m, label: monthLabel(m), count: rs.length, cost: round2(sum(rs.map(repairCostOf))) };
+  });
+
+  // Age
+  const ageMap = new Map<string, [number, number, number, number, number, number]>();
+  const repairsByAsset = new Map<string, number>();
+  for (const r of repairs) if (r.assetId) repairsByAsset.set(r.assetId, (repairsByAsset.get(r.assetId) ?? 0) + 1);
+  const ageItems = [0, 0, 0, 0, 0, 0];
+  const ageRepairs = [0, 0, 0, 0, 0, 0];
+  for (const r of rows) {
+    const b = ageBucket(r.acquiredOn, today);
+    const line = ageMap.get(r.type) ?? [0, 0, 0, 0, 0, 0];
+    line[b] += 1;
+    ageMap.set(r.type, line);
+    ageItems[b] += 1;
+    ageRepairs[b] += repairsByAsset.get(r.id) ?? 0;
+  }
+  const ageByType = [...ageMap.entries()].map(([type, buckets]) => ({ type, buckets })).sort((a, b) => sum(b.buckets) - sum(a.buckets) || a.type.localeCompare(b.type));
+  const repairsPer10ByAge = AGE_BUCKETS.map((bucket, i) => ({ bucket, items: ageItems[i], repairs: ageRepairs[i], per10: ageItems[i] ? round2((ageRepairs[i] / ageItems[i]) * 10) : null }));
+
+  // Configurations (from the text spec)
+  const cfg = new Map<string, { type: string; config: string; count: number }>();
+  for (const r of rows) {
+    const config = [r.brandModel.trim(), (r.specification ?? '').trim()].filter(Boolean).join(' · ');
+    if (!config) continue;
+    const key = `${r.type}|${config.toLowerCase()}`;
+    const c = cfg.get(key) ?? { type: r.type, config, count: 0 };
+    c.count += 1;
+    cfg.set(key, c);
+  }
+  const configurations = [...cfg.values()].sort((a, b) => b.count - a.count || a.config.localeCompare(b.config)).slice(0, 15);
+
+  // Lifecycle: every item, including those that left (the filters still apply)
+  const all = registerRows(input, filters, true);
+  const leftOn = (id: string) => {
+    const a = assetById.get(id)!;
+    return a.vendorReturnOn ?? a.updatedOn;
+  };
+  const years = new Map<string, { year: string; bought: number; rented: number; left: number }>();
+  const yr = (y: string) => years.get(y) ?? { year: y, bought: 0, rented: 0, left: 0 };
+  for (const r of all) {
+    const a = assetById.get(r.id)!;
+    const cameIn = a.acquiredOn ?? a.createdOn;
+    const y = yr(cameIn.slice(0, 4));
+    if (a.ownership.toUpperCase() === 'RENTED') y.rented += 1;
+    else y.bought += 1;
+    years.set(y.year, y);
+    if (r.state === 'LEFT') {
+      const l = yr(leftOn(r.id).slice(0, 4));
+      l.left += 1;
+      years.set(l.year, l);
+    }
+  }
+  const byYear = [...years.values()].sort((a, b) => a.year.localeCompare(b.year));
+  const whyLeftMap = new Map<string, number>();
+  for (const r of all) if (r.state === 'LEFT') {
+    const reason = r.status.toUpperCase() === 'SCRAPPED' ? 'Scrapped' : 'Returned to the vendor';
+    whyLeftMap.set(reason, (whyLeftMap.get(reason) ?? 0) + 1);
+  }
+  const whyLeft = [...whyLeftMap.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count);
+  const allIds = new Set(all.map((r) => r.id));
+  const allAllocs = input.allocations.filter((x) => allIds.has(x.assetId));
+  const movesByMonth = rangeMonths.map((m) => ({
+    month: m,
+    label: monthLabel(m),
+    given: allAllocs.filter((x) => x.fromDate.startsWith(m)).length,
+    returned: allAllocs.filter((x) => x.returned && (x.toDate ?? '').startsWith(m)).length,
+  }));
+
+  // Money (stock today). A sum is null ("—") when none of its items has the
+  // price or rent written down, so a missing figure never shows as 0.
+  const known = (vs: Array<number | null>) => (vs.some((v) => v !== null) ? round2(sum(vs.map((v) => v ?? 0))) : null);
+  const valueMap = new Map<string, { type: string; costs: Array<number | null>; rents: Array<number | null> }>();
+  const vendorMap = new Map<string, { vendor: string; bought: number; rented: number }>();
+  const rentedRents: Array<number | null> = [];
+  const ownedCosts: Array<number | null> = [];
+  for (const r of rows) {
+    const v = valueMap.get(r.type) ?? { type: r.type, costs: [], rents: [] };
+    const rented = r.ownership.toUpperCase() === 'RENTED';
+    const vendor = (r.vendor ?? '').trim() || 'No vendor';
+    const vm = vendorMap.get(vendor.toLowerCase()) ?? { vendor, bought: 0, rented: 0 };
+    if (rented) {
+      const year = r.rent === null ? null : r.rent * 12;
+      v.rents.push(year);
+      rentedRents.push(year);
+      vm.rented += 1;
+    } else {
+      v.costs.push(r.cost);
+      ownedCosts.push(r.cost);
+      vm.bought += 1;
+    }
+    valueMap.set(r.type, v);
+    vendorMap.set(vendor.toLowerCase(), vm);
+  }
+  const rentedItems = rentedRents.length;
+  const ownedItems = ownedCosts.length;
+  const rentYear = known(rentedRents);
+  const ownedValue = known(ownedCosts);
+  const valueByType = [...valueMap.values()]
+    .map((v) => ({ type: v.type, bought: known(v.costs), rentYear: known(v.rents) }))
+    .sort((a, b) => (b.bought ?? 0) + (b.rentYear ?? 0) - ((a.bought ?? 0) + (a.rentYear ?? 0)));
+  const byVendor = [...vendorMap.values()].sort((a, b) => b.bought + b.rented - (a.bought + a.rented) || a.vendor.localeCompare(b.vendor)).slice(0, 12);
+  const rentByMonth: MonthAmount[] = monthsFromTo(addMonths(input.toMonth, -11), input.toMonth).map((m) => ({ month: m, label: monthLabel(m), amount: rentOf(m) }));
+
+  // Handled by admin (dates picked; audit events on assets, allocations and repairs)
+  const actors = new Map<string, { actor: string; given: number; taken: number; repairs: number }>();
+  for (const e of input.audit) {
+    if (!inRange(e.on)) continue;
+    const kind = auditKind(e);
+    if (!kind) continue;
+    const a = actors.get(e.actor) ?? { actor: e.actor, given: 0, taken: 0, repairs: 0 };
+    a[kind] += 1;
+    actors.set(e.actor, a);
+  }
+  const handledByAdmin = [...actors.values()].sort((a, b) => b.given + b.taken + b.repairs - (a.given + a.taken + a.repairs) || a.actor.localeCompare(b.actor));
+
+  // Data completeness (stock today)
+  const filled = (f: (r: RegisterAssetRow) => unknown) => rows.filter((r) => { const v = f(r); return v !== null && v !== undefined && String(v).trim() !== ''; }).length;
+  const completeness = [
+    { field: 'type', label: 'Asset type', filled: filled((r) => r.typeId), total: rows.length },
+    { field: 'serial', label: 'Serial number', filled: filled((r) => r.serial), total: rows.length },
+    { field: 'acquiredOn', label: 'Date bought or rented', filled: filled((r) => r.acquiredOn), total: rows.length },
+    { field: 'vendor', label: 'Vendor', filled: filled((r) => r.vendor), total: rows.length },
+    { field: 'price', label: 'Price or rent', filled: filled((r) => (r.ownership.toUpperCase() === 'RENTED' ? r.rent : r.cost)), total: rows.length },
+    { field: 'holder', label: 'Holder matched to a person', filled: rows.filter((r) => !r.allocationId || r.holder?.id).length, total: rows.length },
+  ];
+
+  const deps = [...input.departments].sort((a, b) => a.name.localeCompare(b.name)).map((d) => ({ id: d.id, label: d.name }));
+  if (input.people.some((p) => !p.departmentId)) deps.push({ id: 'none', label: 'No department' });
+
+  return {
+    scope: 'COMPANY',
+    generatedAt: input.generatedAt,
+    range: { fromMonth: input.fromMonth, toMonth: input.toMonth, from, until, today, fyStartMonth: input.fyStartMonth },
+    filters: { departments: deps, types: input.types.map((t) => ({ id: t.id, label: t.name })).sort((a, b) => a.label.localeCompare(b.label)) },
+    can: input.can,
+    kpis: {
+      total: rows.length,
+      byOwnership: { owned: rows.filter((r) => r.ownership.toUpperCase() !== 'RENTED').length, rented: rows.filter((r) => r.ownership.toUpperCase() === 'RENTED').length },
+      inUse: count('IN_USE'),
+      spare: spareRows.length,
+      joinersNext30: joiners.length,
+      needsAttention: { count: needs, inRepair, withLeavers, unclear, longRepairs, damaged: null, missing: null, alert: longRepairs > 0 },
+      healthRate: { pct: rows.length ? round2(((rows.length - needs) / rows.length) * 100) : null, healthy: rows.length - needs, total: rows.length },
+      unassigned90,
+      monthlyRent: { amount: rents.some((r) => r.month === thisMonth) ? rentOf(thisMonth) : null, bars: rentMonths.map((m) => ({ month: m, label: monthLabel(m), amount: rentOf(m) })) },
+      repairCost: { amount: round2(sum(rangeRepairs.map(repairCostOf))), bars: repairsByMonth.map((r) => ({ month: r.month, label: r.label, amount: r.cost })) },
+    },
+    next30: { joiners, leavers },
+    byType,
+    byDepartment,
+    topHolders,
+    available,
+    attention,
+    repairsByMonth,
+    ageByType,
+    repairsPer10ByAge,
+    configurations,
+    lifecycle: { byYear, whyLeft, movesByMonth },
+    money: {
+      valueByType,
+      rentByMonth,
+      rentVsBuy: { rented: { items: rentedItems, rentYear }, owned: { items: ownedItems, value: ownedValue } },
+      byVendor,
+    },
+    handledByAdmin,
+    completeness,
+    needsSchema: NEEDS_SCHEMA,
+    assumptions: { waitingAlertDays: WAITING_ALERT_DAYS, unassignedDays: UNASSIGNED_DAYS, longRepairDays: LONG_REPAIR_DAYS },
+  };
+}
+
+export function monthEndOf(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+}
+
+/** Audit actions counted in "Handled by admin". */
+export function auditKind(e: AuditIn): 'given' | 'taken' | 'repairs' | null {
+  const action = e.action.toUpperCase();
+  const entity = e.entityType.toUpperCase();
+  if (entity.includes('REPAIR') && (action.includes('CREATE') || action.includes('REPAIR'))) return 'repairs';
+  if (entity.includes('ALLOCATION')) {
+    if (action.includes('RETURN')) return 'taken';
+    if (action.includes('CREATE') || action.includes('ALLOCATE') || action.includes('ASSIGN')) return 'given';
+  }
+  return null;
+}
+
+// ---------- register ----------
+
+export function computeRegister(world: AssetWorld, filters: Filters, view: 'asset' | 'person', attentionOnly: boolean, can: AssetsCan): AssetsRegisterData {
+  const all = registerRows(world, filters);
+  const attentionCount = all.filter((r) => r.attention).length;
+  const assets = attentionOnly ? all.filter((r) => r.attention) : all;
+  const people = new Map(world.people.map((p) => [p.id, p]));
+  const byPerson = new Map<string, RegisterPersonRow>();
+  for (const r of assets) {
+    if (!r.holder || !r.allocationId) continue;
+    const key = r.holder.id ?? `name:${r.holder.name.toLowerCase()}`;
+    const row = byPerson.get(key) ?? { person: r.holder, left: !!(r.holder.id && people.get(r.holder.id)?.leftOn), items: [] };
+    row.items.push({ assetId: r.id, code: r.code, type: r.type, brandModel: r.brandModel, since: r.since, allocationId: r.allocationId, unclear: r.unclear });
+    byPerson.set(key, row);
+  }
+  return {
+    view,
+    assets,
+    people: [...byPerson.values()].sort((a, b) => b.items.length - a.items.length || a.person.name.localeCompare(b.person.name)),
+    attentionCount,
+    total: all.length,
+    can,
+    types: world.types.map((t) => ({ id: t.id, label: t.name, codePrefix: t.codePrefix })).sort((a, b) => a.label.localeCompare(b.label)),
+  };
+}
+
+export const REGISTER_CSV_HEADER = ['Asset ID', 'Type', 'Brand / model', 'Specification', 'Serial no.', 'Owned or rented', 'Vendor', 'Date bought or rented', 'Price', 'Rent a month', 'Where it is', 'Held by', 'Department', 'Since', 'Needs attention'];
+const STATE_LABEL: Record<AssetState, string> = { IN_USE: 'In use', SPARE: 'Spare', RESERVED: 'Reserved for a form', IN_REPAIR: 'In repair', WITH_LEAVER: 'With a leaver', LEFT: 'Left the company' };
+export const stateLabel = (s: AssetState) => STATE_LABEL[s];
+
+/** A cell that a spreadsheet will not read as a formula. */
+export function safeCell(v: unknown): string {
+  const s = v === null || v === undefined ? '' : String(v);
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
+export function registerCsv(rows: RegisterAssetRow[]): string {
+  const esc = (v: unknown) => {
+    const s = safeCell(v);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [REGISTER_CSV_HEADER.map(esc).join(',')];
+  for (const r of rows) {
+    lines.push(
+      [r.code, r.type, r.brandModel, r.specification, r.serial, r.ownership.toUpperCase() === 'RENTED' ? 'Rented' : 'Owned', r.vendor, r.acquiredOn, r.cost, r.rent, stateLabel(r.state), r.holder?.name, r.holder?.department, r.since, r.attention ? (r.unclear ? 'Unclear record' : 'Yes') : '']
+        .map(esc)
+        .join(','),
+    );
+  }
+  return `﻿${lines.join('\r\n')}\r\n`;
+}
+
+// ---------- requests and movements ----------
+
+export interface RequestIn {
+  id: string;
+  code: string;
+  kind: string;
+  employeeId: string | null;
+  employeeName: string;
+  department: string | null;
+  items: string;
+  reason: string;
+  raisedOn: string;
+  status: string;
+  decision: string | null;
+  ticketId: string | null;
+}
+
+export interface FormIn {
+  id: string;
+  code: string;
+  purpose: string;
+  status: string;
+  recipient: string;
+  sentOn: string;
+  items: number;
+}
+
+const CLOSED_REQUEST = ['COMPLETED', 'CLOSED', 'REJECTED', 'CANCELLED', 'FULFILLED', 'DONE'];
+
+export function computeRequests(world: AssetWorld, input: { requests: RequestIn[]; forms: FormIn[]; can: AssetsCan; filters: Filters }): AssetsRequestsData {
+  const { today } = world;
+  const f = input.filters;
+  const people = new Map(world.people.map((p) => [p.id, p]));
+  const q = (f.search ?? '').trim().toLowerCase();
+  const depOf = (id: string | null) => (id ? people.get(id) : undefined);
+  const requests: AssetRequestRow[] = input.requests
+    .filter((r) => {
+      if (f.departmentId) {
+        const p = depOf(r.employeeId);
+        if (!p || (p.departmentId ?? 'none') !== f.departmentId) return false;
+      }
+      return !q || [r.employeeName, r.code, r.items, r.reason].some((s) => s.toLowerCase().includes(q));
+    })
+    .map((r) => {
+      const p = depOf(r.employeeId);
+      const open = !r.decision && !CLOSED_REQUEST.includes(r.status.toUpperCase());
+      return {
+        id: r.id,
+        code: r.code,
+        kind: r.kind,
+        person: { id: p?.id ?? null, name: p?.name ?? r.employeeName, department: p?.departmentName ?? r.department },
+        items: r.items,
+        reason: r.reason,
+        raisedOn: r.raisedOn,
+        waitingDays: open ? Math.max(0, daysBetween(r.raisedOn, today)) : 0,
+        status: r.status,
+        decision: r.decision,
+        via: r.ticketId ? ('ticket' as const) : ('legacy' as const),
+        open,
+      };
+    })
+    .sort((a, b) => Number(b.open) - Number(a.open) || b.raisedOn.localeCompare(a.raisedOn));
+
+  const since = `${addMonths(today.slice(0, 7), -(MOVEMENT_MONTHS - 1))}-01`;
+  const rows = new Map(registerRows(world, f, true).map((r) => [r.id, r]));
+  const movements: AssetsRequestsData['movements'] = [];
+  for (const x of world.allocations) {
+    const r = rows.get(x.assetId);
+    if (!r) continue;
+    const name = (x.holderId ? people.get(x.holderId)?.name : undefined) ?? x.employeeName;
+    if (x.fromDate >= since) movements.push({ allocationId: x.id, assetId: r.id, code: r.code, type: r.type, person: name, kind: 'GIVEN', on: x.fromDate });
+    if (x.returned && x.toDate && x.toDate >= since) movements.push({ allocationId: x.id, assetId: r.id, code: r.code, type: r.type, person: name, kind: 'RETURNED', on: x.toDate });
+  }
+  movements.sort((a, b) => b.on.localeCompare(a.on) || a.code.localeCompare(b.code));
+
+  return {
+    requests,
+    forms: input.forms.filter((x) => !q || [x.recipient, x.code].some((s) => s.toLowerCase().includes(q))).sort((a, b) => b.sentOn.localeCompare(a.sentOn)),
+    movements,
+    can: input.can,
+    alertDays: WAITING_ALERT_DAYS,
+  };
+}
+
+// ---------- one item's story ----------
+
+export function computeStory(world: AssetWorld, assetId: string, repairs: RepairIn[], audit: AuditIn[]): AssetStory | null {
+  const row = registerRows(world, {}, true).find((r) => r.id === assetId);
+  const asset = world.assets.find((a) => a.id === assetId);
+  if (!row || !asset) return null;
+  const people = new Map(world.people.map((p) => [p.id, p]));
+  const events: AssetStory['events'] = [{ on: asset.acquiredOn ?? asset.createdOn, kind: 'REGISTERED', text: `${asset.ownership.toUpperCase() === 'RENTED' ? 'Rented' : 'Bought'}${asset.vendor ? ` from ${asset.vendor}` : ''}`, by: null }];
+  for (const x of world.allocations.filter((a) => a.assetId === assetId)) {
+    const name = (x.holderId ? people.get(x.holderId)?.name : undefined) ?? x.employeeName;
+    events.push({ on: x.fromDate, kind: 'GIVEN', text: `Given to ${name}`, by: null });
+    if (x.returned && x.toDate) events.push({ on: x.toDate, kind: 'RETURNED', text: `Returned by ${name}${x.conditionAtReturn ? ` · ${x.conditionAtReturn}` : ''}`, by: null });
+  }
+  for (const r of repairs.filter((x) => x.assetId === assetId)) {
+    events.push({ on: r.reportedOn, kind: 'REPAIR', text: `Sent for repair${r.cost !== null ? ` · ₹${Math.round(r.cost).toLocaleString('en-IN')}` : ''}`, by: null });
+    if (r.completedOn) events.push({ on: r.completedOn, kind: 'BACK_FROM_REPAIR', text: 'Back from repair', by: null });
+  }
+  for (const e of audit.filter((x) => x.entityId === assetId && x.entityType.toUpperCase().includes('ASSET') && !x.entityType.toUpperCase().includes('ALLOCATION'))) {
+    if (e.action.toUpperCase().includes('CREATE')) continue;
+    events.push({ on: e.on, kind: 'CHANGE', text: 'Details changed', by: e.actor });
+  }
+  if (row.state === 'LEFT') events.push({ on: asset.vendorReturnOn ?? asset.updatedOn, kind: 'CHANGE', text: asset.status.toUpperCase() === 'SCRAPPED' ? 'Scrapped' : 'Returned to the vendor', by: null });
+  events.sort((a, b) => a.on.localeCompare(b.on));
+  return { asset: row, events };
+}
