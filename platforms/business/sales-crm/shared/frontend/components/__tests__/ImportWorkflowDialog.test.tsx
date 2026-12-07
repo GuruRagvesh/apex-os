@@ -125,13 +125,16 @@ describe("ImportWorkflowDialog (shared Lead and master-data import)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("keeps focus inside, closes on Escape and returns focus to the opener", async () => {
+  it("keeps focus inside, stays open on Escape, closes with × and returns focus to the opener", async () => {
     const user = userEvent.setup();
     render(<Harness run={jest.fn()} />);
     const opener = screen.getByRole("button", { name: "Open import" });
     await user.click(opener);
     expect(screen.getByLabelText("CSV file")).toHaveFocus();
+    // A form dialog keeps what was typed: Escape does nothing, only × or Cancel close it.
     await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });

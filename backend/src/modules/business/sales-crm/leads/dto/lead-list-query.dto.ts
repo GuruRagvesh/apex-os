@@ -32,6 +32,15 @@ export class LeadListQueryDto {
   @IsOptional() @IsDateString() dateTo?: string;
   @IsOptional() @IsIn(['personal', 'team']) scope?: 'personal' | 'team';
   @IsOptional() @Transform(({ value }) => value === 'true' || value === true || value === '1' || value === 1) @IsBoolean() overdueOnly?: boolean;
+  /**
+   * Team Dashboard drill-through (2026-12-07). `inScope`: only leads inside the caller's operational (record) scope, the set the team
+   * Dashboard counts. `createdFrom` / `createdTo`: inclusive Asia/Kolkata calendar days of the New Leads card's resolved range.
+   * `overdueFollowups`: leads with an overdue incomplete follow-up (`overdueFollowupLeadCondition`), any owner in scope.
+   */
+  @IsOptional() @Transform(({ value }) => value === 'true' || value === true || value === '1' || value === 1) @IsBoolean() inScope?: boolean;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'createdFrom must be YYYY-MM-DD' }) createdFrom?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'createdTo must be YYYY-MM-DD' }) createdTo?: string;
+  @IsOptional() @Transform(({ value }) => value === 'true' || value === true || value === '1' || value === 1) @IsBoolean() overdueFollowups?: boolean;
   @IsOptional() @IsIn(['active', 'pendingFollowups', 'qualified']) kpi?: 'active' | 'pendingFollowups' | 'qualified';
   @IsOptional() @IsIn(['createdAt', 'createdDate', 'lastActivityAt', 'lastActivityDate', 'leadScore', 'score']) sortBy?: string;
   @IsOptional() @IsIn(['asc', 'desc']) sortDirection?: 'asc' | 'desc';

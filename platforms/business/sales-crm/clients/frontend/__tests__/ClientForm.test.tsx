@@ -98,11 +98,13 @@ describe("ClientForm", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The server had a problem");
   });
 
-  it("Escape closes it, and it closes itself if the person loses clients.manage while it is open", async () => {
+  it("Escape keeps the form open, × closes it, and it closes itself if the person loses clients.manage while it is open", async () => {
     const user = userEvent.setup();
     const onClose = jest.fn();
     const { rerenderWithQuery } = renderWithQuery(<ClientForm onClose={onClose} onSaved={jest.fn()} />);
     await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(onClose).toHaveBeenCalledTimes(1);
     mockActions = ["clients.view"];
     rerenderWithQuery(<ClientForm onClose={onClose} onSaved={jest.fn()} />);

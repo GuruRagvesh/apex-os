@@ -51,7 +51,8 @@ jest.mock('@apex/shared-auth', () => ({
 jest.mock('@apex/sales-crm-shell', () => {
   const guard = jest.requireActual('../../platforms/business/sales-crm/shell/frontend/lib/use-session-guard');
   const routes = jest.requireActual('../../platforms/business/sales-crm/shell/frontend/lib/crm-routes');
-  return { ...guard, ...routes, SalesCrmShell: ({ children }: any) => <div data-testid="shell">{children}</div> };
+  const { getPaletteSnapshot, getServerPaletteSnapshot, subscribeToPalette } = jest.requireActual('../../platforms/business/sales-crm/shell/frontend/lib/theme');
+  return { ...guard, ...routes, getPaletteSnapshot, getServerPaletteSnapshot, subscribeToPalette, SalesCrmShell: ({ children }: any) => <div data-testid="shell">{children}</div> };
 });
 
 import SalesCrmLayout from '../app/(workspaces)/sales-crm/layout';

@@ -243,7 +243,7 @@ describe("RequirementDetail: notes, activities, dialogs, account switch and revo
     await waitFor(() => expect(mockApi.addActivity).toHaveBeenCalledWith("r1", { activityType: "CALL", comment: "Spoke to the client" }));
   });
 
-  it("a dialog traps focus, closes on Escape and returns focus to the button that opened it", async () => {
+  it("a dialog traps focus, stays open on Escape, closes with × and returns focus to the button that opened it", async () => {
     const user = userEvent.setup();
     renderWithQuery(<RequirementDetail requirementId="r1" />);
     const opener = await screen.findByRole("button", { name: "Add note" });
@@ -251,7 +251,10 @@ describe("RequirementDetail: notes, activities, dialogs, account switch and revo
     const dialog = screen.getByRole("dialog", { name: "Add note" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    // A form dialog keeps what was typed: Escape does nothing, only × or Cancel close it.
     await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });

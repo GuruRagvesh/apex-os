@@ -39,6 +39,7 @@ export default function RemoveDocumentDialog({ requirementId, document, onClose,
       title={stored ? "Remove file" : "Remove link"}
       subtitle={`${documentCategoryLabel(document.category)} · version ${document.version} · ${document.fileName}`}
       onClose={onClose}
+      kind="confirm"
       busy={saving}
       requiredAction="sourcing.work"
       footer={

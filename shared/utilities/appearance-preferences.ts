@@ -1,4 +1,4 @@
-export type AppearanceKey = 'theme' | 'accent' | 'font-size' | 'compact' | 'contrast' | 'motion' | 'sidebar-density'
+export type AppearanceKey = 'theme' | 'accent' | 'palette' | 'font-size' | 'compact' | 'contrast' | 'motion' | 'sidebar-density'
   | 'widget-appearance' | 'widget-appearance-unsaved' | 'widget-layout';
 
 export function resolveTheme(preference: string | null): 'technoedge-light' | 'john-wick-dark' {
@@ -6,6 +6,29 @@ export function resolveTheme(preference: string | null): 'technoedge-light' | 'j
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'john-wick-dark' : 'technoedge-light';
   }
   return preference === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light';
+}
+
+/**
+ * The colour palette on top of the theme. 'green' is TechnoEdge Green: a light-only palette that sets
+ * html[data-palette="green"] and forces the light theme while it is on. Screens that have a Green version (the Sales CRM)
+ * follow the attribute; every other screen keeps its current look. 'default' removes the attribute.
+ */
+export type PaletteId = 'default' | 'green';
+
+export function resolvePalette(preference: string | null | undefined): PaletteId {
+  return preference === 'green' ? 'green' : 'default';
+}
+
+/** Sets or removes html[data-palette]. Green is light-only, so it also forces the light theme. */
+export function applyPaletteAttribute(palette: PaletteId): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (palette === 'green') {
+    root.setAttribute('data-palette', 'green');
+    root.setAttribute('data-theme', 'technoedge-light');
+  } else {
+    root.removeAttribute('data-palette');
+  }
 }
 
 export function appearancePreferenceKey(userId: string | null | undefined, key: AppearanceKey): string | null {
@@ -49,5 +72,7 @@ export function applyAppearanceForUser(userId: string | null | undefined): void 
   document.documentElement.setAttribute('data-theme', resolveTheme(theme));
   document.documentElement.setAttribute('data-accent',
     ['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(accent || '') ? accent! : 'royal-blue');
+  // Personal only: company defaults stay Light/Dark, so there is no company palette to fall back to.
+  applyPaletteAttribute(resolvePalette(readAppearancePreference(userId, 'palette')));
   applyDisplayPreferences(userId);
 }

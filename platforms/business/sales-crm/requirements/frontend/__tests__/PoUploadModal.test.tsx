@@ -152,7 +152,7 @@ describe("PoUploadModal: progress, success and retry", () => {
 });
 
 describe("PoUploadModal: dialog behaviour, revocation and account switch", () => {
-  it("focus moves into the dialog, Escape closes it when idle, and focus returns to the opener", async () => {
+  it("focus moves into the dialog, Escape keeps it open, × closes it when idle, and focus returns to the opener", async () => {
     mockApi.get.mockResolvedValue(makeDetail());
     const user = userEvent.setup();
     renderWithQuery(<RequirementDetail requirementId="r1" />);
@@ -161,7 +161,10 @@ describe("PoUploadModal: dialog behaviour, revocation and account switch", () =>
     const dialog = screen.getByRole("dialog", { name: "Upload a file" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    // A form dialog keeps what was typed: Escape does nothing, only × or Cancel close it.
     await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });

@@ -249,7 +249,19 @@ export class AnalyticsService {
   async scopePeople(user: any): Promise<{ level: ResolvedCrmScope['level']; unrestricted: boolean; people: AnalyticsPerson[] }> {
     this.assertEntitled(user);
     const scope = await this.scope(user);
-    return { level: scope.resolved.level, unrestricted: scope.unrestricted, people: scope.people };
+    // Local screenshot fixtures remain usable accounts, but are not business filter choices.
+    const fixtures = scope.people.length ? await this.prisma.user.findMany({
+      where: {
+        id: { in: scope.people.map((person) => person.id) },
+        email: { endsWith: '@apex.local', mode: 'insensitive' },
+        name: { startsWith: 'QC ' },
+      },
+      select: { id: true, email: true, name: true },
+    }) : [];
+    const fixtureIds = new Set(fixtures.filter((person) =>
+      person.email?.toLowerCase().endsWith('@apex.local') && person.name?.startsWith('QC ')
+    ).map((person) => person.id));
+    return { level: scope.resolved.level, unrestricted: scope.unrestricted, people: scope.people.filter((person) => !fixtureIds.has(person.id)) };
   }
 
   /** Company / Lead filter choices: the companies of the caller's scoped leads (company record id, else the lower-cased name). */

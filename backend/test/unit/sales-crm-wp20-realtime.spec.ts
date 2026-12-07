@@ -66,7 +66,7 @@ function chain(options: { recipients?: string[]; popup?: boolean | Error; gatewa
   };
   const audits: any[] = [];
   const audit = { record: jest.fn(async (input: any) => { audits.push(input); return { id: `audit-${audits.length}` }; }) };
-  const recipients = { resolve: jest.fn(async () => options.recipients ?? ['recipient-1', 'recipient-2']) };
+  const recipients = { dashboardObservers: jest.fn(async () => []), resolve: jest.fn(async () => options.recipients ?? ['recipient-1', 'recipient-2']) };
   const notifications = new SalesCrmNotificationService(new SalesCrmRealtimeService(gateway as any), notificationEvents as any);
   const events = new SalesCrmEventsService(audit as any, recipients as any, notifications);
   const tx: any = {
@@ -148,6 +148,18 @@ describe('WP-20 S1 safe realtime envelope', () => {
   });
 
   describe('B-U4 no sensitive values', () => {
+    it('adds a single silent observer refresh after commit without making a notification row', async () => {
+      const c = chain();
+      c.recipients.dashboardObservers.mockResolvedValue(['manager', 'manager', SENTINEL.actorId] as never);
+      const envelopes = await c.events.record(c.tx, sentinelInput('lead.activity_added'));
+      expect(envelopes.filter(e => e.userId === 'manager')).toEqual([
+        expect.objectContaining({ notificationId: null, popup: false, topics: expect.arrayContaining(['dashboard']) }),
+      ]);
+      expect(c.tx.notification.upsert).not.toHaveBeenCalled();
+      expect(c.gateway.emitSalesCrmChanged).not.toHaveBeenCalled();
+      c.events.deliverAfterCommit(envelopes);
+      expect(c.emitted.filter(e => e.userId === 'manager')).toHaveLength(1);
+    });
     it('no sentinel title, message, name, company, contact, money, file name, URL, entity or actor id reaches any payload', async () => {
       const payloads: any[] = [];
       const allEnvelopes: any[] = [];

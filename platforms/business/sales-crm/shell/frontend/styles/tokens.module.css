@@ -43,6 +43,9 @@ html.crmCanvasLight { background-color: #FAFAF6; color-scheme: light; scrollbar-
 html.crmCanvasLight body { background-color: #FAFAF6; }
 html.crmCanvasDark { background-color: #0E1630; color-scheme: dark; scrollbar-color: #B4BFDB #0F1833; }
 html.crmCanvasDark body { background-color: #0E1630; }
+/* TechnoEdge Green (light only): the Green block's --color-bg, --color-text-secondary and --color-surface-muted. */
+html.crmCanvasGreen { background-color: #F8FCFA; color-scheme: light; scrollbar-color: #565E5A #F8FCFA; }
+html.crmCanvasGreen body { background-color: #F8FCFA; }
 
 .salesCrmRoot {
   /* Every nested scroller inherits this: a readable thumb and a quiet track from the active theme's tokens. */
@@ -109,6 +112,36 @@ html.crmCanvasDark body { background-color: #0E1630; }
   --nb-radius-pill:    999px;
 
   --nb-focus-ring: 0 0 0 2px var(--nb-card), 0 0 0 4px var(--nb-brand);
+
+  /* ---- Pinned semantic and data colours ----
+     Stage and priority badges, chart tracks, positive numbers and destructive buttons must NOT follow the brand when the
+     TechnoEdge Green palette re-points it. Here they read today's Night Blue tokens (so Night Blue light and dark are
+     unchanged); the Green block below pins every one of them to its Night Blue light value. */
+  --crm-data-primary:        var(--color-primary);
+  --crm-data-primary-light:  var(--color-primary-light);
+  --crm-data-accent:         var(--color-accent);
+  --crm-data-fill:           var(--nb-brand);
+  --crm-data-on-fill:        var(--nb-on-brand);
+  --crm-data-soft:           var(--nb-brand-soft);
+  --crm-data-soft-line:      var(--nb-brand-soft-line);
+  --crm-track:               var(--nb-brand-soft);
+  --crm-positive:            var(--color-primary);
+  --crm-stage-blue-bg:       var(--nb-brand-soft);
+  --crm-stage-blue-text:     var(--color-primary);
+  --crm-stage-blue-line:     var(--nb-brand-soft-line);
+  --crm-stage-solid-bg:      var(--nb-brand);
+  --crm-stage-solid-text:    var(--nb-on-brand);
+  --crm-stage-navy-bg:       var(--color-warning-soft);
+  --crm-stage-navy-text:     var(--color-warning);
+  --crm-stage-navy-line:     var(--color-border-strong);
+  --crm-priority-medium-bg:  var(--nb-brand-soft);
+  --crm-priority-medium-text: var(--color-primary);
+  --crm-priority-medium-line: var(--nb-brand-soft-line);
+  --crm-priority-high-bg:    var(--nb-alert-soft);
+  --crm-priority-high-text:  var(--nb-alert-ink);
+  --crm-priority-high-line:  var(--nb-alert);
+  --crm-destructive:         var(--nb-alert);
+  --crm-destructive-hover:   #B42328;
 
   /* ---- Primary (brand blue) ---- */
   --color-primary:         #2447B8;
@@ -313,6 +346,208 @@ html.crmCanvasDark body { background-color: #0E1630; }
   --shadow-md:  0 4px 12px rgba(0,0,0,0.35);
   --shadow-lg:  0 10px 24px rgba(0,0,0,0.45);
   --shadow-xl:  0 18px 40px rgba(0,0,0,0.5);
+}
+
+/* ============================================================
+   TechnoEdge Green — chosen in Apex Settings → Display & theme, which puts data-palette="green" on <html>
+   (spec: "# Apex OS — Green Theme.txt"). Light only: lib/theme.tsx renders the light theme while it is on, and this
+   block (specificity 0,2,1) also outranks the dark block (0,2,0) for the frame before React catches up.
+
+   Only the brand family, neutrals, shadows, radii, the type scale and the font change. Every data colour stays as it is:
+   --nb-series-*, --nb-alert*, --color-success/-info/-warning (+ soft/200), and the pinned --crm-* tokens, which are set
+   below to their Night Blue light values. Green-only tokens (--crm-shadow-*, --crm-fs-*, --crm-r-*) are read by the
+   modules as var(--token, <Night Blue literal>), so Night Blue keeps exactly today's values.
+   ============================================================ */
+:global(html[data-palette="green"]) .salesCrmRoot {
+  /* Brand */
+  --nb-brand:            #0B7A58;
+  --nb-brand-hover:      #054A37;
+  --nb-on-brand:         #FFFFFF;
+  --nb-brand-soft:       rgba(11,122,88,.08);
+  --nb-brand-soft-line:  rgba(11,122,88,.25);
+  --nb-focus-ring:       0 0 0 3px rgba(11,122,88,.35);
+
+  /* Side panel: black, green selected item with white text */
+  --nb-panel:            #000000;
+  --nb-panel-hover:      rgba(11,122,88,.12);
+  --nb-panel-ink:        rgba(255,255,255,.85);
+  --nb-panel-muted:      rgba(255,255,255,.6);
+  --nb-panel-strong-ink: #FFFFFF;
+  --nb-panel-line:       rgba(255,255,255,.16);
+  --nb-panel-control-line: rgba(255,255,255,.28);
+  --nb-panel-edge:       #000000;
+
+  /* Hero */
+  --nb-hero-1:           #070A09;
+  --nb-hero-2:           #053F30;
+  --nb-hero-3:           #0B7A58;
+  --nb-hero-4:           #3FB58C;
+  --nb-hero-gradient:    linear-gradient(105deg, #070A09 0%, #053F30 45%, #0B7A58 80%, #3FB58C 100%);
+  --nb-hero-edge:        #053F30;
+  --nb-hero-ring:        rgba(11,122,88,.12);
+  --nb-hero-eyebrow:     rgba(255,255,255,.85);
+  --nb-hero-field:       rgba(255,255,255,.08);
+  --nb-hero-line:        rgba(255,255,255,.16);
+  --nb-hero-ink:         #FFFFFF;
+
+  /* Neutrals */
+  --nb-page:             #F8FCFA;
+  --nb-card:             #FFFFFF;
+  --nb-kpi-edge:         #E4EAE6;
+  --nb-text:             #0C0F0E;
+  --nb-muted:            #565E5A;
+  --nb-line:             #E4EAE6;
+  --nb-hairline:         #E4EAE6;
+  --nb-table-head:       #F8FCFA;
+  --nb-overlay:          rgba(12,15,14,.45);
+
+  --color-primary:         #0B7A58;
+  --color-primary-hover:   #054A37;
+  --color-primary-soft:    rgba(11,122,88,.08);
+  --color-primary-text:    #0B7A58;
+  --color-primary-light:   rgba(11,122,88,.25);
+  --color-primary-dark:    #054A37;
+  --color-primary-50:      rgba(11,122,88,.08);
+  --color-primary-100:     rgba(11,122,88,.35);
+
+  --color-bg:              #F8FCFA;
+  --color-bg-elevated:     #FFFFFF;
+  --color-surface:         #FFFFFF;
+  --color-surface-hover:   #F8FCFA;
+  --color-surface-muted:   #F8FCFA;
+  --color-surface-active:  rgba(11,122,88,.08);
+  --color-table-head:      #F8FCFA;
+
+  --color-border:          #E4EAE6;
+  --color-border-strong:   #E4EAE6;
+  --color-border-light:    #E4EAE6;
+
+  --color-text-primary:    #0C0F0E;
+  --color-text-secondary:  #565E5A;
+  --color-text-muted:      #565E5A;
+  --color-text-inverse:    #FFFFFF;
+
+  /* Pinned data/semantic colours: Night Blue light values, whatever the brand is. */
+  --crm-data-primary:        #2447B8;
+  --crm-data-primary-light:  #7FA3F0;
+  --crm-data-accent:         #22C3B6;
+  --crm-data-fill:           #2447B8;
+  --crm-data-on-fill:        #FFFFFF;
+  --crm-data-soft:           #EEF2FC;
+  --crm-data-soft-line:      #C9D6F5;
+  --crm-track:               #EEF2FC;
+  --crm-positive:            #2447B8;
+  --crm-stage-blue-bg:       #EEF2FC;
+  --crm-stage-blue-text:     #2447B8;
+  --crm-stage-blue-line:     #C9D6F5;
+  --crm-stage-solid-bg:      #2447B8;
+  --crm-stage-solid-text:    #FFFFFF;
+  --crm-stage-navy-bg:       #F3F5FA;
+  --crm-stage-navy-text:     #0A1F5C;
+  --crm-stage-navy-line:     #C4CAD0;
+  --crm-priority-medium-bg:  #EEF2FC;
+  --crm-priority-medium-text: #2447B8;
+  --crm-priority-medium-line: #C9D6F5;
+  --crm-priority-high-bg:    #FDECEC;
+  --crm-priority-high-text:  #B42328;
+  --crm-priority-high-line:  #E5484D;
+  /* Destructive is the spec's filled red; hover stays the same red. */
+  --crm-destructive:         #B91C1C;
+  --crm-destructive-hover:   #B91C1C;
+
+  /* Shadows: green tint */
+  --nb-shadow-hero:  0 16px 40px rgba(5,74,55,.16);
+  --nb-shadow-kpi:   0 1px 2px rgba(5,74,55,.04), 0 8px 24px rgba(5,74,55,.05);
+  --nb-shadow-tab:   0 8px 20px rgba(5,74,55,.10);
+  --shadow-sm:       0 1px 2px rgba(5,74,55,.04), 0 8px 24px rgba(5,74,55,.05);
+  --shadow-md:       0 8px 20px rgba(5,74,55,.10);
+  --shadow-lg:       0 16px 40px rgba(5,74,55,.16);
+  --shadow-xl:       0 16px 40px rgba(5,74,55,.16);
+  --crm-shadow-card: 0 1px 2px rgba(5,74,55,.04), 0 8px 24px rgba(5,74,55,.05);
+  --crm-shadow-hover: 0 8px 20px rgba(5,74,55,.10);
+  --crm-shadow-pop:  0 16px 40px rgba(5,74,55,.16);
+  --crm-shadow-tooltip: 0 8px 24px rgba(12,15,14,.2);
+
+  /* Radii: 20 boxes/pop-ups/drawers/hero · 14 inside a box · 12 buttons, inputs, menus, nav · round chips and badges.
+     Chart bars (--nb-radius-bar) keep their 2px. */
+  --nb-radius-chip:    9999px;
+  --nb-radius-control: 12px;
+  --nb-radius-tab:     12px;
+  --nb-radius-card:    20px;
+  --nb-radius-kpi:     14px;
+  --nb-radius-hero:    20px;
+  --nb-radius-pill:    9999px;
+  --radius-sm:   12px;
+  --radius-md:   12px;
+  --radius-lg:   14px;
+  --radius-xl:   20px;
+  /* Literal radii in the modules, by size: 5–9px → 12 (controls), 10–16px → 14 (inside a box), 18px+ → 20 (boxes). */
+  --crm-r-ctl:   12px;
+  --crm-r-in:    14px;
+  --crm-r-box:   20px;
+
+  /* Type: Hyperlegible Sans; 12/14/16/20/28 (+40); nothing under 12px. */
+  --font-sans:       'Hyperlegible Sans', 'Atkinson Hyperlegible', system-ui, sans-serif;
+  --font-navigation: 'Hyperlegible Sans', 'Atkinson Hyperlegible', system-ui, sans-serif;
+  --text-lg:   1rem;
+  --text-2xl:  1.25rem;
+  --text-3xl:  1.75rem;
+  /* Literal font sizes in the modules map to the nearest step (ties up below 16px, down above it). */
+  --crm-fs-12: 12px;
+  --crm-fs-14: 14px;
+  --crm-fs-16: 16px;
+  --crm-fs-20: 20px;
+  --crm-fs-28: 28px;
+  --crm-fs-40: 40px;
+  --crm-fs-r12: 0.75rem;
+  --crm-fs-r14: 0.875rem;
+  --crm-fs-r16: 1rem;
+  --crm-fs-r20: 1.25rem;
+  --crm-fs-r28: 1.75rem;
+  --crm-fs-r40: 2.5rem;
+}
+
+/* Green form controls: white, #E4EAE6 line, near-black text, 3px green focus ring. Same strength as the light reassertion
+   below (Apex's global theme styles controls with !important); higher specificity, so Green wins. */
+:global(html[data-palette="green"]) .salesCrmRoot :global(input:not([type="checkbox"]):not([type="radio"]):not([type="range"])),
+:global(html[data-palette="green"]) .salesCrmRoot :global(select),
+:global(html[data-palette="green"]) .salesCrmRoot :global(textarea) {
+  background-color: #FFFFFF !important;
+  color: #0C0F0E !important;
+  border-color: #E4EAE6 !important;
+  color-scheme: light;
+}
+
+:global(html[data-palette="green"]) .salesCrmRoot :global(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible),
+:global(html[data-palette="green"]) .salesCrmRoot :global(select:focus-visible),
+:global(html[data-palette="green"]) .salesCrmRoot :global(textarea:focus-visible) {
+  border-color: #0B7A58 !important;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(11,122,88,.35);
+}
+
+:global(html[data-palette="green"]) .salesCrmRoot :global(input::placeholder),
+:global(html[data-palette="green"]) .salesCrmRoot :global(textarea::placeholder) {
+  color: #565E5A;
+  opacity: 1;
+}
+
+:global(html[data-palette="green"]) .salesCrmRoot :global(option) {
+  background-color: #FFFFFF;
+  color: #0C0F0E;
+}
+
+/* Green modal scrim and pop-up shadow. Apex's globals.css paints every CRM overlay slate with `!important` inside :where()
+   (specificity 0); these scoped rules carry !important at a higher specificity, so Green's scrim and shadow win. */
+:global(html[data-palette="green"]) .salesCrmRoot :global(:is([class*="ui-modal-overlay"], [class*="modal-overlay"], [class*="modalOverlay"], [class*="ModalBackdrop"], [class*="modalBackdrop"], [class*="drawerBackdrop"], [class*="drawerOverlay"], div.fixed.inset-0:has(> [role="dialog"]))) {
+  background-color: rgba(12,15,14,.45) !important;
+  -webkit-backdrop-filter: blur(3px) !important;
+  backdrop-filter: blur(3px) !important;
+}
+
+:global(html[data-palette="green"]) .salesCrmRoot :global(:is([class*="ui-modal-overlay"], [class*="modal-overlay"], [class*="modalOverlay"], [class*="ModalBackdrop"], [class*="modalBackdrop"]) > :is([role="dialog"], [class*="ui-modal"], [class*="Modal"])) {
+  border-color: #E4EAE6 !important;
+  box-shadow: 0 16px 40px rgba(5,74,55,.16) !important;
 }
 
 /* Apex OS can remain in its global dark theme while this workspace is explicitly

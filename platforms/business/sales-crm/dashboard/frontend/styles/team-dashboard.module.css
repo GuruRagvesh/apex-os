@@ -1,0 +1,80 @@
+/* Team Dashboard and Analytics and Reports (2026-12-07). Theme tokens only: no hard-coded colours. */
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+@media (max-width: 1100px) {
+  .row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Long person lists stay inside their panel. */
+.scroll {
+  max-height: 340px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* The panel owns scrolling; the shared table must not add a second scrollbar. */
+.scroll > div {
+  max-height: none;
+  overflow: visible;
+}
+
+.pending {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: var(--nb-radius-control, 6px);
+  border: 1px dashed var(--nb-line);
+  color: var(--nb-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.pendingPanel {
+  padding: 16px;
+  border: 1px dashed var(--nb-line);
+  border-radius: var(--nb-radius-card, 12px);
+  color: var(--nb-muted);
+  background: var(--nb-card);
+}
+
+.pendingPanel h3 { margin: 0 0 6px; color: var(--nb-text); font-size: 1rem; }
+.pendingPanel ul { margin: 8px 0 0; padding-left: 18px; }
+
+.muted { color: var(--nb-muted); font-size: 0.8rem; }
+
+.former { color: var(--nb-muted); font-style: italic; }
+
+.catalogue {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-card, 12px);
+  background: var(--nb-card);
+  color: var(--nb-text);
+  text-decoration: none;
+}
+
+.tile:hover, .tile:focus-visible { border-color: var(--nb-brand); }
+.tile strong { font-size: 0.95rem; }
+.tile span { color: var(--nb-muted); font-size: 0.8rem; line-height: 1.35; }
+
+.groupTitle { margin: 22px 0 0; font-size: 1rem; color: var(--nb-text); }
+
+.basisToggle { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+
+.definition { margin: 4px 0 0; color: var(--nb-muted); font-size: 0.85rem; max-width: 80ch; }

@@ -7,7 +7,7 @@ import { join } from "path";
 import { act } from "react";
 import { TextDecoder, TextEncoder } from "util";
 import { hydrateRoot, createRoot } from "react-dom/client";
-import { ThemeProvider, getServerThemeSnapshot, getThemeSnapshot, useTheme } from "../lib/theme";
+import { ThemeProvider, getPaletteSnapshot, getServerPaletteSnapshot, getServerThemeSnapshot, getThemeSnapshot, useTheme } from "../lib/theme";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 // react-dom/server needs these in jsdom; it is loaded after they exist.
@@ -175,5 +175,55 @@ describe("F-U15 theme provider", () => {
     expect(document.documentElement.getAttribute("data-theme")).toBeNull();
     expect(document.documentElement.hasAttribute("data-salescrm-theme")).toBe(false);
     expect(document.body.hasAttribute("data-salescrm-theme")).toBe(false);
+  });
+});
+
+// TechnoEdge Green: Apex Settings puts data-palette="green" on <html>; the CRM follows it at once, renders light while it is on, and keeps
+// the person's own CRM light/dark choice for when it is off again.
+function PaletteProbe() {
+  const { theme, savedTheme, palette } = useTheme();
+  return <span data-testid="palette">{`${palette}:${theme}:${savedTheme}`}</span>;
+}
+const paletteText = (container: HTMLElement) => container.querySelector('[data-testid="palette"]')?.textContent;
+const PaletteApp = () => <ThemeProvider><PaletteProbe /></ThemeProvider>;
+
+describe("TechnoEdge Green palette", () => {
+  afterEach(() => { document.documentElement.removeAttribute("data-palette"); });
+
+  it("reads html[data-palette]; the server snapshot knows no palette", () => {
+    expect(getServerPaletteSnapshot()).toBe("default");
+    expect(getPaletteSnapshot()).toBe("default");
+    document.documentElement.setAttribute("data-palette", "green");
+    expect(getPaletteSnapshot()).toBe("green");
+    document.documentElement.setAttribute("data-palette", "something-else");
+    expect(getPaletteSnapshot()).toBe("default");
+  });
+
+  it("follows a palette change on <html> without a reload; Green renders light and keeps the saved dark choice", async () => {
+    localStorage.setItem("salescrm-theme", "dark");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    await act(async () => { createRoot(container).render(<PaletteApp />); });
+    expect(paletteText(container)).toBe("default:dark:dark");
+    await act(async () => { document.documentElement.setAttribute("data-palette", "green"); await Promise.resolve(); });
+    expect(paletteText(container)).toBe("green:light:dark");
+    expect(localStorage.getItem("salescrm-theme")).toBe("dark");
+    await act(async () => { document.documentElement.removeAttribute("data-palette"); await Promise.resolve(); });
+    expect(paletteText(container)).toBe("default:dark:dark");
+  });
+
+  it("starts in Green when the attribute is already there (the anti-flash script set it before paint)", async () => {
+    document.documentElement.setAttribute("data-palette", "green");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    await act(async () => { createRoot(container).render(<PaletteApp />); });
+    expect(paletteText(container)).toBe("green:light:light");
+  });
+
+  it("never writes data-palette itself (Apex owns that attribute)", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    await act(async () => { createRoot(container).render(<PaletteApp />); });
+    expect(document.documentElement.hasAttribute("data-palette")).toBe(false);
   });
 });

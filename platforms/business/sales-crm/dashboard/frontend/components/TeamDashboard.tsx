@@ -1,0 +1,193 @@
+"use client";
+
+import { useCallback, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError } from "@apex/sales-crm-shared";
+import { salesCrmTeamDashboardApi, useSalesCrmAccess, type TeamFilterParams, type TeamKpiCard, type TeamPersonRow } from "@apex/sales-crm-shared/api";
+import { Card, DataTable, KpiCards, type KpiItem } from "./analytics-ui";
+import TeamFilterBar from "./TeamFilterBar";
+import TeamRecordsDialog, { when, type TeamRecordsRequest } from "./TeamRecordsDialog";
+import { hasTeamFilters, leadsDrillHref, parseTeamFilters, writeTeamFilters } from "../lib/team-filters";
+import { linksFor } from "../lib/dashboard-view";
+import styles from "../styles/sales-analytics.module.css";
+import team from "../styles/team-dashboard.module.css";
+
+/** The team Dashboard's heading for every team role (Team Lead, Manager, Admin, Super Admin; owner 2026-12-07): "<Name>'s Team Dashboard". */
+export function teamDashboardHeading(name: string): string {
+  const trimmed = name.trim();
+  return trimmed ? `${trimmed}'s Team Dashboard` : "Team Dashboard";
+}
+
+export const teamQueryBase = (userId: string) => ["sales-crm", "team-dashboard", userId] as const;
+
+/**
+ * The team Dashboard (Team Lead, Manager, Admin, Super Admin; 2026-12-07), top to bottom:
+ *   1. four KPI cards: Total Leads, Active Leads, New Leads, Overdue Follow-ups. The filter bar does NOT change Total, Active or
+ *      Overdue; New Leads follows only the Date filter (owner decision). Each card opens the Leads page with the parameters the
+ *      server returned for it, so the list reproduces the count;
+ *   2. the shared filter bar (Date, Person, Stage, Source; Date defaults to Today);
+ *   3. Leads by Person, Lead Funnel, Calls by Person;
+ *   4. Newly Added Leads, Stage Changes by Person, Activities by Person.
+ * Every figure and record is calculated on the server inside the viewer's scope. Account switches remount it (keyed by user).
+ */
+export default function TeamDashboard({ userId, userName = "" }: { userId: string; userName?: string }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const entitlement = useSalesCrmAccess((state) => state.entitlement);
+  const links = useMemo(() => linksFor(entitlement?.actions ?? []), [entitlement]);
+  const filters = useMemo(() => parseTeamFilters(params), [params]);
+  const [records, setRecords] = useState<TeamRecordsRequest | null>(null);
+
+  const navigate = useCallback((next: URLSearchParams) => router.push(next.toString() ? `${pathname}?${next.toString()}` : pathname, { scroll: false }), [router, pathname]);
+  const setFilters = (next: TeamFilterParams) => navigate(writeTeamFilters(new URLSearchParams(params.toString()), next));
+
+  const optionsQuery = useQuery({
+    queryKey: [...teamQueryBase(userId), "options"],
+    enabled: Boolean(userId),
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 60_000,
+    queryFn: ({ signal }) => salesCrmTeamDashboardApi.options(signal),
+  });
+  const dashboardQuery = useQuery({
+    queryKey: [...teamQueryBase(userId), "dashboard", JSON.stringify(filters)],
+    enabled: Boolean(userId),
+    retry: false,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => salesCrmTeamDashboardApi.dashboard(filters, signal),
+  });
+  const data = dashboardQuery.data;
+  const failure = dashboardQuery.isError ? classifyCrmError(dashboardQuery.error) : null;
+  const heading = teamDashboardHeading(userName);
+
+  const kpi = (key: string, label: string, card: TeamKpiCard | undefined): KpiItem => {
+    if (!card) return { key, label, value: "…" };
+    if (card.pending || card.value === null) return { key, label, value: "—" };
+    return { key, label, value: card.value, href: links.leads ? leadsDrillHref(card.drill) : undefined, alert: key === "overdueFollowups" && card.value > 0 };
+  };
+  const open = (request: TeamRecordsRequest) => setRecords(request);
+  const personTable = (rows: TeamPersonRow[], panel: TeamRecordsRequest["panel"], panelTitle: string, valueLabel: string, extra?: { label: string; render: (row: TeamPersonRow) => string }) => (
+    <div className={team.scroll}>
+      <DataTable
+        caption={panelTitle}
+        empty="Nobody in your view yet."
+        rowKey={(row) => row.personId ?? "unassigned"}
+        rows={rows}
+        columns={[
+          { key: "person", label: "Person", render: (row) => <span className={row.inScopeDirectory ? undefined : team.former}>{row.personName}</span> },
+          {
+            key: "value", label: valueLabel, numeric: true,
+            render: (row) => (
+              <button type="button" className={styles.link} onClick={() => open({ panel, title: `${panelTitle}: ${row.personName}`, subjectId: row.personId ?? "unassigned" })} aria-label={`${row.personName}: ${row.count}. Show the records`}>{row.count}</button>
+            ),
+          },
+          ...(extra ? [{ key: "extra", label: extra.label, numeric: true, render: (row: TeamPersonRow) => extra.render(row) }] : []),
+        ]}
+      />
+    </div>
+  );
+
+  const panels = data?.panels;
+  const pendingRange = data?.range.status === "pending";
+
+  return (
+    <main className={styles.workspace}>
+      <header className={styles.hero}>
+        <div className={styles.heroTop}>
+          <div className={styles.heroTitle}>
+            <p className={styles.eyebrow}>Sales CRM</p>
+            <h1 className={styles.title}>{heading}</h1>
+            <p className={styles.asOf} aria-live="polite">{data ? `Data as of ${new Date(data.snapshotAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : "Loading the latest data…"}</p>
+          </div>
+        </div>
+        <div className={styles.heroKpis} data-testid="team-kpis">
+          <KpiCards
+            label="Team headline figures"
+            layout="default"
+            items={[
+              kpi("totalLeads", "Total Leads", data?.kpis.totalLeads),
+              kpi("activeLeads", "Active Leads", data?.kpis.activeLeads),
+              kpi("newLeads", "New Leads", data?.kpis.newLeads),
+              kpi("overdueFollowups", "Overdue Follow-ups", data?.kpis.overdueFollowups),
+            ]}
+          />
+        </div>
+        <TeamFilterBar
+          filters={filters}
+          options={optionsQuery.data ?? null}
+          range={data?.range ?? null}
+          onChange={setFilters}
+          onReset={() => navigate(writeTeamFilters(new URLSearchParams(params.toString()), {}))}
+          showReset={hasTeamFilters(filters)}
+          showRangeSummary={false}
+        />
+      </header>
+
+      {failure && failure.kind !== "cancelled" && (failure.kind === "forbidden"
+        ? <ForbiddenPanel message={failure.message} />
+        : <ErrorPanel title="The Dashboard could not be loaded" message={failure.message} onRetry={() => void dashboardQuery.refetch()} />)}
+      {!data && !failure && <LoadingSkeleton rows={8} label="Loading the Dashboard" />}
+      {data && pendingRange && (
+        <div className={team.pendingPanel} role="status">
+          <h3>{data.range.label}: definition pending owner confirmation</h3>
+          <p>This date choice has not been defined yet, so no figures are shown for it. Choose another period.</p>
+        </div>
+      )}
+      {panels && (
+        <>
+          <div className={team.row} data-testid="team-row-1">
+            <Card title="Leads by Person">
+              {personTable(panels.leadsByPerson.rows, "leads-by-person", "Leads by Person", "Leads")}
+            </Card>
+            <Card title="Lead Funnel">
+              <div className={team.scroll}>
+                <DataTable
+                  caption="Lead Funnel"
+                  empty="No leads."
+                  rowKey={(row) => row.stage}
+                  rows={panels.funnel.rows}
+                  columns={[
+                    { key: "stage", label: "Stage", render: (row) => row.stage },
+                    { key: "leads", label: "Leads", numeric: true, render: (row) => (row.leads ? <button type="button" className={styles.link} onClick={() => open({ panel: "funnel", title: `Lead Funnel: ${row.stage}`, subjectStage: row.stage })} aria-label={`${row.stage}: ${row.leads}. Show the leads`}>{row.leads}</button> : "0") },
+                  ]}
+                />
+              </div>
+            </Card>
+            <Card title="Calls by Person">
+              {personTable(panels.callsByPerson.rows, "calls-by-person", "Calls by Person", "Done", { label: "Planned", render: (row) => String(row.extra?.planned ?? 0) })}
+            </Card>
+          </div>
+          <div className={team.row} data-testid="team-row-2">
+            <Card title="Newly Added Leads" actions={panels.newLeads.total ? <button type="button" className={styles.link} onClick={() => open({ panel: "new-leads", title: "Newly Added Leads" })}>View all</button> : undefined}>
+              <div className={team.scroll}>
+                <DataTable
+                  caption="Newly Added Leads"
+                  empty="No leads were added in this period."
+                  rowKey={(row) => String(row.leadId)}
+                  rows={panels.newLeads.rows}
+                  columns={[
+                    { key: "lead", label: "Lead", render: (row) => row.lead },
+                    { key: "company", label: "Company", render: (row) => row.company },
+                    { key: "created", label: "Created", render: (row) => when(row.createdAt) },
+                    { key: "creator", label: "Created by", render: (row) => row.creator },
+                  ]}
+                />
+              </div>
+            </Card>
+            <Card title="Stage Changes by Person">
+              {personTable(panels.stageChanges.rows, "stage-changes", "Stage Changes by Person", "Changes", { label: "Leads", render: (row) => String(row.leads ?? 0) })}
+            </Card>
+            <Card title="Activities by Person">
+              {personTable(panels.activities.rows, "activities", "Activities by Person", "Activities", { label: "Leads", render: (row) => String(row.leads ?? 0) })}
+            </Card>
+          </div>
+        </>
+      )}
+
+      {records && <TeamRecordsDialog request={records} filters={filters} userId={userId} canOpenLeads={links.leads} onClose={() => setRecords(null)} />}
+    </main>
+  );
+}

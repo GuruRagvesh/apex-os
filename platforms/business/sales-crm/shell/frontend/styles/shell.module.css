@@ -849,6 +849,25 @@
   width: 100%;
 }
 
+/* TechnoEdge Green only: why Dark is unavailable, with a link to Apex Settings → Display & theme. */
+.topbar-account-palette-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-secondary);
+}
+
+.topbar-account-palette-note a {
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.topbar-theme-toggle[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .topbar-account-actions {
   display: flex;
   flex-direction: column;

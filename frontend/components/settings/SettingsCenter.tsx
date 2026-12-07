@@ -18,7 +18,7 @@ import {
   BookOpenCheck,
 } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
-import { useTheme, type ThemeId, type ThemeChoice, type AccentId } from '@apex/shared-utilities/use-theme';
+import { useTheme, type ThemeId, type ThemeChoice, type AccentId, type PaletteId } from '@apex/shared-utilities/use-theme';
 import { applyAppearanceForUser, readAppearancePreference, resolveTheme, writeAppearancePreference } from '@apex/shared-utilities/appearance-preferences';
 import { enablePushNotifications, supportsPushNotifications } from '@/lib/push-notifications';
 import { TeamLeadershipSection } from './TeamLeadershipSection';
@@ -1531,6 +1531,8 @@ function TaskTypesSettings() {
 type DisplayDraft = {
   theme: ThemeChoice;
   accent: AccentId;
+  /** 'green' = TechnoEdge Green (light only). Choosing Light, Dark or Follow device sets it back to 'default'. */
+  palette: PaletteId;
   fontSize: 'small' | 'medium' | 'large';
   compact: boolean;
   contrast: boolean;
@@ -1541,7 +1543,7 @@ type DisplayDraft = {
 function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
   const { user } = useAuthStore();
   const userId = user?.id;
-  const { theme, accent, setTheme, setAccent, setCompanyDefaults } = useTheme(userId);
+  const { theme, accent, palette, setTheme, setAccent, setPalette, setCompanyDefaults } = useTheme(userId);
   const roleName = (user?.role as any)?.name ?? '';
   const isAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(roleName);
 
@@ -1566,7 +1568,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
     if (!userId || mode !== 'personal') return;
     const size = readAppearancePreference(userId, 'font-size');
     const next: DisplayDraft = {
-      theme, accent,
+      theme, accent, palette,
       fontSize: size === 'small' || size === 'large' ? size : 'medium',
       compact: readAppearancePreference(userId, 'compact') === 'true',
       contrast: readAppearancePreference(userId, 'contrast') === 'more',
@@ -1575,12 +1577,14 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
     };
     setSaved(next);
     setDraft(next);
-  }, [accent, mode, theme, userId]);
+  }, [accent, mode, palette, theme, userId]);
 
   useEffect(() => {
     if (!draft || mode !== 'personal') return;
     const root = document.documentElement;
-    root.setAttribute('data-theme', resolveTheme(draft.theme));
+    root.setAttribute('data-theme', draft.palette === 'green' ? 'technoedge-light' : resolveTheme(draft.theme));
+    if (draft.palette === 'green') root.setAttribute('data-palette', 'green');
+    else root.removeAttribute('data-palette');
     root.setAttribute('data-accent', draft.accent);
     root.setAttribute('data-font-size', draft.fontSize);
     root.setAttribute('data-compact', String(draft.compact));
@@ -1605,6 +1609,8 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
     writeAppearancePreference(userId, 'sidebar-density', draft.sidebarDensity);
     setTheme(draft.theme);
     setAccent(draft.accent);
+    // setTheme clears the palette; Green is then put back (it also keeps the saved theme on Light).
+    if (draft.palette === 'green') setPalette('green');
     setSaved({ ...draft });
     toast.success('Display settings saved');
   };
@@ -1613,6 +1619,8 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
     { id: 'technoedge-light', name: 'TechnoEdge Light', desc: 'Clean Professional', preview: { bg: '#f8fafc', sidebar: '#ffffff', accent: '#2563eb' }, active: true },
     { id: 'john-wick-dark', name: 'TechnoEdge Dark', desc: 'Matte Minimal', preview: { bg: '#050505', sidebar: '#0d0d0f', accent: '#fafafa' }, active: true },
   ] as const;
+
+  const GREEN_PREVIEW = { bg: '#F8FCFA', sidebar: '#000000', accent: '#0B7A58' } as const;
 
   const ACCENTS = [
     { id: 'royal-blue', color: '#2563eb', name: 'Royal Blue' },
@@ -1639,10 +1647,10 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
         <h3 className="text-sm font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Theme</h3>
         <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>Follow your device or choose a fixed theme.</p>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          <button type="button" aria-pressed={draft?.theme === 'system'} disabled={!draft}
-            onClick={() => updateDraft({ theme: 'system' })}
+          <button type="button" aria-pressed={draft?.theme === 'system' && draft.palette !== 'green'} disabled={!draft}
+            onClick={() => updateDraft({ theme: 'system', palette: 'default' })}
             className="rounded-xl border-2 p-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-            style={{ borderColor: draft?.theme === 'system' ? 'var(--accent)' : 'var(--border-primary)', backgroundColor: 'var(--surface-card)' }}>
+            style={{ borderColor: draft?.theme === 'system' && draft.palette !== 'green' ? 'var(--accent)' : 'var(--border-primary)', backgroundColor: 'var(--surface-card)' }}>
             <div className="mb-2 flex h-12 overflow-hidden rounded-lg"><span className="w-1/2 bg-slate-100" /><span className="w-1/2 bg-slate-900" /></div>
             <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Follow device</p>
             <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Light or dark automatically</p>
@@ -1651,12 +1659,12 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
             <button
               key={t.id}
               type="button"
-              aria-pressed={draft?.theme === t.id}
+              aria-pressed={draft?.theme === t.id && draft.palette !== 'green'}
               disabled={!t.active}
-              onClick={() => updateDraft({ theme: t.id as ThemeId })}
+              onClick={() => updateDraft({ theme: t.id as ThemeId, palette: 'default' })}
               className="relative text-left rounded-xl border-2 p-3 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
               style={{
-                borderColor: draft?.theme === t.id ? 'var(--accent)' : 'var(--border-primary)',
+                borderColor: draft?.theme === t.id && draft.palette !== 'green' ? 'var(--accent)' : 'var(--border-primary)',
                 backgroundColor: 'var(--surface-card)',
                 opacity: t.active ? 1 : 0.5,
                 cursor: t.active ? 'pointer' : 'not-allowed',
@@ -1675,11 +1683,33 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
               {!t.active && (
                 <span className="absolute top-2 right-2 text-[9px] font-bold px-1.5 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-tertiary)' }}>Phase 2</span>
               )}
-              {draft?.theme === t.id && (
+              {draft?.theme === t.id && draft.palette !== 'green' && (
                 <span className="absolute top-2 right-2 w-5 h-5 rounded-full flex items-center justify-center text-white text-xs" style={{ backgroundColor: 'var(--accent)' }}>&#10003;</span>
               )}
             </button>
           ))}
+          {/* TechnoEdge Green: a light-only palette. Personal only — organization defaults stay Light/Dark. */}
+          <button
+            type="button"
+            aria-pressed={draft?.palette === 'green'}
+            disabled={!draft}
+            onClick={() => updateDraft({ theme: 'technoedge-light', palette: 'green' })}
+            className="relative text-left rounded-xl border-2 p-3 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            style={{ borderColor: draft?.palette === 'green' ? 'var(--accent)' : 'var(--border-primary)', backgroundColor: 'var(--surface-card)' }}
+          >
+            <div className="w-full h-12 rounded-lg mb-2 overflow-hidden flex" style={{ backgroundColor: GREEN_PREVIEW.bg }}>
+              <div className="w-1/3 h-full" style={{ backgroundColor: GREEN_PREVIEW.sidebar }} />
+              <div className="flex-1 p-1.5 flex flex-col gap-1">
+                <div className="h-1.5 rounded-full w-3/4" style={{ backgroundColor: GREEN_PREVIEW.accent, opacity: 0.7 }} />
+                <div className="h-1 rounded-full w-1/2" style={{ backgroundColor: GREEN_PREVIEW.accent, opacity: 0.3 }} />
+              </div>
+            </div>
+            <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>TechnoEdge Green</p>
+            <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Light only · Sales CRM</p>
+            {draft?.palette === 'green' && (
+              <span className="absolute top-2 right-2 w-5 h-5 rounded-full flex items-center justify-center text-white text-xs" style={{ backgroundColor: 'var(--accent)' }}>&#10003;</span>
+            )}
+          </button>
         </div>
       </div>
 
@@ -1715,7 +1745,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
         <div className="overflow-hidden rounded-xl border" style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}>
           <div className="flex items-center justify-between gap-2 border-b px-3 py-2" style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--surface-sunken)' }}>
             <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Workspace preview</p>
-            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{ACCENTS.find((item) => item.id === draft?.accent)?.name ?? 'Royal Blue'} · {resolveTheme(draft?.theme ?? 'technoedge-light') === 'john-wick-dark' ? 'Dark' : 'Light'}</span>
+            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{ACCENTS.find((item) => item.id === draft?.accent)?.name ?? 'Royal Blue'} · {draft?.palette === 'green' ? 'TechnoEdge Green' : resolveTheme(draft?.theme ?? 'technoedge-light') === 'john-wick-dark' ? 'Dark' : 'Light'}</span>
           </div>
           <div role="img" aria-label={`Apex OS workspace preview with ${ACCENTS.find((item) => item.id === draft?.accent)?.name ?? 'Royal Blue'} accent`} className="flex min-h-[214px]">
             <div className="w-20 flex-shrink-0 space-y-2 border-r p-2 sm:w-28" style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--bg-secondary)' }}>
@@ -1840,6 +1870,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
           <button type="button" onClick={() => updateDraft({
             theme: (localStorage.getItem('apex-company-theme') === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light'),
             accent: (['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(localStorage.getItem('apex-company-accent') || '') ? localStorage.getItem('apex-company-accent') : 'royal-blue') as AccentId,
+            palette: 'default',
             fontSize: 'medium', compact: false, contrast: false, reduceMotion: false, sidebarDensity: 'comfortable',
           })} className="px-2 py-2 text-sm underline" style={{ color: 'var(--accent-text)' }}>Reset to defaults</button>
         </div>
