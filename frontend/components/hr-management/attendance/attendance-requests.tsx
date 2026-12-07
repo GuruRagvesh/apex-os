@@ -7,12 +7,13 @@
 // work from home.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GRANTED_STATUS_OPTIONS, type GrantedAttendanceStatus } from '../../attendance/review-queue-api';
+import { isNotOfficialRefusal, notOfficialText } from '../../attendance/review-queue-presentation';
 import { TransferDialog, type TransferApi } from './attendance-transfer';
 import type { RequestFilters } from './attendance-api';
 import type { RequestRow, RequestsData } from './attendance-types';
 import { DASH, Empty, cx, dayMonth, fullDate, initials } from './attendance-ui';
 import { IconCalendar, Info } from '../people/people-ui';
-import { httpCode, httpMessage, httpStatus } from '../http-error';
+import { httpMessage, httpStatus } from '../http-error';
 
 const RT: Record<RequestRow['kind'], [string, string, string]> = {
   cor: ['Attendance correction', '#E7F4EE', '#054A37'],
@@ -37,18 +38,15 @@ export function shownRequests(rows: RequestRow[], forDay: string, order: 'old' |
 
 export type Decide = (row: RequestRow, action: 'ok' | 'no', reason: string, grantedStatus?: GrantedAttendanceStatus) => Promise<void>;
 
-/** Said when a correction cannot be applied because the day has no official result. */
-export const NOT_APPLIED_TEXT =
-  "This correction could not be applied: the day has not been processed, or this person has no attendance setup for it. Check the person's attendance setup, then decide again.";
-
-function errorText(e: unknown, row: RequestRow, action: 'ok' | 'no'): string {
+function errorText(e: unknown, row: RequestRow): string {
   const status = httpStatus(e);
-  // The server refuses with this code when the day cannot be made official
-  // (setup missing, exempt, or not employed); its message says which.
-  if (httpCode(e) === 'ATTENDANCE_NOT_OFFICIAL') return httpMessage(e) ?? NOT_APPLIED_TEXT;
-  // Until that refusal is deployed the same cases fail on the server, so a
-  // server failure on approving a correction gets the plain explanation.
-  if (status !== undefined && status >= 500) return row.kind === 'cor' && action === 'ok' ? NOT_APPLIED_TEXT : 'Could not save the decision. Try again.';
+  // The server refuses with this code (409) when the day cannot be made
+  // official: setup incomplete, not employed, or exempt. The request stays
+  // pending; the same words as the Attendance Console.
+  if (isNotOfficialRefusal(e)) return notOfficialText(row.name, row.forLabel);
+  // Any other server failure is not explained by guessing a cause: the
+  // refusal above is the only one the server reports for this case.
+  if (status !== undefined && status >= 500) return 'Could not save the decision. Try again.';
   return httpMessage(e) ?? (status === 403 ? 'You cannot decide this request.' : 'Could not save the decision. Try again.');
 }
 
@@ -93,7 +91,7 @@ function DecisionDialog({ row, action, onClose, onDone, decide }: { row: Request
       await decide(row, action, note.trim(), needsGrant && grant ? grant : undefined);
       onDone(action === 'ok' ? 'Approved. The decision is recorded with your name and the time.' : 'Rejected. The decision is recorded with your name and the time.');
     } catch (e) {
-      setErr(errorText(e, row, action));
+      setErr(errorText(e, row));
       setBusy(false);
     }
   };

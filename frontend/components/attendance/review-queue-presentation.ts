@@ -170,3 +170,22 @@ export function defaultQueueScope(requested: 'team' | 'company' | null, canViewC
 export function activeFilterCount(filters: QueueFilters): number {
   return [filters.name.trim(), filters.type, filters.status].filter(Boolean).length;
 }
+
+/**
+ * The server refuses a correction approval with this code (409) when the day
+ * cannot be made official: the employee's attendance setup is incomplete for
+ * it, or they were not employed or are exempt. The request stays pending.
+ */
+export const ATTENDANCE_NOT_OFFICIAL = 'ATTENDANCE_NOT_OFFICIAL';
+
+/** True for that refusal, whether the client rejected with its own Error or an axios error. */
+export function isNotOfficialRefusal(error: unknown): boolean {
+  const e = error as { code?: unknown; response?: { data?: { code?: unknown } } } | null;
+  return e?.code === ATTENDANCE_NOT_OFFICIAL || e?.response?.data?.code === ATTENDANCE_NOT_OFFICIAL;
+}
+
+/** What a reviewer reads in the decision dialog after that refusal. */
+export function notOfficialText(employee?: string | null, date?: string | null): string {
+  const whose = employee ? `${employee}'s` : "this employee's";
+  return `This day can't be decided yet: ${whose} attendance setup is incomplete for ${date || 'that day'}, or they weren't employed or are exempt. Fix the setup, then decide again.`;
+}
