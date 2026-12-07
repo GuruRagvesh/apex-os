@@ -13,6 +13,9 @@ import p from '../people/people.module.css';
 import { HrHero } from '../hr-shell';
 import { httpStatus } from '../http-error';
 import { DatePicker, type Preset } from '../people/people-tab';
+
+/** Longest analytics range (owner decision 7 Dec 2026: memory stays bounded). The server refuses longer. */
+export const ATTENDANCE_MAX_MONTHS = 12;
 import { addMonths, pickOf } from '../people/people-range';
 import type { EmploymentBucket } from '../people/people-types';
 import { IconSearch, TipProvider } from '../people/people-ui';
@@ -219,7 +222,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
     <TipProvider>
       <HrHero>
         <div className={p.fr} role="search" aria-label="Attendance filters">
-          <DatePicker data={{ range: { ...data.range, earliestMonth: null } }} value={range} preset={shownPreset} onApply={(r, pr) => { setFilters({ ...filters, ...r }); setPreset(pr); }} />
+          <DatePicker data={{ range: { ...data.range, earliestMonth: null } }} value={range} preset={shownPreset} maxMonths={ATTENDANCE_MAX_MONTHS} onApply={(r, pr) => { setFilters({ ...filters, ...r }); setPreset(pr); }} />
           <div className={p.sel}>
             <select aria-label="Department" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
               <option value="">All departments</option>

@@ -452,7 +452,7 @@ export interface AnalyticsInput {
   exits: AttExit[];
   /** Stored days, only to tell "not processed yet" from zeros. */
   days: AttDay[];
-  /** The monthly report's daily rows for every month in the range, and this month (Ready for salary). */
+  /** The monthly report's daily rows for every month in the range, and this month (Days final this month). */
   reportDays: ReportDayRow[];
   /** Correction requests for days in the range (any status), for counts by type and per person. */
   rangeCorrections: Array<{ userId: string; date: string; requestType: string }>;
@@ -504,7 +504,7 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
   const processed = input.days.some((d) => d.date >= from && d.date <= until && byId.has(d.userId));
   for (const row of input.reportDays) {
     const month = row.businessDate.slice(0, 7);
-    // The range, plus this month for Ready for salary.
+    // The range, plus this month for Days final this month.
     if (row.businessDate < from && month !== today.slice(0, 7)) continue;
     if (row.businessDate > today) continue;
     const r = recordOf(row.userId, month);
@@ -608,7 +608,7 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
   );
   const pool = requestPool({ today, people: matchingPeople, corrections: input.corrections, leaves: input.leaves, dateOf: input.dateOf });
 
-  // Ready for salary: this month's working days that are final.
+  // Days final this month: this month's working days that are final.
   const thisMonth = today.slice(0, 7);
   const processedThisMonth = input.days.some((d) => d.date.slice(0, 7) === thisMonth && byId.has(d.userId));
   const readyAgg = sumRecords(

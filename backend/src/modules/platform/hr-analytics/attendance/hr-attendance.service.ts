@@ -11,7 +11,7 @@ import { AttendanceProcessingService } from '../../attendance/processing/attenda
 import { HrAccessService } from '../hr-access.service';
 import { HrScopeService, type HrScope } from '../hr-scope.service';
 import { addMonths, monthEnd, monthsFromTo } from '../people/hr-people.compute';
-import { MAX_MONTHS, REPORT_MONTHS_AT_ONCE } from './hr-attendance.constants';
+import { ANALYTICS_MAX_MONTHS, MAX_MONTHS, REPORT_MONTHS_AT_ONCE } from './hr-attendance.constants';
 import {
   computeAttendanceTab,
   computeDailyRegister,
@@ -132,14 +132,16 @@ export class HrAttendanceService {
     const scope = await this.access.assertTab(viewer, 'attendance');
     const today = this.tva.companyToday();
     const thisMonth = today.slice(0, 7);
-    const fromMonth = query.from ?? this.tva.financialYearBounds().start.toISOString().slice(0, 7);
+    // Default: this financial year, never longer than ANALYTICS_MAX_MONTHS.
+    const fyStart = this.tva.financialYearBounds().start.toISOString().slice(0, 7);
+    const fromMonth = query.from ?? (fyStart < addMonths(query.to ?? thisMonth, -(ANALYTICS_MAX_MONTHS - 1)) ? addMonths(query.to ?? thisMonth, -(ANALYTICS_MAX_MONTHS - 1)) : fyStart);
     const toMonth = query.to ?? thisMonth;
     if (toMonth > thisMonth) throw new BadRequestException('to cannot be after this month');
     if (fromMonth > toMonth) throw new BadRequestException('from must be on or before to');
-    if (fromMonth < addMonths(toMonth, -(MAX_MONTHS - 1))) throw new BadRequestException(`the range can be at most ${MAX_MONTHS} months`);
+    if (fromMonth < addMonths(toMonth, -(ANALYTICS_MAX_MONTHS - 1))) throw new BadRequestException(`the range can be at most ${ANALYTICS_MAX_MONTHS} months`);
     const from = `${fromMonth}-01`;
     const until = monthEnd(toMonth) < today ? monthEnd(toMonth) : today;
-    // Ready for salary always reads this month, whatever the range.
+    // Days final this month always reads this month, whatever the range.
     const loadFrom = from < `${thisMonth}-01` ? from : `${thisMonth}-01`;
     const loadTo = until > today ? until : today;
 

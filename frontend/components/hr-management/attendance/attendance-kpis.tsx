@@ -167,8 +167,8 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
           sub={dw.waiting ? <>oldest <b>{old} days</b> · avg <b>{dw.avgDaysToDecide == null ? DASH : dw.avgDaysToDecide.toFixed(1)}</b> to decide</> : 'Nothing waiting'}
         />
         <Card
-          label="Ready for salary"
-          tip={tipText('Ready for salary', 'Share of this month’s working days that are final. Accounts can close the month at 100%.')}
+          label="Days final this month"
+          tip={tipText('Days final this month', 'Share of this month’s working days that are final.')}
           value={<Count value={rd} format={(v) => `${Math.floor(v)}%`} />}
           viz={<div className={cx('pbar')}><i style={{ width: rd == null ? 0 : `${rd}%` }} /></div>}
           sub={rd == null ? NOT_PROCESSED : <>{k.ready.monthLabel.split(' ')[0]} · <b>{k.ready.toCheck}</b> days to resolve</>}

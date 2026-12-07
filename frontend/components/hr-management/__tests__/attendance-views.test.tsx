@@ -8,6 +8,7 @@ import { AttendanceDaily } from '../attendance/attendance-daily';
 import { AttendanceMonthly } from '../attendance/attendance-monthly';
 import { AttendanceRequests } from '../attendance/attendance-requests';
 import { AttendanceKpis } from '../attendance/attendance-kpis';
+import { DatePicker, capRange } from '../people/people-tab';
 import { ATTENDANCE_DESIGN_FIXTURE as FX } from '../attendance/attendance-design-fixture';
 import { OtherApprovals } from '../attendance/attendance-other-approvals';
 import type { UnifiedReviewItem } from '../../attendance/review-queue-api';
@@ -265,6 +266,42 @@ describe('Register clicks and the Imports button', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Download for people shown' }));
     fireEvent.click(screen.getByRole('button', { name: 'CSV package (.zip)' }));
     expect(onDownload.mock.calls).toEqual([['xlsx'], ['zip']]);
+  });
+});
+
+describe('Attendance date range: at most 12 months (owner cap, 7 Dec 2026)', () => {
+  const range = { range: { today: '2026-12-07', fyStartMonth: 4, earliestMonth: null } };
+
+  it('capRange keeps the last 12 months of a longer range, and leaves shorter ones alone', () => {
+    expect(capRange({ from: '2024-01', to: '2026-11' }, 12)).toEqual({ from: '2025-12', to: '2026-11' });
+    expect(capRange({ from: '2026-04', to: '2026-11' }, 12)).toEqual({ from: '2026-04', to: '2026-11' });
+  });
+
+  it('"All time" becomes "Last 12 months"; a longer custom pick shows a note and applies the last 12', () => {
+    const onApply = jest.fn();
+    render(<DatePicker data={range} value={{ from: '2026-04', to: '2026-12' }} preset="thisFy" onApply={onApply} maxMonths={12} />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    expect(screen.queryByRole('button', { name: /all time/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /last 12 months/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onApply).toHaveBeenLastCalledWith({ from: '2026-01', to: '2026-12' }, 'all');
+
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous year' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous year' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apr 2024' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next year' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next year' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nov 2026' }));
+    expect(screen.getByRole('note')).toHaveTextContent('Attendance shows at most 12 months');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onApply).toHaveBeenLastCalledWith({ from: '2025-12', to: '2026-11' }, 'custom');
+  });
+
+  it('People keeps "All time" (no limit there)', () => {
+    render(<DatePicker data={range} value={{ from: '2026-04', to: '2026-12' }} preset="thisFy" onApply={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    expect(screen.getByRole('button', { name: /all time/i })).toBeInTheDocument();
   });
 });
 

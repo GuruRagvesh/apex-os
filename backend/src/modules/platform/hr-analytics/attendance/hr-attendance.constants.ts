@@ -25,8 +25,15 @@ export const SMALL_GROUP_MIN = 5;
 /** How many people each "Who stands out" list shows (design). */
 export const LEADER_COUNT = 5;
 
-/** Longest range the page may ask for (ten years of months, same as People). */
+/** How far back the monthly register may go (ten years of months, same as People). */
 export const MAX_MONTHS = 120;
+
+/**
+ * Longest Analytics range. Owner decision 7 Dec 2026: 12 months, no cache. Each month
+ * builds one monthly attendance report, so memory grows with people x months
+ * (measured: about 1 MB per person for 12 months).
+ */
+export const ANALYTICS_MAX_MONTHS = 12;
 
 /** How far back the monthly register can step (design: seven months back). */
 export const MONTHLY_BACK_MONTHS = 7;
