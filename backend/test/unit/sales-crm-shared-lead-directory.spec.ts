@@ -246,8 +246,8 @@ describe('shared lead directory', () => {
   });
 
   describe('writes keep the operational scope', () => {
-    it('refuses every mutation helper on a lead another user owns', async () => {
-      const { access, service, creation, deals } = build();
+    it('refuses every core mutation helper on a lead another user owns', async () => {
+      const { access, service, deals } = build();
       const user = snehal();
       await expect(access.findAccessibleLead('abcd', user, undefined, 'write')).rejects.toBeInstanceOf(ForbiddenException);
       await expect(access.findAccessibleLead('abcd', user)).rejects.toBeInstanceOf(ForbiddenException);
@@ -257,8 +257,6 @@ describe('shared lead directory', () => {
       await expect(access.assertCanBulkManageLeads(user)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(service.update('abcd', { company: 'Hijack' } as any, user)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(service.remove('abcd', user)).rejects.toBeInstanceOf(ForbiddenException);
-      await expect(service.addRequirement('abcd', { title: 'x' } as any, user)).rejects.toBeInstanceOf(ForbiddenException);
-      expect(creation.createForLead).not.toHaveBeenCalled();
       expect(deals.create).not.toHaveBeenCalled();
     });
 

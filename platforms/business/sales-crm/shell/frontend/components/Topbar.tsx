@@ -13,6 +13,7 @@ import { useState, useRef, useEffect, useId, useCallback } from 'react';
 import { useAuth } from '@apex/sales-crm-shared';
 import { salesCrmImportExportApi, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 import ImportWorkflowDialog from '@apex/sales-crm-shared/components/ImportWorkflowDialog';
+import QuickAdd from '@apex/sales-crm-shared/components/QuickAdd';
 import { useTheme } from '../lib/theme';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import shell from '../styles/shell.module.css';
@@ -21,7 +22,6 @@ import { dispatchSalesCrmShellSearch } from '@apex/sales-crm-shared';
 import {
   type LucideIcon,
   Search,
-  BarChart3,
   Import,
   Linkedin,
   Plus,
@@ -56,7 +56,6 @@ export const locationErrorMessage = (code?: number) => {
 
 const PAGE_ICONS: Record<string, LucideIcon> = {
   '/sales-crm/dashboard': LayoutDashboard,
-  '/sales-crm/analytics': BarChart3,
   '/sales-crm/leads': Target,
   '/sales-crm/requirements-sourcing': ClipboardList,
   '/sales-crm/deals': Handshake,
@@ -68,7 +67,6 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
 
 const PAGE_LABELS: Record<string, string> = {
   '/sales-crm/dashboard': 'Dashboard',
-  '/sales-crm/analytics': 'Analytics',
   '/sales-crm/leads': 'Leads',
   '/sales-crm/requirements-sourcing': 'Requirements & Sourcing',
   '/sales-crm/deals': 'Deals',
@@ -83,7 +81,8 @@ export const isPageOrChild = (pathname: string, base: string) => pathname === ba
 
 /** The page's import action, from where the person is. Pages without an import entry return null. */
 export function importActionFor(pathname: string): 'leads.import' | 'database.import' | null {
-  if (pathname === '/sales-crm' || pathname === '/sales-crm/dashboard' || isPageOrChild(pathname, '/sales-crm/leads')) return 'leads.import';
+  // The top bar offers no import on the Dashboard (its own header no longer carries Import or Export either, 2026-11-30).
+  if (isPageOrChild(pathname, '/sales-crm/leads')) return 'leads.import';
   if (isPageOrChild(pathname, '/sales-crm/database')) return 'database.import';
   return null;
 }
@@ -134,17 +133,40 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
   const importAction = importActionFor(pathname);
   const showImport = importAction !== null && entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes(importAction);
   const canImportLeads = entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes('leads.import');
+  // Quick Add (moved here from the Dashboard header, 2026-11-30): every authorized Sales CRM user, on every CRM page except Leads
+  // (2026-12-02: the Leads page already has Add Lead and Add LinkedIn Lead). The popup itself offers only the choices the person's
+  // actions allow and closes if access is revoked.
+  const canQuickAdd = !onLeadsPage && entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes('crm.workspace.open');
 
   const [searchDraft, setSearchDraft] = useState({ pathname, value: searchParams.get('search') ?? '' });
   const searchQuery = searchDraft.pathname === pathname ? searchDraft.value : searchParams.get('search') ?? '';
   const searchTarget = shellSearchTarget(pathname);
   const searchPlaceholder = shellSearchPlaceholder(pathname);
 
+  // Leads search is server-driven. Debounce URL updates so typing does not issue one list/summary request per keystroke;
+  // submitting the form still applies immediately and Dashboard search still navigates explicitly.
+  useEffect(() => {
+    if (searchTarget !== pathname || pathname !== '/sales-crm/leads') return;
+    const query = searchQuery.trim();
+    if ((searchParams.get('search') ?? '') === query) return;
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (query) params.set('search', query); else params.delete('search');
+      const next = params.toString();
+      router.replace(next ? `${pathname}?${next}` : pathname);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [pathname, router, searchParams, searchQuery, searchTarget]);
+
   // The dialog belongs to the person who opened it: a different account on the same screen never sees it.
   const importOwnerId = user?.id ?? '';
   const [leadImportFor, setLeadImportFor] = useState<string | null>(null);
   const leadImportOpen = leadImportFor !== null && leadImportFor === importOwnerId && canImportLeads;
   const setLeadImportOpen = (open: boolean) => setLeadImportFor(open ? importOwnerId : null);
+  // Quick Add belongs to the person who opened it, like the import dialog.
+  const [quickAddFor, setQuickAddFor] = useState<string | null>(null);
+  const quickAddOpen = quickAddFor !== null && quickAddFor === importOwnerId && canQuickAdd;
+  const closeQuickAdd = useCallback(() => setQuickAddFor(null), [setQuickAddFor]);
   const profileRef = useRef<HTMLDivElement>(null);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
   const menuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -199,6 +221,7 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
   // Identity belongs here, not authorization. Never expose the entitlement's function/action list in the account label.
   // The position is the Apex-resolved value (/auth/me `position`), never a CRM role label. Blank or missing reads "Position not set".
   const positionLabel = user.position?.trim() || 'Position not set';
+  const positionMissing = positionLabel === 'Position not set';
 
   const refreshLocation = () => {
     const geolocation = globalThis.navigator?.geolocation;
@@ -338,6 +361,21 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
           </div>
         )}
 
+        {/* Quick Add, immediately before the theme and notification controls. */}
+        {canQuickAdd && (
+          <button
+            type="button"
+            className={`${ui['ui-btn']} ${ui['ui-btn-primary']} ${ui['ui-btn-sm']} ${shell['topbar-quick-add']}`}
+            aria-label="Quick Add"
+            title="Quick Add"
+            aria-haspopup="dialog"
+            onClick={() => setQuickAddFor(importOwnerId)}
+          >
+            <Plus size={16} aria-hidden="true" />
+            <span className="hidden lg:inline">Quick Add</span>
+          </button>
+        )}
+
         <button
           className={shell['topbar-theme-toggle']}
           aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
@@ -376,7 +414,10 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
             </div>
             <div className={shell['topbar-user-details']}>
               <span className={shell['topbar-user-name']}>{user.name}</span>
-              <span className={shell['topbar-user-role']} title={positionLabel} style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
+              <span
+                className={`${shell['topbar-user-role']} ${positionMissing ? shell['topbar-user-role-muted'] : ''}`}
+                title={positionLabel}
+              >
                 {positionLabel}
               </span>
             </div>
@@ -455,7 +496,7 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
                   tabIndex={-1}
                   ref={(el) => { menuItemRefs.current[4] = el; }}
                   className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
-                  style={{ color: 'var(--color-danger)' }}
+                  style={{ color: 'var(--nb-alert-ink)' }}
                   onClick={() => {
                     logout();
                     router.replace('/login');
@@ -468,6 +509,8 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
           )}
         </div>
       </div>
+
+      {quickAddOpen && <QuickAdd key={importOwnerId} userId={importOwnerId} onClose={closeQuickAdd} />}
 
       {leadImportOpen && (
         <ImportWorkflowDialog

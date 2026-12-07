@@ -122,11 +122,11 @@ describe('WP-09 API contract', () => {
     const proto = LeadsController.prototype as any;
     const actionOf = (method: string) => (Reflect.getMetadata(SALES_CRM_REQUIREMENTS, proto[method]) ?? []).flatMap((r: any) => r.actions ?? []);
     const expected: Record<string, string[]> = {
-      findAll: ['leads.view'], listArchived: ['leads.view', 'leads.delete'], getColumns: ['leads.view'], updateColumns: ['leads.view'], checkIdentity: ['leads.create'], bulkUpdate: ['leads.bulk'],
+      findAll: ['leads.view'], summary: ['leads.view'], listArchived: ['leads.view', 'leads.delete'], getColumns: ['leads.view'], updateColumns: ['leads.view'], checkIdentity: ['leads.create'], bulkUpdate: ['leads.bulk'],
       findOne: ['leads.view'], create: ['leads.create'], update: ['leads.update'], patch: ['leads.update'], remove: ['leads.delete'],
-      changeStage: ['leads.update'], reassignOwner: ['leads.reassign'], activities: ['leads.view'], addActivity: ['leads.activity.create'],
+      changeStage: ['leads.update'], reassignOwner: ['leads.reassign'], activities: ['leads.view'], addActivity: [],
       addCallLog: ['leads.activity.create'], updateActivity: ['leads.sensitive.edit'], deleteActivity: ['leads.sensitive.edit'], addNote: ['leads.activity.create'],
-      addRequirement: ['requirements.manage'], addDeal: ['deals.work'],
+      addRequirement: [], addDeal: ['deals.work'],
     };
     const methods = Object.getOwnPropertyNames(proto).filter((m) => m !== 'constructor');
     expect(methods.sort()).toEqual(Object.keys(expected).sort());

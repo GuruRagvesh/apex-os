@@ -170,6 +170,17 @@ export class AssetsService {
     await this.prisma.assetAuditEvent.create({ data: { actorId: user.id, actorName: user.name, entityType, entityId, action, before: before ?? undefined, after: after ?? undefined } });
   }
 
+  /**
+   * Company Employee IDs (e.g. OWN0012) for the people on allocation rows. An allocation keeps
+   * the person's account id, not their Employee ID, so the export looks it up here.
+   */
+  async employeeCodes(userIds: Array<string | null | undefined>): Promise<Map<string, string>> {
+    const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
+    if (!ids.length) return new Map();
+    const people = await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, employeeId: true } });
+    return new Map(people.filter((person) => person.employeeId).map((person) => [person.id, person.employeeId as string]));
+  }
+
   /** Inventory audit trail; narrowed to the department's items and people under a top-bar department. */
   async listAudit(user?: any) {
     const scope = await this.departmentScope(user);

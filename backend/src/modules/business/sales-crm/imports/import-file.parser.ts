@@ -32,7 +32,7 @@ export class SalesCrmImportFileParser {
     const workbook = new ExcelJS.Workbook();
     try {
       if (isCsv) await workbook.csv.read(Readable.from(file.buffer) as any, { map: (value: string) => value });
-      else await workbook.xlsx.load(file.buffer as any);
+      else await workbook.xlsx.load(file.buffer as any, { ignoreNodes: ['dataValidations'] } as any);
     } catch {
       throw new BadRequestException(unreadable);
     }

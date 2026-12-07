@@ -23,10 +23,18 @@ export interface Target {
   expectedRole?: 'ADMIN' | 'SUPER_ADMIN';
   /** No Apex account exists yet and none may be created here. Reported as unresolved until approved onboarding happens. */
   pendingOnboarding?: boolean;
+  /** Never set a CRM display-name override: the CRM shows the account's real Apex name. */
+  useApexName?: boolean;
 }
 
+/**
+ * The approved Sales CRM administrator (2026-11-25: Guru Thanumoorthy replaced subrat@technoedgels.com). Compared lower-cased.
+ * It is also the default audit actor of the CRM membership, access-profile, onboarding and reactivation tools.
+ */
+export const APPROVED_CRM_ADMINISTRATOR_EMAIL = 'guru.thanumoorthy@technoedgels.com';
+
 export const TARGETS: Target[] = [
-  { crmName: 'Gunjan Ranglani', email: 'gunjan.ranglani@technoedgels.com', crmDepartment: 'Sales & Delivery' },
+  { crmName: 'Gunjan Ranglani', email: 'gunjan.ranglani@technoedgels.com', crmDepartment: 'Sales & Delivery', pendingOnboarding: true }, // no account on staging (2026-11-25)
   { crmName: 'Harshal Tilekar', email: 'harshal.tilekar@technoedgels.com', crmDepartment: 'Sales & Delivery' },
   { crmName: 'Mitali Kamble', email: 'mitali.kamble@technoedgels.com', crmDepartment: 'Sales & Delivery', pendingOnboarding: true },
   { crmName: 'Sumedh Sadaphal', email: 'sumedh.sadaphal@technoedgels.com', crmDepartment: 'Sales & Delivery' },
@@ -37,7 +45,7 @@ export const TARGETS: Target[] = [
   { crmName: 'Snehal Pokharkar', email: 'snehal.p@technoedgels.com', crmDepartment: 'Sales & Delivery' },
   { crmName: 'Vaishnavi Bhandarkawthekar', email: 'vaishnavi@technoedgels.com', crmDepartment: 'Corporate Training' },
   { crmName: 'Pavan Lalwani', email: 'pavan.lalwani@technoedgels.com', crmDepartment: null, expectedRole: 'ADMIN' },
-  { crmName: 'Subrat Admin', email: 'subrat@technoedgels.com', crmDepartment: null, expectedRole: 'SUPER_ADMIN' },
+  { crmName: 'Guru Thanumoorthy', email: APPROVED_CRM_ADMINISTRATOR_EMAIL, crmDepartment: null, expectedRole: 'SUPER_ADMIN', useApexName: true },
 ];
 
 /** The one documented reason written to every audit row this reconciliation creates. */
@@ -60,6 +68,28 @@ export interface DryRunInput {
 export const isLoopback = (host: string) => ['localhost', '127.0.0.1', '::1', '[::1]'].includes(host);
 
 export const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return ''; } };
+
+/** The production Render database (internal and external host names both start with its id). Never a reconciliation target here. */
+export const PRODUCTION_DATABASE_HOST_PREFIXES: ReadonlyArray<string> = ['dpg-d8259omk1jcs73e37fbg-a'];
+export const REMOTE_WRITE_APPROVAL_VARIABLE = 'SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL';
+
+/**
+ * Target check for the membership and access-profile reconciliation tools (2026-11-25: staging had never been reconciled, so
+ * its approved people had no membership). A loopback database is always allowed. A remote database is allowed only when the
+ * operator names that exact host in SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL=approved-write:<host> (separate from the read-only
+ * approval), and the production database is refused whatever the variable says. Dry run stays the default; nothing here prints a
+ * credential or connection string.
+ */
+export function assertReconcileTarget(databaseUrl: string, env: NodeJS.ProcessEnv = process.env): { host: string; local: boolean } {
+  const host = hostOf(databaseUrl);
+  if (!host) throw new Error('DATABASE_URL is missing or unreadable; refusing.');
+  if (isLoopback(host)) return { host, local: true };
+  if (PRODUCTION_DATABASE_HOST_PREFIXES.some((prefix) => host.startsWith(prefix))) throw new Error('This is the production database; this tool refuses it.');
+  if (env[REMOTE_WRITE_APPROVAL_VARIABLE] !== `approved-write:${host}`) {
+    throw new Error(`DATABASE_URL is not a loopback database; a remote run needs ${REMOTE_WRITE_APPROVAL_VARIABLE}=approved-write:<that exact host>.`);
+  }
+  return { host, local: false };
+}
 
 /** Reads everything the plan needs inside a READ ONLY transaction. */
 export async function loadSnapshot(prisma: PrismaClient): Promise<DryRunInput> {
@@ -130,7 +160,7 @@ export function analyse(result: DryRunInput, host: string, local: boolean) {
     const roleNote = account && target.expectedRole && account.role !== target.expectedRole ? `ROLE_MISMATCH(expected ${target.expectedRole}, actual ${account.role})` : null;
     // The desired state, exactly. null means "clear the override": the Apex name / Apex department / no label.
     const desired = {
-      displayName: account && norm(target.crmName) !== norm(account.name) ? target.crmName : null,
+      displayName: account && !target.useApexName && norm(target.crmName) !== norm(account.name) ? target.crmName : null,
       departmentId: target.crmDepartment && dept.length === 1 ? dept[0].id : null,
       roleLabel: null as string | null,
     };

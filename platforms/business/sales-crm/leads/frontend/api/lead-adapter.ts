@@ -78,6 +78,11 @@ function mapAccess(a: any): LeadAccess | undefined {
     isFormerOwner: Boolean(a.isFormerOwner),
     isReadOnly: a.isReadOnly !== undefined ? Boolean(a.isReadOnly) : !a.canEdit,
     isSharedOnly: Boolean(a.isSharedOnly),
+    // A server that predates the operation capabilities sends none of them: fall back to canEdit (the old, narrower rule).
+    canChangeStage: a.canChangeStage !== undefined ? Boolean(a.canChangeStage) : Boolean(a.canEdit),
+    canAddActivity: a.canAddActivity !== undefined ? Boolean(a.canAddActivity) : Boolean(a.canEdit),
+    canManageFollowups: a.canManageFollowups !== undefined ? Boolean(a.canManageFollowups) : Boolean(a.canEdit),
+    canAddRequirement: a.canAddRequirement !== undefined ? Boolean(a.canAddRequirement) : Boolean(a.canEdit),
   };
 }
 

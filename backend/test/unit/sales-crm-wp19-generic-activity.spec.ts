@@ -18,7 +18,10 @@ function kit(existing: Record<string, any> = { id: 'act1', leadId: 'l1', activit
     $queryRaw: jest.fn(async () => []),
   };
   const prisma: any = { $transaction: jest.fn(async (fn: any) => fn(tx)), leadActivity: { findUnique: jest.fn(async () => existing) } };
-  const access: any = { findAccessibleLead: jest.fn(async () => leadRow()) };
+  const access: any = {
+    findAccessibleLead: jest.fn(async () => leadRow()),
+    findDirectoryLead: jest.fn(async () => leadRow()),
+  };
   const events: any = { record: jest.fn(async () => []), deliverAfterCommit: jest.fn() };
   const eventLogger: any = { log: jest.fn(async () => undefined) };
   return { tx, prisma, service: new LeadActivityService(prisma, access, leadPolicy(), events, eventLogger) };

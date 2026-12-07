@@ -20,6 +20,7 @@ import {
   type MyAttendanceTodayV2,
   type MyAttendanceWorkSessionV2,
 } from './my-attendance-v2.contract';
+import { correctionNeeded, sessionRecord, type WorkSessionSpan } from './correction-eligibility';
 
 /**
  * My Attendance V2 read service.
@@ -133,10 +134,10 @@ export class MyAttendanceV2Service {
       anySessionAutoClosed: sessions.autoClosed.has(date),
       hasWorkEvidence: sessions.present.has(date),
       calendar,
-      // An open day has nothing settled to correct yet, so the action is not
-      // offered. Whether the request would be ACCEPTED remains the
-      // regularization route's decision; this is only whether to show it.
-      correctionAllowed: !result.exceptionFlags.includes('WORKDAY_STILL_OPEN'),
+      // Offered on every past day and today after punch-out; see
+      // correction-eligibility.ts. Whether the request would be ACCEPTED remains
+      // the regularization route's decision; this is only whether to show it.
+      ...this.correctionFacts(result, date, date, sessions.spans.get(date) ?? []),
     });
   }
 
@@ -171,6 +172,7 @@ export class MyAttendanceV2Service {
         anySessionAutoClosed: sessions.autoClosed.has(date),
         hasWorkEvidence: sessions.present.has(date),
         calendar,
+        ...this.correctionFacts(result, date, companyToday, sessions.spans.get(date) ?? []),
       }),
       workSessions,
     };
@@ -346,6 +348,7 @@ export class MyAttendanceV2Service {
           anySessionAutoClosed: sessions.autoClosed.has(date),
           hasWorkEvidence: sessions.present.has(date),
           calendar: calendarByDate.get(date) ?? null,
+          ...this.correctionFacts(result, date, companyToday, sessions.spans.get(date) ?? []),
         }),
       );
     }
@@ -391,23 +394,40 @@ export class MyAttendanceV2Service {
     userId: string,
     from: string,
     to: string,
-  ): Promise<{ autoClosed: Set<string>; present: Set<string> }> {
+  ): Promise<{ autoClosed: Set<string>; present: Set<string>; spans: Map<string, WorkSessionSpan[]> }> {
     const rows = await this.prisma.workSession.findMany({
       where: {
         userId,
         date: { gte: new Date(`${from}T00:00:00.000Z`), lte: new Date(`${to}T00:00:00.000Z`) },
       },
-      select: { date: true, autoClosed: true },
+      select: { date: true, autoClosed: true, loginAt: true, startWorkAt: true, logoutAt: true },
     });
 
     const autoClosed = new Set<string>();
     const present = new Set<string>();
+    const spans = new Map<string, WorkSessionSpan[]>();
     for (const row of rows) {
       const key = row.date.toISOString().slice(0, 10);
       present.add(key);
       if (row.autoClosed) autoClosed.add(key);
+      const list = spans.get(key) ?? [];
+      list.push({ start: row.startWorkAt ?? row.loginAt ?? null, end: row.logoutAt ?? null });
+      spans.set(key, list);
     }
-    return { autoClosed, present };
+    return { autoClosed, present, spans };
+  }
+
+  /** Whether "Request correction" shows for the day, plus the day's work-session record. */
+  private correctionFacts(
+    result: Parameters<typeof correctionNeeded>[0]['result'],
+    date: string,
+    companyToday: string,
+    spans: WorkSessionSpan[],
+  ) {
+    return {
+      correctionAllowed: correctionNeeded({ date, companyToday, result }),
+      sessionRecord: spans.length > 0 ? sessionRecord(spans) : null,
+    };
   }
 }
 

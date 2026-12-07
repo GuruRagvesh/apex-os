@@ -13,7 +13,6 @@ export const NAVIGATION_ITEMS: NavItem[] = [
   { label: "Requirements & Sourcing", href: "/sales-crm/requirements-sourcing", icon: "requirements", description: "Requirements and sourcing management" },
   { label: "Deals", href: "/sales-crm/deals", icon: "deals", description: "Deal tracking and management" },
   { label: "Database", href: "/sales-crm/database", icon: "database", description: "Master lists and data management" },
-  { label: "Analytics", href: "/sales-crm/analytics", icon: "analytics", description: "Pipeline and performance analytics" },
   { label: "Settings", href: "/sales-crm/settings", icon: "settings", description: "System settings and configuration" },
 ];
 

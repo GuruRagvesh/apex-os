@@ -4,6 +4,7 @@ import { useState } from "react";
 import { User } from "@apex/sales-crm-shared";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
+import { customTabNameError } from "../lib/activity-display";
 
 export interface CustomTab {
   id: string;
@@ -26,6 +27,7 @@ interface ActivityTabManagerProps {
 
 export default function ActivityTabManager({ isOpen, onClose, tabs, setTabs, tabOrder, setTabOrder, defaultTabId, setDefaultTabId, user }: ActivityTabManagerProps) {
   const [editingTab, setEditingTab] = useState<CustomTab | null>(null);
+  const [nameError, setNameError] = useState("");
 
   const allAvailable = ["all", ...tabs.map(t => t.id)];
   let displayOrder = tabOrder.length > 0 ? [...tabOrder] : ["all", ...tabs.map(t => t.id)];
@@ -51,7 +53,9 @@ export default function ActivityTabManager({ isOpen, onClose, tabs, setTabs, tab
   if (!isOpen) return null;
 
   const handleSaveTab = () => {
-    if (!editingTab || !editingTab.name.trim()) return;
+    if (!editingTab) return;
+    const validation = customTabNameError(editingTab.name);
+    if (validation) { setNameError(validation); return; }
 
     let updatedTabs = [...tabs];
     const isNew = !updatedTabs.some(t => t.id === editingTab.id);
@@ -65,6 +69,7 @@ export default function ActivityTabManager({ isOpen, onClose, tabs, setTabs, tab
     setTabs(updatedTabs);
 
 
+    setNameError("");
     setEditingTab(null);
   };
 
@@ -78,6 +83,7 @@ export default function ActivityTabManager({ isOpen, onClose, tabs, setTabs, tab
   const startNewTab = () => {
     // Deterministic ID logic
     const nextNum = tabs.length > 0 ? Math.max(...tabs.map(t => parseInt(t.id.replace('tab-', '')) || 0)) + 1 : 1;
+    setNameError("");
     setEditingTab({ id: `tab-${nextNum}`, name: "", activityTypes: [], stages: [] });
   };
 
@@ -147,9 +153,12 @@ export default function ActivityTabManager({ isOpen, onClose, tabs, setTabs, tab
                 <input
                   className={ui["ui-input"]}
                   value={editingTab.name}
-                  onChange={e => setEditingTab({...editingTab, name: e.target.value})}
+                  onChange={e => { setNameError(""); setEditingTab({...editingTab, name: e.target.value}); }}
                   placeholder="e.g. Call Logs"
+                  aria-invalid={Boolean(nameError)}
+                  aria-describedby={nameError ? "activity-tab-name-error" : undefined}
                 />
+                {nameError && <div id="activity-tab-name-error" role="alert" className={styles["lead-field-error-text"]}>{nameError}</div>}
               </div>
               <div>
                 <label className={styles["lead-text-medium"]}>Filter by Activity Types</label>
@@ -193,7 +202,7 @@ export default function ActivityTabManager({ isOpen, onClose, tabs, setTabs, tab
               </div>
               <div className={`${styles["lead-flex-row"]} ${styles["lead-mt-3"]}`}>
                 <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={handleSaveTab}>Save</button>
-                <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setEditingTab(null)}>Cancel</button>
+                <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => { setNameError(""); setEditingTab(null); }}>Cancel</button>
               </div>
             </div>
           )}

@@ -48,17 +48,17 @@ describe('WP-11 follow-ups: create (route 2)', () => {
     await expect(svc().create('l1', { dueAt: 'not a date' }, owner)).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('lets the owner and Admin add follow-ups; a colleague in scope gets 403 and nothing is written', async () => {
+  it('lets the owner, Admin and an ordinary Manager colleague add follow-ups', async () => {
     await expect(buildFollowups().service.create('l1', { followupDate: day(2) }, admin())).resolves.toBeDefined();
     const ctx = buildFollowups();
-    await expect(ctx.service.create('l1', { followupDate: day(2) }, colleague)).rejects.toBeInstanceOf(ForbiddenException);
-    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+    await expect(ctx.service.create('l1', { followupDate: day(2) }, colleague)).resolves.toBeDefined();
+    expect(ctx.prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
-  it('uses the write intent, so a hidden lead is 404 and a former owner is refused before any write', async () => {
+  it('uses directory visibility, so a hidden lead is 404 before any write', async () => {
     const ctx = buildFollowups({ accessError: new NotFoundException('Lead not found') });
     await expect(ctx.service.create('l1', { followupDate: day(2) }, owner)).rejects.toBeInstanceOf(NotFoundException);
-    expect(ctx.access.findAccessibleLead).toHaveBeenCalledWith('l1', owner, expect.anything(), 'write');
+    expect(ctx.access.findDirectoryLead).toHaveBeenCalledWith('l1', owner, expect.anything());
     expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
   });
 
@@ -101,7 +101,7 @@ describe('WP-11 follow-ups: list (route 1)', () => {
   it('reads with the read intent, orders by due time and flags overdue follow-ups', async () => {
     const ctx = buildFollowups({ followup: followupRow({ dueAt: new Date(Date.now() - 10 * 60_000) }) });
     const result: any[] = await ctx.service.list('l1', owner);
-    expect(ctx.access.findAccessibleLead).toHaveBeenCalledWith('l1', owner, expect.anything(), 'read');
+    expect(ctx.access.findDirectoryLead).toHaveBeenCalledWith('l1', owner, expect.anything());
     expect(ctx.prisma.followUp.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { leadId: 'l1' }, orderBy: [{ dueAt: 'asc' }, { createdAt: 'asc' }] }));
     expect(result[0].isOverdue).toBe(true);
   });
@@ -131,7 +131,7 @@ describe('WP-11 follow-ups: edit and reschedule (routes 3 and 6, Admin only)', (
     await expect(ctx.service.update('l1', 'f1', { note: 'x' }, owner)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(ctx.service.updateById('f1', { note: 'x' }, colleague)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(ctx.service.remove('l1', 'f1', owner)).rejects.toBeInstanceOf(ForbiddenException);
-    expect(ctx.access.findAccessibleLead).not.toHaveBeenCalled();
+    expect(ctx.access.findDirectoryLead).not.toHaveBeenCalled();
     expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
   });
   it('requires at least one field', async () => {
@@ -195,8 +195,8 @@ describe('WP-11 follow-ups: complete (route 5)', () => {
     expect(ctx.events.record.mock.calls[0][1]).toMatchObject({ eventType: 'followup.completed', aggregateId: 'f1', followupId: 'f1' });
     expect(ctx.order).toEqual(['tx:begin', 'lock:lead', 'lock:followup', 'lifecycle:COMPLETION', 'event:followup.completed', 'tx:commit', 'deliver']);
   });
-  it('403 for a colleague, 404 for another lead\'s follow-up, 400 when already completed', async () => {
-    await expect(buildFollowups().service.complete('l1', 'f1', note, colleague)).rejects.toBeInstanceOf(ForbiddenException);
+  it('allows an ordinary Manager colleague, returns 404 for another lead\'s follow-up, and 400 when already completed', async () => {
+    await expect(buildFollowups().service.complete('l1', 'f1', note, colleague)).resolves.toBeDefined();
     const other = buildFollowups();
     other.prisma.followUp.findUnique.mockResolvedValueOnce({ leadId: 'other', status: 'Pending' });
     await expect(other.service.complete('l1', 'f1', note, owner)).rejects.toBeInstanceOf(NotFoundException);

@@ -169,7 +169,12 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
     let fDate, fTime, fNote;
     if (formConfig.scheduledAction) {
       const action = formConfig.scheduledAction;
-      fDate = stageDetails[action.dateField];
+      // A conditional date (Closed: "Re-contact Date" only when "Can Re-contact?" is Yes) is scheduled only while it is shown;
+      // a value left behind from before the condition changed must not create a follow-up (the server refuses it too).
+      const dateConfig = formConfig.fields.find((field) => field.key === action.dateField);
+      const condition = dateConfig?.visibleWhen;
+      const dateVisible = !condition || stageDetails[condition.field] === condition.equals;
+      fDate = dateVisible ? stageDetails[action.dateField] : undefined;
       fTime = action.timeField ? stageDetails[action.timeField] : "09:00";
       fNote = action.noteField ? stageDetails[action.noteField] : "";
     }

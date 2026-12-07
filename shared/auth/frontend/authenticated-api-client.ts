@@ -73,6 +73,23 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+/**
+ * A failed request as a real Error carrying the response fields callers read
+ * (message, status, errors, code…). A plain object here showed up as
+ * "[object Object]" whenever a page let the rejection go uncaught.
+ */
+function apiError(fields: Record<string, any>): Error {
+  const text = typeof fields.message === 'string' && fields.message
+    ? fields.message
+    : typeof fields.message?.message === 'string' ? fields.message.message
+    : `The request failed${fields.status ? ` (${fields.status})` : ''}.`;
+  const error = Object.assign(new Error(text), fields);
+  // Keep `message` exactly as the server sent it (some callers read message.errors),
+  // and enumerable, as it was on the plain object.
+  Object.defineProperty(error, 'message', { value: fields.message ?? text, enumerable: true, writable: true, configurable: true });
+  return error;
+}
+
 api.interceptors.response.use(
   (response) => response.data,
   (error) => {
@@ -80,7 +97,8 @@ api.interceptors.response.use(
       localStorage.removeItem('apex_token');
       localStorage.removeItem('apex-auth');
       // Only redirect if not already on the login page
-      if (!window.location.pathname.startsWith('/login')) {
+      // The widget on another website shows its own sign-in button instead.
+      if (!window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/embed/')) {
         // Come back to this page after signing in again (e.g. "Fill now" in an
         // asset form email opened with an old session). The login page only
         // follows same-site paths (frontend/lib/return-path.ts).
@@ -102,12 +120,12 @@ api.interceptors.response.use(
       if (typeof window !== 'undefined' && typeof data?.code === 'string' && data.code.startsWith('SALES_CRM_')) {
         try { window.dispatchEvent(new CustomEvent(SALES_CRM_FORBIDDEN_EVENT, { detail: { code: data.code } })); } catch { /* old browsers */ }
       }
-      return Promise.reject({ ...data, status, retryAfterMs, message: data?.message || 'You do not have permission to perform this action.' });
+      return Promise.reject(apiError({ ...data, status, retryAfterMs, message: data?.message || 'You do not have permission to perform this action.' }));
     }
     if (Array.isArray(data?.message)) {
-      return Promise.reject({ ...data, status, retryAfterMs, message: data.message.join(', ') });
+      return Promise.reject(apiError({ ...data, status, retryAfterMs, message: data.message.join(', ') }));
     }
-    return Promise.reject(data ? { ...data, status, retryAfterMs } : Object.assign(error, { retryAfterMs }));
+    return Promise.reject(data ? apiError({ ...data, status, retryAfterMs }) : Object.assign(error, { retryAfterMs }));
   },
 );
 

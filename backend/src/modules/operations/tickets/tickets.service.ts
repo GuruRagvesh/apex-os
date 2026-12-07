@@ -3454,8 +3454,10 @@ export class TicketsService {
     const scopedWhere = await this.ticketAccess.buildTicketWhereForUser(filters, user);
     // Approval requests have their own queue and CLOSED is final. Neither is a
     // Kanban lane, so do not fetch and silently discard them after the query.
+    // Meeting tickets are records of meetings, not work to move across the board.
     const where = this.andWhere(scopedWhere, {
       status: { notIn: [TicketStatus.PENDING_APPROVAL, TicketStatus.CLOSED] },
+      meeting: { is: null },
     });
 
     const tickets = await this.prisma.ticket.findMany({

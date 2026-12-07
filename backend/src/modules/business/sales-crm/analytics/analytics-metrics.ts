@@ -1,10 +1,13 @@
 import {
+  ANALYTICS_ACTIVE_STAGES,
   ANALYTICS_SYSTEM_ACTIVITY_TYPES,
   LEAD_CREATED_ACTIVITY_TYPES,
   FOLLOWUP_GRACE_MS,
   FOLLOWUP_MISSED_MS,
   FOLLOWUP_OVERDUE_MS,
 } from './analytics.constants';
+
+const ANALYTICS_ACTIVE_STAGE_SET: ReadonlySet<string> = new Set(ANALYTICS_ACTIVE_STAGES);
 
 export type FollowupClassification =
   'onTime' | 'completedLate' | 'pending' | 'overdue' | 'missed';
@@ -105,15 +108,44 @@ export function isEngagementActivity(activityType: string): boolean {
   return !ANALYTICS_SYSTEM_ACTIVITY_TYPES.has(activityType.trim());
 }
 
+/**
+ * Outcomes of a completed call (`CALL_OUTCOMES`) that mean a two-way conversation happened (approved 2026-11-25). "Callback
+ * requested" is not one: the person may only have reached a gatekeeper. Unknown or missing outcomes are never connected, and
+ * the lead's stage is never consulted.
+ */
+export const CONNECTED_CALL_OUTCOMES: ReadonlySet<string> = new Set(['connected', 'not interested', 'converted to meeting']);
+
+/** A completed call (an explicit `Call` activity) whose recorded outcome is an explicit two-way conversation. */
 export function isConnectedCall(stageDetails: unknown): boolean {
   if (!stageDetails || typeof stageDetails !== 'object') return false;
   const details = stageDetails as Record<string, unknown>;
   const rawOutcome = details.callOutcome ?? details.outcome;
   if (typeof rawOutcome !== 'string') return false;
-  const outcome = rawOutcome.trim().toLowerCase();
-  return Boolean(
-    outcome && !['not answered', 'busy', 'invalid number'].includes(outcome),
-  );
+  return CONNECTED_CALL_OUTCOMES.has(rawOutcome.trim().toLowerCase());
+}
+
+/** A completed call: only an explicit `Call` activity. Scheduled callbacks are follow-ups and stage changes are not calls. */
+export function isCompletedCall(activityType: string): boolean {
+  return activityType.trim() === 'Call';
+}
+
+/**
+ * A completed meeting: only an explicit `Meeting` activity logged on the lead. A meeting follow-up is only scheduled, and
+ * reaching Level 3 is a stage, so neither counts.
+ */
+export function isCompletedMeeting(activityType: string): boolean {
+  return activityType.trim() === 'Meeting';
+}
+
+/**
+ * Leads with No Task (approved 2026-11-25). A lead qualifies only when it is in an active stage, has no follow-up of any status
+ * (follow-ups are the CRM's tasks; there is no separate task record), and has no activity other than the automatic creation
+ * event. A legacy lead with no creation event and no work at all also qualifies: nothing has been planned or done on it.
+ */
+export function isLeadWithNoTask(lead: { stage: string; activityTypes: readonly string[]; followupCount: number }): boolean {
+  if (!(ANALYTICS_ACTIVE_STAGE_SET as ReadonlySet<string>).has(lead.stage)) return false;
+  if (lead.followupCount > 0) return false;
+  return lead.activityTypes.every((type) => LEAD_CREATED_ACTIVITY_TYPES.has(type.trim()));
 }
 
 export function percentage(numerator: number, denominator: number): number {
@@ -157,7 +189,8 @@ export function completedFollowupId(stageDetails: unknown): string | null {
 
 /** The person with the highest positive value of the metric, or null. */
 export function leader<T extends { personId: string; personName: string }>(people: T[], metric: keyof T) {
-  const sorted = [...people].filter((p) => Number(p[metric] ?? 0) > 0).sort((a, b) => Number(b[metric] ?? 0) - Number(a[metric] ?? 0));
+  // Ties go to the name A-Z, then the user id, so the same data always names the same leader.
+  const sorted = [...people].filter((p) => Number(p[metric] ?? 0) > 0).sort((a, b) => Number(b[metric] ?? 0) - Number(a[metric] ?? 0) || a.personName.localeCompare(b.personName, 'en', { sensitivity: 'base' }) || (a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : 0));
   const person = sorted[0];
   return person ? { personId: person.personId, personName: person.personName, metric: String(metric), value: Number(person[metric] ?? 0) } : null;
 }

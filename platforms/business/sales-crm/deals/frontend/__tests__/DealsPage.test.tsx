@@ -246,11 +246,14 @@ describe("Deals table: the schema is always there", () => {
     const message = await screen.findByText("No deals have been added yet.");
     expect(screen.getByRole("table", { name: "Deal list" })).toBeInTheDocument();
     expect(headers()).toEqual(COLUMNS);
-    expect(message.tagName).toBe("TD");
-    expect(message).toHaveAttribute("colspan", String(COLUMNS.length));
+    const emptyCell = message.closest("td") as HTMLTableCellElement;
+    expect(emptyCell).not.toBeNull();
+    expect(emptyCell).toHaveAttribute("colspan", String(COLUMNS.length));
+    expect(within(emptyCell).getByRole("link", { name: "Open Leads to continue the sales workflow." })).toHaveAttribute("href", "/sales-crm/leads");
+    expect(screen.getByRole("table", { name: "Deal list" }).querySelectorAll("colgroup col")).toHaveLength(COLUMNS.length);
     expect(screen.getAllByRole("row")).toHaveLength(2); // the header row and the single message row, never a made-up deal
-    expect(message.closest("tbody")).not.toBeNull();
-    expect(message.closest("table")!.querySelector("thead")!.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(emptyCell.closest("tbody")).not.toBeNull();
+    expect(emptyCell.closest("table")!.querySelector("thead")!.compareDocumentPosition(emptyCell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("keeps Search, Stage, Payment and Status visible and holds their values when a filtered result is empty", async () => {

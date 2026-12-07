@@ -40,12 +40,12 @@ describe("TrainerDetail: profile and rate redaction (D13-3)", () => {
     expect(mockApi.get).toHaveBeenCalledWith("t1", expect.anything());
   });
 
-  it("writes 'Hidden' where the server withheld the rate, never 0 or blank", async () => {
+  it("uses a protected mask where the server withheld the rate, never 0 or blank", async () => {
     mockActions = VIEWER_ACTIONS;
     mockApi.get.mockResolvedValue(makeDetail({ dailyRate: null, canViewRate: false, access: { canEdit: false } }));
     renderWithQuery(<TrainerDetail />);
     const aside = await screen.findByRole("complementary", { name: "Trainer profile" });
-    expect(within(aside).getByText("Hidden")).toBeInTheDocument();
+    expect(within(aside).getByRole("img", { name: "Protected information" })).toHaveTextContent("******");
     expect(within(aside).queryByText("₹0")).not.toBeInTheDocument();
   });
 
@@ -339,7 +339,7 @@ describe("TrainerDetail: account switch", () => {
     rerenderWithQuery(<TrainerDetail />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const aside = await screen.findByRole("complementary", { name: "Trainer profile" });
-    await waitFor(() => expect(within(aside).getByText("Hidden")).toBeInTheDocument());
+    await waitFor(() => expect(within(aside).getByRole("img", { name: "Protected information" })).toHaveTextContent("******"));
     expect(screen.getByRole("tab", { name: /Activity/ })).toHaveAttribute("aria-selected", "true");
   });
 });

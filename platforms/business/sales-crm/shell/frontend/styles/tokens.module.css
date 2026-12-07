@@ -1,5 +1,5 @@
 /* ============================================================
-   Sales CRM — Scoped design tokens (Step 2: real intern palette)
+   Sales CRM — Scoped design tokens: Apex Night Blue
 
    Implemented as a CSS Module (not a plain global .css file) because
    Next.js App Router only allows global CSS imports from the root
@@ -7,24 +7,29 @@
    lives under frontend/app/(workspaces)/sales-crm/layout.tsx — cannot
    import global CSS without breaking the build. CSS Modules are
    exempt from that restriction and additionally hash the class name,
-   which gives even stronger containment than the plain ".sales-crm-root"
-   selector named in the integration spec. The custom properties below
-   still cascade to every descendant regardless of the hashed class
-   name, so nested components can freely use var(--color-bg) etc.
+   which gives even stronger containment than a plain ".sales-crm-root"
+   selector. The custom properties below still cascade to every
+   descendant regardless of the hashed class name, so nested components
+   can freely use var(--color-bg) etc.
 
-   Step 2 supersedes Phase 1's hand-picked dark/purple palette with the
-   real intern tokens.css values (light default + dark override), per
-   the explicit decision to use the intern visual system as the base
-   rather than force Apex's earlier placeholder look. Dark mode is
-   applied via [data-salescrm-theme="dark"] on this same scoped class —
-   never on document.documentElement/<html>/<body> — see lib/sales-crm/theme.tsx.
+   Night Blue (apex-nightblue-tokens.json v1) replaces the earlier intern
+   indigo palette. The kit's values live in the --nb-* tokens; the
+   existing semantic --color-* names that every CRM module already uses
+   are re-pointed at them, so the whole workspace changes through one
+   contract. The kit's generic :root declarations, Google Fonts @import
+   and generic classes (.display, .card, .table, .ax-*) are deliberately
+   NOT used: everything stays under .salesCrmRoot.
 
-   Still deliberately NOT ported:
-   - reset.css (global html, body, *, a, button, input/select/textarea
-     resets — would affect every other Apex page)
-   - dashboard.css / leads.css / database.css / settings.css /
-     analytics.css / login.css (module-specific CSS for content not
-     ported yet — Step 3+)
+   Status colours: the kit allows one status colour, alert red. The old
+   success (green), warning (amber) and info tokens therefore map to
+   brand blue, navy ink and brand blue; every status keeps its text label.
+
+   The kit ships a light theme only. The dark values under
+   [data-salescrm-theme="dark"] are derived (see the comment there).
+
+   Spacing: the numbered --space-* scale is kept as it was (4/8/12/16/20/
+   24/...) because the whole workspace is laid out with it; the kit's own
+   space scale is not adopted, so no layout resizes unpredictably.
    ============================================================ */
 
 /* ============================================================
@@ -34,86 +39,149 @@
    --color-surface-muted, --color-text-secondary for each theme); the canvas test keeps them equal. The selectors carry a local
    class so CSS Modules accept them, and they match nothing once the hook removes the class on leaving the CRM.
    ============================================================ */
-html.crmCanvasLight { background-color: #F5F7FA; color-scheme: light; scrollbar-color: #475569 #F8FAFC; }
-html.crmCanvasLight body { background-color: #F5F7FA; }
-html.crmCanvasDark { background-color: #0F1117; color-scheme: dark; scrollbar-color: #94A3B8 #161922; }
-html.crmCanvasDark body { background-color: #0F1117; }
+html.crmCanvasLight { background-color: #FAFAF6; color-scheme: light; scrollbar-color: #5B625E #F3F5FA; }
+html.crmCanvasLight body { background-color: #FAFAF6; }
+html.crmCanvasDark { background-color: #0E1630; color-scheme: dark; scrollbar-color: #B4BFDB #0F1833; }
+html.crmCanvasDark body { background-color: #0E1630; }
 
 .salesCrmRoot {
   /* Every nested scroller inherits this: a readable thumb and a quiet track from the active theme's tokens. */
   scrollbar-color: var(--color-text-secondary) var(--color-surface-muted);
 
-  /* ---- Primary (Indigo) ---- */
-  --color-primary:         #4F46E5;
-  --color-primary-hover:   #4338CA;
-  --color-primary-soft:    #EEF2FF;
-  --color-primary-text:    #3730A3;
+  /* ---- Night Blue kit tokens (apex-nightblue-tokens.json) ---- */
+  --nb-panel:            #0A1228;
+  --nb-panel-hover:      #141F42;
+  --nb-panel-ink:        #D8DEEE;
+  --nb-panel-muted:      #8FA0C8;
+  --nb-panel-strong-ink: #FFFFFF;   /* headings, hover text and the focus ring on the navy panel (kit: card on dark) */
+  --nb-panel-line:       rgba(216,222,238,0.12);   /* derived: dividers inside the panel */
+  --nb-panel-control-line: rgba(216,222,238,0.24); /* derived: outline of panel buttons */
+  --nb-panel-edge:       #C4CAD0;   /* kit "hairline": edge between side panel and page */
+  --nb-brand:            #2447B8;   /* fills: primary buttons, active nav pill, icon squares */
+  --nb-brand-hover:      #1D3A99;   /* derived: brand darkened ~15% for hover (white on it 9.9:1) */
+  --nb-on-brand:         #FFFFFF;
+  --nb-brand-soft:       #EEF2FC;
+  --nb-brand-soft-line:  #C9D6F5;
+  --nb-accent:           #22C3B6;   /* never text on white (2.2:1) */
+  --nb-hero-1:           #0A1228;
+  --nb-hero-2:           #16307A;
+  --nb-hero-3:           #2447B8;
+  --nb-hero-4:           #22C3B6;
+  --nb-hero-gradient:    linear-gradient(105deg, var(--nb-hero-1), var(--nb-hero-2) 45%, var(--nb-hero-3) 78%, var(--nb-hero-4));
+  --nb-hero-edge:        #1B2F6E;
+  --nb-hero-ring:        rgba(36,71,184,0.14);
+  --nb-hero-eyebrow:     #A7E8E1;
+  --nb-hero-field:       rgba(10,18,40,0.45);
+  --nb-hero-line:        rgba(255,255,255,0.30);
+  --nb-hero-ink:         #FFFFFF;
+  --nb-series-1:         #2447B8;
+  --nb-series-2:         #22C3B6;
+  --nb-series-3:         #7FA3F0;
+  --nb-series-4:         #0A1F5C;
+  --nb-series-5:         #A7E8E1;
+  --nb-series-6:         #D5D9E2;
+  --nb-page:             #FAFAF6;
+  --nb-card:             #FFFFFF;
+  --nb-kpi-edge:         #D9DFEE;
+  --nb-text:             #0C0F0E;
+  --nb-muted:            #5B625E;
+  --nb-line:             #E6E8EC;
+  --nb-hairline:         #C4CAD0;
+  --nb-table-head:       #F3F5FA;
+  --nb-alert:            #E5484D;
+  --nb-alert-soft:       #FDECEC;
+  --nb-alert-ink:        #B42328;   /* derived: alert red for running text (6.5:1 on white, 5.7:1 on alert-soft) */
+  --nb-overlay:          rgba(10,18,40,0.45);
 
-  --color-primary-light:   #6366F1;
-  --color-primary-dark:    #4338CA;
-  --color-primary-50:      #EEF2FF;
-  --color-primary-100:     #E0E7FF;
+  --nb-shadow-hero:       0 18px 40px rgba(10,18,40,0.22);
+  --nb-shadow-kpi:        0 6px 16px rgba(10,18,40,0.18);
+  --nb-shadow-tab:        0 6px 18px rgba(10,18,40,0.35);
+  --nb-shadow-alert:      0 0 0 3px rgba(229,72,77,0.22), 0 0 18px rgba(229,72,77,0.35);
+  --nb-shadow-alert-soft: 0 0 0 3px rgba(229,72,77,0.14);
 
-  /* ---- Accent (Cyan) ---- */
-  --color-accent:          #06B6D4;
-  --color-accent-soft:     #ECFEFF;
-  --color-accent-light:    #22D3EE;
+  --nb-radius-bar:     2px;
+  --nb-radius-chip:    6px;
+  --nb-radius-control: 8px;
+  --nb-radius-tab:     10px;
+  --nb-radius-card:    12px;
+  --nb-radius-kpi:     14px;
+  --nb-radius-hero:    22px;
+  --nb-radius-pill:    999px;
+
+  --nb-focus-ring: 0 0 0 2px var(--nb-card), 0 0 0 4px var(--nb-brand);
+
+  /* ---- Primary (brand blue) ---- */
+  --color-primary:         #2447B8;
+  --color-primary-hover:   #1D3A99;
+  --color-primary-soft:    #EEF2FC;
+  --color-primary-text:    #2447B8;
+
+  --color-primary-light:   #7FA3F0;
+  --color-primary-dark:    #16307A;
+  --color-primary-50:      #EEF2FC;
+  --color-primary-100:     #C9D6F5;
+
+  /* ---- Accent (teal) ---- */
+  --color-accent:          #22C3B6;
+  --color-accent-soft:     #E8F8F6;   /* derived: accent at ~10% on white */
+  --color-accent-light:    #A7E8E1;
 
   /* ---- Surfaces ---- */
-  --color-bg:              #F5F7FA;
+  --color-bg:              #FAFAF6;
   --color-bg-elevated:     #FFFFFF;
   --color-surface:         #FFFFFF;
-  --color-surface-hover:   #F1F5F9;
-  --color-surface-muted:   #F8FAFC;
-  --color-surface-active:  #E8EEF5;
+  --color-surface-hover:   #F3F5FA;
+  --color-surface-muted:   #F3F5FA;
+  --color-surface-active:  #EEF2FC;
+  --color-table-head:      #F3F5FA;
 
   /* ---- Borders ---- */
-  --color-border:          #E2E8F0;
-  --color-border-strong:   #CBD5E1;
-  --color-border-light:    #F1F5F9;
+  --color-border:          #E6E8EC;
+  --color-border-strong:   #C4CAD0;
+  --color-border-light:    #F0F1F4;   /* derived: between line and card */
 
   /* ---- Text ---- */
-  --color-text-primary:    #0F172A;
-  --color-text-secondary:  #475569;
-  --color-text-muted:      #94A3B8;
+  --color-text-primary:    #0C0F0E;
+  --color-text-secondary:  #5B625E;
+  --color-text-muted:      #6B726E;   /* derived: kit has one muted; this keeps 4.5:1 on page, card and table-head */
   --color-text-inverse:    #FFFFFF;
 
-  /* ---- Status ---- */
-  --color-success:         #059669;
-  --color-success-soft:    #ECFDF5;
-  --color-warning:         #D97706;
-  --color-warning-soft:    #FFFBEB;
-  --color-danger:          #DC2626;
-  --color-danger-soft:     #FEF2F2;
-  --color-error:           #DC2626;
-  --color-info:            #2563EB;
-  --color-info-soft:       #EFF6FF;
+  /* ---- Status (Night Blue: alert red is the only status colour) ---- */
+  --color-success:         #2447B8;
+  --color-success-soft:    #EEF2FC;
+  --color-warning:         #0A1F5C;
+  --color-warning-soft:    #F3F5FA;
+  --color-danger:          #E5484D;
+  --color-danger-soft:     #FDECEC;
+  --color-error:           #E5484D;
+  --color-info:            #2447B8;
+  --color-info-soft:       #EEF2FC;
 
   --color-border-hover:    var(--color-border-strong);
   --color-success-50:      var(--color-success-soft);
-  --color-success-200:     #A7F3D0;
+  --color-success-200:     #C9D6F5;
   --color-warning-50:      var(--color-warning-soft);
-  --color-warning-200:     #FDE68A;
+  --color-warning-200:     #C4CAD0;
   --color-error-50:        var(--color-danger-soft);
-  --color-error-200:       #FECACA;
+  --color-error-200:       #F5B9BB;   /* derived: alert at ~35% on white */
   --color-info-50:         var(--color-info-soft);
-  --color-info-200:        #BFDBFE;
+  --color-info-200:        #C9D6F5;
 
-  /* ---- Shadows ---- */
-  --shadow-xs:  0 1px 2px rgba(0,0,0,0.04);
-  --shadow-sm:  0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
-  --shadow-md:  0 4px 6px -1px rgba(0,0,0,0.07), 0 2px 4px -2px rgba(0,0,0,0.05);
-  --shadow-lg:  0 10px 15px -3px rgba(0,0,0,0.08), 0 4px 6px -4px rgba(0,0,0,0.04);
-  --shadow-xl:  0 20px 25px -5px rgba(0,0,0,0.08), 0 8px 10px -6px rgba(0,0,0,0.04);
+  /* ---- Shadows (minimal: the kit keeps shadows for hero, KPI, active tab and alerts) ---- */
+  --shadow-xs:  none;
+  --shadow-sm:  0 1px 2px rgba(10,18,40,0.04);
+  --shadow-md:  0 4px 12px rgba(10,18,40,0.08);
+  --shadow-lg:  0 10px 24px rgba(10,18,40,0.12);
+  --shadow-xl:  0 18px 40px rgba(10,18,40,0.22);
 
-  /* ---- Radii ---- */
+  /* ---- Radii (kit: chip 6, control 8, card 12, kpi 14) ---- */
   --radius-sm:   6px;
-  --radius-md:   10px;
-  --radius-lg:   14px;
-  --radius-xl:   20px;
+  --radius-md:   8px;
+  --radius-lg:   12px;
+  --radius-xl:   14px;
   --radius-full: 9999px;
 
-  /* ---- Spacing ---- */
+  /* ---- Spacing (unchanged on purpose) ---- */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -124,12 +192,17 @@ html.crmCanvasDark body { background-color: #0F1117; }
   --space-10: 40px;
   --space-12: 48px;
 
-  /* ---- Layout ---- */
+  /* ---- Layout (the collapsible shell keeps its own widths) ---- */
   --sidebar-width:      260px;
   --sidebar-collapsed:  72px;
   --topbar-height:      60px;
 
   /* ---- Typography ---- */
+  /* Inter when the device has it, else Segoe UI / system UI. Apex OS has no self-hosted Inter and the kit's runtime
+     Google Fonts @import is not allowed, so nothing is downloaded. Apex's global `* { font-family: var(--font-sans) }`
+     reads this variable, so redefining it here switches only the CRM subtree. */
+  --font-sans:       Inter, "Segoe UI", system-ui, Arial, sans-serif;
+  --font-navigation: Inter, "Segoe UI", system-ui, Arial, sans-serif;
   --text-xs:   0.75rem;
   --text-sm:   0.875rem;
   --text-base: 1rem;
@@ -145,69 +218,101 @@ html.crmCanvasDark body { background-color: #0F1117; }
 
   background: var(--color-bg);
   color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
   min-height: 100vh;
 }
 
 /* ============================================================
    Dark theme — scoped to this wrapper only via a data attribute
-   set by lib/sales-crm/theme.tsx directly on the element carrying
+   set by lib/theme.tsx directly on the element carrying
    .salesCrmRoot. Never applied to document.documentElement/<html>.
+
+   DERIVED: the Night Blue kit has no dark values. These keep its
+   identity — navy surfaces (stepped from the kit's panel #0A1228),
+   blue primary fills with white text, teal accent, red only for
+   alerts — and were checked for contrast:
+     text #E8ECF6 on surface #131D3B 14.0:1; secondary #B4BFDB 9.0:1;
+     muted #8FA0C8 (kit panel-muted) 6.3:1; link blue #8FAEF5 7.5:1;
+     white on brand fill #3D63DB 5.2:1; alert ink #F0686C 5.5:1.
    ============================================================ */
 .salesCrmRoot[data-salescrm-theme="dark"] {
-  --color-bg:              #0F1117;
-  --color-bg-elevated:     #1A1D27;
-  --color-surface:         #1E2130;
-  --color-surface-hover:   #262A3A;
-  --color-surface-muted:   #161922;
-  --color-surface-active:  #2D3148;
+  --nb-panel:            #0A1228;
+  --nb-panel-hover:      #141F42;
+  --nb-panel-edge:       #1E2A4D;
+  --nb-brand:            #3D63DB;
+  --nb-brand-hover:      #2F53C7;
+  --nb-brand-soft:       rgba(127,163,240,0.14);
+  --nb-brand-soft-line:  rgba(127,163,240,0.32);
+  --nb-page:             #0E1630;
+  --nb-card:             #131D3B;
+  --nb-kpi-edge:         #26335C;
+  --nb-text:             #E8ECF6;
+  --nb-muted:            #B4BFDB;
+  --nb-line:             #26335C;
+  --nb-hairline:         #3A4A7E;
+  --nb-table-head:       #172246;
+  --nb-alert-soft:       rgba(229,72,77,0.16);
+  --nb-alert-ink:        #F0686C;
+  --nb-series-4:         #C9D6F5;   /* the kit's navy series would vanish on navy; its pale partner takes the slot */
+  --nb-series-6:         #4A5A86;
+  --nb-overlay:          rgba(3,7,18,0.6);
 
-  --color-border:          #2A2E3F;
-  --color-border-strong:   #3D4259;
-  --color-border-light:    #22253A;
+  --color-bg:              #0E1630;
+  --color-bg-elevated:     #111A36;
+  --color-surface:         #131D3B;
+  --color-surface-hover:   #1A2750;
+  --color-surface-muted:   #0F1833;
+  --color-surface-active:  #213063;
+  --color-table-head:      #172246;
 
-  --color-text-primary:    #F1F5F9;
-  --color-text-secondary:  #94A3B8;
-  --color-text-muted:      #64748B;
-  --color-text-inverse:    #0F172A;
+  --color-border:          #26335C;
+  --color-border-strong:   #3A4A7E;
+  --color-border-light:    #1C2747;
 
-  --color-primary:         #818CF8;
-  --color-primary-hover:   #6366F1;
-  --color-primary-soft:    rgba(129,140,248,0.12);
-  --color-primary-text:    #A5B4FC;
-  --color-primary-light:   #A5B4FC;
-  --color-primary-dark:    #6366F1;
-  --color-primary-50:      rgba(129,140,248,0.08);
-  --color-primary-100:     rgba(129,140,248,0.15);
+  --color-text-primary:    #E8ECF6;
+  --color-text-secondary:  #B4BFDB;
+  --color-text-muted:      #8FA0C8;
+  --color-text-inverse:    #0A1228;
 
-  --color-accent:          #22D3EE;
-  --color-accent-soft:     rgba(34,211,238,0.10);
-  --color-accent-light:    #67E8F9;
+  --color-primary:         #8FAEF5;
+  --color-primary-hover:   #A9C1F8;
+  --color-primary-soft:    rgba(127,163,240,0.14);
+  --color-primary-text:    #A9C1F8;
+  --color-primary-light:   #A9C1F8;
+  --color-primary-dark:    #3D63DB;
+  --color-primary-50:      rgba(127,163,240,0.10);
+  --color-primary-100:     rgba(127,163,240,0.20);
 
-  --color-success:         #34D399;
-  --color-success-soft:    rgba(52,211,153,0.12);
-  --color-warning:         #FBBF24;
-  --color-warning-soft:    rgba(251,191,36,0.12);
-  --color-danger:          #F87171;
-  --color-danger-soft:     rgba(248,113,113,0.12);
-  --color-error:           #F87171;
-  --color-info:            #60A5FA;
-  --color-info-soft:       rgba(96,165,250,0.12);
+  --color-accent:          #22C3B6;
+  --color-accent-soft:     rgba(34,195,182,0.12);
+  --color-accent-light:    #A7E8E1;
+
+  --color-success:         #8FAEF5;
+  --color-success-soft:    rgba(127,163,240,0.14);
+  --color-warning:         #D8DEEE;
+  --color-warning-soft:    rgba(216,222,238,0.08);
+  --color-danger:          #F0686C;
+  --color-danger-soft:     rgba(229,72,77,0.16);
+  --color-error:           #F0686C;
+  --color-info:            #8FAEF5;
+  --color-info-soft:       rgba(127,163,240,0.14);
 
   --color-border-hover:    var(--color-border-strong);
   --color-success-50:      var(--color-success-soft);
-  --color-success-200:     rgba(52,211,153,0.3);
+  --color-success-200:     rgba(127,163,240,0.32);
   --color-warning-50:      var(--color-warning-soft);
-  --color-warning-200:     rgba(251,191,36,0.3);
+  --color-warning-200:     rgba(216,222,238,0.24);
   --color-error-50:        var(--color-danger-soft);
-  --color-error-200:       rgba(248,113,113,0.3);
+  --color-error-200:       rgba(229,72,77,0.40);
   --color-info-50:         var(--color-info-soft);
-  --color-info-200:        rgba(96,165,250,0.3);
+  --color-info-200:        rgba(127,163,240,0.32);
 
-  --shadow-xs:  0 1px 2px rgba(0,0,0,0.3);
-  --shadow-sm:  0 1px 3px rgba(0,0,0,0.4);
-  --shadow-md:  0 4px 6px rgba(0,0,0,0.4);
-  --shadow-lg:  0 10px 15px rgba(0,0,0,0.5);
-  --shadow-xl:  0 20px 25px rgba(0,0,0,0.5);
+  --shadow-xs:  none;
+  --shadow-sm:  0 1px 2px rgba(0,0,0,0.3);
+  --shadow-md:  0 4px 12px rgba(0,0,0,0.35);
+  --shadow-lg:  0 10px 24px rgba(0,0,0,0.45);
+  --shadow-xl:  0 18px 40px rgba(0,0,0,0.5);
 }
 
 /* Apex OS can remain in its global dark theme while this workspace is explicitly
@@ -233,6 +338,46 @@ html.crmCanvasDark body { background-color: #0F1117; }
 .salesCrmRoot[data-salescrm-theme="light"] :global(option) {
   background-color: var(--color-surface);
   color: var(--color-text-primary);
+}
+
+/* The same in dark: Apex's global dark theme paints form controls near-black with `!important`; the CRM's dark theme
+   reasserts its own navy card surface, so fields match the Night Blue dark cards instead of reading as black holes. */
+.salesCrmRoot[data-salescrm-theme="dark"] :global(input:not([type="checkbox"]):not([type="radio"]):not([type="range"])),
+.salesCrmRoot[data-salescrm-theme="dark"] :global(select),
+.salesCrmRoot[data-salescrm-theme="dark"] :global(textarea) {
+  background-color: var(--color-surface-muted) !important;
+  color: var(--color-text-primary) !important;
+  border-color: var(--color-border-strong) !important;
+  color-scheme: dark;
+}
+
+.salesCrmRoot[data-salescrm-theme="dark"] :global(input::placeholder),
+.salesCrmRoot[data-salescrm-theme="dark"] :global(textarea::placeholder) {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+.salesCrmRoot[data-salescrm-theme="dark"] :global(option) {
+  background-color: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
+/* Native checkboxes and radios take the brand blue in both themes. */
+.salesCrmRoot :global(input[type="checkbox"]),
+.salesCrmRoot :global(input[type="radio"]) {
+  accent-color: var(--nb-brand);
+}
+
+/* Icons: one line style across the workspace (lucide-react draws every CRM icon). 1.8 stroke, round joins, current colour. */
+.salesCrmRoot :global(svg.lucide) {
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Numbers line up in every table. */
+.salesCrmRoot :global(table) {
+  font-variant-numeric: tabular-nums;
 }
 
 .salesCrmRoot :global(::-webkit-scrollbar) {

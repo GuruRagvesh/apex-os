@@ -4909,12 +4909,13 @@ assertContract('the Sales CRM API rides the shared client and owns no transport'
 assertContract('the Sales CRM Leads API contract is the approved WP-09/WP-10/WP-11 surface', () => {
   const src = readRepo(CRM_API);
   if (src === null) return [`${CRM_API} is missing`];
-  // The 23 methods of salesCrmLeadsApi: method -> [http verb, start of the call], or null for a method that only
+  // The 24 methods of salesCrmLeadsApi: method -> [http verb, start of the call], or null for a method that only
   // composes other methods (getAll pages through getPage). Updated deliberately when a work package adds or removes
   // a call; an unlisted method or a missing one fails below, so the surface cannot drift by accident.
   const CONTRACT = {
     getPage: ['get', "'/sales-crm/leads', {"],
     getAll: null,
+    getSummary: ['get', "'/sales-crm/leads/summary', {"],
     getOne: ['get', '`/sales-crm/leads/${id}`'],
     checkIdentity: ['post', "'/sales-crm/leads/identity-check'"],
     create: ['post', "'/sales-crm/leads', data"],

@@ -108,7 +108,7 @@ describe('Phase 6B Kanban QC guardrails', () => {
       where: {
         AND: [
           scopedWhere,
-          { status: { notIn: [TicketStatus.PENDING_APPROVAL, TicketStatus.CLOSED] } },
+          { status: { notIn: [TicketStatus.PENDING_APPROVAL, TicketStatus.CLOSED] }, meeting: { is: null } },
         ],
       },
     }));

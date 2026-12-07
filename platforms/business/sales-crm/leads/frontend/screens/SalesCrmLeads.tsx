@@ -1,14 +1,15 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { Settings2, RefreshCw } from "lucide-react";
 import { Lead, LeadStage, ColumnConfig, useAuth, classifyCrmError, LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
-import { getLeadsStats, filterAndSearchLeads, LeadFilterState, LeadKpiFilter } from "../api/lead-calculations";
+import { filterAndSearchLeads, LeadFilterState, LeadKpiFilter, leadListFilters, leadSummaryFilters } from "../api/lead-calculations";
 import { EMPTY_LEAD_SELECTION, parseLeadFilters, sameLeadSelection, writeLeadFilters } from "../api/lead-filter-url";
 import { mapBackendLead, buildCreatePayload } from "../api/lead-adapter";
+import { applyBulkLeadResult, clearLeadCachePatches, insertCreatedLead, leadCacheSequence, overlayLeadPatches, refreshLeadListsAfterImport, removeArchivedLead, syncLeadAfterMutation } from "../api/lead-cache";
 import LeadCreate from "../components/LeadCreate";
 import LeadStats, { LeadKpiCardKey } from "../components/LeadStats";
 import LeadFilters from "../components/LeadFilters";
@@ -57,29 +58,39 @@ function LeadsPageContent() {
   const queryAction = searchParams.get("action") || "";
   const isAddLeadMode = queryAction === "add" || queryAction === "add-linkedin";
 
-  // Every query key carries the signed-in person, so one person's rows can never be shown to the next (account switch).
-  const leadsKey = ["sales-crm", "leads", userId, queryOverdue] as const;
-  // Rows of the pages already loaded while the rest are still coming. Tied to the person and filter they were loaded for.
-  const [partial, setPartial] = useState<{ key: string; rows: any[]; total: number } | null>(null);
-  const partialKey = `${userId}|${queryOverdue}`;
-  const partialRows = partial && partial.key === partialKey ? partial : null;
+  // The address is durable state; this mirror makes a filter request start in the same interaction, before navigation settles.
+  const [filters, setFilterState] = useState<LeadFilterState>(urlSelection.filters);
+  const [overdueOnly, setOverdueState] = useState(queryOverdue);
+  const urlKey = writeLeadFilters(new URLSearchParams(), urlSelection).toString();
+  useEffect(() => {
+    let cancelled = false;
+    // Navigation owns the durable filter state. Reconcile its mirror after the current render so browser
+    // back/forward works without a synchronous state cascade inside the effect.
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setFilterState((current) => (sameLeadSelection({ filters: current, overdueOnly }, urlSelection) ? current : urlSelection.filters));
+      setOverdueState(queryOverdue);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlKey]);
 
-  const leadsQuery = useQuery({
+  // The server owns search and every filter. Only pages actually brought into view are downloaded.
+  const listFilters = leadListFilters(filters, overdueOnly, querySearch);
+  const leadsKey = ["sales-crm", "leads", userId, "infinite", listFilters] as const;
+  const leadsQuery = useInfiniteQuery({
     queryKey: leadsKey,
     enabled: Boolean(userId) && canView,
     retry: false,
     refetchOnWindowFocus: false,
-    queryFn: async ({ signal }) => {
-      try {
-        return await salesCrmLeadsApi.getAll({
-          overdueOnly: queryOverdue,
-          signal,
-          onPage: (rows, loaded, total) => { if (loaded < total) setPartial({ key: partialKey, rows: [...rows], total }); },
-        });
-      } finally {
-        setPartial(null);
-      }
+    placeholderData: keepPreviousData,
+    initialPageParam: 1,
+    queryFn: async ({ signal, pageParam }) => {
+      const since = leadCacheSequence();
+      const page = await salesCrmLeadsApi.getPage(pageParam, { ...listFilters, signal });
+      return { ...page, items: overlayLeadPatches(userId, overdueOnly, page.items, since) };
     },
+    getNextPageParam: (last) => last.page * last.pageSize < last.total ? last.page + 1 : undefined,
   });
 
   const ownersQuery = useQuery({
@@ -115,22 +126,12 @@ function LeadsPageContent() {
     queryFn: async ({ signal }) => mapBackendLead(await salesCrmLeadsApi.getOne(queryLeadId, signal)),
   });
 
-  const loadedRows = leadsQuery.data;
-  const partialList = partialRows?.rows;
-  const leads = useMemo(() => ((loadedRows ?? partialList ?? []) as any[]).map(mapBackendLead), [loadedRows, partialList]);
+  const leads = useMemo(() => (leadsQuery.data?.pages ?? []).flatMap((page) => page.items).map(mapBackendLead), [leadsQuery.data]);
   const eligibleOwners = ownersQuery.data ?? [];
   const ownerFilterOptions = useMemo(() => ownerFilterQuery.data ?? [], [ownerFilterQuery.data]);
   const sourceChoices = useMemo(() => Array.from(new Set(leads.map((l) => l.leadSource).filter(Boolean))), [leads]);
   const columns: ColumnConfig[] = (columnsQuery.data as ColumnConfig[] | undefined)?.length ? (columnsQuery.data as ColumnConfig[]) : DEFAULT_COLUMNS;
 
-  // The address is the source of truth; this state mirrors it so a change shows at once, and is re-read from the address
-  // whenever it changes underneath us (back/forward, a pasted link, another tab's navigation).
-  const [filters, setFilterState] = useState<LeadFilterState>(urlSelection.filters);
-  const urlKey = writeLeadFilters(new URLSearchParams(), urlSelection).toString();
-  useEffect(() => {
-    setFilterState((current) => (sameLeadSelection({ filters: current, overdueOnly: queryOverdue }, urlSelection) ? current : urlSelection.filters));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urlKey]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [notice, setNotice] = useState<{ message: string; type: "error" | "success" } | null>(null);
   const [showColumnManager, setShowColumnManager] = useState(false);
@@ -153,24 +154,23 @@ function LeadsPageContent() {
     setDeleteError("");
     setShowColumnManager(false);
     setListView("active");
+    clearLeadCachePatches();
   }
-  const invalidateLeads = useCallback(() => {
-    void qc.invalidateQueries({ queryKey: ["sales-crm", "leads", userId] });
-    void qc.invalidateQueries({ queryKey: ["sales-crm", "lead", userId] });
-    void qc.invalidateQueries({ queryKey: ["sales-crm", "lead-owners", userId] });
-  }, [qc, userId]);
   // After an archive the lead moves between lists, and every number built from active leads changes.
+  // The Active lists and the detail are patched in place (removeArchivedLead); the Archived list is paged by archive date
+  // and search, so it is asked again (one page, only if it is on screen), as are the figures built from active leads.
   const invalidateAfterArchive = useCallback(() => {
-    invalidateLeads();
     void qc.invalidateQueries({ queryKey: ["sales-crm", "leads-archived"] });
     void qc.invalidateQueries({ queryKey: ["sales-crm", "dashboard"] });
     void qc.invalidateQueries({ queryKey: ["sales-crm", "analytics"] });
-  }, [qc, invalidateLeads]);
-  // The import dialog (in the shell's top bar) tells this screen when an apply has added leads.
+  }, [qc]);
+  // The import dialog (in the shell's top bar) tells this screen when an apply has added leads: an unknown set, so the
+  // lists are read again once (a read the realtime hint already started is kept, not restarted).
   useEffect(() => {
-    window.addEventListener("salescrm:leads-imported", invalidateLeads);
-    return () => window.removeEventListener("salescrm:leads-imported", invalidateLeads);
-  }, [invalidateLeads]);
+    const onImported = () => refreshLeadListsAfterImport(qc, userId);
+    window.addEventListener("salescrm:leads-imported", onImported);
+    return () => window.removeEventListener("salescrm:leads-imported", onImported);
+  }, [qc, userId]);
 
   const goTo = (mutate: (params: URLSearchParams) => void, method: "push" | "replace" = "push") => {
     const params = new URLSearchParams(searchParams.toString());
@@ -186,7 +186,7 @@ function LeadsPageContent() {
   const handleSaveNewLead = async (newLead: Lead, idempotencyKey?: string) => {
     const created: any = await salesCrmLeadsApi.create(buildCreatePayload(newLead, { ownerId: undefined }), idempotencyKey);
     const warnings = Array.isArray(created?.duplicateWarnings) ? created.duplicateWarnings : [];
-    invalidateLeads();
+    insertCreatedLead(qc, userId, created); // the new row joins the cached lists; no list download
     handleCancelAdd();
     if (warnings.length) {
       const text = warnings.map((w: { type: string; count: number }) => (w.type === "EMAIL" ? `${w.count} other lead(s) share this email` : `${w.count} other lead(s) have the same company and contact`)).join("; ");
@@ -199,14 +199,16 @@ function LeadsPageContent() {
   /** Applies a new filter selection: state and address change together, as one history entry, other address keys kept. */
   const applySelection = (nextFilters: LeadFilterState, overdueOnly: boolean) => {
     setFilterState(nextFilters);
+    setOverdueState(overdueOnly);
     setSelectedIds([]);
     const query = writeLeadFilters(new URLSearchParams(searchParams.toString()), { filters: nextFilters, overdueOnly }).toString();
     router.push(query ? `${pathname}?${query}` : pathname);
   };
-  const setFilters = (next: LeadFilterState) => applySelection(next, queryOverdue);
+  const setFilters = (next: LeadFilterState) => applySelection(next, overdueOnly);
 
   const handleClearFilters = () => {
     setFilterState(EMPTY_LEAD_SELECTION.filters);
+    setOverdueState(false);
     setSelectedIds([]);
     router.push(pathname);
   };
@@ -214,14 +216,17 @@ function LeadsPageContent() {
   // A KPI card is one more filter: it replaces the previously chosen card and nothing else.
   const handleSelectKpi = (kpi: LeadKpiCardKey) => {
     const next = kpi === "total" ? undefined : (kpi as LeadKpiFilter);
-    applySelection({ ...filters, kpi: next }, queryOverdue);
+    applySelection({ ...filters, kpi: next }, overdueOnly);
   };
 
   const handleToggleOverdue = (next: boolean) => applySelection(filters, next);
 
-  const handleUpdateLead = (updated: Lead) => {
-    void qc.invalidateQueries({ queryKey: ["sales-crm", "leads", userId] });
-    void qc.invalidateQueries({ queryKey: ["sales-crm", "lead", userId, updated.id] });
+  /**
+   * After any change to one lead: that lead alone is reconciled into the lists and its detail (one read of that lead, or
+   * none when `serverRow` is the server's list row). Filters, KPI counts and order follow from the patched list.
+   */
+  const handleUpdateLead = (updated: Lead, serverRow?: unknown) => {
+    void syncLeadAfterMutation(qc, userId, updated.id, { serverRow });
   };
 
   /** The one archive mutation (the lead page and the row menu both use it). Returns the failure message, or null on success. */
@@ -231,6 +236,7 @@ function LeadsPageContent() {
     } catch (err) {
       return classifyCrmError(err).message;
     }
+    removeArchivedLead(qc, userId, leadId);
     invalidateAfterArchive();
     showNotice("Lead archived. It can now be reviewed in Archived Leads.", "success");
     return null;
@@ -254,12 +260,27 @@ function LeadsPageContent() {
     salesCrmLeadsApi.saveColumns(next).catch((err) => showNotice(`Column preferences were not saved: ${classifyCrmError(err).message}`, "error"));
   };
 
+  // While a new server page is in flight, narrow the previous visible page locally so controls remain stable and no stale
+  // row contradicts the chosen filter. The server answer replaces it; totals always come from the server summary.
   const filteredLeads = useMemo(
-    // One stable order for everyone: last activity (newest first), then created date, then id.
-    () => filterAndSearchLeads(leads, querySearch, { ...filters, overdueOnly: queryOverdue }),
-    [leads, querySearch, filters, queryOverdue],
+    () => leadsQuery.isPlaceholderData ? filterAndSearchLeads(leads, querySearch, { ...filters, overdueOnly }) : leads,
+    [leadsQuery.isPlaceholderData, leads, querySearch, filters, overdueOnly],
   );
-  const stats = useMemo(() => getLeadsStats(leads), [leads]);
+  // KPI cards: the server totals the same filtered result the table shows (owner, stage or funnel group, source, created
+  // day, alert, overdue only) inside the same scope, over every lead, never only the rows on screen. The selected card is
+  // not one of its own inputs, so each card keeps its count for the other filters and clicking one narrows only the table.
+  const summaryFilters = useMemo(() => leadSummaryFilters(filters, overdueOnly, querySearch), [filters, overdueOnly, querySearch]);
+  const summaryQuery = useQuery({
+    queryKey: ["sales-crm", "leads", userId, "summary", summaryFilters],
+    enabled: Boolean(userId) && canView && listView === "active",
+    retry: false,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => salesCrmLeadsApi.getSummary(summaryFilters, signal),
+  });
+  // A change to one lead is patched into the cached list in place (../api/lead-cache), with no list download; the server's
+  // counts are then asked for again (four counts, not the list), so the cards never keep the totals from before the change.
+  const stats = summaryQuery.data ?? { totalLeads: 0, activeLeads: 0, pendingFollowups: 0, qualifiedLeads: 0 };
 
   const handleToggleSelect = (leadId: string) => setSelectedIds((prev) => (prev.includes(leadId) ? prev.filter((id) => id !== leadId) : [...prev, leadId]));
   const handleToggleSelectAll = () => setSelectedIds(selectedIds.length === filteredLeads.length ? [] : filteredLeads.map((l) => l.id));
@@ -268,19 +289,33 @@ function LeadsPageContent() {
     try {
       const result: any = await salesCrmLeadsApi.bulkUpdate({ leadIds: selectedIds, ...body });
       const skipped = result?.skipped ? ` (${result.skipped} not changed)` : "";
-      invalidateLeads();
+      applyBulkLeadResult(qc, userId, result, selectedIds); // the changed rows come back with the answer
       setSelectedIds([]);
       showNotice(`${success}${skipped}`, "success");
     } catch (err) {
       showNotice(classifyCrmError(err).message, "error");
-      invalidateLeads(); // an ineligible owner or a changed lead: reload what the server holds
+      // Nothing was written (the bulk change is one transaction). An ineligible owner means the owner list is stale.
+      void qc.invalidateQueries({ queryKey: ["sales-crm", "lead-owners", userId] });
     }
   };
 
   const loadError = leadsQuery.error ? classifyCrmError(leadsQuery.error) : null;
   const detailError = detailQuery.error ? classifyCrmError(detailQuery.error) : null;
   const listLoading = leadsQuery.isLoading && leads.length === 0;
-  const loadingMore = Boolean(partialRows) && leadsQuery.isFetching;
+  const loadingMore = leadsQuery.isFetchingNextPage;
+  const hasNextPage = leadsQuery.hasNextPage;
+  const isFetchingNextPage = leadsQuery.isFetchingNextPage;
+  const fetchNextPage = leadsQuery.fetchNextPage;
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = loadMoreRef.current;
+    if (!node || typeof IntersectionObserver === "undefined" || !hasNextPage) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting) && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false });
+    }, { rootMargin: "300px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const renderListError = () => {
     if (!loadError || loadError.kind === "cancelled") return null;
@@ -356,13 +391,13 @@ function LeadsPageContent() {
           setFilters={setFilters}
           onClear={handleClearFilters}
           assignableUsers={ownerFilterOptions}
-          overdueOnly={queryOverdue}
+          overdueOnly={overdueOnly}
           onToggleOverdue={handleToggleOverdue}
           extraSources={sourceChoices}
         />
 
-        {loadingMore && partialRows && (
-          <div role="status" className={styles["lead-loading-more"]}>Loading more leads… {partialRows.rows.length} of {partialRows.total}</div>
+        {loadingMore && (
+          <div role="status" className={styles["lead-loading-more"]}>Loading more leads… {leads.length} of {leadsQuery.data?.pages[0]?.total ?? leads.length}</div>
         )}
         {loadError && loadError.kind !== "cancelled" && leads.length > 0 && (
           <div role="alert" className={styles["lead-field-error-text"]}>
@@ -418,6 +453,10 @@ function LeadsPageContent() {
           onArchiveLead={canSeeArchived ? handleArchiveFromList : undefined}
           onQuickAddActivity={(leadId) => goTo((p) => { p.set("leadId", leadId); p.set("action", "add-activity"); })}
         />
+        <div ref={loadMoreRef} aria-hidden="true" className={styles["lead-load-sentinel"]} />
+        {leadsQuery.hasNextPage && !loadingMore && (
+          <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["lead-load-more-button"]}`} onClick={() => void leadsQuery.fetchNextPage({ cancelRefetch: false })}>Load more leads</button>
+        )}
         {leads.length === 0 && !leadsQuery.isFetching && !loadError && (
           <p className={styles["lead-table-empty"]}>{canCreate ? "No leads yet. Use Add Lead to create the first one." : "No leads yet."}</p>
         )}

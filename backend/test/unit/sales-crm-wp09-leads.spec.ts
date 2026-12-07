@@ -285,6 +285,42 @@ describe('WP-09 leads service', () => {
     });
   });
 
+  describe('mutation answers the client reconciles in place (mutation cache sync)', () => {
+    it('the transfer answers with the list row GET /leads would return, built for the caller after the move', async () => {
+      const ctx = build();
+      // After the move the lead belongs to u2 and is outside u1's own scope (shared directory only).
+      ctx.prisma.lead.findUniqueOrThrow.mockResolvedValueOnce(leadRow({ ownerId: 'u2', owner: { id: 'u2', name: 'U2' }, accessGrants: [] }));
+      ctx.access.leadScopeFlags.mockResolvedValueOnce({ record: new Set(), write: new Set() });
+      const view: any = await ctx.service.reassignOwner('l1', { ownerId: 'u2' }, crmUser('u1', { actions: ['leads.view', 'leads.reassign'] }));
+      expect(ctx.prisma.lead.findUniqueOrThrow).toHaveBeenLastCalledWith({ where: { id: 'l1' }, include: expect.objectContaining({ owner: expect.anything(), accessGrants: expect.objectContaining({ where: { userId: 'u1', revokedAt: null } }) }) });
+      expect(ctx.access.leadScopeFlags).toHaveBeenCalledWith(['l1'], expect.objectContaining({ id: 'u1' }));
+      expect(view).toMatchObject({ id: 'l1', ownerId: 'u2', email: null, phone: null, designation: null, customFields: null });
+      expect(view.access).toMatchObject({ canViewContact: false, canEdit: false, isSharedOnly: true, isReadOnly: true });
+      for (const internal of ['accessGrants', 'tagsNext', 'legacyId', 'legacyOwnerId', 'migrationBatchId', 'phones']) expect(view).not.toHaveProperty(internal);
+    });
+    it('a former owner keeps contact visibility through the live grant, exactly as on the list', async () => {
+      const ctx = build();
+      ctx.prisma.lead.findUniqueOrThrow.mockResolvedValueOnce(leadRow({ ownerId: 'u2', accessGrants: [{ userId: 'u1', revokedAt: null }] }));
+      ctx.access.leadScopeFlags.mockResolvedValueOnce({ record: new Set(['l1']), write: new Set() });
+      const view: any = await ctx.service.reassignOwner('l1', { ownerId: 'u2' }, crmUser('u1', { actions: ['leads.view', 'leads.reassign'] }));
+      expect(view.email).toBe('asha@acme.test');
+      expect(view.access).toMatchObject({ canViewContact: true, canEdit: false, isFormerOwner: true });
+      expect(view.access.isSharedOnly).toBeUndefined();
+    });
+    it('bulk answers with the changed rows through the same list mapper (no contact for a row the caller may not see)', async () => {
+      const ctx = build();
+      ctx.prisma.lead.findMany
+        .mockResolvedValueOnce([{ id: 'a', ownerId: 'u1', leadStage: 'Cold' }])
+        .mockResolvedValueOnce([leadRow({ id: 'a', ownerId: 'u2', leadStage: 'Cold' })]);
+      ctx.access.leadScopeFlags.mockResolvedValueOnce({ record: new Set(), write: new Set() });
+      const result: any = await ctx.service.bulkUpdate({ leadIds: ['a'], ownerId: 'u2' }, crmUser('u1', { actions: ['leads.view', 'leads.bulk'] }));
+      expect(ctx.prisma.lead.findMany).toHaveBeenLastCalledWith({ where: { id: { in: ['a'] }, deletedAt: null }, include: expect.objectContaining({ accessGrants: expect.anything() }) });
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0]).toMatchObject({ id: 'a', ownerId: 'u2', email: null, access: { isSharedOnly: true, canEdit: false } });
+      expect(result.items[0]).not.toHaveProperty('accessGrants');
+    });
+  });
+
   describe('direct ownership transfer (the approval flow was removed on purpose)', () => {
     it('checks authority on the lead first, so an unauthorised caller changes nothing and is never asked about eligibility', async () => {
       const ctx = build();
@@ -360,7 +396,8 @@ describe('WP-09 leads service', () => {
       expect(ctx.recorderSpy).toHaveBeenCalledTimes(2); // 'b' already belongs to u2
       expect(ctx.recorderSpy.mock.calls.map((c) => c[1].leadId)).toEqual(['a', 'c']);
       expect(ctx.recorderSpy.mock.calls[0][1].reason).toBe('Bulk reassignment');
-      expect(result).toEqual({ updated: 3, skipped: 1 });
+      expect(result).toMatchObject({ updated: 3, skipped: 1 });
+      expect(Array.isArray((result as any).items)).toBe(true);
     });
     it('skips a lead whose owner changed meanwhile instead of overwriting it', async () => {
       const ctx = build({ updateCount: 0 });

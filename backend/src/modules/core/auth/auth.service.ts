@@ -1,5 +1,5 @@
 import { Injectable, UnauthorizedException, ConflictException, BadRequestException } from '@nestjs/common';
-import { resolveApexPosition } from '../users/user-position';
+import { toAuthUser } from './auth-user';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
@@ -71,7 +71,6 @@ export class AuthService {
     if (!isPasswordValid) throw new UnauthorizedException('Invalid credentials');
 
     const tokens = await this.generateTokens(user.id, user.email);
-    const { password, ...userWithoutPassword } = user;
 
     // ── Login audit only — authentication is fully decoupled from the workday.
     // A login must NEVER create, revive, or mutate a WorkSession (Release A.3):
@@ -96,7 +95,8 @@ export class AuthService {
 
     this.eventLogger.log({ actorId: user.id, entityType: 'User', entityId: user.id, action: OperationalAction.USER_LOGIN }).catch(() => {});
 
-    return { user: { ...userWithoutPassword, position: resolveApexPosition(userWithoutPassword) }, ...tokens };
+    // Only the safe field list leaves the server (auth-user.ts).
+    return { user: toAuthUser(user), ...tokens };
   }
 
   async register(dto: RegisterDto, actorId?: string) {
@@ -151,9 +151,9 @@ export class AuthService {
       include: { role: true, department: true },
     });
     if (!user) throw new UnauthorizedException();
-    const { password, ...result } = user;
-    // `designation` stays the raw stored value (compatibility); `position` is the resolved, trimmed value every client should show.
-    return { ...result, position: resolveApexPosition(result) };
+    // Only the safe field list leaves the server. `designation` stays the raw
+    // stored value (compatibility); `position` is the resolved, trimmed value.
+    return toAuthUser(user);
   }
 
   async findByEmail(email: string) {

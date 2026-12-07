@@ -6,7 +6,7 @@
 import 'reflect-metadata';
 import { BadRequestException, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { AnalyticsController } from '../../src/modules/business/sales-crm/analytics/analytics.controller';
+import { DashboardSectionsController } from '../../src/modules/business/sales-crm/dashboard/dashboard-sections.controller';
 import { AuditController } from '../../src/modules/business/sales-crm/audit/audit.controller';
 import { DealsController } from '../../src/modules/business/sales-crm/deals/deals.controller';
 import { LeadsController } from '../../src/modules/business/sales-crm/leads.controller';
@@ -62,6 +62,8 @@ const employee = (functions: string[]) => evalFor(person({ id: 'emp' }), profile
 const APPROVED_MANAGER_ACTIONS = [
   'crm.workspace.open', 'leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.bulk', 'leads.activity.create', 'followups.manage', 'requirements.manage',
   'deals.work', 'deals.amount.view', 'requirements.budget.view', 'sourcing.trainer_budget.view', 'clients.view', 'trainers.view', 'database.view', 'analytics.view', 'crm.audit.view',
+  // Unified Dashboard (2026-11-25): every report section and the export.
+  'dashboard.analytics.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
 ];
 
 describe('membership and entry', () => {
@@ -113,7 +115,7 @@ describe('membership and entry', () => {
 
   it('the allowlist holds exactly the 12 approved people', () => {
     expect(TARGETS.map((t) => t.crmName).sort()).toEqual([
-      'Ajay Singh', 'Gunjan Ranglani', 'Harshal Tilekar', 'Krunal Mehta', 'Mitali Kamble', 'Pavan Lalwani', 'Snehal Pokharkar', 'Subrat Admin', 'Sumedh Sadaphal', 'Sushant Gire', 'Tejas Kadam', 'Vaishnavi Bhandarkawthekar',
+      'Ajay Singh', 'Gunjan Ranglani', 'Guru Thanumoorthy', 'Harshal Tilekar', 'Krunal Mehta', 'Mitali Kamble', 'Pavan Lalwani', 'Snehal Pokharkar', 'Sumedh Sadaphal', 'Sushant Gire', 'Tejas Kadam', 'Vaishnavi Bhandarkawthekar',
     ]);
     expect(new Set(TARGETS.map((t) => t.email.toLowerCase())).size).toBe(12);
   });
@@ -322,18 +324,18 @@ describe('backend guards: Settings and every reserved route are closed to non-ad
     expect(await call({ ...evalFor(person({ roleName: 'ADMIN' }), null), userId: 'u' }, SalesCrmAccessAdminController, routes(SalesCrmAccessAdminController)[0], 'ADMIN')).toBe(true);
   });
 
-  it('Deals and Analytics: Admins, Managers and Sumedh pass; Employees are refused', async () => {
+  it('Deals and the Dashboard report filters: Admins, Managers and Sumedh pass; Employees are refused', async () => {
     const dealRoute = routes(DealsController)[0];
-    const analyticsRoute = routes(AnalyticsController)[0];
+    const analyticsRoute = 'filterOptions';
     const admin = { ...evalFor(person({ roleName: 'ADMIN' }), null), userId: 'u' };
     for (const entitlement of [admin, { ...krunal(), userId: 'u' }, { ...tejas(), userId: 'u' }, { ...sumedh(), userId: 'u' }]) {
       expect(await call(entitlement, DealsController, dealRoute, 'MANAGER')).toBe(true);
-      expect(await call(entitlement, AnalyticsController, analyticsRoute, 'MANAGER')).toBe(true);
+      expect(await call(entitlement, DashboardSectionsController, analyticsRoute, 'MANAGER')).toBe(true);
     }
     for (const functions of [['PRE_SALES'], ['PRE_SALES', 'SOURCING'], ['DELIVERY_OPERATION', 'PRE_SALES', 'SOURCING']]) {
       const entitlement = { ...employee(functions), userId: 'u' };
       expect(await call(entitlement, DealsController, dealRoute, 'EMPLOYEE')).toBeInstanceOf(ForbiddenException);
-      expect(await call(entitlement, AnalyticsController, analyticsRoute, 'EMPLOYEE')).toBeInstanceOf(ForbiddenException);
+      expect(await call(entitlement, DashboardSectionsController, analyticsRoute, 'EMPLOYEE')).toBeInstanceOf(ForbiddenException);
       expect(await call(entitlement, AuditController, routes(AuditController)[0], 'EMPLOYEE')).toBeInstanceOf(ForbiddenException);
     }
   });

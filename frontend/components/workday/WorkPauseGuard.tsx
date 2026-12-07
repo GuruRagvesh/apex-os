@@ -5,8 +5,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { workdayApi } from '@/lib/api';
 import { WorkPauseOverlay } from './WorkPauseOverlay';
-import { hideMeetingOverlay, showMeetingOverlay, useHiddenMeetingId } from './meeting-overlay-store';
+import { hideMeetingOverlay, meetingOverlayKey, showMeetingOverlay, useHiddenMeetingId } from './meeting-overlay-store';
 import { pollWhileHealthy } from '@apex/shared-auth';
+import { openQuickMeetingDetails, PENDING_QUICK_MEETINGS_KEY } from './quick-meeting-store';
 
 /**
  * Locks every authenticated workspace route while the current user is paused.
@@ -33,6 +34,8 @@ export function WorkPauseGuard() {
   const paused = session?.status === 'ON_BREAK' && Boolean(openBreak);
   const isMeeting = openBreak?.breakType === 'MEETING';
   const meetingId: string | null = isMeeting ? openBreak?.meetingId ?? null : null;
+  // What "Back to Apex" hides: a planned meeting by its id, a quick meeting by its pause.
+  const overlayKey = meetingOverlayKey(openBreak);
 
   const { data: meeting } = useQuery({
     queryKey: ['meeting-v2-active', meetingId],
@@ -57,8 +60,8 @@ export function WorkPauseGuard() {
 
   // A finished meeting must never leave the layer hidden for the next one.
   useEffect(() => {
-    if (hiddenMeetingId && hiddenMeetingId !== meetingId) showMeetingOverlay();
-  }, [hiddenMeetingId, meetingId]);
+    if (hiddenMeetingId && hiddenMeetingId !== overlayKey) showMeetingOverlay();
+  }, [hiddenMeetingId, overlayKey]);
 
   const refreshAll = async () => {
     await Promise.all([
@@ -77,7 +80,13 @@ export function WorkPauseGuard() {
         toast.success('Meeting recorded. Work resumed.');
       } else {
         const result = await workdayApi.endBreak() as any;
-        toast.success(isMeeting ? 'Meeting ended. Work resumed.' : `Break ended — ${result?.durationMinutes ?? 0} min`);
+        if (isMeeting) {
+          // A quick meeting: ask for its details straight away.
+          await queryClient.invalidateQueries({ queryKey: PENDING_QUICK_MEETINGS_KEY });
+          openQuickMeetingDetails();
+        } else {
+          toast.success(`Break ended — ${result?.durationMinutes ?? 0} min`);
+        }
       }
       showMeetingOverlay();
       await refreshAll();
@@ -105,7 +114,7 @@ export function WorkPauseGuard() {
     }
   };
 
-  const overlayHidden = Boolean(meetingId) && hiddenMeetingId === meetingId;
+  const overlayHidden = Boolean(overlayKey) && hiddenMeetingId === overlayKey;
   if (!paused || overlayHidden) return null;
 
   return (
@@ -115,7 +124,7 @@ export function WorkPauseGuard() {
       plannedMinutes={openBreak?.estimatedMinutes}
       resuming={resuming}
       onResume={resumeWork}
-      onBackToApex={meetingId ? () => hideMeetingOverlay(meetingId) : undefined}
+      onBackToApex={overlayKey ? () => hideMeetingOverlay(overlayKey) : undefined}
       onCancelMeeting={meetingId && meeting?.isOrganizer ? cancelMeeting : undefined}
       meetingAgenda={meeting?.agenda ?? null}
       meetingPeople={(meeting?.attendees ?? []).map((person: any) => ({ name: person.name, status: person.status }))}

@@ -2,6 +2,7 @@
 // qualified stage set (now including Level 3(A) and Level 4(B)), the overdue flag and the
 // stable sort. Search and filters run over the loaded, already redacted set.
 import { Lead } from "@apex/sales-crm-shared";
+import type { SalesCrmLeadSummaryFilters } from "@apex/sales-crm-shared/api";
 import { getLocalDateString } from "../../shared/types/date-utils";
 
 export type LeadKpiFilter = "active" | "pendingFollowups" | "qualified";
@@ -214,3 +215,26 @@ export const filterAndSearchLeads = (
 
   return filtered;
 };
+
+/**
+ * The table filters, in the server's names, for the KPI summary (GET /sales-crm/leads/summary). The KPI card selection is
+ * deliberately left out: the cards break down the filtered set, and a card click narrows only the table.
+ */
+export const leadSummaryFilters = (filters: LeadFilterState, overdueOnly: boolean, search = ""): SalesCrmLeadSummaryFilters => {
+  const next: SalesCrmLeadSummaryFilters = {};
+  if (search.trim()) next.search = search.trim();
+  if (filters.owner) next.ownerId = filters.owner;
+  if (filters.stages?.length) next.leadStages = [...filters.stages];
+  else if (filters.stage) next.leadStage = filters.stage;
+  if (filters.source) next.leadSource = filters.source;
+  if (filters.alert) next.leadId = filters.alert;
+  if (filters.dateFrom) next.createdOn = filters.dateFrom;
+  if (overdueOnly) next.overdueOnly = true;
+  return next;
+};
+
+/** The paged table uses the same server filters as the cards, plus the selected KPI card. */
+export const leadListFilters = (filters: LeadFilterState, overdueOnly: boolean, search = ""): SalesCrmLeadSummaryFilters => ({
+  ...leadSummaryFilters(filters, overdueOnly, search),
+  ...(filters.kpi ? { kpi: filters.kpi } : {}),
+});

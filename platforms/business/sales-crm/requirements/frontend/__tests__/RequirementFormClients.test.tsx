@@ -166,6 +166,9 @@ describe("New requirement: the client picker", () => {
     await user.selectOptions(clientSelect(dialog), "c1");
     await waitFor(() => expect((within(dialog).getByRole("combobox", { name: /Client contact/ }) as HTMLSelectElement).value).toBe("k1"));
     await user.type(within(dialog).getByLabelText(/^Title/), "Kafka basics");
+    await user.type(within(dialog).getByLabelText(/^Training category/), "Technical");
+    await user.type(within(dialog).getByLabelText(/^Technologies \/ tools/), "Kafka");
+    await user.type(within(dialog).getByLabelText(/^Delivery mode/), "Online");
     await user.click(within(dialog).getByRole("button", { name: "Create requirement" }));
     await waitFor(() => expect(mockApi.createDirect).toHaveBeenCalledWith(expect.objectContaining({ clientId: "c1", pocId: "k1", title: "Kafka basics" })));
   });
@@ -199,9 +202,11 @@ describe("every entry point uses the corrected behaviour", () => {
     expect(source).not.toMatch(/limit:\s*(?!CLIENT_PICKER_LIMIT)\d{3,}/);
   });
 
-  it("the lead's Add Requirement tab has its own small form and never reads the client list", () => {
+  it("the lead's Add Requirement tab reuses the canonical form and passes the linked client context", () => {
     const tab = readFileSync(join(root, "leads/frontend/components/RequirementTab.tsx"), "utf8");
-    expect(tab).not.toMatch(/RequirementForm|ClientsApi|clients\/options/);
+    expect(tab).toMatch(/RequirementForm/);
+    expect(tab).toMatch(/leadContext=/);
+    expect(tab).not.toMatch(/ClientsApi|clients\/options/);
   });
 
   it("the client page dialog fixes the client (covered by ClientNewRequirement.test: options is never called) and edit mode passes no client picker", () => {

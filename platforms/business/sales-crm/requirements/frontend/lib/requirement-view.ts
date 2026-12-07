@@ -79,13 +79,18 @@ export interface RequirementFormState {
   trainingEndDate: string;
   requirementBudget: string;
   trainerBudget: string;
+  numberOfBatches: string;
+  trainingDuration: string;
+  costMode: string;
+  costPerUnit: string;
+  sourcingLeadId: string;
 }
 
 export type RequirementFormErrors = Partial<Record<keyof RequirementFormState | "client" | "poc", string>>;
 
 export const EMPTY_REQUIREMENT_FORM: RequirementFormState = {
   title: "", details: "", priority: "Medium", status: "", timeline: "", category: "", technologies: "", deliveryMode: "", location: "", batchSize: "",
-  trainingStartDate: "", trainingEndDate: "", requirementBudget: "", trainerBudget: "",
+  trainingStartDate: "", trainingEndDate: "", requirementBudget: "", trainerBudget: "", numberOfBatches: "", trainingDuration: "", costMode: "PER_DAY", costPerUnit: "", sourcingLeadId: "",
 };
 
 const dateOnly = (value: string | null | undefined) => (value ? value.slice(0, 10) : "");
@@ -98,6 +103,9 @@ export function formFromRequirement(requirement: RequirementDetail): Requirement
     category: requirement.category ?? "", technologies: requirement.technologies.join(", "), deliveryMode: requirement.deliveryMode ?? "", location: requirement.location ?? "",
     batchSize: requirement.batchSize === null ? "" : String(requirement.batchSize), trainingStartDate: dateOnly(requirement.trainingStartDate), trainingEndDate: dateOnly(requirement.trainingEndDate),
     requirementBudget: moneyText(requirement.requirementBudget), trainerBudget: moneyText(requirement.trainerBudget),
+    numberOfBatches: requirement.numberOfBatches === null ? "" : String(requirement.numberOfBatches),
+    trainingDuration: requirement.trainingDuration === null ? "" : String(requirement.trainingDuration),
+    costMode: requirement.costMode ?? "PER_DAY", costPerUnit: moneyText(requirement.costPerUnit), sourcingLeadId: requirement.sourcingLead?.id ?? "",
   };
 }
 
@@ -109,8 +117,10 @@ export function validateRequirementForm(form: RequirementFormState): Requirement
   const errors: RequirementFormErrors = {};
   if (!form.title.trim()) errors.title = "Give the requirement a title";
   else if (form.title.trim().length > 250) errors.title = "Use 250 characters or fewer";
-  if (form.batchSize.trim() && !/^[1-9]\d*$/.test(form.batchSize.trim())) errors.batchSize = "Enter a whole number of 1 or more";
-  for (const key of ["requirementBudget", "trainerBudget"] as const) {
+  for (const key of ["batchSize", "numberOfBatches"] as const) {
+    if (form[key].trim() && !/^[1-9]\d*$/.test(form[key].trim())) errors[key] = "Enter a whole number of 1 or more";
+  }
+  for (const key of ["requirementBudget", "trainerBudget", "trainingDuration", "costPerUnit"] as const) {
     if (form[key].trim() && !(Number.isFinite(Number(form[key])) && Number(form[key]) >= 0)) errors[key] = "Enter an amount of 0 or more";
   }
   if (form.trainingStartDate && form.trainingEndDate && form.trainingEndDate < form.trainingStartDate) errors.trainingEndDate = "The end date cannot be before the start date";
@@ -124,6 +134,7 @@ function fieldsFromForm(form: RequirementFormState): Omit<RequirementFields, "ti
     title: form.title.trim(), details: text(form.details), priority: form.priority || undefined, status: text(form.status), timeline: text(form.timeline), category: text(form.category),
     technologies: parseTechnologies(form.technologies), deliveryMode: text(form.deliveryMode), location: text(form.location), batchSize: number(form.batchSize),
     trainingStartDate: text(form.trainingStartDate), trainingEndDate: text(form.trainingEndDate), requirementBudget: number(form.requirementBudget), trainerBudget: number(form.trainerBudget),
+    numberOfBatches: number(form.numberOfBatches), trainingDuration: number(form.trainingDuration), costMode: text(form.costMode), costPerUnit: number(form.costPerUnit), sourcingLeadId: text(form.sourcingLeadId),
   };
 }
 

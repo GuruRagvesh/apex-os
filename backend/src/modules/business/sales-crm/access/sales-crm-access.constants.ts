@@ -70,6 +70,12 @@ export const SALES_CRM_ACTIONS = [
   'database.import',
   'database.export',
   'crm.audit.view',
+  // Unified Sales Analytics Dashboard (2026-11-25): the report sections beyond the Dashboard overview, and their export.
+  // Held by role only (DASHBOARD_ROLE_ACTIONS); a function or an ALLOW override never hands them out.
+  'dashboard.analytics.view',
+  'dashboard.data_health.view',
+  'dashboard.revenue.view',
+  'dashboard.export',
 ] as const;
 export type SalesCrmAction = (typeof SALES_CRM_ACTIONS)[number];
 
@@ -149,8 +155,21 @@ export const ROLE_BASELINE_ACTIONS: Record<string, readonly SalesCrmAction[]> = 
     'leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.bulk', 'leads.activity.create', 'followups.manage',
     'requirements.manage', 'deals.work', 'deals.amount.view', 'requirements.budget.view', 'sourcing.trainer_budget.view',
     'clients.view', 'trainers.view', 'database.view', 'analytics.view', 'crm.audit.view',
+    'dashboard.analytics.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
   ],
-  TEAM_LEAD: ['deals.amount.view'],
+  TEAM_LEAD: ['deals.amount.view', 'dashboard.analytics.view', 'dashboard.export'],
+};
+
+/**
+ * The unified Dashboard's section and export actions belong to roles, never to functions or overrides (approved role matrix,
+ * 2026-11-25): Team Lead opens the four operational report sections and exports; Manager also opens Data Health and Revenue;
+ * Admin / Super Admin hold every action. A DENY override still removes them. `actionsFor` applies this after overrides.
+ */
+export const DASHBOARD_ROLE_ACTIONS: Readonly<Partial<Record<SalesCrmAction, readonly string[]>>> = {
+  'dashboard.analytics.view': ['TEAM_LEAD', 'MANAGER'],
+  'dashboard.export': ['TEAM_LEAD', 'MANAGER'],
+  'dashboard.data_health.view': ['MANAGER'],
+  'dashboard.revenue.view': ['MANAGER'],
 };
 
 export const SALES_CRM_SCOPE_LEVELS = ['COMPANY', 'DEPARTMENT', 'TEAM', 'OWN'] as const;

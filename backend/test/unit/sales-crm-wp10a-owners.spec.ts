@@ -167,6 +167,7 @@ describe('WP-10a the owner-change routes validate the target themselves', () => 
       assertCanChangeLeadOwner: jest.fn(async () => undefined),
       assertCanBulkManageLeads: jest.fn(async () => undefined),
       buildLeadWhereForUser: jest.fn(async () => ({})),
+      leadScopeFlags: jest.fn(async (ids: string[]) => ({ record: new Set(ids), write: new Set(ids) })),
     };
     const events: any = { record: jest.fn(async () => []), deliverAfterCommit: jest.fn() };
     const recorder = new LeadOwnershipRecorder();

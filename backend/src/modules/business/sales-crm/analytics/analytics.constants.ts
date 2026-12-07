@@ -54,3 +54,9 @@ export const ANALYTICS_SYSTEM_ACTIVITY_TYPES: ReadonlySet<string> = new Set([
   'Created',
   'Stage Change',
 ]);
+
+/**
+ * High-score engagements (A10, ported from the standalone CRM): leads scored at least this much that had an engagement activity in
+ * the period. The value is the one the manager analysis has always used; it is named here so the count and its record list share it.
+ */
+export const HIGH_SCORE_THRESHOLD = 80;

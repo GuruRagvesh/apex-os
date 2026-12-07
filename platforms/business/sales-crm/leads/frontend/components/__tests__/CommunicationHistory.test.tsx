@@ -115,7 +115,7 @@ describe("ActivityTab: logged communication records", () => {
     expect(screen.queryByText("secret-key")).not.toBeInTheDocument();
     expect(screen.queryByText("completedFollowupId")).not.toBeInTheDocument();
     expect(screen.queryByText("followup-internal")).not.toBeInTheDocument();
-    expect(screen.getByText("businessContext")).toBeInTheDocument();
+    expect(screen.getByText("Business context")).toBeInTheDocument();
     expect(screen.getByText("Visible detail")).toBeInTheDocument();
   });
 });

@@ -33,7 +33,7 @@ describe("Requirements & Sourcing navigation (WP-12 activation)", () => {
 
   it("every menu page is live since WP-18 activated Settings, so none shows a preview or pending notice", () => {
     const live = Object.fromEntries(CRM_ROUTES.map((route) => [route.label, route.migrated]));
-    expect(live).toEqual({ Dashboard: true, Leads: true, "Requirements & Sourcing": true, Deals: true, Clients: true, Trainers: true, Database: true, Analytics: true, Settings: true });
+    expect(live).toEqual({ Dashboard: true, Leads: true, "Requirements & Sourcing": true, Deals: true, Clients: true, Trainers: true, Database: true, Settings: true });
     const settings = CRM_ROUTES.find((route) => route.label === "Settings")!;
     expect(settings.anyOf).toEqual(["crm.settings.manage", "crm.audit.view"]);
     expect(canOpenRoute(settings, entitlement(["crm.audit.view"]))).toBe(true);

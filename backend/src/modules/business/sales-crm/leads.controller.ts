@@ -47,6 +47,13 @@ export class LeadsController {
     return this.leadsService.findAll(query, user);
   }
 
+  // Static route: must stay above ":id". The four Leads-page KPI cards for the same filters and scope as GET /sales-crm/leads.
+  @Get('summary')
+  @RequireSalesCrmAction('leads.view')
+  summary(@Query() query: LeadListQueryDto, @CurrentUser() user: any) {
+    return this.leadsService.summary(query, user);
+  }
+
   // Static route: must stay above ":id". Needs leads.view AND the archive-administration action (leads.delete).
   @Get('archived')
   @RequireSalesCrmAction('leads.view', 'leads.delete')
@@ -127,7 +134,6 @@ export class LeadsController {
   }
 
   @Post(':id/activities')
-  @RequireSalesCrmAction('leads.activity.create')
   addActivity(@Param('id') id: string, @Body() dto: CreateActivityDto, @CurrentUser() user: any) {
     return this.activityService.add(id, dto, user);
   }
@@ -157,7 +163,6 @@ export class LeadsController {
   }
 
   @Post(':id/requirements')
-  @RequireSalesCrmAction('requirements.manage')
   addRequirement(@Param('id') id: string, @Body() dto: CreateLeadRequirementDto, @CurrentUser() user: any) {
     return this.leadsService.addRequirement(id, dto, user);
   }

@@ -166,7 +166,7 @@ export async function buildArchiveWorkbook(inv: Inventory, files: ArchivedFileEn
 /** Reads the Files sheet back out of a workbook (permanent-delete preflight). */
 export async function readFilesSheet(buffer: Buffer): Promise<{ manifest: Record<string, unknown>; files: Record<string, unknown>[] }> {
   const wb = new Workbook();
-  await wb.xlsx.load(buffer as any);
+  await wb.xlsx.load(buffer as any, { ignoreNodes: ['dataValidations'] } as any);
   const readSheet = (name: string) => {
     const ws = wb.getWorksheet(name);
     if (!ws) return [];

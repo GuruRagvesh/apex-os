@@ -22,6 +22,8 @@ import { motion } from 'motion/react';
 import { markDeliberateSignOut } from '@/lib/return-path';
 import { useInsightsAccess } from '@/components/insights/use-insights-access';
 import { insightsNavItem } from '@/components/insights/insights-nav';
+import { useHrAccess } from '@/components/hr-management/use-hr-access';
+import { HR_BASE, hrManagementNavItem, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -142,6 +144,10 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   const workStatus = (workdayData as any)?.session?.status ?? 'OFFLINE';
   // Insights: one Main-section item for anyone whose role may open at least one tab.
   const insightsItem = insightsNavItem(useInsightsAccess().data);
+  // HR Management and My assets: shown only when their feature switches are on
+  // (GET /hr-analytics/access). Off, unknown or failed: the sidebar is as before.
+  const hrAccess = useHrAccess().data;
+  const hrItem = hrManagementNavItem(hrAccess);
   // The footer identity is a shortcut to the signed-in person's complete
   // Users & Roles record. Keep the personal dashboard as a safe hydration
   // fallback only until the user id is available.
@@ -233,9 +239,17 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // in the Admin section, so it is not listed twice. Filtered out of the array
   // entirely (not just visually hidden) for roles that shouldn't see it.
   const showScopedDepartments = (isManager || isHR) && !isAdmin;
-  const mainNav = BASE_NAV.filter((item) => item.href !== '/departments' || showScopedDepartments);
-  const showTeam      = isTeamLead;
-  const showReports   = isTeamLead;
+  const scopedMainNav = BASE_NAV.filter((item) => item.href !== '/departments' || showScopedDepartments);
+  // My assets switched on: My attendance moves from Main to Self-service. Off: Main is unchanged.
+  const { main: mainNav, selfService: selfServiceNav } = splitSelfService(scopedMainNav, hrAccess);
+  // analytics.hrManagement on: My Team, Analytics, Attendance Console, Inventory
+  // Management and Insights leave the sidebar (their URLs redirect). Off: unchanged.
+  const teamNav       = withoutRetired(TEAMLEAD_NAV, hrAccess);
+  const managerNav    = withoutRetired(MANAGER_NAV, hrAccess);
+  const adminNav      = withoutRetired(ADMIN_NAV, hrAccess);
+  const mainExtra     = insightsItem ? withoutRetired([insightsItem], hrAccess) : [];
+  const showTeam      = isTeamLead && teamNav.length > 0;
+  const showReports   = isTeamLead && managerNav.length > 0;
   const showAdminSect = isAdmin;
 
   // Workspace module switcher (HRMS / Sales CRM) — separate "rooms" from the main
@@ -258,7 +272,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
 
   // ── Intern-style animated nav button ──────────────────────────────────────
   function NavItem({ href, label, icon: Icon }: { href: string; label: string; icon: any }) {
-    const active = pathname === href || pathname.startsWith(href + '/');
+    // HR Management lives under /analytics/hr; there the ticket "Analytics" item is not the current page.
+    const active = pathname === href || (pathname.startsWith(href + '/') && !(href === '/analytics' && pathname.startsWith(HR_BASE)));
 
     if (collapsed) {
       return (
@@ -469,21 +484,30 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
       <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
         <SectionLabel>Main</SectionLabel>
 
-        {(insightsItem ? [...mainNav, insightsItem] : mainNav).map((item) => <NavItem key={item.href} {...item} />)}
+        {[...mainNav, ...mainExtra].map((item) => <NavItem key={item.href} {...item} />)}
 
         {/* Team — team leads and above */}
         {showTeam && (
           <>
             <SectionLabel>Team</SectionLabel>
-            {TEAMLEAD_NAV.map((item) => <NavItem key={item.href} {...item} />)}
+            {teamNav.map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 
-        {/* Reports — managers and above */}
-        {showReports && (
+        {/* Analytics — team leads and above; HR Management also for the HR flag, when switched on */}
+        {(showReports || hrItem) && (
           <>
             <SectionLabel>Analytics</SectionLabel>
-            {MANAGER_NAV.map((item) => <NavItem key={item.href} {...item} />)}
+            {hrItem && <NavItem key={hrItem.href} {...hrItem} />}
+            {showReports && managerNav.map((item) => <NavItem key={item.href} {...item} />)}
+          </>
+        )}
+
+        {/* Self-service — everyone, only when My assets is switched on */}
+        {selfServiceNav.length > 0 && (
+          <>
+            <SectionLabel>Self-service</SectionLabel>
+            {selfServiceNav.map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 
@@ -491,7 +515,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         {showAdminSect && (
           <>
             <SectionLabel>Admin</SectionLabel>
-            {ADMIN_NAV.map((item) => <NavItem key={item.href} {...item} />)}
+            {adminNav.map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 

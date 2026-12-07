@@ -21,7 +21,7 @@ export function makeLead(over: Partial<Lead> = {}): Lead {
     entryType: "STANDARD",
     createdDate: "2026-11-01T10:00:00.000Z",
     lastActivityDate: "2026-11-02T10:00:00.000Z",
-    access: { canViewContact: true, canEdit: true, isFormerOwner: false, isReadOnly: false },
+    access: { canViewContact: true, canEdit: true, isFormerOwner: false, isReadOnly: false, canChangeStage: true, canAddActivity: true, canManageFollowups: true, canAddRequirement: true },
     activities: [],
     followups: [],
     requirements: [],
@@ -40,7 +40,9 @@ export const serverError = (status: number, message: string, code?: string) => (
 export function api() {
   return {
     getAll: jest.fn(),
-    getPage: jest.fn(),
+    getPage: jest.fn(async (_page: number, _options?: Record<string, unknown>) => ({ items: [], total: 0, page: 1, pageSize: 100 })),
+    // The Leads KPI summary; rejects by default, so a screen test that does not set it counts the loaded rows (the fallback).
+    getSummary: jest.fn(async (_filters?: Record<string, unknown>): Promise<any> => { throw new Error("summary not mocked"); }),
     getOne: jest.fn(),
     checkIdentity: jest.fn(async () => ({ duplicate: false })),
     create: jest.fn(),
