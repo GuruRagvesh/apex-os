@@ -127,6 +127,7 @@ describe('HR access: what the sidebar may show', () => {
         tabs: { people: false, attendance: false, assets: false },
         selfService: { myAssets: false },
         retireOldPages: false,
+        retireInventory: false,
       });
     }
   });
@@ -134,6 +135,15 @@ describe('HR access: what the sidebar may show', () => {
   it('the old pages retire only with the main switch, for everyone', async () => {
     expect((await access({ ...ALL_ON, 'analytics.hrManagement': false }).access(SUPER)).retireOldPages).toBe(false);
     for (const viewer of [SUPER, MANAGER, EMPLOYEE]) expect((await access({ ...ALL_OFF, 'analytics.hrManagement': true }).access(viewer)).retireOldPages).toBe(true);
+  });
+
+  it('Inventory Management retires only when the main switch AND the Assets switch are on', async () => {
+    const main = { ...ALL_OFF, 'analytics.hrManagement': true };
+    for (const viewer of [SUPER, HR_EMPLOYEE, MANAGER, EMPLOYEE]) {
+      expect(await access(main).access(viewer)).toMatchObject({ retireOldPages: true, retireInventory: false });
+      expect(await access({ ...main, 'analytics.hrManagement.assets': true }).access(viewer)).toMatchObject({ retireOldPages: true, retireInventory: true });
+      expect(await access({ ...ALL_ON, 'analytics.hrManagement': false }).access(viewer)).toMatchObject({ retireOldPages: false, retireInventory: false });
+    }
   });
 
   it('tab switches without the main switch show nothing', async () => {
@@ -156,6 +166,7 @@ describe('HR access: what the sidebar may show', () => {
         tabs: { people: false, attendance: false, assets: false },
         selfService: { myAssets: true },
         retireOldPages: true,
+        retireInventory: true,
       });
     }
   });
@@ -168,6 +179,7 @@ describe('HR access: what the sidebar may show', () => {
         tabs: { people: true, attendance: true, assets: true },
         selfService: { myAssets: true },
         retireOldPages: true,
+        retireInventory: true,
       });
     }
   });

@@ -1,8 +1,10 @@
-import { retiredRedirectTarget, withoutRetired } from '../hr-nav';
+import { retiredRedirectTarget, retiringInventory, withoutRetired } from '../hr-nav';
 import type { HrAccess } from '../hr-api';
 
-const base: HrAccess = { visible: true, scope: 'COMPANY', tabs: { people: true, attendance: true, assets: true }, selfService: { myAssets: true }, retireOldPages: true };
-const off: HrAccess = { ...base, retireOldPages: false };
+const base: HrAccess = { visible: true, scope: 'COMPANY', tabs: { people: true, attendance: true, assets: true }, selfService: { myAssets: true }, retireOldPages: true, retireInventory: true };
+const off: HrAccess = { ...base, retireOldPages: false, retireInventory: false };
+/** Main switch on, Assets switch off: the Assets tab is not live yet. */
+const mainOnly: HrAccess = { ...base, tabs: { people: true, attendance: true, assets: false }, retireInventory: false };
 const items = ['/dashboard', '/team', '/analytics', '/attendance/admin', '/assets', '/insights', '/users', '/attendance', '/analytics/hr'].map((href) => ({ href }));
 
 describe('retiring the old pages', () => {
@@ -35,6 +37,19 @@ describe('retiring the old pages', () => {
     for (const p of ['/analytics/hr', '/analytics/hr/people', '/attendance', '/attendance/import', '/attendance/payroll', '/teams', '/assetsx', '/my-assets']) {
       expect(retiredRedirectTarget(p, '', base)).toBeNull();
     }
+  });
+
+  it('Inventory Management stays (sidebar and URLs) until the Assets switch is on too; the other pages still retire', () => {
+    expect(withoutRetired(items, mainOnly).map((i) => i.href)).toEqual(['/dashboard', '/assets', '/users', '/attendance', '/analytics/hr']);
+    for (const p of ['/assets', '/assets/123']) expect(retiredRedirectTarget(p, '', mainOnly)).toBeNull();
+    expect(retiredRedirectTarget('/team', '', mainOnly)).toBe('/analytics/hr/people');
+    expect(retiredRedirectTarget('/attendance/admin', '', mainOnly)).toBe('/analytics/hr/attendance');
+    // The HR-only "Inventory Management" sidebar link follows the same rule.
+    expect(retiringInventory(mainOnly)).toBe(false);
+    expect(retiringInventory(base)).toBe(true);
+    expect(retiringInventory(off)).toBe(false);
+    expect(retiringInventory({ ...off, retireInventory: true })).toBe(false);
+    expect(retiringInventory(undefined)).toBe(false);
   });
 
   it('employees keep reaching their asset forms: the list and each form (emails link here), for everyone', () => {

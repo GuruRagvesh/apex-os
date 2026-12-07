@@ -19,8 +19,15 @@ export interface HrAccessView {
   scope: HrScopeKind;
   tabs: Record<HrTab, boolean>;
   selfService: { myAssets: boolean };
-  /** analytics.hrManagement is on: the five pages it replaces leave the sidebar and redirect. */
+  /** analytics.hrManagement is on: the pages it replaces leave the sidebar and redirect (Inventory: see retireInventory). */
   retireOldPages: boolean;
+  /**
+   * Inventory Management retires only when analytics.hrManagement AND
+   * analytics.hrManagement.assets are both on (owner decision, 7 Dec 2026):
+   * until the Assets tab is live, Inventory stays in the sidebar and is not redirected.
+   * Company-wide switches, not the viewer's own tab access.
+   */
+  retireInventory: boolean;
 }
 
 export interface HrTabView {
@@ -57,6 +64,7 @@ export class HrAccessService {
       tabs,
       selfService: { myAssets: flags['selfService.myAssets'] },
       retireOldPages: flags['analytics.hrManagement'] === true,
+      retireInventory: flags['analytics.hrManagement'] === true && flags['analytics.hrManagement.assets'] === true,
     };
   }
 

@@ -23,7 +23,7 @@ import { markDeliberateSignOut } from '@/lib/return-path';
 import { useInsightsAccess } from '@/components/insights/use-insights-access';
 import { insightsNavItem } from '@/components/insights/insights-nav';
 import { useHrAccess } from '@/components/hr-management/use-hr-access';
-import { HR_BASE, hrManagementNavItem, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
+import { HR_BASE, hrManagementNavItem, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -519,8 +519,9 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
           </>
         )}
 
-        {/* HR (a flag, not a role) sends asset forms from Inventory Management. */}
-        {isHR && !isAdmin && (
+        {/* HR (a flag, not a role) sends asset forms from Inventory Management.
+            Retired with the other Inventory link once the Assets tab is on too. */}
+        {isHR && !isAdmin && !retiringInventory(hrAccess) && (
           <>
             <SectionLabel>HR</SectionLabel>
             <NavItem href="/assets" label="Inventory Management" icon={Package} />
