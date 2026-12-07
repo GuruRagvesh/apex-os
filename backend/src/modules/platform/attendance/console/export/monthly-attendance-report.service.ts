@@ -60,6 +60,27 @@ export interface ExportFile {
  * query per employee and none per day -- so a full company month costs the
  * same handful of round trips as a team of three.
  */
+/**
+ * The people columns a monthly report reads. photoUrl is a base64 data URI
+ * (up to about 2.7 MB each), so it is read only for the on-screen register,
+ * which shows it.
+ */
+export function reportUserSelect(photos: boolean) {
+  return {
+    id: true,
+    name: true,
+    employeeId: true,
+    designation: true,
+    employmentType: true,
+    joiningDate: true,
+    lastWorkingDate: true,
+    isActive: true,
+    avatar: true,
+    ...(photos ? { photoUrl: true as const } : {}),
+    department: { select: { name: true } },
+  };
+}
+
 @Injectable()
 export class MonthlyAttendanceReportService {
   constructor(
@@ -129,11 +150,18 @@ export class MonthlyAttendanceReportService {
    */
   async buildForPopulation(month: string, userIds: string[], scope: 'COMPANY' | 'TEAM'): Promise<MonthlyAttendanceReport> {
     const resolved = this.resolveMonth({ month });
-    return (await this.gather(resolved, { userIds, isHr: scope === 'COMPANY', eligible: true }, {})).report;
+    // HR Attendance analytics builds one of these per month (up to 12) and
+    // reads only the day rows, so the base64 profile photos stay unloaded.
+    return (await this.gather(resolved, { userIds, isHr: scope === 'COMPANY', eligible: true }, {}, { photos: false })).report;
   }
 
   /** Reads one snapshot of facts for the month and population, and assembles the report. */
-  private async gather(month: string, scope: { userIds: string[] | null; isHr: boolean; eligible: boolean }, filters: ExportFilters) {
+  private async gather(
+    month: string,
+    scope: { userIds: string[] | null; isHr: boolean; eligible: boolean },
+    filters: ExportFilters,
+    options: { photos: boolean } = { photos: true },
+  ) {
     const dates = monthDates(month);
     const from = dates[0];
     const to = dates[dates.length - 1];
@@ -180,19 +208,7 @@ export class MonthlyAttendanceReportService {
 
       const users = await tx.user.findMany({
         where,
-        select: {
-          id: true,
-          name: true,
-          employeeId: true,
-          designation: true,
-          employmentType: true,
-          joiningDate: true,
-          lastWorkingDate: true,
-          isActive: true,
-          avatar: true,
-          photoUrl: true,
-          department: { select: { name: true } },
-        },
+        select: reportUserSelect(options.photos),
         orderBy: { name: 'asc' },
       });
       const ids: string[] = users.map((u: any) => u.id);

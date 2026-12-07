@@ -4,6 +4,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { VIEW_SCOPE_HEADER, activeViewDepartment, isAdminRole } from '../../../../common/services/view-scope';
+import { USER_ROW_WITH_ROLE_AND_DEPARTMENT } from '../../../../common/prisma/user-row-select';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -25,7 +26,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   async validate(req: any, payload: { sub: string; email: string; iat?: number }) {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      include: { role: true, department: true },
+      // Runs on every authenticated request: never the base64 photo or the hash.
+      select: USER_ROW_WITH_ROLE_AND_DEPARTMENT,
     });
     if (!user || !user.isActive || (user as any).isSystemAccount) throw new UnauthorizedException();
     // Phase 4: a resigning employee's access ends at the start of the day after
@@ -38,7 +40,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (revokedAt && (typeof payload.iat !== 'number' || payload.iat < Math.floor(revokedAt.getTime() / 1000))) {
       throw new UnauthorizedException();
     }
-    const { password, ...result } = user;
+    // The select already leaves the hash out; dropping it here keeps that true
+    // if the select ever changes.
+    const { password: _password, ...result } = user as typeof user & { password?: string };
     // Admins only: the default department they narrowed their view to.
     let viewDepartmentId: string | null = null;
     // Company-wide pages (Analytics, Inventory, Payroll) send VIEW_SCOPE_HEADER
