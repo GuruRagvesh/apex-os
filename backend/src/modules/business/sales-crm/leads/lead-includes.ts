@@ -36,7 +36,7 @@ export function leadListInclude(user: any) {
  */
 export function leadListSelect(user: any) {
   return {
-    id: true, ownerId: true, companyId: true, company: true, poc: true, designation: true,
+    id: true, ownerId: true, departmentId: true, companyId: true, company: true, poc: true, designation: true,
     email: true, phone: true, alternatePhone: true, location: true, linkedin: true,
     leadStage: true, leadSource: true, score: true, createdAt: true, updatedAt: true,
     lastActivityDate: true, nextFollowUpAt: true, deletedAt: true,
