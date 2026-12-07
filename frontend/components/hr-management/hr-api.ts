@@ -13,6 +13,8 @@ export interface HrAccess {
   selfService: { myAssets: boolean };
   /** analytics.hrManagement is on: the five old pages leave the sidebar and redirect. */
   retireOldPages?: boolean;
+  /** analytics.hrManagement AND analytics.hrManagement.assets are on: Inventory Management retires too. */
+  retireInventory?: boolean;
 }
 
 /** GET /hr-analytics/tabs/:tab (PR 1 placeholder). */
