@@ -237,6 +237,12 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     expect(rq.rows.map((r) => r.id)).toEqual(['rg-hr3-e1']);
   });
 
+  it('analytics refuses a range longer than 12 months (owner cap, 7 Dec 2026); 12 months is fine', async () => {
+    await expect(att.analytics(viewer(P('hr')), { from: '2025-11', to: '2026-11' })).rejects.toMatchObject({ status: 400 });
+    const ok = await att.analytics(viewer(P('hr')), { from: '2025-12', to: '2026-11' });
+    expect(ok.trend.buckets).toHaveLength(12);
+  });
+
   it('an employee is refused, and the tab is not found when its switch is off', async () => {
     await expect(att.analytics(viewer(P('e2')))).rejects.toBeInstanceOf(ForbiddenException);
     await prisma.appSetting.update({ where: { key: 'feature_flags' }, data: { value: { 'analytics.hrManagement': true } } as any });

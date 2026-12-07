@@ -32,11 +32,34 @@ const fyLabel = (start: string) => `FY ${start.slice(0, 4)}–${String((Number(s
 const monthsBetween = (from: string, to: string) => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1;
 
 /** The design's date pop-up (also used by the Attendance tab). */
-export function DatePicker({ data, value, preset, onApply }: { data: { range: { today: string; fyStartMonth: number; earliestMonth?: string | null } }; value: Range; preset: Preset; onApply: (r: Range, p: Preset) => void }) {
+/** The last `max` months of a range (the whole range when it is not longer). */
+export function capRange(r: Range, max: number): Range {
+  return monthsBetween(r.from, r.to) > max ? { from: addMonths(r.to, -(max - 1)), to: r.to } : r;
+}
+
+export function DatePicker({
+  data,
+  value,
+  preset,
+  onApply,
+  maxMonths,
+}: {
+  data: { range: { today: string; fyStartMonth: number; earliestMonth?: string | null } };
+  value: Range;
+  preset: Preset;
+  onApply: (r: Range, p: Preset) => void;
+  /** Longest range the page allows. "All time" then means the last `maxMonths` months, and a longer pick is cut to its last `maxMonths`. */
+  maxMonths?: number;
+}) {
   const thisMonth = data.range.today.slice(0, 7);
   const fy = data.range.fyStartMonth;
   const oldest = addMonths(thisMonth, -MAX_BACK);
-  const allFrom = data.range.earliestMonth && data.range.earliestMonth > oldest ? data.range.earliestMonth : oldest;
+  const allFrom = maxMonths
+    ? addMonths(thisMonth, -(maxMonths - 1))
+    : data.range.earliestMonth && data.range.earliestMonth > oldest
+      ? data.range.earliestMonth
+      : oldest;
+  const presets = maxMonths ? PRESETS.map((p) => (p.key === 'all' ? { ...p, label: `Last ${maxMonths} months` } : p)) : PRESETS;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState({ ...value, preset, year: fyStartOf(value.to, fy), pick: 'from' as 'from' | 'to' });
   const btn = useRef<HTMLButtonElement>(null);
@@ -75,7 +98,9 @@ export function DatePicker({ data, value, preset, onApply }: { data: { range: { 
   const yearEnd = addMonths(draft.year, 11);
   const grid = Array.from({ length: 12 }, (_, i) => addMonths(draft.year, i));
   const n = monthsBetween(draft.from, draft.to);
-  const label = PRESETS.find((p) => p.key === preset)!.label;
+  const label = presets.find((p) => p.key === preset)!.label;
+  const tooLong = !!maxMonths && n > maxMonths;
+  const applied = maxMonths ? capRange({ from: draft.from, to: draft.to }, maxMonths) : { from: draft.from, to: draft.to };
 
   return (
     <>
@@ -89,7 +114,7 @@ export function DatePicker({ data, value, preset, onApply }: { data: { range: { 
         <div ref={pop} className={s.pop} role="dialog" aria-label="Choose dates">
           <div className={s.pre}>
             <div className={s.h}>Quick pick</div>
-            {PRESETS.map((p) => (
+            {presets.map((p) => (
               <button key={p.key} type="button" className={draft.preset === p.key ? s.on : ''} aria-pressed={draft.preset === p.key} onClick={() => choosePreset(p.key)}>
                 {p.label}
                 <IconCheck />
@@ -128,11 +153,16 @@ export function DatePicker({ data, value, preset, onApply }: { data: { range: { 
                 );
               })}
             </div>
+            {tooLong && (
+              <p className={s.sm} role="note" style={{ margin: '0 0 8px' }}>
+                Attendance shows at most {maxMonths} months. Apply will show the last {maxMonths}: <b>{rangeLabel(applied.from, applied.to)}</b>.
+              </p>
+            )}
             <div className={s.pf}>
               <span className={s.sm}><b>{rangeLabel(draft.from, draft.to)}</b> · {n} month{n > 1 ? 's' : ''}</span>
               <span style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className={s.btn} onClick={() => setOpen(false)}>Cancel</button>
-                <button type="button" className={`${s.btn} ${s.p}`} onClick={() => { onApply({ from: draft.from, to: draft.to }, draft.preset); setOpen(false); }}>Apply</button>
+                <button type="button" className={`${s.btn} ${s.p}`} onClick={() => { onApply(applied, tooLong ? 'custom' : draft.preset); setOpen(false); }}>Apply</button>
               </span>
             </div>
           </div>
