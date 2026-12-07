@@ -5,7 +5,7 @@
 // server). Removed by the owner: the PDF button, the work-from-home tile and
 // the "Where" column.
 import { useState } from 'react';
-import type { DailyRegisterData, DailyStatus } from './attendance-types';
+import type { AttentionKey, DailyAttention, DailyRegisterData, DailyStatus } from './attendance-types';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, cx, hm, initials, longWeekday, useTermProps, weekdayDate } from './attendance-ui';
 import Link from 'next/link';
 import { Info, IconDownload, IconNext, IconPrev } from '../people/people-ui';
@@ -19,6 +19,68 @@ const DST: Record<DailyStatus, [string, string]> = {
   off: ['Weekly off', 'var(--s6)'],
   chk: ['To check', 'var(--s4)'],
 };
+/** Lines that filter the table to their people. */
+const FILTERS: AttentionKey[] = ['needsReview', 'missingOut', 'missingPunch', 'outsideGeofence'];
+
+/**
+ * "Needs attention" (HR and admins) / "Your actions" (managers, team leads):
+ * the Attendance Console's card, for this day and the people this page covers.
+ */
+export function AttentionPanel({
+  attention,
+  active,
+  onFilter,
+  onCorrections,
+}: {
+  attention: DailyAttention;
+  active: AttentionKey | null;
+  onFilter: (key: AttentionKey | null) => void;
+  onCorrections?: () => void;
+}) {
+  const [showNames, setShowNames] = useState(false);
+  const notRecorded = attention.lines.find((l) => l.key === 'notRecorded');
+  // Owner rule (7 Dec 2026): lines at 0 are hidden; nothing is red until an owner threshold exists.
+  const shown = attention.lines.filter((l) => l.count !== 0);
+  return (
+    <div className={cx('attn')} role="region" aria-label={attention.title}>
+      <b className={cx('attnT')}>{attention.title}</b>
+      {!shown.some((l) => l.count) && <p className={cx('attnN')}>Nothing needs attention for this day.</p>}
+      <ul>
+        {shown.map((l) => {
+          const body = (
+            <>
+              <span>{l.label}</span>
+              <b className={cx('num')}>{l.count == null ? 'Not worked out yet' : l.count}</b>
+            </>
+          );
+          let el;
+          if (FILTERS.includes(l.key) && l.count)
+            el = (
+              <button type="button" className={cx('attnL', active === l.key && 'on')} aria-pressed={active === l.key} onClick={() => onFilter(active === l.key ? null : l.key)}>
+                {body}
+              </button>
+            );
+          else if (l.key === 'notRecorded' && l.count)
+            el = (
+              <button type="button" className={cx('attnL', showNames && 'on')} aria-expanded={showNames} onClick={() => setShowNames(!showNames)}>
+                {body}
+              </button>
+            );
+          else if (l.key === 'corrections' && l.count && onCorrections)
+            el = (
+              <button type="button" className={cx('attnL')} onClick={onCorrections}>
+                {body}
+              </button>
+            );
+          else el = <span className={cx('attnL', l.count == null && 'q')}>{body}</span>;
+          return <li key={l.key}>{el}</li>;
+        })}
+      </ul>
+      {showNames && notRecorded && notRecorded.names.length > 0 && <p className={cx('attnN')}>No record yet: {notRecorded.names.join(', ')}</p>}
+    </div>
+  );
+}
+
 const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)} vs yesterday`;
 const inTile = (s: DailyStatus) => s === 'in' || s === 'lt' || s === 'mp';
 
@@ -30,6 +92,7 @@ export function AttendanceDaily({
   onDownload,
   downloading,
   filtered,
+  onCorrections,
 }: {
   data: DailyRegisterData;
   /** Open the person's day (the Attendance Console's day panel). */
@@ -39,10 +102,14 @@ export function AttendanceDaily({
   onDownload: () => void;
   downloading: boolean;
   filtered: boolean;
+  /** "Corrections waiting": open the requests view on corrections waiting. */
+  onCorrections?: () => void;
 }) {
   const [k, setK] = useState<string>('all');
+  const [att, setAtt] = useState<AttentionKey | null>(null);
   const term = useTermProps();
-  const rows = data.rows.filter((r) => (k === 'all' ? true : k === 'in' ? inTile(r.status) : r.status === k));
+  const attIds = att ? new Set(data.attention?.lines.find((l) => l.key === att)?.personIds ?? []) : null;
+  const rows = data.rows.filter((r) => (attIds ? attIds.has(r.personId) : k === 'all' ? true : k === 'in' ? inTile(r.status) : r.status === k));
   const shifts = data.shifts.length ? `Shifts ${data.shifts.join(' and ')}` : 'Shifts as set on each record';
   const none = filtered ? NO_MATCH : NOT_PROCESSED;
 
@@ -73,6 +140,17 @@ export function AttendanceDaily({
         {data.live && <span className={cx('live')}>Live</span>}
         <span className={cx('sub')} style={{ fontSize: 12, color: 'var(--muted)' }}>{shifts}</span>
       </div>
+      {data.attention && (
+        <AttentionPanel
+          attention={data.attention}
+          active={att}
+          onFilter={(key) => {
+            setAtt(key);
+            setK('all');
+          }}
+          onCorrections={onCorrections}
+        />
+      )}
       {!data.processed ? (
         <Empty text={none} h={200} />
       ) : (
@@ -82,7 +160,10 @@ export function AttendanceDaily({
               <div className={cx('offday')}>{longWeekday(data.date)} is a weekly off or holiday. Nobody is expected.</div>
             ) : (
               data.tiles.map((t) => (
-                <button key={t.key} type="button" className={cx('tile', k === t.key && 'on', (t.key === 'ab' || t.key === 'mp') && 'al')} aria-pressed={k === t.key} onClick={() => setK(k === t.key ? 'all' : t.key)}>
+                <button key={t.key} type="button" className={cx('tile', k === t.key && 'on', (t.key === 'ab' || t.key === 'mp') && 'al')} aria-pressed={k === t.key} onClick={() => {
+                  setAtt(null);
+                  setK(k === t.key ? 'all' : t.key);
+                }}>
                   <small {...term(t.label)}>{t.label}</small>
                   <b className={cx('num')}>{t.count}</b>
                   <em>{t.key === 'all' ? `${data.offCount} off today` : t.vsYesterday == null ? DASH : signed(t.vsYesterday)}</em>

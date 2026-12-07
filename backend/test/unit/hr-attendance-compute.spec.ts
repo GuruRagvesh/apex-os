@@ -343,6 +343,8 @@ describe('HR Attendance: daily register', () => {
     clock,
     canExport: true,
     generatedAt: 'x',
+    pendingCorrections: 2,
+    blockedIds: ['C', 'ZZ'] as string[] | null,
   };
   const reg = computeDailyRegister(input);
 
@@ -370,6 +372,48 @@ describe('HR Attendance: daily register', () => {
     expect(t.mp.vsYesterday).toBeNull();
     expect(reg.notRecorded).toBe(1); // D
     expect(reg.tiles.map((x) => x.label)).not.toContain('Work from home');
+  });
+
+  it("Needs attention: the Console card's lines, in HR scope, each naming its people", () => {
+    const flagged = {
+      ...input,
+      days: [
+        day('A', '2026-11-03', { exceptionFlags: ['MISSING_PUNCH_OUT', 'LOCATION_OUTSIDE_GEOFENCE'] }),
+        day('B', '2026-11-03', { status: 'ABSENT', punchInAt: null, punchOutAt: null, exceptionFlags: ['NO_ATTENDANCE_EVIDENCE'] }),
+        day('C', '2026-11-03', { status: 'MISSING_PUNCH', evaluationState: 'NEEDS_REVIEW', punchInAt: null, exceptionFlags: ['MISSING_PUNCH'] }),
+        day('ZZ', '2026-11-03', { evaluationState: 'NEEDS_REVIEW', exceptionFlags: ['MISSING_PUNCH_OUT'] }), // out of scope
+      ],
+    };
+    const att = computeDailyRegister(flagged).attention;
+    expect(att.title).toBe('Needs attention');
+    const by = Object.fromEntries(att.lines.map((l) => [l.key, l]));
+    expect(att.lines.map((l) => l.key)).toEqual(['notRecorded', 'needsReview', 'missingOut', 'missingPunch', 'outsideGeofence', 'corrections', 'setup']);
+    expect(by.notRecorded).toMatchObject({ label: 'No record yet', count: 1, personIds: ['D'], names: ['Person D'] });
+    expect(by.needsReview).toMatchObject({ count: 1, personIds: ['C'] });
+    expect(by.missingOut).toMatchObject({ count: 1, personIds: ['A'] });
+    expect(by.missingPunch).toMatchObject({ count: 2, personIds: ['B', 'C'] });
+    expect(by.outsideGeofence).toMatchObject({ count: 1, personIds: ['A'] });
+    expect(by.corrections.count).toBe(2);
+    expect(by.setup.count).toBe(1); // C; ZZ is outside scope
+    // Counts match the daily table: every person a line names has a row, and No record yet is the table's own count.
+    const reg2 = computeDailyRegister(flagged);
+    const rowIds = new Set(reg2.rows.map((r) => r.personId));
+    for (const l of att.lines.filter((x) => x.key !== 'notRecorded')) {
+      expect(l.personIds.every((id) => rowIds.has(id))).toBe(true);
+      if (l.personIds.length) expect(l.count).toBe(reg2.rows.filter((r) => l.personIds.includes(r.personId)).length);
+    }
+    expect(by.notRecorded.count).toBe(reg2.notRecorded);
+    expect(by.notRecorded.personIds.some((id) => rowIds.has(id))).toBe(false);
+  });
+
+  it('Your actions for team leads and managers: no Setup line; unknown setup stays unknown for HR', () => {
+    const team = computeDailyRegister({ ...input, scope: 'TEAM' }).attention;
+    expect(team.title).toBe('Your actions');
+    expect(team.lines.map((l) => l.key)).not.toContain('setup');
+    const noRun = computeDailyRegister({ ...input, blockedIds: null }).attention;
+    expect(noRun.lines.find((l) => l.key === 'setup')!.count).toBeNull();
+    const filtered = computeDailyRegister({ ...input, filters: { departmentId: 'd2', type: null, search: null } }).attention;
+    expect(filtered.lines.find((l) => l.key === 'notRecorded')!.count).toBe(0); // D is in Dept One
   });
 
   it('no stored days means not processed', () => {

@@ -46,6 +46,9 @@ import {
   type CorrectionType,
   type DailyRegisterData,
   type DailyRow,
+  type AttentionKey,
+  type AttentionLine,
+  type DailyAttention,
   type DailyStatus,
   type DayCode,
   type DecisionsSummary,
@@ -671,6 +674,10 @@ export interface DailyInput {
   clock: (at: Date) => string;
   canExport: boolean;
   generatedAt: string;
+  /** Correction requests waiting (Console rule: PENDING, STALE_REVIEW_REQUIRED, MANAGER_APPROVED), in scope. */
+  pendingCorrections: number;
+  /** People the last processing run for the day could not evaluate; null when no run has happened. */
+  blockedIds: string[] | null;
 }
 
 const UNDECIDED_LABEL: Record<string, string> = {
@@ -767,6 +774,7 @@ export function computeDailyRegister(input: DailyInput): DailyRegisterData {
   ];
   const recorded = new Set(rows.map((r) => r.personId));
   const offCount = rows.filter((r) => r.status === 'off').length;
+  const unrecorded = people.filter((p) => !recorded.has(p.id));
 
   return {
     scope: input.scope,
@@ -778,11 +786,37 @@ export function computeDailyRegister(input: DailyInput): DailyRegisterData {
     offCount,
     tiles: labels.map(([key, label]) => ({ key, label, count: now[key], vsYesterday: hasPrev && key !== 'all' && key !== 'mp' ? now[key] - prev[key] : null })),
     rows,
-    notRecorded: people.filter((p) => !recorded.has(p.id)).length,
+    notRecorded: unrecorded.length,
+    attention: dailyAttention(input, byId, unrecorded),
     shifts: [...new Set(rows.map((r) => r.shift).filter((s): s is string => !!s))].sort(),
     canExport: input.canExport,
     generatedAt: input.generatedAt,
   };
+}
+
+/**
+ * The Console's "Needs attention" lines (todaySummary) for the day, in HR
+ * scope and filters. Same flags, same pending-correction statuses.
+ */
+export function dailyAttention(input: DailyInput, inScope: Map<string, AttPerson>, unrecorded: AttPerson[]): DailyAttention {
+  const days = input.days.filter((d) => inScope.has(d.userId));
+  const who = (keep: (d: AttDay) => boolean) => [...new Set(days.filter(keep).map((d) => d.userId))];
+  const flag = (d: AttDay, ...f: string[]) => f.some((x) => (d.exceptionFlags ?? []).includes(x));
+  const line = (key: AttentionKey, label: string, personIds: string[]): AttentionLine => ({ key, label, count: personIds.length, personIds, names: [] });
+  const byName = [...unrecorded].sort((a, b) => a.name.localeCompare(b.name));
+  const lines: AttentionLine[] = [
+    { key: 'notRecorded', label: 'No record yet', count: unrecorded.length, personIds: byName.map((p) => p.id), names: byName.map((p) => p.name) },
+    line('needsReview', 'Needs review', who((d) => d.evaluationState === 'NEEDS_REVIEW')),
+    line('missingOut', 'Missing punch-out', who((d) => flag(d, 'MISSING_PUNCH_OUT'))),
+    line('missingPunch', 'Missing punch', who((d) => flag(d, 'NO_ATTENDANCE_EVIDENCE', 'MISSING_PUNCH'))),
+    line('outsideGeofence', 'Outside geofence', who((d) => flag(d, 'LOCATION_OUTSIDE_GEOFENCE'))),
+    { key: 'corrections', label: 'Corrections waiting', count: input.pendingCorrections, personIds: [], names: [] },
+  ];
+  if (input.scope === 'COMPANY') {
+    const blocked = input.blockedIds === null ? null : input.blockedIds.filter((id) => inScope.has(id)).length;
+    lines.push({ key: 'setup', label: 'Setup incomplete', count: blocked, personIds: [], names: [] });
+  }
+  return { title: input.scope === 'COMPANY' ? 'Needs attention' : 'Your actions', lines };
 }
 
 /** A spreadsheet cell that can never be read as a formula. */

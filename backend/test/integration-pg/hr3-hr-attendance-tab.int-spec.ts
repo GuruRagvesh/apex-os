@@ -179,6 +179,19 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     expect(data.rows.find((r) => r.personId === P('e1'))?.shift).toBe('09:30–18:30');
     expect(data.rows.find((r) => r.personId === P('e2'))?.shift).toBeNull();
     expect(data.canExport).toBe(true);
+    // Needs attention: the Console card's lines, in HR scope.
+    expect(data.attention.title).toBe('Needs attention');
+    expect(data.attention.lines.find((l) => l.key === 'corrections')!.count).toBe(
+      Number((await prisma.$queryRawUnsafe<any[]>(`SELECT count(*)::int AS n FROM attendance_regularizations WHERE status IN ('PENDING','STALE_REVIEW_REQUIRED','MANAGER_APPROVED')`))[0].n),
+    );
+    expect(data.attention.lines.find((l) => l.key === 'setup')!.count).toBeNull(); // no processing run in this suite
+    // The panel's counts match the table on screen.
+    const rowIds = new Set(data.rows.map((r) => r.personId));
+    expect(data.attention.lines.find((l) => l.key === 'notRecorded')!.count).toBe(data.notRecorded);
+    for (const l of data.attention.lines.filter((x) => x.personIds.length && x.key !== 'notRecorded')) {
+      expect(l.personIds.every((id) => rowIds.has(id))).toBe(true);
+      expect(l.count).toBe(l.personIds.length);
+    }
   });
 
   it('monthly register: E1 reads P P A L LWP for 2–6 Nov', async () => {

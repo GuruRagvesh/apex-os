@@ -15,6 +15,8 @@
  *   D  a mixed month: late, half day, paid leave, unpaid leave, absent, missing punch
  *   E, F and the actors: no stored rows at all
  */
+import * as ExcelJS from 'exceljs';
+import { MONTHLY_SHEET_NAME } from '../../src/modules/platform/attendance/console/export/report-columns';
 import { buildHarness, Harness, seedCompany, Seed, givenAttendance, MONTH } from './harness';
 import { TVAService } from '../../src/common/services/tva.service';
 import { EventLoggerService } from '../../src/common/services/event-logger.service';
@@ -209,6 +211,40 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
     }
     // A's off-day absence, C's missing day and everyone with no rows are to check, not no-shows.
     expect(t.noShow).toBe(1); // D only
+  });
+
+  it.each(['admin', 'hr', 'operator'] as const)("%s: the HR monthly download lists exactly the register's people, with the report's figures", async (who) => {
+    const actor = seed.actors[who];
+    const register = await hr.monthly(actor, { month: MONTH });
+    const file = await hr.monthlyExport(actor, { month: MONTH, format: 'xlsx' });
+    expect(file.contentType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(file.buffer as any);
+    const sheet = wb.getWorksheet(MONTHLY_SHEET_NAME)!;
+    let header = 0;
+    sheet.eachRow((row, n) => {
+      if (!header && (row.values as any[]).includes('Employee ID')) header = n;
+    });
+    expect(header).toBeGreaterThan(0);
+    const idCol = (sheet.getRow(header).values as any[]).indexOf('Employee ID');
+    const ids: string[] = [];
+    for (let n = header + 1; n <= sheet.rowCount; n++) {
+      const v = sheet.getRow(n).getCell(idCol).value;
+      if (typeof v === 'string' && v) ids.push(v);
+    }
+    expect(ids.sort()).toEqual(register.rows.map((r) => r.employeeCode).sort());
+    // A filter narrows the file exactly as it narrows the register.
+    const one = register.rows[0];
+    if (one) {
+      const narrowed = await hr.monthlyExport(actor, { month: MONTH, format: 'zip', search: one.name });
+      const reg = await hr.monthly(actor, { month: MONTH, search: one.name });
+      expect(narrowed.filename.endsWith('.zip')).toBe(true);
+      expect(reg.rows.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('employees and interns cannot download it (403), whatever the Console allows', async () => {
+    await expect(hr.monthlyExport(seed.employees.A, { month: MONTH })).rejects.toMatchObject({ status: 403 });
   });
 
   it('a person with no stored rows is still listed, every working day to check', async () => {

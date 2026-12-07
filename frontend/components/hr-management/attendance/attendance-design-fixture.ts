@@ -1704,6 +1704,18 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
    }
   ],
   "notRecorded": 0,
+  "attention": {
+   "title": "Needs attention",
+   "lines": [
+    { "key": "notRecorded", "label": "No record yet", "count": 0, "personIds": [], "names": [] },
+    { "key": "needsReview", "label": "Needs review", "count": 0, "personIds": [], "names": [] },
+    { "key": "missingOut", "label": "Missing punch-out", "count": 0, "personIds": [], "names": [] },
+    { "key": "missingPunch", "label": "Missing punch", "count": 0, "personIds": [], "names": [] },
+    { "key": "outsideGeofence", "label": "Outside geofence", "count": 0, "personIds": [], "names": [] },
+    { "key": "corrections", "label": "Corrections waiting", "count": 0, "personIds": [], "names": [] },
+    { "key": "setup", "label": "Setup incomplete", "count": null, "personIds": [], "names": [] }
+   ]
+  },
   "shifts": [
    "9:30–18:30",
    "10:30–19:30"
