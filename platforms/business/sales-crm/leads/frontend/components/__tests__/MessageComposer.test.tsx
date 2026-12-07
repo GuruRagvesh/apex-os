@@ -357,10 +357,12 @@ describe("MessageComposer: session and access", () => {
     expect(signal.aborted).toBe(true);
   });
 
-  it("Escape closes the dialog (focus is inside it)", async () => {
+  it("Escape keeps the composer open (focus is inside it); × closes it", async () => {
     const { onClose } = open();
     expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(onClose).toHaveBeenCalled();
   });
 });

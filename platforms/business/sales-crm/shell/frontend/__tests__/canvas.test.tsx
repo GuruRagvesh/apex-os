@@ -6,9 +6,9 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { act, render } from "@testing-library/react";
-import { CANVAS_ATTRIBUTE, useCrmCanvas, type CanvasTheme } from "../lib/canvas";
+import { CANVAS_ATTRIBUTE, useCrmCanvas, type CanvasPalette, type CanvasTheme } from "../lib/canvas";
 
-jest.mock("../styles/tokens.module.css", () => ({ __esModule: true, default: { crmCanvasLight: "crmCanvasLight", crmCanvasDark: "crmCanvasDark", salesCrmRoot: "salesCrmRoot" } }));
+jest.mock("../styles/tokens.module.css", () => ({ __esModule: true, default: { crmCanvasLight: "crmCanvasLight", crmCanvasDark: "crmCanvasDark", crmCanvasGreen: "crmCanvasGreen", salesCrmRoot: "salesCrmRoot" } }));
 
 function Probe({ theme }: { theme: CanvasTheme }) {
   useCrmCanvas(theme);
@@ -124,7 +124,45 @@ describe("canvas CSS contract", () => {
 describe("shell wiring", () => {
   it("the shell calls the single canvas hook", () => {
     const source = readFileSync(join(__dirname, "..", "components", "SalesCrmShell.tsx"), "utf8");
-    expect(source).toMatch(/useCrmCanvas\(theme\)/);
+    expect(source).toMatch(/useCrmCanvas\(theme, palette\)/);
     expect(source).not.toMatch(/document\.(body|documentElement)\.style/);
+  });
+});
+
+// TechnoEdge Green (html[data-palette="green"]): the green canvas replaces the light one; Night Blue light/dark are untouched.
+function PaletteProbe({ theme, palette }: { theme: CanvasTheme; palette: CanvasPalette }) {
+  useCrmCanvas(theme, palette);
+  return <div>crm</div>;
+}
+
+describe("green canvas", () => {
+  it("Green puts exactly the green canvas on <html>, whatever the saved CRM theme", () => {
+    const { rerender } = render(<PaletteProbe theme="dark" palette="green" />);
+    expect(canvasClasses()).toEqual(["crmCanvasGreen"]);
+    expect(html()).toHaveAttribute(CANVAS_ATTRIBUTE, "green");
+    rerender(<PaletteProbe theme="light" palette="green" />);
+    expect(canvasClasses()).toEqual(["crmCanvasGreen"]);
+  });
+
+  it("turning Green off goes straight back to the theme's own canvas, and leaving removes it", () => {
+    const { rerender, unmount } = render(<PaletteProbe theme="dark" palette="green" />);
+    rerender(<PaletteProbe theme="dark" palette="default" />);
+    expect(canvasClasses()).toEqual(["crmCanvasDark"]);
+    expect(html()).toHaveAttribute(CANVAS_ATTRIBUTE, "dark");
+    rerender(<PaletteProbe theme="light" palette="green" />);
+    unmount();
+    expect(canvasClasses()).toEqual([]);
+    expect(html()).not.toHaveAttribute(CANVAS_ATTRIBUTE);
+  });
+
+  it("the green canvas CSS uses the Green block's own page, secondary-text and sunken values", () => {
+    const css = readFileSync(join(__dirname, "..", "styles", "tokens.module.css"), "utf8").replace(/\r\n/g, "\n");
+    const green = css.match(/:global\(html\[data-palette="green"\]\) \.salesCrmRoot \{([\s\S]*?)\n\}/)![1];
+    const value = (name: string) => green.match(new RegExp(`--${name}:\\s*(#[0-9A-Fa-f]{6})`))![1].toUpperCase();
+    const rule = css.match(/html\.crmCanvasGreen \{([^}]*)\}/)![1];
+    expect(rule).toMatch(new RegExp(`background-color:\\s*${value("color-bg")}`, "i"));
+    expect(rule).toMatch(/color-scheme:\s*light/);
+    expect(rule).toMatch(new RegExp(`scrollbar-color:\\s*${value("color-text-secondary")}\\s+${value("color-surface-muted")}`, "i"));
+    expect(css).toMatch(/html\.crmCanvasGreen body \{[^}]*background-color:\s*#F8FCFA/);
   });
 });

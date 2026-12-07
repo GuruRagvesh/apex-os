@@ -203,9 +203,11 @@ describe("Edit deal", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("Escape closes it, and focus goes back to the control that opened it", async () => {
+  it("Escape keeps the edit form open; × closes it", async () => {
     const { user, dialog } = await open();
     await user.keyboard("{Escape}");
+    expect(dialog).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Close dialog" }));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 

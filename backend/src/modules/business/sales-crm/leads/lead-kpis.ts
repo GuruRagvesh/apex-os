@@ -20,3 +20,6 @@ export const LEAD_KPI_CONDITIONS = {
   pendingFollowups: { OR: [{ nextFollowUpAt: { not: null } }, { followups: { some: { status: 'Pending' } } }] },
   qualifiedLeads: { leadStage: { in: [...LEAD_QUALIFIED_STAGES] } },
 } as const;
+
+/** The team Dashboard's Overdue Follow-ups rule; it lives beside the lead read-where builder that the Leads page filter uses. */
+export { overdueFollowupLeadCondition, CLOSED_FOLLOWUP_STATUSES } from '../../../../common/services/sales-access.service';

@@ -69,7 +69,7 @@ describe('F-U3 duplicates', () => {
     h.realtime.applySalesCrmRealtime({ ...same });
     h.realtime.applySalesCrmRealtime({ ...same, n: 'notif-9' });
     jest.advanceTimersByTime(SALES_CRM_COALESCE_MS);
-    expect(spy).toHaveBeenCalledTimes(1); // one prefix: dashboard
+    expect(spy).toHaveBeenCalledTimes(2); // dashboard and team-dashboard
     expect(h.queryClient.getQueryData(['notifications'])).toEqual([{ id: 'keep' }]);
     expect(h.queryClient.getQueryData(['notifications-count'])).toEqual({ count: 2 });
     h.stop();
@@ -89,12 +89,30 @@ describe('F-U3 duplicates', () => {
     expect(spy).not.toHaveBeenCalled();
     h.realtime.applySalesCrmRealtime(first); // evicted
     jest.advanceTimersByTime(SALES_CRM_COALESCE_MS);
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledTimes(2);
     h.stop();
   });
 });
 
 describe('F-U7 coalescing and active-only refetch', () => {
+  it('refreshes the visible team dashboard and open drilldown once per save burst, never on an idle interval', async () => {
+    const h = setup();
+    const dashboard = await h.query(['sales-crm', 'team-dashboard', UID, 'dashboard', '{}'], true);
+    const popup = await h.query(['sales-crm', 'team-dashboard', UID, 'records', 'activities'], true);
+    const otherAccount = await h.query(['sales-crm', 'team-dashboard', 'u2', 'dashboard'], true);
+    jest.advanceTimersByTime(60_000);
+    await settle();
+    expect(dashboard).not.toHaveBeenCalled();
+    const saved = envelope(['leads', 'dashboard']);
+    h.realtime.applySalesCrmRealtime(saved);
+    h.realtime.applySalesCrmRealtime(saved);
+    jest.advanceTimersByTime(SALES_CRM_COALESCE_MS);
+    await settle();
+    expect(dashboard).toHaveBeenCalledTimes(1);
+    expect(popup).toHaveBeenCalledTimes(1);
+    expect(otherAccount).not.toHaveBeenCalled();
+    h.stop();
+  });
   it('ten events inside 250 ms make one invalidation per affected prefix, after the window and not before', () => {
     const h = setup();
     const spy = jest.spyOn(h.queryClient, 'invalidateQueries');
@@ -102,12 +120,12 @@ describe('F-U7 coalescing and active-only refetch', () => {
     jest.advanceTimersByTime(SALES_CRM_COALESCE_MS - 1);
     expect(spy).not.toHaveBeenCalled();
     jest.advanceTimersByTime(1);
-    expect(spy).toHaveBeenCalledTimes(3); // leads, lead, dashboard: one each
+    expect(spy).toHaveBeenCalledTimes(4); // leads, lead, dashboard, team-dashboard
     for (const [filters] of spy.mock.calls) expect(filters).toMatchObject({ queryKey: ['sales-crm'], refetchType: 'active' });
     // a later burst is a new window
     h.realtime.applySalesCrmRealtime(envelope(['dashboard']));
     jest.advanceTimersByTime(SALES_CRM_COALESCE_MS);
-    expect(spy).toHaveBeenCalledTimes(4);
+    expect(spy).toHaveBeenCalledTimes(6);
     h.stop();
   });
 
@@ -197,7 +215,7 @@ describe('topics', () => {
   it('known topics map as the plan says', () => {
     expect(SALES_CRM_TOPIC_RESOURCES).toMatchObject({
       leads: ['leads', 'lead'], 'lead-owners': ['lead-owners'], followups: ['followups'],
-      deals: ['deals'], clients: ['clients', 'client', 'client-contacts'], trainers: ['trainers', 'trainer'], dashboard: ['dashboard'],
+      deals: ['deals'], clients: ['clients', 'client', 'client-contacts'], trainers: ['trainers', 'trainer'], dashboard: ['dashboard', 'team-dashboard'],
       analytics: ['analytics'], settings: ['settings', 'lead-columns'], audit: ['audit'],
     });
     expect(SALES_CRM_TOPIC_RESOURCES.requirements).toEqual(['requirements', 'client-requirements', 'trainer-requirements']);

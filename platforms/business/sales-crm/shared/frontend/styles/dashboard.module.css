@@ -241,7 +241,7 @@
   position: absolute;
   right: 8px;
   transform: translateY(50%);
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
   line-height: 1;
   color: var(--color-text-secondary);
   white-space: nowrap;
@@ -250,13 +250,13 @@
 .dash-trend-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
 .dash-trend-grid { stroke: var(--color-border); stroke-width: 1; stroke-dasharray: 3 3; }
 .dash-trend-baseline { stroke: var(--color-border); stroke-width: 1; }
-.dash-trend-line { stroke: var(--color-primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dash-trend-line { stroke: var(--crm-data-primary, var(--color-primary)); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .dash-trend-dot {
   position: absolute;
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--color-primary);
+  background: var(--crm-data-primary, var(--color-primary));
   border: 2px solid var(--color-surface, transparent);
   box-sizing: border-box;
   transform: translate(-50%, 50%);
@@ -265,7 +265,7 @@
   position: absolute;
   top: calc(100% + 8px);
   transform: translateX(-50%);
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
   line-height: 1;
   color: var(--color-text-secondary);
   white-space: nowrap;
@@ -287,7 +287,7 @@
   .dash-trend-plot { height: 200px; }
   .dash-trend-yaxis { width: 64px; }
   .dash-trend-area { left: 70px; right: 14px; }
-  .dash-trend-ytick { right: 6px; font-size: 10px; }
+  .dash-trend-ytick { right: 6px; font-size: var(--crm-fs-12, 10px); }
 }
 
 .dash-funnel-row--bottleneck {
@@ -466,7 +466,7 @@
   background: transparent;
   border: none;
   padding: 6px 12px;
-  font-size: 0.85rem;
+  font-size: var(--crm-fs-r14, 0.85rem);
   font-weight: 500;
   color: var(--color-text-muted);
   border-radius: var(--radius-sm);
@@ -513,7 +513,7 @@
 }
 
 .ui-modal-title {
-  font-size: 1.125rem;
+  font-size: var(--crm-fs-r16, 1.125rem);
   font-weight: 600;
   margin: 0;
   color: var(--color-text-primary);
@@ -554,7 +554,7 @@
   border: 1px solid var(--nb-brand-soft-line);
   color: var(--color-text-primary);
   border-radius: var(--radius-md);
-  font-size: 0.85rem;
+  font-size: var(--crm-fs-r14, 0.85rem);
   text-align: center;
 }
 
@@ -602,7 +602,7 @@
 .dash-list-title {
   font-weight: 600;
   color: var(--color-text-primary);
-  font-size: 0.9rem;
+  font-size: var(--crm-fs-r14, 0.9rem);
 }
 .dash-list-desc {
   font-size: 0.75rem;
@@ -668,7 +668,7 @@
   padding: 16px;
   text-align: center;
   color: var(--color-text-muted);
-  font-size: 0.85rem;
+  font-size: var(--crm-fs-r14, 0.85rem);
 }
 .topbar-notif-item {
   padding: 10px 16px;
@@ -697,7 +697,7 @@
   text-transform: uppercase;
 }
 .topbar-notif-text {
-  font-size: 0.85rem;
+  font-size: var(--crm-fs-r14, 0.85rem);
   color: var(--color-text-primary);
 }
 
@@ -717,12 +717,12 @@
 }
 .topbar-profile-name {
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: var(--crm-fs-r14, 0.9rem);
   color: var(--color-text-primary);
   margin: 0;
 }
 .topbar-profile-email {
-  font-size: 0.8rem;
+  font-size: var(--crm-fs-r12, 0.8rem);
   color: var(--color-text-muted);
   margin: 0;
 }
@@ -730,7 +730,7 @@
   display: inline-block;
   font-size: 0.75rem;
   padding: 2px 6px;
-  border-radius: 10px;
+  border-radius: var(--crm-r-in, 10px);
   margin-top: 4px;
   font-weight: 500;
 }
@@ -742,7 +742,7 @@
 .topbar-theme-btn {
   flex: 1;
   padding: 6px;
-  font-size: 0.8rem;
+  font-size: var(--crm-fs-r12, 0.8rem);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -770,7 +770,7 @@
   align-items: center;
   gap: 8px;
   color: var(--color-text-primary);
-  font-size: 0.85rem;
+  font-size: var(--crm-fs-r14, 0.85rem);
   width: 100%;
 }
 .topbar-menu-item:hover {
@@ -957,7 +957,7 @@
 .analytics-pinned-icon { color: var(--color-primary); }
 .analytics-table-empty { text-align: center; padding: 20px; color: var(--color-text-muted); }
 .analytics-chart-placeholder { border: 1px dashed var(--color-border); border-radius: var(--radius-md); padding: 40px; text-align: center; background: var(--color-background-alt); height: 300px; display: flex; flex-direction: column; justify-content: center; align-items: center; }
-.analytics-list { list-style-type: none; padding: 0; margin: 0; font-size: 0.85rem; }
+.analytics-list { list-style-type: none; padding: 0; margin: 0; font-size: var(--crm-fs-r14, 0.85rem); }
 .analytics-list-item { padding: 8px 0; border-bottom: 1px solid var(--color-border); }
 .analytics-list-item-flex { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--color-border); }
 .analytics-radio-label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
@@ -974,8 +974,8 @@
 .analytics-flex-1 { flex: 1; }
 .analytics-card-sm { padding: 16px; flex: 1; }
 .analytics-table-cell-ellipsis { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.analytics-text-sm { font-size: 0.85rem; }
-.analytics-text-xs { font-size: 0.8rem; }
+.analytics-text-sm { font-size: var(--crm-fs-r14, 0.85rem); }
+.analytics-text-xs { font-size: var(--crm-fs-r12, 0.8rem); }
 .analytics-p-sm { padding: 4px; }
 .analytics-px-sm { padding: 4px 8px; }
 
@@ -1031,7 +1031,7 @@
 }
 .analytics-popover-title {
   margin-bottom: 12px;
-  font-size: 0.9rem;
+  font-size: var(--crm-fs-r14, 0.9rem);
 }
 .analytics-w-full {
   width: 100%;
@@ -1056,7 +1056,7 @@
 .analytics-chart-legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .analytics-chart-line-container { height: 100%; width: 100%; position: relative; padding-top: 16px; }
 .analytics-chart-x-labels { display: flex; justify-content: space-between; margin-top: 8px; }
-.analytics-chart-x-label { font-size: 10px; color: var(--color-text-muted); }
+.analytics-chart-x-label { font-size: var(--crm-fs-12, 10px); color: var(--color-text-muted); }
 .analytics-chart-bar-container { display: flex; height: 100%; width: 100%; gap: 8px; padding: 16px 0; }
 .analytics-chart-bar-item { display: flex; align-items: center; gap: 8px; }
 .analytics-chart-bar-label { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

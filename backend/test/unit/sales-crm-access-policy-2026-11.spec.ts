@@ -63,7 +63,7 @@ const APPROVED_MANAGER_ACTIONS = [
   'crm.workspace.open', 'leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.bulk', 'leads.activity.create', 'followups.manage', 'requirements.manage',
   'deals.work', 'deals.amount.view', 'requirements.budget.view', 'sourcing.trainer_budget.view', 'clients.view', 'trainers.view', 'database.view', 'analytics.view', 'crm.audit.view',
   // Unified Dashboard (2026-11-25): every report section and the export.
-  'dashboard.analytics.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
+  'dashboard.analytics.view', 'dashboard.reports.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
 ];
 
 describe('membership and entry', () => {

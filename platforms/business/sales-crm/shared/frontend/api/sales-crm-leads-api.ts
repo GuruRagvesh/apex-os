@@ -46,6 +46,11 @@ export interface SalesCrmLeadSummaryFilters {
   /** One Asia/Kolkata calendar day, YYYY-MM-DD. */
   createdOn?: string;
   overdueOnly?: boolean;
+  /** Team Dashboard drill-through (2026-12-07): the caller's operational scope only, a created-day range, and leads with an overdue follow-up (any owner in scope). */
+  inScope?: boolean;
+  createdFrom?: string;
+  createdTo?: string;
+  overdueFollowups?: boolean;
   /** Narrows the table only; summary callers deliberately omit it so all four cards remain comparable. */
   kpi?: 'active' | 'pendingFollowups' | 'qualified';
 }
@@ -61,6 +66,9 @@ export function leadSummaryParams(filters: SalesCrmLeadSummaryFilters): Record<s
   if (filters.leadId) params.leadId = filters.leadId;
   if (filters.createdOn) params.createdOn = filters.createdOn;
   if (filters.overdueOnly) params.overdueOnly = true;
+  if (filters.inScope) params.inScope = true;
+  if (!filters.createdOn && filters.createdFrom && filters.createdTo) { params.createdFrom = filters.createdFrom; params.createdTo = filters.createdTo; }
+  if (filters.overdueFollowups) params.overdueFollowups = true;
   if (filters.kpi) params.kpi = filters.kpi;
   return params;
 }

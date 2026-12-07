@@ -42,7 +42,7 @@ export default function ArchiveLeadDialog({ company, onCancel, onConfirm }: Arch
   };
 
   return (
-    <div className={ui["ui-modal-overlay"]}>
+    <div className={ui["ui-modal-overlay"]} data-dialog-kind="confirm">
       <div className={ui["ui-modal"]} role="dialog" aria-modal="true" aria-labelledby="archive-lead-title" aria-describedby="archive-lead-copy">
         <div className={ui["ui-modal-header"]}>
           <h2 id="archive-lead-title" className={ui["ui-modal-title"]}>{ARCHIVE_LEAD_TITLE}</h2>

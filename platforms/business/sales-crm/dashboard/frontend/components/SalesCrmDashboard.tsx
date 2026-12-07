@@ -24,7 +24,8 @@ import { HeroSlotProvider } from "./HeroSlot";
 import RecordsDialog, { type DrillRequest } from "./RecordsDialog";
 import { dashboardAccess } from "../lib/dashboard-access";
 import { dashboardQueryBase, sectionQueryOptions } from "../lib/dashboard-queries";
-import { OVERVIEW_SOURCES, SECTION_LABELS, hasExplicitFilters, isReportSection, parseFilters, parseGroupBy, parseView, parseVisualGroupings, resetFilters, resolveSection, shareUrl, writeDashboardParams, writeView, writeVisualGrouping, type DashboardTab, type DashboardView, type GroupedVisual } from "../lib/dashboard-url";
+import TeamDashboard from "./TeamDashboard";
+import { analyticsSectionHref, isAnalyticsSectionPath, legacyDashboardSectionTarget, OVERVIEW_SOURCES, SECTION_LABELS, hasExplicitFilters, isReportSection, parseFilters, parseGroupBy, parseView, parseVisualGroupings, resetFilters, resolveSection, shareUrl, writeDashboardParams, writeView, writeVisualGrouping, type DashboardTab, type DashboardView, type GroupedVisual } from "../lib/dashboard-url";
 import { linksFor } from "../lib/dashboard-view";
 import styles from "../styles/sales-analytics.module.css";
 
@@ -40,10 +41,36 @@ import styles from "../styles/sales-analytics.module.css";
 export default function SalesCrmDashboard() {
   const { user } = useAuth();
   const userId = user?.id ?? "";
-  return <DashboardWorkspace key={userId} userId={userId} userName={user?.name ?? ""} />;
+  return <DashboardRoute key={userId} userId={userId} userName={user?.name ?? ""} />;
 }
 
-function DashboardWorkspace({ userId, userName }: { userId: string; userName: string }) {
+/**
+ * `/sales-crm` and `/sales-crm/dashboard` (2026-12-07). Team Leads and above (`dashboard.analytics.view`) get the team Dashboard; an old
+ * link that named an analytics section (`?section=activity`…) moves to the matching Analytics page with its valid filters. Everyone else
+ * keeps the personal Dashboard, unchanged apart from its heading.
+ */
+function DashboardRoute({ userId, userName }: { userId: string; userName: string }) {
+  const router = useRouter();
+  const params = useSearchParams();
+  const entitlement = useSalesCrmAccess((state) => state.entitlement);
+  const access = useMemo(() => dashboardAccess(entitlement), [entitlement]);
+  const legacyTarget = access.filters ? legacyDashboardSectionTarget(params) : null;
+  useEffect(() => {
+    if (legacyTarget) router.replace(legacyTarget);
+  }, [legacyTarget, router]);
+  if (legacyTarget) return <div role="status" aria-live="polite" className="p-6 text-sm">This report has moved to Analytics and Reports. Opening it…</div>;
+  if (access.filters) return <TeamDashboard userId={userId} userName={userName} />;
+  return <DashboardWorkspace userId={userId} userName={userName} />;
+}
+
+/** One Analytics and Reports section page (`/sales-crm/analytics/<section>`): the existing report, unchanged, at its own address. */
+export function AnalyticsSectionPage({ section }: { section: string }) {
+  const { user } = useAuth();
+  const userId = user?.id ?? "";
+  return <DashboardWorkspace key={`${userId}:${section}`} userId={userId} userName={user?.name ?? ""} routeSection={section} />;
+}
+
+function DashboardWorkspace({ userId, userName, routeSection }: { userId: string; userName: string; routeSection?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -54,7 +81,10 @@ function DashboardWorkspace({ userId, userName }: { userId: string; userName: st
   const allowed = access.sections.length > 0;
 
   // An unknown, retired (Data Health) or refused section never renders or loads: the first allowed one is used and the address corrected.
-  const section = resolveSection(params, access.sections);
+  // An Analytics page shows its own section or, when it is not part of the person's access, the forbidden notice (never a redirect).
+  const section: DashboardTab | null = routeSection !== undefined
+    ? (isAnalyticsSectionPath(routeSection) && access.sections.includes(routeSection) ? routeSection : null)
+    : resolveSection(params, access.sections);
   const reportSection = isReportSection(section) ? section : null;
   const overviewSources = useMemo(() => OVERVIEW_SOURCES.filter((source) => access.sections.includes(source)), [access.sections]);
   const filters = useMemo(() => {
@@ -68,12 +98,18 @@ function DashboardWorkspace({ userId, userName }: { userId: string; userName: st
   // Reset exists only for filters the person applied; the default date range the page fills in never counts.
   const showReset = hasExplicitFilters(params, defaultCalendarRange());
   useEffect(() => {
-    if (section && params.get("section") !== section) router.replace(`${pathname}?${writeDashboardParams(new URLSearchParams(params.toString()), { section }).toString()}`, { scroll: false });
-  }, [section, params, pathname, router]);
+    if (routeSection === undefined && section && params.get("section") !== section) router.replace(`${pathname}?${writeDashboardParams(new URLSearchParams(params.toString()), { section }).toString()}`, { scroll: false });
+  }, [routeSection, section, params, pathname, router]);
 
   const navigate = useCallback((next: URLSearchParams) => router.push(`${pathname}?${next.toString()}`, { scroll: false }), [router, pathname]);
   const current = () => new URLSearchParams(params.toString());
-  const setSection = (next: DashboardTab) => navigate(writeDashboardParams(current(), { section: next }));
+  const setSection = (next: DashboardTab) => {
+    if (routeSection === undefined) return navigate(writeDashboardParams(current(), { section: next }));
+    // Analytics pages: each section has its own address; the filters travel with the person.
+    const keep = current();
+    keep.delete("section");
+    if (isAnalyticsSectionPath(next)) router.push(analyticsSectionHref(next, keep.toString()), { scroll: false });
+  };
   const setFilters = (next: DashboardSectionFilters) => navigate(writeDashboardParams(current(), { filters: next }));
   const setGroupBy = (next: DashboardGroupBy) => navigate(writeDashboardParams(current(), { groupBy: next }));
   const setView = (next: Partial<DashboardView>) => navigate(writeView(current(), next));
@@ -128,6 +164,9 @@ function DashboardWorkspace({ userId, userName }: { userId: string; userName: st
     return () => window.removeEventListener("salescrm:refresh-dashboard", refresh);
   }, [refresh]);
 
+  if (routeSection !== undefined && !section) {
+    return <main className={styles.workspace}><ForbiddenPanel title="This report is not part of your Sales CRM access" message="Ask an administrator if you need access to this report." /></main>;
+  }
   if (!allowed || !section) {
     return <main className={styles.workspace}><ForbiddenPanel title="Dashboard is not part of your Sales CRM access" message="Ask an administrator if you need access to the Sales CRM." /></main>;
   }
@@ -182,8 +221,8 @@ function DashboardWorkspace({ userId, userName }: { userId: string; userName: st
       <header className={styles.hero}>
         <div className={styles.heroTop}>
           <div className={styles.heroTitle}>
-            <p className={styles.eyebrow}>Sales CRM</p>
-            <h1 className={styles.title}>Sales Analytics</h1>
+            <p className={styles.eyebrow}>{routeSection !== undefined ? "Analytics and Reports" : "Sales CRM"}</p>
+            <h1 className={styles.title}>{routeSection !== undefined ? SECTION_LABELS[section] : todaysDashboardHeading(userName)}</h1>
             <p className={styles.shareStatus} role={shareMessage && !shareMessage.ok ? "alert" : "status"}>{shareMessage?.text ?? ""}</p>
             <p className={styles.asOf} aria-live="polite">
               {section === "overview" ? "Each summary uses the same scope and filters as its report" : asOf ? `Data as of ${asOf}` : "Loading the latest data…"}
@@ -208,6 +247,12 @@ function DashboardWorkspace({ userId, userName }: { userId: string; userName: st
       {drill && allowed && <RecordsDialog request={drill} params={filters} userId={userId} canOpenLeads={links.leads} onClose={() => setDrill(null)} />}
     </main>
   );
+}
+
+/** The personal Dashboard's heading (2026-12-07): "<Name>'s Today's Dashboard". */
+export function todaysDashboardHeading(name: string): string {
+  const trimmed = name.trim();
+  return trimmed ? `${trimmed}'s Today's Dashboard` : "Today's Dashboard";
 }
 
 /** Fallback copy for browsers or embedded views that refuse the async clipboard: select the text and copy it. Throws if that fails too. */

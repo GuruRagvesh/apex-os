@@ -590,7 +590,7 @@
 .lead-mb-3 { margin-bottom: var(--space-3); }
 .lead-ml-2 { margin-left: var(--space-2); }
 .lead-text-sm { font-size: 0.75rem; }
-.lead-text-xs { font-size: 0.65rem; }
+.lead-text-xs { font-size: var(--crm-fs-r12, 0.65rem); }
 .lead-w-100 { width: 100px; }
 .lead-text-error { color: var(--color-error); }
 .lead-border-error { border-color: var(--color-error); }
@@ -659,7 +659,7 @@
 
 /* Lead Info Panel Redesign */
 .lead-panel-primary-border { border-top: 1px solid var(--color-border); }
-.lead-panel-avatar-lg { width: 48px; height: 48px; font-size: 1.2rem; }
+.lead-panel-avatar-lg { width: 48px; height: 48px; font-size: var(--crm-fs-r20, 1.2rem); }
 .lead-flex-1 { flex: 1; }
 .lead-panel-company-title { font-size: 1.25rem; margin: 0; }
 .lead-panel-stage-select { background-color: var(--color-bg-elevated); width: auto; min-width: 120px; }
@@ -728,7 +728,7 @@
 .lead-profile-identity .lead-avatar {
   width: 52px;
   height: 52px;
-  border-radius: 12px;
+  border-radius: var(--crm-r-in, 12px);
   border: 3px solid var(--color-surface);
   box-shadow: var(--shadow-md);
   margin-top: -26px;
@@ -804,7 +804,7 @@
   min-height: 56px;
   padding: 8px 10px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--crm-r-ctl, 8px);
   background: var(--color-bg-elevated);
   box-shadow: var(--shadow-sm);
 }
@@ -979,6 +979,7 @@
 .lead-action-item--danger { color: var(--color-error); }
 .lead-action-item--danger:hover:not(:disabled),
 .lead-action-item--danger:focus-visible { background-color: var(--color-danger-soft); }
+.lead-action-reason { margin: 0; padding: var(--space-1) var(--space-2); max-width: 220px; font-size: 12px; line-height: 16px; color: var(--color-text-secondary); }
 .lead-action-separator { height: 1px; margin: var(--space-1) 0; background: var(--color-border); flex: 0 0 auto; }
 
 /* Active / Archived switch and the read-only archived view */
@@ -1947,4 +1948,12 @@
 .lead-load-more-button {
   display: block;
   margin: var(--space-3, 0.75rem) auto 0;
+}
+
+/* TechnoEdge Green: Reject is the spec's destructive button — filled red, white text (Night Blue keeps its red outline). */
+:global(html[data-palette="green"]) .ownership-btn-reject,
+:global(html[data-palette="green"]) .ownership-btn-reject:hover {
+  background: var(--crm-destructive);
+  border-color: var(--crm-destructive);
+  color: #FFFFFF;
 }

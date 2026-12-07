@@ -7,6 +7,7 @@ import { SALES_CRM_LIFECYCLE_EVENTS, SalesCrmLifecycleEventCode, SalesCrmNotific
 import { copyFor, targetFor } from './sales-crm-notification-copy';
 import { SalesCrmNotificationService } from './sales-crm-notification.service';
 import { SalesCrmRecipientInput, SalesCrmRecipientResolverService } from './sales-crm-recipient-resolver.service';
+import { topicsForEvent } from './sales-crm-realtime-topics';
 
 export interface SalesCrmLifecycleInput extends Omit<SalesCrmRecipientInput, 'eventType'> {
   eventType: SalesCrmLifecycleEventCode;
@@ -63,6 +64,13 @@ export class SalesCrmEventsService {
     // and must not be dropped by the client's duplicate-id check.
     if (!envelopes.some((envelope) => envelope.userId === input.actorId)) {
       envelopes.push(this.notifications.actorEcho(input.actorId, sourceEventId, input.eventType));
+    }
+    if (topicsForEvent(input.eventType).includes('dashboard')) {
+      for (const userId of await this.recipients.dashboardObservers(tx, input)) {
+        if (!envelopes.some((envelope) => envelope.userId === userId)) {
+          envelopes.push(this.notifications.actorEcho(userId, sourceEventId, input.eventType));
+        }
+      }
     }
     return envelopes;
   }

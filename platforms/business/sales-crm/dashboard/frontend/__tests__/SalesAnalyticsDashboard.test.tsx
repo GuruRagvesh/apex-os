@@ -3,8 +3,8 @@ import * as path from "path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import SalesCrmDashboard from "../components/SalesCrmDashboard";
-import AnalyticsRedirect from "../components/AnalyticsRedirect";
+import SalesCrmDashboard, { AnalyticsSectionPage } from "../components/SalesCrmDashboard";
+import AnalyticsCatalogue from "../components/AnalyticsCatalogue";
 import { dashboardAccess } from "../lib/dashboard-access";
 import { FILTER_KEYS, legacyAnalyticsTarget, parseFilters, parseVisualGroupings, resetFilters, resolveSection, shareUrl, withRangeChoice, writeDashboardParams, writeVisualGrouping } from "../lib/dashboard-url";
 import { defaultCalendarRange } from "../components/DateRangePicker";
@@ -156,7 +156,17 @@ const payloadFor = (section: string): unknown =>
 const envelope = (section: string, data: unknown) => ({ section, snapshotAt: "2026-11-25T06:30:00.000Z", scopeLevel: "TEAM", range: { from: "2026-11-01", to: "2026-11-25", basis: "period", period: "month", month: null }, groupBy: "day", filters: {}, data });
 
 const heroOf = () => screen.getByRole("heading", { level: 1 }).closest("header") as HTMLElement;
-const renderPage = (ui = <SalesCrmDashboard />) => {
+/**
+ * Since 2026-12-07 the report sections live at /sales-crm/analytics/<section> and a report viewer's /sales-crm/dashboard is the
+ * Team Dashboard. This harness opens the section the old `?section=` address names on its new page, so the section behaviour
+ * below is still checked; an employee still gets their own Dashboard.
+ */
+function SectionHarness() {
+  const access = dashboardAccess(mockEntitlement);
+  if (!access.filters) return <SalesCrmDashboard />;
+  return <AnalyticsSectionPage section={resolveSection(mockParams, access.sections)} />;
+}
+const renderPage = (ui = <SectionHarness />) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 };
@@ -189,7 +199,8 @@ describe("role matrix in the page", () => {
     const hero = heroOf();
     for (const gone of [/Refresh/, /Export/, /^Import$/, /Quick Add/]) expect(within(hero).queryByRole("button", { name: gone })).toBeNull();
     expect(within(hero).getByRole("button", { name: /Share/ })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Sales Analytics");
+    // 2026-12-07: an employee's Dashboard is "<Name>'s Today's Dashboard"; a report page is titled with its section.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(role === "EMPLOYEE" ? "User One's Today's Dashboard" : "Leads & Follow-up");
   });
 
   it.each(["TEAM_LEAD", "MANAGER", "ADMIN", "SUPER_ADMIN"])("%s: Overview is the default tab and Share comes right after the last tab", async (role) => {
@@ -197,7 +208,8 @@ describe("role matrix in the page", () => {
     mockParams = new URLSearchParams();
     renderPage();
     expect(await screen.findByTestId("overview-summary")).toBeInTheDocument();
-    expect(replace).toHaveBeenCalledWith(expect.stringContaining("section=overview"), { scroll: false });
+    // The section is the page address now (/sales-crm/analytics/overview): no ?section= is ever written.
+    expect(replace.mock.calls.map((call) => String(call[0])).filter((url) => url.includes("section="))).toEqual([]);
     const nav = screen.getByRole("navigation", { name: "Report sections" });
     expect(within(nav).getByRole("button", { name: "Overview" })).toHaveAttribute("aria-current", "page");
     // Share is the next element after the tab row, in the same container: never before or between tabs.
@@ -227,14 +239,14 @@ describe("role matrix in the page", () => {
     expect(screen.getByText(/Your own leads and work, all time/)).toBeInTheDocument();
   });
 
-  it("a refused or unknown section is never requested: the first allowed section loads and the address is corrected", async () => {
+  it("a refused or unknown section is never requested: the first allowed section loads", async () => {
     mockEntitlement = entitle(ROLES.TEAM_LEAD);
     mockParams = new URLSearchParams("section=revenue");
     renderPage();
     await screen.findByText("Total Leads");
     // A Team Lead asking for Revenue gets Overview instead: only the sections they may open are requested, never Revenue or Trainers.
     expect(mockSection.mock.calls.map((call) => call[0])).toEqual(["leads-followup", "activity", "requirements-clients"]);
-    expect(replace).toHaveBeenCalledWith(expect.stringContaining("section=overview"), { scroll: false });
+    expect(replace.mock.calls.map((call) => String(call[0])).filter((url) => url.includes("section="))).toEqual([]);
   });
 
   it("without workspace access nothing is requested and the access panel shows", () => {
@@ -326,14 +338,13 @@ describe("URL-backed sections and filters", () => {
     expect(mockSection).toHaveBeenLastCalledWith("leads-followup", { ranges: defaultCalendarRange(), groupBy: "week" }, expect.anything());
   });
 
-  it("a legacy Data Health address does not crash: it opens Overview and the address is corrected", async () => {
+  it("a legacy Data Health address does not crash: it opens Overview", async () => {
     mockEntitlement = entitle(ROLES.MANAGER);
     mockParams = new URLSearchParams("section=data-health&source=Web");
     renderPage();
     expect(await screen.findByTestId("overview-summary")).toBeInTheDocument();
     expect(mockSection.mock.calls.map((call) => call[0])).not.toContain("data-health");
-    expect(replace).toHaveBeenCalledWith(expect.stringMatching(/section=overview/), { scroll: false });
-    expect(replace.mock.calls.at(-1)?.[0]).toContain("source=Web");
+    expect(replace.mock.calls.map((call) => String(call[0])).filter((url) => url.includes("section="))).toEqual([]);
     expect(screen.queryByText("Data Health")).toBeNull();
   });
 
@@ -345,16 +356,16 @@ describe("URL-backed sections and filters", () => {
     expect(screen.getByRole("button", { name: "Revenue" })).toHaveAttribute("aria-current", "page");
     // Going back changes only the address; the page follows it.
     mockParams = new URLSearchParams("section=activity");
-    rerender(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}><SalesCrmDashboard /></QueryClientProvider>);
+    rerender(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}><SectionHarness /></QueryClientProvider>);
     expect(await screen.findByRole("region", { name: "Activity headline figures" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Activity" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
     // Tabs and filters use push (a history entry each), never replace, so Back returns to the previous view.
     await userEvent.click(screen.getByRole("button", { name: "Leads & Follow-up" }));
-    expect(push).toHaveBeenLastCalledWith(expect.stringContaining("section=leads-followup"), { scroll: false });
+    expect(push).toHaveBeenLastCalledWith("/sales-crm/analytics/leads-followup", { scroll: false });
   });
 
-  it.each(["leads", "follow-up"])("a legacy section=%s address opens Leads & Follow-up and the address is corrected, keeping its filters", async (legacy) => {
+  it.each(["leads", "follow-up"])("a legacy section=%s address opens Leads & Follow-up and moves there, keeping its filters", async (legacy) => {
     mockEntitlement = entitle(ROLES.MANAGER);
     mockParams = new URLSearchParams(`section=${legacy}&source=Web`);
     renderPage();
@@ -362,8 +373,11 @@ describe("URL-backed sections and filters", () => {
     expect(screen.getByText("Completed On Time")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Leads & Follow-up" })).toHaveAttribute("aria-current", "page");
     expect(mockSection.mock.calls.map((call) => call[0])).toEqual(["leads-followup"]);
-    const corrected = new URLSearchParams(String(replace.mock.calls.at(-1)?.[0]).split("?")[1]);
-    expect(Object.fromEntries(corrected)).toEqual({ section: "leads-followup", source: "Web" });
+    // The old Dashboard address itself moves to the Analytics page, keeping its filters.
+    cleanup();
+    replace.mockClear();
+    renderPage(<SalesCrmDashboard />);
+    expect(replace).toHaveBeenLastCalledWith("/sales-crm/analytics/leads-followup?source=Web");
   });
 
   it("choosing a tab and a filter writes the address; filters reach the server as sent", async () => {
@@ -372,7 +386,7 @@ describe("URL-backed sections and filters", () => {
     await screen.findByText("Total Leads");
     expect(mockSection).toHaveBeenCalledWith("leads-followup", { personId: "u2", period: "week" }, expect.anything());
     await userEvent.click(screen.getByRole("button", { name: "Activity" }));
-    expect(push).toHaveBeenLastCalledWith(expect.stringMatching(/section=activity.*personId=u2|personId=u2.*section=activity/), { scroll: false });
+    expect(push).toHaveBeenLastCalledWith("/sales-crm/analytics/activity?personId=u2&period=week", { scroll: false });
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Source" })).not.toBeDisabled());
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Source" }), "Web");
     expect(push.mock.calls.at(-1)?.[0]).toContain("source=Web");
@@ -471,8 +485,9 @@ describe("URL-backed sections and filters", () => {
     expect(Object.fromEntries(resetFilters(writeDashboardParams(new URLSearchParams("x=1"), { section: "leads", filters: { stage: "Level 1" }, groupBy: "month" })))).toEqual({ x: "1", section: "leads", groupBy: "month" });
     expect(FILTER_KEYS).not.toContain("section");
     const manager = dashboardAccess(entitle(ROLES.MANAGER));
-    expect(legacyAnalyticsTarget(new URLSearchParams("view=managers&from=2026-11-01&to=2026-11-10"), manager)).toBe("/sales-crm/dashboard?section=leads-followup&from=2026-11-01&to=2026-11-10");
-    expect(legacyAnalyticsTarget(new URLSearchParams("view=lifecycle&from=bad"), manager)).toBe("/sales-crm/dashboard?section=leads-followup");
+    expect(legacyAnalyticsTarget(new URLSearchParams("view=managers&from=2026-11-01&to=2026-11-10"))).toBe("/sales-crm/analytics/leads-followup?from=2026-11-01&to=2026-11-10");
+    expect(legacyAnalyticsTarget(new URLSearchParams("view=lifecycle&from=bad"))).toBe("/sales-crm/analytics/leads-followup");
+    expect(legacyAnalyticsTarget(new URLSearchParams(""))).toBeNull();
     // Retired tab keys map to their replacement; one with none falls back to the first allowed tab.
     expect(resolveSection(new URLSearchParams("section=leads"), manager.sections)).toBe("leads-followup");
     expect(resolveSection(new URLSearchParams("section=follow-up"), manager.sections)).toBe("leads-followup");
@@ -480,7 +495,6 @@ describe("URL-backed sections and filters", () => {
     expect(manager.sections).toEqual(["overview", "leads-followup", "activity", "requirements-clients", "revenue", "trainers"]);
     expect(dashboardAccess(entitle(ROLES.TEAM_LEAD)).sections).toEqual(["overview", "leads-followup", "activity", "requirements-clients"]);
     expect(dashboardAccess(entitle(ROLES.EMPLOYEE)).sections).toEqual(["dashboard"]);
-    expect(legacyAnalyticsTarget(new URLSearchParams("view=managers&from=2026-11-01&to=2026-11-10"), dashboardAccess(entitle(ROLES.EMPLOYEE)))).toBe("/sales-crm/dashboard?section=dashboard");
   });
 });
 
@@ -638,7 +652,7 @@ describe("Overview (report viewers)", () => {
     const nav = screen.getByRole("navigation", { name: "Report sections" });
     expect(within(nav).getAllByRole("button").filter((b) => !/sections$/.test(b.getAttribute("aria-label") ?? "")).map((b) => b.textContent)).toEqual(["Overview", "Leads & Follow-up", "Activity", "Requirements & Clients", "Revenue", "Trainers"]);
     await userEvent.click(within(nav).getByRole("button", { name: "Activity" }));
-    expect(push).toHaveBeenLastCalledWith(expect.stringContaining("section=activity"), { scroll: false });
+    expect(push).toHaveBeenLastCalledWith(expect.stringMatching(new RegExp("^/sales-crm/analytics/activity([?]|$)")), { scroll: false });
   });
 
   it("a filter change asks every source again with the new filter and updates the figures", async () => {
@@ -646,7 +660,7 @@ describe("Overview (report viewers)", () => {
     await waitFor(() => expect(valueOf(summary, "calls")).toBe("4"));
     mockSection.mockImplementation(async (section: string) => envelope(section, section === "activity" ? { ...activity, kpis: { ...activity.kpis, calls: 9 } } : payloadFor(section)));
     mockParams = new URLSearchParams("section=overview&stage=Level 1");
-    view.rerender(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}><SalesCrmDashboard /></QueryClientProvider>);
+    view.rerender(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}><SectionHarness /></QueryClientProvider>);
     await waitFor(() => expect(valueOf(screen.getByTestId("overview-summary"), "calls")).toBe("9"));
     expect(mockSection).toHaveBeenCalledWith("activity", { stage: "Level 1", ranges: defaultCalendarRange() }, expect.anything());
   });
@@ -1317,7 +1331,6 @@ describe("restructured sections (2026-11-30)", () => {
     await screen.findByTestId("overview-summary");
     expect(screen.queryByRole("button", { name: "Trainers" })).toBeNull();
     expect(mockSection.mock.calls.map((call) => call[0])).not.toContain("trainers");
-    expect(replace).toHaveBeenCalledWith(expect.stringContaining("section=overview"), { scroll: false });
   });
 
   it("Trainers for a manager: pool figures (company-wide, said so) and trainer selection; no rate or contact field", async () => {
@@ -1350,19 +1363,44 @@ describe("restructured sections (2026-11-30)", () => {
 });
 
 describe("legacy Analytics route and navigation", () => {
-  it("the old address redirects to the matching Dashboard section", () => {
-    mockEntitlement = entitle(ROLES.MANAGER);
+  it("the old Analytics address redirects to the matching Analytics page", () => {
+    mockEntitlement = entitle([...ROLES.MANAGER, "dashboard.reports.view"]);
     mockParams = new URLSearchParams("view=lifecycle");
-    renderPage(<AnalyticsRedirect />);
-    expect(replace).toHaveBeenCalledWith("/sales-crm/dashboard?section=leads-followup");
+    renderPage(<AnalyticsCatalogue />);
+    expect(replace).toHaveBeenCalledWith("/sales-crm/analytics/leads-followup");
   });
 
-  it("Analytics is gone from the menu, the top bar and the shared nav list; the interactive page code is gone", () => {
+  it("the old Dashboard section address moves to its Analytics page with its filters (no loop: the target has no section key)", () => {
+    mockEntitlement = entitle(ROLES.MANAGER);
+    mockParams = new URLSearchParams("section=leads&source=Web&groupBy=week&bogus=1");
+    renderPage(<SalesCrmDashboard />);
+    const target = String(replace.mock.calls.at(-1)?.[0]);
+    expect(target.startsWith("/sales-crm/analytics/leads-followup?")).toBe(true);
+    const query = new URLSearchParams(target.split("?")[1]);
+    expect(query.get("source")).toBe("Web");
+    expect(query.get("groupBy")).toBe("week");
+    expect(query.has("section")).toBe(false);
+    expect(query.has("bogus")).toBe(false);
+  });
+
+  it("an employee keeps their own Dashboard and cannot open the catalogue", async () => {
+    mockEntitlement = entitle(ROLES.EMPLOYEE);
+    mockParams = new URLSearchParams("view=lifecycle");
+    renderPage(<AnalyticsCatalogue />);
+    expect(screen.getByText("Analytics and Reports is not part of your Sales CRM access")).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("the menu shows Analytics and Reports below Deals (Manager and above); the old interactive Analytics page code stays gone", () => {
     const root = path.join(__dirname, "../../..");
     const read = (...parts: string[]) => fs.readFileSync(path.join(root, ...parts), "utf8");
-    expect(read("shell", "frontend", "lib", "crm-routes.ts")).not.toMatch(/label: 'Analytics'/);
-    expect(read("shell", "frontend", "components", "Topbar.tsx")).not.toMatch(/'\/sales-crm\/analytics'/);
-    expect(read("shell", "frontend", "components", "Sidebar.tsx")).not.toMatch(/'\/sales-crm\/analytics'/);
+    const routes = read("shell", "frontend", "lib", "crm-routes.ts");
+    expect(routes).not.toMatch(/label: 'Analytics'/);
+    const hrefs = [...routes.matchAll(/href: '([^']+)'/g)].map((m) => m[1]);
+    expect(hrefs[hrefs.indexOf("/sales-crm/deals") + 1]).toBe("/sales-crm/analytics");
+    expect(routes).toContain("{ href: '/sales-crm/analytics', label: 'Analytics and Reports', anyOf: ['dashboard.reports.view'], migrated: true }");
+    expect(read("shell", "frontend", "components", "Topbar.tsx")).toContain("'/sales-crm/analytics': 'Analytics and Reports'");
+    expect(read("shell", "frontend", "components", "Sidebar.tsx")).toContain("'/sales-crm/analytics': BarChart3");
     expect(read("shared", "shared", "constants", "constants.ts")).not.toMatch(/\/sales-crm\/analytics/);
     for (const gone of ["AnalyticsWorkspace.tsx", "SalesCrmAnalytics.tsx", "DashboardGrid.tsx", "ReportsView.tsx"]) expect(fs.existsSync(path.join(root, "analytics", "frontend", "components", gone))).toBe(false);
   });

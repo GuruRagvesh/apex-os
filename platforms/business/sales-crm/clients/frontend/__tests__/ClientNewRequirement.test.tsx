@@ -141,14 +141,17 @@ describe("Client page: New requirement", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("focus enters the dialog, Escape closes it, and focus returns to the button", async () => {
+  it("focus enters the dialog, Escape keeps it open, × closes it, and focus returns to the button", async () => {
     const user = userEvent.setup();
     renderWithQuery(<ClientDetail />);
     const opener = await screen.findByRole("button", { name: /New requirement/ });
     await user.click(opener);
     const dialog = screen.getByRole("dialog", { name: "New requirement" });
     expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    // A form dialog keeps what was typed: Escape does nothing, only × or Cancel close it.
     await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });

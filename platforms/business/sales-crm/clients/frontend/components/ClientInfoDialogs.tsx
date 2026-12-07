@@ -18,7 +18,7 @@ const closeFooter = (onClose: () => void) => (
 export function ClientLocationsDialog({ locations, onClose }: { locations: readonly string[]; onClose: () => void }) {
   const list = uniqueLocations(locations);
   return (
-    <CrmDialog id="client-locations" title="Client locations" onClose={onClose} requiredAction="clients.view" footer={closeFooter(onClose)}>
+    <CrmDialog id="client-locations" title="Client locations" onClose={onClose} kind="info" requiredAction="clients.view" footer={closeFooter(onClose)}>
       {list.length === 0 ? (
         <p className={styles["clients-muted"]}>No locations recorded.</p>
       ) : (
@@ -44,7 +44,7 @@ export function ClientContactsDialog({ clientId, userId, onClose }: { clientId: 
     queryFn: ({ signal }) => salesCrmClientsApi.contacts(clientId, signal),
   });
   return (
-    <CrmDialog id="client-contacts" title="Contacts" subtitle="People at this company, primary contact first" onClose={onClose} requiredAction="clients.view" footer={closeFooter(onClose)}>
+    <CrmDialog id="client-contacts" title="Contacts" subtitle="People at this company, primary contact first" onClose={onClose} kind="info" requiredAction="clients.view" footer={closeFooter(onClose)}>
       {query.isPending && <p role="status">Loading contacts…</p>}
       {query.isError && <div role="alert" className={`${ui["ui-notice"]} ${ui["ui-notice-error"]}`}>{classifyCrmError(query.error).message}</div>}
       {query.data && query.data.length === 0 && <p className={styles["clients-muted"]}>No contacts recorded.</p>}
@@ -71,7 +71,7 @@ export function ClientContactsDialog({ clientId, userId, onClose }: { clientId: 
 export function ClientTrainersDialog({ trainers, onClose }: { trainers: ClientTrainerMapping[]; onClose: () => void }) {
   const canOpenTrainers = (useSalesCrmAccess((state) => state.entitlement?.actions) ?? []).includes("trainers.view");
   return (
-    <CrmDialog id="client-trainers" title="Empanelled trainers" onClose={onClose} requiredAction="clients.view" footer={closeFooter(onClose)}>
+    <CrmDialog id="client-trainers" title="Empanelled trainers" onClose={onClose} kind="info" requiredAction="clients.view" footer={closeFooter(onClose)}>
       {trainers.length === 0 ? (
         <p className={styles["clients-muted"]}>No trainers are empanelled with this client.</p>
       ) : (

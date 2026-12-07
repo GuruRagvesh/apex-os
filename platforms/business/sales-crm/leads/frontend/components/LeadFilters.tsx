@@ -19,7 +19,15 @@ interface LeadFiltersProps {
 const STAGE_CHOICES = Object.keys(STAGE_FORMS).filter((key) => key !== "Custom");
 
 export default function LeadFilters({ filters, setFilters, onClear, assignableUsers, overdueOnly = false, onToggleOverdue, extraSources = [] }: LeadFiltersProps) {
-  const hasActiveFilters = filters.owner || filters.stage || filters.stages?.length || filters.source || filters.alert || filters.dateFrom || filters.kpi || overdueOnly;
+  const hasActiveFilters = filters.owner || filters.stage || filters.stages?.length || filters.source || filters.alert || filters.dateFrom || filters.kpi || overdueOnly
+    || filters.inScope || filters.createdFrom || filters.overdueFollowups;
+  // Filters that arrive from a team Dashboard card: shown as chips so they are visible, and each can be cleared on its own.
+  type Chip = { key: string; label: string; clear: Partial<LeadFilterState> };
+  const chips = ([
+    filters.inScope ? { key: "inScope", label: "Leads in your scope", clear: { inScope: undefined } } : null,
+    filters.createdFrom && filters.createdTo ? { key: "created", label: filters.createdFrom === filters.createdTo ? `Created on ${filters.createdFrom}` : `Created ${filters.createdFrom} to ${filters.createdTo}`, clear: { createdFrom: undefined, createdTo: undefined } } : null,
+    filters.overdueFollowups ? { key: "overdueFollowups", label: "With an overdue follow-up", clear: { overdueFollowups: undefined } } : null,
+  ] as Array<Chip | null>).filter((chip): chip is Chip => chip !== null);
   const ownerOptions = assignableUsers ?? [];
   const baseSources = ["LinkedIn", "Referral", "Website", "Conference", "Email Campaign", "Direct", "Organic Search", "Trade Show"];
   const sourceChoices = Array.from(new Set([...baseSources, ...extraSources.filter(Boolean)]));
@@ -72,6 +80,19 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
           <span>Overdue follow-ups only</span>
         </label>
       )}
+
+      {chips.map((chip) => (
+        <button
+          key={chip.key}
+          type="button"
+          className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`}
+          data-testid={`lead-filter-chip-${chip.key}`}
+          aria-label={`Remove filter: ${chip.label}`}
+          onClick={() => setFilters({ ...filters, ...chip.clear })}
+        >
+          {chip.label} ×
+        </button>
+      ))}
 
       {hasActiveFilters && (
         <button

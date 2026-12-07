@@ -43,6 +43,7 @@ export default function ConfirmModal({
       id={id}
       title={title}
       onClose={onCancel}
+      kind="confirm"
       className={styles["settings-confirm-modal"]}
       footer={
         <>

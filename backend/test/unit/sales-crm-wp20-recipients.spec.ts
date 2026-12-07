@@ -41,6 +41,7 @@ function build(world: World) {
         expect(where.isSystemAccount).toBe(false);
         const eligible = (u: any) => u.active !== false && !u.system;
         if (where.id) return where.id.in.filter((id: string) => world.users[id] && eligible(world.users[id])).map((id: string) => ({ id }));
+        if (where.salesCrmMember) return Object.entries(world.users).filter(([, u]) => eligible(u)).map(([id]) => ({ id }));
         expect(where.salesCrmAccessProfile).toEqual({ is: { endedAt: null } });
         return Object.entries(world.users).filter(([, u]) => eligible(u) && u.profile !== false).map(([id]) => ({ id }));
       }),
@@ -178,7 +179,7 @@ function chain(recipients: string[]) {
     },
   };
   const audit = { record: jest.fn(async () => undefined) };
-  const resolver = { resolve: jest.fn(async () => recipients) };
+  const resolver = { dashboardObservers: jest.fn(async () => []), resolve: jest.fn(async () => recipients) };
   const realtime = { deliver: jest.fn() };
   const notifications = new SalesCrmNotificationService(realtime as any);
   return { events: new SalesCrmEventsService(audit as any, resolver as any, notifications), tx, rows, audit, resolver, realtime, notifications };
@@ -309,5 +310,22 @@ describe('WP-20 S2 navigation targets', () => {
     expect(tabs).toContain('queryTab === "followup"');
     const screen = fs.readFileSync(path.join(__dirname, '../../../platforms/business/sales-crm/leads/frontend/screens/SalesCrmLeads.tsx'), 'utf8');
     expect(screen).toContain('searchParams.get("leadId")');
+  });
+});
+
+
+describe('Live dashboard observers are separate from notification recipients', () => {
+  it('refreshes only workspace-enabled dashboard viewers with scoped leads, including profile-less administrators', async () => {
+    const { resolver, tx, access } = build({ users: {
+      manager: { actions: ['dashboard.analytics.view'] },
+      admin: { actions: ['dashboard.analytics.view'], profile: false },
+      out: { actions: ['dashboard.analytics.view'] },
+      employee: { actions: ['leads.view'] },
+      denied: { actions: ['dashboard.analytics.view'], access: false },
+      inactive: { actions: ['dashboard.analytics.view'], active: false },
+    }, scope: new Set(['manager:l1', 'admin:l1', 'employee:l1', 'denied:l1']) });
+    expect(await resolver.dashboardObservers(tx, { eventType: 'lead.activity_added', actorId: 'employee', leadId: 'l1' })).toEqual(['manager', 'admin']);
+    expect(access.buildLeadWhereForUser).toHaveBeenCalledWith({}, expect.objectContaining({ id: 'manager' }), { includeGrants: false });
+    expect(tx.user.findMany.mock.calls[0][0].where).toMatchObject({ isActive: true, isSystemAccount: false, salesCrmMember: { is: { state: 'ACTIVE' } } });
   });
 });

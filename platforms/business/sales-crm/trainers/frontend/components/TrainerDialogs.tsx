@@ -16,7 +16,7 @@ const closeFooter = (onClose: () => void) => (
 /** The full list behind a "+N more" on a tag block. */
 export function TrainerTagsDialog({ title, tags, onClose }: { title: string; tags: readonly string[]; onClose: () => void }) {
   return (
-    <CrmDialog id="trainer-tags" title={title} onClose={onClose} requiredAction="trainers.view" footer={closeFooter(onClose)}>
+    <CrmDialog id="trainer-tags" title={title} onClose={onClose} kind="info" requiredAction="trainers.view" footer={closeFooter(onClose)}>
       {tags.length === 0 ? <p className={styles["trainers-muted"]}>Nothing recorded.</p> : (
         <div className={styles["trainers-tags"]}>{tags.map((tag) => <span key={tag} className={styles["trainers-tag"]}>{tag}</span>)}</div>
       )}

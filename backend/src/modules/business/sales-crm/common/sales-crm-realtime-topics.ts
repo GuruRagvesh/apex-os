@@ -27,9 +27,9 @@ export const SALES_CRM_ENTITY_TOPICS: Readonly<Record<SalesCrmLifecycleEntity, r
 
 /** Per-code topics where the plan's catalogue (section 6) differs from the entity default. */
 const EVENT_TOPICS: Partial<Record<SalesCrmLifecycleEventCode, readonly SalesCrmTopic[]>> = {
-  'lead.transferred': ['leads', 'lead-owners'],
-  'lead.owner_changed': ['leads', 'lead-owners'],
-  'lead.communication_logged': ['leads', 'communications'],
+  'lead.transferred': ['leads', 'lead-owners', 'dashboard', 'analytics'],
+  'lead.owner_changed': ['leads', 'lead-owners', 'dashboard', 'analytics'],
+  'lead.communication_logged': ['leads', 'communications', 'dashboard'],
   'requirement.received': ['requirements', 'leads', 'dashboard'],
   'requirement.matched': ['requirements'],
   'requirement.unmatched': ['requirements'],
@@ -41,7 +41,7 @@ const EVENT_TOPICS: Partial<Record<SalesCrmLifecycleEventCode, readonly SalesCrm
   'requirement.client_po_added': ['requirements', 'deals'],
   'requirement.trainer_po_added': ['requirements', 'deals'],
   'requirement.sourcing_lead_changed': ['requirements'],
-  'import.completed': ['leads', 'database'],
+  'import.completed': ['leads', 'database', 'dashboard', 'analytics'],
 };
 
 /** Topics for a lifecycle code: a fresh array, always inside the vocabulary. */

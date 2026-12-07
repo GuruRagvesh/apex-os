@@ -43,6 +43,8 @@ import { DashboardController } from './dashboard/dashboard.controller';
 import { DashboardService } from './dashboard/dashboard.service';
 import { DashboardSectionsController } from './dashboard/dashboard-sections.controller';
 import { DashboardSectionsService } from './dashboard/dashboard-sections.service';
+import { TeamDashboardController } from './dashboard/team-dashboard.controller';
+import { TeamDashboardService } from './dashboard/team-dashboard.service';
 import { DealsController } from './deals/deals.controller';
 import { DealsService } from './deals/deals.service';
 import { TrainerChildrenService } from './trainers/trainer-children.service';
@@ -98,7 +100,7 @@ const CLIENT_PROVIDERS = [
 
 const DEAL_PROVIDERS = [DealsService];
 
-const DASHBOARD_PROVIDERS = [DashboardService, DashboardSectionsService];
+const DASHBOARD_PROVIDERS = [DashboardService, DashboardSectionsService, TeamDashboardService];
 const ANALYTICS_PROVIDERS = [AnalyticsService];
 const IMPORT_EXPORT_PROVIDERS = [SalesCrmImportFileParser, SalesCrmImportsService, SalesCrmExportsService];
 const SETTINGS_PROVIDERS = [CrmConfigurationService, CompanyProfileService, TemplatesService, AuditReaderService];
@@ -107,7 +109,7 @@ const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, 
 
 @Module({
   imports: [SalesCrmAccessModule, SalesCrmCommonModule, SalesCrmMasterDataModule, UploadsModule, forwardRef(() => NotificationsModule)],
-  controllers: [LeadsController, LeadOwnersController, DatabaseLinkedDataController, FollowupsController, ClientsController, TrainersController, SourcingController, RequirementFilesController, DealsController, DashboardController, DashboardSectionsController, RequirementsController, SalesCrmImportsController, SalesCrmExportsController, SettingsController, TemplatesController, AuditController, CommunicationsController, CommunicationStatusController],
+  controllers: [LeadsController, LeadOwnersController, DatabaseLinkedDataController, FollowupsController, ClientsController, TrainersController, SourcingController, RequirementFilesController, DealsController, DashboardController, DashboardSectionsController, TeamDashboardController, RequirementsController, SalesCrmImportsController, SalesCrmExportsController, SettingsController, TemplatesController, AuditController, CommunicationsController, CommunicationStatusController],
   providers: [DatabaseLinkedDataService, ...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS, ...REQUIREMENT_PROVIDERS, ...DEAL_PROVIDERS, ...DASHBOARD_PROVIDERS, ...ANALYTICS_PROVIDERS, ...IMPORT_EXPORT_PROVIDERS, ...SETTINGS_PROVIDERS, ...COMMUNICATION_PROVIDERS, SalesCrmNotificationVisibilityProvider],
   // Later work packages (clients, requirements) build on these.
   exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService, SalesCrmExportsService],
