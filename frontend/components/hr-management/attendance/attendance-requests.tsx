@@ -7,12 +7,13 @@
 // work from home.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GRANTED_STATUS_OPTIONS, type GrantedAttendanceStatus } from '../../attendance/review-queue-api';
+import { isNotOfficialRefusal, notOfficialText } from '../../attendance/review-queue-presentation';
 import { TransferDialog, type TransferApi } from './attendance-transfer';
 import type { RequestFilters } from './attendance-api';
 import type { RequestRow, RequestsData } from './attendance-types';
 import { DASH, Empty, cx, dayMonth, fullDate, initials } from './attendance-ui';
 import { IconCalendar, Info } from '../people/people-ui';
-import { httpCode, httpMessage, httpStatus } from '../http-error';
+import { httpMessage, httpStatus } from '../http-error';
 
 const RT: Record<RequestRow['kind'], [string, string, string]> = {
   cor: ['Attendance correction', '#E7F4EE', '#054A37'],
@@ -43,9 +44,10 @@ export const NOT_APPLIED_TEXT =
 
 function errorText(e: unknown, row: RequestRow, action: 'ok' | 'no'): string {
   const status = httpStatus(e);
-  // The server refuses with this code when the day cannot be made official
-  // (setup missing, exempt, or not employed); its message says which.
-  if (httpCode(e) === 'ATTENDANCE_NOT_OFFICIAL') return httpMessage(e) ?? NOT_APPLIED_TEXT;
+  // The server refuses with this code (409) when the day cannot be made
+  // official: setup incomplete, not employed, or exempt. The request stays
+  // pending; the same words as the Attendance Console.
+  if (isNotOfficialRefusal(e)) return notOfficialText(row.name, row.forLabel);
   // Until that refusal is deployed the same cases fail on the server, so a
   // server failure on approving a correction gets the plain explanation.
   if (status !== undefined && status >= 500) return row.kind === 'cor' && action === 'ok' ? NOT_APPLIED_TEXT : 'Could not save the decision. Try again.';

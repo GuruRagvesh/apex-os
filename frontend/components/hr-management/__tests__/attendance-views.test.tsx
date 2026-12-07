@@ -109,13 +109,20 @@ describe('Attendance requests', () => {
     expect(within(dialog).queryByText(/internal server error/i)).not.toBeInTheDocument();
   });
 
-  it("the server's refusal for a day that cannot be made official is shown as it says it", async () => {
-    const refusal = Object.assign(new Error('Attendance does not apply to this employee on 2026-11-04, so there is no attendance day to correct.'), {
+  it('a day that cannot be made official (409 ATTENDANCE_NOT_OFFICIAL) is explained in plain words, with the person and the day', async () => {
+    const cor = FX.requests.rows.find((r) => r.kind === 'cor' && r.canDecide)!;
+    const refusal = Object.assign(new Error('Attendance setup for this employee on 2026-11-04 is incomplete.'), {
       status: 409,
       code: 'ATTENDANCE_NOT_OFFICIAL',
     });
     const dialog = await approveCorrection(refusal);
-    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Attendance does not apply to this employee on 2026-11-04'));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(
+        `This day can't be decided yet: ${cor.name}'s attendance setup is incomplete for ${cor.forLabel}, or they weren't employed or are exempt. Fix the setup, then decide again.`,
+      ),
+    );
+    // Still pending: the dialog stays open with Approve available to try again after the setup is fixed.
+    expect(within(dialog).getByRole('button', { name: 'Approve' })).toBeEnabled();
   });
 
   it('a status correction needs "Status to grant" (Present or Half Day) before it is approved', async () => {
