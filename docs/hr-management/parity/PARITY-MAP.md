@@ -47,11 +47,11 @@ Rule applied (owner's written default): build it when an existing endpoint and t
 | Console 38 | Evaluate / finalize a day | **Deferred → HR Attendance follow-up** | No UI exists today; the scheduled evaluation is unchanged. |
 | Inventory 19 | Import workbook | **Deferred → Assets import (later)** | Existing endpoints are admin-only with their own preview flow; the old screen stays in the code, hidden behind the retirement switch. |
 | Inventory 23 | Edit an allocation with reason | **Deferred → Assets follow-up** | Possible with the existing endpoint, but not built tonight; old code kept. |
-| Inventory 27 | Send again / cancel a waiting form | **Deferred → Assets forms builder** | Belongs to the forms builder, which needs the schema migration (not applied on staging tonight). |
+| Inventory 27 | Send again / cancel a waiting form | **Deferred → Assets forms builder** | Belongs to the forms builder, which needs the schema migration (not applied on staging tonight). **Correction (7 Dec 2026): still reachable with the switch on** from the asset ticket page `/tickets/:id` (asset-ticket-panel.tsx `OpenAssetForm`, `manage={data.canSendForms}`), which is not retired. Only the Inventory Forms-tab entry is lost. |
 | Inventory 31 | Employee asks for one more asset | **Home: My assets → Request new** | Same ticket endpoint the employee already uses; no separate action needed. |
 | Inventory 33 | Automatic form reminders | **No UI needed** | The server reminder job keeps running unchanged. |
 | Inventory 34 | Who issues assets | **Issuer = the signed-in person** | The allocation flow already records who acted; no issuer list. |
-| Inventory 37 | Partial approval and extra items on a ticket | **Deferred → Assets follow-up** | Existing endpoint, but its UI lives on the retired Inventory page; kept in code, hidden. |
+| Inventory 37 | Partial approval and extra items on a ticket | **Home: the asset ticket page `/tickets/:id`** | **Correction (7 Dec 2026):** the UI is not on the Inventory page. It is on `/tickets/:id` (asset-ticket-panel.tsx: "Partially approve" and the extra-items decision), which is not retired, so it stays reachable with the switch on for admins and asset-ticket handlers. Only the Inventory Requests-list link to the ticket is lost. |
 
 
 ## How to read this
@@ -191,7 +191,7 @@ New home: the HR Assets tab (not built) and My assets (not built). Permission to
 | 24 | **Resolve an unclear record** (still held, returned, reassign, vendor, scrapped; note required) | **NO HOME** | n/a | n/a | asset-records.service.spec — **HOME: "Resolve" on flagged register rows, existing endpoint** |
 | 25 | Asset forms list | Requests & movements → Asset forms (different statuses) | Partly | HR/admin yes | none |
 | 26 | Send asset form (assign/handover, emailed, employee fills in online) | "+ New asset forms" builder (print or save; no email, no online fill-in) | **No** (different model) | yes | asset-forms.service.spec — **HOME: forms builder + My assets** |
-| 27 | Send again / cancel a waiting form | **NO HOME** | n/a | n/a | asset-forms.service.spec (cancel) — **HOME: forms builder + My assets (to confirm: resend/cancel)** |
+| 27 | Send again / cancel a waiting form | **Still on `/tickets/:id`** (asset ticket panel, not retired); lost only from the Inventory Forms tab | Yes | yes (HR flag or admin) | asset-forms.service.spec (cancel) — **HOME: forms builder + My assets (to confirm: resend/cancel)** |
 | 28 | Employee fills in and submits a form online | **NO HOME** (design uses paper and a signature) | n/a | n/a | asset-forms.service.spec — **HOME: My assets (online form)** |
 | 29 | HR review of a submitted form (assign/reject items; link or register unknown items) | **NO HOME** | n/a | n/a | asset-forms.service.spec — **HOME: forms builder (review)** |
 | 30 | HR check-in of a handover (condition, send for repair) | Partial: "Handed over" plus the paper "Received by HR" box | Partly | yes | asset-forms.service.spec |
@@ -201,7 +201,7 @@ New home: the HR Assets tab (not built) and My assets (not built). Permission to
 | 34 | Who issues assets (issuer list) | **NO HOME** (hard-coded in the design) | n/a | n/a | none — **Open: not decided (who issues assets)** |
 | 35 | Requests list with waiting badge | Open requests (red after 3 days) | Partly (stage fields) | **No** (HR excluded today) | assets.service.spec |
 | 36 | Approve/reject requests (old rows; tickets via decide) | Approve / Reject in-row | Yes (two endpoints) | No | asset-tickets.service.spec |
-| 37 | Partial approval and extra items on a ticket | **NO HOME** | Yes | | asset-tickets.service.spec — **Open: not decided (partial approval / extra items)** |
+| 37 | Partial approval and extra items on a ticket | **`/tickets/:id`** (asset ticket panel, not retired; it never lived on the Inventory page) | Yes | yes (admin or asset-ticket handler) | asset-tickets.service.spec |
 | 38 | Rentals list per item and month | Analytics only; **the list has NO HOME** | No | n/a | none — **Deferred → later Assets addition (rentals)** |
 | 39 | Mark rent paid; edit a rental | **NO HOME** | n/a | n/a | assets.service.spec — **Deferred → later Assets addition (rentals)** |
 | 40 | Mobile & SIM list (plan, amount, due) | **NO HOME** (just asset types) | n/a | n/a | none — **Deferred → later Assets addition (Mobile & SIM)** |
