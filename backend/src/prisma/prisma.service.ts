@@ -72,10 +72,37 @@ export const retryReadOnDroppedConnection: Prisma.Middleware = async (params, ne
   }
 };
 
+/**
+ * Memory budget for the database client. Staging (512 MB) ran out of memory
+ * after #231: the query engine keeps a prepared copy of every distinct query
+ * on every pooled connection, and the default pool size follows the CPU count.
+ * Five connections with the per-connection statement cache off measured about
+ * 35-60 MB lower at peak under the same load (docs/analytics-audit/07-memory.md).
+ * A value already present in DATABASE_URL always wins, so an operator can
+ * raise either one without a code change.
+ */
+export const DATABASE_MEMORY_DEFAULTS = { connection_limit: '5', statement_cache_size: '0' } as const;
+
+export function databaseUrlWithMemoryDefaults(raw: string | undefined): string | undefined {
+  if (!raw) return raw;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return raw; // Prisma reports an unusable URL itself, as before.
+  }
+  if (url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') return raw;
+  for (const [key, value] of Object.entries(DATABASE_MEMORY_DEFAULTS)) {
+    if (!url.searchParams.has(key)) url.searchParams.set(key, value);
+  }
+  return url.toString();
+}
+
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   constructor() {
-    super();
+    const url = databaseUrlWithMemoryDefaults(process.env.DATABASE_URL);
+    super(url ? { datasources: { db: { url } } } : undefined);
     this.$use(retryReadOnDroppedConnection);
     this.$use(excludeSystemAccounts);
   }
