@@ -153,7 +153,15 @@ itself is proven:
 npm ci --include=dev && npm run backend:verify-deployment-layout -- --prebuild && npm run backend:verify-module-identity && npm --prefix backend run build && npm run backend:verify-deployment-layout -- --postbuild
 ```
 
-## 6. Node version — unresolved prerequisite
+## 6. Node version
+
+**Update, 7 Dec 2026 (owner decision):** Node is pinned to 26.14.0, the version
+Render resolved in the staging deploy log of 7 Dec 2026 (Node 26 is the current
+LTS since 28 Oct 2026). `.nvmrc` holds it, CI reads it through
+`node-version-file`, and `backend/package.json` `engines` names the same version,
+so Render keeps building with it. CI previously ran Node 20 (20.20.2). The
+original note follows.
+
 
 **No Node version is pinned anywhere in this repository.** There is no
 `engines` field, no `.nvmrc`, and no `NODE_VERSION` environment variable in
