@@ -30,3 +30,6 @@ export const MAX_MONTHS = 120;
 
 /** How far back the monthly register can step (design: seven months back). */
 export const MONTHLY_BACK_MONTHS = 7;
+
+/** Analytics builds one monthly attendance report per month in range; this many at a time. */
+export const REPORT_MONTHS_AT_ONCE = 3;

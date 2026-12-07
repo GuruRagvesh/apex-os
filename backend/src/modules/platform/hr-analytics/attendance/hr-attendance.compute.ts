@@ -6,8 +6,13 @@
  * Rules (owner decisions of 4 Dec 2026, step 1 audit):
  *  - One day rule: classifyDay() from the insights Attendance page, the same
  *    rules the console and the monthly report use. Nothing is re-evaluated.
- *  - Attendance % = (days in + half days ÷ 2) ÷ working days. Target from
- *    ATTENDANCE_TARGET_PCT, marked "to confirm".
+ *  - Analytics tiles and trend (owner decision of 7 Dec 2026): read the
+ *    monthly attendance report's daily rows (addReportDay), the same rows the
+ *    monthly register and the downloaded file show. Attendance % is the
+ *    report's: (present + half days ÷ 2) ÷ (present + absent + half days);
+ *    approved leave and unresolved days are outside the denominator. Target
+ *    from ATTENDANCE_TARGET_PCT, marked "to confirm".
+ *  - The daily register below still reads stored days with classifyDay().
  *  - No-show = a working day recorded absent with no approved leave
  *    (classifyDay `missed`). Approved unpaid leave is Unpaid leave.
  *  - Late = a day in with late minutes above 0 (an excused late still counts).
@@ -160,6 +165,7 @@ export function emptyAgg(): Agg {
   return {
     people: 0,
     expected: 0,
+    eligible: 0,
     inDays: 0,
     halfDays: 0,
     noShow: 0,
@@ -177,8 +183,8 @@ export function emptyAgg(): Agg {
   };
 }
 
-/** Attendance %: (days in + half days ÷ 2) ÷ working days; null with no working days. */
-export const attendancePct = (a: Pick<Agg, 'expected' | 'inDays' | 'halfDays'>) => (a.expected ? ((a.inDays + a.halfDays / 2) / a.expected) * 100 : null);
+/** Attendance %, the monthly report's: (days in + half days ÷ 2) ÷ eligible days; null with none. */
+export const attendancePct = (a: Pick<Agg, 'eligible' | 'inDays' | 'halfDays'>) => (a.eligible ? ((a.inDays + a.halfDays / 2) / a.eligible) * 100 : null);
 
 function departmentOf(p: AttPerson): DepartmentRef {
   return p.department ? { id: p.department.id, label: p.department.name } : { id: NO_DEPARTMENT, label: NO_DEPARTMENT_LABEL };
@@ -194,29 +200,47 @@ export function dayFacts(day: AttDay, today: string, minimumMinutes: number) {
   return { f, missingIn, missingOut, short };
 }
 
-function addDay(a: Agg, day: AttDay, today: string, minimumMinutes: number) {
-  const { f, missingIn, missingOut, short } = dayFacts(day, today, minimumMinutes);
-  if (!f.expected) return;
-  a.expected += 1;
-  if (f.in) a.inDays += 1;
-  if (f.halfDay) a.halfDays += 1;
-  if (f.missed) a.noShow += 1;
-  a.paidLeave += f.paidLeave;
-  a.unpaidLeave += f.unpaidLeave;
-  a.unsettledLeave += f.unsettledLeave;
-  if (f.late) a.late += 1;
-  if (f.workedMinutes != null) {
+/** One daily row of the monthly attendance report (the Daily Attendance sheet). */
+export type ReportDayRow = MonthlyReportInput['dailyRows'][number];
+
+const REPORT_NOT_COUNTED = new Set(['Not Yet Joined', 'Post Employment', 'Future / Not Yet Applicable']);
+
+/**
+ * Adds one report day to the totals, with the report's own rules, so the sums
+ * equal the report's monthly columns:
+ *  expected   = Working Days (a scheduled workday, not before joining or after
+ *               leaving; future days of the current month are left out)
+ *  inDays     = the report's Present column (Present, Late, Short Hours)
+ *  halfDays   = Half Days, noShow = Absent Days, toCheck = Unresolved Days
+ *  eligible   = present + absent + half days (Eligible Working Days)
+ *  unpaidLeave = LWP / Unpaid Days; paidLeave = Leave Days on other rows
+ *  late       = Late Arrival "Yes"; shortDays = 9-hour Shortfall
+ *  missingIn / missingOut = the Missing Punch Details of the day
+ */
+export function addReportDay(a: Agg, v: ReportDayRow['values']) {
+  const status = v.attendanceStatus;
+  if (v.schedule === 'Scheduled Workday' && !REPORT_NOT_COUNTED.has(String(status))) a.expected += 1;
+  a.inDays += num(v.present);
+  a.halfDays += num(v.halfDay);
+  a.noShow += num(v.absent);
+  a.eligible += num(v.present) + num(v.absent) + num(v.halfDay);
+  if (status === 'LWP / Unpaid Leave') a.unpaidLeave += num(v.lwpPortion);
+  else a.paidLeave += num(v.leave);
+  if (status === 'Half Day') a.unpaidLeave += num(v.lwpPortion);
+  if (v.lateArrival === 'Yes') a.late += 1;
+  if (typeof v.nineHourCompletion === 'string' && v.nineHourCompletion.startsWith('Shortfall')) a.shortDays += 1;
+  if (v.punchIn && v.punchOut && typeof v.workHours === 'number') {
     a.closedDays += 1;
-    a.workedMinutes += f.workedMinutes;
+    a.workedMinutes += Math.round(v.workHours * 60);
   }
-  if (short) a.shortDays += 1;
-  if (missingIn) a.missingIn += 1;
-  if (missingOut) a.missingOut += 1;
-  if (f.toCheck) a.toCheck += 1;
+  if (v.missingPunch === 'Punch-in missing') a.missingIn += 1;
+  if (v.missingPunch === 'Punch-out missing') a.missingOut += 1;
+  if (status === 'Needs Review / Unresolved') a.toCheck += 1;
 }
 
 const SUM_KEYS: Array<Exclude<keyof Agg, 'people'>> = [
   'expected',
+  'eligible',
   'inDays',
   'halfDays',
   'noShow',
@@ -423,8 +447,10 @@ export interface AnalyticsInput {
   filters: Filters;
   people: AttPerson[];
   exits: AttExit[];
+  /** Stored days, only to tell "not processed yet" from zeros. */
   days: AttDay[];
-  shifts: AttShift[];
+  /** The monthly report's daily rows for every month in the range, and this month (Ready for salary). */
+  reportDays: ReportDayRow[];
   /** Correction requests for days in the range (any status), for counts by type and per person. */
   rangeCorrections: Array<{ userId: string; date: string; requestType: string }>;
   /** Requests for the decisions card: every waiting one, plus those decided in the range. */
@@ -454,7 +480,6 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
   const { today } = input;
   const from = `${input.fromMonth}-01`;
   const until = minDate(monthEnd(input.toMonth), today);
-  const shifts = new Map(input.shifts.map((s) => [s.id, s]));
   const exits = exitsByUser(input.exits);
   const byId = new Map(input.people.map((p) => [p.id, p]));
   const months = monthsFromTo(input.fromMonth, until.slice(0, 7));
@@ -467,19 +492,20 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
     const key = `${userId}|${month}`;
     let r = records.get(key);
     if (!r) {
-      const day = minDate(monthEnd(month), until);
+      const day = minDate(monthEnd(month), today);
       r = { userId, month, dept: departmentOf(p), type: typeOn({ p, exits: exits.get(userId) ?? [] }, day, true), agg: emptyAgg() };
       records.set(key, r);
     }
     return r;
   };
-  let processed = false;
-  for (const d of input.days) {
-    if (d.date < from || d.date > until) continue;
-    const r = recordOf(d.userId, d.date.slice(0, 7));
-    if (!r) continue;
-    processed = true;
-    addDay(r.agg, d, today, minimumFor(shifts, d.shiftPolicyId));
+  const processed = input.days.some((d) => d.date >= from && d.date <= until && byId.has(d.userId));
+  for (const row of input.reportDays) {
+    const month = row.businessDate.slice(0, 7);
+    // The range, plus this month for Ready for salary.
+    if (row.businessDate < from && month !== today.slice(0, 7)) continue;
+    if (row.businessDate > today) continue;
+    const r = recordOf(row.userId, month);
+    if (r) addReportDay(r.agg, row.values);
   }
   const correctionCounts = new Map<CorrectionType, number>(CORRECTION_TYPES.map((t) => [t, 0]));
   for (const c of input.rangeCorrections) {
@@ -493,9 +519,10 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
     correctionCounts.set(type, (correctionCounts.get(type) ?? 0) + 1);
   }
 
-  const all = [...records.values()].filter((r) => personMatches(byId.get(r.userId) as AttPerson, r.type, input.filters));
+  const inRange = new Set(months);
+  const all = [...records.values()].filter((r) => inRange.has(r.month) && personMatches(byId.get(r.userId) as AttPerson, r.type, input.filters));
   const total = sumRecords(all);
-  const matched = total.expected > 0;
+  const matched = processed && total.expected > 0;
 
   // Trend buckets: months, or quarters over QUARTERS_ABOVE_MONTHS.
   const quarters = months.length > QUARTERS_ABOVE_MONTHS;
@@ -580,8 +607,9 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
 
   // Ready for salary: this month's working days that are final.
   const thisMonth = today.slice(0, 7);
+  const processedThisMonth = input.days.some((d) => d.date.slice(0, 7) === thisMonth && byId.has(d.userId));
   const readyAgg = sumRecords(
-    input.days.length
+    processedThisMonth
       ? [...records.values()].filter((r) => r.month === thisMonth && personMatches(byId.get(r.userId) as AttPerson, r.type, input.filters))
       : [],
   );

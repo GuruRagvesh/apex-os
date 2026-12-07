@@ -12,9 +12,11 @@ import type { DepartmentRef, EmploymentBucket } from '../people/hr-people.types'
 export interface Agg {
   /** Distinct people with at least one stored working day. */
   people: number;
-  /** Working days: stored days that are not a holiday or a weekly off. */
+  /** Working days, as the monthly report counts them (to today in the current month). */
   expected: number;
-  /** Days in (present, late or late excused). */
+  /** Days attendance % is measured on: present + absent + half days (the report's Eligible Working Days). */
+  eligible: number;
+  /** Days in: the report's Present column (present, late or short hours). */
   inDays: number;
   /** Half days (worked or half-day leave), counted on their own. */
   halfDays: number;

@@ -10,7 +10,7 @@ import { MonthlyAttendanceReportService } from '../../attendance/console/export/
 import { HrAccessService } from '../hr-access.service';
 import { HrScopeService, type HrScope } from '../hr-scope.service';
 import { addMonths, monthEnd, monthsFromTo } from '../people/hr-people.compute';
-import { MAX_MONTHS } from './hr-attendance.constants';
+import { MAX_MONTHS, REPORT_MONTHS_AT_ONCE } from './hr-attendance.constants';
 import {
   computeAttendanceTab,
   computeDailyRegister,
@@ -141,7 +141,7 @@ export class HrAttendanceService {
     const loadTo = until > today ? until : today;
 
     const where = this.scopes.userWhere(scope);
-    const [people, exits, { days, shifts }, rangeCorrections, corrections, leaves, closes] = await Promise.all([
+    const [people, exits, { days }, rangeCorrections, corrections, leaves, closes] = await Promise.all([
       this.people(where),
       this.exits(where),
       this.days(where, loadFrom, loadTo),
@@ -173,6 +173,11 @@ export class HrAttendanceService {
       }),
     ]);
     const names = await this.names([...corrections.map((c: any) => c.decidedById), ...leaves.map((l: any) => l.approvedBy ?? l.rejectedBy)]);
+    const reportDays = await this.reportDays(
+      monthsFromTo(loadFrom.slice(0, 7), loadTo.slice(0, 7)),
+      people.map((p: any) => p.id),
+      scope.kind,
+    );
 
     return computeAttendanceTab({
       scope: scope.kind,
@@ -184,7 +189,7 @@ export class HrAttendanceService {
       people,
       exits,
       days,
-      shifts,
+      reportDays,
       rangeCorrections: rangeCorrections.map((c: any) => ({ userId: c.userId, date: businessDateOf(c.date), requestType: c.requestType })),
       corrections: corrections.map((c: any) => this.correction(c, names)),
       leaves: leaves.map((l: any) => this.leave(l, names)),
@@ -192,6 +197,23 @@ export class HrAttendanceService {
       dateOf: (at) => this.dateOf(at),
       generatedAt: this.tva.now().toISOString(),
     });
+  }
+
+  /**
+   * The monthly attendance report's daily rows for the people in scope, one
+   * report per month (owner decision of 7 Dec 2026: the tiles and trend use
+   * the report's day rules). A few months at a time to keep the load bounded.
+   */
+  private async reportDays(months: string[], userIds: string[], scope: 'COMPANY' | 'TEAM') {
+    const rows: Array<{ userId: string; businessDate: string; values: Record<string, string | number | null> }> = [];
+    if (userIds.length === 0) return rows;
+    for (let i = 0; i < months.length; i += REPORT_MONTHS_AT_ONCE) {
+      const reports = await Promise.all(
+        months.slice(i, i + REPORT_MONTHS_AT_ONCE).map((m) => this.monthlyReport.buildForPopulation(m, userIds, scope)),
+      );
+      for (const r of reports) for (const d of r.dailyRows) rows.push({ userId: d.userId, businessDate: d.businessDate, values: d.values });
+    }
+    return rows;
   }
 
   async daily(viewer: any, query: DailyQueryDto = {}): Promise<DailyRegisterData> {

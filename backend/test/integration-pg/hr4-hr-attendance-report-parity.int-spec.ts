@@ -170,6 +170,47 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
     expect(c.codes[12]).toBe('?');
   });
 
+  it.each(['admin', 'hr'] as const)('%s: HR Analytics tiles and trend for the month equal the report columns summed', async (who) => {
+    const actor = seed.actors[who];
+    const tab = await hr.analytics(actor, { from: MONTH, to: MONTH });
+    const report = await reports.build(actor, { month: MONTH });
+    const col = (key: string) => report.monthlySummaryRows.reduce((n, r) => n + (typeof r.values[key] === 'number' ? (r.values[key] as number) : 0), 0);
+    const t = tab.kpis.total;
+    expect({
+      expected: t.expected,
+      eligible: t.eligible,
+      halfDays: t.halfDays,
+      noShow: t.noShow,
+      unpaidLeave: t.unpaidLeave,
+      leaveTotal: t.paidLeave + t.unpaidLeave,
+      late: t.late,
+      shortDays: t.shortDays,
+      toCheck: t.toCheck,
+    }).toEqual({
+      expected: col('workingDays'),
+      eligible: col('eligibleWorkingDays'),
+      halfDays: col('halfDays'),
+      noShow: col('absentDays'),
+      unpaidLeave: col('lwpDays'),
+      leaveTotal: col('leaveDays'),
+      late: col('lateDays'),
+      shortDays: col('daysBelowNineHours'),
+      toCheck: col('unresolvedDays'),
+    });
+    const worked = report.dailyRows.filter((r) => r.values.attendanceStatus === 'Holiday Worked').length;
+    expect(t.inDays + worked).toBe(col('presentDays'));
+    expect(tab.trend.buckets.map((b) => b.agg)).toEqual([t]);
+    // Each person's attendance % is the report's, where the report shows one.
+    for (const list of tab.leaders.filter((l) => l.key === 'bestAttendance' || l.key === 'lowestAttendance')) {
+      for (const row of list.rows) {
+        const v = report.monthlySummaryRows.find((r) => r.userId === row.personId)!.values;
+        if (typeof v.attendancePercent === 'number') expect(row.value).toBe(Math.round(v.attendancePercent * 1000) / 10);
+      }
+    }
+    // A's off-day absence, C's missing day and everyone with no rows are to check, not no-shows.
+    expect(t.noShow).toBe(1); // D only
+  });
+
   it('a person with no stored rows is still listed, every working day to check', async () => {
     const { register } = await both(seed.actors.hr);
     const e = register.rows.find((r) => r.personId === seed.employees.E.id)!;

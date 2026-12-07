@@ -149,7 +149,7 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     await prisma?.$disconnect();
   });
 
-  it('HR and admin: November no-shows, paid and unpaid leave equal the stored rows counted with SQL; nothing is written', async () => {
+  it('HR and admin: November no-shows, paid and unpaid leave equal the stored rows counted with SQL, to check equals the report; nothing is written', async () => {
     const before = await rowCounts();
     for (const id of [P('hr'), P('adm')]) {
       const data = await att.analytics(viewer(id), { from: '2026-11', to: '2026-11' });
@@ -160,8 +160,12 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
       expect(t.paidLeave).toBe(await sqlCount(`status = 'LEAVE' AND "leaveDeducted" > 0`));
       expect(t.unpaidLeave).toBe(await sqlCount(`status = 'LWP' AND "calculationReason" = 'APPROVED_UNPAID_LEAVE'`));
       expect(t.late).toBe(await sqlCount(`"lateMinutes" > 0 AND "punchInAt" IS NOT NULL`));
-      expect(t.toCheck).toBe(await sqlCount(`status = 'MISSING_PUNCH'`));
-      expect([t.noShow, t.paidLeave, t.unpaidLeave, t.late, t.toCheck]).toEqual([1, 1, 1, 1, 1]);
+      // To check follows the monthly report (7 Dec 2026): a stored MISSING_PUNCH, and
+      // every working day with no stored row, is unresolved. The register reads the same report.
+      const register = await att.monthly(viewer(id), { month: '2026-11' });
+      expect(t.toCheck).toBe(register.rows.reduce((n, r) => n + r.unresolved, 0));
+      expect(t.toCheck).toBeGreaterThanOrEqual(await sqlCount(`status = 'MISSING_PUNCH'`));
+      expect([t.noShow, t.paidLeave, t.unpaidLeave, t.late]).toEqual([1, 1, 1, 1]);
     }
     expect(await rowCounts()).toEqual(before);
   });

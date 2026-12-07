@@ -19,6 +19,8 @@
 import { assembleMonthlyAttendanceReport, monthDates } from '../../src/modules/platform/attendance/console/export/report-assembler';
 import type { ReportOfficialDay, ReportSourceFacts } from '../../src/modules/platform/attendance/console/export/report-model';
 import {
+  attendancePct,
+  computeAttendanceTab,
   computeMonthlyRegister,
   dayCodeOf,
   monthlyPopulation,
@@ -271,5 +273,82 @@ describe('HR monthly register = monthly attendance report', () => {
       'HD', 'A', 'L', 'LWP', 'WO', 'H', '?',
     ]);
     expect(['Not Yet Joined', 'Post Employment', 'Future / Not Yet Applicable', 'Attendance Not Required'].map(dayCodeOf)).toEqual(['', '', '', '']);
+  });
+});
+
+describe('HR Analytics tiles and trend = monthly attendance report (owner decision 7 Dec 2026)', () => {
+  const tab = computeAttendanceTab({
+    scope: 'COMPANY',
+    today: TODAY,
+    fyStartMonth: 4,
+    fromMonth: MONTH,
+    toMonth: MONTH,
+    filters,
+    people,
+    exits: [],
+    days: storedDays(),
+    reportDays: report.dailyRows,
+    rangeCorrections: [],
+    corrections: [],
+    leaves: [],
+    monthClose: new Map(),
+    dateOf: (x) => x.toISOString().slice(0, 10),
+    generatedAt: 'x',
+  });
+  const col = (key: string) => report.monthlySummaryRows.reduce((n, r) => n + (typeof r.values[key] === 'number' ? (r.values[key] as number) : 0), 0);
+
+  it('every tile total equals the sum of the report column for the month', () => {
+    const t = tab.kpis.total;
+    expect({
+      expected: t.expected,
+      eligible: t.eligible,
+      halfDays: t.halfDays,
+      noShow: t.noShow,
+      unpaidLeave: t.unpaidLeave,
+      leaveTotal: t.paidLeave + t.unpaidLeave,
+      late: t.late,
+      shortDays: t.shortDays,
+      toCheck: t.toCheck,
+      people: t.people,
+    }).toEqual({
+      expected: col('workingDays'),
+      eligible: col('eligibleWorkingDays'),
+      halfDays: col('halfDays'),
+      noShow: col('absentDays'),
+      unpaidLeave: col('lwpDays'),
+      leaveTotal: col('leaveDays'),
+      late: col('lateDays'),
+      shortDays: col('daysBelowNineHours'),
+      toCheck: col('unresolvedDays'),
+      people: PEOPLE.length,
+    });
+    // Days in are the report's Present column; Present Days adds worked holidays/weekly offs on top.
+    expect(t.inDays).toBe(report.dailyRows.reduce((n, r) => n + (typeof r.values.present === 'number' ? r.values.present : 0), 0));
+    expect(t.inDays + report.dailyRows.filter((r) => r.values.attendanceStatus === 'Holiday Worked').length).toBe(col('presentDays'));
+  });
+
+  it('the trend bucket for the month is the same total', () => {
+    expect(tab.trend.buckets).toHaveLength(1);
+    expect(tab.trend.buckets[0].agg).toEqual(tab.kpis.total);
+  });
+
+  it("each person's attendance % equals the report's, where the report shows one", () => {
+    const best = tab.leaders.find((l) => l.key === 'bestAttendance')!.rows;
+    const lowest = tab.leaders.find((l) => l.key === 'lowestAttendance')!.rows;
+    for (const row of [...best, ...lowest]) {
+      const v = report.monthlySummaryRows.find((r) => r.userId === row.personId)!.values;
+      if (typeof v.attendancePercent === 'number') expect(row.value).toBe(Math.round(v.attendancePercent * 1000) / 10);
+    }
+    // TE-984 by hand: 22 in, 1 half day, 1 absent (paid and unpaid leave not counted) = 22.5 / 24.
+    expect(rep('TE-984')).toMatchObject({ eligibleWorkingDays: 24, attendancePercent: 0.9375 });
+    expect(best.concat(lowest).find((r) => r.name === 'Example TE-984')?.value).toBe(93.8);
+    expect(attendancePct({ eligible: 24, inDays: 22, halfDays: 1 })).toBeCloseTo(93.75, 5);
+  });
+
+  it('TE-981/982/983: the off-day absence and the missing row are to check, never no-shows; the worked Sunday is not a working day', () => {
+    const t = tab.kpis.total;
+    expect(t.toCheck).toBe(2); // TE-981 13 Sep, TE-983 10 Sep
+    expect(t.noShow).toBe(1); // TE-984 7 Sep only
+    expect(t.expected).toBe(4 * 26);
   });
 });
