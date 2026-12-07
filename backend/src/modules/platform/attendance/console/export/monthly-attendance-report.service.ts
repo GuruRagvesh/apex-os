@@ -115,7 +115,25 @@ export class MonthlyAttendanceReportService {
     if (filters.userId && scope.userIds !== null && !scope.userIds.includes(filters.userId)) {
       throw new ForbiddenException('This employee is outside your attendance scope');
     }
+    return this.gather(month, scope, filters);
+  }
 
+  /**
+   * The same report, for a population another module has already authorized.
+   *
+   * HR Management -> Attendance resolves who the viewer may see with its own
+   * scope rules, then asks for exactly those people. Facts, snapshot and
+   * assembler are the ones build() uses, so the HR monthly register and the
+   * monthly report file cannot disagree. The caller is responsible for
+   * authorization: nothing here checks the viewer.
+   */
+  async buildForPopulation(month: string, userIds: string[], scope: 'COMPANY' | 'TEAM'): Promise<MonthlyAttendanceReport> {
+    const resolved = this.resolveMonth({ month });
+    return (await this.gather(resolved, { userIds, isHr: scope === 'COMPANY', eligible: true }, {})).report;
+  }
+
+  /** Reads one snapshot of facts for the month and population, and assembles the report. */
+  private async gather(month: string, scope: { userIds: string[] | null; isHr: boolean; eligible: boolean }, filters: ExportFilters) {
     const dates = monthDates(month);
     const from = dates[0];
     const to = dates[dates.length - 1];

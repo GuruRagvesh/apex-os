@@ -11,11 +11,9 @@ import {
   attendancePct,
   computeAttendanceTab,
   computeDailyRegister,
-  computeMonthlyRegister,
   computeRequests,
   dailyExportRows,
   dailyStatus,
-  dayCode,
   safeCell,
   type AnalyticsInput,
   type AttDay,
@@ -360,35 +358,4 @@ describe('HR Attendance: daily register', () => {
   });
 });
 
-describe('HR Attendance: monthly register', () => {
-  const reg = computeMonthlyRegister({
-    scope: 'COMPANY',
-    month: '2026-11',
-    today: TODAY,
-    filters: { departmentId: null, type: null, search: null },
-    people: PEOPLE,
-    exits: [],
-    days: NOV,
-    shifts: SHIFTS,
-    closeStatus: null,
-    canDownloadReport: true,
-    generatedAt: 'x',
-  });
-
-  it('counts each person with the day rule and codes every day', () => {
-    const b = reg.rows.find((r) => r.name === 'Person B')!;
-    expect(b).toMatchObject({ workingDays: 4, present: 1, noShow: 1, unpaidLeave: 1, paidLeave: 1, attendancePct: 25 });
-    expect(b.codes.slice(1, 5)).toEqual(['P', 'A', 'LWP', 'L']);
-    expect(b.codes[0]).toBe('');
-    const a = reg.rows.find((r) => r.name === 'Person A')!;
-    expect(a).toMatchObject({ weeklyOffs: 1, lateDays: 1, shortDays: 1, attendancePct: 100 });
-    expect(reg.final).toBe(false);
-    expect(reg.days).toHaveLength(30);
-  });
-
-  it('day codes never include work from home', () => {
-    expect(dayCode(day('A', '2026-11-02'))).toBe('P');
-    expect(dayCode(day('A', '2026-11-09', { status: 'HOLIDAY', punchInAt: null, punchOutAt: null }))).toBe('H');
-    expect(dayCode(day('C', '2026-11-03', { status: 'MISSING_PUNCH', evaluationState: 'NEEDS_REVIEW' }))).toBe('?');
-  });
-});
+// The monthly register reads the monthly report: see hr-attendance-report-parity.spec.ts.
