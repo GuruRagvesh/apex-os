@@ -9,28 +9,39 @@
   min-width: 0;
 }
 
+/* Night Blue KPI card: solid card, kit KPI radius, no coloured edge or tint. The tone classes stay (the screens pass them),
+   but every tone now reads the same; the icon sits in a solid brand icon square. */
 .crm-stat-card {
   position: relative;
   overflow: hidden;
-  border-top: 4px solid transparent;
+  border-radius: var(--nb-radius-kpi);
   text-align: left;
   font: inherit;
   color: inherit;
 }
 
-.crm-stat-primary { border-top-color: var(--color-primary); background: linear-gradient(to bottom, var(--color-primary-soft), transparent 30%); }
-.crm-stat-primary .crm-stat-icon { color: var(--color-primary); }
-.crm-stat-success { border-top-color: var(--color-success); background: linear-gradient(to bottom, var(--color-success-soft), transparent 30%); }
-.crm-stat-success .crm-stat-icon { color: var(--color-success); }
-.crm-stat-warning { border-top-color: var(--color-warning); background: linear-gradient(to bottom, var(--color-warning-soft), transparent 30%); }
-.crm-stat-warning .crm-stat-icon { color: var(--color-warning); }
-.crm-stat-info { border-top-color: var(--color-info); background: linear-gradient(to bottom, var(--color-info-soft), transparent 30%); }
-.crm-stat-info .crm-stat-icon { color: var(--color-info); }
+.crm-stat-primary,
+.crm-stat-success,
+.crm-stat-warning,
+.crm-stat-info { background: var(--color-surface); }
+
+/* The class sits on the lucide <svg> itself: the padding turns it into the kit's 28px icon square with a 16px glyph. */
+.crm-stat-icon {
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  flex: none;
+  border-radius: var(--nb-radius-chip);
+  background: var(--nb-brand);
+  color: var(--nb-on-brand);
+}
 
 .crm-stat-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: var(--space-2);
 }
 
 .crm-stat-label {
@@ -38,7 +49,7 @@
   overflow-wrap: anywhere;
   margin: 0;
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-text-secondary);
 }
 
@@ -47,6 +58,7 @@
   margin: var(--space-2) 0 0;
   font-size: var(--text-3xl);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: var(--color-text-primary);
 }
 
@@ -55,13 +67,18 @@
   cursor: pointer;
 }
 
+.crm-stat-button:hover {
+  border-color: var(--color-border-strong);
+}
+
 .crm-stat-button:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--nb-brand);
   outline-offset: 2px;
 }
 
 .crm-stat-selected {
-  outline: 2px solid var(--color-primary);
+  border-color: var(--nb-brand);
+  outline: 2px solid var(--nb-brand);
   outline-offset: 1px;
 }
 

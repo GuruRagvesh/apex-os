@@ -49,17 +49,20 @@ describe('WP-09 ported source logic', () => {
   });
 
   describe('stage to follow-up mapping', () => {
-    it('maps exactly the six follow-up stages', () => {
-      expect(Object.keys(STAGE_FOLLOWUP_MAP)).toEqual(['Cold', 'Level 0', 'Level 0(A)', 'Level 1', 'Level 1(A)', 'Level 2']);
+    it('maps exactly the stages whose forms schedule an action', () => {
+      expect(Object.keys(STAGE_FOLLOWUP_MAP)).toEqual(['Created', 'Cold', 'Level 0', 'Level 0(A)', 'Level 1', 'Level 1(A)', 'Level 2', 'Level 3', 'Closed', 'Hold']);
       expect(hasAutoFollowup('Cold')).toBe(true);
-      expect(hasAutoFollowup('Level 3')).toBe(false);
+      expect(hasAutoFollowup('Level 3')).toBe(true); // Level 3 schedules a Meeting
+      expect(hasAutoFollowup('Level 3(A)')).toBe(false);
       expect(resolveFollowupType('Level 1(A)')).toBe('Callback');
-      expect(resolveFollowupType('Closed')).toBeUndefined();
+      expect(resolveFollowupType('Closed')).toBe('Follow-up'); // conditional re-contact
+      expect(resolveFollowupType('Level 4')).toBeUndefined();
     });
     it('prefers a client action and falls back to the default', () => {
       expect(resolveFollowupAction('Cold', '  Ring them  ')).toBe('Ring them');
       expect(resolveFollowupAction('Cold')).toBe('Make the first call');
-      expect(resolveFollowupAction('Hold')).toBe('Follow up after Hold');
+      expect(resolveFollowupAction('Hold')).toBe('Revisit the parked lead');
+      expect(resolveFollowupAction('Level 5')).toBe('Follow up after Level 5');
     });
   });
 

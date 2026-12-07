@@ -29,7 +29,7 @@ describe("requirement form helpers", () => {
 
   it("creates with only filled fields; technologies are de-duplicated", () => {
     expect(parseTechnologies("AWS, AWS ,, Go")).toEqual(["AWS", "Go"]);
-    expect(createFieldsFromForm({ ...EMPTY_REQUIREMENT_FORM, title: " T ", technologies: "AWS, Go", batchSize: "12" })).toEqual({ title: "T", priority: "Medium", technologies: ["AWS", "Go"], batchSize: 12 });
+    expect(createFieldsFromForm({ ...EMPTY_REQUIREMENT_FORM, title: " T ", technologies: "AWS, Go", batchSize: "12" })).toEqual({ title: "T", priority: "Medium", technologies: ["AWS", "Go"], batchSize: 12, costMode: "PER_DAY" });
   });
 
   it("finds the approved mapping the approval must quote back", () => {

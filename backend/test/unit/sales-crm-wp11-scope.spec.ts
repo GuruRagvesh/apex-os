@@ -49,43 +49,44 @@ function build(grants: Array<{ leadId: string; userId: string }> = []) {
   return { prisma, followups };
 }
 
-describe('WP-11 record scope: 404 on hidden reads, 403 on forbidden mutations', () => {
-  const own = crmUser('u1');
+describe('WP-11 shared lead directory: narrow collaboration for CRM workers, 404 on unavailable records', () => {
+  const own = crmUser('u1', { actions: ['leads.view'] });
+  const intern = crmUser('u1', { role: 'INTERN', actions: ['leads.view'] });
 
-  it('lists follow-ups of the caller\'s own lead and of a lead shared through a former-owner grant', async () => {
+  it('lists follow-ups for any live directory lead, including a former-owner lead', async () => {
     const { followups } = build([{ leadId: 'former', userId: 'u1' }]);
     await expect(followups.list('own', own)).resolves.toEqual([]);
     await expect(followups.list('former', own)).resolves.toEqual([]);
   });
-  it('answers 404 for another department\'s lead and for an archived lead, never revealing they exist', async () => {
+  it('lists another department\'s live lead but answers 404 for archived or missing leads', async () => {
     const { followups } = build();
-    await expect(followups.list('elsewhere', own)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(followups.list('elsewhere', own)).resolves.toEqual([]);
     await expect(followups.list('archived', own)).rejects.toBeInstanceOf(NotFoundException);
     await expect(followups.list('missing', own)).rejects.toBeInstanceOf(NotFoundException);
   });
-  it('answers 403 when creating or completing on a lead outside scope, and 404 on an archived one', async () => {
+  it('still answers 403 for an Intern without followups.manage, and 404 on an archived lead', async () => {
     const { followups } = build();
     const due = new Date(Date.now() + 86_400_000).toISOString();
-    await expect(followups.create('elsewhere', { dueAt: due }, own)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(followups.complete('elsewhere', 'f1', { completionNote: 'x' }, own)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(followups.create('archived', { dueAt: due }, own)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(followups.create('elsewhere', { dueAt: due }, intern)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(followups.complete('elsewhere', 'f1', { completionNote: 'x' }, intern)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(followups.create('archived', { dueAt: due }, intern)).rejects.toBeInstanceOf(NotFoundException);
   });
-  it('a former owner can read follow-ups but is refused with 403 (read-only) when adding or completing', async () => {
+  it('a former-owner grant does not give an Intern the narrow worker capability or replace followups.manage', async () => {
     const { followups, prisma } = build([{ leadId: 'former', userId: 'u1' }]);
     const due = new Date(Date.now() + 86_400_000).toISOString();
-    await expect(followups.create('former', { dueAt: due }, own)).rejects.toThrow('read-only');
-    await expect(followups.complete('former', 'f1', { completionNote: 'x' }, own)).rejects.toThrow('read-only');
+    await expect(followups.create('former', { dueAt: due }, intern)).rejects.toThrow('does not include this action');
+    await expect(followups.complete('former', 'f1', { completionNote: 'x' }, intern)).rejects.toThrow('does not include this action');
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
-  it('an in-scope colleague (same department) reads but cannot add a follow-up to somebody else\'s lead', async () => {
-    const deptManager = crmUser('mgr', { role: 'MANAGER', departmentId: 'd1', scope: { level: 'DEPARTMENT', departmentIds: ['d1'], teamIds: [] } });
+  it('an in-scope Manager reads and holds the narrow shared-lead follow-up capability without a broad action grant', async () => {
+    const deptManager = crmUser('mgr', { role: 'MANAGER', actions: ['leads.view'], departmentId: 'd1', scope: { level: 'DEPARTMENT', departmentIds: ['d1'], teamIds: [] } });
     const { followups } = build();
     await expect(followups.list('own', deptManager)).resolves.toEqual([]);
-    await expect(followups.create('own', { dueAt: new Date(Date.now() + 86_400_000).toISOString() }, deptManager)).rejects.toThrow('Only the lead owner or an admin');
+    expect(leadPolicy().canPerformOperation(deptManager, 'manageFollowups')).toBe(true);
   });
   it('Admin (company scope) reaches every live lead but still not an archived one', async () => {
     const { followups } = build();
-    const companyAdmin = crmUser('admin', { role: 'ADMIN', scope: { level: 'COMPANY', departmentIds: [], teamIds: [] } });
+    const companyAdmin = crmUser('admin', { role: 'ADMIN', actions: ['leads.view'], scope: { level: 'COMPANY', departmentIds: [], teamIds: [] } });
     await expect(followups.list('elsewhere', companyAdmin)).resolves.toEqual([]);
     await expect(followups.list('archived', companyAdmin)).rejects.toBeInstanceOf(NotFoundException);
   });

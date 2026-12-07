@@ -23,8 +23,10 @@ import {
   activeFilterCount,
   DEFAULT_FILTERS,
   filterQueueItems,
+  isNotOfficialRefusal,
   isSystemItem,
   nextDateSort,
+  notOfficialText,
   requestForDate,
   requestForEndDate,
   sortByRequestForDate,
@@ -90,6 +92,12 @@ function CalendarPopover({ value, onChange, onClose }: { value: string; onChange
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(value));
+}
+
+/** The refusal text for a correction whose day cannot be made official, with this item's employee and day. */
+function notOfficialFor(item: UnifiedReviewItem) {
+  const day = requestForDate(item);
+  return notOfficialText(item.employee?.name, day ? formatDate(`${day}T12:00:00`) : null);
 }
 
 function formatTime(value: unknown) {
@@ -439,11 +447,16 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
   const [showTransfer, setShowTransfer] = useState(false);
   const [note, setNote] = useState('');
   const [grantedStatus, setGrantedStatus] = useState<GrantedAttendanceStatus | ''>('');
+  // A refusal that needs the reviewer to act elsewhere is said in the dialog, not in a passing toast.
+  const [refusal, setRefusal] = useState('');
   const isPending = item.status === 'PENDING';
   const statusCorrection = needsGrantedStatus(item);
   const crmRequest = item.requestType === 'SALES_CRM_ACCESS_REQUEST';
   const decision = useMutation({
-    mutationFn: (action: 'APPROVE' | 'REJECT') => decideUnifiedRequest(item, action, note, action === 'APPROVE' && grantedStatus ? grantedStatus : undefined),
+    mutationFn: (action: 'APPROVE' | 'REJECT') => {
+      setRefusal('');
+      return decideUnifiedRequest(item, action, note, action === 'APPROVE' && grantedStatus ? grantedStatus : undefined);
+    },
     onSuccess: async (_data, action) => {
       // A decided correction can change official attendance: refresh every
       // view of it, the Monthly Register included.
@@ -454,7 +467,11 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
       toast.success(action === 'APPROVE' ? 'Request approved' : 'Request rejected');
       onClose();
     },
-    onError: (error: any) => toast.error(error?.response?.data?.message ?? error?.message ?? 'Decision failed'),
+    onError: (error: any) => {
+      // The request stays pending; the dialog stays open and says why.
+      if (isNotOfficialRefusal(error)) setRefusal(notOfficialFor(item));
+      else toast.error(error?.response?.data?.message ?? error?.message ?? 'Decision failed');
+    },
   });
   return createPortal(
     <div
@@ -491,6 +508,7 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
           {crmRequest && item.employee && <a href={`/users/${item.employee.id}`} className="self-start text-sm font-semibold text-blue-700 underline dark:text-blue-300">Open employee profile and Sales CRM history</a>}
           {isPending ? <div><label className="text-xs font-semibold uppercase tracking-wide text-slate-500">{crmRequest ? 'Decision note (required to reject)' : 'Decision note'}</label><textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} placeholder="Add a decision note" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" /></div> : <div className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700"><span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Final status</span><StatusPill item={item} /></div>}
           {isPending && statusCorrection && <div><label htmlFor={`granted-status-${item.id}`} className="text-xs font-semibold uppercase tracking-wide text-slate-500">Status to grant on approval</label><select id={`granted-status-${item.id}`} name="grantedStatus" value={grantedStatus} onChange={(event) => setGrantedStatus(event.target.value as GrantedAttendanceStatus | '')} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"><option value="">Choose a status</option>{GRANTED_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select><p className="mt-1 text-xs text-slate-500">If the day cannot take this status (leave, holiday, weekly off, or not yet evaluated), the approval is held for HR instead of changing attendance.</p></div>}
+          {refusal && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">{refusal}</p>}
           {isPending && <div className="mt-auto flex flex-wrap justify-end gap-3 pt-2">
               <button type="button" disabled={decision.isPending || (crmRequest && note.trim().length < 3)} title={crmRequest && note.trim().length < 3 ? 'Enter a reason to reject' : undefined} onClick={() => decision.mutate('REJECT')} className="rounded-lg border border-red-500 px-5 py-2.5 font-semibold text-red-600 transition hover:bg-red-600 hover:text-white hover:shadow-[0_0_16px_rgba(220,38,38,0.45)] disabled:opacity-50">Reject</button>
               <button type="button" onClick={() => setShowTransfer((value) => !value)} className="rounded-lg bg-blue-600 px-5 py-2.5 font-semibold text-white transition hover:bg-blue-700 hover:shadow-[0_0_16px_rgba(37,99,235,0.4)]">Transfer To</button>
@@ -581,7 +599,7 @@ export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
       setMenu(null);
       setRejecting(null);
     },
-    onError: (error: any) => toast.error(error?.response?.data?.message ?? error?.message ?? 'Action failed'),
+    onError: (error: any, variables) => toast.error(isNotOfficialRefusal(error) ? notOfficialFor(variables.item) : error?.response?.data?.message ?? error?.message ?? 'Action failed'),
   });
   // The filter bar stays on screen even when the default list is empty, so
   // System Requests can still be chosen; only the first load replaces it.

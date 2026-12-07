@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQueryClient, keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth } from "@apex/sales-crm-shared";
+import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, ProtectedValue, classifyCrmError, useAuth } from "@apex/sales-crm-shared";
 import { salesCrmRequirementsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate, formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
@@ -104,7 +104,7 @@ function FulfilledContent({ userId, headerActions }: { userId: string; headerAct
                 <div className={styles["req-card-meta"]}>
                   <span>Owner: {personLabel(item.owner)}</span>
                   <span>{formatDate(item.trainingStartDate)} to {formatDate(item.trainingEndDate)}</span>
-                  <span>Value: {item.commercialValue === null ? <span className={styles["req-hidden"]}>Hidden</span> : <strong>{formatMoney(item.commercialValue)}</strong>}</span>
+                  <span>Value: {item.commercialValue === null ? <ProtectedValue /> : <strong>{formatMoney(item.commercialValue)}</strong>}</span>
                 </div>
               </article>
             ))}

@@ -212,8 +212,8 @@ export function HomeCalendarPanel() {
     return map;
   }, [attendance]);
   const correctionAllowed = attendance.find((q) => q.data)?.data?.today.correctionAllowed ?? false;
-  // The server decides per day: only after punch-out, and only when the day has a problem.
-  const canCorrect = (date: string) => date === today ? correctionAllowed : attendanceByDate.get(date)?.correctionAllowed ?? false;
+  // Every past day, and today once punched out (same as production).
+  const canCorrect = (date: string) => date < today || (date === today && correctionAllowed);
   const monthQuery = attendance[months.indexOf(month)];
 
   const selectedPersonQuery = useQuery({

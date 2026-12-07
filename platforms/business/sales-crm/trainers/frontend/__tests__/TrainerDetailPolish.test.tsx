@@ -128,11 +128,11 @@ describe("Trainer detail: profile card", () => {
     expect(aside().textContent).not.toMatch(/Education not recorded|Experience not recorded/);
   });
 
-  it("still says Hidden, not Not recorded, where the server withheld the rate", async () => {
+  it("uses the protected mask, not Not recorded, where the server withheld the rate", async () => {
     mockApi.get.mockResolvedValue(makeDetail({ dailyRate: null, canViewRate: false, access: { canEdit: false } }));
     renderWithQuery(<TrainerDetail />);
     await screen.findByRole("heading", { name: "Ravi Kumar" });
-    expect(fact("Daily rate")).toHaveTextContent("Hidden");
+    expect(within(fact("Daily rate")).getByRole("img", { name: "Protected information" })).toHaveTextContent("******");
     expect(fact("Daily rate")).not.toHaveTextContent(NOT_RECORDED);
   });
 

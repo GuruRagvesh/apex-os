@@ -204,6 +204,12 @@ describe('Sales CRM — direct API authorization', () => {
     ['post', '/sales-crm/trainers/t1/feedback', 'requirements.manage'],
     ['post', '/sales-crm/trainers/t1/document-links', 'trainers.manage'],
   ];
+  const SHARED_COLLABORATION_ROUTES = new Set([
+    'post /sales-crm/leads/l1/activities',
+    'post /sales-crm/leads/l1/followups',
+    'post /sales-crm/leads/l1/requirements',
+    'post /sales-crm/leads/l1/followups/f1/complete',
+  ]);
 
   it.each(ROUTES)('%s %s without a session is 401', async (method, url) => {
     await (http() as any)[method](url).expect(401);
@@ -229,9 +235,14 @@ describe('Sales CRM — direct API authorization', () => {
     await http().delete('/sales-crm/access/admin/members/u1').set('x-test-user', who).send({ reason: 'remove' }).expect(403);
   });
 
-  it.each(ROUTES)('%s %s from a workspace-only user (no functions) is 403', async (method, url) => {
+  it.each(ROUTES.filter(([method, url]) => !SHARED_COLLABORATION_ROUTES.has(`${method} ${url}`)))('%s %s from a workspace-only user (no functions) is 403', async (method, url) => {
     const res = await (http() as any)[method](url).set('x-test-user', 'workspaceOnly').expect(403);
     expect(res.body.code).toBe('SALES_CRM_ACTION_REQUIRED');
+  });
+
+  it.each(ROUTES.filter(([method, url]) => SHARED_COLLABORATION_ROUTES.has(`${method} ${url}`)))('%s %s reaches the service for an ordinary workspace member; the service policy remains authoritative', async (method, url) => {
+    const res = await (http() as any)[method](url).set('x-test-user', 'workspaceOnly');
+    expect([200, 201]).toContain(res.status);
   });
 
   it.each(ROUTES)('%s %s is allowed for ADMIN', async (method, url) => {
@@ -327,12 +338,13 @@ describe('Sales CRM — direct API authorization', () => {
     });
   });
 
-  it('every LeadsController route declares a typed Sales CRM action', () => {
+  it('every LeadsController route is action-guarded except the two narrow workspace collaboration routes', () => {
     const proto = LeadsController.prototype as any;
     const methods = Object.getOwnPropertyNames(proto).filter((m) => m !== 'constructor');
+    const workspaceCollaborationMethods = new Set(['addActivity', 'addRequirement']);
     for (const m of methods) {
       const reqs = Reflect.getMetadata(SALES_CRM_REQUIREMENTS, proto[m]) ?? [];
-      expect(reqs.some((r: any) => r.actions?.length)).toBe(true);
+      expect(reqs.some((r: any) => r.actions?.length)).toBe(!workspaceCollaborationMethods.has(m));
     }
     expect((Reflect.getMetadata(SALES_CRM_REQUIREMENTS, LeadsController) ?? []).some((r: any) => r.workspace)).toBe(true);
   });

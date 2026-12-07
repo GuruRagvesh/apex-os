@@ -12,7 +12,7 @@ import { RequirementCreationService } from '../requirements/requirement-creation
 import { SourcingOwnerEligibilityService } from '../requirements/sourcing-owner-eligibility.service';
 import { RequirementPostCommitService } from '../sourcing/requirement-post-commit.service';
 import { FollowupLifecycleService } from '../followups/followup-lifecycle.service';
-import { hasAutoFollowup, resolveFollowupAction, resolveFollowupType } from '../followups/stage-followup-mapping';
+import { allowsScheduledAction, requiresScheduledAction, resolveFollowupAction, resolveFollowupType } from '../followups/stage-followup-mapping';
 import { StageChangeDto } from './dto/stage-change.dto';
 import { REQUIREMENT_CAPTURE_STAGES } from './lead.constants';
 import { LeadAccessPolicy } from './lead-access.policy';
@@ -50,8 +50,10 @@ export class LeadStageService {
 
   async changeStage(id: string, dto: StageChangeDto, user: any) {
     const lead = await this.access.findAccessibleLead(id, user, leadAccessInclude(user), 'write');
-    if (!this.policy.canMutate(lead, user)) {
-      throw new ForbiddenException('Only the lead owner or an admin can change this lead');
+    // Stage change is owner or Admin / Super Admin only. Shared-lead operational access (activity, follow-up, requirement) and a
+    // scoped Manager's core-edit / reassign rights deliberately do not reach it.
+    if (!this.policy.canChangeStage(lead, user)) {
+      throw new ForbiddenException({ code: SALES_CRM_ERROR.STAGE_CHANGE_FORBIDDEN, message: 'Only the lead owner or an admin can change the stage of this lead' });
     }
 
     // Requirement capture (Level 3(A) / 4(A) with a requirement title). Validated and authorised before any write.
@@ -97,17 +99,24 @@ export class LeadStageService {
     // A Fulfillment Owner who stopped being eligible after the form loaded is refused before anything is written.
     if (capture?.sourcingLeadId && this.sourcingOwners) await this.sourcingOwners.assertEligible(capture.sourcingLeadId, 'The fulfilment owner');
 
-    const isAutoFollowupStage = hasAutoFollowup(dto.stage);
-    if (isAutoFollowupStage && !dto.followupDueAt) {
-      throw new BadRequestException(`Follow-up date and time are required when changing to ${dto.stage}`);
+    // The scheduled action is classified by the backend from the stage, never by the client (stage-followup-mapping.ts).
+    const scheduleRequired = requiresScheduledAction(dto.stage, dto.stageDetails);
+    if (scheduleRequired && !dto.followupDueAt) {
+      throw new BadRequestException({ code: SALES_CRM_ERROR.STAGE_SCHEDULE_INVALID, message: `Follow-up date and time are required when changing to ${dto.stage}` });
+    }
+    if (dto.followupDueAt && !allowsScheduledAction(dto.stage, dto.stageDetails)) {
+      throw new BadRequestException({ code: SALES_CRM_ERROR.STAGE_SCHEDULE_INVALID, message: `${dto.stage} does not schedule a follow-up; remove the follow-up date` });
+    }
+    const mappedType = resolveFollowupType(dto.stage);
+    if (dto.followupType && dto.followupType !== mappedType) {
+      throw new BadRequestException({ code: SALES_CRM_ERROR.STAGE_SCHEDULE_INVALID, message: mappedType ? `Invalid follow-up type "${dto.followupType}" for stage ${dto.stage}; expected "${mappedType}"` : `${dto.stage} does not schedule a follow-up` });
     }
     const dueAt = dto.followupDueAt ? this.requireFuture(dto.followupDueAt) : undefined;
-    const mappedType = resolveFollowupType(dto.stage);
-    if (isAutoFollowupStage && dto.followupType && dto.followupType !== mappedType) {
-      throw new BadRequestException(`Invalid follow-up type "${dto.followupType}" for stage ${dto.stage}; expected "${mappedType}"`);
-    }
-    const followupType = mappedType ?? dto.followupType ?? 'Follow-up';
+    const followupType = mappedType;
     const followupAction = resolveFollowupAction(dto.stage, dto.followupAction);
+    // A retried or repeated submission with the same stageChangeRequestId replays above; the derived creationRequestId is the
+    // database-level backstop (unique column), so one stage change can never leave two generated follow-ups.
+    const followupCreationRequestId = dueAt && requestId ? `stage-followup-${createHash('sha256').update(requestId).digest('hex').slice(0, 40)}` : undefined;
     const now = new Date();
 
     const outcome = await this.prisma.$transaction(async (tx) => {
@@ -137,6 +146,7 @@ export class LeadStageService {
         type: followupType,
         nextAction: followupAction,
         note: dto.followupNote,
+        creationRequestId: followupCreationRequestId,
         source: 'STAGE_CHANGE',
         sourceStage: dto.stage,
         activityType: 'Status Changed',

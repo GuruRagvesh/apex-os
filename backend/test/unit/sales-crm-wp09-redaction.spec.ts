@@ -14,7 +14,7 @@ describe('WP-09 contact redaction (D09-7) and lead views', () => {
     }
     const former = toLeadView(leadRow({ accessGrants: [grant('u2')] }), crmUser('u2'), policy);
     expect(former).toMatchObject({ email: 'asha@acme.test', phone: '+919000000001' });
-    expect((former.access as any)).toEqual({ canViewContact: true, canEdit: false, isFormerOwner: true, isReadOnly: true });
+    expect((former.access as any)).toEqual({ canViewContact: true, canEdit: false, isFormerOwner: true, isReadOnly: true, canChangeStage: false, canAddActivity: true, canManageFollowups: true, canAddRequirement: true });
   });
 
   it('hides email, phone and alternate phone from everyone else in scope (null, never the real value)', () => {

@@ -68,17 +68,25 @@ export class LeadActivityService {
       throw new BadRequestException(`completedFollowupId must not be provided for activity type "${activityType}"`);
     }
 
-    const lead = await this.access.findAccessibleLead(id, user, leadAccessInclude(user), 'write');
+    // Directory visibility first (missing, archived or no leads.view: 404), then the narrow operation action.
+    const lead = await this.access.findDirectoryLead(id, user, leadAccessInclude(user));
+    this.policy.assertOperation(lead, user, 'addActivity');
 
-    // Legacy client path: an activity that carries a different `stage` changes the stage (owner or admin only).
+    // Legacy client path: an activity that carries a different `stage` changes the stage. Only the owner or Admin / Super Admin
+    // may do that (the same rule as POST :id/stage-change); for anyone else an activity is an ordinary activity and the request
+    // is refused before anything is written, so a shared-lead activity can never move `leadStage`.
     const legacyStage = dto.stage && dto.stage !== lead.leadStage ? dto.stage : undefined;
     if (legacyStage) {
       if (!(LEAD_STAGES as readonly string[]).includes(legacyStage)) throw new BadRequestException('Unknown lead stage');
-      if (!this.policy.canMutate(lead, user)) throw new ForbiddenException('You do not have permission to edit this lead');
+      if (!this.policy.canChangeStage(lead, user)) {
+        throw new ForbiddenException({ code: SALES_CRM_ERROR.STAGE_CHANGE_FORBIDDEN, message: 'Only the lead owner or an admin can change the stage of this lead. Add the activity without a stage change.' });
+      }
     }
 
     const dueAt = dto.followupDueAt ? this.requireFuture(dto.followupDueAt) : undefined;
     const legacyFollowup = !dueAt && dto.followupDate ? { date: dto.followupDate, time: dto.followupTime || undefined } : undefined;
+    // Scheduling or completing a follow-up through an activity is follow-up work: it needs followups.manage as well.
+    if (isFollowupDone || dueAt || legacyFollowup) this.policy.assertOperation(lead, user, 'manageFollowups');
     const now = new Date();
     const occurredAt = isFollowupDone ? now : dto.occurredAt ? new Date(dto.occurredAt) : now;
 

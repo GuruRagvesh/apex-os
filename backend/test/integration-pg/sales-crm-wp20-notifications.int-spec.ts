@@ -50,6 +50,16 @@ describe('S20 Sales CRM notification visibility (PostgreSQL)', () => {
   const gateway = { emitSalesCrmChanged: jest.fn() };
   let capturing = false;
   let sql: string[] = [];
+  // Prisma reports query events asynchronously, so an event can arrive after the work that sent it has
+  // finished. A marker query is sent and its own event awaited before a window opens and before it closes;
+  // events arrive in order, so every statement of the work is then counted in its own window.
+  let markerSeen: (() => void) | null = null;
+  const flushQueryEvents = async () => {
+    const seen = new Promise<void>((resolve) => { markerSeen = resolve; });
+    await (prismaC as any).$queryRawUnsafe(`SELECT 'S20-MARK' AS marker`);
+    await seen;
+    markerSeen = null;
+  };
 
   const build = (prisma: PrismaService) => {
     const policyAccess = new AccessPolicyService(prisma);
@@ -88,7 +98,10 @@ describe('S20 Sales CRM notification visibility (PostgreSQL)', () => {
     B = build(prismaB);
     // A client that reports every SQL statement it sends, with the same middleware PrismaService installs.
     prismaC = new PrismaClient({ log: [{ emit: 'event', level: 'query' }] }) as any;
-    (prismaC as any).$on('query', (event: { query: string }) => { if (capturing && !event.query.includes('S20-MARK')) sql.push(event.query); });
+    (prismaC as any).$on('query', (event: { query: string }) => {
+      if (event.query.includes('S20-MARK')) { markerSeen?.(); return; }
+      if (capturing) sql.push(event.query);
+    });
     (prismaC as any).$use(retryReadOnDroppedConnection);
     (prismaC as any).$use(excludeSystemAccounts);
     C = build(prismaC);
@@ -230,7 +243,13 @@ describe('S20 Sales CRM notification visibility (PostgreSQL)', () => {
       }
     };
     // Every statement the application sends, as Prisma reports it. Only the marker queries are excluded.
-    const sqlOf = async (work: () => Promise<unknown>) => { sql = []; capturing = true; try { await work(); } finally { capturing = false; } return [...sql]; };
+    const sqlOf = async (work: () => Promise<unknown>) => {
+      await flushQueryEvents();
+      sql = [];
+      capturing = true;
+      try { await work(); await flushQueryEvents(); } finally { capturing = false; }
+      return [...sql];
+    };
     const SNAPSHOT_TABLES = ['"users"', '"roles"', '"departments"', '"sales_crm_access_profiles"', '"sales_crm_access_functions"', '"sales_crm_scope_departments"', '"sales_crm_scope_teams"', '"sales_crm_action_overrides"', '"employment_periods"', '"sales_crm_members"'];
     const table = (statement: string) => (statement.match(/FROM "public"\.("[a-z_]+")/) ?? [])[1] ?? statement.slice(0, 40);
     const split = (statements: string[]) => ({

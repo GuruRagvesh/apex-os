@@ -9,7 +9,7 @@ import { leadPolicy } from '../helpers/sales-crm-wp09-fixtures';
 function build(over: { findLead?: () => Promise<any>; withCreation?: boolean } = {}) {
   const order: string[] = [];
   const prisma: any = { requirement: { create: jest.fn(), findUnique: jest.fn(async () => { order.push('read'); return { id: 'r1', owner: { id: 'u1', name: 'Omar' } }; }) } };
-  const access: any = { findAccessibleLead: jest.fn(async () => { order.push('lead'); return over.findLead ? over.findLead() : { id: 'l1', company: 'Acme', ownerId: 'u1', clientId: 'c1' }; }) };
+  const access: any = { findDirectoryLead: jest.fn(async () => { order.push('lead'); return over.findLead ? over.findLead() : { id: 'l1', company: 'Acme', ownerId: 'u1', companyId: 'c1' }; }) };
   const eventLogger: any = { log: jest.fn(async () => undefined) };
   const creation: any = { createForLead: jest.fn(async () => { order.push('create'); return { id: 'r1' }; }) };
   const postCommit: any = { afterCreate: jest.fn(async () => { order.push('matching'); }) };
@@ -24,7 +24,7 @@ describe('WP-12 LeadsService.addRequirement is the canonical creation path', () 
     const ctx = build();
     const result = await ctx.service.addRequirement('l1', { title: 'T', creationRequestId: 'create-12345678' } as any, user);
     expect(ctx.order).toEqual(['lead', 'create', 'matching', 'read']);
-    expect(ctx.access.findAccessibleLead).toHaveBeenCalledWith('l1', user);
+    expect(ctx.access.findDirectoryLead).toHaveBeenCalledWith('l1', user);
     expect(ctx.creation.createForLead).toHaveBeenCalledWith({ id: 'l1', company: 'Acme', ownerId: 'u1', clientId: 'c1' }, { title: 'T', creationRequestId: 'create-12345678' }, user);
     expect(ctx.postCommit.afterCreate).toHaveBeenCalledWith('r1', user);
     expect(result).toMatchObject({ id: 'r1', owner: { id: 'u1' } });

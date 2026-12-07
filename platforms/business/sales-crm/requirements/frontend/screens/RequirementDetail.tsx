@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, NotFoundPanel, classifyCrmError, useAuth, type RequirementDocument, type RequirementTrainerMapping } from "@apex/sales-crm-shared";
+import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, NotFoundPanel, ProtectedValue, classifyCrmError, useAuth, type RequirementDocument, type RequirementTrainerMapping } from "@apex/sales-crm-shared";
 import { salesCrmRequirementsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate, formatDateTime, formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
 import RequirementForm from "../components/RequirementForm";
@@ -24,15 +24,16 @@ type Dialog = "edit" | "note" | "activity" | "document" | "upload" | "transfer" 
  * One requirement: its facts, the trainers under review, the stored matches, notes, activities and document links.
  * Every button comes from the server's `access` answers for THIS requirement and from the session's actions; the
  * server decides again on every request. Money the server hid is written "Hidden".
+ * `embedded` is for hosts that show it over their own page (the Dashboard's drawer): the link back to the sourcing queue is left out.
  */
-export default function RequirementDetail({ requirementId }: { requirementId: string }) {
+export default function RequirementDetail({ requirementId, embedded = false }: { requirementId: string; embedded?: boolean }) {
   const { user } = useAuth();
   const userId = user?.id ?? "";
   // Keyed by person and requirement: an account switch drops the loaded record, every dialog and every draft.
-  return <RequirementDetailContent key={`${userId}:${requirementId}`} userId={userId} requirementId={requirementId} />;
+  return <RequirementDetailContent key={`${userId}:${requirementId}`} userId={userId} requirementId={requirementId} embedded={embedded} />;
 }
 
-function RequirementDetailContent({ userId, requirementId }: { userId: string; requirementId: string }) {
+function RequirementDetailContent({ userId, requirementId, embedded }: { userId: string; requirementId: string; embedded: boolean }) {
   const qc = useQueryClient();
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const [requested, setDialog] = useState<Dialog>(null);
@@ -95,11 +96,15 @@ function RequirementDetailContent({ userId, requirementId }: { userId: string; r
   const canTransfer = canSource && !requirement.transferredAt && requirement.origin !== "DIRECT_PIPELINE";
   const mappedIds = requirement.trainers.map((mapping) => mapping.trainerId ?? mapping.trainer.id);
   const currentApproved = approvedMappingId(requirement);
+  const trainingDates = requirement.trainingStartDate || requirement.trainingEndDate
+    ? `${requirement.trainingStartDate ? formatDate(requirement.trainingStartDate) : "Not scheduled"} to ${requirement.trainingEndDate ? formatDate(requirement.trainingEndDate) : "Not scheduled"}`
+    : "Not scheduled";
 
   return (
     <div className={styles["req-page"]}>
       <div className={styles["req-header"]}>
         <div>
+          {!embedded && <Link className={styles["req-back-link"]} href="/sales-crm/requirements-sourcing">← Back to sourcing queue</Link>}
           <h1 className={styles["req-title"]}>{requirement.title}</h1>
           <p className={styles["req-subtitle"]}>{requirement.code ?? "No code"} · {requirement.client?.companyName ?? "No client"} · {requirement.status}</p>
         </div>
@@ -121,19 +126,19 @@ function RequirementDetailContent({ userId, requirementId }: { userId: string; r
             <div><dt className={styles["req-muted"]}>Sourcing lead</dt><dd>{personLabel(requirement.sourcingLead)}</dd></div>
             <div><dt className={styles["req-muted"]}>Contact</dt><dd>{requirement.poc ? `${requirement.poc.firstName} ${requirement.poc.lastName}`.trim() : "Not recorded"}</dd></div>
             <div><dt className={styles["req-muted"]}>Technologies</dt><dd>{requirement.technologies.length ? requirement.technologies.join(", ") : "Not recorded"}</dd></div>
-            <div><dt className={styles["req-muted"]}>Training dates</dt><dd>{formatDate(requirement.trainingStartDate)} to {formatDate(requirement.trainingEndDate)}</dd></div>
+            <div><dt className={styles["req-muted"]}>Training dates</dt><dd>{trainingDates}</dd></div>
             <div><dt className={styles["req-muted"]}>Location</dt><dd>{requirement.location ?? "Not recorded"}</dd></div>
-            <div><dt className={styles["req-muted"]}>Requirement budget</dt><dd>{requirement.requirementBudget === null ? <span className={styles["req-hidden"]}>Hidden</span> : formatMoney(requirement.requirementBudget)}</dd></div>
-            <div><dt className={styles["req-muted"]}>Trainer budget</dt><dd>{requirement.trainerBudget === null ? <span className={styles["req-hidden"]}>Hidden</span> : formatMoney(requirement.trainerBudget)}</dd></div>
+            <div><dt className={styles["req-muted"]}>Requirement budget</dt><dd>{requirement.requirementBudget === null ? <ProtectedValue className={styles["req-hidden"]} /> : formatMoney(requirement.requirementBudget)}</dd></div>
+            <div><dt className={styles["req-muted"]}>Trainer budget</dt><dd>{requirement.trainerBudget === null ? <ProtectedValue className={styles["req-hidden"]} /> : formatMoney(requirement.trainerBudget)}</dd></div>
           </dl>
-          {requirement.lead && <p className={styles["req-muted"]}>From lead: {requirement.lead.company ?? requirement.lead.id}</p>}
+          {requirement.lead && <p className={styles["req-muted"]}>From lead: <Link className={styles["req-link"]} href={`/sales-crm/leads?leadId=${encodeURIComponent(requirement.lead.id)}`}>{requirement.lead.company ?? requirement.lead.id}</Link></p>}
         </div>
       </section>
 
       <section className={styles["req-panel"]} aria-label="Trainers">
         <header className={styles["req-panel-head"]}>
           <h2>Trainers</h2>
-          {canSource && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setDialog("select")}>Select trainers</button>}
+          {canSource && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setDialog("select")}>Select trainers</button>}
         </header>
         <div className={styles["req-panel-body"]}>
           {requirement.trainers.length === 0 && <div className={styles["req-empty"]}>No trainers have been selected yet.</div>}
@@ -143,7 +148,7 @@ function RequirementDetailContent({ userId, requirementId }: { userId: string; r
                 <div>
                   <strong>{`${mapping.trainer.firstName} ${mapping.trainer.lastName}`.trim()}</strong>
                   <div className={styles["req-muted"]}>
-                    Rate: {mapping.approvedRate ?? mapping.proposedRate ? formatMoney(mapping.approvedRate ?? mapping.proposedRate) : <span className={styles["req-hidden"]}>Hidden</span>}
+                    Rate: {mapping.approvedRate ?? mapping.proposedRate ? formatMoney(mapping.approvedRate ?? mapping.proposedRate) : <ProtectedValue className={styles["req-hidden"]} />}
                     {mapping.rejectionReason ? ` · ${mapping.rejectionReason}` : ""}
                   </div>
                 </div>
@@ -202,8 +207,6 @@ function RequirementDetailContent({ userId, requirementId }: { userId: string; r
           </ul>
         </div>
       </section>
-
-      <p><Link className={styles["req-link"]} href="/sales-crm/requirements-sourcing">Back to the sourcing queue</Link></p>
 
       {dialog === "edit" && (
         <RequirementForm

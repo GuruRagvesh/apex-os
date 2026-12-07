@@ -1,0 +1,218 @@
+/* Geometry lives here once; light and dark only change the theme's own colour tokens.
+   Sizes are in em of the widget, so resizing scales everything together. */
+.card, .minimized {
+  position: fixed;
+  z-index: 40;
+  /* The saved place, always brought back inside the window if the screen is smaller now. */
+  right: max(var(--pad-x, 8px), min(var(--right), 100vw - var(--w) - var(--pad-x, 8px)));
+  width: var(--w);
+}
+
+.card {
+  --space-edge: .8em;
+  --space-row: .55em;
+  --space-timer: 1.15em;
+  bottom: max(8px, min(var(--bottom), 100vh - var(--w) * .82));
+  font-size: calc(var(--w) / 18.75);
+  color: var(--text-primary);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-primary);
+  border-radius: 1em;
+  box-shadow: 0 .75em 2.2em rgba(2, 8, 23, .2);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-row) var(--space-edge) 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.header:active { cursor: grabbing; }
+
+.logos { display: flex; align-items: center; gap: .5em; opacity: .72; }
+.logos img { width: 1.5em; height: 1.5em; padding: .08em; object-fit: contain; border-radius: .4em; background: #fff; }
+.apex {
+  display: grid;
+  place-items: center;
+  width: 1.45em;
+  height: 1.45em;
+  border-radius: .4em;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+  background: linear-gradient(135deg, #1e40af 0%, #4f46e5 100%);
+}
+
+.controls { display: flex; align-items: center; gap: .15em; cursor: default; }
+.controls > button {
+  display: grid;
+  place-items: center;
+  width: 1.75em;
+  height: 1.75em;
+  border-radius: .5em;
+  color: var(--text-secondary);
+}
+.controls > button:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+.controls > button svg { width: 1em; height: 1em; }
+
+/* The shared bell, at widget size. Its panel opens towards the room there is. */
+.bell { font-size: 1rem; }
+.bell > div > button { width: 2rem; height: 2rem; opacity: .82; }
+.bell > div > button:hover, .bell > div > button[aria-expanded='true'] { opacity: 1; }
+.bell > div > button > span { transform: scale(.78); }
+.bell[data-up='true'] [role='dialog'] { top: auto; bottom: 2.5rem; }
+.bell[data-open-right='true'] [role='dialog'] { right: auto; left: 0; }
+
+.face {
+  display: grid;
+  place-items: center;
+  padding: var(--space-timer) var(--space-edge);
+  background: radial-gradient(ellipse 46% 48% at 50% 50%, color-mix(in srgb, var(--text-primary) 5%, transparent), transparent);
+}
+.time, .status { height: 1em; font-size: 3.1em; font-weight: 600; line-height: 1; }
+.time { font-variant-numeric: tabular-nums; letter-spacing: -.02em; transform: scaleY(1.16); }
+.status { font-size: 2.2em; height: 1.41em; line-height: 1.41; }
+
+.facts { display: flex; justify-content: space-between; padding: 0 var(--space-edge); }
+.facts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: .4em;
+  font-size: .82em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--tone) 72%, var(--text-secondary));
+}
+.facts svg { width: 1.15em; height: 1.15em; }
+
+.actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35em; padding: var(--space-edge); }
+.actions button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .25em;
+  padding: .5em 0 .4em;
+  border: 1px solid var(--border-subtle);
+  border-radius: .6em;
+  color: var(--text-secondary);
+}
+.actions button > span { font-size: .7em; font-weight: 600; white-space: nowrap; }
+.actions svg { width: 1.05em; height: 1.05em; color: var(--tone); }
+.actions button:not([aria-disabled]):hover { background: var(--bg-tertiary); color: var(--text-primary); }
+.actions button[aria-disabled] { opacity: .48; cursor: not-allowed; }
+
+/* ── Smoke timer ─────────────────────────────────────────────────────────── */
+.minimized {
+  display: grid;
+  place-items: center;
+  height: calc(var(--w) * .26);
+  /* --pad keeps the smoke around the time inside the window too. */
+  bottom: max(var(--pad-y), min(var(--bottom), 100vh - var(--w) * .26 - var(--pad-y)));
+  pointer-events: none;
+}
+.spill { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.smoke { position: relative; display: block; width: 100%; }
+.smoke canvas { display: block; width: 100%; height: 100%; }
+.smoke[data-plain='true'] canvas { display: none; }
+.smoke > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  container-type: inline-size;
+  color: #e8f0fa;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 4px #33445c, 0 0 10px #51688a;
+}
+.smoke > span { font-size: clamp(1.1rem, 2.2vw, 2rem); }
+.plainStatus { font-size: calc(var(--w) / 8); font-weight: 600; color: var(--text-secondary); text-shadow: 0 0 6px var(--surface-elevated), 0 0 2px var(--surface-elevated); }
+
+.restore { position: absolute; inset: 0; border-radius: .75rem; cursor: grab; touch-action: none; pointer-events: auto; }
+.restore:active { cursor: grabbing; }
+
+/* Nothing but the time shows until the pointer or the keyboard is on it. */
+.hoverClose, .grip { position: absolute; opacity: 0; pointer-events: auto; transition: opacity .15s; }
+.hoverClose {
+  top: -.6rem;
+  right: -.6rem;
+  display: grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 1px solid var(--border-primary);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  background: var(--surface-elevated);
+}
+.grip {
+  top: -.25rem;
+  left: -.25rem;
+  width: 1rem;
+  height: 1rem;
+  border-top: 2px solid var(--text-tertiary);
+  border-left: 2px solid var(--text-tertiary);
+  border-radius: .5rem 0 0 0;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.minimized:hover > .hoverClose, .minimized:focus-within > .hoverClose,
+.minimized:hover > .grip, .card:hover > .grip, .hoverClose:focus-visible, .grip:focus-visible { opacity: 1; }
+
+.card button:focus-visible, .minimized button:focus-visible, .grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── Popped out into its own floating window ─────────────────────────────── */
+.popped { min-height: 100vh; overflow: hidden; background: var(--surface-elevated); }
+.popped > .card, .popped > .minimized { position: relative; right: auto; bottom: auto; }
+.popped:not([data-host='desktop']) > .card { margin: 0 auto; border: 0; border-radius: 0; box-shadow: none; }
+.popped:not([data-host='desktop']) > .minimized { --w: calc(100vw - 16px) !important; width: 100vw; height: 100vh; }
+
+/* ── The desktop app: a see-through window exactly the widget's size ────── */
+:global(html[data-desktop-widget]), :global(html[data-desktop-widget]) body { background: transparent !important; overflow: hidden; }
+:global(html[data-desktop-widget] [aria-label='Staging environment indicator']) { display: none; }
+.popped[data-host='desktop'] { min-height: 0; background: transparent; }
+.popped[data-host='desktop'] > .card { box-shadow: none; }
+.popped[data-host='desktop'] > .minimized { width: 100vw; height: 100vh; }
+/* The window is moved by its header, or anywhere on the smoke; buttons stay clickable. */
+.popped[data-host='desktop'] .header, .popped[data-host='desktop'] .restore { -webkit-app-region: drag; app-region: drag; }
+.popped[data-host='desktop'] button:not(.restore), .popped[data-host='desktop'] [role='slider'] { -webkit-app-region: no-drag; app-region: no-drag; }
+.hoverPop {
+  position: absolute; top: -.6rem; right: 1.1rem; display: grid; place-items: center; width: 1.4rem; height: 1.4rem;
+  border: 1px solid var(--border-primary); border-radius: 999px; color: var(--text-secondary); background: var(--surface-elevated);
+  opacity: 0; pointer-events: auto; transition: opacity .15s;
+}
+.hoverPop svg { width: .8rem; height: .8rem; }
+.popped .hoverPop, .popped .hoverClose { top: .4rem; }
+.popped .hoverClose { right: .4rem; }
+.popped .hoverPop { right: 2.1rem; }
+.minimized:hover > .hoverPop, .minimized:focus-within > .hoverPop, .hoverPop:focus-visible { opacity: 1; }
+
+/* ── Settings: the three previews ────────────────────────────────────────── */
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .75rem; border: 0; padding: 0; margin: 0; }
+.choice {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border: 2px solid var(--border-primary);
+  border-radius: .75rem;
+  background: var(--surface-card);
+  cursor: pointer;
+}
+.choice:has(input:checked) { border-color: var(--accent); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.preview { display: grid; place-items: center; aspect-ratio: 2; padding: 0 .25rem; }
+.preview > span { width: 100%; }
+.choiceName { display: flex; justify-content: space-between; padding: .5rem .75rem .65rem; font-size: .75rem; font-weight: 600; color: var(--text-primary); }
+.choiceName span { color: var(--accent-text); }
+/* Settings: the Show workday widget switch. Its colours are fixed because dark themes repaint
+   white backgrounds, which hid the knob and the whole switch when it was off. */
+.showSwitch { display: inline-flex; flex-shrink: 0; }
+.showSwitch [role='switch'] { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-secondary) 55%, transparent); }
+.showSwitch [role='switch'][aria-checked='false'] { background-color: color-mix(in srgb, var(--text-secondary) 28%, transparent) !important; }
+.showSwitch [role='switch'][aria-checked='true'] { box-shadow: none; }
+.showSwitch [role='switch'] > span { background-color: #fff !important; }
+.showState { margin-left: .4rem; padding: .05rem .45rem; border-radius: 999px; font-size: .68rem; font-weight: 600; color: var(--text-secondary); background: color-mix(in srgb, var(--text-secondary) 16%, transparent); }
+.showState[data-on='true'] { color: var(--text-primary); background: color-mix(in srgb, var(--accent) 40%, transparent); }

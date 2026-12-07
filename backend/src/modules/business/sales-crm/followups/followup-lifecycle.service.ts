@@ -119,6 +119,8 @@ export class FollowupLifecycleService {
           actorId: params.actor.id,
           leadId: params.leadId,
           followupId: createdFollowupId,
+          // Where the follow-up came from (FollowUp has no source column; no migration): MANUAL, STAGE_CHANGE, ... and the stage.
+          metadata: { source: params.source, sourceStage: params.sourceStage ?? null, type: params.type },
         })),
       );
     }

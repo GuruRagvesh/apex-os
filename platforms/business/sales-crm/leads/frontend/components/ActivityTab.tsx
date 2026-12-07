@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import { Settings, CheckCircle, ArrowRight } from "lucide-react";
-import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { Activity, LeadNote, LeadStage, Role, useAuth, canManageActivityTabs, crmErrorMessage } from "@apex/sales-crm-shared";
 import ActivityModal from "./ActivityModal";
 import ActivityTabManager, { CustomTab } from "./ActivityTabManager";
 import { STAGE_FORMS } from "../../shared/types/stage-forms";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
+import { activityFieldLabel, activityFieldList, activityMessage } from "../lib/activity-display";
 
 // WP-19: communication records are immutable (the server refuses edit and delete) and their details are structured,
 // so they get a badge instead of the stage-details grid and no edit/delete controls. Only the three WP-19 types are
@@ -45,21 +45,18 @@ interface ActivityTabProps {
 }
 
 export default function ActivityTab({ activities, currentStage, onAddActivity, notes, onEditActivity, onDeleteActivity }: ActivityTabProps) {
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
-  const queryAction = searchParams.get("action");
   const { user } = useAuth();
   const userRole = (user?.role as Role | undefined) ?? Role.EMPLOYEE;
   const canManageTabs = canManageActivityTabs(userRole);
 
-  const [isModalOpen, setModalOpen] = useState(queryAction === "add-activity" && Boolean(onAddActivity));
+  // URL-driven quick actions are owned by LeadInfoPanel. Keeping this tab local prevents
+  // the same deep link from opening two activity modals at once.
+  const [isModalOpen, setModalOpen] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [rowError, setRowError] = useState("");
-  const [prevQueryAction, setPrevQueryAction] = useState(queryAction);
   const [isManagerOpen, setManagerOpen] = useState(false);
 
 
@@ -111,21 +108,8 @@ export default function ActivityTab({ activities, currentStage, onAddActivity, n
     localStorage.setItem(`salescrm_default_activity_tab:${user?.id ?? "anonymous"}`, id);
   };
 
-  if (queryAction !== prevQueryAction) {
-    setPrevQueryAction(queryAction);
-    if (queryAction === "add-activity") {
-      setModalOpen(true);
-    }
-  }
-
   const handleCloseModal = () => {
     setModalOpen(false);
-    if (queryAction === "add-activity") {
-      const params = new URLSearchParams(searchParams.toString());
-      params.delete("action");
-      params.delete("tab");
-      router.replace(`${pathname}?${params.toString()}`);
-    }
   };
 
   const handleSaveModal = async (act: Activity) => {
@@ -231,12 +215,12 @@ export default function ActivityTab({ activities, currentStage, onAddActivity, n
         </div>
         <div className={styles["lead-activity-actions"]}>
           {canManageTabs && (
-            <button className={`${ui["ui-btn"]} ui-btn-outline`} onClick={() => setManagerOpen(true)}>
+            <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setManagerOpen(true)}>
               <Settings size={16} /> Manage Tabs
             </button>
           )}
           {onAddActivity && (
-            <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => setModalOpen(true)}>
+            <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setModalOpen(true)}>
               + Add Activity
             </button>
           )}
@@ -320,7 +304,7 @@ export default function ActivityTab({ activities, currentStage, onAddActivity, n
                         ) : (
                           (act.comment || act.message) && (
                             <div className={styles["lead-timeline-message"]}>
-                              {act.comment || act.message}
+                              {activityMessage(act.comment || act.message)}
                             </div>
                           )
                         )}
@@ -344,11 +328,12 @@ export default function ActivityTab({ activities, currentStage, onAddActivity, n
                             {visibleStageDetails(act.stageDetails).map(([key, value]) => {
                               const stageConfig = STAGE_FORMS[act.stage as LeadStage | "Custom"];
                               const fieldConfig = stageConfig?.fields.find(f => f.key === key);
-                              const label = fieldConfig ? fieldConfig.label : key;
+                              const label = fieldConfig ? fieldConfig.label : activityFieldLabel(key);
+                              const displayValue = key === "fields" || key === "addedFields" ? activityFieldList(value) : String(value);
                               return (
                                 <div key={key} className={styles["lead-activity-detail"]}>
                                   <span className={styles["lead-activity-detail-label"]}>{label}</span>
-                                  <span className={styles["lead-activity-detail-value"]}>{String(value)}</span>
+                                  <span className={styles["lead-activity-detail-value"]}>{displayValue}</span>
                                 </div>
                               );
                             })}

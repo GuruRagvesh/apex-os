@@ -17,7 +17,8 @@ interface LeadListProps {
   leads: Lead[];
   columns: ColumnConfig[];
   onSelectLead: (leadId: string) => void;
-  onUpdateLead: (lead: Lead) => void;
+  /** After a change to one lead. `serverRow` is the server's list row for it when the mutation returned one. */
+  onUpdateLead: (lead: Lead, serverRow?: unknown) => void;
   canBulkManage: boolean;
   selectedIds: string[];
   onToggleSelect: (leadId: string) => void;
@@ -272,15 +273,16 @@ export default function LeadList({
 
   const handleChangeOwner = async (lead: Lead, newOwnerId: string) => {
     const newOwner = ownerChoices.find((u) => u.id === newOwnerId);
+    let updated: unknown;
     try {
-      await salesCrmLeadsApi.reassignOwner(lead.id, newOwnerId);
+      updated = await salesCrmLeadsApi.reassignOwner(lead.id, newOwnerId);
     } catch (err) {
       showToast(classifyCrmError(err).message);
       closeAll();
       onUpdateLead(lead); // the owner list or the lead may have changed meanwhile
       return;
     }
-    onUpdateLead({ ...lead, leadOwner: newOwnerId });
+    onUpdateLead({ ...lead, leadOwner: newOwnerId }, updated); // the canonical row, redacted for this viewer by the server
     showToast(`Owner changed to ${newOwner?.name || "the selected person"}`);
     closeAll();
   };
@@ -395,7 +397,10 @@ export default function LeadList({
 
     const hasContact = canSeeContact(lead);
     const canWrite = canWriteLead(lead);
-    const canAddActivity = canWrite && actions.includes("leads.activity.create");
+    // The server derives this narrow capability for the individual lead. Do not require the
+    // broad leads.activity.create entitlement here: that action also governs unrelated owner-only
+    // communication operations, while canAddActivity permits only an ordinary activity.
+    const canAddActivity = Boolean(lead.access?.canAddActivity);
     const canLogCall = canAddActivity && hasContact && Boolean(lead.phone);
     const ownerAllowed = canChangeOwner(lead);
     const isOwnerOpen = ownerChangeId === lead.id;
@@ -550,7 +555,7 @@ export default function LeadList({
             {visibleColumns.map((col) => (
               <th
                 key={col.id}
-                className={col.id === "action" ? styles["lead-actions-col"] : ""}
+                className={`${styles[`lead-col-${col.id}`] ?? ""} ${col.id === "action" ? styles["lead-actions-col"] : ""}`}
               >
                 {col.label}
               </th>
@@ -594,7 +599,7 @@ export default function LeadList({
                   {visibleColumns.map((col) => (
                     <td
                       key={col.id}
-                      className={`${col.id === "action" ? styles["lead-actions-col"] : ""} ${["company", "poc"].includes(col.id) ? styles["wrap-cell"] : ""}`}
+                      className={`${styles[`lead-col-${col.id}`] ?? ""} ${col.id === "action" ? styles["lead-actions-col"] : ""} ${["company", "poc"].includes(col.id) ? styles["wrap-cell"] : ""}`}
                       onClick={
                         col.id === "action"
                           ? (e) => e.stopPropagation()

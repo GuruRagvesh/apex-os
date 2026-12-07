@@ -5,12 +5,17 @@ import { useRouter } from 'next/navigation';
 import { Bell, CheckCheck, Loader2 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { notificationsApi } from '@/lib/api';
+import { notificationsApi, workdayApi } from '@/lib/api';
 import { formatRelativeTime } from '@apex/shared-utilities';
 import { pollWhileHealthy } from '@apex/shared-auth';
 import { SALES_CRM_HOME, isSafeCrmTarget, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 import { useAuthStore } from '@apex/core-identity';
 import { MeetingApprovalsList, useMeetingApprovals } from '@/components/workday/MeetingInviteCenter';
+import { readWorkStatus } from '@/components/workday/work-status';
+import styles from './notification-bell.module.css';
+
+/** Bell colour per work status; every other status uses the theme's own text colour. Working is the app-wide work green. */
+const STATUS_COLOR = { working: 'var(--apex-success)', break: '#FF6A13', meeting: '#2563EB' } as const;
 
 /** Colours per variant. The Apex values are exactly what the inline bell always used; the CRM values are the shell's tokens. */
 const PALETTE = {
@@ -27,11 +32,14 @@ const PALETTE = {
 } as const;
 
 /**
- * The Apex notification bell, extracted from the TopBar without changing what it does or how it looks (WP-20 S4), and used
+ * The Apex notification bell, extracted from the TopBar (WP-20 S4), and used
  * by the Sales CRM shell as `variant="crm"` (S6). It owns the two notification queries (unread count every 15 s, list every
  * 60 s, both backed off while the backend is unhealthy), mark-one-read, mark-all-read and the panel. The TopBar and the CRM
  * layout render it; the one socket each already opens feeds it through `handleApexNotificationNew`, and this component
  * never opens a socket of its own.
+ *
+ * The bell's colour is the person's work status, read from the shared ['workday-today'] query, and it rings for as long as
+ * the server's unread count is above zero. Opening the panel marks nothing read.
  *
  * Keyboard and assistive technology: the button announces the unread count and controls a non-modal dialog; rows are
  * operable with Enter and Space; Escape closes the panel and returns focus to the button; a press outside closes it.
@@ -60,6 +68,17 @@ export function NotificationBell({ variant = 'apex' }: { variant?: 'apex' | 'crm
     refetchInterval: pollWhileHealthy(15000),
   });
 
+  // The same query the workday controls use, so a status change there recolours the bell at once.
+  const userId = useAuthStore((state) => state.user?.id);
+  const { data: workdayData } = useQuery({
+    queryKey: ['workday-today'],
+    queryFn: () => workdayApi.getToday() as Promise<any>,
+    refetchInterval: pollWhileHealthy(60000),
+    staleTime: 30000,
+    enabled: !!userId,
+  });
+  const workStatus = readWorkStatus(workdayData);
+
   const { data: notifRaw, isLoading: notifsLoading } = useQuery({
     queryKey: ['notifications'],
     queryFn: () => notificationsApi.getAll() as Promise<any>,
@@ -73,7 +92,8 @@ export function NotificationBell({ variant = 'apex' }: { variant?: 'apex' | 'crm
 
   const markAllRead = useMutation({
     mutationFn: () => notificationsApi.markAllRead(),
-    onSuccess: () => {
+    // Success or failure, the server's count decides whether the bell keeps ringing.
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ['notifications-count'] });
       qc.invalidateQueries({ queryKey: ['notifications'] });
     },
@@ -99,6 +119,8 @@ export function NotificationBell({ variant = 'apex' }: { variant?: 'apex' | 'crm
   }, [showNotifs]);
 
   const count = (unreadCount as any)?.count ?? 0;
+  const bellColor = workStatus.kind === 'neutral' ? colors.text : STATUS_COLOR[workStatus.kind];
+  const buttonLabel = (count > 0 ? `Notifications, ${count} unread` : 'Notifications') + (workStatus.label ? `. Status: ${workStatus.label}.` : '');
   const closeAndFocus = () => { setShowNotifs(false); buttonRef.current?.focus(); };
 
   return (
@@ -107,23 +129,27 @@ export function NotificationBell({ variant = 'apex' }: { variant?: 'apex' | 'crm
         ref={buttonRef}
         type="button"
         onClick={() => setShowNotifs(!showNotifs)}
-        className={crm ? undefined : 'relative p-2 rounded-xl transition-colors'}
+        className={crm ? undefined : 'relative flex h-10 w-10 items-center justify-center rounded-xl transition-colors'}
         style={crm
-          ? { position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 'var(--control-size, 36px)', height: 'var(--control-size, 36px)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text-secondary)', cursor: 'pointer' }
-          : { color: 'var(--text-secondary)' }}
+          ? { position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, width: 'var(--control-size, 36px)', height: 'var(--control-size, 36px)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: bellColor, cursor: 'pointer' }
+          : { color: bellColor }}
         onMouseEnter={crm ? undefined : (e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
         onMouseLeave={crm ? undefined : (e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-        aria-label={count > 0 ? `Notifications, ${count} unread` : 'Notifications'}
+        aria-label={buttonLabel}
+        title={workStatus.label ? `Status: ${workStatus.label}` : undefined}
         aria-haspopup="dialog"
         aria-expanded={showNotifs}
         aria-controls={panelId}
       >
-        <Bell size={18} />
-        {count > 0 && (
-          <span aria-hidden="true" className="absolute top-1 right-1 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
-            {count > 9 ? '9+' : count}
-          </span>
-        )}
+        <span aria-hidden="true" data-ringing={count > 0} className={`${styles.glyph} ${count > 0 ? styles.ringing : ''}`}>
+          <span className={styles.bell}><Bell size={24} fill={workStatus.kind === 'neutral' ? 'none' : 'currentColor'} /></span>
+          {count > 0 && (
+            <svg className={styles.arcs} viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+              <path d="M5.2 16a8 8 0 0 0 0 6M2.6 14.5a12 12 0 0 0 0 9M30.8 16a8 8 0 0 1 0 6M33.4 14.5a12 12 0 0 1 0 9" />
+            </svg>
+          )}
+          {count > 0 && <span className={styles.badge}>{count > 9 ? '9+' : count}</span>}
+        </span>
       </button>
 
       {showNotifs && (
@@ -202,7 +228,7 @@ export function NotificationBell({ variant = 'apex' }: { variant?: 'apex' | 'crm
 
                 const handleClick = () => {
                   if (!n.isRead) {
-                    notificationsApi.markRead(n.id).then(() => {
+                    notificationsApi.markRead(n.id).catch(() => undefined).then(() => {
                       qc.invalidateQueries({ queryKey: ['notifications-count'] });
                       qc.invalidateQueries({ queryKey: ['notifications'] });
                     });

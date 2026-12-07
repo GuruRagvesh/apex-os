@@ -27,6 +27,6 @@ import { MonthlyAttendanceReportService } from './export/monthly-attendance-repo
   ],
   controllers: [AttendanceConsoleController],
   providers: [AttendanceConsoleService, PunchReviewService, UnreportedAbsenceService, MonthlyAttendanceReportService],
-  exports: [AttendanceConsoleService, PunchReviewService, UnreportedAbsenceService],
+  exports: [AttendanceConsoleService, PunchReviewService, UnreportedAbsenceService, MonthlyAttendanceReportService],
 })
 export class AttendanceConsoleModule {}

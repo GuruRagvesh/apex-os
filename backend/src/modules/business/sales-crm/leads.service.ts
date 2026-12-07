@@ -13,7 +13,7 @@ import { CreateLeadDto } from './leads/dto/create-lead.dto';
 import { LeadListQueryDto } from './leads/dto/lead-list-query.dto';
 import { UpdateLeadDto } from './leads/dto/update-lead.dto';
 import { LeadAccessPolicy } from './leads/lead-access.policy';
-import { leadAccessInclude, leadDetailInclude, leadListInclude, LEAD_OWNER_INCLUDE } from './leads/lead-includes';
+import { leadAccessInclude, leadDetailInclude, leadListInclude, leadListSelect } from './leads/lead-includes';
 import { LeadOwnerEligibilityService } from './leads/lead-owner-eligibility.service';
 import { LeadOwnershipRecorder } from './leads/lead-ownership.recorder';
 import { CreateLeadRequirementDto } from './requirements/dto/requirement.dto';
@@ -25,6 +25,7 @@ import { leadEntryType, normalizeIdentityText, phoneRows, validateLeadIdentity }
 import { toLeadDetailView, toLeadView } from './leads/lead-response.mapper';
 import { CRM_PERSON, crmDisplayName } from './common/sales-crm-person';
 import { ArchivedLeadsQueryDto } from './leads/dto/archived-leads-query.dto';
+import { LEAD_KPI_CONDITIONS, LeadKpiCounts } from './leads/lead-kpis';
 
 /** Scalar columns copied from a create or update body (trimmed; blank optional values become null). */
 const OPTIONAL_TEXT_FIELDS = [
@@ -62,7 +63,8 @@ export class LeadsService {
    */
   async findAll(query: LeadListQueryDto, user: any) {
     // Shared directory: every active lead for a leads.view holder. Rows outside the viewer's operational scope are redacted and read-only.
-    const where = await this.access.buildLeadReadWhereForUser(query ?? {}, user);
+    const baseWhere = await this.access.buildLeadReadWhereForUser(query ?? {}, user);
+    const where = query?.kpi ? { AND: [baseWhere, LEAD_KPI_CONDITIONS[query.kpi]] } : baseWhere;
     const include = leadListInclude(user);
     const paged = query?.page !== undefined || query?.pageSize !== undefined;
     if (!paged) {
@@ -77,11 +79,33 @@ export class LeadsService {
     const orderBy: any[] = [column === 'createdAt' ? { createdAt: direction } : { [column]: { sort: direction, nulls: 'last' } }];
     if (column !== 'createdAt') orderBy.push({ createdAt: 'desc' });
     orderBy.push({ id: 'desc' });
-    const [rows, total] = await Promise.all([
-      this.prisma.lead.findMany({ where, include, orderBy, skip: (page - 1) * pageSize, take: pageSize }),
+    const [rows, total, stats] = await Promise.all([
+      this.prisma.lead.findMany({ where, select: leadListSelect(user), orderBy, skip: (page - 1) * pageSize, take: pageSize }),
       this.prisma.lead.count({ where }),
+      this.kpiCounts(where),
     ]);
-    return { items: await this.viewRows(rows, user), total, page, pageSize };
+    // `stats` totals the whole filtered result (every page), never only the rows of this page.
+    return { items: await this.viewRows(rows, user), total, page, pageSize, stats };
+  }
+
+  /**
+   * The Leads-page KPI cards for the same filters and the same authorization scope as the table (`findAll`): one `where`,
+   * built once by `buildLeadReadWhereForUser`, so a filter can never reach rows or counts outside the caller's scope.
+   */
+  async summary(query: LeadListQueryDto, user: any): Promise<LeadKpiCounts> {
+    const where = await this.access.buildLeadReadWhereForUser(query ?? {}, user);
+    return this.kpiCounts(where);
+  }
+
+  private async kpiCounts(where: any): Promise<LeadKpiCounts> {
+    const and = (extra: any) => ({ AND: [where, extra] });
+    const [totalLeads, activeLeads, pendingFollowups, qualifiedLeads] = await Promise.all([
+      this.prisma.lead.count({ where }),
+      this.prisma.lead.count({ where: and(LEAD_KPI_CONDITIONS.activeLeads) }),
+      this.prisma.lead.count({ where: and(LEAD_KPI_CONDITIONS.pendingFollowups) }),
+      this.prisma.lead.count({ where: and(LEAD_KPI_CONDITIONS.qualifiedLeads) }),
+    ]);
+    return { totalLeads, activeLeads, pendingFollowups, qualifiedLeads };
   }
 
   private async viewRows(rows: any[], user: any) {
@@ -408,8 +432,12 @@ export class LeadsService {
       }).catch(() => {});
     }
 
-    const updated = await this.prisma.lead.findUniqueOrThrow({ where: { id }, include: { ...LEAD_OWNER_INCLUDE } });
-    return toLeadView(updated, user, this.policy);
+    // The same list row GET /sales-crm/leads returns (owner, the caller's own grant, scope flags, redaction), so the client
+    // can patch its cached lists in place instead of downloading them again. The caller may have just handed the lead out of
+    // their own scope: the flags and the contact redaction then reflect that, never the access they had before.
+    const updated = await this.prisma.lead.findUniqueOrThrow({ where: { id }, include: leadListInclude(user) });
+    const [view] = await this.viewRows([updated], user);
+    return view;
   }
 
   async bulkUpdate(body: any, user: any) {
@@ -427,6 +455,11 @@ export class LeadsService {
     let newOwner: { id: string; departmentId: string | null } | null = null;
     if (body.ownerId) newOwner = await this.resolveActiveUser(body.ownerId, 'ownerId', true);
     if (!newOwner && !body.leadStage) throw new BadRequestException('Nothing to update — provide ownerId and/or leadStage');
+    // Stage changes are owner or Admin / Super Admin only (the same rule as POST :id/stage-change): a bulk stage change that
+    // touches a lead someone else owns is refused as a whole, before anything is written.
+    if (body.leadStage && inScope.some((lead) => !this.policy.canChangeStage(lead, user))) {
+      throw new ForbiddenException({ code: SALES_CRM_ERROR.STAGE_CHANGE_FORBIDDEN, message: 'Only the lead owner or an admin can change the stage of these leads.' });
+    }
 
     const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'Bulk reassignment';
     const inScopeIds = inScope.map((l) => l.id);
@@ -461,7 +494,9 @@ export class LeadsService {
       }
     }
 
-    return { updated: inScopeIds.length, skipped: ids.length - inScopeIds.length };
+    // The changed rows, built exactly like GET /sales-crm/leads rows, so the client reconciles them without a list download.
+    const items = await this.viewRows(await this.prisma.lead.findMany({ where: { id: { in: inScopeIds }, deletedAt: null }, include: leadListInclude(user) }), user);
+    return { updated: inScopeIds.length, skipped: ids.length - inScopeIds.length, items };
   }
 
   // ── Existing routes kept as they were (WP-12 / WP-14 own their upgrades; follow-ups moved to FollowupsService in WP-11) ──
@@ -474,8 +509,10 @@ export class LeadsService {
    */
   async addRequirement(id: string, dto: CreateLeadRequirementDto, user: any) {
     if (!this.creation) throw new InternalServerErrorException('Requirement creation is not available');
-    const lead = await this.access.findAccessibleLead(id, user);
-    const { id: requirementId } = await this.creation.createForLead({ id: lead.id, company: lead.company, ownerId: lead.ownerId, clientId: lead.clientId }, dto, user);
+    // Shared-directory operation: directory visibility plus requirements.manage. It grants no lead edit or stage rights.
+    const lead = await this.access.findDirectoryLead(id, user);
+    this.policy.assertOperation(lead, user, 'addRequirement');
+    const { id: requirementId } = await this.creation.createForLead({ id: lead.id, company: lead.company, ownerId: lead.ownerId, clientId: lead.companyId }, dto, user);
     // Matching follows the commit, as for a stage capture; it never throws and is safe to repeat.
     await this.requirementPostCommit?.afterCreate(requirementId, user);
     return this.prisma.requirement.findUnique({ where: { id: requirementId }, include: { owner: CRM_PERSON } });

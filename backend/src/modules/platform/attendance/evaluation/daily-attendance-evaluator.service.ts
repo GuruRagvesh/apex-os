@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
 import type { DailyAttendanceStatus } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
@@ -26,6 +26,28 @@ import {
 } from './daily-attendance.types';
 import { classifyRefinedAttendance, DEFAULT_HALF_DAY_ARRIVAL_MINUTES } from './refined-attendance-policy';
 import { ATTENDANCE_V2_SETTING_KEY } from '../punch/punch-evidence.types';
+
+/**
+ * An approved correction was applied to a day the evaluator cannot make
+ * official: setup incomplete (CONTEXT_BLOCKED), attendance exempt, or not
+ * employed. Such a day has no official status (an older row written before the
+ * setup broke may still exist), so there is nothing the correction can settle.
+ * A 409, so callers inside a transaction roll back and the reviewer is told why
+ * instead of receiving a 500.
+ */
+export class AttendanceNotOfficialError extends ConflictException {
+  constructor(businessDate: string, calculationReason: string) {
+    super({
+      code: 'ATTENDANCE_NOT_OFFICIAL',
+      message:
+        calculationReason === 'CONTEXT_BLOCKED'
+          ? `Attendance setup for this employee on ${businessDate} is incomplete, so the correction cannot be applied yet. Fix the employee's attendance setup, then decide again.`
+          : `Attendance does not apply to this employee on ${businessDate}, so there is no attendance day to correct.`,
+      businessDate,
+      calculationReason,
+    });
+  }
+}
 
 /**
  * The Daily Attendance Evaluator (AE-1).
@@ -218,6 +240,14 @@ export class DailyAttendanceEvaluatorService {
     // correction. The corrected day stays explainable by the ordinary rules
     // rather than being hand-patched into shape.
     const result = await this.evaluate(userId, businessDate, tx);
+
+    // Same rule as evaluateAndPersist(): a day with no official result gets no
+    // official record. Writing it would put status null into a NOT NULL column,
+    // which Prisma rejects as a validation error (a 500 for the reviewer).
+    if (!result.official || result.status === null) {
+      throw new AttendanceNotOfficialError(businessDate, result.calculationReason);
+    }
+
     const data = this.toRow(result);
 
     const after = await tx.dailyAttendance.upsert({

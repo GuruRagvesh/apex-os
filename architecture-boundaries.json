@@ -102,6 +102,7 @@
       "@apex/sales-crm-shared/components/Chart": "platforms/business/sales-crm/shared/frontend/components/Chart",
       "@apex/sales-crm-shared/components/ConfirmModal": "platforms/business/sales-crm/shared/frontend/components/ConfirmModal",
       "@apex/sales-crm-shared/components/CrmDialog": "platforms/business/sales-crm/shared/frontend/components/CrmDialog",
+      "@apex/sales-crm-shared/components/QuickAdd": "platforms/business/sales-crm/shared/frontend/components/QuickAdd",
       "@apex/sales-crm-shared/components/StatStrip": "platforms/business/sales-crm/shared/frontend/components/StatStrip",
       "@apex/sales-crm-shell/components/PlannedPane": "platforms/business/sales-crm/shell/frontend/components/PlannedPane",
       "@apex/sales-crm-shell/components/PipelineRedirect": "platforms/business/sales-crm/shell/frontend/components/PipelineRedirect",

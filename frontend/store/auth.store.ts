@@ -28,6 +28,28 @@ interface AuthState {
   setHasHydrated:   (v: boolean) => void;
 }
 
+/**
+ * The only user fields kept in the browser (localStorage `apex-auth`). Mirrors
+ * the server's safe list (backend auth-user.ts). Anything else a response or an
+ * older saved copy carries (pay, bank, ID numbers, personal details) is dropped.
+ */
+export const SAFE_USER_KEYS = [
+  'id', 'email', 'name', 'avatar', 'photoUrl', 'bio', 'designation', 'position', 'mustChangePassword', 'isActive',
+  'roleId', 'departmentId', 'employeeId', 'reportingManager', 'currentStatus', 'role', 'department',
+] as const;
+
+export function safeUser<T extends object | null | undefined>(user: T): T {
+  if (!user) return user;
+  const src = user as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const k of SAFE_USER_KEYS) if (k in src) out[k] = src[k];
+  const role = src.role as { id?: unknown; name?: unknown; level?: unknown } | null | undefined;
+  if (role) out.role = { id: role.id, name: role.name, level: role.level };
+  const dept = src.department as { id?: unknown; name?: unknown; color?: unknown } | null | undefined;
+  if (dept) out.department = { id: dept.id, name: dept.name, color: dept.color };
+  return out as T;
+}
+
 export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
@@ -38,7 +60,7 @@ export const useAuthStore = create<AuthState>()(
 
       setAuth: (user, token) => {
         localStorage.setItem('apex_token', token);
-        set({ user, token, isAuthenticated: true });
+        set({ user: safeUser(user), token, isAuthenticated: true });
       },
 
       logout: () => {
@@ -56,12 +78,18 @@ export const useAuthStore = create<AuthState>()(
       },
 
       updateUser: (updates) =>
-        set((state) => ({ user: state.user ? { ...state.user, ...updates } : null })),
+        set((state) => ({ user: state.user ? safeUser({ ...state.user, ...updates }) : null })),
 
       setHasHydrated: (v) => set({ hasHydrated: v }),
     }),
     {
       name: 'apex-auth',
+      // v1: copies saved before the safe field list held the whole user row.
+      version: 1,
+      migrate: (persisted) => {
+        const p = (persisted ?? {}) as { user?: User | null; token?: string | null; isAuthenticated?: boolean };
+        return { ...p, user: safeUser(p.user ?? null) } as unknown as AuthState;
+      },
       partialize: (state) => ({
         user:            state.user,
         token:           state.token,

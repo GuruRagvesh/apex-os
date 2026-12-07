@@ -47,7 +47,7 @@ export class FollowupsService {
   ) {}
 
   async list(leadId: string, user: any) {
-    const lead = await this.access.findAccessibleLead(leadId, user, leadAccessInclude(user), 'read');
+    const lead = await this.access.findDirectoryLead(leadId, user, leadAccessInclude(user));
     const followups = await this.prisma.followUp.findMany({
       where: { leadId },
       orderBy: [{ dueAt: 'asc' }, { createdAt: 'asc' }],
@@ -60,10 +60,9 @@ export class FollowupsService {
   async create(leadId: string, dto: CreateFollowupDto, user: any) {
     const now = new Date();
     const { dueAt, omitLegacyTime } = this.resolveDueAt(dto, now);
-    const lead = await this.access.findAccessibleLead(leadId, user, leadAccessInclude(user), 'write');
-    if (!this.policy.canMutate(lead, user)) {
-      throw new ForbiddenException('Only the lead owner or an admin can add follow-ups');
-    }
+    // Shared-directory operation: directory visibility plus followups.manage. Ownership is not required and grants nothing else.
+    const lead = await this.access.findDirectoryLead(leadId, user, leadAccessInclude(user));
+    this.policy.assertOperation(lead, user, 'manageFollowups');
 
     const type = (dto.type ?? 'General').trim();
     const nextAction = dto.nextAction?.trim();
@@ -202,10 +201,9 @@ export class FollowupsService {
   }
 
   async complete(leadId: string, followupId: string, dto: CompleteFollowupDto, user: any) {
-    const lead = await this.access.findAccessibleLead(leadId, user, leadAccessInclude(user), 'write');
-    if (!this.policy.canMutate(lead, user)) {
-      throw new ForbiddenException('Only the lead owner or an admin can complete follow-ups');
-    }
+    // Same narrow rule as create: directory visibility plus followups.manage. Dashboard and the Lead Follow-up tab both call this.
+    const lead = await this.access.findDirectoryLead(leadId, user, leadAccessInclude(user));
+    this.policy.assertOperation(lead, user, 'manageFollowups');
     const seen = await this.prisma.followUp.findUnique({ where: { id: followupId }, select: { leadId: true, status: true } });
     if (!seen || seen.leadId !== leadId) throw new NotFoundException('Follow-up not found on this lead');
     if (seen.status !== 'Pending') throw new BadRequestException('Follow-up is already completed');

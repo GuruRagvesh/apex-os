@@ -71,7 +71,9 @@ export class RequirementCreationService {
         priority: dto.priority ?? 'Medium',
         status: dto.status ?? 'Requirement Received',
         timeline: dto.timeline,
-        ownerId: actor.id,
+        // A lead-derived requirement belongs to the lead's sales owner; direct entry belongs to its creator.
+        // createdById below always records the actual actor separately.
+        ownerId: origin === 'LEAD' ? (lead?.ownerId ?? actor.id) : actor.id,
         createdById: actor.id,
         clientId,
         pocId: dto.pocId,

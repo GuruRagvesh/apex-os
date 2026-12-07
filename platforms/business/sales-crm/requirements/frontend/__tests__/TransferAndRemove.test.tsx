@@ -209,7 +209,7 @@ describe("Removing documents", () => {
 });
 
 describe("Redaction stays server-driven on the activated page", () => {
-  it("hidden budgets, trainer budget and rates are written Hidden and never appear as numbers", async () => {
+  it("hidden budgets, trainer budget and rates use protected masks and never appear as numbers", async () => {
     mockActions = SOURCER_ACTIONS;
     mockApi.get.mockResolvedValue(makeDetail({
       requirementBudget: null, trainerBudget: null, commercialValue: null, costPerUnit: null,
@@ -217,7 +217,7 @@ describe("Redaction stays server-driven on the activated page", () => {
     }));
     renderWithQuery(<RequirementDetail requirementId="r1" />);
     await screen.findByRole("heading", { name: "AWS bootcamp", level: 1 });
-    expect(screen.getAllByText("Hidden").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getAllByRole("img", { name: "Protected information" }).length).toBeGreaterThanOrEqual(3);
     expect(document.body.textContent).not.toMatch(/₹\s?[0-9]/);
   });
 });

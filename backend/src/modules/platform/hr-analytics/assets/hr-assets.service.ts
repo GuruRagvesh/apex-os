@@ -1,0 +1,265 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { formatInTimeZone } from 'date-fns-tz';
+import { PrismaService } from '../../../../prisma/prisma.service';
+import { TVAService } from '../../../../common/services/tva.service';
+import { matchAllocationUser } from '../../../operations/assets/asset-allocation-user-match';
+import { HrAccessService } from '../hr-access.service';
+import { HrScopeService, type HrScope } from '../hr-scope.service';
+import { addMonths } from '../people/hr-people.compute';
+import {
+  computeAssetsTab,
+  computeRegister,
+  computeRequests,
+  computeStory,
+  registerCsv,
+  type AllocIn,
+  type AssetIn,
+  type AssetWorld,
+  type AuditIn,
+  type FormIn,
+  type PersonIn,
+  type RepairIn,
+  type RequestIn,
+} from './hr-assets.compute';
+import { ASSET_ID, type AssetsFilterDto, type AssetsQueryDto, type AssetsRegisterQueryDto } from './hr-assets.dto';
+import type { AssetsCan, AssetsRegisterData, AssetsRequestsData, AssetStory, AssetsTabData } from './hr-assets.types';
+
+type Scope = Exclude<HrScope, { kind: 'NONE' }>;
+
+/** The dates picked can cover at most this many months. */
+const MAX_MONTHS = 60;
+const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
+
+const day = (d: Date | null | undefined): string | null => (d ? d.toISOString().slice(0, 10) : null);
+const money = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+
+/**
+ * HR Management -> Assets. Reads only, through the HR gate: the switch must be
+ * on (404 otherwise) and the viewer must be in COMPANY scope (admin, super
+ * admin or the HR flag). Managers and team leads get 403 until the manager step
+ * of the schema proposal is approved. Every action on the page calls the
+ * existing Inventory endpoints, which keep their own checks.
+ */
+@Injectable()
+export class HrAssetsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tva: TVAService,
+    private readonly access: HrAccessService,
+    private readonly scopes: HrScopeService,
+  ) {}
+
+  async analytics(viewer: any, query: AssetsQueryDto = {}): Promise<AssetsTabData> {
+    const scope = await this.gate(viewer);
+    const today = this.tva.companyToday();
+    const thisMonth = today.slice(0, 7);
+    const fromMonth = query.from ?? this.tva.financialYearBounds().start.toISOString().slice(0, 7);
+    const toMonth = query.to ?? thisMonth;
+    if (toMonth > thisMonth) throw new BadRequestException('to cannot be after this month');
+    if (fromMonth > toMonth) throw new BadRequestException('from must be on or before to');
+    if (fromMonth < addMonths(toMonth, -(MAX_MONTHS - 1))) throw new BadRequestException(`the range can be at most ${MAX_MONTHS} months`);
+    const [world, repairs, rents, audit] = await Promise.all([
+      this.world(scope, today),
+      this.repairs(),
+      this.prisma.assetRentalPayment.findMany({ select: { assetId: true, periodMonth: true, monthlyRent: true } }),
+      this.audit(),
+    ]);
+    return computeAssetsTab({
+      ...world,
+      fyStartMonth: this.tva.financialYearStartMonth(),
+      fromMonth,
+      toMonth,
+      filters: this.filters(query),
+      can: this.can(viewer),
+      repairs,
+      rents: rents.map((r: any) => ({ assetId: r.assetId, month: day(r.periodMonth)!.slice(0, 7), amount: Number(r.monthlyRent) })),
+      audit,
+      generatedAt: this.tva.now().toISOString(),
+    });
+  }
+
+  async register(viewer: any, query: AssetsRegisterQueryDto = {}): Promise<AssetsRegisterData> {
+    const scope = await this.gate(viewer);
+    const world = await this.world(scope, this.tva.companyToday());
+    return computeRegister(world, this.filters(query), query.view ?? 'asset', query.attention === '1', this.can(viewer));
+  }
+
+  /** The register as CSV: the rows the page shows (filters and "needs attention" applied). */
+  async registerCsv(viewer: any, query: AssetsRegisterQueryDto = {}): Promise<{ filename: string; body: string }> {
+    const data = await this.register(viewer, { ...query, view: 'asset' });
+    return { filename: `asset-register-${this.tva.companyToday()}.csv`, body: registerCsv(data.assets) };
+  }
+
+  async requests(viewer: any, query: AssetsFilterDto = {}): Promise<AssetsRequestsData> {
+    const scope = await this.gate(viewer);
+    const world = await this.world(scope, this.tva.companyToday());
+    const [requests, forms] = await Promise.all([
+      this.prisma.assetRequest.findMany({
+        where: { OR: [{ decision: null, status: { notIn: ['COMPLETED', 'CLOSED', 'REJECTED', 'CANCELLED', 'FULFILLED'] } }, { updatedAt: { gte: new Date(Date.now() - 120 * 86400000) } }] },
+        select: { id: true, requestCode: true, requestType: true, employeeId: true, employeeName: true, department: true, requestedAssetType: true, requestedItems: true, reason: true, createdAt: true, status: true, decision: true, ticketId: true },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+      }),
+      this.prisma.assetForm.findMany({
+        where: { OR: [{ status: { in: ['SENT', 'SUBMITTED'] } }, { updatedAt: { gte: new Date(Date.now() - 120 * 86400000) } }] },
+        select: { id: true, formCode: true, purpose: true, status: true, recipientName: true, sentAt: true, _count: { select: { items: true } } },
+        orderBy: { sentAt: 'desc' },
+        take: 300,
+      }),
+    ]);
+    const users = world.people.map((p) => ({ id: p.id, name: p.name }));
+    const reqs: RequestIn[] = requests.map((r: any) => {
+      const holder = r.employeeId && users.some((u) => u.id === r.employeeId) ? r.employeeId : null;
+      return {
+        id: r.id,
+        code: r.requestCode,
+        kind: r.requestType,
+        employeeId: holder,
+        employeeName: r.employeeName,
+        department: r.department,
+        items: this.itemsText(r.requestedItems, r.requestedAssetType),
+        reason: r.reason,
+        raisedOn: this.dateOf(r.createdAt),
+        status: r.status,
+        decision: r.decision,
+        ticketId: r.ticketId,
+      };
+    });
+    const formRows: FormIn[] = forms.map((f: any) => ({ id: f.id, code: f.formCode, purpose: f.purpose, status: f.status, recipient: f.recipientName, sentOn: this.dateOf(f.sentAt), items: f._count.items }));
+    return computeRequests(world, { requests: reqs, forms: formRows, can: this.can(viewer), filters: this.filters(query) });
+  }
+
+  async story(viewer: any, assetId: string): Promise<AssetStory> {
+    const scope = await this.gate(viewer);
+    if (!ASSET_ID.test(assetId)) throw new NotFoundException();
+    const world = await this.world(scope, this.tva.companyToday());
+    const [repairs, audit] = await Promise.all([this.repairs(assetId), this.audit(assetId)]);
+    const story = computeStory(world, assetId, repairs, audit);
+    if (!story) throw new NotFoundException('No such asset.');
+    return story;
+  }
+
+  // ---------- reads ----------
+
+  /** The switch must be on (404), and the viewer in COMPANY scope (403 for managers and team leads). */
+  private async gate(viewer: any): Promise<Scope> {
+    const scope = await this.access.assertTab(viewer, 'assets');
+    if (scope.kind !== 'COMPANY') throw new ForbiddenException('Assets is for HR and admins until the manager step is approved.');
+    return scope;
+  }
+
+  private can(viewer: any): AssetsCan {
+    const role = typeof viewer?.role === 'string' ? viewer.role : viewer?.role?.name ?? '';
+    // Everyone who reaches the tab is HR or an admin (company scope), so stock actions are open to all of them.
+    return { register: true, stockActions: true, adminActions: ADMIN_ROLES.includes(role) };
+  }
+
+  private filters(q: AssetsFilterDto) {
+    return { departmentId: q.departmentId || undefined, typeId: q.typeId || undefined, search: q.search || undefined };
+  }
+
+  private async world(scope: Scope, today: string): Promise<AssetWorld> {
+    const [assets, allocations, users, types, departments, openRepairs] = await Promise.all([
+      this.prisma.companyAsset.findMany({
+        select: {
+          id: true, assetCode: true, assetTypeId: true, brandModel: true, specification: true, modelNumber: true, ownership: true, vendorName: true,
+          acquisitionDate: true, vendorReturnDate: true, purchaseCost: true, monthlyRent: true, status: true, chargerIncluded: true, notes: true, createdAt: true, updatedAt: true,
+          assetType: { select: { name: true } },
+        },
+      }),
+      this.prisma.assetAllocation.findMany({
+        select: { id: true, assetId: true, employeeId: true, employeeName: true, fromDate: true, toDate: true, returned: true, workflowStatus: true, conditionAtReturn: true, createdAt: true, updatedAt: true },
+      }),
+      this.prisma.user.findMany({
+        where: this.scopes.userWhere(scope),
+        select: { id: true, name: true, employeeId: true, isActive: true, joiningDate: true, lastWorkingDate: true, department: { select: { id: true, name: true } } },
+      }),
+      this.prisma.assetType.findMany({ select: { id: true, name: true, codePrefix: true } }),
+      this.prisma.department.findMany({ select: { id: true, name: true } }),
+      this.prisma.assetRepair.findMany({ where: { completedDate: null, status: { notIn: ['COMPLETED', 'CANCELLED'] }, assetId: { not: null } }, select: { id: true, assetId: true }, orderBy: { reportedDate: 'desc' } }),
+    ]);
+    const people: PersonIn[] = users.map((u: any) => {
+      const last = day(u.lastWorkingDate);
+      const joins = day(u.joiningDate);
+      const left = (last && last < today) || (!u.isActive && !(joins && joins > today)) ? last ?? today : null;
+      return {
+        id: u.id,
+        name: String(u.name ?? '').trim(),
+        departmentId: u.department?.id ?? null,
+        departmentName: u.department?.name ?? null,
+        leftOn: left,
+        leavesOn: last && last >= today ? last : null,
+        joinsOn: joins && joins > today ? joins : null,
+      };
+    });
+    const matchable = users.map((u: any) => ({ id: u.id, employeeId: u.employeeId, name: String(u.name ?? '') }));
+    const allocs: AllocIn[] = allocations.map((x: any) => ({
+      id: x.id,
+      assetId: x.assetId,
+      holderId: matchAllocationUser({ employeeId: x.employeeId, employeeName: x.employeeName }, matchable)?.id ?? null,
+      employeeName: x.employeeName,
+      fromDate: day(x.fromDate)!,
+      toDate: day(x.toDate),
+      returned: x.returned,
+      workflowStatus: x.workflowStatus,
+      conditionAtReturn: x.conditionAtReturn,
+      createdOn: this.dateOf(x.createdAt),
+      updatedOn: this.dateOf(x.updatedAt),
+    }));
+    const assetRows: AssetIn[] = assets.map((a: any) => ({
+      id: a.id,
+      code: a.assetCode,
+      typeId: a.assetTypeId,
+      typeName: a.assetType?.name ?? null,
+      brandModel: a.brandModel,
+      specification: a.specification,
+      serial: a.modelNumber,
+      ownership: a.ownership,
+      vendor: a.vendorName,
+      acquiredOn: day(a.acquisitionDate),
+      vendorReturnOn: day(a.vendorReturnDate),
+      cost: money(a.purchaseCost),
+      rent: money(a.monthlyRent),
+      status: a.status,
+      chargerIncluded: a.chargerIncluded,
+      notes: a.notes,
+      createdOn: this.dateOf(a.createdAt),
+      updatedOn: this.dateOf(a.updatedAt),
+    }));
+    const repairOf = new Map<string, string>();
+    for (const r of openRepairs as any[]) if (r.assetId && !repairOf.has(r.assetId)) repairOf.set(r.assetId, r.id);
+    return { today, assets: assetRows, allocations: allocs, people, types, departments, openRepairs: repairOf };
+  }
+
+  private async repairs(assetId?: string): Promise<RepairIn[]> {
+    const rows = await this.prisma.assetRepair.findMany({
+      where: assetId ? { assetId } : undefined,
+      select: { id: true, assetId: true, reportedDate: true, completedDate: true, finalCost: true, estimatedCost: true, status: true },
+    });
+    return rows.map((r: any) => ({ id: r.id, assetId: r.assetId, reportedOn: day(r.reportedDate)!, completedOn: day(r.completedDate), cost: money(r.finalCost ?? r.estimatedCost), status: r.status }));
+  }
+
+  private async audit(entityId?: string): Promise<AuditIn[]> {
+    const rows = await this.prisma.assetAuditEvent.findMany({
+      where: entityId ? { entityId } : undefined,
+      select: { actorName: true, action: true, entityType: true, entityId: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: entityId ? 200 : 5000,
+    });
+    return rows.map((e: any) => ({ actor: String(e.actorName ?? '').trim() || 'Someone', action: e.action, entityType: e.entityType, entityId: e.entityId, on: this.dateOf(e.createdAt) }));
+  }
+
+  private itemsText(items: unknown, type: string | null): string {
+    if (Array.isArray(items) && items.length) {
+      return items
+        .map((i: any) => (typeof i === 'string' ? i : [i?.quantity && Number(i.quantity) > 1 ? `${i.quantity} ×` : '', i?.type ?? i?.assetType ?? i?.name ?? ''].join(' ').trim()))
+        .filter(Boolean)
+        .join(', ');
+    }
+    return type ?? '';
+  }
+
+  private dateOf(at: Date): string {
+    return formatInTimeZone(at, this.tva.companyTimezone(), 'yyyy-MM-dd');
+  }
+}

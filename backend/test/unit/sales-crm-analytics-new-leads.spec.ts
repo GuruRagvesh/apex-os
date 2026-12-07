@@ -51,6 +51,18 @@ describe('New leads added: one canonical, distinct-lead calculation', () => {
     expect(canonicalNewLeads({ leads: [l, l], period })).toHaveLength(1);
   });
 
+  it('counts the union of separate calendar ranges and excludes the gap', () => {
+    const april = resolvePeriod('2026-04-01', '2026-04-30', TZ)!;
+    const june = resolvePeriod('2026-06-01', '2026-06-30', TZ)!;
+    const envelope = resolvePeriod('2026-04-01', '2026-06-30', TZ)!;
+    const leads = [
+      lead({ id: 'apr', createdAt: at('2026-04-10T06:00:00Z') }),
+      lead({ id: 'gap', createdAt: at('2026-05-10T06:00:00Z') }),
+      lead({ id: 'jun', createdAt: at('2026-06-10T06:00:00Z') }),
+    ];
+    expect(canonicalNewLeads({ leads, period: envelope, periods: [april, june] }).map(({ lead: item }) => item.id)).toEqual(['apr', 'jun']);
+  });
+
   it('credits the creator, not the current owner', () => {
     const r = both([lead({ id: 'moved', createdById: 'u1', ownerId: 'u2', ownerName: 'Ravi' })]);
     const byId = Object.fromEntries(r.rows.map((row) => [row.personId, row.newLeads]));
@@ -136,9 +148,9 @@ describe('New leads added: the service feeds both views the same accessible, fil
   const row = (id: string, createdById: string | null, createdAt: string) => ({ id, ownerId: 'u2', createdById, company: id, companyId: null, poc: 'P', leadStage: 'Level 2', leadSource: 'Referral', score: null, createdAt: at(createdAt) });
   const build = (leadRows: any[], fallback: Array<{ leadId: string; createdById: string }> = []) => {
     const calls: any[] = [];
-    const empty = { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) };
+    const empty = { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) };
     const prisma: any = new Proxy({}, { get: (_t, model: string) => {
-      if (model === 'lead') return { findMany: jest.fn(async (args: any) => { calls.push(args); return leadRows; }) };
+      if (model === 'lead') return { findMany: jest.fn(async (args: any) => { calls.push(args); return leadRows; }), count: jest.fn(async () => 0) };
       if (model === 'user') return { findMany: jest.fn(async () => [uma, ravi].map((p) => ({ id: p.id, name: p.name, salesCrmMember: null, departmentId: 'dep1', department: { name: 'dep1' }, role: { name: 'EMPLOYEE' } }))) };
       if (model === 'leadActivity') return { findMany: jest.fn(async (args: any) => { calls.push({ activity: args }); return args.where?.activityType?.in?.includes('Created') ? fallback : []; }) };
       return empty;
@@ -177,7 +189,7 @@ describe('New leads added: the service feeds both views the same accessible, fil
 
   it('uses the one snapshot loader for both views', () => {
     const source = require('fs').readFileSync(require.resolve('../../src/modules/business/sales-crm/analytics/analytics.service.ts'), 'utf8') as string;
-    expect(source.match(/await this\.snapshot\(/g)!.length).toBeGreaterThanOrEqual(3);
+    expect(source.match(/await this\.snapshot\(/g)!.length).toBeGreaterThanOrEqual(2); // overview and managers (the retired drilldown was the third caller)
     expect(source).toMatch(/computeOverview\(\{[^}]*creationActors/);
     expect(source).toMatch(/computeManagers\(\{[^}]*creationActors/);
   });

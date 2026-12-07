@@ -84,6 +84,15 @@ export interface LeadAccess {
   isReadOnly: boolean;
   /** The lead is visible only through the shared directory: outside the viewer's own scope, so read-only and without its commercial children. */
   isSharedOnly?: boolean;
+  /**
+   * Operation-specific capabilities from the server (shared-lead collaboration): the lead is in the viewer's operational scope
+   * and the viewer holds the operation's action. They never imply canEdit: stage, core fields, owner and archive stay with
+   * canEdit / canChangeStage. The server re-checks every request.
+   */
+  canChangeStage?: boolean;
+  canAddActivity?: boolean;
+  canManageFollowups?: boolean;
+  canAddRequirement?: boolean;
 }
 
 export interface LeadNote {

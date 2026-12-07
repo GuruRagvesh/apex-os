@@ -18,8 +18,8 @@
 // architecture-boundaries.json — '@apex/sales-crm-shared/api' resolves here and
 // is public; any deeper path into this folder is private and rejected.
 
-export { salesCrmLeadsApi, normalizeLeadPage, LEAD_PAGE_SIZE } from './sales-crm-leads-api';
-export type { SalesCrmLeadPage, SalesCrmLeadListOptions } from './sales-crm-leads-api';
+export { salesCrmLeadsApi, normalizeLeadPage, leadSummaryParams, LEAD_PAGE_SIZE } from './sales-crm-leads-api';
+export type { SalesCrmLeadPage, SalesCrmLeadListOptions, SalesCrmLeadSummary, SalesCrmLeadSummaryFilters } from './sales-crm-leads-api';
 export { salesCrmFollowupsApi } from './sales-crm-followups-api';
 export type { SalesCrmFollowupCreateInput, SalesCrmFollowupUpdateInput } from './sales-crm-followups-api';
 export { salesCrmClientsApi } from './sales-crm-clients-api';
@@ -27,7 +27,6 @@ export { salesCrmTrainersApi } from './sales-crm-trainers-api';
 export { salesCrmRequirementsApi } from './sales-crm-requirements-api';
 export { salesCrmDealsApi } from './sales-crm-deals-api';
 export { salesCrmDashboardApi } from './sales-crm-dashboard-api';
-export { salesCrmAnalyticsApi } from './sales-crm-analytics-api';
 export { salesCrmMasterDataApi } from './sales-crm-master-data-api';
 export type { DatabaseLinkedResponse, DatabaseLinkedSummary, SalesCrmLinkedCollectionPath } from './sales-crm-master-data-api';
 export type { SalesCrmMasterCollectionPath, SalesCrmMasterPage } from './sales-crm-master-data-api';

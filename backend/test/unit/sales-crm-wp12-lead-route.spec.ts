@@ -43,9 +43,9 @@ describe('WP-12 canonical lead-requirement route: wiring', () => {
   const http = () => request(app.getHttpServer());
 
   describe('POST /leads/:id/requirements', () => {
-    it('still needs requirements.manage', () => {
+    it('uses the class workspace guard and leaves the narrow collaboration decision to the lead policy', () => {
       const entries = Reflect.getMetadata(SALES_CRM_REQUIREMENTS, (LeadsController.prototype as any).addRequirement) ?? [];
-      expect(entries.flatMap((e: any) => e.actions ?? [])).toEqual(['requirements.manage']);
+      expect(entries.flatMap((e: any) => e.actions ?? [])).toEqual([]);
     });
 
     it('accepts the old minimal body (including ownerId and a free status text that is a valid status)', async () => {
@@ -60,7 +60,7 @@ describe('WP-12 canonical lead-requirement route: wiring', () => {
 
     it.each([
       [{}], [{ title: '' }], [{ title: 'x'.repeat(251) }], [{ title: 't', priority: 'Urgent' }], [{ title: 't', status: 'Teleported' }], [{ title: 't', requirementBudget: -1 }],
-      [{ title: 't', creationRequestId: 'short' }], [{ title: 't', batchSize: 0 }], [{ title: 't', unknownField: 1 }], [{ title: 't', clientId: 'c1' }],
+      [{ title: 't', creationRequestId: 'short' }], [{ title: 't', batchSize: 0 }], [{ title: 't', unknownField: 1 }], [{ title: 't', clientId: 'not valid' }],
     ])('rejects %j with 400 before the service', async (body) => {
       await http().post('/sales-crm/leads/l1/requirements').send(body).expect(400);
       expect(leads.addRequirement).not.toHaveBeenCalled();

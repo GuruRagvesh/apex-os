@@ -154,10 +154,10 @@ describe('F-U2 NotificationBell behaves as the inline bell did', () => {
     expect(screen.queryByText('Notifications')).not.toBeInTheDocument();
   });
 
-  it('polls the count every 15 s and the list every 60 s, once each, through the backoff helper', async () => {
+  it('polls the count every 15 s, and the list and the shared workday query every 60 s, through the backoff helper', async () => {
     mount();
     await waitFor(() => expect(api.getAll).toHaveBeenCalled());
-    expect(pollWhileHealthy.mock.calls.map(([ms]) => ms).sort((a, b) => a - b)).toEqual([15000, 60000]);
+    expect(pollWhileHealthy.mock.calls.slice(0, 3).map(([ms]) => ms).sort((a, b) => a - b)).toEqual([15000, 60000, 60000]);
     expect(api.getUnreadCount).toHaveBeenCalledTimes(1);
     expect(api.getAll).toHaveBeenCalledTimes(1);
   });
@@ -250,7 +250,7 @@ describe('S6 keyboard and assistive-technology semantics (both variants)', () =>
 
   it.each([[undefined], ['apex'], ['crm']] as const)('the button announces the unread count and controls a non-modal dialog (%s)', async (variant) => {
     mountVariant(variant as any);
-    const button = await screen.findByRole('button', { name: 'Notifications, 3 unread' });
+    const button = await screen.findByRole('button', { name: /^Notifications, 3 unread/ });
     expect(button).toHaveAttribute('aria-haspopup', 'dialog');
     expect(button).toHaveAttribute('aria-expanded', 'false');
     expect(button).toHaveAttribute('aria-controls');
@@ -263,10 +263,10 @@ describe('S6 keyboard and assistive-technology semantics (both variants)', () =>
     expect(dialog).toHaveAttribute('aria-labelledby', heading.id);
   });
 
-  it('with nothing unread the button is simply "Notifications"', async () => {
+  it('with nothing unread the button announces no count', async () => {
     api.getUnreadCount.mockResolvedValue({ count: 0 });
     mountVariant();
-    expect(await screen.findByRole('button', { name: 'Notifications' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Notifications(\.|$)/ })).toBeInTheDocument();
   });
 
   it('Escape closes the panel and returns focus to the bell', async () => {

@@ -115,7 +115,25 @@ export class MonthlyAttendanceReportService {
     if (filters.userId && scope.userIds !== null && !scope.userIds.includes(filters.userId)) {
       throw new ForbiddenException('This employee is outside your attendance scope');
     }
+    return this.gather(month, scope, filters);
+  }
 
+  /**
+   * The same report, for a population another module has already authorized.
+   *
+   * HR Management -> Attendance resolves who the viewer may see with its own
+   * scope rules, then asks for exactly those people. Facts, snapshot and
+   * assembler are the ones build() uses, so the HR monthly register and the
+   * monthly report file cannot disagree. The caller is responsible for
+   * authorization: nothing here checks the viewer.
+   */
+  async buildForPopulation(month: string, userIds: string[], scope: 'COMPANY' | 'TEAM'): Promise<MonthlyAttendanceReport> {
+    const resolved = this.resolveMonth({ month });
+    return (await this.gather(resolved, { userIds, isHr: scope === 'COMPANY', eligible: true }, {})).report;
+  }
+
+  /** Reads one snapshot of facts for the month and population, and assembles the report. */
+  private async gather(month: string, scope: { userIds: string[] | null; isHr: boolean; eligible: boolean }, filters: ExportFilters) {
     const dates = monthDates(month);
     const from = dates[0];
     const to = dates[dates.length - 1];
@@ -440,20 +458,31 @@ export class MonthlyAttendanceReportService {
   /** The report as a file. Both formats are encodings of one build(). */
   async export(actor: any, filters: ExportFilters, format: 'xlsx' | 'zip'): Promise<ExportFile> {
     const report = await this.build(actor, filters);
-    const file: ExportFile =
-      format === 'xlsx'
-        ? {
-            buffer: await monthlyAttendanceWorkbookBuffer(report),
-            filename: workbookName(report.metadata.monthLabel),
-            contentType: XLSX_CONTENT_TYPE,
-          }
-        : {
-            buffer: csvPackage(report),
-            filename: packageName(report.metadata.monthLabel),
-            contentType: ZIP_CONTENT_TYPE,
-          };
+    const file = await this.encode(report, format);
+    this.auditExport(actor, report, format, { departmentFiltered: !!filters.departmentId });
+    return file;
+  }
 
-    // Who exported what, as counts only: no attendance values in the audit trail.
+  /**
+   * The same file as export(), for a population the caller has already
+   * authorized: HR Management's monthly register downloads exactly the people
+   * it shows (owner decision of 7 Dec 2026). Same assembler, same encoders.
+   */
+  async exportForPopulation(actor: any, month: string, userIds: string[], scope: 'COMPANY' | 'TEAM', format: 'xlsx' | 'zip'): Promise<ExportFile> {
+    const report = await this.buildForPopulation(month, userIds, scope);
+    const file = await this.encode(report, format);
+    this.auditExport(actor, report, format, { source: 'HR_MANAGEMENT' });
+    return file;
+  }
+
+  private async encode(report: MonthlyAttendanceReport, format: 'xlsx' | 'zip'): Promise<ExportFile> {
+    return format === 'xlsx'
+      ? { buffer: await monthlyAttendanceWorkbookBuffer(report), filename: workbookName(report.metadata.monthLabel), contentType: XLSX_CONTENT_TYPE }
+      : { buffer: csvPackage(report), filename: packageName(report.metadata.monthLabel), contentType: ZIP_CONTENT_TYPE };
+  }
+
+  /** Who exported what, as counts only: no attendance values in the audit trail. */
+  private auditExport(actor: any, report: MonthlyAttendanceReport, format: 'xlsx' | 'zip', extra: Record<string, unknown>) {
     this.eventLogger
       .log({
         actorId: actor?.id,
@@ -464,14 +493,12 @@ export class MonthlyAttendanceReportService {
           month: report.metadata.month,
           format,
           scope: report.metadata.scope,
-          departmentFiltered: !!filters.departmentId,
+          ...extra,
           employees: report.metadata.employees,
           provisional: report.metadata.provisional,
         },
       })
       .catch(() => {});
-
-    return file;
   }
 
   /**

@@ -17,7 +17,8 @@ import { TVAService } from '../../src/common/services/tva.service';
 import { RegularizationService } from '../../src/modules/platform/attendance/regularization/regularization.service';
 import { buildHarness, Harness, rawClient, seedCompany, Seed } from './harness';
 
-const LIMIT_MSG = 'The monthly limit of ten correction requests has been reached.';
+const PUNCH_MSG = 'The monthly limit of ten missing/incorrect punch correction requests has been reached.';
+const STATUS_MSG = 'The monthly limit of four attendance-status correction requests has been reached.';
 const PUNCH_TYPES = ['MISSING_PUNCH_IN', 'MISSING_PUNCH_OUT', 'INCORRECT_PUNCH_IN', 'INCORRECT_PUNCH_OUT'] as const;
 const CLIENTS = 4;
 
@@ -67,37 +68,41 @@ describe('monthly correction limits hold under simultaneous submissions', () => 
     };
   };
 
-  const stored = (userId: string) => h.prisma.attendanceRegularization.count({ where: { userId } });
+  const stored = (userId: string, status: boolean) => h.prisma.attendanceRegularization.count({
+    where: status ? { userId, policyCorrectionType: 'INCORRECT_ATTENDANCE_STATUS' } : { userId, policyCorrectionType: { in: [...PUNCH_TYPES] as any } },
+  });
 
   it('R1. fifteen simultaneous punch submissions create exactly ten', async () => {
     const userId = seed.employees.A.id;
     const result = await outcome(Array.from({ length: 15 }, (_, i) => submit(i, userId, PUNCH_TYPES[i % 4], aug(i + 1))));
     expect(result.created).toBe(10);
-    expect(result.refusals).toEqual(Array(5).fill(LIMIT_MSG));
-    expect(await stored(userId)).toBe(10);
+    expect(result.refusals).toEqual(Array(5).fill(PUNCH_MSG));
+    expect(await stored(userId, false)).toBe(10);
     expect(await h.prisma.dailyAttendance.count({ where: { userId } })).toBe(0);
   });
 
-  it('R2. punch and status submissions at once share the same ten', async () => {
+  it('R2. eight simultaneous status submissions create exactly four', async () => {
     const userId = seed.employees.A.id;
-    const result = await outcome([
-      ...Array.from({ length: 8 }, (_, i) => submit(i, userId, PUNCH_TYPES[i % 4], aug(i + 1))),
-      ...Array.from({ length: 8 }, (_, i) => submit(i + 1, userId, 'INCORRECT_ATTENDANCE_STATUS', aug(i + 16))),
-    ]);
-    expect(result.created).toBe(10);
-    expect(result.refusals).toEqual(Array(6).fill(LIMIT_MSG));
-    expect(await stored(userId)).toBe(10);
+    const result = await outcome(Array.from({ length: 8 }, (_, i) => submit(i, userId, 'INCORRECT_ATTENDANCE_STATUS', aug(i + 16))));
+    expect(result.created).toBe(4);
+    expect(result.refusals).toEqual(Array(4).fill(STATUS_MSG));
+    expect(await stored(userId, true)).toBe(4);
   });
 
-  it('R3. two employees at once stay at ten each', async () => {
+  it('R3. both buckets for two employees at once stay at ten and four each', async () => {
     const people = [seed.employees.B.id, seed.employees.C.id];
     const calls = people.flatMap((userId) => [
       ...Array.from({ length: 15 }, (_, i) => submit(i, userId, PUNCH_TYPES[i % 4], aug(i + 1))),
       ...Array.from({ length: 8 }, (_, i) => submit(i + 1, userId, 'INCORRECT_ATTENDANCE_STATUS', aug(i + 16))),
     ]);
     const result = await outcome(calls);
-    expect(result.created).toBe(20);
-    expect(result.refusals).toEqual(Array(26).fill(LIMIT_MSG));
-    for (const userId of people) expect(await stored(userId)).toBe(10);
+    expect(result.created).toBe(28);
+    expect(result.refusals.filter((m) => m === PUNCH_MSG)).toHaveLength(10);
+    expect(result.refusals.filter((m) => m === STATUS_MSG)).toHaveLength(8);
+    expect(result.refusals).toHaveLength(18);
+    for (const userId of people) {
+      expect(await stored(userId, false)).toBe(10);
+      expect(await stored(userId, true)).toBe(4);
+    }
   });
 });

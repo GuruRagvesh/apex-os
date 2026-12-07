@@ -34,6 +34,11 @@ logs/
 *.tsbuildinfo
 next-env.d.ts
 
+# Local verification evidence, database rehearsals and scratch work.
+# These directories can contain logs, screenshots, database dumps and row snapshots.
+/outputs/
+/tmp/
+
 # ─── Prisma ──────────────────────────────────────────────────────────────────
 # Keep migrations — exclude dev-only migration artifacts
 prisma/migrations/dev*

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { classifyCrmError, type RequirementDetail } from "@apex/sales-crm-shared";
-import { salesCrmClientsApi, salesCrmRequirementsApi } from "@apex/sales-crm-shared/api";
+import { salesCrmClientsApi, salesCrmLeadsApi, salesCrmRequirementsApi } from "@apex/sales-crm-shared/api";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
 import { isStaleRecordError, newRequestKey } from "@apex/sales-crm-shared/lib/crm-format";
 import RequirementField from "./RequirementField";
@@ -27,6 +27,8 @@ interface CreateProps extends BaseProps {
   mode: "create";
   /** Starting from a client page: the client is fixed (shown, not chosen) and only its contact is picked. */
   fixedClient?: { id: string; name: string };
+  /** Starting from a lead: keep the canonical form, but create through the lead-linked route and sourcing lifecycle. */
+  leadContext?: { id: string; companyId?: string; companyName: string; pocName?: string };
 }
 
 interface EditProps extends BaseProps {
@@ -51,7 +53,8 @@ export default function RequirementForm(props: CreateProps | EditProps) {
   const requestKey = useRef(newRequestKey());
   const [initial] = useState<RequirementFormState>(() => (editing ? formFromRequirement(editing) : EMPTY_REQUIREMENT_FORM));
   const [form, setForm] = useState<RequirementFormState>(initial);
-  const fixedClient = props.mode === "create" ? props.fixedClient : undefined;
+  const leadContext = props.mode === "create" ? props.leadContext : undefined;
+  const fixedClient = props.mode === "create" ? (props.fixedClient ?? (leadContext?.companyId ? { id: leadContext.companyId, name: leadContext.companyName } : undefined)) : undefined;
   const [clientId, setClientId] = useState(fixedClient?.id ?? "");
   const [pocId, setPocId] = useState("");
   const [errors, setErrors] = useState<RequirementFormErrors>({});
@@ -83,6 +86,13 @@ export default function RequirementForm(props: CreateProps | EditProps) {
   else if (clients.data && clients.data.length === 0) clientStatus = clientTerm ? `No client matches “${clientTerm}”.` : "There are no clients yet. Add a client first, then record the requirement.";
   else if (clients.data && clients.data.length >= CLIENT_PICKER_LIMIT) clientStatus = `Showing the first ${CLIENT_PICKER_LIMIT}. Type a name to narrow the list.`;
   const contacts = useQuery({ queryKey: ["sales-crm", "requirement-form", "contacts", clientId], enabled: !editing && Boolean(clientId), retry: false, refetchOnWindowFocus: false, queryFn: ({ signal }) => salesCrmClientsApi.contacts(clientId, signal) });
+  const sourcingOwners = useQuery({
+    queryKey: ["sales-crm", "requirement-form", "sourcing-owners"],
+    enabled: !editing,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => salesCrmRequirementsApi.sourcingOwners({ limit: 50 }, signal),
+  });
 
   // The client's primary contact (or its only one) is the default; the person can change it.
   const defaultPoc = contacts.data?.find((contact) => contact.isPrimary)?.id ?? (contacts.data?.length === 1 ? contacts.data[0].id : "");
@@ -100,6 +110,9 @@ export default function RequirementForm(props: CreateProps | EditProps) {
     const found = validateRequirementForm(form);
     if (!editing && !clientId) found.client = "Choose the client";
     if (!editing && !effectivePoc) found.poc = "Choose the client's contact";
+    if (!editing && !form.category.trim()) found.category = "Choose or enter a training category";
+    if (!editing && !form.technologies.trim()) found.technologies = "Enter at least one technology or tool";
+    if (!editing && !form.deliveryMode.trim()) found.deliveryMode = "Enter the delivery mode";
     setErrors(found);
     if (Object.keys(found).length) return;
     if (editing && !changes) return;
@@ -113,7 +126,9 @@ export default function RequirementForm(props: CreateProps | EditProps) {
         props.onSaved(await salesCrmRequirementsApi.update(props.requirement.id, body as never));
       } else {
         const fields = createFieldsFromForm(form);
-        props.onSaved(await salesCrmRequirementsApi.createDirect({ ...fields, clientId, pocId: effectivePoc, creationRequestId: requestKey.current }));
+        props.onSaved(leadContext
+          ? await salesCrmLeadsApi.addRequirement(leadContext.id, { ...fields, clientId, pocId: effectivePoc, creationRequestId: requestKey.current }) as RequirementDetail
+          : await salesCrmRequirementsApi.createDirect({ ...fields, clientId, pocId: effectivePoc, creationRequestId: requestKey.current }));
       }
     } catch (error) {
       const failure = classifyCrmError(error);
@@ -144,7 +159,7 @@ export default function RequirementForm(props: CreateProps | EditProps) {
         {props.mode === "edit" && props.notice && <div role="alert" className={`${ui["ui-notice"]} ${ui["ui-notice-warning"]}`}>{props.notice}</div>}
         {serverError && <div role="alert" className={`${ui["ui-notice"]} ${ui["ui-notice-error"]}`}>{serverError}</div>}
 
-        {!editing && (
+        {!editing && (!leadContext || !leadContext.companyId) && (
           <div className={styles["req-form-grid"]}>
             <RequirementField id={`${id}-f-client`} label="Client" required error={errors.client}>
               {(field) => fixedClient ? (
@@ -204,6 +219,21 @@ export default function RequirementForm(props: CreateProps | EditProps) {
             </RequirementField>
           </div>
         )}
+        {!editing && leadContext?.companyId && (
+          <div className={styles["req-form-grid"]}>
+            <RequirementField id={`${id}-f-client`} label="Client company">
+              {(field) => <input {...field} type="text" readOnly aria-readonly="true" value={leadContext.companyName} />}
+            </RequirementField>
+            <RequirementField id={`${id}-f-poc`} label="Client contact">
+              {(field) => leadContext.companyId ? (
+                <select {...field} className={ui["ui-select"]} value={effectivePoc} disabled={saving || contacts.isPending} onChange={(e) => setPocId(e.target.value)}>
+                  <option value="">{contacts.isPending ? "Loading contacts…" : "No linked contact"}</option>
+                  {(contacts.data ?? []).map((contact) => <option key={contact.id} value={contact.id}>{`${contact.firstName} ${contact.lastName}`.trim()}</option>)}
+                </select>
+              ) : <input {...field} type="text" readOnly aria-readonly="true" value={leadContext.pocName || "Not linked to a client contact"} />}
+            </RequirementField>
+          </div>
+        )}
         {clients.isError && <div role="alert" className={`${ui["ui-notice"]} ${ui["ui-notice-error"]}`}>{classifyCrmError(clients.error).message}</div>}
 
         <RequirementField id={`${id}-f-title`} label="Title" required error={errors.title}>
@@ -232,13 +262,13 @@ export default function RequirementForm(props: CreateProps | EditProps) {
           <RequirementField id={`${id}-f-timeline`} label="Timeline">
             {(field) => <input {...field} type="text" maxLength={250} value={form.timeline} onChange={(e) => set("timeline", e.target.value)} disabled={saving} />}
           </RequirementField>
-          <RequirementField id={`${id}-f-category`} label="Category">
+          <RequirementField id={`${id}-f-category`} label="Training category" required={!editing} error={errors.category}>
             {(field) => <input {...field} type="text" maxLength={100} value={form.category} onChange={(e) => set("category", e.target.value)} disabled={saving} />}
           </RequirementField>
-          <RequirementField id={`${id}-f-technologies`} label="Technologies" hint="Separate with commas">
+          <RequirementField id={`${id}-f-technologies`} label="Technologies / tools" required={!editing} hint="Separate with commas" error={errors.technologies}>
             {(field) => <input {...field} type="text" value={form.technologies} onChange={(e) => set("technologies", e.target.value)} disabled={saving} />}
           </RequirementField>
-          <RequirementField id={`${id}-f-mode`} label="Delivery mode">
+          <RequirementField id={`${id}-f-mode`} label="Delivery mode" required={!editing} error={errors.deliveryMode}>
             {(field) => <input {...field} type="text" maxLength={30} value={form.deliveryMode} onChange={(e) => set("deliveryMode", e.target.value)} disabled={saving} />}
           </RequirementField>
           <RequirementField id={`${id}-f-location`} label="Location">
@@ -246,6 +276,18 @@ export default function RequirementForm(props: CreateProps | EditProps) {
           </RequirementField>
           <RequirementField id={`${id}-f-batch`} label="Batch size" error={errors.batchSize}>
             {(field) => <input {...field} type="text" inputMode="numeric" value={form.batchSize} onChange={(e) => set("batchSize", e.target.value)} disabled={saving} />}
+          </RequirementField>
+          <RequirementField id={`${id}-f-batches`} label="Number of batches" error={errors.numberOfBatches}>
+            {(field) => <input {...field} type="text" inputMode="numeric" value={form.numberOfBatches} onChange={(e) => set("numberOfBatches", e.target.value)} disabled={saving} />}
+          </RequirementField>
+          <RequirementField id={`${id}-f-duration`} label="Training duration in hours" error={errors.trainingDuration}>
+            {(field) => <input {...field} type="text" inputMode="decimal" value={form.trainingDuration} onChange={(e) => set("trainingDuration", e.target.value)} disabled={saving} />}
+          </RequirementField>
+          <RequirementField id={`${id}-f-cost-mode`} label="Cost mode">
+            {(field) => <select {...field} className={ui["ui-select"]} value={form.costMode} onChange={(e) => set("costMode", e.target.value)} disabled={saving}><option value="PER_DAY">Per day</option><option value="PER_HOUR">Per hour</option></select>}
+          </RequirementField>
+          <RequirementField id={`${id}-f-unit-cost`} label={form.costMode === "PER_HOUR" ? "Cost per hour" : "Cost per day"} error={errors.costPerUnit}>
+            {(field) => <input {...field} type="text" inputMode="decimal" value={form.costPerUnit} onChange={(e) => set("costPerUnit", e.target.value)} disabled={saving} />}
           </RequirementField>
           <RequirementField id={`${id}-f-start`} label="Training start">
             {(field) => <input {...field} type="date" value={form.trainingStartDate} onChange={(e) => set("trainingStartDate", e.target.value)} disabled={saving} />}
@@ -262,6 +304,11 @@ export default function RequirementForm(props: CreateProps | EditProps) {
                 {(field) => <input {...field} type="text" inputMode="decimal" value={form.trainerBudget} onChange={(e) => set("trainerBudget", e.target.value)} disabled={saving} />}
               </RequirementField>
             </>
+          )}
+          {!editing && (
+            <RequirementField id={`${id}-f-sourcing-lead`} label="Sourcing lead">
+              {(field) => <select {...field} className={ui["ui-select"]} value={form.sourcingLeadId} onChange={(e) => set("sourcingLeadId", e.target.value)} disabled={saving || sourcingOwners.isPending}><option value="">Select sourcing lead</option>{(sourcingOwners.data ?? []).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select>}
+            </RequirementField>
           )}
         </div>
       </form>

@@ -34,7 +34,7 @@ export interface LeadScopeFlags { inRecordScope?: boolean; inWriteScope?: boolea
 export function toLeadView(lead: any, user: any, policy: LeadAccessPolicy, extra: Record<string, unknown> = {}, flags: LeadScopeFlags = {}): LeadView {
   const shared = flags.inRecordScope === false;
   const canViewContact = shared
-    ? policy.isAdmin(user) || policy.isOwner(lead, user) || policy.isFormerOwner(lead, user)
+    ? policy.isAdmin(user) || policy.isOwner(lead, user) || policy.isFormerOwner(lead, user) || policy.isRoutingManager(lead, user)
     : policy.canViewContact(lead, user);
   const canEdit = policy.canMutate(lead, user) && flags.inWriteScope !== false && !shared;
   const isFormerOwner = policy.isFormerOwner(lead, user);
@@ -55,7 +55,23 @@ export function toLeadView(lead: any, user: any, policy: LeadAccessPolicy, extra
     // The contact person's name (poc) stays: it identifies the lead in the shared directory. Their role is withheld.
     view.designation = null;
   }
-  view.access = { canViewContact, canEdit, isFormerOwner, isReadOnly: !canEdit, ...(shared ? { isSharedOnly: true } : {}) };
+  // Operation-specific capabilities (shared-lead collaboration): in operational scope plus the operation's action. They never
+  // imply canEdit, so stage, core fields, owner and archive controls stay governed by canEdit / canChangeStage.
+  // The three narrow collaboration operations follow shared-directory visibility plus their own action. They deliberately do
+  // not imply canEdit, operational scope, contact visibility, stage changes, calls, notes, messages or voice-note access.
+  const inOperationalScope = !shared && (flags.inWriteScope === true || (flags.inWriteScope === undefined && !policy.isFormerOwner(lead, user)));
+  const canChangeStage = policy.canChangeStage(lead, user) && inOperationalScope;
+  view.access = {
+    canViewContact,
+    canEdit,
+    isFormerOwner,
+    isReadOnly: !canEdit,
+    canChangeStage,
+    canAddActivity: policy.canPerformOperation(user, 'addActivity'),
+    canManageFollowups: policy.canPerformOperation(user, 'manageFollowups'),
+    canAddRequirement: policy.canPerformOperation(user, 'addRequirement'),
+    ...(shared ? { isSharedOnly: true } : {}),
+  };
   // Deal money is redacted server-side (WP-14): deals.amount.view or the lead's owner; the Float and migration columns never leave.
   if (Array.isArray(lead.deals)) view.deals = lead.deals.map((deal: any) => toDealView(deal, lead, user, policy));
   return view;

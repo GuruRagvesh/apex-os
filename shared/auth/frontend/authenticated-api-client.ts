@@ -97,7 +97,8 @@ api.interceptors.response.use(
       localStorage.removeItem('apex_token');
       localStorage.removeItem('apex-auth');
       // Only redirect if not already on the login page
-      if (!window.location.pathname.startsWith('/login')) {
+      // The widget on another website shows its own sign-in button instead.
+      if (!window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/embed/')) {
         // Come back to this page after signing in again (e.g. "Fill now" in an
         // asset form email opened with an old session). The login page only
         // follows same-site paths (frontend/lib/return-path.ts).
