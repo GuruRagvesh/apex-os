@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { FeatureFlagsModule } from '../feature-flags/feature-flags.module';
+import { AttendanceConsoleModule } from '../attendance/console/attendance-console.module';
 import { HrAnalyticsController } from './hr-analytics.controller';
 import { HrAccessService } from './hr-access.service';
 import { HrScopeService } from './hr-scope.service';
@@ -12,7 +13,7 @@ import { HrAttendanceService } from './attendance/hr-attendance.service';
  * global CommonModule.
  */
 @Module({
-  imports: [FeatureFlagsModule],
+  imports: [FeatureFlagsModule, AttendanceConsoleModule],
   controllers: [HrAnalyticsController],
   providers: [HrScopeService, HrAccessService, HrPeopleService, HrAttendanceService],
   exports: [HrScopeService],

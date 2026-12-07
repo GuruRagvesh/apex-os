@@ -22,6 +22,9 @@ import { HrAccessService } from '../../src/modules/platform/hr-analytics/hr-acce
 import { HrAttendanceService } from '../../src/modules/platform/hr-analytics/attendance/hr-attendance.service';
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
+import { TVAService } from '../../src/common/services/tva.service';
+import { BusinessCalendarService } from '../../src/modules/platform/attendance/calendar/business-calendar.service';
+import { MonthlyAttendanceReportService } from '../../src/modules/platform/attendance/console/export/monthly-attendance-report.service';
 
 const TODAY = '2026-12-04';
 const DA = 'd-hr3-alpha';
@@ -135,7 +138,11 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
       companyBusinessDate: (at: Date) => formatInTimeZone(at, 'Asia/Kolkata', 'yyyy-MM-dd'),
       now: () => new Date(`${TODAY}T06:00:00Z`),
     };
-    att = new HrAttendanceService(prisma, tva as any, access, scope, hierarchy);
+    // The monthly register reads the monthly attendance report (the real one, on the real clock;
+    // November is a past month either way). Its viewer checks are HR's own, so the console is not needed.
+    const realTva = new TVAService({ get: () => undefined } as any);
+    const reports = new MonthlyAttendanceReportService(prisma, realTva, {} as any, new BusinessCalendarService(prisma, realTva), {} as any, {} as any);
+    att = new HrAttendanceService(prisma, tva as any, access, scope, hierarchy, reports);
   });
 
   afterAll(async () => {

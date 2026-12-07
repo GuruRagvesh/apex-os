@@ -6,6 +6,7 @@ import { TVAService } from '../../../../common/services/tva.service';
 import { OperationalHierarchyScopeService } from '../../../../common/services/operational-hierarchy-scope.service';
 import { OPEN_FIX_REQUEST_STATUSES } from '../../insights/attendance/attendance.definitions';
 import { addDays, assertBusinessDate, businessDateOf, dateOnly } from '../../insights/insights-period';
+import { MonthlyAttendanceReportService } from '../../attendance/console/export/monthly-attendance-report.service';
 import { HrAccessService } from '../hr-access.service';
 import { HrScopeService, type HrScope } from '../hr-scope.service';
 import { addMonths, monthEnd, monthsFromTo } from '../people/hr-people.compute';
@@ -14,6 +15,7 @@ import {
   computeAttendanceTab,
   computeDailyRegister,
   computeMonthlyRegister,
+  monthlyPopulation,
   computeRequests,
   DAILY_EXPORT_HEADER,
   dailyExportRows,
@@ -120,6 +122,7 @@ export class HrAttendanceService {
     private readonly access: HrAccessService,
     private readonly scopes: HrScopeService,
     private readonly hierarchy: OperationalHierarchyScopeService,
+    private readonly monthlyReport: MonthlyAttendanceReportService,
   ) {}
 
   async analytics(viewer: any, query: AttendanceQueryDto = {}): Promise<AttendanceTabData> {
@@ -228,14 +231,20 @@ export class HrAttendanceService {
       this.days(where, `${month}-01`, monthEnd(month)),
       this.prisma.attendanceMonthClose.findUnique({ where: { month }, select: { status: true } }),
     ]);
+    const filters = this.filters(query);
+    // The figures are the monthly attendance report's, for exactly the people this viewer's
+    // HR scope and filters list (owner decision of 7 Dec 2026: HR matches the report).
+    const population = monthlyPopulation({ month, today, people, exits, filters });
+    const report = await this.monthlyReport.buildForPopulation(month, population, scope.kind);
     return computeMonthlyRegister({
       scope: scope.kind,
       month,
       today,
-      filters: this.filters(query),
+      filters,
       people,
       exits,
       days,
+      report,
       shifts,
       closeStatus: (close as any)?.status ?? null,
       // The download is the Attendance Console's register export, which applies the Console's own

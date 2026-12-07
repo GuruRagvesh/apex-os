@@ -799,6 +799,27 @@ export function dailyExportRows(data: DailyRegisterData): Array<Array<string | n
 
 // ── the monthly register ─────────────────────────────────────────────────────
 
+/**
+ * The monthly register is the monthly attendance report, shown on screen.
+ *
+ * Owner decision of 7 Dec 2026: HR Attendance must match the monthly report.
+ * So every figure and every day code below is read from the report the
+ * Attendance Console downloads (assembleMonthlyAttendanceReport, built by
+ * MonthlyAttendanceReportService from one snapshot). Nothing is recounted here.
+ * That carries the report's rules (AT-1..AT-11) over unchanged, among them:
+ *  - an absence stored on a calendar day off is Needs Review, not a no-show;
+ *  - work on a weekly off or holiday counts toward Present days;
+ *  - a past working day with no stored record is Needs Review and counts as a
+ *    working day, and Attendance % stays blank while any day is unresolved.
+ * Only the people filters, the shift label and the month-close flag are HR's own.
+ */
+
+/** The report rows the register reads (a MonthlyAttendanceReport, or its parts). */
+export interface MonthlyReportInput {
+  dailyRows: Array<{ userId: string; businessDate: string; values: Record<string, string | number | null> }>;
+  monthlySummaryRows: Array<{ userId: string; values: Record<string, string | number | null> }>;
+}
+
 export interface MonthlyInput {
   scope: 'COMPANY' | 'TEAM';
   month: string;
@@ -806,22 +827,51 @@ export interface MonthlyInput {
   filters: Filters;
   people: AttPerson[];
   exits: AttExit[];
+  /** Stored days, read only for the shift label and whether the month has been processed. */
   days: AttDay[];
   shifts: AttShift[];
   closeStatus: string | null;
   canDownloadReport: boolean;
   generatedAt: string;
+  /** The monthly attendance report for exactly monthlyPopulation(input). */
+  report: MonthlyReportInput;
 }
 
-export function dayCode(day: AttDay): DayCode {
-  const f = classifyDay(day);
-  if (f.state === 'OFF') return day.status === 'HOLIDAY' ? 'H' : 'WO';
-  if (f.toCheck) return '?';
-  if (f.halfDay) return 'HD';
-  if (f.state === 'LEAVE') return f.unpaidLeave > 0 && f.paidLeave === 0 ? 'LWP' : 'L';
-  if (f.in) return 'P';
-  if (f.missed) return 'A';
-  return '?';
+/** Who the register lists: the people in scope who pass the filters. Ask the report for exactly these. */
+export function monthlyPopulation(input: Pick<MonthlyInput, 'month' | 'today' | 'people' | 'exits' | 'filters'>): string[] {
+  const exits = exitsByUser(input.exits);
+  const until = minDate(monthEnd(input.month), input.today);
+  return input.people
+    .filter((p) => personMatches(p, typeOn({ p, exits: exits.get(p.id) ?? [] }, until, true), input.filters))
+    .map((p) => p.id);
+}
+
+/** The report's day state (Daily Attendance sheet, "Attendance Status") as a register code. */
+export function dayCodeOf(attendanceStatus: unknown): DayCode {
+  switch (attendanceStatus) {
+    case 'Present':
+    case 'Late':
+    case 'Short Hours':
+    case 'Holiday Worked':
+      return 'P';
+    case 'Half Day':
+      return 'HD';
+    case 'Absent':
+      return 'A';
+    case 'Approved Leave':
+      return 'L';
+    case 'LWP / Unpaid Leave':
+      return 'LWP';
+    case 'Weekly Off':
+      return 'WO';
+    case 'Holiday':
+      return 'H';
+    case 'Needs Review / Unresolved':
+      return '?';
+    default:
+      // Not yet joined, after employment, future, attendance not required.
+      return '';
+  }
 }
 
 function mode(values: number[]): number {
@@ -831,61 +881,62 @@ function mode(values: number[]): number {
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
 }
 
+const num = (v: unknown) => (typeof v === 'number' ? v : 0);
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
 export function computeMonthlyRegister(input: MonthlyInput): MonthlyRegisterData {
-  const exits = exitsByUser(input.exits);
-  const until = minDate(monthEnd(input.month), input.today);
-  const people = input.people.filter((p) => personMatches(p, typeOn({ p, exits: exits.get(p.id) ?? [] }, until, true), input.filters));
-  const byId = new Map(people.map((p) => [p.id, p]));
+  const listed = new Set(monthlyPopulation(input));
+  const byId = new Map(input.people.map((p) => [p.id, p]));
   const shifts = new Map(input.shifts.map((s) => [s.id, s]));
   const daysInMonth = Number(monthEnd(input.month).slice(8, 10));
   const dayList = Array.from({ length: daysInMonth }, (_, i) => `${input.month}-${String(i + 1).padStart(2, '0')}`);
 
-  const byUser = new Map<string, AttDay[]>();
+  const shiftCounts = new Map<string, Map<string, number>>();
   for (const d of input.days) {
-    if (!byId.has(d.userId) || d.date.slice(0, 7) !== input.month) continue;
-    const list = byUser.get(d.userId) ?? [];
-    list.push(d);
-    byUser.set(d.userId, list);
+    if (!listed.has(d.userId) || d.date.slice(0, 7) !== input.month || !d.shiftPolicyId) continue;
+    const counts = shiftCounts.get(d.userId) ?? new Map<string, number>();
+    counts.set(d.shiftPolicyId, (counts.get(d.shiftPolicyId) ?? 0) + 1);
+    shiftCounts.set(d.userId, counts);
+  }
+  const dailyByUser = new Map<string, MonthlyReportInput['dailyRows']>();
+  for (const r of input.report.dailyRows) {
+    const list = dailyByUser.get(r.userId) ?? [];
+    list.push(r);
+    dailyByUser.set(r.userId, list);
   }
 
   const rows: MonthlyRow[] = [];
-  for (const [userId, days] of byUser) {
-    const p = byId.get(userId) as AttPerson;
-    const a = emptyAgg();
-    let holidays = 0;
-    let weeklyOffs = 0;
-    const byDate = new Map(days.map((d) => [d.date, d]));
-    const shiftCount = new Map<string, number>();
-    for (const d of days) {
-      addDay(a, d, input.today, minimumFor(shifts, d.shiftPolicyId));
-      if (d.status === 'HOLIDAY') holidays += 1;
-      if (d.status === 'WEEKLY_OFF') weeklyOffs += 1;
-      if (d.shiftPolicyId) shiftCount.set(d.shiftPolicyId, (shiftCount.get(d.shiftPolicyId) ?? 0) + 1);
-    }
-    const mainShift = [...shiftCount.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
-    const pct = attendancePct(a);
+  for (const summary of input.report.monthlySummaryRows) {
+    const p = byId.get(summary.userId);
+    if (!p || !listed.has(summary.userId)) continue;
+    const v = summary.values;
+    const daily = dailyByUser.get(summary.userId) ?? [];
+    const byDate = new Map(daily.map((r) => [r.businessDate, r.values]));
+    const counts = shiftCounts.get(summary.userId) ?? new Map<string, number>();
+    const mainShift = [...counts.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
+    // The report's Leave Days include unpaid leave days; the register shows them apart.
+    const paidLeave = round2(daily.reduce((n, r) => n + (r.values.attendanceStatus === 'LWP / Unpaid Leave' ? 0 : num(r.values.leave)), 0));
+    const pct = typeof v.attendancePercent === 'number' ? v.attendancePercent : null;
     rows.push({
-      personId: userId,
+      personId: summary.userId,
       name: p.name,
       employeeCode: p.employeeCode,
       department: departmentOf(p).label,
       shift: shiftLabel(mainShift ? shifts.get(mainShift) : undefined),
-      workingDays: a.expected,
-      present: a.inDays,
-      halfDays: a.halfDays,
-      paidLeave: a.paidLeave + a.unsettledLeave,
-      unpaidLeave: a.unpaidLeave,
-      noShow: a.noShow,
-      holidays,
-      weeklyOffs,
-      lateDays: a.late,
-      shortDays: a.shortDays,
-      unresolved: a.toCheck,
-      attendancePct: pct === null ? null : round1(pct),
-      codes: dayList.map((date) => {
-        const d = byDate.get(date);
-        return d ? dayCode(d) : '';
-      }),
+      workingDays: num(v.workingDays),
+      present: num(v.presentDays),
+      halfDays: num(v.halfDays),
+      paidLeave,
+      unpaidLeave: num(v.lwpDays),
+      noShow: num(v.absentDays),
+      holidays: num(v.holidayDays),
+      weeklyOffs: num(v.weeklyOffDays),
+      lateDays: num(v.lateDays),
+      shortDays: num(v.daysBelowNineHours),
+      unresolved: num(v.unresolvedDays),
+      // The report holds a fraction (0.9615); the register shows percent to one decimal.
+      attendancePct: pct === null ? null : round1(pct * 100),
+      codes: dayList.map((date) => dayCodeOf(byDate.get(date)?.attendanceStatus)),
     });
   }
   rows.sort((x, y) => x.name.localeCompare(y.name));
@@ -902,7 +953,7 @@ export function computeMonthlyRegister(input: MonthlyInput): MonthlyRegisterData
     label: monthLabelLong(input.month),
     thisMonth: input.today.slice(0, 7),
     final: (CLOSED_MONTH_STATUSES as readonly string[]).includes(input.closeStatus ?? ''),
-    processed: rows.length > 0,
+    processed: input.days.some((d) => listed.has(d.userId) && d.date.slice(0, 7) === input.month),
     meta: { workingDays: mode(rows.map((r) => r.workingDays)), holidays: mode(rows.map((r) => r.holidays)), weeklyOffs: mode(rows.map((r) => r.weeklyOffs)) },
     days,
     rows,
