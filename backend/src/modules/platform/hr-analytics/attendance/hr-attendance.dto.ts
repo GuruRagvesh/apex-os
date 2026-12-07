@@ -50,6 +50,13 @@ export class MonthlyQueryDto extends AttendanceFilterDto {
   month?: string;
 }
 
+/** GET /hr-analytics/attendance/monthly/export: the register's people, as the monthly report file. */
+export class MonthlyExportQueryDto extends MonthlyQueryDto {
+  @IsOptional()
+  @IsIn(['xlsx', 'zip'])
+  format?: 'xlsx' | 'zip';
+}
+
 /** GET /hr-analytics/attendance/requests. */
 export class RequestsQueryDto extends AttendanceFilterDto {
   @IsOptional()

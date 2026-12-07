@@ -7,7 +7,7 @@ import { HrAccessService, type HrAccessView, type HrTab, type HrTabView } from '
 import { PeopleCsvQueryDto, PeopleQueryDto } from './people/hr-people.dto';
 import { HrPeopleService } from './people/hr-people.service';
 import type { PeopleTabData } from './people/hr-people.types';
-import { AttendanceQueryDto, DailyQueryDto, MonthlyQueryDto, RequestsQueryDto } from './attendance/hr-attendance.dto';
+import { AttendanceQueryDto, DailyQueryDto, MonthlyExportQueryDto, MonthlyQueryDto, RequestsQueryDto } from './attendance/hr-attendance.dto';
 import { HrAttendanceService } from './attendance/hr-attendance.service';
 import type { AttendanceTabData, DailyRegisterData, MonthlyRegisterData, RequestsData } from './attendance/hr-attendance.types';
 import { AssetsFilterDto, AssetsQueryDto, AssetsRegisterQueryDto } from './assets/hr-assets.dto';
@@ -25,6 +25,8 @@ import type { AssetsRegisterData, AssetsRequestsData, AssetStory, AssetsTabData 
  *   GET /api/hr-analytics/attendance/daily    the daily register for one day
  *   GET /api/hr-analytics/attendance/daily/export.xlsx   that register as Excel (HR and admins only)
  *   GET /api/hr-analytics/attendance/monthly  the monthly register (monthly report day rules)
+ *   GET /api/hr-analytics/attendance/monthly/export   the monthly report file (xlsx or zip) for
+ *                                     exactly the register's people (any HR Attendance viewer)
  *   GET /api/hr-analytics/attendance/requests corrections and leave requests; deciding uses the
  *                                     existing decision endpoints, unchanged
  *   GET /api/hr-analytics/assets              Assets cards and analytics (HR and admins only)
@@ -95,6 +97,16 @@ export class HrAnalyticsController {
   @Header('Cache-Control', 'no-store')
   attendanceMonthly(@CurrentUser() user: any, @Query() query: MonthlyQueryDto): Promise<MonthlyRegisterData> {
     return this.attendanceTab.monthly(user, query);
+  }
+
+  @Get('attendance/monthly/export')
+  @Header('Cache-Control', 'no-store')
+  async attendanceMonthlyExport(@CurrentUser() user: any, @Query() query: MonthlyExportQueryDto, @Res() res: Response): Promise<void> {
+    const { filename, buffer, contentType } = await this.attendanceTab.monthlyExport(user, query);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, '_')}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.send(buffer);
   }
 
   @Get('attendance/requests')

@@ -1,9 +1,9 @@
-// Attendance tab client: the four HR reads and the daily Excel download. Every
-// decision, transfer, monthly download and "other approval" goes through the
+// Attendance tab client: the four HR reads and the daily and monthly downloads.
+// Every decision, transfer and "other approval" goes through the
 // Attendance Console's OWN client functions (imported, not copied), so the
 // endpoint, the body and the server's rules are the Console's exactly.
 import { api, unwrap as r } from '@apex/shared-auth';
-import { downloadRegister } from '../../attendance/console-api';
+import { reportFileName } from '../../attendance/register-month';
 import {
   decideUnifiedRequest,
   forwardUnifiedRequest,
@@ -79,11 +79,13 @@ export const attendanceApi = {
     await save(blob, `daily-register-${date}.xlsx`);
   },
   /**
-   * The monthly register report: the Attendance Console's register export, same endpoint and same
-   * file. `xlsx` is the workbook, `zip` the CSV package. The server applies the Console's scope:
-   * managers and team leads get their team.
+   * The monthly report file (the Console's workbook or CSV package, same name) for exactly the
+   * people the monthly register lists: HR scope and these filters (owner decision 7 Dec 2026).
    */
-  downloadMonthlyReport: (month: string, format: 'xlsx' | 'zip' = 'xlsx') => downloadRegister(month, format),
+  downloadMonthlyReport: async (f: AttendanceFilters, month: string, format: 'xlsx' | 'zip' = 'xlsx') => {
+    const blob = await r<Blob>(api.get('/hr-analytics/attendance/monthly/export', { params: params({ month, format, ...person(f) }), responseType: 'blob' }));
+    await save(blob, reportFileName(month, format));
+  },
   // ── decisions: the Console's review-queue endpoint for everything ──
   /**
    * Attendance correction. The server checks the reviewer (nobody decides their own), sends the

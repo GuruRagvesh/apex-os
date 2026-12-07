@@ -31,6 +31,57 @@ describe('Attendance daily register', () => {
     expect(screen.queryByRole('columnheader', { name: 'Where' })).not.toBeInTheDocument();
   });
 
+  it('Needs attention: lines filter the table to their people; corrections open requests; setup unknown says so', () => {
+    const ids = FX.daily.rows.map((r) => r.personId);
+    const names = FX.daily.rows.map((r) => r.name);
+    const onCorrections = jest.fn();
+    const attention = {
+      title: 'Needs attention' as const,
+      lines: [
+        { key: 'notRecorded' as const, label: 'No record yet', count: 2, personIds: ['x1', 'x2'], names: ['Example One', 'Example Two'] },
+        { key: 'needsReview' as const, label: 'Needs review', count: 1, personIds: [ids[0]], names: [] },
+        { key: 'missingOut' as const, label: 'Missing punch-out', count: 0, personIds: [], names: [] },
+        { key: 'missingPunch' as const, label: 'Missing punch', count: 0, personIds: [], names: [] },
+        { key: 'outsideGeofence' as const, label: 'Outside geofence', count: 0, personIds: [], names: [] },
+        { key: 'corrections' as const, label: 'Corrections waiting', count: 3, personIds: [], names: [] },
+        { key: 'setup' as const, label: 'Setup incomplete', count: null, personIds: [], names: [] },
+      ],
+    };
+    render(<AttendanceDaily data={{ ...FX.daily, attention }} onPrev={noop} onNext={noop} onDownload={noop} downloading={false} filtered={false} onCorrections={onCorrections} />);
+    const panel = screen.getByRole('region', { name: 'Needs attention' });
+    expect(within(panel).getByText('Not worked out yet')).toBeInTheDocument();
+    // Lines at 0 are hidden (owner rule); nothing is red.
+    expect(within(panel).queryByText('Missing punch-out')).not.toBeInTheDocument();
+    expect(within(panel).queryByText('Outside geofence')).not.toBeInTheDocument();
+    expect(panel.querySelector('[class*="al"]')).toBeNull();
+
+    fireEvent.click(within(panel).getByRole('button', { name: /needs review/i }));
+    const body = screen.getAllByRole('rowgroup')[1];
+    expect(within(body).getAllByRole('row')).toHaveLength(2); // the person, and the footer line
+    expect(within(body).getByText(names[0])).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: /needs review/i }));
+    expect(within(screen.getAllByRole('rowgroup')[1]).getAllByRole('row')).toHaveLength(ids.length + 1);
+
+    fireEvent.click(within(panel).getByRole('button', { name: /no record yet/i }));
+    expect(screen.getByText('No record yet: Example One, Example Two')).toBeInTheDocument();
+
+    fireEvent.click(within(panel).getByRole('button', { name: /corrections waiting/i }));
+    expect(onCorrections).toHaveBeenCalledTimes(1);
+  });
+
+  it('every line at 0: the panel says nothing needs attention', () => {
+    daily();
+    const panel = screen.getByRole('region', { name: 'Needs attention' });
+    expect(within(panel).getByText('Nothing needs attention for this day.')).toBeInTheDocument();
+    expect(within(panel).getByText('Setup incomplete')).toBeInTheDocument(); // unknown is not 0
+  });
+
+  it('team leads and managers see "Your actions"', () => {
+    daily({ attention: { title: 'Your actions', lines: FX.daily.attention.lines.filter((l) => l.key !== 'setup') } });
+    expect(screen.getByRole('region', { name: 'Your actions' })).toBeInTheDocument();
+    expect(screen.queryByText('Setup incomplete')).not.toBeInTheDocument();
+  });
+
   it('says "No processed days yet" instead of zeros when there are no records', () => {
     daily({ processed: false });
     expect(screen.getByText('No processed days yet')).toBeInTheDocument();
@@ -208,10 +259,10 @@ describe('Register clicks and the Imports button', () => {
     expect(screen.queryByRole('link', { name: 'Imports' })).not.toBeInTheDocument();
   });
 
-  it('the monthly register offers the workbook and the CSV package', () => {
+  it('the monthly register offers the workbook ("Download for people shown") and the CSV package', () => {
     const onDownload = jest.fn();
     render(<AttendanceMonthly data={FX.monthly} onPick={jest.fn()} onPrev={noop} onNext={noop} canPrev onDownload={onDownload} downloading={false} filtered={false} target={90} />);
-    fireEvent.click(screen.getByRole('button', { name: /download monthly report/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download for people shown' }));
     fireEvent.click(screen.getByRole('button', { name: 'CSV package (.zip)' }));
     expect(onDownload.mock.calls).toEqual([['xlsx'], ['zip']]);
   });

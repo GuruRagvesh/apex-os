@@ -49,8 +49,8 @@ export const pct1 = (v: number) => `${v.toFixed(1)}%`;
 /** 2 -> "2", 1.5 -> "1.5". */
 export const num = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 
-/** Attendance %: (days in + half days ÷ 2) ÷ working days. */
-export const attP = (x: Pick<Agg, 'expected' | 'inDays' | 'halfDays'>) => (x.expected ? ((x.inDays + x.halfDays / 2) / x.expected) * 100 : 0);
+/** Attendance %, the monthly report's: (days in + half days ÷ 2) ÷ eligible days (present, absent or half day). */
+export const attP = (x: Pick<Agg, 'eligible' | 'inDays' | 'halfDays'>) => (x.eligible ? ((x.inDays + x.halfDays / 2) / x.eligible) * 100 : 0);
 export const leaveDays = (x: Pick<Agg, 'paidLeave' | 'unpaidLeave' | 'unsettledLeave'>) => x.paidLeave + x.unpaidLeave + x.unsettledLeave;
 
 /** Initials for the avatar circle. */

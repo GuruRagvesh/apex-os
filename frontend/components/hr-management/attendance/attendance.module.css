@@ -1045,3 +1045,62 @@ tr.tot td {
 /* The Attendance Console's day panel, shown over the page from the right. */
 .dayPanel { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); z-index: 60; overflow-y: auto; background: #fff; box-shadow: 0 24px 60px rgba(4,20,14,.32); }
 .dayPanel > aside { position: static; max-height: none; border: 0; border-radius: 0; }
+
+/* ── Needs attention / Your actions (daily register) ─────────────────── */
+.attn {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: #fff;
+}
+
+.attnT {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.attn ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 6px;
+}
+
+.attnL {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  color: inherit;
+  text-align: left;
+}
+
+button.attnL {
+  cursor: pointer;
+}
+
+button.attnL:hover,
+.attnL.on {
+  border-color: currentColor;
+}
+
+.attnL.q {
+  color: var(--muted);
+}
+
+.attnN {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}

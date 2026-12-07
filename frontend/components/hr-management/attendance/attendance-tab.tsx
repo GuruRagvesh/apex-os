@@ -187,7 +187,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
     setNote('');
     try {
       if (which === 'daily') await attendanceApi.downloadDaily(filters, date);
-      else await attendanceApi.downloadMonthlyReport(mon, format);
+      else await attendanceApi.downloadMonthlyReport(filters, mon, format);
     } catch {
       setNote('The download did not work. Try again.');
     } finally {
@@ -266,6 +266,10 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
                 onNext={() => date < today && setDay(addDays(date, 1))}
                 onDownload={() => download('daily')}
                 downloading={busy === 'daily'}
+                onCorrections={() => {
+                  setRq({ ...rq, kind: 'cor', state: 'p' });
+                  show('requests');
+                }}
               />
             ) : daily.isError ? failed(daily.error, 'the daily register') : loading('the daily register'))}
 

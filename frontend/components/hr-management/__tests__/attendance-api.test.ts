@@ -1,4 +1,4 @@
-// The Attendance tab's decisions, transfers and monthly download must be the
+// The Attendance tab's decisions and transfers must be the
 // Attendance Console's own calls: same endpoint, same body. Each check below
 // calls the HR function and the Console's function and compares what they send.
 const patch = jest.fn();
@@ -7,7 +7,6 @@ jest.mock('@apex/shared-auth', () => ({ api: { patch: (...a: unknown[]) => patch
 
 import { attendanceApi } from '../attendance/attendance-api';
 import { decideUnifiedRequest, forwardUnifiedRequest } from '../../attendance/review-queue-api';
-import { downloadRegister } from '../../attendance/console-api';
 
 beforeEach(() => {
   patch.mockReset().mockResolvedValue({});
@@ -54,13 +53,12 @@ describe('Attendance tab decisions use the Console review-queue endpoint', () =>
   });
 });
 
-describe('Monthly report download is the Console register export', () => {
-  it.each(['xlsx', 'zip'] as const)('%s: same endpoint and parameters as the Console', async (format) => {
-    await attendanceApi.downloadMonthlyReport('2026-11', format);
-    const hr = get.mock.calls.map((c) => [c[0], c[1]]);
-    get.mockClear();
-    await downloadRegister('2026-11', format);
-    expect(hr).toEqual(get.mock.calls.map((c) => [c[0], c[1]]));
-    expect(hr[0][0]).toBe(`/attendance/console/register/export.${format}`);
+describe("Monthly report download: the HR register's own people, the Console's file", () => {
+  it.each(['xlsx', 'zip'] as const)('%s: HR endpoint with the month, format and the register filters', async (format) => {
+    await attendanceApi.downloadMonthlyReport({ departmentId: 'd1', type: undefined, search: ' Asha ' } as never, '2026-11', format);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls[0][0]).toBe('/hr-analytics/attendance/monthly/export');
+    expect(get.mock.calls[0][1]).toEqual({ params: { month: '2026-11', format, departmentId: 'd1', search: 'Asha' }, responseType: 'blob' });
+    expect(String(get.mock.calls[0][0])).not.toContain('/attendance/console/');
   });
 });
