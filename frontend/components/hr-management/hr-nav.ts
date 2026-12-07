@@ -104,7 +104,9 @@ export function retiredRedirectTarget(pathname: string, search: string, access: 
   }
   if (under(pathname, '/attendance/reviews')) return tab('attendance', '#requests');
   if (under(pathname, '/assets')) return tab('assets', '#register');
-  if (under(pathname, '/asset-forms')) return tab('assets', '#requests');
+  // Not /asset-forms: that list ("Asset forms HR has sent you") and /asset-forms/:id
+  // (where an employee fills one in, linked from emails and reminders) are self-service
+  // pages, not part of the retired Inventory page. Everyone must keep reaching them.
   if (under(pathname, '/team')) return tab('people');
   if (under(pathname, '/insights')) return home;
   if (pathname === '/analytics') return home;
