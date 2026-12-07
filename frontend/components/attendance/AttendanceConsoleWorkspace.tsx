@@ -3,19 +3,24 @@
 import { useState } from 'react';
 import { AttendanceConsole } from './AttendanceConsole';
 import { AttendanceReviewsPanel } from './AttendanceReviewsPanel';
+import { AttendanceAnalytics } from './analytics/AttendanceAnalytics';
+import { useReviewsHandOff } from '@/components/hr-management/reviews-hand-off';
 
-type ConsoleTab = 'reviews' | 'attendance';
+type ConsoleTab = 'analytics' | 'reviews' | 'attendance';
 
 function initialTab(): ConsoleTab {
-  if (typeof window === 'undefined') return 'reviews';
+  if (typeof window === 'undefined') return 'analytics';
   const params = new URLSearchParams(window.location.search);
   const requested = params.get('tab');
-  if (requested === 'reviews' || requested === 'attendance') return requested;
-  return params.has('businessDate') ? 'attendance' : 'reviews';
+  if (requested === 'analytics' || requested === 'reviews' || requested === 'attendance') return requested;
+  return params.has('businessDate') ? 'attendance' : 'analytics';
 }
 
 export function AttendanceConsoleWorkspace() {
   const [tab, setTab] = useState<ConsoleTab>(initialTab);
+  // Review links open HR Attendance → Requests when that is switched on for this person.
+  const [openedOn] = useState<ConsoleTab>(tab);
+  useReviewsHandOff(openedOn);
 
   const selectTab = (next: ConsoleTab) => {
     setTab(next);
@@ -26,9 +31,23 @@ export function AttendanceConsoleWorkspace() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-        <h1 className="apex-page-title apex-text text-xl">Attendance Console</h1>
+      <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
+        <h1 className="apex-page-title">Attendance Console</h1>
         <div role="tablist" aria-label="Attendance Console sections" className="flex gap-1 border-b border-[var(--border-primary)]">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'analytics'}
+            aria-controls="attendance-console-analytics"
+            onClick={() => selectTab('analytics')}
+            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+              tab === 'analytics'
+                ? 'border-[var(--accent)] text-[var(--accent)]'
+                : 'border-transparent apex-text-muted hover:text-[var(--text-primary)]'
+            }`}
+          >
+            Analytics
+          </button>
           <button
             type="button"
             role="tab"
@@ -60,6 +79,14 @@ export function AttendanceConsoleWorkspace() {
         </div>
       </div>
 
+      <section
+        id="attendance-console-analytics"
+        role="tabpanel"
+        aria-label="Analytics"
+        hidden={tab !== 'analytics'}
+      >
+        {tab === 'analytics' && <AttendanceAnalytics onOpenReviews={() => selectTab('reviews')} />}
+      </section>
       <section
         id="attendance-console-reviews"
         role="tabpanel"

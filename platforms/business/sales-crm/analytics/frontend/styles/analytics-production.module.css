@@ -1,0 +1,1958 @@
+.workspace {
+  --an-bg: var(--color-bg);
+  --an-panel: var(--color-surface);
+  --an-text: var(--color-text-primary);
+  --an-muted: var(--color-text-secondary);
+  --an-border: var(--color-border);
+  --an-blue: var(--color-primary);
+  --an-green: var(--color-success);
+  --an-orange: var(--color-warning);
+  --an-red: var(--color-danger);
+  --an-violet: var(--color-primary-light);
+  --an-teal: var(--color-accent);
+
+  --an-surface-hover: var(--color-surface-hover);
+  --an-text-inverse: var(--color-text-inverse);
+  --an-blue-soft: var(--color-info-soft);
+  --an-blue-light: var(--color-info-200);
+  --an-red-soft: var(--color-error-50);
+  --an-red-light: var(--color-error-200);
+
+  min-height: 100%;
+  max-width: 1720px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  grid-template-areas:
+    "header header"
+    "content controls";
+  align-items: start;
+  color: var(--an-text);
+  background: var(--an-bg);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.topHeader {
+  grid-area: header;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  /* The one approved Night Blue gradient: the Analytics hero banner (kit hero stops, 105deg). Text sits on its dark left
+     part; the actions on the right are solid white buttons, so no white text lands on the light teal end. */
+  color: var(--nb-hero-ink);
+  background: var(--nb-hero-gradient);
+  border: 1px solid var(--nb-hero-edge);
+  border-radius: var(--nb-radius-kpi);
+  box-shadow: var(--nb-shadow-hero);
+}
+.topHeader :focus-visible {
+  outline-color: #FFFFFF !important;
+}
+.topHeader .primaryButton,
+.topHeader .secondaryButton {
+  color: var(--nb-panel);
+  background: #FFFFFF;
+  border-color: #FFFFFF;
+}
+.topHeader .secondaryButton {
+  background: rgba(255, 255, 255, 0.92);
+}
+.topHeader h1,
+.cardHeader h3,
+.drawer h2 {
+  margin: 0;
+}
+.topHeader h1 {
+  font-size: 20px;
+  white-space: nowrap;
+}
+.topHeader > div:last-child {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 7px;
+}
+.headerIntro {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 14px;
+}
+.primaryButton,
+.secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+.primaryButton {
+  color: var(--an-panel);
+  background: var(--an-blue);
+  border: 1px solid var(--an-blue);
+}
+.secondaryButton {
+  color: var(--an-text);
+  background: var(--an-panel);
+  border: 1px solid var(--an-border);
+}
+.primaryButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.primaryButton:focus-visible,
+.secondaryButton:focus-visible,
+.viewTabs button:focus-visible,
+.content button:focus-visible {
+  outline: 2px solid var(--nb-brand);
+  outline-offset: 2px;
+}
+.topControls {
+  grid-area: controls;
+  position: sticky;
+  top: 61px;
+  align-self: start;
+  display: grid;
+  width: 100%;
+  box-sizing: border-box;
+  max-height: calc(100vh - 69px);
+  padding: 6px 10px 12px 0;
+  background: var(--an-bg);
+}
+.viewTabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.viewTabs button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--an-text);
+  cursor: pointer;
+}
+.viewTabs button strong {
+  font-size: 11px;
+  white-space: nowrap;
+}
+/* Selected report tab: solid brand, white text (kit page tab). */
+.viewTabs .navActive {
+  border-color: var(--nb-brand);
+  color: var(--nb-on-brand);
+  background: var(--nb-brand);
+  box-shadow: none;
+}
+.layout {
+  grid-area: content;
+  min-width: 0;
+  padding: 6px 12px 12px;
+}
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 7px;
+  max-height: calc(100vh - 82px);
+  padding: 6px;
+  overflow-y: auto;
+  /* Kit FilterBar: the dark navy filter panel with translucent fields. */
+  border: 1px solid var(--nb-hero-edge);
+  border-radius: var(--nb-radius-card);
+  background: var(--nb-panel);
+  color: #FFFFFF;
+}
+.filters > label,
+.filters .datePair label {
+  color: rgba(255, 255, 255, 0.82) !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 10.5px !important;
+}
+.filters :focus-visible {
+  outline-color: #FFFFFF !important;
+}
+.filters .primaryButton {
+  color: var(--nb-panel);
+  background: #FFFFFF;
+  border-color: #FFFFFF;
+}
+.filters .secondaryButton {
+  color: #FFFFFF;
+  background: transparent;
+  border-color: var(--nb-hero-line);
+}
+.filters > label,
+.datePair label {
+  display: grid;
+  gap: 3px;
+  color: var(--an-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+.filters select,
+.filters input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--an-border);
+  border-radius: 7px;
+  background: var(--an-panel);
+  color: var(--an-text);
+  font: inherit;
+  font-size: 12px;
+}
+.filters .analyticsModeBar {
+  align-items: stretch;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.filters .analyticsModeBar > div:first-child {
+  gap: 1px;
+}
+.filters .analyticsModeBar > div:first-child span {
+  display: none;
+}
+.filters .analyticsModeToggle {
+  width: 100%;
+  min-width: 0;
+}
+.datePair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  gap: 5px;
+}
+.datePair > label {
+  min-width: 0;
+}
+.datePair input {
+  min-width: 0;
+  padding-inline: 6px;
+  font-size: 11px;
+}
+.filterActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.content {
+  min-width: 0;
+}
+.kpiGrid,
+.kpiGridSix {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.kpiGrid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.kpiGridSix {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.kpiCard,
+.chartCard,
+.tableCard {
+  border: 1px solid var(--an-border);
+  border-radius: var(--nb-radius-card);
+  background: var(--an-panel);
+}
+/* KPI cards: white, kit KPI radius and edge, no coloured top. */
+.kpiCard {
+  min-height: 116px;
+  padding: 16px;
+  border-color: var(--nb-kpi-edge);
+  border-radius: var(--nb-radius-kpi);
+}
+.kpiCard > span {
+  color: var(--an-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.kpiCard strong {
+  display: block;
+  margin: 9px 0 6px;
+  font-size: 26px;
+  line-height: 1;
+}
+.kpiCard p {
+  margin: 0;
+  color: var(--an-muted);
+  font-size: 11px;
+}
+.chartCard {
+  margin-bottom: 16px;
+  padding: 18px;
+  overflow: hidden;
+}
+.analyticsModeBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--an-border);
+  border-radius: 14px;
+  background: var(--an-panel);
+}
+.analyticsModeBar > div:first-child {
+  display: grid;
+  gap: 3px;
+}
+.analyticsModeBar strong {
+  font-size: 13px;
+}
+.analyticsModeBar span {
+  margin: 0;
+  color: var(--an-muted);
+  font-size: 10px;
+}
+.analyticsModeToggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-width: 230px;
+  padding: 4px;
+  border: 1px solid var(--an-border);
+  border-radius: 11px;
+  background: var(--an-surface-hover);
+}
+.analyticsModeToggle button {
+  padding: 9px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--an-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+}
+.analyticsModeToggle button[aria-pressed="true"] {
+  background: var(--nb-brand);
+  color: var(--nb-on-brand);
+}
+.numericCardGrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.numericCardGrid article {
+  min-height: 92px;
+  padding: 13px;
+  border: 1px solid var(--an-border);
+  border-radius: var(--nb-radius-card);
+  background: var(--an-surface-hover);
+}
+.numericCardGrid span,
+.numericCardGrid small {
+  display: block;
+  color: var(--an-muted);
+  font-size: 10px;
+}
+.numericCardGrid strong {
+  display: block;
+  margin: 9px 0 4px;
+  font-size: 23px;
+  line-height: 1;
+}
+.lifecycleSummaryGrid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+.tableControls {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.tableControls label {
+  display: grid;
+  gap: 4px;
+  color: var(--an-muted);
+  font-size: 9px;
+  font-weight: 700;
+}
+.tableControls select,
+.tableControls button {
+  min-height: 34px;
+  padding: 7px 10px;
+  border: 1px solid var(--an-border);
+  border-radius: 8px;
+  background: var(--an-panel);
+  color: var(--an-text);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+.tableControls button {
+  border-color: var(--an-blue-light);
+  color: var(--an-blue);
+  cursor: pointer;
+}
+.numberTable {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.numberTable th {
+  background: var(--an-surface-hover);
+  color: var(--an-muted);
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.numberTable th,
+.numberTable td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--an-border);
+  text-align: left;
+  white-space: nowrap;
+}
+.numberTable td {
+  font-size: 11px;
+}
+.numberTable tbody tr:hover {
+  background: var(--an-surface-hover);
+}
+.forwardBadge,
+.backwardBadge {
+  display: inline-flex;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+}
+/* Kit pills: blue for forward, alert for backward. Both carry their words. Numbers are never red: the sign says it. */
+.forwardBadge {
+  background: var(--nb-brand-soft);
+  color: var(--color-primary);
+}
+.backwardBadge {
+  background: var(--nb-alert-soft);
+  color: var(--nb-alert-ink);
+}
+.positiveNumber {
+  color: var(--color-primary);
+  font-weight: 800;
+}
+.negativeNumber {
+  color: var(--an-text);
+  font-weight: 800;
+}
+.cardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 13px;
+}
+.cardHeader h3 {
+  font-size: 16px;
+}
+.badge {
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: var(--an-blue-soft);
+  color: var(--an-blue);
+  font-size: 11px;
+  font-weight: 800;
+}
+.legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 10px 0 14px;
+  color: var(--an-muted);
+  font-size: 11px;
+}
+.legendTitle {
+  color: var(--an-text);
+  font-weight: 800;
+}
+.legendItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.legendDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.legendLine {
+  width: 18px;
+  height: 3px;
+  border-radius: 4px;
+}
+.chartScroll,
+.heatmapScroll,
+.tableScroll {
+  overflow: auto;
+}
+.chartSvg {
+  display: block;
+  width: 100%;
+  min-width: 900px;
+  height: auto;
+}
+.gridLine {
+  stroke: var(--an-border);
+  stroke-width: 1;
+}
+.valueLabel {
+  fill: var(--an-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+.axisLabel {
+  fill: var(--an-muted);
+  font-size: 10px;
+}
+.cardState {
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  padding: 28px;
+  color: var(--an-muted);
+  text-align: center;
+}
+.errorState {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 16px;
+  padding: 13px 15px;
+  border: 1px solid var(--an-red-light);
+  border-radius: 12px;
+  background: var(--an-red-soft);
+  color: var(--an-red);
+  font-size: 13px;
+}
+.errorState button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.skeletonGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.skeleton,
+.skeletonLarge {
+  border-radius: 16px;
+  /* Loading placeholder: a solid quiet surface (Night Blue allows no decorative gradient). */
+  background: var(--an-surface-hover);
+  background-size: 200% 100%;
+  animation: pulse 1.4s infinite;
+}
+.skeleton {
+  height: 116px;
+}
+.skeletonLarge {
+  height: 360px;
+  margin-top: 16px;
+}
+@keyframes pulse {
+  to {
+    background-position: -200% 0;
+  }
+}
+.inlineControls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--an-muted);
+  font-size: 11px;
+}
+.inlineControls label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.inlineControls button,
+.textButton {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--an-blue);
+  font-weight: 800;
+  cursor: pointer;
+}
+.inlineControls .secondaryButton {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--an-border);
+  background: var(--an-panel);
+  color: var(--an-text);
+}
+.zeroValueSwitch {
+  position: relative;
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px !important;
+  min-width: 255px;
+  padding: 8px 10px;
+  border: 1px solid var(--an-border);
+  border-radius: 11px;
+  background: var(--an-surface-hover);
+  color: var(--an-text) !important;
+  cursor: pointer;
+}
+.zeroValueSwitch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.switchTrack {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  align-self: center;
+  border: 1px solid var(--an-border);
+  border-radius: 999px;
+  background: var(--an-panel);
+  transition:
+    background 160ms ease,
+    border-color 160ms ease;
+}
+.switchTrack i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--an-muted);
+  transition:
+    transform 160ms ease,
+    background 160ms ease;
+}
+.zeroValueSwitch input:checked + .switchTrack {
+  border-color: var(--an-blue);
+  background: var(--an-blue);
+}
+.zeroValueSwitch input:checked + .switchTrack i {
+  transform: translateX(18px);
+  background: var(--an-panel);
+}
+.zeroValueSwitch input:focus-visible + .switchTrack {
+  outline: 2px solid var(--nb-brand);
+  outline-offset: 2px;
+}
+.switchCopy {
+  display: grid;
+  gap: 2px;
+}
+.switchCopy strong {
+  color: var(--an-text);
+  font-size: 11px;
+}
+.switchCopy small {
+  color: var(--an-muted);
+  font-size: 9px;
+  white-space: nowrap;
+}
+.businessChart {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  min-width: 800px;
+  padding: 20px 8px 2px;
+  overflow: auto;
+}
+.businessColumn {
+  position: relative;
+  display: grid;
+  grid-template-rows: 200px auto auto;
+  gap: 5px;
+  min-width: 100px;
+  padding: 0 5px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--an-text);
+  cursor: pointer;
+  text-align: center;
+}
+.businessPlot {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 190px;
+  border-bottom: 1px solid var(--an-border);
+}
+.businessPlot i {
+  display: block;
+  width: 28px;
+  border-radius: 7px 7px 0 0;
+}
+.newBusinessBar {
+  background: var(--nb-series-1);
+}
+.repeatBusinessBar {
+  background: var(--nb-series-2);
+}
+.activityMarker {
+  position: absolute;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 3px solid var(--an-panel);
+  border-radius: 50%;
+  background: var(--nb-series-4);
+  color: var(--an-panel);
+  font-size: 10px;
+}
+.businessColumn > strong {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.businessColumn > small {
+  color: var(--an-muted);
+  font-size: 9px;
+}
+.richTooltip {
+  position: absolute;
+  bottom: 70px;
+  left: 50%;
+  z-index: 5;
+  display: none;
+  width: 210px;
+  padding: 10px;
+  transform: translateX(-50%);
+  border-radius: 9px;
+  background: var(--nb-panel);
+  color: #FFFFFF;
+  font-size: 10px;
+  line-height: 1.6;
+  text-align: left;
+  box-shadow: var(--shadow-lg);
+}
+.businessColumn:hover .richTooltip,
+.businessColumn:focus-visible .richTooltip {
+  display: block;
+}
+.companyBiSort {
+  display: grid;
+  gap: 4px;
+  color: var(--an-muted);
+  font-size: 9px;
+  font-weight: 700;
+}
+.companyBiSort select {
+  min-width: 185px;
+  min-height: 35px;
+  padding: 0 9px;
+  border: 1px solid var(--an-border);
+  border-radius: 8px;
+  background: var(--an-panel);
+  color: var(--an-text);
+  font: inherit;
+  font-size: 11px;
+}
+.companyBiLegend {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 8px;
+  color: var(--an-muted);
+  font-size: 10px;
+}
+.companyBiLegend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.companyBiLegend i {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+.companyLeadLegend,
+.companyLeadBar {
+  background: var(--nb-series-1);
+}
+.companyRequirementLegend,
+.companyRequirementBar {
+  background: var(--nb-series-2);
+}
+.companyBiLegend small {
+  margin-left: auto;
+}
+.companyBiAxis {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 14px;
+  height: 26px;
+}
+.companyBiAxis > div {
+  position: relative;
+  margin-right: 38px;
+  border-bottom: 1px solid var(--an-border);
+}
+.companyBiAxis i {
+  position: absolute;
+  bottom: 4px;
+  transform: translateX(-50%);
+  color: var(--an-muted);
+  font-size: 8px;
+  font-style: normal;
+}
+.companyBiRows {
+  display: grid;
+  gap: 8px;
+}
+.companyBiRow {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  min-height: 82px;
+  padding: 10px 12px;
+  border: 1px solid var(--an-border);
+  border-radius: 11px;
+  background: var(--an-panel);
+  color: var(--an-text);
+  cursor: pointer;
+  text-align: left;
+}
+.companyBiRow:hover {
+  border-color: var(--an-blue-light);
+  background: var(--an-surface-hover);
+}
+.companyBiIdentity {
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  align-items: center;
+  gap: 10px;
+}
+.companyBiIdentity > b {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--an-blue-soft);
+  color: var(--an-blue);
+  font-size: 11px;
+}
+.companyBiIdentity > span {
+  display: grid;
+  gap: 4px;
+}
+.companyBiIdentity strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.companyBiIdentity small {
+  color: var(--an-muted);
+  font-size: 8px;
+}
+.companyBiSeries {
+  display: grid;
+  gap: 8px;
+}
+.companyBiSeries > span {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 8px;
+}
+.companyBiSeries small {
+  color: var(--an-muted);
+  font-size: 9px;
+}
+.companyBiSeries i {
+  position: relative;
+  display: block;
+  height: 11px;
+  overflow: visible;
+  border-radius: 3px;
+  background: var(--an-surface-hover);
+}
+.companyBiSeries i b {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+.companyBiSeries .zeroTrack::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--nb-series-2);
+  border-radius: 50%;
+  background: var(--an-panel);
+  content: "";
+}
+.companyBiSeries strong {
+  font-size: 10px;
+  text-align: right;
+}
+.companyBiFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--an-border);
+  color: var(--an-muted);
+  font-size: 10px;
+}
+.companyBiFooter > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.companyBiFooter button {
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--an-border);
+  border-radius: 8px;
+  background: var(--an-panel);
+  color: var(--an-text);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+.companyBiFooter button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.companyBiFooter b {
+  min-width: 42px;
+  color: var(--an-text);
+  text-align: center;
+}
+.companySection {
+  display: grid;
+  grid-template-columns: 275px minmax(0, 1fr);
+  gap: 16px;
+}
+.companySwitcher {
+  align-self: start;
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  /* Solid navy panel (the only gradient is the hero banner). */
+  border-radius: var(--nb-radius-card);
+  background: var(--nb-panel);
+}
+.companySwitcher button {
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--nb-hero-line);
+  border-radius: var(--nb-radius-control);
+  background: rgba(255, 255, 255, 0.06);
+  color: #FFFFFF;
+  cursor: pointer;
+  text-align: left;
+}
+.companySwitcher button b {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+  font-size: 10px;
+}
+/* Selected company on the navy panel: white surface, navy text (kit selected hero tab). */
+.companySwitcher .switchActive {
+  background: #FFFFFF;
+  color: var(--nb-panel);
+  box-shadow: var(--nb-shadow-tab);
+}
+.tableCard {
+  min-width: 0;
+  padding: 16px;
+}
+.companyTableCard {
+  margin-bottom: 16px;
+  padding: 18px;
+}
+.companyTableCard .cardHeader {
+  display: grid;
+  grid-template-columns: auto minmax(220px, 1fr) auto;
+  align-items: flex-end;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--an-border);
+}
+.companyTableHeading {
+  min-width: 0;
+}
+.companyTableCard .cardHeader p {
+  max-width: 620px;
+  margin: 5px 0 0;
+  color: var(--an-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.companyTableControls {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.companyTableControls label {
+  display: grid;
+  gap: 4px;
+  color: var(--an-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+.companyViewControl {
+  display: grid;
+  gap: 4px;
+}
+.companyViewControl > span {
+  color: var(--an-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+.companyViewToggle {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border: 1px solid var(--an-border);
+  border-radius: 10px;
+  background: var(--an-surface-hover);
+}
+.companyViewToggle button {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--an-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.companyViewToggle button:hover {
+  color: var(--an-text);
+}
+.companyViewToggle .toggleActive {
+  background: var(--nb-brand);
+  color: var(--nb-on-brand);
+}
+.companyTableControls select {
+  min-width: 190px;
+  min-height: 36px;
+  padding: 0 34px 0 10px;
+  border: 1px solid var(--an-border);
+  border-radius: 8px;
+  background: var(--an-panel);
+  color: var(--an-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.companyTableCard .tableScroll {
+  max-height: 620px;
+  border: 1px solid var(--an-border);
+  border-radius: 12px;
+}
+.companyTableCard .tableScroll table {
+  min-width: 1040px;
+  font-size: 12px;
+}
+.companyTableCard .tableScroll th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 12px;
+  background: var(--an-surface-hover);
+  color: var(--an-text);
+}
+.companyTableCard .tableScroll td {
+  padding: 12px;
+  line-height: 1.45;
+}
+.companyTableCard .tableScroll tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--an-surface-hover) 55%, transparent);
+}
+.companyTableCard .tableScroll tbody tr:hover {
+  background: var(--an-blue-soft);
+}
+.companyTableCard .textButton {
+  font-size: 12px;
+  font-weight: 800;
+}
+.tableScroll table {
+  width: 100%;
+  min-width: 820px;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.tableScroll th,
+.tableScroll td {
+  padding: 10px;
+  border-bottom: 1px solid var(--an-border);
+  text-align: left;
+  vertical-align: top;
+}
+.tableScroll th {
+  color: var(--an-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.attentionGrid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+}
+.attentionGrid button {
+  display: grid;
+  gap: 6px;
+  padding: 15px;
+  border: 1px solid var(--an-border);
+  border-radius: 13px;
+  background: var(--an-panel);
+  cursor: pointer;
+  text-align: left;
+}
+.attentionGrid strong {
+  font-size: 24px;
+}
+.attentionGrid span {
+  font-size: 11px;
+  font-weight: 700;
+}
+.attentionGrid .danger {
+  border-color: var(--an-red-light);
+  background: var(--an-red-soft);
+  color: var(--an-red);
+}
+.attentionGrid .blue {
+  color: var(--an-blue);
+}
+/* Night Blue: no amber, violet or teal text; the label carries the meaning. */
+.attentionGrid .orange,
+.attentionGrid .violet,
+.attentionGrid .teal {
+  color: var(--an-text);
+}
+.managerMetricsCard {
+  padding: 16px;
+}
+.managerMetricGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 10px;
+}
+.managerMetricGrid .kpiCard,
+.managerMetricAction {
+  height: 100%;
+  min-height: 108px;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--nb-kpi-edge);
+  border-radius: var(--nb-radius-kpi);
+  background: var(--an-panel);
+  color: var(--an-text);
+  text-align: left;
+}
+.managerMetricGrid .kpiCard strong,
+.managerMetricAction strong {
+  display: block;
+  margin: 8px 0 6px;
+  font-size: 24px;
+  line-height: 1;
+}
+.managerMetricAction {
+  display: grid;
+  align-content: start;
+  cursor: pointer;
+  font: inherit;
+}
+.managerMetricAction span {
+  color: currentColor;
+  font-size: 12px;
+  font-weight: 700;
+}
+.managerMetricAction small {
+  color: var(--an-muted);
+  font-size: 10px;
+}
+/* Needs attention: alert border and glow around the whole box; the number stays text colour (kit). */
+.managerMetricAction.danger {
+  border-color: var(--nb-alert);
+  box-shadow: var(--nb-shadow-alert-soft);
+  background: var(--an-panel);
+  color: var(--an-text);
+}
+.managerMetricAction.danger span {
+  color: var(--nb-alert-ink);
+}
+.managerMetricAction.blue {
+  color: var(--color-primary);
+}
+.managerMetricAction.orange,
+.managerMetricAction.violet,
+.managerMetricAction.teal {
+  color: var(--an-text);
+}
+.managerTrendGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.followupNumberCard .numericCardGrid {
+  margin-bottom: 0;
+}
+.followupNumberCard .numericCardGrid article {
+  min-height: 76px;
+  padding: 11px;
+}
+.followupNumberCard .numericCardGrid strong {
+  font-size: 20px;
+}
+.trendCard {
+  display: flex;
+  min-width: 0;
+  height: 425px;
+  min-height: 425px;
+  flex-direction: column;
+}
+.trendCard .groupedChart,
+.trendCard .cardState {
+  flex: 1;
+}
+.followupSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.followupSummary span {
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--an-surface-hover);
+  color: var(--an-muted);
+  font-size: 10px;
+}
+.followupSummary b {
+  color: var(--an-text);
+}
+.groupedChart {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  min-width: 100%;
+  min-height: 300px;
+  padding: 20px 8px 0;
+  overflow: auto;
+  border-bottom: 1px solid var(--an-border);
+}
+.group {
+  display: grid;
+  flex: 1 0 68px;
+  gap: 7px;
+  min-width: 68px;
+  text-align: center;
+}
+.groupBars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  height: 265px;
+}
+.groupBars i {
+  position: relative;
+  display: block;
+  width: 18px;
+  border-radius: 3px 3px 0 0;
+}
+.groupBars i b {
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9px;
+  font-style: normal;
+}
+/* Follow-up outcome series: Night Blue series in order; "Missed" is the one genuine attention state, so it is alert red. */
+.onTime {
+  background: var(--nb-series-1);
+}
+.completedLate {
+  background: var(--nb-series-2);
+}
+.overdue {
+  background: var(--nb-series-4);
+}
+.missed {
+  background: var(--nb-alert);
+}
+.pending {
+  background: var(--nb-series-3);
+}
+.group > span {
+  color: var(--an-muted);
+  font-size: 9px;
+}
+.leaderStrip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.managerLeadersCard .leaderStrip {
+  margin-bottom: 0;
+}
+.leaderStrip article {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--an-border);
+  border-radius: 13px;
+  background: var(--an-panel);
+}
+.leaderStrip span {
+  grid-column: 1/-1;
+  color: var(--an-muted);
+  font-size: 9px;
+  text-transform: capitalize;
+}
+.leaderStrip strong {
+  font-size: 11px;
+}
+.leaderStrip b {
+  color: var(--an-blue);
+  font-size: 15px;
+}
+.managerChart {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  min-width: max-content;
+  min-height: 345px;
+  padding: 16px 4px 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--an-border);
+}
+.managerColumn {
+  display: grid;
+  grid-template-rows: 20px 250px auto auto auto;
+  gap: 5px;
+  width: 126px;
+  padding: 0 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--an-text);
+  cursor: pointer;
+  text-align: center;
+}
+.managerColumn:hover {
+  border-color: var(--an-blue-light);
+  background: var(--an-surface-hover);
+}
+.managerBarArea {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 250px;
+  border-bottom: 1px solid var(--an-border);
+}
+.managerVerticalStack {
+  display: flex;
+  width: 78px;
+  min-height: 4px;
+  flex-direction: column-reverse;
+  overflow: hidden;
+  border-radius: 7px 7px 0 0;
+  background: var(--an-surface-hover);
+}
+.managerVerticalStack i {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 5px;
+  font-style: normal;
+}
+.managerVerticalStack em {
+  color: var(--an-panel);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 800;
+}
+/* Activity series: Night Blue series 1-6. The pale series carry dark figures so the numbers stay readable. */
+.newLeads {
+  background: var(--nb-series-1);
+}
+.stageChanges {
+  background: var(--nb-series-2);
+}
+.otherCalls {
+  background: var(--nb-series-3);
+}
+.connectedCalls {
+  background: var(--nb-series-4);
+}
+.otherEngagements {
+  background: var(--nb-series-5);
+}
+.informationAdded {
+  background: var(--nb-series-6);
+}
+.otherCalls em,
+.otherEngagements em,
+.informationAdded em,
+.stageChanges em {
+  color: #0C0F0E;
+}
+.managerTotal {
+  color: var(--an-text);
+  font-size: 13px;
+  text-align: center;
+}
+.managerColumn > strong {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.managerColumn > small {
+  color: var(--an-muted);
+  font-size: 8px;
+}
+.employeeMetricsTable {
+  min-width: 1680px !important;
+}
+.employeeMetricsTable th,
+.employeeMetricsTable td {
+  white-space: nowrap;
+}
+.employeeMetricsTable th:first-child,
+.employeeMetricsTable td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--an-panel);
+}
+.gridGuide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--an-border);
+  border-radius: 8px;
+  background: var(--an-surface-hover);
+}
+.gridGuide span {
+  color: var(--an-muted);
+  font-size: 10px;
+}
+.gridGuide strong {
+  color: var(--an-text);
+  font-size: 10px;
+  font-weight: 800;
+}
+.heatmapScroll {
+  /* Scrolls inside this box only, and only when the matrix is wider than the room. Never the page. */
+  max-width: 100%;
+  min-width: 0;
+  padding-bottom: 5px;
+  overflow-x: auto;
+}
+.heatmapScroll:focus-visible {
+  outline: 2px solid var(--an-blue);
+  outline-offset: 2px;
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.heatmap {
+  /* No minimum width here: the table width is derived from the real stage count (lib/heatmap-geometry.ts) and set inline. */
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 3px;
+}
+.heatmap th {
+  padding: 6px;
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--an-muted);
+  font-size: 9px;
+  text-align: center;
+}
+.heatmap thead th:not(:first-child) {
+  height: 72px;
+  padding: 4px 2px;
+  vertical-align: bottom;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+.heatmap thead th:first-child {
+  /* The 104px stage-name column is set by the <colgroup>; no min-width or extra padding can widen it. */
+  text-align: left;
+}
+.heatmap tbody th {
+  text-align: left;
+  white-space: nowrap;
+}
+.heatmap td {
+  padding: 0;
+}
+.heatmap td button {
+  box-sizing: border-box;
+  width: 56px;
+  height: 44px;
+  border: 1px solid var(--an-border);
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.heatmap td button:disabled {
+  cursor: default;
+}
+/* A zero cell is a quiet inset of the theme's own surface: pale in light, dark in dark. Never a fixed white or black. */
+.heatmap td button.heatmapZero {
+  background: var(--color-surface-muted, var(--an-surface-hover));
+  color: var(--an-muted);
+}
+/* A non-zero cell mixes the theme's accent into its surface by the intensity set on the element. */
+.heatmap td button.heatmapHot {
+  background: color-mix(in srgb, var(--an-blue) var(--hm-intensity, 16%), var(--an-panel));
+  color: var(--an-text);
+}
+.heatmap td button.heatmapStrong {
+  color: var(--an-text-inverse);
+}
+.heatmap td button:not(:disabled):hover {
+  border-color: var(--an-text);
+}
+.heatmap td button:focus-visible {
+  outline: 2px solid var(--an-blue);
+  outline-offset: 1px;
+}
+.numericHeatmapCard {
+  min-width: 0;
+  min-height: 560px;
+}
+.heatmapHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.hideZeroToggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--an-border);
+  border-radius: 9px;
+  background: var(--an-surface-hover);
+  color: var(--an-text);
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+}
+.hideZeroToggle input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--an-blue);
+}
+.numericHeatmap {
+  border-spacing: 3px;
+}
+.numericHeatmap td button {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  width: 56px;
+  height: 44px;
+  gap: 3px;
+  border-radius: 6px;
+}
+.numericHeatmap td button strong,
+.heatmapTotalCell strong {
+  display: block;
+  font-size: 12px;
+  line-height: 1;
+}
+.numericHeatmap td button small,
+.heatmapTotalCell small {
+  display: block;
+  color: currentColor;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0.76;
+}
+.numericHeatmap td button.heatmapBackward {
+  border: 2px solid var(--an-red);
+}
+.numericHeatmap td button.heatmapConversion {
+  border: 2px solid var(--an-green);
+}
+.numericHeatmap td button.heatmapExit {
+  border: 2px solid var(--an-orange);
+}
+.numericHeatmap .heatmapTotalHeading {
+  white-space: nowrap;
+  color: var(--an-text);
+  writing-mode: horizontal-tb;
+  transform: none;
+}
+.heatmapTotalCell {
+  box-sizing: border-box;
+  height: 44px;
+  padding: 8px !important;
+  border: 1px solid var(--an-blue-light);
+  border-radius: 6px;
+  background: var(--an-blue-soft);
+  color: var(--an-blue);
+  text-align: center;
+}
+.heatmapTotalsRow th,
+.heatmapTotalsRow td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+}
+.heatmapTotalsRow th {
+  border-radius: 7px;
+  background: var(--an-blue-soft);
+  color: var(--an-blue);
+}
+.grandTotalCell {
+  border-color: var(--nb-brand);
+  background: var(--nb-brand);
+  color: var(--nb-on-brand);
+}
+.drawerBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: var(--nb-overlay);
+}
+.drawer {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(520px, 94vw);
+  overflow: auto;
+  background: var(--an-panel);
+  box-shadow: var(--shadow-xl);
+}
+.drawer > header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 18px;
+  border-bottom: 1px solid var(--an-border);
+  background: var(--an-panel);
+}
+.drawer header span {
+  color: var(--an-blue);
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.drawer h2 {
+  margin-top: 4px;
+  font-size: 20px;
+}
+.drawer header button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--an-border);
+  border-radius: 10px;
+  background: var(--an-panel);
+  cursor: pointer;
+}
+.drawerList {
+  display: grid;
+  gap: 9px;
+  padding: 16px;
+}
+.drawerList button {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--an-border);
+  border-radius: 12px;
+  background: var(--an-panel);
+  color: var(--an-text);
+  cursor: pointer;
+  text-align: left;
+}
+.drawerList button:hover {
+  border-color: var(--an-blue-light);
+  background: var(--an-surface-hover);
+}
+.drawerList span,
+.drawerList small {
+  color: var(--an-muted);
+}
+.drawerList small {
+  font-size: 9px;
+  line-height: 1.5;
+}
+@media (max-width: 1180px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr) 230px;
+  }
+  .kpiGrid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .attentionGrid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .managerMetricGrid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .numericCardGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .lifecycleSummaryGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .companySection {
+    grid-template-columns: 1fr;
+  }
+  .companySwitcher {
+    grid-template-columns: 1fr 1fr;
+    border-radius: 22px;
+  }
+}
+@media (max-width: 980px) {
+  .kpiGrid,
+  .kpiGridSix {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .leaderStrip {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .managerTrendGrid {
+    grid-template-columns: 1fr;
+  }
+  .managerMetricGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lifecycleSummaryGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "header"
+      "controls"
+      "content";
+  }
+  .topHeader {
+    position: static;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .topHeader > div:last-child {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .layout {
+    padding: 7px;
+  }
+  .topControls {
+    position: static;
+    justify-self: end;
+    width: min(100%, 280px);
+    max-height: none;
+    padding: 6px 7px;
+  }
+  .filters {
+    grid-template-columns: 1fr;
+    max-height: none;
+  }
+  .companySwitcher {
+    grid-template-columns: 1fr 1fr;
+  }
+  .attentionGrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .managerMetricGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cardHeader {
+    flex-direction: column;
+  }
+  .analyticsModeBar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .analyticsModeToggle {
+    width: 100%;
+  }
+  .companyTableControls {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .companyTableCard .cardHeader {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+  .companyBiSort,
+  .companyBiSort select {
+    width: 100%;
+  }
+  .companyBiLegend {
+    flex-wrap: wrap;
+  }
+  .companyBiLegend small {
+    width: 100%;
+    margin-left: 0;
+  }
+  .companyBiAxis {
+    display: none;
+  }
+  .companyBiRow {
+    grid-template-columns: 1fr;
+  }
+  .companyBiFooter {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .companyBiFooter > div {
+    justify-content: space-between;
+  }
+  .followupSummary {
+    width: 100%;
+  }
+}
+@media (max-width: 520px) {
+  .filters,
+  .datePair,
+  .kpiGrid,
+  .kpiGridSix,
+  .companySwitcher,
+  .attentionGrid,
+  .managerMetricGrid,
+  .leaderStrip,
+  .numericCardGrid,
+  .lifecycleSummaryGrid {
+    grid-template-columns: 1fr;
+  }
+  .filterActions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .primaryButton,
+  .secondaryButton {
+    width: 100%;
+  }
+  .chartCard {
+    padding: 13px;
+  }
+  .companyTableControls,
+  .companyTableControls label,
+  .companyViewControl {
+    width: 100%;
+  }
+  .companyViewToggle {
+    width: 100%;
+  }
+  .companyTableControls select {
+    width: 100%;
+  }
+  .zeroValueSwitch {
+    width: 100%;
+    min-width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+/* WP-17: on phones and tablets every control is a 44px touch target (the standalone CRM sized them for a desktop pointer). */
+@media (max-width: 1023px) {
+  .workspace button,
+  .workspace select,
+  .workspace input:not([type="checkbox"]):not([type="radio"]) {
+    min-height: 44px !important;
+  }
+}
+
+/* Unified Dashboard (2026-11-26): a name that narrows the report to that person. */
+.linkButton {
+  padding: 0;
+  font: inherit;
+  color: var(--nb-brand);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}

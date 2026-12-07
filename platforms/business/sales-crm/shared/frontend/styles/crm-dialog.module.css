@@ -1,0 +1,61 @@
+/* Shared Sales CRM dialog frame (moved from the Leads slice in WP-13). The frame only: what goes inside a dialog
+   is styled by the screen that owns it. Below 640px the dialog fills the screen; controls are at least 44 x 44px below
+   1024px (phones, tablets and the 1023px boundary); status and errors are written as text, never colour alone. */
+
+.crm-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100vw - 32px));
+  max-width: 600px !important;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.crm-dialog-subtitle {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.crm-dialog-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+}
+
+.crm-dialog-alert {
+  margin-bottom: var(--space-3);
+}
+
+.crm-dialog :focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* WP-20 S7: the 44px rule applies up to 1023px, not 768px, so a tablet in landscape and the 1023px boundary get touch-sized
+   controls too. Width as well as height: an icon-only button must not be a narrow sliver. */
+@media (max-width: 1023px) {
+  .crm-dialog-close { min-width: 44px; min-height: 44px; }
+  .crm-dialog button { min-width: 44px; }
+  .crm-dialog button,
+  .crm-dialog select,
+  .crm-dialog input:not([type="checkbox"]):not([type="radio"]),
+  .crm-dialog textarea { min-height: 44px; }
+  .crm-dialog input[type="checkbox"],
+  .crm-dialog input[type="radio"] { min-width: 24px; min-height: 24px; }
+}
+
+@media (max-width: 639px) {
+  /* The modal overlay pads its content by 16px; the negative margin makes the dialog fill the screen. */
+  .crm-dialog {
+    margin: -16px;
+    width: 100vw;
+    max-width: 100vw !important;
+    height: 100vh;
+    max-height: 100vh;
+    border-radius: 0;
+  }
+}

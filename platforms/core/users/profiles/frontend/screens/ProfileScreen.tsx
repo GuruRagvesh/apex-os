@@ -85,8 +85,9 @@ export default function ProfileScreen() {
   });
 
   const { data: departments } = useQuery({
-    queryKey: ['departments'],
-    queryFn: () => departmentsApi.getAll() as Promise<any>,
+    // A department-change request needs every department.
+    queryKey: ['departments', 'all'],
+    queryFn: () => departmentsApi.getAllCompany() as Promise<any>,
     enabled: isModalOpen && (formData.requestType === 'DEPARTMENT_CHANGE' || formData.requestType === 'MULTI_FIELD_CHANGE')
   });
 
@@ -230,7 +231,7 @@ export default function ProfileScreen() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-5xl space-y-6">
       {/* Top profile card */}
       <div className="apex-section-border bg-white rounded-xl border p-6">
         <div className="flex items-start justify-between mb-6">

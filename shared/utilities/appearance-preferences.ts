@@ -1,4 +1,5 @@
-export type AppearanceKey = 'theme' | 'accent' | 'font-size' | 'compact' | 'contrast' | 'motion' | 'sidebar-density';
+export type AppearanceKey = 'theme' | 'accent' | 'font-size' | 'compact' | 'contrast' | 'motion' | 'sidebar-density'
+  | 'widget-appearance' | 'widget-appearance-unsaved' | 'widget-layout';
 
 export function resolveTheme(preference: string | null): 'technoedge-light' | 'john-wick-dark' {
   if (preference === 'system' && typeof window !== 'undefined') {

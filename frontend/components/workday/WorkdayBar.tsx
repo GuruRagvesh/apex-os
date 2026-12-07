@@ -1,13 +1,15 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { shouldRetryTransientQuery, transientQueryRetryDelay, pollWhileHealthy } from '@apex/shared-auth';
 import { workdayApi } from '@/lib/api';
 import toast from 'react-hot-toast';
 import { AlertTriangle, Coffee, LogIn, Timer, UsersRound } from 'lucide-react';
 import { BreakModal } from './BreakModal';
-import { MeetingStartModal } from './MeetingStartModal';
+import { MeetingChooser } from './MeetingChooser';
+import { openQuickMeetingDetails, PENDING_QUICK_MEETINGS_KEY } from './quick-meeting-store';
+import { QuickMeetingCountBadge, useQuickMeetingAttention } from './meeting-button-kit';
 import { showMeetingOverlay } from './meeting-overlay-store';
 import { EndDayModal } from './EndDayModal';
 import { AutoCloseConsentModal } from './AutoCloseConsentModal';
@@ -15,6 +17,8 @@ import { PunchModal } from '../attendance/PunchModal';
 import { useAttendanceV2 } from '../attendance/useAttendanceV2';
 import { getMyAttendanceToday } from '../attendance/attendance-api';
 import { todaySummary } from '../attendance/attendance-status';
+import { readWorkdayView } from './workday-offer';
+import { clearWorkdayActionRequest, isWorkdayActionRequestExpired, useWorkdayActionRequest } from './workday-action-request';
 
 const STATUS_COLORS: Record<string, string> = {
   WORKING: 'bg-green-500',
@@ -38,6 +42,7 @@ function formatMinutes(minutes: number) {
  * Other surfaces retain the compact, task-oriented bar they already use.
  */
 export function WorkdayBar({ hero = false }: { hero?: boolean }) {
+  const queryClient = useQueryClient();
   const [showBreakModal, setShowBreakModal] = useState(false);
   const [showMeetingModal, setShowMeetingModal] = useState(false);
   const [showEndModal, setShowEndModal] = useState(false);
@@ -80,9 +85,9 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
     staleTime: 0,
   });
 
-  const session = (todayData as any)?.session;
-  const status = session?.status ?? 'OFFLINE';
-  const startWorkAt = (todayData as any)?.firstStartTime ?? session?.startWorkAt;
+  // One reading of the payload, shared with the phone workday prompt so the
+  // prompt offers exactly what this bar offers.
+  const { session, status, startWorkAt, isStaleSession } = readWorkdayView(todayData);
   const totalBreakMinutes = (todayData as any)?.totalBreakMinutes ?? session?.totalBreakMinutes ?? 0;
   // Meeting time is reported independently and must not inflate focused work.
   const elapsedWorkMinutes = (todayData as any)?.focusedWorkMinutes ?? (todayData as any)?.elapsedWorkMinutes ?? 0;
@@ -127,15 +132,6 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
   const liveTotalBreakMinutes = status === 'ON_BREAK' ? totalBreakMinutes + Math.max(0, localDiffMins) : totalBreakMinutes;
   const liveMeetingMinutes = ((todayData as any)?.meetingMinutes ?? 0)
     + (status === 'ON_BREAK' && openBreak?.breakType === 'MEETING' ? Math.max(0, localDiffMins) : 0);
-
-  // Stale session: session started on a previous calendar day and never closed
-  const today = new Date().toDateString();
-  const sessionDate = startWorkAt ? new Date(startWorkAt).toDateString() : null;
-  const isStaleSession =
-    !!session &&
-    !['LOGGED_OUT', 'OFFLINE', 'ON_LEAVE'].includes(status) &&
-    sessionDate !== null &&
-    sessionDate !== today;
 
   const handleStartWork = async () => {
     // The capability answer decides which path this is. Starting the day
@@ -214,7 +210,9 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
       }
       const result = await workdayApi.endBreak() as any;
       if (openBreak?.breakType === 'MEETING') {
-        toast.success('Meeting ended');
+        // A quick meeting: ask for its details now.
+        await queryClient.invalidateQueries({ queryKey: PENDING_QUICK_MEETINGS_KEY });
+        openQuickMeetingDetails();
       } else {
         toast.success(`Break ended — ${result?.durationMinutes ?? 0} min`);
       }
@@ -227,6 +225,35 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
   };
 
   const handleStartMeeting = () => setShowMeetingModal(true);
+  // The Meeting button pulses while a quick meeting is waiting for its details.
+  const { count: quickMeetingCount, pulseClass: meetingPulse } = useQuickMeetingAttention();
+
+  // The phone workday prompt asks this bar to run one of its own actions, so
+  // there is still exactly one place that starts, pauses or ends a workday.
+  // Wait for the workday and the punch capability to be known; then run the
+  // action only if this bar is offering it right now.
+  const pendingRequest = useWorkdayActionRequest();
+  const actionRequest = pendingRequest?.action ?? null;
+  useEffect(() => {
+    // An expired request is dropped unrun, even before the workday loads, so
+    // a tap from long ago can never fire when Home is next opened.
+    if (pendingRequest && isWorkdayActionRequestExpired(pendingRequest)) {
+      clearWorkdayActionRequest();
+      return;
+    }
+    if (!actionRequest || !todayData || punchStatusLoading || loading) return;
+    clearWorkdayActionRequest();
+    const offersStart = !isStaleSession && (!session || status === 'OFFLINE' || status === 'LOGGED_IN');
+    const offersWorking = !isStaleSession && status === 'WORKING';
+    const offersResume = !isStaleSession && status === 'ON_BREAK';
+    if (actionRequest === 'start' && offersStart) void handleStartWork();
+    else if (actionRequest === 'break' && offersWorking) setShowBreakModal(true);
+    else if (actionRequest === 'endDay' && offersWorking) openEndDay();
+    else if (actionRequest === 'resume' && offersResume) void handleEndBreak();
+    else toast('Your workday changed. Check the current status and try again.');
+    // The handlers are recreated every render; the request is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingRequest, actionRequest, todayData, punchStatusLoading, loading]);
 
   // PE-4: rendered by whichever branch owns the button that opened it. Null
   // whenever Attendance V2 punching is off, so the legacy layout is identical.
@@ -479,7 +506,7 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
             onClose={() => { setConsentDismissed(true); refetch(); }}
           />
         )}
-        {showMeetingModal && <MeetingStartModal onClose={() => setShowMeetingModal(false)} onStarted={() => { setShowMeetingModal(false); refetch(); }} />}
+        {showMeetingModal && <MeetingChooser onClose={() => setShowMeetingModal(false)} onStarted={() => { setShowMeetingModal(false); refetch(); }} />}
       </>
     );
   }
@@ -498,7 +525,7 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
             <span className="text-xs text-yellow-700/80 dark:text-yellow-300/80">Start and end a break to continue, or end your day.</span>
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={handleStartMeeting} disabled={!!loading} className="px-3 py-1.5 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700 disabled:opacity-50">Meeting</button>
+            <button onClick={handleStartMeeting} disabled={!!loading} className={`relative px-3 py-1.5 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700 disabled:opacity-50 ${meetingPulse}`}>Meeting<QuickMeetingCountBadge count={quickMeetingCount} /></button>
             <button onClick={() => setShowBreakModal(true)} disabled={!!loading} className="px-3 py-1.5 bg-orange-500 text-white text-sm rounded-lg hover:bg-orange-600 disabled:opacity-50">Take Break</button>
             <button onClick={openEndDay} disabled={!!loading} className="px-3 py-1.5 bg-gray-500 text-white text-sm rounded-lg hover:bg-gray-600 disabled:opacity-50">End Day</button>
           </div>
@@ -510,7 +537,7 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
             onBreakStarted={() => { setShowBreakModal(false); refetch(); }}
           />
         )}
-        {showMeetingModal && <MeetingStartModal onClose={() => setShowMeetingModal(false)} onStarted={() => { setShowMeetingModal(false); refetch(); }} />}
+        {showMeetingModal && <MeetingChooser onClose={() => setShowMeetingModal(false)} onStarted={() => { setShowMeetingModal(false); refetch(); }} />}
         {showEndModal && (
           <EndDayModal
             session={session}
@@ -534,9 +561,9 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
           {!hero && <button
             onClick={handleStartMeeting}
             disabled={!!loading}
-            className="px-3 py-1.5 text-sm font-medium border border-blue-300 text-blue-700 rounded-lg hover:bg-blue-50 transition-colors disabled:opacity-50"
+            className={`relative px-3 py-1.5 text-sm font-medium border border-blue-300 text-blue-700 rounded-lg hover:bg-blue-50 transition-colors disabled:opacity-50 ${meetingPulse}`}
           >
-            Meeting
+            Meeting<QuickMeetingCountBadge count={quickMeetingCount} />
           </button>}
           {!hero && <button
             onClick={() => setShowBreakModal(true)}
@@ -561,7 +588,7 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
           onBreakStarted={() => { setShowBreakModal(false); refetch(); }}
         />
       )}
-      {showMeetingModal && <MeetingStartModal onClose={() => setShowMeetingModal(false)} onStarted={() => { setShowMeetingModal(false); refetch(); }} />}
+      {showMeetingModal && <MeetingChooser onClose={() => setShowMeetingModal(false)} onStarted={() => { setShowMeetingModal(false); refetch(); }} />}
       {showEndModal && (
         <EndDayModal
           session={session}

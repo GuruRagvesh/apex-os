@@ -664,16 +664,11 @@ export default function CreateTicketsPage() {
   const labelCls = 'apex-label';
 
   return (
-    <div className="w-full px-[10px] md:px-[50px] pb-10">
+    <div className="max-w-5xl pb-10">
       {/* ── Header ──────────────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center gap-3 mb-6">
-        <button onClick={handleBack} className="p-2 rounded-lg transition-colors"
-          onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}>
-          <ArrowLeft size={18} style={{ color: 'var(--text-secondary)' }} />
-        </button>
+      <div className="flex flex-wrap items-start gap-3 mb-6">
         <div className="flex-1">
-          <h2 className="apex-page-title text-xl" style={{ color: 'var(--text-primary)' }}>Create Tickets</h2>
+          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Create Tickets</h2>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button type="button" onClick={() => setShowTicketDefaults((value) => !value)} className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium" style={{ borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }} aria-expanded={showTicketDefaults}><Settings2 size={14} /> My ticket defaults</button>

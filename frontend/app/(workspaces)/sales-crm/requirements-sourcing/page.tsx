@@ -1,13 +1,8 @@
-import { ClipboardList } from 'lucide-react';
-import { PlannedPane } from '@apex/sales-crm-shell/components/PlannedPane';
+// Route adapter only. The screens live in the Sales CRM Requirements component and are imported through its public entry
+// point. Browser routes: /sales-crm/requirements-sourcing (the sourcing queue) and ?view=fulfilled (the fulfilled list).
+// Access is decided by the parent layout and by the typed actions inside the screens; the backend authorizes every request again.
+import { RequirementsHub } from '@apex/sales-crm-requirements';
 
 export default function SalesCrmRequirementsSourcingPage() {
-  return (
-    <PlannedPane
-      icon={<ClipboardList size={22} />}
-      title="Requirements & Sourcing"
-      description="Capture client requirements once a lead reaches the requirements stage, and track sourcing/fulfillment progress against them."
-      note="Not built yet. Requirement records already flow through the Leads module (see a lead's Requirements tab); this page will add a dedicated cross-lead requirements and sourcing workflow once the backend is connected."
-    />
-  );
+  return <RequirementsHub />;
 }

@@ -99,6 +99,8 @@ export interface MyAttendanceDayV2 {
   unavailable: UnavailableField[];
   dataSource: 'APEX_OS' | 'HISTORICAL_RECORD' | null;
   correctionAllowed: boolean;
+  /** Recorded work sessions and their added-up time (gaps between them excluded). */
+  sessionRecord?: { count: number; workedMinutes: number | null } | null;
 }
 
 export interface MyAttendanceSessionBreakV2 {
@@ -198,6 +200,11 @@ export interface MyAttendanceFiscalYearV2 {
 
 export async function getMyAttendanceV2(month?: string): Promise<MyAttendanceOverviewV2> {
   return r(api.get('/attendance/me/v2', { params: month ? { month } : undefined }));
+}
+
+/** Today only: the Today card loads this on its own, ahead of the month. */
+export async function getMyAttendanceTodayV2(): Promise<MyAttendanceTodayV2> {
+  return r(api.get('/attendance/me/v2/today'));
 }
 
 export async function getMyAttendanceDayV2(date: string): Promise<MyAttendanceDayDetailV2> {

@@ -8,7 +8,10 @@ import { applyDisplayPreferences, readAppearancePreference, resolveTheme } from 
 import { settingsApi } from '@/lib/api';
 import { loginUrlFor } from '@/lib/return-path';
 import { Sidebar } from '@/components/layout/sidebar';
+import { RetiredPageRedirect } from '@/components/hr-management/retired-page-redirect';
 import { TopBar } from '@/components/layout/topbar';
+import { PageCrumbProvider } from '@apex/shared-ui';
+import { LoginUnreadPanel } from '@/components/notifications/LoginUnreadPanel';
 import { ColdStartBanner } from '@apex/apps-web/components/cold-start-banner';
 import { QuickActionPalette } from '@apex/shared-ui/components/QuickActionPalette';
 import { useTicketCreationGate } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
@@ -16,8 +19,11 @@ import { ActiveReviewBanner } from '@apex/operations-tickets-lifecycle/component
 import { DesktopNotificationManager } from '@/components/notifications/DesktopNotificationManager';
 import { WorkPauseGuard } from '@/components/workday/WorkPauseGuard';
 import { MeetingInviteCenter } from '@/components/workday/MeetingInviteCenter';
+import { QuickMeetingCenter } from '@/components/workday/QuickMeetingCenter';
 import { AnnouncementOverlayGuard } from '@/components/announcements/AnnouncementOverlayGuard';
 import { BreakWarningCenter } from '@/components/notifications/BreakWarningCenter';
+import { PhoneWorkdayPrompt } from '@/components/workday/PhoneWorkdayPrompt';
+import { WorkdayWidget } from '@/components/workday/widget/WorkdayWidget';
 import { syncStoredOwner } from '@apex/operations-tickets-lifecycle/shared/ticket-nav-state';
 import {
   Ticket, CalendarDays, AlertTriangle, FolderKanban,
@@ -91,7 +97,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // without a confirmed session, so route protection is unchanged.
   if (!hasHydrated || !isAuthenticated) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
+      // Some browser extensions add private attributes (for example `rtrvr-ls`)
+      // to the first visible application node before React hydrates it. The
+      // spinner has no dynamic server/client attributes of its own, so ignore
+      // only that external mutation here instead of hiding warnings throughout
+      // the authenticated dashboard tree.
+      <div suppressHydrationWarning className="flex items-center justify-center min-h-screen">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
       </div>
     );
@@ -180,12 +191,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex h-screen overflow-hidden" style={{ backgroundColor: 'var(--bg-primary)' }}>
+      <RetiredPageRedirect />
       <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         <TopBar onOpenMenu={() => setMobileNavOpen(true)} menuOpen={mobileNavOpen} />
         {/* While the viewer's own review timer runs (from the ledger), on every page */}
         <ActiveReviewBanner />
-        <main id="apex-main-content" className="flex-1 overflow-y-auto p-3 sm:p-6">{children}</main>
+        {/* One frame for every page: the same side margins (16 / 24 / 32px) and the same left edge; content stops growing at 1600px. */}
+        <main id="apex-main-content" className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-6"><div className="apex-page-frame w-full max-w-[1600px]"><PageCrumbProvider>{children}</PageCrumbProvider></div></main>
       </div>
       <ColdStartBanner />
       {/* New command palette — Alt+K */}
@@ -196,10 +209,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       />
       {/* Device push opt-in. Reminder timing and delivery are owned by the backend. */}
       <DesktopNotificationManager />
+      <WorkdayWidget />
       <WorkPauseGuard />
       <MeetingInviteCenter />
+      <QuickMeetingCenter />
+      {/* Right after sign-in: every unread notification, one below the other. */}
+      <LoginUnreadPanel />
       <AnnouncementOverlayGuard />
       <BreakWarningCenter />
+      {/* Phones only. Mounted last and waits while any dialog above is open. */}
+      <PhoneWorkdayPrompt />
     </div>
   );
 }

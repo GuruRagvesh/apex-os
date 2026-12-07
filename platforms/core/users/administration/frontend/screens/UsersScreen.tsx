@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { rolesApi } from '@apex/core-organization-roles/api';
 import { usersApi } from '@apex/core-users/api';
-import { departmentsApi } from '@apex/core-organization-departments/api';
+import { departmentsApi, lockedByTopBarHint, useTopBarDepartment } from '@apex/core-organization-departments/api';
 import { useAuthStore } from '@apex/core-identity';
 import { cn } from '@apex/shared-utilities';
 import {
@@ -33,6 +33,7 @@ import { ArchivedUsersPanel } from './ArchivedUsersPanel';
 import { ArchiveUserModal, PermanentDeleteModal, ReactivateUserModal, RehireUserModal, VerifiedArchiveModal, announceSetupWarnings, lifecycleSuccessText } from './UserLifecycleModals';
 import { RemediationDialog, useRemediation, withFormFixes } from '@apex/shared-remediation';
 import { createRemediationActionRunner } from '@apex/shared-remediation/api';
+import { CrmAccessEditor, EMPTY_CRM_FORM, NewUserCrmPreview, SalesCrmAccessPanel, crmFormToInput, crmNeedsReason, type CrmFormValue } from './SalesCrmAccessPanel';
 
 const rolePresentation: Record<string, { label: string; badge: string }> = {
   SUPER_ADMIN: { label: 'SUPER ADMIN', badge: 'bg-violet-100 text-violet-800 ring-violet-200 dark:bg-violet-400/15 dark:text-white dark:ring-violet-300/80' },
@@ -100,11 +101,18 @@ export default function UsersPage() {
   const canSeeArchive = isAdmin;
   const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState('');
-  const [deptFilter, setDeptFilter] = useState('');
+  const [pickedDeptFilter, setDeptFilter] = useState('');
+  // The top-bar department locks the department filter.
+  const topBarDepartment = useTopBarDepartment(isAdmin);
+  const deptFilter = topBarDepartment?.id ?? pickedDeptFilter;
   const [roleFilter, setRoleFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  // Active people by default; inactive and archived ones stay one choice away.
+  const [statusFilter, setStatusFilter] = useState('active');
   const [showNew, setShowNew] = useState(false);
-  const [form, setForm] = useState({ name: '', email: '', password: '', roleId: '', departmentId: '', joiningDate: '' });
+  const [form, setForm] = useState({ name: '', email: '', password: '', roleId: '', departmentId: '', joiningDate: '', employeeId: '' });
+  // Sales CRM section of Create User (optional; saved with the account).
+  const [crmOpen, setCrmOpen] = useState(false);
+  const [crmForm, setCrmForm] = useState<CrmFormValue>(EMPTY_CRM_FORM);
   // What the email already belongs to (Phase 2). An archived person is
   // rehired and a deactivated one reactivated -- the same account either way,
   // so their history stays with them. An active one is simply shown.
@@ -128,7 +136,15 @@ export default function UsersPage() {
 
   const { data: usersResponse, isLoading } = useQuery({
     queryKey: ['users', search],
-    queryFn: () => usersApi.getAll(search ? { search } : {}) as Promise<any>,
+    // The API pages at most 100 people; load every page so nobody past the first page is hidden.
+    queryFn: async () => {
+      const params = { ...(search ? { search } : {}), limit: 100 };
+      const first: any = await usersApi.getAll({ ...params, page: 1 });
+      const pages = Number(first?.totalPages ?? 1);
+      if (!Array.isArray(first?.users) || pages <= 1) return first;
+      const rest: any[] = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => usersApi.getAll({ ...params, page: i + 2 })));
+      return { ...first, users: [...first.users, ...rest.flatMap((r: any) => r?.users ?? [])], page: 1, limit: first.total };
+    },
     enabled: hasHydrated && isAdmin,
   });
   const userList: any[] = usersResponse?.users ?? (Array.isArray(usersResponse) ? usersResponse : []);
@@ -146,7 +162,13 @@ export default function UsersPage() {
   };
 
   const { data: roles } = useQuery({ queryKey: ['roles'], queryFn: () => rolesApi.getAll() as Promise<any[]>, enabled: hasHydrated && isAdmin });
-  const { data: departments } = useQuery({ queryKey: ['departments'], queryFn: () => departmentsApi.getAll() as Promise<any[]>, enabled: hasHydrated && isAdmin });
+  // Every department: the create/edit forms may place a person anywhere. The
+  // list filter remains locked to the top-bar department while one is set.
+  const { data: departments } = useQuery({ queryKey: ['departments', 'all'], queryFn: () => departmentsApi.getAllCompany() as Promise<any[]>, enabled: hasHydrated && isAdmin });
+  const newRoleName = (Array.isArray(roles) ? roles : []).find((r: any) => r.id === form.roleId)?.name ?? '';
+  const newRoleIsAdmin = newRoleName === 'ADMIN' || newRoleName === 'SUPER_ADMIN';
+  const crmInput = crmOpen && !newRoleIsAdmin ? crmFormToInput(crmForm) : null;
+  const crmReady = !crmInput || !crmNeedsReason(crmForm) || crmForm.reason.trim().length >= 3;
 
   const updateCachedUserActiveStatus = (id: string, isActive: boolean) => {
     qc.setQueriesData({ queryKey: ['users'] }, (current: any) => {
@@ -162,7 +184,9 @@ export default function UsersPage() {
   const closeNew = () => {
     setShowNew(false);
     setEmailOutcome(null);
-    setForm({ name: '', email: '', password: '', roleId: '', departmentId: '', joiningDate: '' });
+    setForm({ name: '', email: '', password: '', roleId: '', departmentId: '', joiningDate: '', employeeId: '' });
+    setCrmOpen(false);
+    setCrmForm(EMPTY_CRM_FORM);
   };
 
   // Structured errors open the remediation dialog over the form; the form and
@@ -174,6 +198,10 @@ export default function UsersPage() {
     mutationFn: (data: any) => usersApi.create(data),
     onSuccess: (u: any) => {
       toast.success(lifecycleSuccessText(u, 'created'), { duration: 6000 });
+      if (u?.invitation) {
+        if (u.invitation.deliveryStatus === 'SENT') toast.success('Welcome email sent with a single-use link to set their password.', { duration: 6000 });
+        else toast.error('The account was created, but the welcome email could not be sent. Open the user and choose Resend invitation.', { duration: 9000 });
+      }
       announceSetupWarnings(u);
       qc.invalidateQueries({ queryKey: ['users'] });
       closeNew();
@@ -202,9 +230,9 @@ export default function UsersPage() {
     CHOOSE_ANOTHER_DEPARTMENT: () => { setForm((f) => ({ ...f, departmentId: '' })); void qc.invalidateQueries({ queryKey: ['departments'] }); setTimeout(() => document.getElementById('new-user-department')?.focus(), 60); },
     CONTINUE_WITHOUT_DEPARTMENT: () => {
       setForm((f) => ({ ...f, departmentId: '' }));
-      createMutation.mutate({ ...form, departmentId: null });
+      createMutation.mutate({ name: form.name, email: form.email, roleId: form.roleId, joiningDate: form.joiningDate, departmentId: null, ...(crmInput ? { salesCrm: crmInput } : {}) });
     },
-  }), [remediationRunner, qc, createMutation, form]);
+  }), [remediationRunner, qc, createMutation, form, crmInput]);
 
   const rehireMutation = useMutation({
     mutationFn: (vars: { id: string; data: any }) => usersApi.rehire(vars.id, vars.data),
@@ -259,7 +287,9 @@ export default function UsersPage() {
   const filteredUsers = userList.filter((u: any) => {
     const archived = isArchivedUser(u);
     const matchSearch = !search || u.name?.toLowerCase().includes(search.toLowerCase()) || u.email?.toLowerCase().includes(search.toLowerCase());
-    const matchDept = !deptFilter || u.departmentId === deptFilter;
+    // The top-bar department is applied by the server, which also keeps the
+    // managers who head it and the signed-in admin in the list.
+    const matchDept = Boolean(topBarDepartment) || !deptFilter || u.departmentId === deptFilter;
     const matchRole = !roleFilter || (u.role?.name ?? u.role) === roleFilter;
     let matchStatus: boolean;
     // Former people in one place: archived accounts and inactive ones, whose
@@ -302,10 +332,10 @@ export default function UsersPage() {
   }
 
   return (
-    <div className="space-y-5 max-w-7xl mx-auto">
+    <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="apex-page-title text-xl" style={{ color: 'var(--text-primary)' }}>Users</h2>
+          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Users</h2>
           <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>
             {filteredUsers.length} of {userList.length} team members
             {archivedCount > 0 && statusFilter !== 'archived' && statusFilter !== 'all' && (
@@ -344,7 +374,14 @@ export default function UsersPage() {
 
       {/* Filter bar */}
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} className="apex-select">
+        <select
+          aria-label="Department"
+          value={deptFilter}
+          onChange={(e) => setDeptFilter(e.target.value)}
+          disabled={Boolean(topBarDepartment)}
+          title={topBarDepartment ? lockedByTopBarHint(topBarDepartment.name) : undefined}
+          className="apex-select"
+        >
           <option value="">All Departments</option>
           {Array.isArray(departments) && departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
@@ -356,12 +393,12 @@ export default function UsersPage() {
           <option value="">Active &amp; Inactive</option>
           <option value="active">Active only</option>
           <option value="inactive">Inactive only</option>
-          <option value="archived">Archived</option>
+          <option value="archived">Archived &amp; inactive</option>
           <option value="all">All users</option>
         </select>
-        {(deptFilter || roleFilter || statusFilter) && (
+        {(pickedDeptFilter || roleFilter || statusFilter !== 'active') && (
           <button
-            onClick={() => { setDeptFilter(''); setRoleFilter(''); setStatusFilter(''); }}
+            onClick={() => { setDeptFilter(''); setRoleFilter(''); setStatusFilter('active'); }}
             className="text-xs font-medium"
             style={{ color: 'var(--color-danger)' }}
           >
@@ -747,6 +784,10 @@ export default function UsersPage() {
                 </span>
               </label>
             </div>
+            <div className="mt-4 rounded-lg p-3" style={{ border: '1px solid var(--border-secondary)' }}>
+              <SalesCrmAccessPanel userId={editUser.id} compact />
+              <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>Sales CRM access saves on its own. History, invitation and requests are on the user&apos;s page.</p>
+            </div>
             <div className="flex gap-3 mt-5">
               <button
                 onClick={() => editForm.name && editMutation.mutate({ id: editUser.id, data: { name: editForm.name, roleId: editForm.roleId || null, departmentId: editForm.departmentId || null, isHR: editIsSuperAdminRole ? false : editForm.isHR } })}
@@ -837,10 +878,16 @@ export default function UsersPage() {
                 <label className="apex-label" htmlFor="new-user-email">Email *</label>
                 <input id="new-user-email" type="email" value={form.email} onChange={(e) => { setEmailOutcome(null); setForm(f => ({ ...f, email: e.target.value })); }} className="apex-input" placeholder="rajesh@technoedge.com" />
               </div>
-              <div>
-                <label className="apex-label">Password *</label>
-                <input type="password" minLength={8} maxLength={128} value={form.password} onChange={(e) => setForm(f => ({ ...f, password: e.target.value }))} className="apex-input" placeholder="8–128 characters" />
-              </div>
+              {rehireCandidate ? (
+                <div>
+                  <label className="apex-label" htmlFor="new-user-password">Password for rehire *</label>
+                  <input id="new-user-password" type="password" minLength={8} maxLength={128} value={form.password} onChange={(e) => setForm(f => ({ ...f, password: e.target.value }))} className="apex-input" placeholder="8–128 characters" />
+                </div>
+              ) : (
+                <p className="text-xs rounded-lg p-2.5" style={{ border: '1px solid var(--border-secondary)', color: 'var(--text-secondary)' }}>
+                  No password is set here. The person gets one welcome email with a single-use link to choose their own password.
+                </p>
+              )}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="apex-label" htmlFor="new-user-role">Role *</label>
@@ -867,7 +914,33 @@ export default function UsersPage() {
                   className="apex-input"
                 />
               </div>
+              <div>
+                <label className="apex-label">Employee ID</label>
+                <input
+                  value={form.employeeId}
+                  onChange={(e) => setForm((f) => ({ ...f, employeeId: e.target.value.toUpperCase() }))}
+                  maxLength={7}
+                  placeholder="OWN0069"
+                  className="apex-input font-mono uppercase"
+                />
+                <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>The company ID, OWN + 4 digits. Leave empty and Apex gives a temporary TE number you can change later.</p>
+              </div>
             </div>
+            {!rehireCandidate && (
+              <div className="mt-4 rounded-lg p-3 space-y-3" style={{ border: '1px solid var(--border-secondary)' }}>
+                <label className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  <input type="checkbox" checked={crmOpen} onChange={(e) => setCrmOpen(e.target.checked)} />
+                  Sales CRM access
+                </label>
+                {crmOpen && newRoleIsAdmin && (
+                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Admins and Super Admins always have full Sales CRM access through their role.</p>
+                )}
+                {crmOpen && !newRoleIsAdmin && (
+                  <CrmAccessEditor idPrefix="new-user" value={crmForm} onChange={setCrmForm} isAdmin />
+                )}
+                <NewUserCrmPreview roleId={form.roleId} departmentId={form.departmentId || null} value={crmOpen && !newRoleIsAdmin ? crmForm : EMPTY_CRM_FORM} />
+              </div>
+            )}
             {rehireCandidate && (
               <div className="mt-4 rounded-lg p-3 text-sm" style={{ border: '1px solid var(--border-secondary)', color: 'var(--text-primary)' }}>
                 <p className="font-semibold mb-1">This email belongs to {rehireCandidate.name}, who is no longer active.</p>
@@ -878,7 +951,7 @@ export default function UsersPage() {
                 <div className="flex gap-3 mt-3">
                   <button
                     onClick={() => rehireMutation.mutate({ id: rehireCandidate.id, data: { name: form.name, password: form.password, roleId: form.roleId, departmentId: form.departmentId || null, joiningDate: form.joiningDate } })}
-                    disabled={rehireMutation.isPending}
+                    disabled={rehireMutation.isPending || form.password.length < 8 || form.password.length > 128}
                     className="apex-btn apex-btn-primary flex-1 justify-center py-2 disabled:opacity-50"
                   >
                     {rehireMutation.isPending ? 'Rehiring...' : `Rehire ${rehireCandidate.name}`}
@@ -922,8 +995,8 @@ export default function UsersPage() {
             )}
             <div className="flex gap-3 mt-5">
               <button
-                onClick={() => form.name && form.email && form.password.length >= 8 && form.password.length <= 128 && form.roleId && form.joiningDate && createMutation.mutate({ ...form, departmentId: form.departmentId || null })}
-                disabled={createMutation.isPending || !form.name || !form.email || form.password.length < 8 || form.password.length > 128 || !form.roleId || !form.joiningDate}
+                onClick={() => form.name && form.email && form.roleId && form.joiningDate && crmReady && createMutation.mutate({ name: form.name, email: form.email, roleId: form.roleId, joiningDate: form.joiningDate, departmentId: form.departmentId || null, ...(crmInput ? { salesCrm: crmInput } : {}) })}
+                disabled={createMutation.isPending || !form.name || !form.email || !form.roleId || !form.joiningDate || !crmReady || !!rehireCandidate}
                 className="apex-btn apex-btn-primary flex-1 justify-center py-2.5 disabled:opacity-50"
               >
                 {createMutation.isPending ? 'Creating...' : 'Create User'}

@@ -1,0 +1,89 @@
+/* Shared Sales CRM stat strip (WP-13): a responsive row of figure cards. One column on phones, then as many
+   210px columns as fit. Colour is only an accent: every card also carries its label and figure as text. */
+
+.crm-stat-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--space-4);
+  width: 100%;
+  min-width: 0;
+}
+
+/* Night Blue KPI card: solid card, kit KPI radius, no coloured edge or tint. The tone classes stay (the screens pass them),
+   but every tone now reads the same; the icon sits in a solid brand icon square. */
+.crm-stat-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--nb-radius-kpi);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.crm-stat-primary,
+.crm-stat-success,
+.crm-stat-warning,
+.crm-stat-info { background: var(--color-surface); }
+
+/* The class sits on the lucide <svg> itself: the padding turns it into the kit's 28px icon square with a 16px glyph. */
+.crm-stat-icon {
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  flex: none;
+  border-radius: var(--nb-radius-chip);
+  background: var(--nb-brand);
+  color: var(--nb-on-brand);
+}
+
+.crm-stat-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.crm-stat-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+.crm-stat-value {
+  overflow-wrap: anywhere;
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-3xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+.crm-stat-button {
+  width: 100%;
+  cursor: pointer;
+}
+
+.crm-stat-button:hover {
+  border-color: var(--color-border-strong);
+}
+
+.crm-stat-button:focus-visible {
+  outline: 2px solid var(--nb-brand);
+  outline-offset: 2px;
+}
+
+.crm-stat-selected {
+  border-color: var(--nb-brand);
+  outline: 2px solid var(--nb-brand);
+  outline-offset: 1px;
+}
+
+@media (max-width: 479px) {
+  .crm-stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  .crm-stat-header { flex-wrap: wrap; gap: var(--space-1); }
+  .crm-stat-value { font-size: var(--text-2xl); }
+}

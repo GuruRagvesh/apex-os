@@ -5,6 +5,7 @@ import { LeaveAccessService } from '../../../common/services/leave-access.servic
 import { TVAService } from '../../../common/services/tva.service';
 import { addDays } from '../analytics/analytics-period';
 import { LeaveService } from '../../operations/leave/leave.service';
+import { viewDepartmentOf } from '../../../common/services/view-scope';
 
 const DONE_STATUSES = [TicketStatus.DONE, TicketStatus.CLOSED];
 const LEAD_ROLES = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
@@ -51,7 +52,10 @@ export class HomeInsightsService {
     return { OR: [{ assignedToId: userId }, { assignees: { some: { userId } } }] };
   }
 
-  async getKpis(user: any) {
+  async getKpis(requester: any) {
+    // The Home hero cards are the signed-in person's own figures, so the
+    // admin's top-bar department filter never changes them.
+    const user = requester?.viewDepartmentId ? { ...requester, viewDepartmentId: null } : requester;
     const roleName = String(user?.role?.name ?? user?.role ?? '').toUpperCase();
     const isLead = LEAD_ROLES.includes(roleName);
     const mine = this.mine(user.id);
@@ -59,8 +63,8 @@ export class HomeInsightsService {
     // Admins and managers operate across the company for this headline count.
     // Team leads and contributors see only projects they personally belong to.
     const activeProjectScope = ['MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(roleName)
-      ? {}
-      : ownProjectScope;
+        ? {}
+        : ownProjectScope;
     const leaveScope = isLead ? await this.leaveAccess.buildLeaveWhereForUser({}, user) : null;
 
     const [

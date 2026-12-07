@@ -115,7 +115,7 @@ describe('T19 department detail is scoped and carries no confidential fields (Po
     expect(dept.users.map((u: any) => u.id).sort()).toEqual([ADM, E, I, MGR, SA, TL].sort());
     expectNoSecrets(dept);
     for (const u of dept.users) {
-      expect(Object.keys(u).sort()).toEqual(['_count', 'avatar', 'departmentId', 'email', 'id', 'isActive', 'name', 'role'].sort());
+      expect(Object.keys(u).sort()).toEqual(['_count', 'avatar', 'departmentId', 'email', 'id', 'isActive', 'name', 'photoUrl', 'role'].sort());
     }
     expect(dept.teamLead).toEqual(expect.objectContaining({ id: expect.any(String), role: expect.objectContaining({ name: expect.any(String) }) }));
   });

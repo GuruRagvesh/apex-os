@@ -19,6 +19,14 @@
 
 import { useAuthStore } from "@apex/core-identity";
 import { Role, User as CrmUser } from "../../shared/types";
+import { useSalesCrmAccess } from "./sales-crm-access-api";
+
+/** The one CRM name rule on the client: the server-provided CRM display name for THIS account, else the Apex name. */
+export function crmNameFor(apexName: string, apexUserId: string | undefined, access: { userId: string | null; entitlement: { displayName?: string | null } | null }): string {
+  if (!apexUserId || access.userId !== apexUserId) return apexName;
+  const custom = typeof access.entitlement?.displayName === "string" ? access.entitlement.displayName.trim() : "";
+  return custom || apexName;
+}
 
 const APEX_TO_CRM_ROLE: Record<string, Role> = {
   SUPER_ADMIN: Role.SUPERADMIN,
@@ -38,6 +46,16 @@ export function mapApexRoleToCrmRole(apexRoleName: string | undefined): Role {
   return Role.EMPLOYEE;
 }
 
+/**
+ * The position to show for the signed-in person: the value the Apex server resolved (`position`). A session stored before the
+ * server sent it falls back to the raw designation, trimmed (the same stored value). It never looks at roles, CRM labels or functions.
+ */
+export function apexPositionOf(apexUser: { position?: string | null; designation?: string | null }): string | null {
+  const raw = apexUser.position !== undefined ? apexUser.position : apexUser.designation;
+  const value = typeof raw === "string" ? raw.trim() : "";
+  return value || null;
+}
+
 export interface UseAuthResult {
   user: CrmUser | null;
   isAuthenticated: boolean;
@@ -48,14 +66,17 @@ export interface UseAuthResult {
 
 export function useAuth(): UseAuthResult {
   const { user: apexUser, isAuthenticated, hasHydrated, logout: apexLogout } = useAuthStore();
+  const access = useSalesCrmAccess();
 
   const user: CrmUser | null = apexUser
     ? {
         id: apexUser.id,
-        name: apexUser.name,
+        name: crmNameFor(apexUser.name, apexUser.id, access),
         email: apexUser.email,
         role: mapApexRoleToCrmRole(apexUser.role?.name),
         avatarUrl: apexUser.photoUrl || apexUser.avatar,
+        designation: apexUser.designation ?? null,
+        position: apexPositionOf(apexUser),
       }
     : null;
 

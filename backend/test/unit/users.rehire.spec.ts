@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { addDepartmentProjection } from '../helpers/department-projection-tx';
 import { AttendanceCategory, PolicyStatus } from '@prisma/client';
 import { UsersService } from '../../src/modules/core/users/users.service';
 
@@ -60,6 +61,7 @@ function fixture(over: { user?: any; profiles?: any[]; archivedAt?: Date | null;
       update: jest.fn().mockResolvedValue({}),
     },
   };
+  addDepartmentProjection(tx, { departmentId: user.departmentId, roleId: user.roleId, name: user.name });
   const prisma = {
     user: { findUnique: jest.fn().mockResolvedValue(user), findFirst: jest.fn().mockResolvedValue(null) },
     role: { findUnique: jest.fn().mockResolvedValue({ id: 'role-employee', name: 'EMPLOYEE' }) },
@@ -429,7 +431,9 @@ describe('rehire and the archive lifecycle', () => {
       data: expect.objectContaining({ status: 'INVALIDATED_REHIRED', invalidationReason: 'USER_REHIRED' }),
     });
     const events = tx.operationalEvent.create.mock.calls.map((c: any) => c[0].data.action);
-    expect(events).toEqual(['ARCHIVE_SNAPSHOT_INVALIDATED', 'USER_REHIRED']);
+    // the department projection is aligned in the same transaction (one extra, separate audit event)
+    expect(events.filter((e: string) => e !== 'DEPARTMENT_MEMBERSHIP_SYNCED')).toEqual(['ARCHIVE_SNAPSHOT_INVALIDATED', 'USER_REHIRED']);
+    expect(events.filter((e: string) => e === 'DEPARTMENT_MEMBERSHIP_SYNCED')).toHaveLength(1);
   });
 
   it('revokes every token issued before the rehire', async () => {

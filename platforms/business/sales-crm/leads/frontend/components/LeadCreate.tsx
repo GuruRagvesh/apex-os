@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { Lead, LeadStage, useAuth, ROLE_LABELS, MOCK_LEADS, getDefaultCountryCode } from "@apex/sales-crm-shared";
+import { useEffect, useState } from "react";
+import { Lead, LeadStage, useAuth, getDefaultCountryCode, classifyCrmError } from "@apex/sales-crm-shared";
+import { salesCrmLeadsApi } from "@apex/sales-crm-shared/api";
 import CountryCodeSelect from "./CountryCodeSelect";
 import CompanyAutocomplete from "./CompanyAutocomplete";
 import styles from "../styles/leads.module.css";
@@ -9,8 +10,14 @@ import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
 interface LeadCreateProps {
   onCancel: () => void;
-  onSave: (lead: Lead) => void;
+  /**
+   * Saves the lead. The key is created once per form and reused on every retry, so a double click or a
+   * retried request creates one lead. Rejects with the server's reason, which this form shows.
+   */
+  onSave: (lead: Lead, idempotencyKey: string) => Promise<void> | void;
   existingLeads: Lead[];
+  /** LinkedIn entry: phone and email are optional, the LinkedIn ID or URL is required (server rule). */
+  linkedinMode?: boolean;
 }
 
 const LEAD_SOURCE_OPTIONS = [
@@ -30,7 +37,6 @@ const SERVICE_INTEREST_OPTIONS = [
 ];
 const GROUP_OWNER_OPTIONS = ["Sales Delivery", "Corporate Training"];
 const LOCATION_SUGGESTIONS = Array.from(new Set([
-  ...MOCK_LEADS.map((lead) => lead.location),
   "Bengaluru, India",
   "Mumbai, India",
   "Pune, India",
@@ -48,8 +54,13 @@ const phoneKeys = (value?: string) => {
 };
 const sanitizeDigits = (value: string) => value.replace(/\D/g, "").slice(0, 10);
 
-export default function LeadCreate({ onCancel, onSave, existingLeads }: LeadCreateProps) {
+export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMode = false }: LeadCreateProps) {
   const { user } = useAuth();
+  // One key per opened form: a retry of the same save is one lead, a new form is a new key.
+  const [idempotencyKey] = useState(() => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `lead-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`));
+  const [saving, setSaving] = useState(false);
+  // The server's answer is kept with the number it was asked about, so a later edit of the number never shows an old answer.
+  const [phoneCheck, setPhoneCheck] = useState<{ phone: string; duplicate: boolean }>({ phone: "", duplicate: false });
   const [companyInfo, setCompanyInfo] = useState<{ companyName: string, companyId?: string }>({ companyName: "" });
   const [poc, setPoc] = useState("");
   const [email, setEmail] = useState("");
@@ -81,7 +92,19 @@ export default function LeadCreate({ onCancel, onSave, existingLeads }: LeadCrea
   const leadStage: LeadStage = "Created";
   const fullPhone = phone ? `${phoneCountryCode}${phone}` : "";
   const fullAlternateNumber = alternateNumber ? `${alternateCountryCode}${alternateNumber}` : "";
-  const ownerDisplay = user ? `${user.name} (${ROLE_LABELS[user.role]})` : "";
+  const ownerDisplay = user ? user.name : "";
+
+  // Ask the server whether this number is already on a lead (it sees all leads, not only the ones this person can open).
+  useEffect(() => {
+    if (phone.length !== 10) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      salesCrmLeadsApi.checkIdentity(fullPhone).then((result) => { if (!cancelled) setPhoneCheck({ phone: fullPhone, duplicate: Boolean(result?.duplicate) }); }).catch(() => {});
+    }, 400);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [phone, fullPhone]);
+
+  const phoneDuplicate = phone.length === 10 && phoneCheck.phone === fullPhone && phoneCheck.duplicate;
 
   const reminderClass = (value: string | string[]) => {
     const isMissing = Array.isArray(value) ? value.length === 0 : !value.trim();
@@ -95,18 +118,24 @@ export default function LeadCreate({ onCancel, onSave, existingLeads }: LeadCrea
     );
   };
 
-  const handleCreate = () => {
+  const handleCreate = async () => {
+    if (saving) return;
     if (!user) {
       setErrorMsg("Authentication error: No valid user session found.");
       return;
     }
 
-    if (!companyInfo.companyName.trim() || !poc.trim() || !email.trim() || !phone.trim()) {
+    if (linkedinMode) {
+      if (!companyInfo.companyName.trim() || !poc.trim() || !linkedin.trim()) {
+        setErrorMsg("Company name, POC and the LinkedIn ID or URL are compulsory for a LinkedIn lead.");
+        return;
+      }
+    } else if (!companyInfo.companyName.trim() || !poc.trim() || !email.trim() || !phone.trim()) {
       setErrorMsg("Company name, POC, Email, and Phone are compulsory.");
       return;
     }
 
-    if (phone.length !== 10) {
+    if (phone && phone.length !== 10) {
       setErrorMsg("Phone number must contain exactly 10 digits.");
       return;
     }
@@ -174,6 +203,7 @@ export default function LeadCreate({ onCancel, onSave, existingLeads }: LeadCrea
       alternateNumber: fullAlternateNumber || undefined,
       branch: branch.trim() || undefined,
       leadStage,
+      entryType: linkedinMode ? "LINKEDIN" : "STANDARD",
       activities: [{
         id: generateDeterministicId("a"),
         dateTime: new Date().toISOString(),
@@ -187,7 +217,15 @@ export default function LeadCreate({ onCancel, onSave, existingLeads }: LeadCrea
       deals: [],
     };
 
-    onSave(newLead);
+    setSaving(true);
+    try {
+      await onSave(newLead, idempotencyKey);
+    } catch (error) {
+      const failure = classifyCrmError(error);
+      setErrorMsg(failure.kind === "conflict" ? "A lead with this phone number already exists." : failure.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -195,7 +233,7 @@ export default function LeadCreate({ onCancel, onSave, existingLeads }: LeadCrea
       <div className={ui["ui-card-header"]}>
         <div className="ui-flex-center ui-gap-3">
           <span className={`${ui["ui-badge"]} ${ui["ui-badge-primary"]}`}>Lead entry</span>
-          <h2 className={`${ui["ui-card-title"]} ui-text-lg`}>Create New Lead</h2>
+          <h2 className={`${ui["ui-card-title"]} ui-text-lg`}>{linkedinMode ? "Create LinkedIn Lead" : "Create New Lead"}</h2>
         </div>
       </div>
       <div className={ui["ui-card-body"]}>
@@ -223,21 +261,22 @@ export default function LeadCreate({ onCancel, onSave, existingLeads }: LeadCrea
             <input className={ui["ui-input"]} value={poc} onChange={(e) => setPoc(e.target.value)} />
           </div>
           <div className={ui["ui-form-group"]}>
-            <label className={ui["ui-label"]}>Email *</label>
+            <label className={ui["ui-label"]}>{linkedinMode ? "Email" : "Email *"}</label>
             <input className={ui["ui-input"]} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           <div className={ui["ui-form-group"]}>
-            <label className={ui["ui-label"]}>Phone *</label>
+            <label className={ui["ui-label"]}>{linkedinMode ? "Phone" : "Phone *"}</label>
             <div className={styles["lead-phone-control"]}>
               <CountryCodeSelect
                 value={phoneCountryCode}
                 onChange={setPhoneCountryCode}
               />
-              <input className={ui["ui-input"]} inputMode="numeric" value={phone} onChange={(e) => setPhone(sanitizeDigits(e.target.value))} placeholder="10 digit number" />
+              <input className={ui["ui-input"]} inputMode="numeric" value={phone} onChange={(e) => setPhone(sanitizeDigits(e.target.value))} placeholder="10 digit number" aria-invalid={phoneDuplicate} aria-describedby={phoneDuplicate ? "lead-phone-duplicate-warning" : undefined} />
             </div>
+            {phoneDuplicate && <div id="lead-phone-duplicate-warning" role="alert" className={styles["lead-field-error-text"]}>A lead with this phone number already exists.</div>}
           </div>
           <div className={ui["ui-form-group"]}>
-            <label className={ui["ui-label"]}>LinkedIn</label>
+            <label className={ui["ui-label"]}>{linkedinMode ? "LinkedIn ID or URL *" : "LinkedIn"}</label>
             <input className={`${ui["ui-input"]} ${reminderClass(linkedin)}`} value={linkedin} onChange={(e) => setLinkedin(e.target.value)} />
           </div>
           <div className={ui["ui-form-group"]}>
@@ -356,7 +395,7 @@ export default function LeadCreate({ onCancel, onSave, existingLeads }: LeadCrea
         </div>
         <div className={ui["ui-action-row"]}>
           <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={onCancel}>Back to Leads</button>
-          <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={handleCreate}>Create Lead</button>
+          <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={handleCreate} disabled={saving}>{saving ? "Creating..." : "Create Lead"}</button>
         </div>
       </div>
     </div>

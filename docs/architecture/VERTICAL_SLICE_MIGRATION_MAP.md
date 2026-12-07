@@ -1620,8 +1620,8 @@ created.** They are built when the features are built.
 > screens are which.
 >
 > **Why this is the right pilot:** 86 files, already self-contained under
-> `sales-crm/` prefixes in four separate trees, feature-flagged dark
-> (`NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED` defaults off), and
+> `sales-crm/` prefixes in four separate trees, feature-flagged dark at the time
+> (the Leads backend flag was removed in WP-10), and
 > route-gated to ADMIN/SUPER_ADMIN. Lowest blast radius in the repository.
 >
 > Per D10, `frontend/modules/business/{finance,training-delivery}/index.ts` are

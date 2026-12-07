@@ -23,7 +23,7 @@ export function PlannedPane({ icon, title, description, note }: { icon: React.Re
       style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
     >
       <div className="flex items-start gap-4 mb-5">
-        <div className="p-3 rounded-xl flex-shrink-0" style={{ background: 'rgba(148,163,184,0.12)', color: 'var(--color-text-secondary)' }}>
+        <div className="p-3 rounded-xl flex-shrink-0" style={{ background: 'var(--color-surface-muted)', color: 'var(--color-text-secondary)' }}>
           {icon}
         </div>
         <div>
@@ -33,7 +33,7 @@ export function PlannedPane({ icon, title, description, note }: { icon: React.Re
             </h2>
             <span
               className="text-[9px] font-mono uppercase tracking-widest px-2 py-1 rounded-full"
-              style={{ background: 'rgba(148,163,184,0.12)', color: 'var(--color-text-secondary)' }}
+              style={{ background: 'var(--color-surface-muted)', color: 'var(--color-text-secondary)' }}
             >
               Launching Soon
             </span>

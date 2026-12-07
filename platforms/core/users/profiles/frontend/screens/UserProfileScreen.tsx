@@ -1,5 +1,6 @@
 'use client';
 
+import { usePageCrumbs } from '@apex/shared-ui';
 import { useState, useMemo, createContext, useContext } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -164,8 +165,9 @@ export default function UserProfileScreen() {
     staleTime: 5 * 60_000,
   });
   const { data: departmentOptions } = useQuery({
-    queryKey: ['departments'],
-    queryFn: () => (departmentsApi as any).getAll() as Promise<any[]>,
+    // Moving a person needs every department, whatever the top-bar department is.
+    queryKey: ['departments', 'all'],
+    queryFn: () => (departmentsApi as any).getAllCompany() as Promise<any[]>,
     enabled: canEditAccess,
     staleTime: 5 * 60_000,
   });
@@ -370,6 +372,7 @@ export default function UserProfileScreen() {
       { label: profile?.name || 'Profile', href: null },
     ];
   }, [fromContext, deptId, deptName, profile]);
+  usePageCrumbs(breadcrumbs.map((crumb) => ({ label: crumb.label, href: crumb.href ?? undefined })));
 
   if (isLoading) {
     return (
@@ -400,22 +403,7 @@ export default function UserProfileScreen() {
   return (
     <ProfileFormContext.Provider value={{ editMode, formData, setFormData, profile }}>
       <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)]">
-        <div className="max-w-6xl mx-auto px-4 py-6">
-          {/* Breadcrumb */}
-          <nav className="flex items-center gap-1 text-sm text-[var(--text-secondary)] mb-6 flex-wrap">
-          {breadcrumbs.map((crumb, i) => (
-            <span key={i} className="flex items-center gap-1">
-              {i > 0 && <ChevronRight className="w-3 h-3" />}
-              {crumb.href ? (
-                <Link href={crumb.href} className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors">
-                  {crumb.label}
-                </Link>
-              ) : (
-                <span className="text-[var(--text-primary)] font-medium">{crumb.label}</span>
-              )}
-            </span>
-          ))}
-        </nav>
+        <div className="max-w-5xl">
 
         {/* Header */}
         <div className="apex-profile-hero relative overflow-hidden border rounded-2xl p-6 mb-6">

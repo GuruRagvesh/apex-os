@@ -9,7 +9,8 @@
    component needs. */
 
 .settings-confirm-modal {
-  max-width: 480px;
+  /* CrmDialog caps its frame at 600px with !important; the confirmation stays the narrower dialog it always was. */
+  max-width: 480px !important;
 }
 
 .settings-confirm-message {

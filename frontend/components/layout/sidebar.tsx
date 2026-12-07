@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useAuthStore } from '@/store/auth.store';
+import { showsSalesCrmWorkspace, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 import { cn } from '@apex/shared-utilities';
 import { useQuery } from '@tanstack/react-query';
 import { workdayApi } from '@/lib/api';
@@ -19,6 +20,10 @@ import { useRouter } from 'next/navigation';
 import { UserAvatar } from '@apex/shared-ui/components/user-avatar';
 import { motion } from 'motion/react';
 import { markDeliberateSignOut } from '@/lib/return-path';
+import { useInsightsAccess } from '@/components/insights/use-insights-access';
+import { insightsNavItem } from '@/components/insights/insights-nav';
+import { useHrAccess } from '@/components/hr-management/use-hr-access';
+import { HR_BASE, hrManagementNavItem, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -88,16 +93,6 @@ const ADMIN_NAV     = [
 const SETTINGS_NAV  = [{ href: '/settings', label: 'Settings',      icon: Settings  }];
 const ACTIVITY_NAV  = [{ href: '/admin/activity', label: 'Activity Log', icon: Activity }];
 
-// Streamlined nav for SUPER_ADMIN in team_lead mode
-const TEAMLEAD_MODE_NAV = [
-  { href: '/dashboard', label: 'Home',          icon: LayoutDashboard },
-  { href: '/tickets',   label: 'My Team Tasks', icon: Ticket        },
-  { href: '/kanban',    label: 'Kanban Board',  icon: Kanban        },
-  { href: '/projects',  label: 'Projects',      icon: FolderKanban  },
-  { href: '/attendance', label: 'My Attendance', icon: CalendarCheck },
-  { href: '/leave',     label: 'Leave',          icon: CalendarOff   },
-];
-
 // Below Tailwind's md breakpoint (768px). False on the server and first render.
 function useIsPhone(): boolean {
   const [phone, setPhone] = useState(false);
@@ -116,6 +111,14 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   const pathname            = usePathname();
   const router              = useRouter();
   const { user, logout, hasHydrated } = useAuthStore();
+  // Sales CRM entitlement from the backend (/auth/me → salesCrm), re-read on
+  // login, after rehydration and whenever the signed-in user changes.
+  const salesCrm = useSalesCrmAccess();
+  const refreshSalesCrm = salesCrm.refresh;
+  useEffect(() => {
+    if (!hasHydrated) return;
+    void refreshSalesCrm(user?.id);
+  }, [hasHydrated, user?.id, refreshSalesCrm]);
   const [apexMode, setApexMode]       = useState<string>('super_admin');
   const [showModuleMenu, setShowModuleMenu] = useState(false);
   const moduleMenuRef = useRef<HTMLDivElement>(null);
@@ -139,6 +142,12 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
     enabled: !!user,
   });
   const workStatus = (workdayData as any)?.session?.status ?? 'OFFLINE';
+  // Insights: one Main-section item for anyone whose role may open at least one tab.
+  const insightsItem = insightsNavItem(useInsightsAccess().data);
+  // HR Management and My assets: shown only when their feature switches are on
+  // (GET /hr-analytics/access). Off, unknown or failed: the sidebar is as before.
+  const hrAccess = useHrAccess().data;
+  const hrItem = hrManagementNavItem(hrAccess);
   // The footer identity is a shortcut to the signed-in person's complete
   // Users & Roles record. Keep the personal dashboard as a safe hydration
   // fallback only until the user id is available.
@@ -154,10 +163,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
     markDeliberateSignOut();
     logout();
   };
-
-  useEffect(() => {
-    setApexMode(localStorage.getItem('apexMode') ?? 'super_admin');
-  }, [pathname]);
 
   // Read the persisted tuck/collapse preference once, after mount.
   useEffect(() => {
@@ -234,20 +239,29 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // in the Admin section, so it is not listed twice. Filtered out of the array
   // entirely (not just visually hidden) for roles that shouldn't see it.
   const showScopedDepartments = (isManager || isHR) && !isAdmin;
-  const mainNav = (isSuperAdmin && apexMode === 'team_lead' ? TEAMLEAD_MODE_NAV : BASE_NAV)
-    .filter((item) => item.href !== '/departments' || showScopedDepartments);
-  const showTeam      = isTeamLead && !(isSuperAdmin && apexMode === 'team_lead');
-  const showReports   = isTeamLead && !(isSuperAdmin && apexMode === 'team_lead');
-  const showAdminSect = isAdmin    && !(isSuperAdmin && apexMode === 'team_lead');
+  const scopedMainNav = BASE_NAV.filter((item) => item.href !== '/departments' || showScopedDepartments);
+  // My assets switched on: My attendance moves from Main to Self-service. Off: Main is unchanged.
+  const { main: mainNav, selfService: selfServiceNav } = splitSelfService(scopedMainNav, hrAccess);
+  // analytics.hrManagement on: My Team, Analytics, Attendance Console, Inventory
+  // Management and Insights leave the sidebar (their URLs redirect). Off: unchanged.
+  const teamNav       = withoutRetired(TEAMLEAD_NAV, hrAccess);
+  const managerNav    = withoutRetired(MANAGER_NAV, hrAccess);
+  const adminNav      = withoutRetired(ADMIN_NAV, hrAccess);
+  const mainExtra     = insightsItem ? withoutRetired([insightsItem], hrAccess) : [];
+  const showTeam      = isTeamLead && teamNav.length > 0;
+  const showReports   = isTeamLead && managerNav.length > 0;
+  const showAdminSect = isAdmin;
 
   // Workspace module switcher (HRMS / Sales CRM) — separate "rooms" from the main
   // Apex OS execution workspace, gated independently of the main nav above.
   // isAdmin already includes isSuperAdmin (see role flags above). No MANAGER preview
   // tier — MANAGER has no existing explicit product permission for HRMS/CRM data.
   const showHRMS = isHR || isAdmin;
-  // No SALES role exists in frontend/lib/roles.ts yet — Sales CRM is Admin/SuperAdmin
-  // only until a real Sales role is introduced. Do not invent one here.
-  const showCRM  = isAdmin;
+  // Sales CRM: shown only when the backend's central evaluator says this person
+  // has workspace access (role, department default or explicit grant). No
+  // SALES role exists and none is inferred here; the backend still authorizes
+  // every CRM request on its own.
+  const showCRM  = showsSalesCrmWorkspace(salesCrm, user?.id);
   const showModuleSwitcher = showHRMS || showCRM;
 
   const moduleItems = [
@@ -258,7 +272,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
 
   // ── Intern-style animated nav button ──────────────────────────────────────
   function NavItem({ href, label, icon: Icon }: { href: string; label: string; icon: any }) {
-    const active = pathname === href || pathname.startsWith(href + '/');
+    // HR Management lives under /analytics/hr; there the ticket "Analytics" item is not the current page.
+    const active = pathname === href || (pathname.startsWith(href + '/') && !(href === '/analytics' && pathname.startsWith(HR_BASE)));
 
     if (collapsed) {
       return (
@@ -469,21 +484,30 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
       <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
         <SectionLabel>Main</SectionLabel>
 
-        {mainNav.map((item) => <NavItem key={item.href} {...item} />)}
+        {[...mainNav, ...mainExtra].map((item) => <NavItem key={item.href} {...item} />)}
 
         {/* Team — team leads and above */}
         {showTeam && (
           <>
             <SectionLabel>Team</SectionLabel>
-            {TEAMLEAD_NAV.map((item) => <NavItem key={item.href} {...item} />)}
+            {teamNav.map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 
-        {/* Reports — managers and above */}
-        {showReports && (
+        {/* Analytics — team leads and above; HR Management also for the HR flag, when switched on */}
+        {(showReports || hrItem) && (
           <>
             <SectionLabel>Analytics</SectionLabel>
-            {MANAGER_NAV.map((item) => <NavItem key={item.href} {...item} />)}
+            {hrItem && <NavItem key={hrItem.href} {...hrItem} />}
+            {showReports && managerNav.map((item) => <NavItem key={item.href} {...item} />)}
+          </>
+        )}
+
+        {/* Self-service — everyone, only when My assets is switched on */}
+        {selfServiceNav.length > 0 && (
+          <>
+            <SectionLabel>Self-service</SectionLabel>
+            {selfServiceNav.map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 
@@ -491,7 +515,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         {showAdminSect && (
           <>
             <SectionLabel>Admin</SectionLabel>
-            {ADMIN_NAV.map((item) => <NavItem key={item.href} {...item} />)}
+            {adminNav.map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 
@@ -504,7 +528,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         )}
 
         {/* Activity Log — team leads and above */}
-        {isTeamLead && !(isSuperAdmin && apexMode === 'team_lead') && (
+        {isTeamLead && (
           <>
             <SectionLabel>Workday</SectionLabel>
             {ACTIVITY_NAV.map((item) => <NavItem key={item.href} {...item} />)}

@@ -29,6 +29,7 @@ describe('WorkdayService — Phase A1 (MEETING excluded from break totals)', () 
         count: jest.fn().mockResolvedValue(0),
       },
       breakLog: {
+        count: jest.fn().mockResolvedValue(0),
         create: jest.fn(),
         update: jest.fn(),
       },

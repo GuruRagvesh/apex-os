@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException, Optional } from '@nestjs/common';
+import { DepartmentMembershipSyncService } from '../hierarchy/department-membership-sync.service';
 import { Workbook } from 'exceljs';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
@@ -7,8 +8,9 @@ import { EmailService } from '../../platform/email/email.service';
 import { BackupVaultService } from '../../platform/backup-vault/backup-vault.service';
 import { AttendanceCategory, PolicyStatus, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { sanitizeChannels } from '../../operations/notifications/notification-channels';
+import { VIEW_SCOPE_PREF, isAdminRole, viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 import { RemediationException, buildRemediation } from '../../../common/remediation';
 import { SetupIssueCode, UserSetupIssuesService } from './user-setup-issues.service';
 import {
@@ -20,6 +22,7 @@ import { closeProfilesAt, reopenProfileFrom } from '../../platform/attendance/ti
 import { deactivateUser } from './employment-continuity';
 import { TransitionCapabilitiesService } from './transitions/capabilities.service';
 import { EventsGateway } from '../../platform/gateway/events.gateway';
+import { COMPANY_ID_PATTERN, normaliseCompanyId } from './employee-id.service';
 
 // documentType value the Documents & Verification UI sends for a profile photo.
 // Only this document type is allowed to update the user's avatar/photo.
@@ -40,7 +43,18 @@ export class UsersService {
     @Optional() private setupIssues?: UserSetupIssuesService,
     @Optional() private capabilities?: TransitionCapabilitiesService,
     @Optional() private gateway?: EventsGateway,
+    @Optional() private membershipSync?: DepartmentMembershipSyncService,
   ) {}
+
+  /**
+   * Aligns the organisation projection (primary department membership and primary role assignment) with User.departmentId inside
+   * the CALLER'S transaction. Every writer of User.departmentId calls this in the same unit of work, so a failed alignment rolls
+   * the department change back. Writes and audits nothing when the projection already matches.
+   */
+  private syncDepartment(tx: Prisma.TransactionClient, userId: string, actorId: string, operation: string, reason: string) {
+    if (!this.membershipSync) this.membershipSync = new DepartmentMembershipSyncService();
+    return this.membershipSync.sync(tx, userId, { actorId, operation, reason });
+  }
 
   /**
    * Setup health for one person (Phase 1, read-only). Admin, Super Admin and HR
@@ -377,6 +391,13 @@ export class UsersService {
     }
     if (query.departmentId) where.departmentId = query.departmentId;
     if (query.roleId) where.roleId = query.roleId;
+    // Top-bar department: its members, the managers who head it, and the admin.
+    const viewDept = viewDepartmentOf(requester);
+    if (viewDept) {
+      // The top-bar department replaces any page department filter.
+      delete where.departmentId;
+      where.AND = [...(where.AND ?? []), viewDepartmentPeopleWhere(viewDept, requester.id)];
+    }
 
     if (requester && !this.accessPolicy.isHrOrAdmin(requester)) {
       const roleName = this.accessPolicy.roleName(requester);
@@ -495,18 +516,32 @@ export class UsersService {
     data: {
       name: string;
       email: string;
-      password: string;
+      password?: string | null;
       roleId: string;
       departmentId?: string | null;
       joiningDate?: string | Date;
+      /** Company Employee ID (OWN0027); empty -> the next TE number. */
+      employeeId?: string | null;
     },
     actorId?: string,
+    options: {
+      /**
+       * Invitation-first (Phase 0C): no administrator-chosen password. The
+       * account gets a random credential nobody knows (only its hash is
+       * stored, never shown, returned, logged or emailed) and cannot sign in
+       * until the person sets their own password through the invitation.
+       */
+      inviteFirst?: boolean;
+      /** Runs inside the creation transaction, e.g. saving Sales CRM access. */
+      inTransaction?: (tx: Prisma.TransactionClient, created: { id: string }) => Promise<void>;
+    } = {},
   ) {
     // Identity is validated in one place, in the same way for Create User,
     // Reactivate and Rehire (B1). Values are never logged.
     const personName = this.personName(data?.name);
     const email = this.normalizedEmail(data?.email);
-    this.assertPassword(data?.password);
+    const inviteFirst = options.inviteFirst === true;
+    if (!inviteFirst) this.assertPassword(data?.password);
     const departmentId = this.departmentInput(data?.departmentId);
 
     // Role authority and attendance applicability are separate decisions.
@@ -517,7 +552,7 @@ export class UsersService {
     const joiningDate = this.joiningDate(data.joiningDate);
     const scheduled = joiningDate.toISOString().slice(0, 10) > this.companyDate();
 
-    const hashedPassword = await bcrypt.hash(data.password, 10);
+    const hashedPassword = await bcrypt.hash(inviteFirst ? randomBytes(48).toString('base64url') : (data.password as string), 10);
     const user = await this.prisma.$transaction(async (tx) => {
       await this.assertEmailAvailable(tx, email);
       await this.assertRoleAndDepartment(tx, data.roleId, departmentId);
@@ -533,13 +568,22 @@ export class UsersService {
           email,
           joiningDate,
           password: hashedPassword,
+          ...(inviteFirst ? { passwordSetupRequired: true, mustChangePassword: false } : {}),
           isActive: !scheduled,
           employmentState: scheduled ? 'SCHEDULED_TO_JOIN' : 'ACTIVE',
           scheduledActivationOn: scheduled ? joiningDate : null,
         },
         include: { role: true, department: true },
       });
-      const allocated = await tx.$queryRaw<Array<{ employeeId: string }>>`
+      // HR may type the company Employee ID (OWN0027); otherwise Apex gives the next TE number, which HR can change later.
+      const companyId = normaliseCompanyId(data.employeeId);
+      if (companyId) {
+        if (!COMPANY_ID_PATTERN.test(companyId)) throw new BadRequestException('Employee ID must be OWN followed by 4 digits, like OWN0027.');
+        const holder = await tx.user.findFirst({ where: { employeeId: companyId }, select: { name: true } });
+        if (holder) throw new BadRequestException(`${companyId} already belongs to ${holder.name.trim()}.`);
+        await tx.user.update({ where: { id: created.id }, data: { employeeId: companyId } });
+      }
+      const allocated = companyId ? [{ employeeId: companyId }] : await tx.$queryRaw<Array<{ employeeId: string }>>`
         SELECT "apex_assign_employee_id"(${created.id}, NULL) AS "employeeId"
       `;
       await tx.employmentPeriod.create({
@@ -571,6 +615,8 @@ export class UsersService {
         });
       }
       if (onboarding.setupPending) await this.recordAttendanceSetupPending(tx, created.id, actorId, onboarding.reasonCodes);
+      if (departmentId) await this.syncDepartment(tx, created.id, actorId ?? created.id, 'USER_CREATED', 'Initial department membership for a new user.');
+      if (options.inTransaction) await options.inTransaction(tx, { id: created.id });
       return { ...created, employeeId: allocated[0]?.employeeId ?? created.employeeId ?? null };
     }).catch((error) => this.translateCommitError(error, data.roleId, departmentId));
     this.eventLogger.log({
@@ -642,6 +688,7 @@ export class UsersService {
         },
         include: { role: true, department: true },
       });
+      if (departmentId) await this.syncDepartment(tx, userId, actorId, 'USER_REACTIVATED', 'Department membership aligned on reactivation.');
       // Phase 3: a new attendance profile from the return date, continuing the
       // last one's assignments. Nothing covers the days they were inactive.
       if (!joinsLater) {
@@ -793,6 +840,8 @@ export class UsersService {
             employmentState: scheduled ? 'SCHEDULED_TO_JOIN' : 'ACTIVE',
             scheduledActivationOn: scheduled ? joiningDate : null,
             password: hashedPassword,
+            // Rehire sets a credential, so any earlier setup link is dead.
+            passwordSetupRequired: false,
             roleId: data.roleId,
             departmentId,
             joiningDate,
@@ -804,6 +853,7 @@ export class UsersService {
           },
           include: { role: true, department: true },
         });
+        if (departmentId) await this.syncDepartment(tx, userId, actorId, 'USER_REHIRED', 'Department membership aligned on rehire.');
         if (defaults) await tx.employeeAttendanceProfile.create({
           data: {
             userId,
@@ -1018,9 +1068,11 @@ export class UsersService {
     // impact preview, effective dating and rerouting -- never a field edit --
     // once the transfer workflow is enabled. Until then the legacy edit stays,
     // so departments can still be corrected during the rollout window.
+    let departmentChanged = false;
     if (clean.departmentId !== undefined || clean.roleId !== undefined) {
       const current = await this.prisma.user.findUnique({ where: { id }, select: { departmentId: true, roleId: true } });
       const deptChanged = clean.departmentId !== undefined && (clean.departmentId || null) !== (current?.departmentId ?? null);
+      departmentChanged = deptChanged;
       const roleChanged = clean.roleId !== undefined && clean.roleId !== current?.roleId;
       if ((deptChanged || roleChanged) && this.capabilities && (await this.capabilities.isEnabled('transfer'))) {
         throw new ConflictException({
@@ -1069,11 +1121,19 @@ export class UsersService {
       }
     }
 
-    const user = await this.prisma.user.update({
-      where: { id },
-      data: clean,
-      include: { role: true, department: true },
-    });
+    // A department change also aligns the organisation projection, in the same transaction. Other edits are unchanged.
+    // An unchanged department performs no membership or audit write.
+    const user = departmentChanged
+      ? await this.prisma.$transaction(async (tx) => {
+          const row = await tx.user.update({ where: { id }, data: clean, include: { role: true, department: true } });
+          if (row.departmentId) await this.syncDepartment(tx, id, actorId ?? id, 'USER_DEPARTMENT_EDITED', 'Department membership aligned after a department edit.');
+          return row;
+        })
+      : await this.prisma.user.update({
+          where: { id },
+          data: clean,
+          include: { role: true, department: true },
+        });
 
     // Granting or removing HR authority is a privilege change, not an edit, and
     // is recorded as one so it is findable in the audit trail later.
@@ -1143,7 +1203,13 @@ export class UsersService {
     await this.assertNotSystemAccount(id);
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     // A password reset by an administrator signs the person out everywhere.
-    await this.prisma.user.update({ where: { id }, data: { password: hashedPassword, sessionsRevokedAt: new Date() } });
+    // It also completes a pending invitation-first setup: any open setup link
+    // stops working, so only one credential is ever live.
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id }, data: { password: hashedPassword, sessionsRevokedAt: now, passwordSetupRequired: false } });
+      await tx.userInvitation.updateMany({ where: { userId: id, status: 'ACTIVE' }, data: { status: 'REVOKED', revokedAt: now, revokedReason: 'PASSWORD_SET_BY_ADMIN' } });
+    });
     return { message: 'Password reset successfully' };
   }
 
@@ -1178,7 +1244,8 @@ export class UsersService {
       if (uniqueDeptIds.length === 0) return [];
       // Manually filter by dept since findAll doesn't support multi-dept
       const users = await this.prisma.user.findMany({
-        where: { departmentId: { in: uniqueDeptIds }, isActive: true, id: { not: userId } },
+        // The manager is listed too.
+        where: { OR: [{ departmentId: { in: uniqueDeptIds } }, { id: userId }], isActive: true },
         include: { role: true, department: true },
         orderBy: { name: 'asc' },
       });
@@ -1198,6 +1265,9 @@ export class UsersService {
   async getDirectory(requester?: any) {
     // Fetch all active users with role + dept
     const where: any = { isActive: true };
+    // Top-bar department: its members, the managers who head it, and the admin.
+    const viewDept = viewDepartmentOf(requester);
+    if (viewDept) where.AND = [viewDepartmentPeopleWhere(viewDept, requester.id)];
     if (requester && !this.accessPolicy.isHrOrAdmin(requester)) {
       const deptIds = await this.accessPolicy.managedDepartmentIds(requester);
       if (deptIds.length > 0) where.departmentId = { in: deptIds };
@@ -1328,7 +1398,7 @@ export class UsersService {
     const isOwnProfile = requesterId === targetUserId;
 
     if ('employeeId' in (dto ?? {}) && dto.employeeId !== target.employeeId) {
-      throw new BadRequestException('Employee ID is system-generated and cannot be changed. Rehires receive a new ID.');
+      throw new BadRequestException('Change the Employee ID with Change Employee ID on the profile; it needs a reason and is logged.');
     }
 
     const PAYROLL_FIELDS = ['ctcAnnual','basicSalary','salaryStructure','bankName',
@@ -1648,9 +1718,22 @@ export class UsersService {
     return row ? (row.value as any) : {};
   }
 
-  async savePreferences(userId: string, prefs: any): Promise<any> {
+  async savePreferences(userId: string, prefs: any, actor?: any): Promise<any> {
     if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) {
       throw new BadRequestException('Preferences must be an object');
+    }
+    if (VIEW_SCOPE_PREF in prefs) {
+      const scope = prefs[VIEW_SCOPE_PREF];
+      if (!isAdminRole(actor)) throw new ForbiddenException('Only Admins and Super Admins can set a default department');
+      if (!scope || typeof scope !== 'object' || typeof scope.enabled !== 'boolean' ||
+        !(scope.departmentId === null || typeof scope.departmentId === 'string') ||
+        (scope.enabled && !scope.departmentId)) {
+        throw new BadRequestException('Invalid default department setting');
+      }
+      if (scope.departmentId && !(await this.prisma.department.findUnique({ where: { id: scope.departmentId }, select: { id: true } }))) {
+        throw new BadRequestException('Department not found');
+      }
+      prefs = { ...prefs, [VIEW_SCOPE_PREF]: { enabled: scope.enabled, departmentId: scope.departmentId } };
     }
     // Phase 1: `channels` is validated, never stored as sent.
     if (prefs && typeof prefs === 'object' && 'channels' in prefs) {

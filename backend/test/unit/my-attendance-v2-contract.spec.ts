@@ -386,6 +386,29 @@ describe('an open day is never judged', () => {
   });
 });
 
+describe('today is never shown as Absent while it can change', () => {
+  const absent = { status: 'ABSENT' as any, punchInAt: null, punchOutAt: null, presenceMinutes: null };
+
+  it('reads a calculated Absent today as not evaluated, with no final status', () => {
+    const t = mapToday({ result: result(absent), date: TODAY, companyToday: TODAY });
+    expect(t.outcome).toBeNull();
+    expect(t.finalStatusAvailable).toBe(false);
+    expect(t.banner?.title).toBe('Not evaluated yet');
+    expect(mapDay({ result: result(absent), date: TODAY, companyToday: TODAY }).outcome).toBeNull();
+  });
+
+  it('keeps a finalized Absent today, and Absent on any earlier day', () => {
+    const finalized = mapDay({ result: result({ ...absent, evaluationState: 'FINALIZED' as any }), date: TODAY, companyToday: TODAY });
+    expect(finalized.outcome).toBe('ABSENT');
+    expect(day(absent).outcome).toBe('ABSENT');
+  });
+
+  it('keeps an open workday as in progress', () => {
+    const open = mapDay({ result: result({ ...absent, exceptionFlags: ['WORKDAY_STILL_OPEN'] }), date: TODAY, companyToday: TODAY });
+    expect(open.outcome).toBe('IN_PROGRESS');
+  });
+});
+
 describe('calendar days', () => {
   it('keeps the calendar fact and records the work separately', () => {
     const holiday = mapDay({

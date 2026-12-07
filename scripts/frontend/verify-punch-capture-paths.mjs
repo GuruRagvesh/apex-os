@@ -72,12 +72,14 @@ const mobileCode = stripComments(mobile);
 // ── Rule 1: React's use() is not available in this runtime ──────────────────
 // The single highest-value rule here. React 18.3.1 does not export `use`, but
 // the installed types declare it, so this compiles and then crashes.
-// React is hoisted to the workspace root, not frontend/node_modules. Both are
-// checked, and failing to find it is a FAILURE rather than a silent skip --
-// this rule going quiet is indistinguishable from it passing, and it is the
-// rule that would have caught the production crash.
-const reactVersion = (() => {
-  for (const p of ['node_modules/react/package.json', 'frontend/node_modules/react/package.json']) {
+// Read the React the FRONTEND resolves: frontend/node_modules first, the
+// workspace root only as a fallback. The root can hold an older hoisted copy
+// for another workspace (it held 18.3.1 while the frontend ran 19.x), and
+// reading that one made this guard forbid the correct Next 16 code. Failing
+// to find React is a FAILURE rather than a silent skip -- this rule going
+// quiet is indistinguishable from it passing.
+const installedVersion = (pkg) => {
+  for (const p of [`frontend/node_modules/${pkg}/package.json`, `node_modules/${pkg}/package.json`]) {
     try {
       return JSON.parse(readFileSync(resolve(REPO_ROOT, p), 'utf8')).version;
     } catch {
@@ -85,7 +87,10 @@ const reactVersion = (() => {
     }
   }
   return null;
-})();
+};
+const reactVersion = installedVersion('react');
+const nextVersion = installedVersion('next');
+const major = (v) => (v ? Number(String(v).split('.')[0]) : NaN);
 
 if (!reactVersion) {
   failures.push(
@@ -139,11 +144,47 @@ if (reactVersion && reactVersion.startsWith('18.')) {
   }
 }
 
-// ── Rule 2: the phone page does not treat params as a promise ───────────────
-if (/params\s*:\s*Promise\s*</.test(mobileCode)) {
+// ── Rule 2: the phone page reads params the way the installed Next requires ─
+// Next 15+ passes `params` as a promise. Reading `params.handoffId` directly
+// then yields undefined: every link called /punch-handoff/undefined/view and
+// showed "This punch link is not valid". Next 14 passed a plain object.
+if (!nextVersion) {
+  failures.push('Could not locate the installed next package, so the params rule could not run.');
+} else if (major(nextVersion) >= 15) {
+  if (!/params\s*:\s*Promise\s*</.test(mobileCode)) {
+    failures.push(
+      `The mobile punch page does not type params as a Promise. On Next ${nextVersion} it is one.`,
+    );
+  }
+  if (!/\buse\(\s*params\s*\)/.test(mobileCode)) {
+    failures.push(
+      `The mobile punch page does not unwrap params with use(params). On Next ${nextVersion} ` +
+        'reading it directly gives undefined, and every handoff link is refused as invalid.',
+    );
+  }
+  if (/\bparams\.handoffId\b|\{\s*handoffId\s*\}\s*=\s*params\b/.test(mobileCode)) {
+    failures.push(
+      `The mobile punch page reads params.handoffId directly. On Next ${nextVersion} params is a ` +
+        'promise, so this is undefined.',
+    );
+  }
+} else if (/params\s*:\s*Promise\s*</.test(mobileCode)) {
   failures.push(
     'The mobile punch page types params as a Promise. On Next 14 it is a plain object, and ' +
       'awaiting it needs a React that provides use().',
+  );
+}
+
+// ── Rule 2b: the phone page's clock is not rendered on the server ──────────
+// The page is server-rendered in UTC and hydrated on a phone in local time. A
+// clock created during render (useState(() => new Date()) or new Date() in the
+// initial state) produces different text on each side, and React logs
+// hydration error #418 on every open. Start empty, fill in after mount.
+if (/useState\s*(<[^>]*>)?\s*\(\s*(\(\)\s*=>\s*)?new Date\(\)/.test(mobileCode)) {
+  failures.push(
+    'The mobile punch page creates its clock in the initial state. The server (UTC) and the ' +
+      'phone (local time) then render different text and React reports hydration error #418. ' +
+      'Start it as null and set it in an effect after mount.',
   );
 }
 
@@ -375,6 +416,40 @@ if (!/handoff=\{/.test(mobileCode)) {
   );
 }
 
+// ── Rule 11: one fixed punch screen that never scrolls ──────────────────────
+// The punch screen covers the viewport and nothing in it scrolls: a scrolling
+// page moved the camera while people took the photo. Any overflow scrolling
+// inside PunchModal brings that back.
+{
+  if (!/fixed inset-0/.test(modalCode) || !/100dvh/.test(modalCode)) {
+    failures.push('The punch screen no longer covers the whole viewport (fixed, inset 0, 100dvh).');
+  }
+  if (!/overflow-hidden/.test(modalCode) || !/overscroll-none/.test(modalCode)) {
+    failures.push('The punch screen no longer blocks scrolling and overscroll (overflow-hidden, overscroll-none).');
+  }
+  if (/overflow-(y-|x-)?(auto|scroll)\b/.test(modalCode)) {
+    failures.push('Something inside the punch screen scrolls (overflow auto/scroll). The camera must not move.');
+  }
+  if (!/layout="frame"/.test(modalCode)) {
+    failures.push('The punch screen no longer renders the camera in the frame layout.');
+  }
+}
+
+// ── Rule 12: on a phone the QR is created on request and then kept ─────────
+// The phone shows no QR until asked. Once asked for, the handoff stays
+// mounted until the screen closes, so going back to the camera and forth
+// again never cancels and replaces it (the same failure Rule 3 guards).
+{
+  const at = modalCode.indexOf('<PunchHandoffQr');
+  const before = at === -1 ? '' : modalCode.slice(Math.max(0, at - 900), at);
+  if (!/\(!isPhone \|\| qrRequested\)/.test(before)) {
+    failures.push('On a phone the QR handoff is no longer gated on a request (!isPhone || qrRequested).');
+  }
+  if (/setQrRequested\(\s*false\s*\)/.test(modalCode)) {
+    failures.push('The phone QR request is reset, which unmounts the QR and cancels its handoff.');
+  }
+}
+
 if (failures.length > 0) {
   console.error('[attendance] Punch capture paths are not intact:');
   for (const f of failures) console.error(`  ${f}`);
@@ -383,6 +458,6 @@ if (failures.length > 0) {
 
 console.log(
   `[attendance] Capture paths OK — one QR mount, phone path independent of this device, ` +
-    `failures distinguishable, evidence unmixed (react ${reactVersion ?? 'unknown'}).`,
+    `failures distinguishable, evidence unmixed (react ${reactVersion ?? 'unknown'}, next ${nextVersion ?? 'unknown'}).`,
 );
 process.exit(0);

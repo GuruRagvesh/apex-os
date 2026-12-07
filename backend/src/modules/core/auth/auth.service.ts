@@ -1,4 +1,5 @@
 import { Injectable, UnauthorizedException, ConflictException, BadRequestException } from '@nestjs/common';
+import { toAuthUser } from './auth-user';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
@@ -62,11 +63,14 @@ export class AuthService {
     const accessEndsAt = (user as any).accessEndsAt as Date | null | undefined;
     if (accessEndsAt && accessEndsAt.getTime() <= Date.now()) throw new UnauthorizedException('Invalid credentials');
 
+    // Invitation-first accounts (Phase 0C) hold a random credential nobody
+    // knows until the person sets their own password through the link.
+    if ((user as any).passwordSetupRequired) throw new UnauthorizedException('Invalid credentials');
+
     const isPasswordValid = await bcrypt.compare(dto.password, user.password);
     if (!isPasswordValid) throw new UnauthorizedException('Invalid credentials');
 
     const tokens = await this.generateTokens(user.id, user.email);
-    const { password, ...userWithoutPassword } = user;
 
     // ── Login audit only — authentication is fully decoupled from the workday.
     // A login must NEVER create, revive, or mutate a WorkSession (Release A.3):
@@ -91,7 +95,8 @@ export class AuthService {
 
     this.eventLogger.log({ actorId: user.id, entityType: 'User', entityId: user.id, action: OperationalAction.USER_LOGIN }).catch(() => {});
 
-    return { user: userWithoutPassword, ...tokens };
+    // Only the safe field list leaves the server (auth-user.ts).
+    return { user: toAuthUser(user), ...tokens };
   }
 
   async register(dto: RegisterDto, actorId?: string) {
@@ -146,8 +151,9 @@ export class AuthService {
       include: { role: true, department: true },
     });
     if (!user) throw new UnauthorizedException();
-    const { password, ...result } = user;
-    return result;
+    // Only the safe field list leaves the server. `designation` stays the raw
+    // stored value (compatibility); `position` is the resolved, trimmed value.
+    return toAuthUser(user);
   }
 
   async findByEmail(email: string) {
@@ -169,6 +175,9 @@ export class AuthService {
     // Do NOT store an OTP or call EmailService for unknown addresses. Inactive,
     // archived and system accounts are treated the same way.
     if (!user || !user.isActive || (user as any).isSystemAccount) return OTP_GENERIC_RESPONSE;
+    // Someone who has not used their setup link yet gets a new link from an
+    // administrator, not a reset code (same generic response).
+    if ((user as any).passwordSetupRequired) return OTP_GENERIC_RESPONSE;
 
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
 

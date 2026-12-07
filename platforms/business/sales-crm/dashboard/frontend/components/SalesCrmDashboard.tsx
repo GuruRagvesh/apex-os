@@ -1,262 +1,225 @@
 "use client";
-// Adapted from intern source (src/app/(protected)/dashboard/page.tsx).
-// Replaces the Phase 1 simplified rebuild with the real intern Dashboard
-// experience: dashboard-type switcher (Sales/Lead/Deals/Activity), Quick
-// Add, Export (PDF working, Excel disabled — see report-output.ts),
-// Share, and personal/team mode. useAuth() now comes from the Apex auth
-// adapter, not intern's mock auth.
 
-import { useEffect, useState, useCallback } from "react";
-import { DashboardData, getDashboardData } from "@apex/sales-crm-shared/lib/dashboard-calculations";
-import { useAuth, Role } from "@apex/sales-crm-shared";
-import DashboardHeader from "./DashboardHeader";
-import QuickAdd from "./QuickAdd";
-import SalesDashboard from "./SalesDashboard";
-import ExportModal from "@apex/sales-crm-shared/components/ExportModal";
-import ShareModal from "./ShareModal";
-import { useAnalyticsStore } from "@apex/sales-crm-shared/lib/analytics-store";
-import Toast from "@apex/sales-crm-shared/components/Toast";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link2 } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
-  ReportArtifact,
-  createSharePackage,
-  downloadReportExport,
-} from "@apex/sales-crm-shared/lib/report-output";
-import styles from "@apex/sales-crm-shared/styles/dashboard.module.css";
+  ErrorPanel,
+  ForbiddenPanel,
+  LoadingSkeleton,
+  classifyCrmError,
+  useAuth,
+  type DashboardGroupBy,
+  type DashboardSectionDataMap,
+  type DashboardSectionFilters,
+} from "@apex/sales-crm-shared";
+import { salesCrmDashboardApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import FilterBar from "./FilterBar";
+import { defaultCalendarRange } from "./DateRangePicker";
+import SectionView from "./SectionView";
+import SectionTabs from "./SectionTabs";
+import ReportOverview from "./sections/ReportOverview";
+import { HeroSlotProvider } from "./HeroSlot";
+import RecordsDialog, { type DrillRequest } from "./RecordsDialog";
+import { dashboardAccess } from "../lib/dashboard-access";
+import { dashboardQueryBase, sectionQueryOptions } from "../lib/dashboard-queries";
+import { OVERVIEW_SOURCES, SECTION_LABELS, hasExplicitFilters, isReportSection, parseFilters, parseGroupBy, parseView, parseVisualGroupings, resetFilters, resolveSection, shareUrl, writeDashboardParams, writeView, writeVisualGrouping, type DashboardTab, type DashboardView, type GroupedVisual } from "../lib/dashboard-url";
+import { linksFor } from "../lib/dashboard-view";
+import styles from "../styles/sales-analytics.module.css";
 
+/**
+ * The unified Sales Analytics Dashboard (`/sales-crm`, `/sales-crm/dashboard`; `/sales-crm/analytics` redirects here). One page,
+ * role-aware through the entitlement's typed actions: Employees see their own lifetime Dashboard; Team Leads and above get Overview,
+ * the report sections they may open and the filter bar, with each section's KPI cards drawn inside the hero. The section and filters live
+ * in the address. The server re-checks every section and filter, and every figure is calculated there. Account switches remount it.
+ *
+ * 2026-11-30: the hero holds only the title, the tabs, Share, the filters and the KPI cards. Quick Add lives in the Sales CRM top bar;
+ * Refresh, Import and Export are not offered here (data loads and refreshes through the query cache; Import / Export stay on their pages).
+ */
 export default function SalesCrmDashboard() {
   const { user } = useAuth();
-  const userRole = (user?.role as Role | undefined) ?? Role.EMPLOYEE;
-  const currentUserId = user?.id || "";
+  const userId = user?.id ?? "";
+  return <DashboardWorkspace key={userId} userId={userId} userName={user?.name ?? ""} />;
+}
 
-  const canSeeTeam = [
-    Role.SUPERADMIN,
-    Role.ADMIN,
-    Role.MANAGER,
-    Role.TL,
-  ].includes(userRole);
-  const [dashboardModeState, setDashboardMode] = useState<"personal" | "team">(
-    () => {
-      if (typeof window !== "undefined") {
-        const saved = localStorage.getItem("salescrm_default_dashboard");
-        if (saved === "team" && canSeeTeam) return "team";
-        return "personal";
+function DashboardWorkspace({ userId, userName }: { userId: string; userName: string }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const qc = useQueryClient();
+  const entitlement = useSalesCrmAccess((state) => state.entitlement);
+  const access = useMemo(() => dashboardAccess(entitlement), [entitlement]);
+  const links = useMemo(() => linksFor(entitlement?.actions ?? []), [entitlement]);
+  const allowed = access.sections.length > 0;
+
+  // An unknown, retired (Data Health) or refused section never renders or loads: the first allowed one is used and the address corrected.
+  const section = resolveSection(params, access.sections);
+  const reportSection = isReportSection(section) ? section : null;
+  const overviewSources = useMemo(() => OVERVIEW_SOURCES.filter((source) => access.sections.includes(source)), [access.sections]);
+  const filters = useMemo(() => {
+    const parsed = parseFilters(params, access.filters);
+    if (access.filters && !parsed.ranges && !parsed.period && !parsed.month && !parsed.from && !parsed.to) parsed.ranges = defaultCalendarRange();
+    return parsed;
+  }, [params, access.filters]);
+  const chosenGroupBy = parseGroupBy(params);
+  const view = useMemo(() => parseView(params), [params]);
+  const visualGroupings = useMemo(() => parseVisualGroupings(params), [params]);
+  // Reset exists only for filters the person applied; the default date range the page fills in never counts.
+  const showReset = hasExplicitFilters(params, defaultCalendarRange());
+  useEffect(() => {
+    if (section && params.get("section") !== section) router.replace(`${pathname}?${writeDashboardParams(new URLSearchParams(params.toString()), { section }).toString()}`, { scroll: false });
+  }, [section, params, pathname, router]);
+
+  const navigate = useCallback((next: URLSearchParams) => router.push(`${pathname}?${next.toString()}`, { scroll: false }), [router, pathname]);
+  const current = () => new URLSearchParams(params.toString());
+  const setSection = (next: DashboardTab) => navigate(writeDashboardParams(current(), { section: next }));
+  const setFilters = (next: DashboardSectionFilters) => navigate(writeDashboardParams(current(), { filters: next }));
+  const setGroupBy = (next: DashboardGroupBy) => navigate(writeDashboardParams(current(), { groupBy: next }));
+  const setView = (next: Partial<DashboardView>) => navigate(writeView(current(), next));
+  // One visual's Day / Week / Month: only its own address key changes, so the main section request (and its cache entry) stays put.
+  const setVisualGroupBy = (visual: GroupedVisual, next: DashboardGroupBy) => navigate(writeVisualGrouping(current(), visual, next));
+  // Drilldowns apply a filter and stay on the current section; the server revalidates the person or company for this viewer.
+  const onPerson = access.filters ? (personId: string) => setFilters({ ...filters, personId }) : undefined;
+  const onCompany = access.filters ? (companyKey: string) => setFilters({ ...filters, companyKey }) : undefined;
+  const [drill, setDrill] = useState<DrillRequest | null>(null);
+  const [shareMessage, setShareMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  // Report viewers' KPI cards are drawn into this element inside the hero, below the filters.
+  const [heroKpis, setHeroKpis] = useState<HTMLDivElement | null>(null);
+
+  const requestParams = { ...filters, ...(chosenGroupBy ? { groupBy: chosenGroupBy } : {}) };
+  const sectionQuery = useQuery(sectionQueryOptions(userId, reportSection, requestParams));
+  const optionsQuery = useQuery({
+    queryKey: [...dashboardQueryBase(userId), "filter-options"],
+    enabled: Boolean(userId) && access.filters,
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 60_000,
+    queryFn: ({ signal }) => salesCrmDashboardApi.filterOptions(signal),
+  });
+
+  /** Share: copy a link to exactly this view (section, validated filters, grouping, Company Analytics options); nothing else. */
+  const copyLink = async () => {
+    if (!section) return;
+    const options = optionsQuery.data;
+    const url = shareUrl(window.location.origin, pathname, {
+      section, filters, groupBy: chosenGroupBy, view, visualGroupings,
+      allowedPeople: new Set(options?.people.map((p) => p.id) ?? []),
+    });
+    try {
+      if (navigator.clipboard?.writeText) {
+        try { await navigator.clipboard.writeText(url); } catch { copyWithSelection(url); }
+      } else {
+        copyWithSelection(url);
       }
-      return "personal";
-    },
-  );
-  const dashboardMode = canSeeTeam ? dashboardModeState : "personal";
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [dateRange, setDateRange] = useState<
-    "today" | "week" | "month" | "all"
-  >("all");
-  const [showQuickAdd, setShowQuickAdd] = useState(false);
-  const [showExportModal, setShowExportModal] = useState(false);
-  const [showShareModal, setShowShareModal] = useState(false);
-  const [dashboardType, setDashboardType] = useState<string>("Sales");
-
-  const { logAction } = useAnalyticsStore();
-
-
-  /* Persist default dashboard */
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem("salescrm_default_dashboard", dashboardMode);
+      setShareMessage({ ok: true, text: "Link copied. Whoever opens it sees only what their own access allows." });
+    } catch {
+      setShareMessage({ ok: false, text: "The link could not be copied. Copy it from the address bar instead." });
     }
-  }, [dashboardMode]);
-
-  const loadData = useCallback(async (showLoading = true) => {
-    if (showLoading) setIsRefreshing(true);
-    /* simulate brief loading for realism */ await new Promise((r) => setTimeout(r, 400));
-    setData(getDashboardData(undefined, userRole, currentUserId, dashboardMode, dateRange));
-    setIsRefreshing(false);
-  }, [userRole, currentUserId, dashboardMode, dateRange]);
-
-  /* Listen to refresh-dashboard event from Topbar */
-  useEffect(() => {
-    const handleRefreshDash = () => {
-      loadData(true);
-    };
-    window.addEventListener("salescrm:refresh-dashboard", handleRefreshDash);
-    return () => window.removeEventListener("salescrm:refresh-dashboard", handleRefreshDash);
-  }, [loadData]);
-  useEffect(() => {
-    if (userRole && currentUserId) {
-      let isMounted = true;
-      const fetchInitialData = async () => {
-        /* simulate brief loading for realism */ await new Promise((r) =>
-          setTimeout(r, 400),
-        );
-        if (isMounted) {
-          setData(
-            getDashboardData(
-              undefined,
-              userRole,
-              currentUserId,
-              dashboardMode,
-              dateRange,
-            ),
-          );
-        }
-      };
-      fetchInitialData();
-      return () => {
-        isMounted = false;
-      };
-    }
-  }, [userRole, currentUserId, dashboardMode, dateRange]);
-  const handleRefresh = async () => {
-    if (user) {
-      logAction({
-        userId: user.id,
-        userName: user.name,
-        userRole: user.role,
-        action: "update",
-        collection: "System",
-        details: "Refreshed dashboard data.",
-      });
-    }
-    await loadData(true);
   };
 
-  const buildDashboardArtifact = (): ReportArtifact | null => {
-    if (!data) return null;
+  // Other screens (a lead import, the account menu's "My Dashboards") ask for fresh figures with this event: only this person's
+  // Dashboard queries are invalidated, and only the ones on screen refetch.
+  const refresh = useCallback(() => {
+    void qc.invalidateQueries({ queryKey: dashboardQueryBase(userId) });
+  }, [qc, userId]);
+  useEffect(() => {
+    window.addEventListener("salescrm:refresh-dashboard", refresh);
+    return () => window.removeEventListener("salescrm:refresh-dashboard", refresh);
+  }, [refresh]);
 
-    return {
-      title: `${dashboardType} Dashboard`,
-      subtitle: "Sales CRM analytics dashboard snapshot",
-      generatedBy: user?.name || "System",
-      generatedAt: new Date().toISOString(),
-      context: {
-        dashboardType,
-        dashboardMode,
-        dateRange,
-        userRole,
-      },
-      summary: {
-        totalLeads: data.totalLeads,
-        activeLeads: data.activeLeads,
-        activeLeadsPercentage: `${data.activeLeadsPercentage}%`,
-        newLeads: data.newLeads,
-        conversionRate: `${data.conversionRate}%`,
-        opportunityPipeline: data.opportunityPipeline,
-        opportunityValue: data.opportunityValue,
-        revenue: data.revenue,
-        activeDeals: data.activeDeals.count,
-        activeDealValue: data.activeDeals.value,
-      },
-      filters: {
-        dateRange,
-        dashboardMode,
-      },
-      sections: [
-        {
-          title: "Requirements Captured",
-          rows: [{ ...data.requirementsCaptured }],
-        },
-        {
-          title: "Lead Funnel",
-          rows: data.leadFunnel.map((row) => ({ ...row })),
-        },
-        {
-          title: "Action Board Summary",
-          rows: [{ ...data.todayActionBoard.summary }],
-        },
-        {
-          title: "Action Board Worklist",
-          rows: data.todayActionBoard.workList.map((row) => ({ ...row })),
-        },
-        {
-          title: "Owner Performance",
-          rows: data.ownerPerformance.map((row) => ({ ...row })),
-        },
-        {
-          title: "Needs Attention",
-          rows: data.needsAttention.map((row) => ({ ...row })),
-        },
-      ],
-    };
-  };
-
-  if (!data && !isRefreshing) {
-    return (
-      <div className={styles["dashboard-loading"]}>
-        <div className={styles["spinner"]}></div> <p>Loading your dashboard...</p>
-      </div>
-    );
+  if (!allowed || !section) {
+    return <main className={styles.workspace}><ForbiddenPanel title="Dashboard is not part of your Sales CRM access" message="Ask an administrator if you need access to the Sales CRM." /></main>;
   }
-  return (
-    <div className={styles["dash-container"]}>
-      {showQuickAdd && <QuickAdd onClose={() => setShowQuickAdd(false)} />}
-      {/* 1. Dashboard Header (Switcher, Filters, Actions) */}
-      <DashboardHeader
-        userRole={userRole}
-        dashboardMode={dashboardMode}
-        setDashboardMode={setDashboardMode}
-        dateRange={dateRange}
-        setDateRange={setDateRange}
-        onRefresh={handleRefresh}
-        isRefreshing={isRefreshing}
-        onQuickAdd={() => setShowQuickAdd(true)}
-        dashboardType={dashboardType}
-        setDashboardType={setDashboardType}
-        onExport={() => setShowExportModal(true)}
-        onShare={() => setShowShareModal(true)}
-      />
-      {data && <SalesDashboard data={data} dashboardType={dashboardType} />}
 
-      {showExportModal && (
-        <ExportModal
-          onClose={() => setShowExportModal(false)}
-          onExport={async (action) => {
-            const artifact = buildDashboardArtifact();
-            if (!artifact) {
-              setToastMsg("Dashboard data is still loading.");
-              return;
-            }
+  // Data that belongs to another section (kept while the next one loads) is never drawn under the wrong tab.
+  const envelope = reportSection && sectionQuery.data && sectionQuery.data.section === reportSection ? sectionQuery.data : null;
+  const failure = reportSection && sectionQuery.isError ? classifyCrmError(sectionQuery.error) : null;
+  const groupBy = envelope?.groupBy ?? chosenGroupBy ?? "day";
+  const asOf = envelope ? new Date(envelope.snapshotAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : null;
+  const tabs = access.sections.length > 1;
 
-            try {
-              const fileName = await downloadReportExport(action, artifact);
-              logAction({ type: "ExportDashboard", ...action, fileName, dashboardMode });
-              setToastMsg(`${fileName} downloaded successfully.`);
-            } catch (err) {
-              setToastMsg(err instanceof Error ? err.message : "Export failed. Please try again.");
-            }
+  const body = (
+    <>
+      {failure && failure.kind !== "cancelled" && (
+        failure.kind === "forbidden"
+          ? <ForbiddenPanel message={failure.message} />
+          : <ErrorPanel title="This report could not be loaded" message={failure.message} onRetry={() => void sectionQuery.refetch()} />
+      )}
+      {section === "overview" && (
+        <ReportOverview sources={overviewSources} userId={userId} params={requestParams} />
+      )}
+      {reportSection && !envelope && !failure && <LoadingSkeleton rows={8} label={`Loading ${SECTION_LABELS[reportSection]}`} />}
+      {reportSection && envelope && !failure && (
+        <SectionView
+          section={reportSection}
+          data={envelope.data as DashboardSectionDataMap[typeof reportSection]}
+          links={links}
+          groupBy={groupBy}
+          onGroupBy={setGroupBy}
+          onPerson={onPerson}
+          onCompany={onCompany}
+          onDrill={setDrill}
+          view={view}
+          onView={setView}
+          canFilter={access.filters}
+          visualGrouping={reportSection === "leads-followup" || reportSection === "activity" ? { userId, params: requestParams, pageGroupBy: groupBy, chosen: visualGroupings, onChange: setVisualGroupBy } : undefined}
+          overview={{
+            boardFilters: { departmentId: filters.departmentId, personId: filters.personId, companyKey: filters.companyKey },
+            userId,
+            personName: optionsQuery.data?.people.find((person) => person.id === filters.personId)?.name
+              ?? optionsQuery.data?.departments.find((department) => department.id === filters.departmentId)?.name
+              ?? "your scope",
+            canComplete: (entitlement?.actions ?? []).includes("followups.manage"),
           }}
         />
       )}
-      {showShareModal && (
-        <ShareModal
-          onClose={() => setShowShareModal(false)}
-          onShare={async (action) => {
-            const artifact = buildDashboardArtifact();
-            if (!artifact) {
-              setToastMsg("Dashboard data is still loading.");
-              return;
-            }
-
-            try {
-              const result = await createSharePackage(action, artifact);
-              logAction({
-                type: "ShareDashboard",
-                ...action,
-                dashboardMode,
-                token: result.token,
-                fileName: result.fileName,
-              });
-              setToastMsg(
-                result.copied
-                  ? `${result.fileName} downloaded and copied.`
-                  : `${result.fileName} downloaded.`,
-              );
-            } catch {
-              setToastMsg("Share failed. Please try again.");
-            }
-          }}
-        />
-      )}
-      {toastMsg && <Toast message={toastMsg} onClose={() => setToastMsg(null)} />}
-    </div>
+    </>
   );
+
+  return (
+    <main className={styles.workspace}>
+      <header className={styles.hero}>
+        <div className={styles.heroTop}>
+          <div className={styles.heroTitle}>
+            <p className={styles.eyebrow}>Sales CRM</p>
+            <h1 className={styles.title}>Sales Analytics</h1>
+            <p className={styles.shareStatus} role={shareMessage && !shareMessage.ok ? "alert" : "status"}>{shareMessage?.text ?? ""}</p>
+            <p className={styles.asOf} aria-live="polite">
+              {section === "overview" ? "Each summary uses the same scope and filters as its report" : asOf ? `Data as of ${asOf}` : "Loading the latest data…"}
+              {access.filters ? "" : " · Your own leads and work, all time"}
+            </p>
+          </div>
+          {/* The tabs, then Share immediately after the last tab. */}
+          <div className={`${styles.heroNav} ${tabs ? "" : styles.heroNavSolo}`}>
+            {tabs && <SectionTabs sections={access.sections} active={section} onSelect={setSection} />}
+            <button type="button" className={`${styles.heroButton} ${styles.heroShare}`} onClick={() => void copyLink()}><Link2 size={16} aria-hidden="true" /> Share</button>
+          </div>
+        </div>
+        {access.filters && (
+          <FilterBar filters={filters} options={optionsQuery.data ?? null} loading={optionsQuery.isPending} onChange={setFilters} onReset={() => navigate(resetFilters(current()))} showReset={showReset} self={section === "dashboard" || section === "leads-followup" ? { id: userId, name: userName } : undefined} />
+        )}
+        {/* The KPI cards are drawn here for everyone (2026-12-02: the personal Dashboard too, not only the report viewers). */}
+        <div ref={setHeroKpis} className={styles.heroKpis} data-testid="hero-kpis" />
+      </header>
+
+      <HeroSlotProvider target={heroKpis}>{body}</HeroSlotProvider>
+
+      {drill && allowed && <RecordsDialog request={drill} params={filters} userId={userId} canOpenLeads={links.leads} onClose={() => setDrill(null)} />}
+    </main>
+  );
+}
+
+/** Fallback copy for browsers or embedded views that refuse the async clipboard: select the text and copy it. Throws if that fails too. */
+function copyWithSelection(text: string) {
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.setAttribute("readonly", "");
+  field.style.position = "fixed";
+  field.style.opacity = "0";
+  document.body.appendChild(field);
+  field.select();
+  const copied = document.execCommand("copy");
+  field.remove();
+  if (!copied) throw new Error("copy refused");
 }

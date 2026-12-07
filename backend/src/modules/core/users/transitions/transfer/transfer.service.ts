@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional, forwardRef, Inject } from '@nestjs/common';
+import { DepartmentMembershipSyncService } from '../../../hierarchy/department-membership-sync.service';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../../../../prisma/prisma.service';
 import { TVAService } from '../../../../../common/services/tva.service';
@@ -17,6 +18,7 @@ import {
   requireText, TRANSITION_CODE, TransitionActor,
 } from '../transitions-codes';
 import { adminIds, hrIds, notifyMany, resolveDepartmentManager, resolveTeamLead } from '../transition-support';
+import { viewDepartmentOf } from '../../../../../common/services/view-scope';
 import { companyDayStartAt, dayActivity, gatherTransferState, permissionDelta, TransferPlan, TransferState, transferFingerprint } from './transfer-state';
 
 type Tx = any;
@@ -43,7 +45,8 @@ interface Applied {
  * Department, role, profile, hierarchy and routing change in ONE commit at the
  * same day boundary, so there is never a mixed new-department/old-profile
  * interval. UserDepartmentMembership, UserRoleAssignment and Team/TeamMember
- * are read for the preview only and never written (Phase 4.5 boundary).
+ * are read for the preview only. The ONE exception is the department-membership / primary role-assignment projection, which a
+ * completed transfer now aligns with the new department in the same commit (DepartmentMembershipSyncService).
  */
 @Injectable()
 export class TransferService {
@@ -56,6 +59,7 @@ export class TransferService {
     @Optional() @Inject(forwardRef(() => NotificationEventService)) private readonly notifier?: NotificationEventService,
     @Optional() private readonly setupIssues?: UserSetupIssuesService,
     @Optional() private readonly gateway?: EventsGateway,
+    @Optional() private membershipSync?: DepartmentMembershipSyncService,
   ) {}
 
   private tz() {
@@ -282,6 +286,12 @@ export class TransferService {
       // this does not touch WorkSession, punches, breaks or attendance history.
       data: { departmentId: plan.toDepartmentId ?? null, roleId: plan.toRoleId, sessionsRevokedAt: now },
     });
+    // The organisation projection follows the department in the same commit (Phase 4.5's "never written" boundary is lifted for
+    // this one invariant). Writes and audits nothing when it already matches; a failure rolls the whole transfer back.
+    if (plan.toDepartmentId) {
+      if (!this.membershipSync) this.membershipSync = new DepartmentMembershipSyncService();
+      await this.membershipSync.sync(tx, userId, { actorId, operation: 'TRANSFER_COMPLETED', reason: 'Department membership aligned by a completed transfer.' });
+    }
 
     // Attendance profile: close at effectiveOn - 1, open from effectiveOn.
     let profileAction = 'NONE';
@@ -520,6 +530,9 @@ export class TransferService {
     const where: any = status
       ? { status: { in: status } }
       : { OR: [{ status: { in: ['SCHEDULED', 'REVIEW_REQUIRED'] } }, { status: 'COMPLETED', impacts: { some: { reviewStatus: 'PENDING_REVIEW' } } }] };
+    // Admin's top-bar department: transfers into or out of it.
+    const viewDept = viewDepartmentOf({ role: actor.roleName, viewDepartmentId: actor.viewDepartmentId });
+    if (viewDept) where.AND = [{ OR: [{ fromDepartmentId: viewDept }, { toDepartmentId: viewDept }] }];
     const [total, rows] = await Promise.all([
       this.prisma.departmentTransfer.count({ where }),
       this.prisma.departmentTransfer.findMany({ where, orderBy: [{ effectiveAt: 'desc' }, { id: 'asc' }], skip: (page - 1) * take, take, select: { id: true } }),

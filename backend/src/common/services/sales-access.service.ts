@@ -3,6 +3,141 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ROLES } from '../../shared/constants/roles';
 import { AccessPolicyService } from './access-policy.service';
 
+/**
+ * Sales CRM record scope (WP-02). The level and its department/team ids come
+ * only from the entitlement snapshot SalesCrmAccessGuard put on the request;
+ * nothing here reads authority from a request body. The pure builders below
+ * take already-resolved user ids so every branch is unit-testable; the
+ * service methods resolve team and department membership from Apex data.
+ */
+
+export type CrmScopeLevel = 'COMPANY' | 'DEPARTMENT' | 'TEAM' | 'OWN';
+
+export interface ResolvedCrmScope {
+  level: CrmScopeLevel;
+  /** DEPARTMENT: the scope departments. */
+  departmentIds: string[];
+  /**
+   * TEAM: members and team leads of the scope teams, plus the actor.
+   * DEPARTMENT: users whose Apex department is a scope department, plus the actor.
+   * COMPANY / OWN: the actor only.
+   */
+  userIds: string[];
+}
+
+export interface LeadAccessGrantRecord {
+  leadId: string;
+  userId: string;
+  revokedAt: Date | null;
+  expiresAt?: Date | null;
+}
+
+/** [start, end) of an Asia/Kolkata calendar day given as YYYY-MM-DD; null when the value is not a real date. */
+export function kolkataDayRange(day: string): { gte: Date; lt: Date } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const start = new Date(`${day}T00:00:00+05:30`);
+  if (Number.isNaN(start.getTime())) return null;
+  // Reject impossible dates that Date silently rolls over (2026-02-31).
+  if (new Date(start.getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10) !== day) return null;
+  return { gte: start, lt: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
+}
+
+/** Nothing matches: the shape every builder returns when it must fail closed. */
+export const NO_RECORDS = { id: { in: [] as string[] } };
+
+/** Former-owner grants still in force for this user (source LeadAccessGrant: revokedAt null). */
+export function activeGrantLeadIds(grants: LeadAccessGrantRecord[], userId: string, now: Date): string[] {
+  return [...new Set(grants
+    .filter((g) => g.userId === userId && !g.revokedAt && (!g.expiresAt || g.expiresAt.getTime() > now.getTime()))
+    .map((g) => g.leadId))];
+}
+
+function or(clauses: any[]): any {
+  const parts = clauses.filter((c) => c && Object.keys(c).length > 0);
+  if (parts.length === 0) return NO_RECORDS;
+  return parts.length === 1 ? parts[0] : { OR: parts };
+}
+
+/**
+ * Lead scope. COMPANY: everything; DEPARTMENT: own or a scope department;
+ * TEAM: owner is a scope-team member or its team lead; OWN: own. A live
+ * former-owner grant adds that lead at every level below COMPANY.
+ */
+export function leadScopeWhere(userId: string, scope: ResolvedCrmScope, grantedLeadIds: string[] = []): any {
+  if (scope.level === 'COMPANY') return {};
+  const granted = grantedLeadIds.length ? [{ id: { in: grantedLeadIds } }] : [];
+  if (scope.level === 'DEPARTMENT' && scope.departmentIds.length) {
+    return or([{ ownerId: userId }, { departmentId: { in: scope.departmentIds } }, ...granted]);
+  }
+  if (scope.level === 'TEAM' && scope.userIds.length) {
+    return or([{ ownerId: { in: [...new Set([userId, ...scope.userIds])] } }, ...granted]);
+  }
+  return or([{ ownerId: userId }, ...granted]);
+}
+
+/** Activities, follow-ups, notes and deals inherit the parent lead's scope. */
+export function leadChildScopeWhere(userId: string, scope: ResolvedCrmScope, grantedLeadIds: string[] = []): any {
+  const lead = leadScopeWhere(userId, scope, grantedLeadIds);
+  return Object.keys(lead).length ? { lead } : {};
+}
+
+/**
+ * The actor columns a requirement is scoped over (source PipelineAccessService:
+ * owner, creator, sourcing lead, and the linked lead's owner). createdById and
+ * sourcingLeadId arrive on the Apex Requirement model in WP-06; callers pass
+ * the columns that exist until then.
+ */
+export const REQUIREMENT_ACTOR_FIELDS = ['ownerId', 'createdById', 'sourcingLeadId'] as const;
+
+export function requirementScopeWhere(userId: string, scope: ResolvedCrmScope, fields: readonly string[] = REQUIREMENT_ACTOR_FIELDS): any {
+  if (scope.level === 'COMPANY') return {};
+  const ids = scope.level === 'OWN' ? [userId] : [...new Set([userId, ...scope.userIds])];
+  const match = ids.length === 1 ? ids[0] : { in: ids };
+  const clauses: any[] = fields.map((f) => ({ [f]: match }));
+  clauses.push({ lead: { ownerId: match } });
+  if (scope.level === 'DEPARTMENT' && scope.departmentIds.length) clauses.push({ lead: { departmentId: { in: scope.departmentIds } } });
+  return or(clauses);
+}
+
+/**
+ * Master data (clients, contacts, trainers, vendors, service lines): anyone
+ * holding the view action reads company-wide (source DatabaseService). A
+ * change needs COMPANY scope, ownership, or the owner inside the actor's
+ * DEPARTMENT or TEAM scope (source assertCanMutate). Ownerless records are
+ * changeable only with COMPANY scope.
+ */
+export function canMutateMasterRecord(userId: string, scope: ResolvedCrmScope, owner: { id: string; departmentId: string | null } | null): boolean {
+  if (scope.level === 'COMPANY') return true;
+  if (!owner) return false;
+  if (owner.id === userId) return true;
+  if (scope.level === 'DEPARTMENT') return Boolean(owner.departmentId && scope.departmentIds.includes(owner.departmentId));
+  if (scope.level === 'TEAM') return scope.userIds.includes(owner.id);
+  return false;
+}
+
+/**
+ * The source's role-based audit ladder (audit.view.*): Admin/Super Admin COMPANY, Manager DEPARTMENT, Team Lead TEAM,
+ * everyone else OWN. Kept as a reference for parity tests only: since WP-18 (D7) audit scope comes from the entitlement
+ * scope (see SalesAccessService.resolveAuditScope), never from a role name.
+ */
+export function auditScopeLevel(roleName: string): CrmScopeLevel {
+  if (roleName === ROLES.SUPER_ADMIN || roleName === ROLES.ADMIN) return 'COMPANY';
+  if (roleName === ROLES.MANAGER) return 'DEPARTMENT';
+  if (roleName === ROLES.TEAM_LEAD) return 'TEAM';
+  return 'OWN';
+}
+
+export function auditScopeWhere(userId: string, scope: ResolvedCrmScope, actorField = 'userId'): any {
+  if (scope.level === 'COMPANY') return {};
+  const ids = scope.level === 'OWN' ? [userId] : [...new Set([userId, ...scope.userIds])];
+  return { [actorField]: ids.length === 1 ? ids[0] : { in: ids } };
+}
+
+/** Notifications are only ever the target user's own. */
+export function notificationScopeWhere(userId: string, targetField = 'targetUserId'): any {
+  return { [targetField]: userId };
+}
+
 @Injectable()
 export class SalesAccessService {
   constructor(
@@ -10,18 +145,79 @@ export class SalesAccessService {
     private access: AccessPolicyService,
   ) {}
 
-  async buildLeadWhereForUser(filters: any = {}, user?: any): Promise<any> {
-    const filterWhere = this.buildFilterWhere(filters);
-    const scopeWhere = await this.buildScope(user);
-    return this.andWhere(filterWhere, scopeWhere);
+  /**
+   * SHARED LEAD DIRECTORY (read only). Every ACTIVE Sales CRM member holding `leads.view` sees every active, non-archived lead,
+   * whatever the owner and whatever their OWN / TEAM / DEPARTMENT scope. Only the ordinary filters and the contact-search
+   * protection (see buildFilterWhere) apply. It fails closed without a valid entitlement from the guard that holds `leads.view`.
+   *
+   * It must feed ONLY the Leads-page list and the shared detail. Every change and every child resource keeps the scope-aware
+   * `buildLeadWhereForUser` / `findAccessibleLead` below, and response mappers still redact contact, money and sensitive text.
+   */
+  async buildLeadReadWhereForUser(filters: any = {}, user?: any): Promise<any> {
+    const entitlement = this.entitlementFor(user);
+    if (!entitlement || !(entitlement.actions ?? []).includes('leads.view')) return NO_RECORDS;
+    return this.andWhere(this.buildFilterWhere(filters, user), { deletedAt: null });
   }
 
-  async findAccessibleLead(id: string, user: any, include?: any): Promise<any> {
-    const existing = await this.prisma.lead.findUnique({ where: { id }, select: { id: true } });
-    if (!existing) throw new NotFoundException('Lead not found');
+  /** A lead in the shared directory (read only). Missing, archived or no `leads.view` entitlement answers 404. */
+  async findDirectoryLead(id: string, user: any, include?: any): Promise<any> {
+    const where = await this.buildLeadReadWhereForUser({}, user);
+    const allowed = await this.prisma.lead.count({ where: this.andWhere({ id }, where) });
+    if (!allowed) throw new NotFoundException('Lead not found');
+    return this.prisma.lead.findUnique({ where: { id }, include });
+  }
+
+  /**
+   * Of these lead ids, the ones inside the caller's operational (mutation) scope: `record` includes former-owner grants,
+   * `write` does not. Used to mark shared rows the caller can read but not work.
+   */
+  async leadScopeFlags(ids: string[], user: any): Promise<{ record: Set<string>; write: Set<string> }> {
+    if (!ids.length) return { record: new Set(), write: new Set() };
+    const [record, write] = await Promise.all([
+      this.buildLeadWhereForUser({}, user),
+      this.buildLeadWhereForUser({}, user, { includeGrants: false }),
+    ]);
+    const [r, w] = await Promise.all([
+      this.prisma.lead.findMany({ where: this.andWhere({ id: { in: ids } }, record), select: { id: true } }),
+      this.prisma.lead.findMany({ where: this.andWhere({ id: { in: ids } }, write), select: { id: true } }),
+    ]);
+    return { record: new Set(r.map((x: any) => x.id)), write: new Set(w.map((x: any) => x.id)) };
+  }
+
+  /**
+   * MUTATION / OPERATIONAL scope (every write path, child resource, deal, requirement, dashboard and analytics caller).
+   * Leads the caller may reach: filters AND record scope AND not archived.
+   * `includeGrants: false` drops live former-owner grants, which give
+   * read-only access (used by every write path).
+   */
+  async buildLeadWhereForUser(filters: any = {}, user?: any, options: { includeGrants?: boolean; archived?: boolean } = {}): Promise<any> {
+    const filterWhere = this.buildFilterWhere(filters, user);
+    const scopeWhere = await this.buildScope(user, options.includeGrants !== false);
+    // `archived` is only for the administrator's read-only Archived Leads list; every other caller keeps the active-only rule.
+    return this.andWhere(filterWhere, scopeWhere, options.archived ? { deletedAt: { not: null } } : { deletedAt: null });
+  }
+
+  /**
+   * A lead the caller may see. Out of scope reads answer 404 (the record's
+   * existence is not revealed); writes answer 403 so the caller knows it is a
+   * permission problem.
+   */
+  async findAccessibleLead(id: string, user: any, include?: any, intent: 'read' | 'write' = 'write'): Promise<any> {
+    const existing = await this.prisma.lead.findUnique({ where: { id }, select: { id: true, deletedAt: true } });
+    // Archived leads are gone for everyone (read and write alike).
+    if (!existing || existing.deletedAt) throw new NotFoundException('Lead not found');
     const where = await this.buildLeadWhereForUser({}, user);
     const allowed = await this.prisma.lead.count({ where: this.andWhere({ id }, where) });
-    if (!allowed) throw new ForbiddenException('You do not have permission to view this lead');
+    if (!allowed) {
+      if (intent === 'read') throw new NotFoundException('Lead not found');
+      throw new ForbiddenException('You do not have permission to change this lead');
+    }
+    if (intent === 'write') {
+      // A former owner reaches the lead only through a grant, which is read-only.
+      const withoutGrants = await this.buildLeadWhereForUser({}, user, { includeGrants: false });
+      const writable = await this.prisma.lead.count({ where: this.andWhere({ id }, withoutGrants) });
+      if (!writable) throw new ForbiddenException('Former-owner access is read-only');
+    }
     return this.prisma.lead.findUnique({ where: { id }, include });
   }
 
@@ -53,22 +249,78 @@ export class SalesAccessService {
     }
   }
 
-  private buildFilterWhere(filters: any): any {
+  /** Requirement `where` for the caller; fails closed without a valid entitlement. */
+  async buildRequirementWhere(user: any, fields: readonly string[] = REQUIREMENT_ACTOR_FIELDS): Promise<any> {
+    const resolved = await this.resolveScope(user);
+    if (!resolved) return NO_RECORDS;
+    return requirementScopeWhere(user.id, resolved, fields);
+  }
+
+  /** 403 unless the caller may change a master-data record with this owner. */
+  async buildMasterMutationCheck(user: any, record: { ownerId?: string | null }): Promise<void> {
+    const resolved = await this.resolveScope(user);
+    const owner = record.ownerId
+      ? await this.prisma.user.findUnique({ where: { id: record.ownerId }, select: { id: true, departmentId: true } })
+      : null;
+    if (!resolved || !canMutateMasterRecord(user.id, resolved, owner)) {
+      throw new ForbiddenException('This record is outside your Sales CRM scope');
+    }
+  }
+
+  /**
+   * Audit `where` for the caller; requires crm.audit.view. Since WP-18 (D7) the level comes from the evaluated entitlement
+   * scope, so a scope override applies and no role name is consulted.
+   */
+  async buildAuditWhere(user: any, actorField = 'userId'): Promise<any> {
+    const resolved = await this.resolveAuditScope(user);
+    return resolved ? auditScopeWhere(user.id, resolved, actorField) : NO_RECORDS;
+  }
+
+  /** The caller's audit scope (level and the people it covers), or null without a valid entitlement holding crm.audit.view. */
+  async resolveAuditScope(user: any): Promise<ResolvedCrmScope | null> {
+    const entitlement = this.entitlementFor(user);
+    if (!entitlement || !entitlement.actions?.includes('crm.audit.view')) return null;
+    return this.resolveScope(user, true);
+  }
+
+  private buildFilterWhere(filters: any, user?: any): any {
     const where: any = {};
     if (filters.search) {
+      const term = String(filters.search);
+      const contains = { contains: term, mode: 'insensitive' };
+      // Contact fields are searchable only where the caller may see them (Admin,
+      // an explicit leads.contact.view grant, or their own leads), so search
+      // cannot be used to probe hidden emails or phone numbers.
+      const entitlement = user?.salesCrmEntitlement;
+      const canSearchAllContacts = this.access.isAdmin(user) || Boolean(entitlement?.actions?.includes('leads.contact.view'));
+      const contactFields = [{ email: contains }, { phone: contains }, { alternatePhone: contains }];
       where.OR = [
-        { company: { contains: filters.search, mode: 'insensitive' } },
-        { poc: { contains: filters.search, mode: 'insensitive' } },
-        { email: { contains: filters.search, mode: 'insensitive' } },
-        { phone: { contains: filters.search, mode: 'insensitive' } },
+        { company: contains },
+        { poc: contains },
+        { location: contains },
+        ...(canSearchAllContacts ? contactFields : user?.id ? contactFields.map((field) => ({ AND: [{ ownerId: user.id }, field] })) : []),
       ];
     }
+    if (filters.scope === 'personal' && user?.id) where.ownerId = user.id;
+    if (filters.overdueOnly && user?.id) {
+      where.ownerId = user.id;
+      where.followups = { some: { status: 'Pending', dueAt: { lte: new Date(Date.now() - 5 * 60_000) } } };
+    }
     if (filters.leadStage) where.leadStage = filters.leadStage;
+    // A funnel group (several exact stages); ignored when a single stage is also chosen.
+    if (!filters.leadStage && Array.isArray(filters.leadStages) && filters.leadStages.length) where.leadStage = { in: filters.leadStages };
+    // One lead (the "needs attention" alert link).
+    if (filters.leadId) where.id = filters.leadId;
     if (filters.leadSource) where.leadSource = filters.leadSource;
     if (filters.priority) where.priority = filters.priority;
     if (filters.ownerId) where.ownerId = filters.ownerId;
     if (filters.departmentId) where.departmentId = filters.departmentId;
-    if (filters.dateFrom || filters.dateTo) {
+    // The Leads page "Created date" filter: one Asia/Kolkata calendar day (the workspace time zone).
+    if (filters.createdOn) {
+      const day = kolkataDayRange(String(filters.createdOn));
+      if (day) where.createdAt = day;
+      else where.id = { in: [] }; // not a real calendar day: nothing matches
+    } else if (filters.dateFrom || filters.dateTo) {
       where.createdAt = {};
       if (filters.dateFrom) where.createdAt.gte = new Date(filters.dateFrom);
       if (filters.dateTo) where.createdAt.lte = new Date(filters.dateTo);
@@ -76,17 +328,87 @@ export class SalesAccessService {
     return where;
   }
 
-  private async buildScope(user?: any): Promise<any> {
-    if (!user) return {};
-    const roleName = this.access.roleName(user);
-    if (this.access.isAdmin(user)) return {};
-    if ([ROLES.MANAGER, ROLES.TEAM_LEAD].includes(roleName as any)) {
-      const deptIds = await this.access.managedDepartmentIds(user);
-      const scopedOr: any[] = [{ ownerId: user.id }];
-      if (deptIds.length > 0) scopedOr.push({ departmentId: { in: deptIds } });
-      return { OR: scopedOr };
+  /**
+   * Record scope comes only from the Sales CRM entitlement snapshot that
+   * SalesCrmAccessGuard evaluated for this request (SalesCrmAuthorizationService).
+   * No snapshot means the call did not pass the guard: fail closed.
+   */
+  private async buildScope(user?: any, includeGrants = true): Promise<any> {
+    // Leads carry their owner department, so DEPARTMENT scope needs no member lookup.
+    const resolved = await this.resolveScope(user, false);
+    if (!resolved) return NO_RECORDS;
+    if (resolved.level === 'COMPANY') return {};
+    return leadScopeWhere(user.id, resolved, includeGrants ? await this.activeLeadGrantIds(user.id) : []);
+  }
+
+  /**
+   * Leads shared with this user through a live former-owner grant
+   * (SalesCrmLeadAccessGrant, WP-05). The grant gives read access at every
+   * scope level below COMPANY; write paths ignore it.
+   */
+  protected async activeLeadGrantIds(userId: string): Promise<string[]> {
+    const grants = await this.prisma.salesCrmLeadAccessGrant.findMany({
+      where: { userId, revokedAt: null },
+      select: { leadId: true, userId: true, revokedAt: true },
+    });
+    return activeGrantLeadIds(
+      grants.map((grant) => ({ leadId: grant.leadId, userId: grant.userId as string, revokedAt: grant.revokedAt })),
+      userId,
+      new Date(),
+    );
+  }
+
+  /**
+   * The caller's effective record scope from the evaluated entitlement, with the people it covers (null when the call did not pass
+   * the Sales CRM guard). Read-only views, such as Analytics, use it to decide which people's work they may total.
+   */
+  async resolveEffectiveScope(user: any): Promise<ResolvedCrmScope | null> {
+    return this.resolveScope(user, true);
+  }
+
+  private entitlementFor(user: any): any | null {
+    const entitlement = user?.salesCrmEntitlement;
+    if (!user?.id || !entitlement?.hasWorkspaceAccess || entitlement.userId !== user.id) return null;
+    return entitlement;
+  }
+
+  private async resolveScope(user: any, departmentUsers = true): Promise<ResolvedCrmScope | null> {
+    const entitlement = this.entitlementFor(user);
+    if (!entitlement) return null;
+    const scope = entitlement.scope ?? { level: 'OWN', departmentIds: [], teamIds: [] };
+    return this.resolveIds(user.id, { level: scope.level, departmentIds: scope.departmentIds ?? [], teamIds: scope.teamIds ?? [] }, departmentUsers);
+  }
+
+  private async resolveIds(userId: string, scope: { level: CrmScopeLevel; departmentIds: string[]; teamIds: string[] }, departmentUsers = true): Promise<ResolvedCrmScope> {
+    if (scope.level === 'TEAM' && scope.teamIds.length) {
+      const [members, teams] = await Promise.all([
+        this.prisma.teamMember.findMany({ where: { teamId: { in: scope.teamIds }, team: { isActive: true } }, select: { userId: true } }),
+        this.prisma.team.findMany({ where: { id: { in: scope.teamIds }, isActive: true }, select: { teamLeadId: true } }),
+      ]);
+      const ids = await this.activeMembersOnly(userId, [userId, ...members.map((m) => m.userId), ...(teams.map((t) => t.teamLeadId).filter(Boolean) as string[])]);
+      return { level: 'TEAM', departmentIds: [], userIds: ids };
     }
-    return { ownerId: user.id };
+    if (scope.level === 'DEPARTMENT' && scope.departmentIds.length) {
+      if (!departmentUsers) return { level: 'DEPARTMENT', departmentIds: scope.departmentIds, userIds: [userId] };
+      // Members only. A member's CRM department (when set) decides where they sit for CRM scope; otherwise their Apex department does.
+      const inDept = { in: scope.departmentIds };
+      const users = await this.prisma.user.findMany({
+        where: { salesCrmMember: { is: { state: 'ACTIVE', OR: [{ departmentId: inDept }, { departmentId: null, user: { departmentId: inDept } }] } } },
+        select: { id: true },
+      });
+      return { level: 'DEPARTMENT', departmentIds: scope.departmentIds, userIds: [...new Set([userId, ...users.map((u) => u.id)])] };
+    }
+    if (scope.level === 'COMPANY') return { level: 'COMPANY', departmentIds: [], userIds: [userId] };
+    // TEAM or DEPARTMENT with no ids, and OWN: own records only.
+    return { level: 'OWN', departmentIds: [], userIds: [userId] };
+  }
+
+  /** Keeps the caller (already entitled, so already a member) and every other ACTIVE CRM member in the list. */
+  private async activeMembersOnly(callerId: string, ids: string[]): Promise<string[]> {
+    const unique = [...new Set(ids)];
+    const rows = await this.prisma.user.findMany({ where: { id: { in: unique }, salesCrmMember: { is: { state: 'ACTIVE' } } }, select: { id: true } });
+    const active = new Set(rows.map((row) => row.id));
+    return unique.filter((id) => id === callerId || active.has(id));
   }
 
   private async isLeadInUserScope(user: any, lead: any): Promise<boolean> {

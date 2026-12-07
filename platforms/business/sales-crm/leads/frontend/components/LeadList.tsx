@@ -2,24 +2,45 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Lead, LeadStage, Role, ColumnConfig, useAuth, isContactFieldVisible, MOCK_USERS, ROLE_LABELS, logAction, isSalesLeadsBackendEnabled } from "@apex/sales-crm-shared";
-import { salesCrmLeadsApi } from "@apex/sales-crm-shared/api";
-import { MoreVertical, Mail, Phone, PlusCircle, UserCog } from "lucide-react";
+import { Lead, LeadStage, ColumnConfig, useAuth, classifyCrmError } from "@apex/sales-crm-shared";
+import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { MoreVertical, Mail, Phone, PhoneCall, PlusCircle, UserCog, MessageSquare, Archive } from "lucide-react";
+import CallActionModal, { CallData } from "./CallActionModal";
+import MessageComposer from "./MessageComposer";
+import ArchiveLeadDialog from "./ArchiveLeadDialog";
+import { buildCallLogBody } from "../api/lead-actions";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
+import ProtectedValue from "./ProtectedValue";
 
 interface LeadListProps {
   leads: Lead[];
   columns: ColumnConfig[];
   onSelectLead: (leadId: string) => void;
-  onUpdateLead: (lead: Lead) => void;
-  userRole: Role;
+  /** After a change to one lead. `serverRow` is the server's list row for it when the mutation returned one. */
+  onUpdateLead: (lead: Lead, serverRow?: unknown) => void;
   canBulkManage: boolean;
   selectedIds: string[];
   onToggleSelect: (leadId: string) => void;
   onToggleSelectAll: () => void;
   onQuickAddActivity: (leadId: string) => void;
-  assignableUsers?: { id: string; name: string; role: Role }[];
+  /** People a lead can be handed to (WP-10a); empty when the signed-in person may not reassign. */
+  assignableUsers?: { id: string; name: string }[];
+  /**
+   * Archives one lead through the page's single archive mutation (the same one the lead page uses). The row menu offers
+   * "Archive Lead" only when the person has leads.delete and this is supplied; the server decides again.
+   */
+  onArchiveLead?: (leadId: string) => void | Promise<void>;
+}
+
+/**
+ * Where the row menu is drawn. The CRM's spacing and colour tokens (--space-*, --color-*) and its light/dark theme live on the
+ * .salesCrmRoot wrapper, so a menu portaled to <body> sits outside them: its padding collapses to 0 and its surface goes
+ * transparent. It is portaled into the CRM root instead (position: fixed keeps it out of the table's overflow). Without a
+ * CRM root (an isolated render) it falls back to <body>.
+ */
+function popoverRoot(): HTMLElement {
+  return document.querySelector<HTMLElement>("[data-salescrm-theme]") ?? document.body;
 }
 
 export default function LeadList({
@@ -27,18 +48,20 @@ export default function LeadList({
   columns,
   onSelectLead,
   onUpdateLead,
-  userRole,
   canBulkManage,
   selectedIds,
   onToggleSelect,
   onToggleSelectAll,
   onQuickAddActivity,
   assignableUsers,
+  onArchiveLead,
 }: LeadListProps) {
   const { user } = useAuth();
-  const currentUserId = user?.id || "";
-  const backendEnabled = isSalesLeadsBackendEnabled();
-  const ownerDirectory = assignableUsers ?? MOCK_USERS;
+  const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
+  const ownerChoices = assignableUsers ?? [];
+  const [callLead, setCallLead] = useState<Lead | null>(null);
+  const [messageLead, setMessageLead] = useState<Lead | null>(null);
+  const [archiveLead, setArchiveLead] = useState<Lead | null>(null);
 
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [ownerChangeId, setOwnerChangeId] = useState<string | null>(null);
@@ -77,13 +100,12 @@ export default function LeadList({
   const isAllSelected = leads.length > 0 && selectedIds.length === leads.length;
   const visibleColumns = columns.filter((c) => c.visible);
 
-  const canActOnLead = (leadOwnerId: string) => {
-    if (
-      [Role.SUPERADMIN, Role.ADMIN, Role.MANAGER].includes(userRole)
-    )
-      return true;
-    return leadOwnerId === currentUserId;
-  };
+  // What the server says the person may do with this lead (lead.access); the server checks again on every request.
+  const canWriteLead = (lead: Lead) => Boolean(lead.access?.canEdit);
+  const canSeeContact = (lead: Lead) => Boolean(lead.access?.canViewContact);
+  // Archiving is administrator-only on the server (leads.delete); the menu item is a convenience, not the check.
+  const canArchive = actions.includes("leads.delete") && Boolean(onArchiveLead);
+  const canChangeOwner = (lead: Lead) => actions.includes("leads.reassign") && canWriteLead(lead) && !lead.access?.isFormerOwner && ownerChoices.length > 0;
 
   const closeAll = useCallback(() => {
     setOpenMenuId(null);
@@ -112,11 +134,14 @@ export default function LeadList({
   // Close on Escape key
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeAll();
+      if (e.key !== "Escape") return;
+      const openFor = openMenuId;
+      closeAll();
+      if (openFor) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-lead-actions="${CSS.escape(openFor)}"]`)?.focus());
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [closeAll]);
+  }, [closeAll, openMenuId]);
 
   // Close on scroll or resize
   useEffect(() => {
@@ -160,9 +185,26 @@ export default function LeadList({
         el.style.top = `${boundedTop}px`;
         el.style.left = `${boundedLeft}px`;
         el.style.opacity = "1";
+        // Keyboard users land on the first available action.
+        el.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
       }
     }
   }, [openMenuId, menuPos, ownerChangeId]);
+
+  /** Arrow keys, Home and End move between the menu's enabled actions; Tab leaves the menu (it closes on outside focus). */
+  const handleMenuKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled)"));
+    if (items.length === 0) return;
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    let next = -1;
+    if (event.key === "ArrowDown") next = at < 0 ? 0 : (at + 1) % items.length;
+    else if (event.key === "ArrowUp") next = at <= 0 ? items.length - 1 : at - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = items.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    items[next].focus();
+  };
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -188,20 +230,9 @@ export default function LeadList({
     setOpenMenuId(leadId);
     setOwnerChangeId(null);
 
-    logAction({
-      userId: user?.id || "system",
-      userName: user?.name || "System",
-      userRole: user?.role || "SYSTEM",
-      action: "action_menu_opened",
-      collection: "Leads",
-      entityId: leadId,
-      details: "Opened row action menu",
-      metadata: { leadId },
-    });
   };
 
   const handleEmail = (lead: Lead) => {
-    const ownerUser = ownerDirectory.find((u) => u.id === lead.leadOwner);
     const subject = encodeURIComponent(
       `SalesCRM follow-up - ${lead.company}`
     );
@@ -214,24 +245,6 @@ export default function LeadList({
     );
     const mailto = `mailto:${lead.email || ""}?subject=${subject}&body=${body}`;
 
-    logAction({
-      userId: user?.id || "system",
-      userName: user?.name || "System",
-      userRole: user?.role || "SYSTEM",
-      action: "email_clicked",
-      collection: "Leads",
-      entityId: lead.id,
-      details: `Initiated email to ${lead.company} POC`,
-      metadata: {
-        leadId: lead.id,
-        company: lead.company,
-        poc: lead.poc,
-        leadEmail: lead.email,
-        currentUserEmail: user?.email || "",
-        ownerId: lead.leadOwner,
-        ownerName: ownerUser?.name || lead.leadOwner,
-      },
-    });
 
     const anchor = document.createElement("a");
     anchor.href = mailto;
@@ -246,21 +259,6 @@ export default function LeadList({
       return;
     }
 
-    logAction({
-      userId: user?.id || "system",
-      userName: user?.name || "System",
-      userRole: user?.role || "SYSTEM",
-      action: "call_clicked",
-      collection: "Leads",
-      entityId: lead.id,
-      details: `Initiated call to ${lead.company} POC`,
-      metadata: {
-        leadId: lead.id,
-        company: lead.company,
-        poc: lead.poc,
-        ownerId: lead.leadOwner,
-      },
-    });
 
     const anchor = document.createElement("a");
     anchor.href = `tel:${lead.phone}`;
@@ -269,79 +267,39 @@ export default function LeadList({
   };
 
   const handleAddActivity = (lead: Lead) => {
-    logAction({
-      userId: user?.id || "system",
-      userName: user?.name || "System",
-      userRole: user?.role || "SYSTEM",
-      action: "add_activity_opened",
-      collection: "Leads",
-      entityId: lead.id,
-      details: `Opened add activity for ${lead.company}`,
-      metadata: { leadId: lead.id, company: lead.company },
-    });
     closeAll();
     onQuickAddActivity(lead.id);
   };
 
   const handleChangeOwner = async (lead: Lead, newOwnerId: string) => {
-    const prevOwner = ownerDirectory.find((u) => u.id === lead.leadOwner);
-    const newOwner = ownerDirectory.find((u) => u.id === newOwnerId);
-
-    if (backendEnabled) {
-      try {
-        await salesCrmLeadsApi.reassignOwner(lead.id, newOwnerId);
-      } catch (err: any) {
-        showToast(err?.message || "Failed to change owner.");
-        closeAll();
-        return;
-      }
+    const newOwner = ownerChoices.find((u) => u.id === newOwnerId);
+    let updated: unknown;
+    try {
+      updated = await salesCrmLeadsApi.reassignOwner(lead.id, newOwnerId);
+    } catch (err) {
+      showToast(classifyCrmError(err).message);
+      closeAll();
+      onUpdateLead(lead); // the owner list or the lead may have changed meanwhile
+      return;
     }
-
-    logAction({
-      userId: user?.id || "system",
-      userName: user?.name || "System",
-      userRole: user?.role || "SYSTEM",
-      action: "owner_change",
-      collection: "Leads",
-      entityId: lead.id,
-      details: `Changed owner of ${lead.company} from ${prevOwner?.name || lead.leadOwner} to ${newOwner?.name || newOwnerId}`,
-      metadata: {
-        leadId: lead.id,
-        company: lead.company,
-        previousOwnerId: lead.leadOwner,
-        previousOwnerName: prevOwner?.name || lead.leadOwner,
-        newOwnerId,
-        newOwnerName: newOwner?.name || newOwnerId,
-        changedByUserId: user?.id || "system",
-        changedByUserName: user?.name || "System",
-        changedByRole: user?.role || "SYSTEM",
-      },
-    });
-
-    onUpdateLead({ ...lead, leadOwner: newOwnerId });
-    showToast(`Owner changed to ${newOwner?.name || newOwnerId}`);
+    onUpdateLead({ ...lead, leadOwner: newOwnerId }, updated); // the canonical row, redacted for this viewer by the server
+    showToast(`Owner changed to ${newOwner?.name || "the selected person"}`);
     closeAll();
   };
 
-  const getOwnerDisplay = (ownerId: string) => {
-    const owner = ownerDirectory.find((u) => u.id === ownerId);
-    if (!owner) return <span>{ownerId}</span>;
-    return (
-      <div>
-        <div className={styles["lead-font-medium"]}>{owner.name}</div>
-        <div className={`${styles["lead-text-muted"]} ${styles["lead-text-sm"]}`}>
-          {ROLE_LABELS[owner.role] || owner.role}
-        </div>
-      </div>
-    );
+  const handleLogCall = async (call: CallData, idempotencyKey: string) => {
+    if (!callLead) return;
+    await salesCrmLeadsApi.logCall(callLead.id, buildCallLogBody(call), idempotencyKey);
+    onUpdateLead(callLead);
+  };
+
+  const getOwnerDisplay = (lead: Lead) => {
+    const name = lead.leadOwnerName || ownerChoices.find((u) => u.id === lead.leadOwner)?.name || lead.leadOwner;
+    return <span className={styles["lead-font-medium"]}>{name || "-"}</span>;
   };
 
   const renderCellContent = (lead: Lead, col: ColumnConfig) => {
-    const canViewContacts = isContactFieldVisible(
-      userRole,
-      lead.leadOwner,
-      currentUserId
-    );
+    const canViewContacts = canSeeContact(lead);
 
     if (col.isCustom) {
       return lead.customFields && lead.customFields[col.id]
@@ -351,7 +309,7 @@ export default function LeadList({
 
     switch (col.id) {
       case "leadOwner":
-        return getOwnerDisplay(lead.leadOwner);
+        return getOwnerDisplay(lead);
       case "company":
         return (
           <>
@@ -374,10 +332,10 @@ export default function LeadList({
         return (
           <>
             <span className={styles["lead-text-medium"]}>
-              {canViewContacts ? lead.poc : "***"}
+              {lead.poc || "-"}
             </span>
             <div className={`${styles["lead-text-muted"]} ${styles["lead-text-sm"]}`}>
-              {canViewContacts ? lead.designation : "***"}
+              {canViewContacts ? lead.designation : <ProtectedValue />}
             </div>
           </>
         );
@@ -385,10 +343,10 @@ export default function LeadList({
         return (
           <>
             <div className={styles["lead-text-primary"]}>
-              {canViewContacts ? lead.email : "***"}
+              {canViewContacts ? lead.email : <ProtectedValue />}
             </div>
             <div className={styles["lead-text-primary"]}>
-              {canViewContacts ? lead.phone : "***"}
+              {canViewContacts ? lead.phone : <ProtectedValue />}
             </div>
           </>
         );
@@ -418,6 +376,7 @@ export default function LeadList({
           <button
             className={`${ui["ui-btn"]} ui-btn-icon ${ui["ui-btn-sm"]} lead-action-trigger`}
             onClick={(e) => handleToggleMenu(e, lead.id)}
+            data-lead-actions={lead.id}
             title="Actions"
           >
             <MoreVertical size={16} />
@@ -436,14 +395,21 @@ export default function LeadList({
     const lead = leads.find(l => l.id === openMenuId);
     if (!lead) return null;
 
-    const hasAccess = canActOnLead(lead.leadOwner);
+    const hasContact = canSeeContact(lead);
+    const canWrite = canWriteLead(lead);
+    // The server derives this narrow capability for the individual lead. Do not require the
+    // broad leads.activity.create entitlement here: that action also governs unrelated owner-only
+    // communication operations, while canAddActivity permits only an ordinary activity.
+    const canAddActivity = Boolean(lead.access?.canAddActivity);
+    const canLogCall = canAddActivity && hasContact && Boolean(lead.phone);
+    const ownerAllowed = canChangeOwner(lead);
     const isOwnerOpen = ownerChangeId === lead.id;
 
     if (isOwnerOpen) {
       return createPortal(
         <div className={`${styles["lead-action-popover"]} ${styles["lead-owner-picker"]}`} ref={ownerRef}>
           <div className={styles["lead-owner-picker-title"]}>Assign Owner</div>
-          {ownerDirectory.map((u) => (
+          {ownerChoices.map((u) => (
             <button
               key={u.id}
               className={`${styles["lead-action-item"]} ${u.id === lead.leadOwner ? styles["lead-action-item--active"] : ""}`}
@@ -457,70 +423,114 @@ export default function LeadList({
               title={u.id === lead.leadOwner ? "Current owner" : `Assign to ${u.name}`}
             >
               <span>{u.name}</span>
-              <span className={`${styles["lead-text-muted"]} ${styles["lead-text-xs"]}`}>
-                {ROLE_LABELS[u.role] || u.role}
-              </span>
             </button>
           ))}
         </div>,
-        document.body
+        popoverRoot()
       );
     }
 
     return createPortal(
-      <div className={styles["lead-action-popover"]} ref={menuRef}>
+      <div className={styles["lead-action-popover"]} ref={menuRef} role="group" aria-label="Lead actions" onKeyDown={handleMenuKeys}>
         <button
           className={styles["lead-action-item"]}
-          disabled={!hasAccess}
+          disabled={!hasContact}
           onClick={(e) => {
             e.stopPropagation();
-            if (hasAccess) handleEmail(lead);
+            if (hasContact) handleEmail(lead);
           }}
-          title={hasAccess ? "Send Email" : "You do not have access"}
+          title={hasContact ? "Send Email" : "Contact details are hidden for you"}
         >
           <Mail size={14} />
           <span>Email</span>
         </button>
         <button
           className={styles["lead-action-item"]}
-          disabled={!hasAccess}
+          disabled={!hasContact}
           onClick={(e) => {
             e.stopPropagation();
-            if (hasAccess) handleCall(lead);
+            if (hasContact) handleCall(lead);
           }}
-          title={hasAccess ? "Call Lead" : "You do not have access"}
+          title={hasContact ? "Call Lead" : "Contact details are hidden for you"}
         >
           <Phone size={14} />
           <span>Call</span>
         </button>
         <button
           className={styles["lead-action-item"]}
-          disabled={!hasAccess}
+          disabled={!canAddActivity}
           onClick={(e) => {
             e.stopPropagation();
-            if (hasAccess) handleAddActivity(lead);
+            if (canAddActivity) handleAddActivity(lead);
           }}
-          title={hasAccess ? "Add Activity" : "You do not have access"}
+          title={canAddActivity ? "Add Activity" : "You cannot add activities to this lead"}
         >
           <PlusCircle size={14} />
           <span>Add Activity</span>
         </button>
+        {actions.includes("leads.activity.create") && (
+          <button
+            className={styles["lead-action-item"]}
+            disabled={!canWrite}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!canWrite) return;
+              setMessageLead(lead);
+              closeAll();
+            }}
+            title={canWrite ? "Log a message (not sent)" : "Only the lead owner or an admin can log a message"}
+          >
+            <MessageSquare size={14} />
+            <span>Message</span>
+          </button>
+        )}
+        {canLogCall && (
+          <button
+            className={styles["lead-action-item"]}
+            onClick={(e) => {
+              e.stopPropagation();
+              setCallLead(lead);
+              closeAll();
+            }}
+            title="Log a call"
+          >
+            <PhoneCall size={14} />
+            <span>Log Call</span>
+          </button>
+        )}
         <button
           className={styles["lead-action-item"]}
-          disabled={!hasAccess}
+          disabled={!ownerAllowed}
           onClick={(e) => {
             e.stopPropagation();
-            if (hasAccess) {
+            if (ownerAllowed) {
               setOwnerChangeId(lead.id);
             }
           }}
-          title={hasAccess ? "Change Owner" : "You do not have access"}
+          title={ownerAllowed ? "Change Owner" : "You cannot change the owner of this lead"}
         >
           <UserCog size={14} />
           <span>Change Owner</span>
         </button>
+        {canArchive && canWrite && (
+          <>
+            <div className={styles["lead-action-separator"]} role="separator" />
+            <button
+              className={`${styles["lead-action-item"]} ${styles["lead-action-item--danger"]}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setArchiveLead(lead);
+                closeAll();
+              }}
+              title="Archive this lead (it leaves the active lists; restoring is not currently available)"
+            >
+              <Archive size={14} />
+              <span>Archive Lead</span>
+            </button>
+          </>
+        )}
       </div>,
-      document.body
+      popoverRoot()
     );
   };
 
@@ -545,7 +555,7 @@ export default function LeadList({
             {visibleColumns.map((col) => (
               <th
                 key={col.id}
-                className={col.id === "action" ? styles["lead-actions-col"] : ""}
+                className={`${styles[`lead-col-${col.id}`] ?? ""} ${col.id === "action" ? styles["lead-actions-col"] : ""}`}
               >
                 {col.label}
               </th>
@@ -589,7 +599,7 @@ export default function LeadList({
                   {visibleColumns.map((col) => (
                     <td
                       key={col.id}
-                      className={`${col.id === "action" ? styles["lead-actions-col"] : ""} ${["company", "poc"].includes(col.id) ? styles["wrap-cell"] : ""}`}
+                      className={`${styles[`lead-col-${col.id}`] ?? ""} ${col.id === "action" ? styles["lead-actions-col"] : ""} ${["company", "poc"].includes(col.id) ? styles["wrap-cell"] : ""}`}
                       onClick={
                         col.id === "action"
                           ? (e) => e.stopPropagation()
@@ -607,6 +617,32 @@ export default function LeadList({
       </table>
 
       {renderActionMenu()}
+      {archiveLead && onArchiveLead && (
+        <ArchiveLeadDialog
+          company={archiveLead.company}
+          onCancel={() => setArchiveLead(null)}
+          onConfirm={async () => {
+            const id = archiveLead.id;
+            await onArchiveLead(id);
+            setArchiveLead(null);
+          }}
+        />
+      )}
+      {callLead && (
+        <CallActionModal isOpen onClose={() => setCallLead(null)} lead={callLead} onLogCall={handleLogCall} onStartCall={(phone) => { window.location.href = `tel:${phone}`; }} />
+      )}
+      {messageLead && (
+        <MessageComposer
+          leadId={messageLead.id}
+          leadName={messageLead.company}
+          onClose={() => {
+            const id = messageLead.id;
+            setMessageLead(null);
+            // The menu item that opened the composer is gone; focus returns to that row's Actions button.
+            requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-lead-actions="${CSS.escape(id)}"]`)?.focus());
+          }}
+        />
+      )}
     </div>
   );
 }

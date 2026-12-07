@@ -1,0 +1,185 @@
+/* WP-19 lead message composer and communication history. Layout adapted from the standalone CRM composer (channel
+   tabs, section cards, preview card); the data now comes only from the Apex server. Text wraps instead of widening
+   the dialog, so nothing overflows at 375px. */
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  min-width: 0;
+}
+
+.banner {
+  display: flex;
+  gap: var(--space-2, 8px);
+  align-items: flex-start;
+  padding: var(--space-2, 8px) var(--space-3, 12px);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-warning-soft);
+  color: var(--color-text-primary);
+  font-size: var(--text-sm, 14px);
+  line-height: 1.4;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+
+.tab {
+  flex: 1 1 0;
+  min-width: 88px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tab[aria-selected="true"] {
+  border-color: var(--color-primary);
+  background: var(--color-primary-50);
+  color: var(--color-primary);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+  padding: var(--space-3, 12px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+}
+
+.sectionTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--text-sm, 14px);
+  font-weight: 600;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-2, 8px);
+  min-width: 0;
+}
+
+.recipientRow {
+  display: grid;
+  grid-template-columns: minmax(110px, 140px) minmax(0, 1fr) auto;
+  gap: var(--space-2, 8px);
+  align-items: end;
+}
+
+.preview {
+  padding: var(--space-3, 12px);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-bg-elevated);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: var(--text-sm, 14px);
+}
+
+.previewSubject {
+  margin: 0 0 var(--space-2, 8px);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1, 4px);
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs, 12px);
+}
+
+.error {
+  color: var(--color-error);
+  font-size: var(--text-sm, 14px);
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: minmax(90px, max-content) minmax(0, 1fr);
+  gap: 4px var(--space-3, 12px);
+  margin: 0;
+  font-size: var(--text-sm, 14px);
+}
+
+.summary dt {
+  color: var(--color-text-muted);
+}
+
+.summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+}
+
+.historyItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--space-2, 8px) var(--space-3, 12px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  min-width: 0;
+}
+
+.historyHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.historyBody {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm, 14px);
+}
+
+.picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-2, 8px);
+}
+
+/* Controls are at least 44px tall on phones and tablets (the shared dialog does this up to 768px; the composer also
+   covers 769-1023px). */
+@media (max-width: 1023px) {
+  .composer button,
+  .composer select,
+  .composer input,
+  .composer textarea,
+  .history button {
+    min-height: 44px;
+  }
+  .tab { min-height: 44px; }
+}
+
+@media (max-width: 480px) {
+  .recipientRow { grid-template-columns: minmax(0, 1fr); }
+}

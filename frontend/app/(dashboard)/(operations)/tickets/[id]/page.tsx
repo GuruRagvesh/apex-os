@@ -1,6 +1,7 @@
 'use client';
 
 import { AssetTicketView, type AssetTicket } from './asset-ticket-panel';
+import { usePageCrumbs } from '@apex/shared-ui';
 import { useState, useRef, useMemo, useEffect } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -48,6 +49,12 @@ const RECURRENCE_LABELS: Record<string, string> = {
   '1_month': 'Daily for 1 month',
   '6_months': 'Daily for 6 months',
 };
+
+/** Time spent as days, hours and minutes, e.g. "7d 16h 31m". A day is 24 hours, as in the ticket's other timers. */
+function formatSpent(totalMins: number): string {
+  const parts = [[Math.floor(totalMins / 1440), 'd'], [Math.floor(totalMins / 60) % 24, 'h'], [totalMins % 60, 'm']] as const;
+  return parts.filter(([value]) => value > 0).map(([value, unit]) => `${value}${unit}`).join(' ');
+}
 
 // ─── Work timer status (display only) ─────────────────────────────────────────
 // "Running" comes only from the backend ledger (timers.activeClock), never from
@@ -1148,6 +1155,8 @@ export default function TicketDetailPage() {
       { label: ticket?.ticketId || 'Ticket', href: null },
     ];
   }, [fromContext, fromProjectId, fromProjectName, ticket]);
+  // The shared breadcrumb row above the page shows this trail.
+  usePageCrumbs(breadcrumbs.map((crumb) => ({ label: crumb.label, href: crumb.href ?? undefined })));
 
   // Opened straight from the Tickets list or Kanban: Back is the browser's
   // Back, so that page returns with its filters, view and scroll. Anything
@@ -1210,7 +1219,7 @@ export default function TicketDetailPage() {
   ];
 
   return (
-    <div className="max-w-4xl mx-auto space-y-5">
+    <div className="max-w-5xl space-y-5">
       {/* Colored accent bar */}
       {!isAsset && <div className={`h-1 w-full rounded-full ${
         ticket?.isOverdue
@@ -1366,39 +1375,10 @@ export default function TicketDetailPage() {
         </div>
       )}
 
-      {/* Breadcrumb */}
-      <nav className="flex items-center gap-1 text-sm mb-4 flex-wrap" style={{ color: 'var(--text-secondary)' }}>
-        {breadcrumbs.map((crumb, i) => (
-          <span key={i} className="flex items-center gap-1">
-            {i > 0 && <ChevronRight className="w-3 h-3 flex-shrink-0" />}
-            {crumb.href ? (
-              <Link
-                href={crumb.href}
-                className="transition-colors hover:underline"
-                style={{ color: 'var(--text-secondary)' }}
-                onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
-                onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
-              >
-                {crumb.label}
-              </Link>
-            ) : (
-              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{crumb.label}</span>
-            )}
-          </span>
-        ))}
-      </nav>
 
       {!isAsset && (<>
       {/* Header */}
       <div className="flex items-start gap-3">
-        <button
-          onClick={handleBack}
-          className="p-2 rounded-lg transition-colors mt-0.5"
-          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
-          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-        >
-          <ArrowLeft size={18} style={{ color: 'var(--text-secondary)' }} />
-        </button>
         {/* min-w-0: lets a long title wrap on a phone instead of pushing the
             action buttons past the screen edge (Phase 6E). */}
         <div className="flex-1 min-w-0">
@@ -2377,11 +2357,7 @@ export default function TicketDetailPage() {
                 const ms = new Date(ticket.actualCompletedAt).getTime() - new Date(ticket.actualStartAt).getTime();
                 const totalMins = Math.max(0, Math.floor(ms / 60000));
                 if (totalMins <= 0) return null;
-                const hours = Math.floor(totalMins / 60);
-                const mins = totalMins % 60;
-                const display = hours > 0
-                  ? mins > 0 ? `${hours}h ${mins}m` : `${hours}h`
-                  : `${mins}m`;
+                const display = formatSpent(totalMins);
                 const vsEstimate = ticket.estimatedMinutes
                   ? totalMins <= ticket.estimatedMinutes
                     ? { label: `${ticket.estimatedMinutes - totalMins}m under`, color: 'text-green-600' }
@@ -2405,11 +2381,7 @@ export default function TicketDetailPage() {
                 const ms = new Date(ticket.submittedAt).getTime() - new Date(ticket.actualStartAt).getTime();
                 const totalMins = Math.max(0, Math.floor(ms / 60000));
                 if (totalMins <= 0) return null;
-                const hours = Math.floor(totalMins / 60);
-                const mins = totalMins % 60;
-                const display = hours > 0
-                  ? mins > 0 ? `${hours}h ${mins}m` : `${hours}h`
-                  : `${mins}m`;
+                const display = formatSpent(totalMins);
                 return (
                   <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg" style={{ backgroundColor: 'rgba(168,85,247,0.08)' }}>
                     <Clock size={12} className="text-purple-500 flex-shrink-0" />
@@ -2425,18 +2397,14 @@ export default function TicketDetailPage() {
                 const totalMins = budget ? budget.workedMinutes : Math.max(0, Math.floor((ticket.workBudget.workedSeconds ?? 0) / 60));
                 const cycleEstimate = budget ? budget.estimatedMinutes : ticket.workBudget.estimatedMinutes;
                 if (totalMins <= 0) return null;
-                const hours = Math.floor(totalMins / 60);
-                const mins = totalMins % 60;
-                const display = hours > 0
-                  ? mins > 0 ? `${hours}h ${mins}m` : `${hours}h`
-                  : `${mins}m`;
+                const display = formatSpent(totalMins);
                 const isOverEst = cycleEstimate && totalMins > cycleEstimate;
                 return (
                   <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-blue-50 rounded-lg">
                     <Clock size={12} className="text-blue-500 flex-shrink-0" />
                     <div>
                       <span className="text-xs font-semibold text-blue-700">Spent so far: {display}</span>
-                      {cycleEstimate && (
+                      {!!cycleEstimate && (
                         <span className={`ml-1.5 text-[10px] font-medium ${isOverEst ? 'text-orange-500' : 'text-slate-500'}`}>
                           ({budget?.cycle === 'REWORK' ? 'Rework est' : 'Est'}: {cycleEstimate}m)
                         </span>

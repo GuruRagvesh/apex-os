@@ -27,6 +27,7 @@ import {
 } from './home-week';
 import s from './home-calendar.module.css';
 import { ProductivityTimelinePanel } from './ProductivityTimelinePanel';
+import { useActiveViewDepartment } from '../../layout/DefaultDepartment';
 
 type AttendanceKpiFilter = 'Total late marks' | 'Total present days' | 'Less working hours';
 
@@ -174,6 +175,14 @@ export function HomeCalendarPanel() {
     if (userId) setSelectedPersonId((current) => current || userId);
   }, [userId]);
 
+  // With a top-bar department selected (admins), the person filter lists that
+  // department's people plus the signed-in person, and starts on the signed-in
+  // person. Every switch of the department returns to them.
+  const topBarDepartment = useActiveViewDepartment();
+  useEffect(() => {
+    if (userId) setSelectedPersonId(userId);
+  }, [topBarDepartment?.id, userId]);
+
   const compOffCredits = useQuery({
     queryKey: ['comp-off-mine'],
     queryFn: () => compOffApi.mine() as Promise<any[]>,
@@ -203,6 +212,8 @@ export function HomeCalendarPanel() {
     return map;
   }, [attendance]);
   const correctionAllowed = attendance.find((q) => q.data)?.data?.today.correctionAllowed ?? false;
+  // Every past day, and today once punched out (same as production).
+  const canCorrect = (date: string) => date < today || (date === today && correctionAllowed);
   const monthQuery = attendance[months.indexOf(month)];
 
   const selectedPersonQuery = useQuery({
@@ -378,7 +389,7 @@ export function HomeCalendarPanel() {
           personName={viewingAnotherPerson ? selectedPersonQuery.data?.identity?.name ?? 'Selected employee' : userName}
           showPunchPhotos={!viewingAnotherPerson}
           canUsePersonalActions={!viewingAnotherPerson}
-          correctionAllowed={popup.date < today || (popup.date === today && correctionAllowed)}
+          correctionAllowed={canCorrect(popup.date)}
           leaveRange={leaveRange}
           availableCompOff={Array.isArray(compOffCredits.data)
             ? compOffCredits.data.reduce((sum: number, credit: any) => sum + Number(credit.remainingMinutes ?? credit.creditMinutes ?? 540), 0) / 540
@@ -400,7 +411,7 @@ export function HomeCalendarPanel() {
           onClose={() => setPopup(null)}
         />
       )}
-      {correctionDate && (correctionDate < today || (correctionDate === today && correctionAllowed)) && <CorrectionDialog date={correctionDate} onClose={() => setCorrectionDate(null)} />}
+      {correctionDate && canCorrect(correctionDate) && <CorrectionDialog date={correctionDate} onClose={() => setCorrectionDate(null)} />}
     </section>
   );
 }
@@ -424,8 +435,10 @@ type TeamMember = {
   breakMinutesToday?: number;
 };
 
-function AttendancePersonFilter({ currentUser, selectedId, today, onSelect }: {
+function AttendancePersonFilter({ currentUser, hideCurrentUser = false, selectedId, today, onSelect }: {
   currentUser: { id: string; name: string; role: string };
+  /** Top-bar department selected: list only that department's people, not the admin. */
+  hideCurrentUser?: boolean;
   selectedId: string;
   today: string;
   onSelect: (id: string) => void;
@@ -433,8 +446,9 @@ function AttendancePersonFilter({ currentUser, selectedId, today, onSelect }: {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const topBarDepartment = useActiveViewDepartment();
   const peopleQuery = useQuery({
-    queryKey: ['workday-team', 'attendance-name-filter', today],
+    queryKey: ['workday-team', 'attendance-name-filter', today, topBarDepartment?.id ?? null],
     queryFn: () => workdayApi.getTeam(today) as Promise<TeamMember[]>,
     enabled: open,
     staleTime: 60_000,
@@ -458,7 +472,7 @@ function AttendancePersonFilter({ currentUser, selectedId, today, onSelect }: {
 
   const people = useMemo(() => {
     const byId = new Map<string, { id: string; name: string; role?: string; department?: string; photo?: string | null }>();
-    if (currentUser.id) byId.set(currentUser.id, currentUser);
+    if (currentUser.id && !hideCurrentUser) byId.set(currentUser.id, currentUser);
     for (const member of peopleQuery.data ?? []) {
       if (member.id === currentUser.id) continue;
       const role = typeof member.role === 'string' ? member.role : member.role?.name;
@@ -474,9 +488,9 @@ function AttendancePersonFilter({ currentUser, selectedId, today, onSelect }: {
     return Array.from(byId.values())
       .filter((person) => !term || [person.name, person.role, person.department].some((value) => value?.toLowerCase().includes(term)))
       .sort((a, b) => a.id === currentUser.id ? -1 : b.id === currentUser.id ? 1 : a.name.localeCompare(b.name));
-  }, [currentUser, peopleQuery.data, search]);
+  }, [currentUser, hideCurrentUser, peopleQuery.data, search]);
   const selected = people.find((person) => person.id === selectedId)
-    ?? (selectedId === currentUser.id ? currentUser : null);
+    ?? (selectedId === currentUser.id && !hideCurrentUser ? currentUser : null);
 
   return (
     <div ref={rootRef} className={s.personFilter}>
@@ -1104,6 +1118,7 @@ function DayPopup({
             <div className={s.stat}><span>Total break time</span><strong>{hoursLabel(personMetrics?.breakMinutes ?? day?.breakMinutes)}</strong></div>
             <div className={s.stat}><span>Meetings</span><strong>{personMetrics ? personMetrics.meetingCount : '—'}</strong></div>
             <div className={s.stat}><span>Meeting time</span><strong>{personMetrics ? hoursLabel(personMetrics.meetingMinutes) : '—'}</strong></div>
+            {(day?.sessionRecord?.count ?? 0) > 1 && <div className={s.stat}><span>Work sessions</span><strong>{day?.sessionRecord?.count} · {hoursLabel(day?.sessionRecord?.workedMinutes)}</strong></div>}
           </div>}
           <div className={s.actions}>
             {!future && canUsePersonalActions && <Link href="/attendance" className={s.primaryAction}>Open full day <ArrowRight size={13} aria-hidden="true" /></Link>}

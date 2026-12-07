@@ -1,0 +1,69 @@
+/* The bell glyph, its ringing arcs and the unread badge. Everything is drawn inside a fixed 36px box, so ringing never moves
+   the button or its neighbours. Glyph and arcs use currentColor: the button carries the work-status colour. */
+.glyph {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  pointer-events: none;
+}
+
+.bell {
+  display: flex;
+  transform-origin: 50% 8%;
+}
+
+.arcs {
+  position: absolute;
+  inset: 0;
+  width: 36px;
+  height: 36px;
+}
+
+.badge {
+  position: absolute;
+  top: 0;
+  right: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 9999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* One second of ringing, then about two seconds of rest. */
+.ringing .bell { animation: apexBellSwing 3s ease-in-out infinite; }
+.ringing .arcs { animation: apexBellArcs 3s ease-in-out infinite; }
+
+@keyframes apexBellSwing {
+  0%, 34%, 100% { transform: rotate(0); }
+  5% { transform: rotate(8deg); }
+  11% { transform: rotate(-8deg); }
+  17% { transform: rotate(6deg); }
+  23% { transform: rotate(-4deg); }
+  29% { transform: rotate(2deg); }
+}
+
+@keyframes apexBellArcs {
+  0%, 38%, 100% { opacity: 0; }
+  6%, 26% { opacity: 1; }
+}
+
+/* Reduced motion (the device's setting or the person's own Apex setting): a still bell with its arcs showing. */
+@media (prefers-reduced-motion: reduce) {
+  .ringing .bell, .ringing .arcs { animation: none; }
+  .ringing .arcs { opacity: 1; }
+}
+:global(html[data-motion='reduce']) .ringing .bell,
+:global(html[data-motion='reduce']) .ringing .arcs { animation: none; }
+:global(html[data-motion='reduce']) .ringing .arcs { opacity: 1; }

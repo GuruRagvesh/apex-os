@@ -130,10 +130,8 @@ describe('every creation control goes through the gate', () => {
     expect(read(file)).toMatch(pattern);
   });
 
-  it('the header has no ticket-creation entry point', () => {
-    const topbar = read('frontend/components/layout/topbar.tsx');
-    expect(topbar).not.toContain('/tickets/new');
-    expect(topbar).not.toMatch(/New Ticket/);
+  it('the header has no ticket creation control', () => {
+    expect(read('frontend/components/layout/topbar.tsx')).not.toMatch(/\/tickets\/new|CreateTicketLink/);
   });
 
   it('no ungated link or navigation to /tickets/new remains', () => {

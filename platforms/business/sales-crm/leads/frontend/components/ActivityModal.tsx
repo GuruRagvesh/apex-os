@@ -2,41 +2,47 @@
 
 import { useState } from "react";
 import { Activity, LeadStage } from "@apex/sales-crm-shared";
-import { STAGE_FORMS } from "../../shared/types/stage-forms";
+import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { REQUIREMENT_CAPTURE_FIELD_KEYS, REQUIREMENT_TITLE_MAX, STAGE_FORMS } from "../../shared/types/stage-forms";
 import { getLocalTodayISO, getLocalTomorrowISO, isStrictFutureDate, isTodayOrPastDate } from "../../shared/types/date-utils";
+import FulfillmentOwnerPicker from "./FulfillmentOwnerPicker";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
-const ACTIVITY_TYPES_BY_STAGE: Record<LeadStage, string[]> = {
-  "Created": ["Lead Created", "Email", "SMS", "WhatsApp", "Campaign Response", "Follow-up"],
-  "Cold": ["Lead Created", "Email", "SMS", "WhatsApp", "Campaign Response", "Follow-up"],
-  "Level 0": ["Follow-up", "Email", "SMS", "WhatsApp", "Status Changed"],
-  "Level 0(A)": ["Follow-up", "Email", "SMS", "WhatsApp", "Status Changed"],
-  "Level 1": ["Follow-up", "Meeting", "Status Changed", "Lead Updated"],
-  "Level 1(A)": ["Follow-up", "Meeting", "Status Changed", "Lead Updated"],
-  "Level 2": ["Demo", "Follow-up", "Email", "WhatsApp", "Proposal", "Lead Updated"],
-  "Level 3": ["Meeting", "Demo", "Follow-up", "Email", "WhatsApp", "Status Changed"],
-  "Level 4": ["Meeting", "Proposal", "Quotation", "Deal Update", "Lead Updated"],
-  "Level 4(A)": ["Proposal", "Quotation", "Deal Update", "Follow-up", "Lead Updated"],
-  "Level 5": ["Deal Update", "Status Changed", "Lead Updated", "Custom"],
-  "Level 6": ["Follow-up", "Meeting", "Proposal", "Quotation", "Deal Update", "Custom"],
-  "Closed": ["Status Changed", "Lead Updated", "Custom"],
-  "Invalid": ["Status Changed", "Lead Updated", "Owner Changed"],
-  "Hold": ["Follow-up", "Status Changed", "Lead Updated", "Custom"],
-};
+/**
+ * The types a person can pick in Add Activity, at every stage. Existing names are kept exactly (reports and activity tabs match on
+ * them). Types the CRM writes itself (Lead Created, Status Changed, Owner Changed, Follow-up Done) are not offered: Follow-up Done
+ * is refused without a linked follow-up. "Custom" saves the name typed in the Activity name box instead.
+ */
+export const CUSTOM_ACTIVITY_TYPE = "Custom";
+export const CUSTOM_ACTIVITY_NAME_MAX = 100;
+export const ADD_ACTIVITY_TYPE_GROUPS: ReadonlyArray<{ label: string; types: readonly string[] }> = [
+  { label: "Calls", types: ["Call", "Missed Call", "Call Dropped", "Reconnected", "Teams Call"] },
+  { label: "Messages", types: ["Email", "WhatsApp", "SMS", "LinkedIn Message", "Campaign Response"] },
+  { label: "Meetings", types: ["Meeting", "Demo", "Site Visit"] },
+  { label: "Deal work", types: ["Follow-up", "Proposal", "Quotation", "Deal Update"] },
+  { label: "Lead details", types: ["Lead Updated", "Contact Details Incorrect"] },
+  { label: "Other", types: [CUSTOM_ACTIVITY_TYPE] },
+];
+const DEFAULT_ACTIVITY_TYPE = ADD_ACTIVITY_TYPE_GROUPS[0].types[0];
 
 export interface ActivityModalProps {
   onClose: () => void;
-  onSave: (act: Activity) => void;
+  /** May be async; the caller keeps the dialog open and passes the reason back through submitError on failure. */
+  onSave: (act: Activity) => void | Promise<void>;
+  submitError?: string;
   initialStage?: LeadStage;
   noteOnlyMode?: boolean;
   stageChangeMode?: boolean;
 }
 
-export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyMode, stageChangeMode }: ActivityModalProps) {
+export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyMode, stageChangeMode, submitError }: ActivityModalProps) {
   const currentStage = initialStage || "Created";
+  // Capturing a requirement needs `requirements.manage`; the server checks it again and creates the requirement in the same transaction as the stage change.
+  const canCapture = (useSalesCrmAccess((state) => state.entitlement?.actions) ?? []).includes("requirements.manage");
   const [systemDateTime] = useState(() => new Date().toISOString());
-  const [normalActivityType, setNormalActivityType] = useState(() => ACTIVITY_TYPES_BY_STAGE[currentStage][0]);
+  const [normalActivityType, setNormalActivityType] = useState(DEFAULT_ACTIVITY_TYPE);
+  const [customActivityName, setCustomActivityName] = useState("");
   const [includeFollowup, setIncludeFollowup] = useState(false);
   const [followupDate, setFollowupDate] = useState("");
   const [followupTime, setFollowupTime] = useState("");
@@ -76,6 +82,9 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
 
     let hasErr = false;
     const newErr: Record<string, string> = {};
+    const isCustom = normalActivityType === CUSTOM_ACTIVITY_TYPE;
+    const customName = customActivityName.trim().replace(/\s+/g, " ");
+    if (isCustom && !customName) { newErr.customActivityName = "Enter the activity name"; hasErr = true; }
     if (includeFollowup) {
       if (!followupDate) { newErr.followupDate = "Date is required"; hasErr = true; }
       else if (!isStrictFutureDate(followupDate)) { newErr.followupDate = "Date must be in the future"; hasErr = true; }
@@ -90,7 +99,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
     onSave({
       id: "a-temp-modal-id",
       dateTime: systemDateTime,
-      activityType: normalActivityType,
+      activityType: isCustom ? customName : normalActivityType,
       comment: comment.trim(),
       stage: currentStage,
       createdBy: "Current User",
@@ -102,7 +111,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
   };
 
   const isNormalActivity = !stageChangeMode && !noteOnlyMode;
-  const canSaveNormalActivity = Boolean(comment.trim());
+  const canSaveNormalActivity = Boolean(comment.trim()) && (normalActivityType !== CUSTOM_ACTIVITY_TYPE || Boolean(customActivityName.trim()));
 
   // Stage change save
   const handleStageSave = () => {
@@ -143,6 +152,15 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
       }
     });
 
+    // Requirement capture: the title is what asks for a requirement; details or a priority alone would be silently ignored.
+    const captured = formConfig.fields.some(field => field.captures);
+    if (captured && canCapture) {
+      const title = (stageDetails.requirementTitle || "").trim();
+      const others = REQUIREMENT_CAPTURE_FIELD_KEYS.filter(key => key !== "requirementTitle").some(key => (stageDetails[key] || "").trim());
+      if (!title && others) { newErrors.requirementTitle = "Add a title to create the requirement, or clear the other requirement fields"; hasErrors = true; }
+      else if (title.length > REQUIREMENT_TITLE_MAX) { newErrors.requirementTitle = `Use ${REQUIREMENT_TITLE_MAX} characters or fewer`; hasErrors = true; }
+    }
+
     if (hasErrors) {
       setErrors(newErrors);
       return;
@@ -152,7 +170,12 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
     let fDate, fTime, fNote;
     if (formConfig.scheduledAction) {
       const action = formConfig.scheduledAction;
-      fDate = stageDetails[action.dateField];
+      // A conditional date (Closed: "Re-contact Date" only when "Can Re-contact?" is Yes) is scheduled only while it is shown;
+      // a value left behind from before the condition changed must not create a follow-up (the server refuses it too).
+      const dateConfig = formConfig.fields.find((field) => field.key === action.dateField);
+      const condition = dateConfig?.visibleWhen;
+      const dateVisible = !condition || stageDetails[condition.field] === condition.equals;
+      fDate = dateVisible ? stageDetails[action.dateField] : undefined;
       fTime = action.timeField ? stageDetails[action.timeField] : "09:00";
       fNote = action.noteField ? stageDetails[action.noteField] : "";
     }
@@ -164,7 +187,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
       comment: comment.trim(),
       stage: activityType === "Custom" ? (initialStage || "Created") : activityType,
       createdBy: "Current User",
-      stageDetails,
+      stageDetails: canCapture ? stageDetails : Object.fromEntries(Object.entries(stageDetails).filter(([key]) => !(REQUIREMENT_CAPTURE_FIELD_KEYS as readonly string[]).includes(key))),
       followupDate: fDate,
       followupTime: fTime,
       followupNote: fNote
@@ -203,17 +226,43 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
               </div>
 
               <div className={ui["ui-form-group"]}>
-                <label className={ui["ui-label"]}>Type of activity</label>
+                <label className={ui["ui-label"]} htmlFor="activityType">Type of activity</label>
                 <select
+                  id="activityType"
                   className={ui["ui-select"]}
                   value={normalActivityType}
-                  onChange={e => setNormalActivityType(e.target.value)}
+                  onChange={e => {
+                    setNormalActivityType(e.target.value);
+                    setErrors(prev => ({ ...prev, customActivityName: "" }));
+                  }}
                 >
-                  {ACTIVITY_TYPES_BY_STAGE[currentStage].map(type => (
-                    <option key={type} value={type}>{type}</option>
+                  {ADD_ACTIVITY_TYPE_GROUPS.map(group => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.types.map(type => (
+                        <option key={type} value={type}>{type}</option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </div>
+
+              {normalActivityType === CUSTOM_ACTIVITY_TYPE && (
+                <div className={ui["ui-form-group"]}>
+                  <label className={ui["ui-label"]} htmlFor="customActivityName">Activity name *</label>
+                  <input
+                    id="customActivityName"
+                    className={`${ui["ui-input"]} ${errors.customActivityName ? styles["lead-field-error-input"] : ""}`}
+                    placeholder="e.g. Webinar invite"
+                    maxLength={CUSTOM_ACTIVITY_NAME_MAX}
+                    value={customActivityName}
+                    onChange={e => {
+                      setCustomActivityName(e.target.value);
+                      setErrors(prev => ({ ...prev, customActivityName: "" }));
+                    }}
+                  />
+                  {errors.customActivityName && <div className={styles["lead-field-error-text"]}>{errors.customActivityName}</div>}
+                </div>
+              )}
 
               <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`}>
                 <label className={ui["ui-label"]}>Comment *</label>
@@ -290,7 +339,8 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
               )}
             </div>
           </div>
-          <div className={ui["ui-modal-footer"]}>
+          {submitError && <div role="alert" className={styles["lead-field-error-text"]}>{submitError}</div>}
+        <div className={ui["ui-modal-footer"]}>
             <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={onClose}>Cancel</button>
             <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={handleNormalActivitySave} disabled={!canSaveNormalActivity}>
               Save Activity
@@ -325,6 +375,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
             )}
 
             {activeConfig.fields.map(field => {
+              if (field.captures && !canCapture) return null; // requirement capture needs requirements.manage
               if (field.visibleWhen) {
                 if (stageDetails[field.visibleWhen.field] !== field.visibleWhen.equals) return null;
               }
@@ -336,6 +387,10 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
               let min, max;
               if (field.datePolicy === "strict-future") min = getLocalTomorrowISO();
               if (field.datePolicy === "today-or-past") max = getLocalTodayISO();
+
+              if (field.type === "sourcing-owner") {
+                return <FulfillmentOwnerPicker key={field.key} id={field.key} label={field.label} value={value} error={err} onChange={(userId) => handleFieldChange(field.key, userId)} />;
+              }
 
               return (
                 <div key={field.key} className={`${ui["ui-form-group"]} ${spanClass}`} style={{ marginBottom: 0 }}>
@@ -378,6 +433,14 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
               );
             })}
 
+            {activeConfig.fields.some(field => field.captures) && (
+              <div role="note" className={`${styles["lead-activity-full-span"]} ${styles["lead-gated-note"]}`}>
+                {canCapture
+                  ? "Add a requirement title to create the requirement together with this stage change. Leave it blank to change the stage only."
+                  : "Your access does not include creating requirements, so the stage will change without one."}
+              </div>
+            )}
+
             <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`} style={{ marginTop: '16px', marginBottom: 0 }}>
               <label className={ui["ui-label"]} htmlFor="stage-comment">Stage Comment *</label>
               <textarea
@@ -395,6 +458,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
             </div>
           </div>
         </div>
+        {submitError && <div role="alert" className={styles["lead-field-error-text"]}>{submitError}</div>}
         <div className={ui["ui-modal-footer"]}>
           <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={onClose}>Cancel</button>
           <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={handleStageSave}>

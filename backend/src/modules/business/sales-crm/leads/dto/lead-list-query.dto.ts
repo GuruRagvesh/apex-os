@@ -1,0 +1,38 @@
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
+import { LEAD_PRIORITIES, LEAD_STAGES } from '../lead.constants';
+import { IsCrmId } from './crm-id.decorator';
+
+/**
+ * Query for GET /sales-crm/leads. Filters keep the Apex names the existing
+ * filter builder understands (leadStage, leadSource, priority, ownerId,
+ * departmentId, dateFrom, dateTo, search). `page` / `pageSize` switch the
+ * response to the paged envelope (D09-1); without them the legacy array is
+ * returned.
+ */
+export class LeadListQueryDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
+  @IsOptional() @IsString() search?: string;
+  @IsOptional() @IsCrmId() ownerId?: string;
+  @IsOptional() @IsCrmId() departmentId?: string;
+  @IsOptional() @IsIn(LEAD_STAGES) leadStage?: string;
+  /** A funnel group: several exact stages, comma separated (`leadStages=Level 3,Level 3(A)`). Ignored when leadStage is set. */
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.split(',').map((stage) => stage.trim()).filter(Boolean) : value))
+  @IsArray() @ArrayMaxSize(LEAD_STAGES.length) @IsIn(LEAD_STAGES, { each: true })
+  leadStages?: string[];
+  /** One lead (the Leads page "needs attention" alert). */
+  @IsOptional() @IsCrmId() leadId?: string;
+  /** The Leads page "Created date" filter: one Asia/Kolkata calendar day, YYYY-MM-DD. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'createdOn must be YYYY-MM-DD' }) createdOn?: string;
+  @IsOptional() @IsString() leadSource?: string;
+  @IsOptional() @IsIn(LEAD_PRIORITIES) priority?: string;
+  @IsOptional() @IsDateString() dateFrom?: string;
+  @IsOptional() @IsDateString() dateTo?: string;
+  @IsOptional() @IsIn(['personal', 'team']) scope?: 'personal' | 'team';
+  @IsOptional() @Transform(({ value }) => value === 'true' || value === true || value === '1' || value === 1) @IsBoolean() overdueOnly?: boolean;
+  @IsOptional() @IsIn(['active', 'pendingFollowups', 'qualified']) kpi?: 'active' | 'pendingFollowups' | 'qualified';
+  @IsOptional() @IsIn(['createdAt', 'createdDate', 'lastActivityAt', 'lastActivityDate', 'leadScore', 'score']) sortBy?: string;
+  @IsOptional() @IsIn(['asc', 'desc']) sortDirection?: 'asc' | 'desc';
+}

@@ -6,6 +6,7 @@ import { EventLoggerService } from '../../../common/services/event-logger.servic
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TVAService } from '../../../common/services/tva.service';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 
 const ACTION_DESCRIPTIONS: Record<string, string> = {
   TICKET_CREATED: 'created a ticket',
@@ -96,6 +97,14 @@ const EVENT_CATEGORIES: Record<string, string[]> = {
   ],
   system: ['EXPORT_PERFORMED'],
 };
+
+// The activity-log UI presents attendance and leave as one operational
+// subsection. Keep the underlying categories distinct for event badges and
+// summaries, while allowing the API filter to paginate over both together.
+EVENT_CATEGORIES.attendance_leave = [
+  ...EVENT_CATEGORIES.attendance,
+  ...EVENT_CATEGORIES.leave,
+];
 
 const CRITICAL_ACTIONS = new Set([
   'TICKET_DELETED', 'PROJECT_DELETED', 'USER_DEACTIVATED', 'ADMIN_USER_EMAIL_CORRECTED',
@@ -219,7 +228,13 @@ export class EventsController {
       if (query.to && !Number.isNaN(new Date(query.to).getTime())) where.timestamp.lte = new Date(query.to);
     }
 
-    if (isAdmin) {
+    const viewDept = viewDepartmentOf(user);
+    if (isAdmin && viewDept) {
+      const people = await this.prisma.user.findMany({ where: viewDepartmentPeopleWhere(viewDept, user.id), select: { id: true } });
+      const allowed = [...new Set([user.id, ...people.map((p) => p.id)])];
+      // A person filter stays inside the top-bar department.
+      where.actorId = query.userId ? (allowed.includes(query.userId) ? query.userId : { in: [] }) : { in: allowed };
+    } else if (isAdmin) {
       if (query.userId) {
         where.actorId = query.userId;
       }
@@ -339,7 +354,10 @@ export class EventsController {
 
       const [departmentUsers, departmentTickets, departmentLeaves, departmentProjects] = await Promise.all([
         this.prisma.user.findMany({
-          where: { departmentId: query.departmentId },
+          // The top-bar department also covers the managers who head it and the admin.
+          where: viewDept && query.departmentId === viewDept
+            ? viewDepartmentPeopleWhere(viewDept, user.id)
+            : { departmentId: query.departmentId },
           select: { id: true },
         }),
         this.prisma.ticket.findMany({

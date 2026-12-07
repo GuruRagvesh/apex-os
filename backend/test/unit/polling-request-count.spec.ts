@@ -220,10 +220,12 @@ describe('request count, Tickets endpoint answering 500', () => {
 
   it('every useSocket() shares one connection that reports reconnects to the page-wide coordinator', () => {
     const src = require('fs').readFileSync(require('path').join(__dirname, '../../../frontend/hooks/useSocket.ts'), 'utf8');
-    expect(src).toMatch(/socket\.io\.on\('reconnect', \(\) => \{ if \(reconnectClient\) void onSocketReconnect\(reconnectClient\); \}\)/);
+    expect(src).toMatch(/socket\.io\.on\('reconnect', \(\) => \{[\s\S]*onSocketReconnect\(reconnectClient\)/);
     // The connection is opened once, inside acquireSocket, and reused by every caller.
     expect(src.match(/\bio\(SOCKET_URL/g)).toHaveLength(1);
-    expect(src).toMatch(/if \(sharedSocket\) return sharedSocket;/);
+    expect(src).toMatch(/if \(sharedSocket && sharedToken === token\) return sharedSocket;/);
+    expect(src).toContain('subscribers.add(eventsRef)');
+    expect(src).toContain('subscribers.delete(eventsRef)');
     expect(src).not.toMatch(/refetchFailedQueries|refetchQueries|invalidateQueries/);
   });
 
@@ -289,7 +291,7 @@ describe('mutations', () => {
   it('a failed save is sent once and never retried, whatever the error', async () => {
     for (const error of [{ status: 500 }, new Error('Network Error'), { status: 503 }]) {
       let sent = 0;
-      const m = new MutationObserver(client, { mutationFn: async (_vars: { title: string }) => { sent++; throw error; } });
+      const m = new MutationObserver(client, { mutationFn: async (vars: { title: string }) => { void vars; sent++; throw error; } });
       await expect(m.mutate({ title: 'x' })).rejects.toBe(error);
       await advance(60_000);
       expect(sent).toBe(1);

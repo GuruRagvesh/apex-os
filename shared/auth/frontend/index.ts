@@ -7,9 +7,13 @@ export {
   api,
   unwrap,
   API_BASE_URL,
+  SALES_CRM_FORBIDDEN_EVENT,
   shouldRetryTransientQuery,
   transientQueryRetryDelay,
   isTransientFailure,
+  COMPANY_WIDE_PATHS,
+  VIEW_SCOPE_HEADER,
+  isCompanyWidePath,
 } from './authenticated-api-client';
 export {
   pollWhileHealthy,

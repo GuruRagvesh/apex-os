@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { formatInTimeZone } from 'date-fns-tz';
 import { pollWhileHealthy } from '@apex/shared-auth';
+import { lockedByTopBarHint } from '@apex/core-organization-departments/api';
+import { useActiveViewDepartment } from '@/components/layout/DefaultDepartment';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const ROLE_COLORS: Record<string, string> = {
@@ -191,22 +193,43 @@ function DeptSection({ name, members }: { name: string; members: any[] }) {
 // ─── Super Admin Company View ─────────────────────────────────────────────────
 function SuperAdminCompanyView({ me }: { me: any }) {
   const [search, setSearch] = useState('');
+  const [deptFilter, setDeptFilter] = useState('');
+  // The top-bar department sits above this page's own department filter: while
+  // one is selected the server sends only its people and the filter locks to it.
+  const topBarDepartment = useActiveViewDepartment();
+  useEffect(() => { setDeptFilter(''); }, [topBarDepartment?.id]);
+  const effectiveDept = topBarDepartment?.name ?? deptFilter;
 
   const { data: usersData, isLoading } = useQuery({
-    queryKey: ['all-users-team'],
+    queryKey: ['all-users-team', topBarDepartment?.id ?? null],
     queryFn: () => usersApi.getAll({ limit: 100 }) as Promise<any>,
     refetchInterval: pollWhileHealthy(60_000),
   });
 
-  const allUsers: any[] = usersData?.users ?? (Array.isArray(usersData) ? usersData : []);
+  // Active people only.
+  const allUsers: any[] = (usersData?.users ?? (Array.isArray(usersData) ? usersData : []))
+    .filter((u: any) => u.isActive !== false);
+
+  const departments = useMemo(() => {
+    const names = new Set(allUsers.map((u) => u.department?.name).filter(Boolean) as string[]);
+    if (topBarDepartment) names.add(topBarDepartment.name);
+    return Array.from(names).sort();
+  }, [allUsers, topBarDepartment]);
+
+  const inDepartment = useMemo(
+    // The top-bar department is applied by the server, which also keeps the
+    // managers who head it and the signed-in admin in the list.
+    () => (effectiveDept && !topBarDepartment ? allUsers.filter((u) => u.department?.name === effectiveDept) : allUsers),
+    [allUsers, effectiveDept, topBarDepartment],
+  );
 
   const filtered = useMemo(() => {
-    if (!search.trim()) return allUsers;
+    if (!search.trim()) return inDepartment;
     const q = search.toLowerCase();
-    return allUsers.filter(
+    return inDepartment.filter(
       (u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || u.department?.name?.toLowerCase().includes(q),
     );
-  }, [allUsers, search]);
+  }, [inDepartment, search]);
 
   // Group by department
   const byDept = useMemo(() => {
@@ -223,24 +246,44 @@ function SuperAdminCompanyView({ me }: { me: any }) {
     <div className="space-y-6">
       <div className="flex items-start justify-between">
         <div>
-          <h2 className="apex-page-title text-2xl" style={{ color: 'var(--text-primary)' }}>Company Directory</h2>
-          <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>All {allUsers.length} members across {byDept.length} departments</p>
+          <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Company Directory</h2>
+          <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
+            {effectiveDept
+              ? `${inDepartment.length} members in ${effectiveDept}`
+              : `All ${inDepartment.length} members across ${departments.length} departments`}
+          </p>
         </div>
         <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg" style={{ backgroundColor: 'var(--accent-subtle)', border: '1px solid var(--accent-border)' }}>
           <Users size={14} className="text-indigo-600" />
-          <span className="text-sm font-semibold text-indigo-700">{allUsers.length} total</span>
+          <span className="text-sm font-semibold text-indigo-700">{inDepartment.length} total</span>
         </div>
       </div>
 
-      {/* Search */}
-      <div className="relative">
-        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-tertiary)' }} />
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by name, email, or department…"
-          className="apex-input apex-search-input pr-3 py-2"
-        />
+      {/* Search and department */}
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-tertiary)' }} />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by name, email, or department…"
+            className="apex-input apex-search-input pr-3 py-2"
+          />
+        </div>
+        <div className="relative">
+          <select
+            aria-label="Department"
+            value={effectiveDept}
+            onChange={(e) => setDeptFilter(e.target.value)}
+            disabled={Boolean(topBarDepartment)}
+            title={topBarDepartment ? lockedByTopBarHint(topBarDepartment.name) : undefined}
+            className="apex-select w-full appearance-none pl-3 pr-8 py-2 sm:w-auto"
+          >
+            <option value="">All Departments</option>
+            {departments.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+          <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+        </div>
       </div>
 
       {isLoading ? (
@@ -299,7 +342,7 @@ function ManagerTeamView({ me }: { me: any }) {
     <div className="space-y-6">
       <div className="flex items-start justify-between">
         <div>
-          <h2 className="apex-page-title text-2xl" style={{ color: 'var(--text-primary)' }}>My Team</h2>
+          <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>My Team</h2>
           <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
             {allMembers.length} members across {byDept.length} department{byDept.length !== 1 ? 's' : ''} you manage
           </p>
@@ -348,6 +391,11 @@ function ManagerTeamView({ me }: { me: any }) {
 function MyTeamView({ me }: { me: any }) {
   const [search, setSearch]       = useState('');
   const [deptFilter, setDeptFilter] = useState('');
+  // The admin's top-bar department locks the department filter (the
+  // directory already holds only that department's people).
+  const topBarDepartment = useActiveViewDepartment();
+  useEffect(() => { setDeptFilter(''); }, [topBarDepartment?.id]);
+  const effectiveDept = topBarDepartment?.name ?? deptFilter;
   const [requestedIds, setRequestedIds] = useState<Set<string>>(new Set());
   const [loadingId, setLoadingId] = useState<string | null>(null);
 
@@ -376,7 +424,8 @@ function MyTeamView({ me }: { me: any }) {
   const myDeptName = me?.department?.name ?? '';
 
   const myTeam = useMemo(
-    () => directory.filter((u) => u.department?.name === myDeptName && u.id !== me?.id),
+    // The signed-in person is listed with their own department.
+    () => directory.filter((u) => u.department?.name === myDeptName),
     [directory, me?.id, myDeptName],
   );
 
@@ -392,13 +441,13 @@ function MyTeamView({ me }: { me: any }) {
 
   const filtered = useMemo(() => {
     let list = everyone;
-    if (deptFilter) list = list.filter((u) => u.department?.name === deptFilter);
+    if (effectiveDept) list = list.filter((u) => u.department?.name === effectiveDept);
     if (search.trim()) {
       const q = search.toLowerCase();
       list = list.filter((u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || u.department?.name?.toLowerCase().includes(q));
     }
     return list;
-  }, [everyone, deptFilter, search]);
+  }, [everyone, effectiveDept, search]);
 
   const pendingRequests = useMemo(
     () => directory.filter((u) => requestedIds.has(u.id)),
@@ -431,7 +480,7 @@ function MyTeamView({ me }: { me: any }) {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="apex-page-title text-2xl" style={{ color: 'var(--text-primary)' }}>Team</h2>
+          <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Team</h2>
           <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>{myDeptName} — manage your team and request new members</p>
         </div>
         <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg" style={{ backgroundColor: 'var(--accent-subtle)', border: '1px solid var(--accent-border)' }}>
@@ -483,8 +532,11 @@ function MyTeamView({ me }: { me: any }) {
           </div>
           <div className="relative">
             <select
-              value={deptFilter}
+              aria-label="Department"
+              value={effectiveDept}
               onChange={(e) => setDeptFilter(e.target.value)}
+              disabled={Boolean(topBarDepartment)}
+              title={topBarDepartment ? lockedByTopBarHint(topBarDepartment.name) : undefined}
               className="apex-select appearance-none pl-3 pr-8 py-2"
             >
               <option value="">All Departments</option>
@@ -777,13 +829,13 @@ export default function TeamPage() {
   const role = (me?.role as any)?.name ?? me?.role ?? '';
   const isHR = (me as any)?.isHR;
   const canSeeStatus = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(role) || isHR;
-  const mode = typeof window !== 'undefined' ? localStorage.getItem('apexMode') ?? 'super_admin' : 'super_admin';
-  const isSuperAdminCompanyMode = role === 'SUPER_ADMIN' && mode !== 'team_lead';
+  const isSuperAdminCompanyMode = role === 'SUPER_ADMIN';
 
   // Super Admin in company (admin) mode → show all departments + Live Status tab
   if (isSuperAdminCompanyMode) {
     return (
-      <div className="max-w-6xl mx-auto">
+      <div className="w-full">
+        <h1 className="apex-page-title mb-4">My team</h1>
         {canSeeStatus && (
           <div className="flex gap-1 mb-6 border-b" style={{ borderColor: 'var(--border-primary)' }}>
             <button
@@ -815,7 +867,8 @@ export default function TeamPage() {
   // Manager → show multi-dept view with Live Status tab
   if (role === 'MANAGER') {
     return (
-      <div className="max-w-6xl mx-auto">
+      <div className="w-full">
+        <h1 className="apex-page-title mb-4">My team</h1>
         {canSeeStatus && (
           <div className="flex gap-1 mb-6 border-b" style={{ borderColor: 'var(--border-primary)' }}>
             <button
@@ -846,7 +899,8 @@ export default function TeamPage() {
 
   // TL, Employee, or Super Admin in team_lead mode → show own dept + directory + live tab
   return (
-    <div className="max-w-6xl mx-auto">
+    <div className="w-full">
+      <h1 className="apex-page-title mb-4">My team</h1>
       {canSeeStatus && (
         <div className="flex gap-1 mb-6 border-b" style={{ borderColor: 'var(--border-primary)' }}>
           <button

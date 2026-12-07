@@ -1,5 +1,6 @@
 import { Injectable, Logger, NotFoundException, ForbiddenException, BadRequestException, ConflictException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
 import { TimezoneUtil, DEFAULT_COMPANY_TIMEZONE } from '../../../common/utils/timezone.util';
@@ -15,6 +16,8 @@ import { TVAService } from '../../../common/services/tva.service';
 import { isPunchedInSession, ticketCreationState } from '../../../common/services/active-workday-policy.service';
 import { CompOffService } from '../../operations/leave/comp-off.service';
 import { OperationalHierarchyScopeService } from '../../../common/services/operational-hierarchy-scope.service';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
+import { createPlannedMeetingTicket, meetingApprovalLink } from './meeting-tickets';
 
 // Combined daily allowance for all break types (lunch + restroom + tea + other).
 // Soft policy only — usage beyond this is reported via exceededBreakMinutes, never blocked.
@@ -71,6 +74,7 @@ export class WorkdayService {
     private tva: TVAService,
     @Optional() private compOff?: CompOffService,
     @Optional() private hierarchyScope?: OperationalHierarchyScopeService,
+    @Optional() private events?: EventEmitter2,
   ) {}
 
   async getHistory(userId: string, requester: any) {
@@ -388,6 +392,11 @@ export class WorkdayService {
     wasAutoClosed: boolean,
     autoCancelledLeaves: AutoCancelledLeave[] = [],
   ) {
+    // Tell meetings that this person's work is now running (owner, 2026-11-26): anyone who
+    // accepted a running meeting before starting work joins it now. Both Start Work and the
+    // attendance punch-in come through here.
+    this.events?.emit('workday.started', { userId });
+
     if (wasAutoClosed) {
       try {
         await this.notificationEventService.sendNotification(userId, 'system', {
@@ -461,6 +470,10 @@ export class WorkdayService {
         },
       };
     }
+
+    // Quick meetings without details no longer stop End Day (owner, 2026-11-26): the
+    // person can still fill them in later; until then that time is not counted as a
+    // meeting, and the Meeting button shows how many are waiting.
 
     const options: FinalizeWorkSessionOptions = {
       effectiveEndAt: now,
@@ -728,6 +741,7 @@ export class WorkdayService {
         const completed = await this.prisma.meeting.updateMany({ where: { id: meetingId, status: 'IN_PROGRESS' }, data: { status: 'COMPLETED', endedAt: now } });
         await this.prisma.meetingParticipant.updateMany({ where: { meetingId, status: 'INVITED' }, data: { status: 'REJECTED', respondedAt: now } });
         if (completed.count > 0) {
+          await createPlannedMeetingTicket(this.prisma, meetingId);
           const meeting = await this.prisma.meeting.findUnique({
             where: { id: meetingId },
             select: { topic: true, organizerNameSnapshot: true, approverIds: true, approvalStatus: true },
@@ -740,7 +754,7 @@ export class WorkdayService {
                 title: 'Meeting waiting for your approval',
                 message: `${meeting.organizerNameSnapshot}'s meeting "${meeting.topic}" has ended. Approve or reject it in Apex.`,
                 type: NotificationType.INFO,
-                link: '/dashboard',
+                link: meetingApprovalLink(meetingId),
                 entityId: meetingId,
                 entityType: 'Meeting',
                 dedupeKey: `meeting-approval:${meetingId}:${approverId}`,
@@ -1338,6 +1352,11 @@ export class WorkdayService {
         userFilter.departmentId = { in: [...new Set(deptIds)] };
       }
     }
+
+    const viewDept = viewDepartmentOf(requestingUser);
+    // Top-bar department: its members and the managers who head it (the viewer
+    // is added by the page itself).
+    if (viewDept) userFilter.AND = [...(userFilter.AND ?? []), viewDepartmentPeopleWhere(viewDept)];
 
     // This endpoint represents the Team Lead's department plus people below
     // the viewer through teams and reporting lines. It never includes seniors.

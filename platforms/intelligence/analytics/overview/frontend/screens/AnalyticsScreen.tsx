@@ -18,6 +18,7 @@ import { useAuthStore } from '@apex/core-identity';
 import Link from 'next/link';
 import { pollWhileHealthy } from '@apex/shared-auth';
 
+
 // ── Types ──────────────────────────────────────────────────────────────────────
 
 type Tab = 'overview' | 'command-center' | 'employee' | 'reviewer' | 'manager' | 'sla' | 'rework';
@@ -323,11 +324,11 @@ export default function AnalyticsScreen() {
 
   // ── Render ────────────────────────────────────────────────────────────────────
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
+    <div className="space-y-6">
 
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className="apex-page-title text-2xl" style={{ color: 'var(--text-primary)' }}>Analytics</h1>
+        <h1 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Analytics</h1>
         {isAdminPlus && (
           <span className="text-xs px-2.5 py-1 rounded-full font-medium bg-purple-100 text-purple-700">
             Global view — {roleName.replace('_', ' ')}

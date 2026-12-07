@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock3, ListFilter, LogIn, LogOut, MoreVertical, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, ChevronLeft, ChevronRight, Clock3, ListFilter, LogIn, LogOut, MoreVertical, Search, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { refreshAttendanceViews } from './attendance-refresh';
 import {
@@ -23,7 +23,14 @@ import {
   activeFilterCount,
   DEFAULT_FILTERS,
   filterQueueItems,
+  isNotOfficialRefusal,
   isSystemItem,
+  nextDateSort,
+  notOfficialText,
+  requestForDate,
+  requestForEndDate,
+  sortByRequestForDate,
+  type DateSort,
   punchTypeLabel,
   queueOrigin,
   statusLabel,
@@ -85,6 +92,12 @@ function CalendarPopover({ value, onChange, onClose }: { value: string; onChange
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(value));
+}
+
+/** The refusal text for a correction whose day cannot be made official, with this item's employee and day. */
+function notOfficialFor(item: UnifiedReviewItem) {
+  const day = requestForDate(item);
+  return notOfficialText(item.employee?.name, day ? formatDate(`${day}T12:00:00`) : null);
 }
 
 function formatTime(value: unknown) {
@@ -173,10 +186,72 @@ const detailLabels: Record<string, string> = {
   reasonCode: 'Reason code', reference: 'Reference', kind: 'Adjustment kind', direction: 'Direction', amount: 'Amount', currency: 'Currency',
 };
 
-const hiddenDetailKeys = new Set(['policyCorrectionType', 'currentFingerprint', 'createdById', 'requestedById', 'proposedById']);
+const hiddenDetailKeys = new Set(['policyCorrectionType', 'currentFingerprint', 'createdById', 'requestedById', 'proposedById', 'current', 'proposed', 'decisionReason']);
 const timeDetailKeys = new Set(['requestedIn', 'requestedOut', 'currentIn', 'currentOut', 'occurredAt']);
 
+const CRM_FUNCTION_LABEL: Record<string, string> = {
+  CLIENT_MEETING: 'Client Meeting', DEAL_CLOSING: 'Deal Closing', DELIVERY_OPERATION: 'Delivery Operation', FOLLOW_UP: 'Follow-up',
+  LEADERSHIP: 'Leadership', PRE_SALES: 'Pre-Sales', SALES: 'Sales', SOURCING: 'Sourcing', SYSTEM_ADMINISTRATION: 'System Administration',
+};
+const CRM_STATUS_LABEL: Record<string, string> = {
+  ACTIVE: 'Active', NOT_GRANTED: 'Not granted', SCHEDULED: 'Scheduled', EXPIRED: 'Expired', EXPLICIT_DENY: 'Denied', ACCOUNT_INACTIVE: 'Account inactive',
+};
+const crmFunctions = (value: unknown) => (Array.isArray(value) && value.length ? value.map((f) => CRM_FUNCTION_LABEL[String(f)] ?? String(f)).join(', ') : 'None');
+const crmDate = (value: unknown) => (value ? formatDate(String(value)) : 'Not set');
+
+/** One side of the Sales CRM access comparison (backend snapshot). */
+function CrmAccessSide({ title, snap }: { title: string; snap: any }) {
+  return (
+    <div className="min-w-0 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{title}</div>
+      <dl className="mt-2 space-y-1.5 text-sm">
+        <div><dt className="sr-only">Access</dt><dd className="font-semibold text-slate-950 dark:text-white">{snap?.hasWorkspaceAccess ? 'Has workspace access' : 'No workspace access'}</dd></div>
+        <div><dt className="inline text-slate-500">Status: </dt><dd className="inline text-slate-900 dark:text-slate-100">{CRM_STATUS_LABEL[snap?.status] ?? snap?.status ?? dash}</dd></div>
+        <div><dt className="inline text-slate-500">Functions: </dt><dd className="inline text-slate-900 dark:text-slate-100">{crmFunctions(snap?.functions)}</dd></div>
+        <div><dt className="inline text-slate-500">Visibility: </dt><dd className="inline text-slate-900 dark:text-slate-100">{snap?.scope?.level ?? dash}{snap?.scope?.overridden ? ' (override)' : ''}</dd></div>
+        {(snap?.startsAt || snap?.expiresAt) && <div><dt className="inline text-slate-500">Dates: </dt><dd className="inline text-slate-900 dark:text-slate-100">{crmDate(snap?.startsAt)} to {snap?.expiresAt ? crmDate(snap.expiresAt) : 'no expiry'}</dd></div>}
+      </dl>
+    </div>
+  );
+}
+
+/** Sales CRM Access Request: requested change, then current against proposed. */
+function SalesCrmRequestDetails({ item, compact = false }: { item: UnifiedReviewItem; compact?: boolean }) {
+  const d = item.details as Record<string, any>;
+  const summary = d.removal
+    ? 'Remove explicit Sales CRM access settings'
+    : `${d.requestedMode === 'DENY' ? 'Deny access' : d.requestedMode === 'DERIVED' ? 'Department access with functions' : 'Grant access'}: ${crmFunctions(d.requestedFunctions)}`;
+  if (compact) {
+    return (
+      <div className="text-sm">
+        <div className="font-semibold text-slate-950 dark:text-slate-100">{summary}</div>
+        <div className="text-xs text-slate-500">Requested by {d.requestedByName ?? 'a manager'}</div>
+      </div>
+    );
+  }
+  const scope = d.requestedScopeLevel
+    ? `${d.requestedScopeLevel}${d.requestedDepartments?.length ? `: ${d.requestedDepartments.join(', ')}` : ''}${d.requestedTeams?.length ? `: ${d.requestedTeams.join(', ')}` : ''}`
+    : 'Role default';
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-x-5 gap-y-2 text-sm">
+        <div className="col-span-2"><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Requested change</div><div className="font-semibold text-slate-950 dark:text-slate-100">{summary}</div></div>
+        <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Requested by</div><div className="font-semibold text-slate-950 dark:text-slate-100">{d.requestedByName ?? dash}</div></div>
+        <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Visibility</div><div className="font-semibold text-slate-950 dark:text-slate-100">{scope}</div></div>
+        <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Starts</div><div className="font-semibold text-slate-950 dark:text-slate-100">{crmDate(d.requestedStartsAt)}</div></div>
+        <div><div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Expires</div><div className="font-semibold text-slate-950 dark:text-slate-100">{d.requestedExpiresAt ? crmDate(d.requestedExpiresAt) : 'No expiry'}</div></div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <CrmAccessSide title="Current access" snap={d.current} />
+        <CrmAccessSide title="After approval" snap={d.proposed} />
+      </div>
+      {d.decisionReason && <p className="text-xs text-slate-500">Decision note: {String(d.decisionReason)}</p>}
+    </div>
+  );
+}
+
 function RequestDetails({ item, compact = false }: { item: UnifiedReviewItem; compact?: boolean }) {
+  if (item.requestType === 'SALES_CRM_ACCESS_REQUEST') return <SalesCrmRequestDetails item={item} compact={compact} />;
   const entries = Object.entries(item.details).filter(([key]) => !hiddenDetailKeys.has(key));
   const ordered = item.requestType === 'ATTENDANCE_CORRECTION'
     ? ['requestedIn', 'requestedOut', 'currentIn', 'currentOut'].map((key) => [key, item.details[key]] as const)
@@ -416,8 +491,11 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
   const [showTransfer, setShowTransfer] = useState(false);
   const [note, setNote] = useState('');
   const [grantedStatus, setGrantedStatus] = useState<GrantedAttendanceStatus | ''>('');
+  // A refusal that needs the reviewer to act elsewhere is said in the dialog, not in a passing toast.
+  const [refusal, setRefusal] = useState('');
   const isPending = item.status === 'PENDING';
   const statusCorrection = needsGrantedStatus(item);
+  const crmRequest = item.requestType === 'SALES_CRM_ACCESS_REQUEST';
   const [consoleLeft, setConsoleLeft] = useState(0);
   useLayoutEffect(() => {
     const main = document.getElementById('apex-main-content');
@@ -444,15 +522,25 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
     return () => window.removeEventListener('keydown', close);
   }, [onClose, showTransfer]);
   const decision = useMutation({
-    mutationFn: (action: 'APPROVE' | 'REJECT') => decideUnifiedRequest(item, action, note, action === 'APPROVE' && grantedStatus ? grantedStatus : undefined),
+    mutationFn: (action: 'APPROVE' | 'REJECT') => {
+      setRefusal('');
+      return decideUnifiedRequest(item, action, note, action === 'APPROVE' && grantedStatus ? grantedStatus : undefined);
+    },
     onSuccess: async (_data, action) => {
       // A decided correction can change official attendance: refresh every
       // view of it, the Monthly Register included.
       await refreshAttendanceViews(queryClient);
+      // An approved Sales CRM request may change the reviewer's own view of
+      // someone's access; keep the access panels fresh.
+      if (crmRequest) await queryClient.invalidateQueries({ queryKey: ['sales-crm-access'] });
       toast.success(action === 'APPROVE' ? 'Request approved' : 'Request rejected');
       onClose();
     },
-    onError: (error: any) => toast.error(error?.response?.data?.message ?? error?.message ?? 'Decision failed'),
+    onError: (error: any) => {
+      // The request stays pending; the dialog stays open and says why.
+      if (isNotOfficialRefusal(error)) setRefusal(notOfficialFor(item));
+      else toast.error(error?.response?.data?.message ?? error?.message ?? 'Decision failed');
+    },
   });
   return createPortal(
     <div
@@ -486,10 +574,12 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
               <RequestDetails item={item} />
             </div>
           </div>
-          {isPending ? <div><label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Decision note</label><textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} placeholder="Add a decision note" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" /></div> : <div className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700"><span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Final status</span><StatusPill item={item} /></div>}
+          {crmRequest && item.employee && <a href={`/users/${item.employee.id}`} className="self-start text-sm font-semibold text-blue-700 underline dark:text-blue-300">Open employee profile and Sales CRM history</a>}
+          {isPending ? <div><label className="text-xs font-semibold uppercase tracking-wide text-slate-500">{crmRequest ? 'Decision note (required to reject)' : 'Decision note'}</label><textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} placeholder="Add a decision note" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" /></div> : <div className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700"><span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Final status</span><StatusPill item={item} /></div>}
           {isPending && statusCorrection && <div><label htmlFor={`granted-status-${item.id}`} className="text-xs font-semibold uppercase tracking-wide text-slate-500">Status to grant on approval</label><select id={`granted-status-${item.id}`} name="grantedStatus" value={grantedStatus} onChange={(event) => setGrantedStatus(event.target.value as GrantedAttendanceStatus | '')} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"><option value="">Choose a status</option>{GRANTED_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select><p className="mt-1 text-xs text-slate-500">If the day cannot take this status (leave, holiday, weekly off, or not yet evaluated), the approval is held for HR instead of changing attendance.</p></div>}
+          {refusal && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">{refusal}</p>}
           {isPending && <div className="mt-auto flex flex-wrap justify-end gap-3 pt-2">
-              <button type="button" disabled={decision.isPending} onClick={() => decision.mutate('REJECT')} className="rounded-lg border border-red-500 px-5 py-2.5 font-semibold text-red-600 transition hover:bg-red-600 hover:text-white hover:shadow-[0_0_16px_rgba(220,38,38,0.45)] disabled:opacity-50">Reject</button>
+              <button type="button" disabled={decision.isPending || (crmRequest && note.trim().length < 3)} title={crmRequest && note.trim().length < 3 ? 'Enter a reason to reject' : undefined} onClick={() => decision.mutate('REJECT')} className="rounded-lg border border-red-500 px-5 py-2.5 font-semibold text-red-600 transition hover:bg-red-600 hover:text-white hover:shadow-[0_0_16px_rgba(220,38,38,0.45)] disabled:opacity-50">Reject</button>
               <button type="button" onClick={() => setShowTransfer((value) => !value)} className="rounded-lg bg-blue-600 px-5 py-2.5 font-semibold text-white transition hover:bg-blue-700 hover:shadow-[0_0_16px_rgba(37,99,235,0.4)]">Transfer To</button>
               <button type="button" disabled={decision.isPending || (statusCorrection && !grantedStatus)} title={statusCorrection && !grantedStatus ? 'Choose the status to grant first' : undefined} onClick={() => decision.mutate('APPROVE')} className="rounded-lg bg-emerald-600 px-5 py-2.5 font-semibold text-white transition hover:bg-emerald-700 hover:shadow-[0_0_16px_rgba(5,150,105,0.45)] disabled:opacity-50">Approve</button>
             </div>}
@@ -499,6 +589,36 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
     </div>,
     document.body,
   );
+}
+
+/** Reject from the queue row: a reason is required and nothing is sent until Confirm. */
+function RejectDialog({ item, pending, onCancel, onConfirm }: { item: UnifiedReviewItem; pending: boolean; onCancel: () => void; onConfirm: (reason: string) => void }) {
+  const [reason, setReason] = useState('');
+  const ready = reason.trim().length >= 5;
+  return createPortal(
+    <div className="fixed inset-0 z-[10000] flex items-end justify-center bg-black/40 p-3 sm:items-center" role="presentation" onClick={onCancel}>
+      <div role="dialog" aria-modal="true" aria-labelledby="reject-title" className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl dark:bg-slate-900" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Escape') onCancel(); }}>
+        <h2 id="reject-title" className="text-base font-bold text-slate-950 dark:text-white">Reject this request?</h2>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{item.employee?.name ?? 'Request'} · {item.requestTypeLabel}{requestForDate(item) ? ` · ${formatDate(`${requestForDate(item)}T12:00:00`)}` : ''}</p>
+        <label htmlFor="reject-reason" className="mt-4 block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">Reason{item.requestType === 'ATTENDANCE_CORRECTION' ? ' (shown to the employee)' : ''}</label>
+        <textarea id="reject-reason" autoFocus required aria-required="true" value={reason} onChange={(event) => setReason(event.target.value)} rows={3} placeholder="Why is this request rejected?" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" />
+        {!ready && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">At least 5 characters.</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" onClick={onCancel} className="min-h-10 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Cancel</button>
+          <button type="button" disabled={!ready || pending} onClick={() => onConfirm(reason.trim())} className="min-h-10 rounded-lg bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{pending ? 'Rejecting…' : 'Reject request'}</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** The day the request is for (not the day it was raised), plus the last day of a multi-day leave. */
+function RequestForDate({ item }: { item: UnifiedReviewItem }) {
+  const start = requestForDate(item);
+  if (!start) return <span className="text-slate-400">{dash}</span>;
+  const end = requestForEndDate(item);
+  return <span className="whitespace-nowrap">{formatDate(`${start}T12:00:00`)}{end && <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">to {formatDate(`${end}T12:00:00`)}</span>}</span>;
 }
 
 export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
@@ -512,6 +632,9 @@ export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
   const [nameFilter, setNameFilter] = useState('');
   const [chosenType, setTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<UnifiedReviewItem['status'] | ''>('PENDING');
+  const [dateSort, setDateSort] = useState<DateSort>('none');
+  // Reject from the row asks for a reason first; nothing is sent until it is confirmed.
+  const [rejecting, setRejecting] = useState<UnifiedReviewItem | null>(null);
   // System alerts are company-wide; the team tab never offers them, so a
   // System Requests choice made on the company tab reads as "all" there.
   const typeFilter = scope !== 'company' && chosenType === SYSTEM_REQUESTS_FILTER ? '' : chosenType;
@@ -536,15 +659,16 @@ export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
     onError: (error: any) => toast.error(error?.response?.data?.message ?? error?.message ?? 'Action failed'),
   });
   const quickDecision = useMutation({
-    mutationFn: ({ item, action }: { item: UnifiedReviewItem; action: 'APPROVE' | 'REJECT' }) => decideUnifiedRequest(item, action),
+    mutationFn: ({ item, action, reason }: { item: UnifiedReviewItem; action: 'APPROVE' | 'REJECT'; reason?: string }) => decideUnifiedRequest(item, action, reason),
     onSuccess: async (_data, variables) => {
       // A decided correction can change official attendance: refresh every
       // view of it, the Monthly Register included.
       await refreshAttendanceViews(queryClient);
       toast.success(variables.action === 'APPROVE' ? 'Request approved' : 'Request rejected');
       setMenu(null);
+      setRejecting(null);
     },
-    onError: (error: any) => toast.error(error?.response?.data?.message ?? error?.message ?? 'Action failed'),
+    onError: (error: any, variables) => toast.error(isNotOfficialRefusal(error) ? notOfficialFor(variables.item) : error?.response?.data?.message ?? error?.message ?? 'Action failed'),
   });
   // The filter bar stays on screen even when the default list is empty, so
   // System Requests can still be chosen; only the first load replaces it.
@@ -558,13 +682,16 @@ export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
     : dateFilter === today
       ? 'Today'
       : formatDate(`${dateFilter}T12:00:00`);
-  const visibleItems = filterQueueItems(allItems, { date: dateFilter, name: nameFilter, type: typeFilter, status: statusFilter });
+  const visibleItems = sortByRequestForDate(
+    filterQueueItems(allItems, { date: dateFilter, name: nameFilter, type: typeFilter, status: statusFilter }),
+    dateSort,
+  );
   const resetAdditionalFilters = () => {
     setNameFilter(DEFAULT_FILTERS.name);
     setTypeFilter(DEFAULT_FILTERS.type);
     setStatusFilter(DEFAULT_FILTERS.status);
   };
-  const columnCount = systemView ? SYSTEM_COLUMNS.length + 1 : 6;
+  const columnCount = systemView ? SYSTEM_COLUMNS.length + 1 : 7;
   const emptyMessage = queue.isLoading
     ? 'Loading system alerts…'
     : queue.isError
@@ -572,6 +699,16 @@ export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
       : allItems.length === 0
         ? (systemView ? 'No system alerts.' : 'Nothing is waiting for your review.')
         : (systemView ? 'No system alerts match the selected filters.' : 'No review requests match the selected filters.');
+  // The old menu's actions, on the row (table) or the card (phone). A status
+  // correction still opens the review to choose the status; Reject asks for a reason.
+  const rowActions = (item: UnifiedReviewItem) => item.status === 'PENDING' ? (
+    <div className="flex flex-col gap-1.5">
+      <button type="button" disabled={quickDecision.isPending} aria-label={`Approve request from ${item.employee?.name ?? item.applicationId}`} onClick={() => { if (needsGrantedStatus(item)) setSelected(item); else quickDecision.mutate({ item, action: 'APPROVE' }); }} className="min-h-10 rounded-lg bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">Approve</button>
+      <button type="button" disabled={quickDecision.isPending} aria-label={`Reject request from ${item.employee?.name ?? item.applicationId}`} onClick={() => setRejecting(item)} className="min-h-10 rounded-lg border border-red-500 bg-white px-3 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:bg-transparent dark:text-red-300 dark:hover:bg-red-950">Reject</button>
+      <button type="button" aria-label={`Transfer request from ${item.employee?.name ?? item.applicationId} to another reviewer`} onClick={() => setTransfer(item)} className="min-h-8 text-xs font-semibold text-blue-700 underline-offset-2 hover:underline dark:text-blue-300">Transfer to…</button>
+    </div>
+  ) : <span className="text-slate-400">{dash}</span>;
+
   return (
     <>
       <div className="relative mb-3 flex items-center justify-end gap-2" aria-label="Review table filters">
@@ -676,26 +813,42 @@ export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
         </table>
       </div>
       ) : (
-      <div className="overflow-x-auto rounded-xl border-2 border-blue-300 bg-white shadow-sm dark:border-blue-800 dark:bg-slate-900">
-        <table className="w-full min-w-[1080px] table-fixed border-collapse text-left">
+      <>
+      {/* Phone: one card per request, no sideways scrolling. */}
+      <ul className="space-y-3 md:hidden" aria-label="Review requests">
+        {visibleItems.map((item) => (
+          <li key={`${item.requestType}:${item.id}`} className="rounded-xl border-2 border-blue-200 bg-white p-4 shadow-sm dark:border-blue-900 dark:bg-slate-900">
+            <button type="button" onClick={() => setSelected(item)} className="block w-full text-left">
+              <EmployeeIdentity item={item} />
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-semibold text-slate-800 dark:text-slate-200"><RequestForDate item={item} /></span>
+                <span className="inline-flex rounded-md bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-800 dark:bg-blue-950 dark:text-blue-200">{item.requestTypeLabel}</span>
+                <StatusPill item={item} />
+              </div>
+              <p className="mt-3 line-clamp-3 text-sm text-slate-600 dark:text-slate-300">{item.reason}</p>
+              <div className="mt-3"><RequestDetails item={item} compact /></div>
+            </button>
+            <div className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-700">{rowActions(item)}</div>
+          </li>
+        ))}
+        {visibleItems.length === 0 && <li className="rounded-xl border border-slate-200 p-6 text-center text-sm text-slate-500 dark:border-slate-700">{emptyMessage}</li>}
+      </ul>
+      <div className="hidden overflow-x-auto rounded-xl border-2 border-blue-300 bg-white shadow-sm dark:border-blue-800 dark:bg-slate-900 md:block">
+        <table className="w-full min-w-[1120px] table-fixed border-collapse text-left">
           <thead className="bg-[#1f4f82] text-xs uppercase tracking-wide text-white">
-            <tr className="border-b-2 border-blue-300 dark:border-blue-800"><th className="w-[120px] border-r border-white/20 px-4 py-3">Employee ID</th><th className="w-[220px] border-r border-white/20 px-4 py-3">Name</th><th className="w-[175px] border-r border-white/20 px-4 py-3">Type</th><th className="w-[48%] border-r border-white/20 px-4 py-3">Reason / Request details</th><th className="w-[110px] border-r border-white/20 px-4 py-3">Status</th><th className="w-14 px-4 py-3"><span className="sr-only">Actions</span></th></tr>
+            <tr className="border-b-2 border-blue-300 dark:border-blue-800"><th className="w-[104px] border-r border-white/20 px-4 py-3">Employee ID</th><th className="w-[176px] border-r border-white/20 px-4 py-3">Name</th><th className="w-[116px] border-r border-white/20 p-0" aria-sort={dateSort === 'asc' ? 'ascending' : dateSort === 'desc' ? 'descending' : 'none'}><button type="button" onClick={() => setDateSort(nextDateSort)} className="flex w-full items-center gap-1.5 px-4 py-3 text-left uppercase hover:bg-white/10" title="The day the request is for. Click to sort.">Date{dateSort === 'asc' ? <ArrowUp size={14} aria-hidden="true" /> : dateSort === 'desc' ? <ArrowDown size={14} aria-hidden="true" /> : <ArrowUpDown size={14} aria-hidden="true" className="opacity-60" />}</button></th><th className="w-[118px] border-r border-white/20 px-4 py-3">Type</th><th className="border-r border-white/20 px-4 py-3">Reason / Request details</th><th className="w-[100px] border-r border-white/20 px-4 py-3">Status</th><th className="w-[124px] px-3 py-3">Actions</th></tr>
           </thead>
           <tbody className="divide-y-2 divide-slate-300 dark:divide-slate-700">
             {visibleItems.map((item) => (
               <tr key={`${item.requestType}:${item.id}`} onClick={() => setSelected(item)} className="cursor-pointer align-middle odd:bg-white even:bg-slate-50 transition hover:bg-blue-50 dark:odd:bg-slate-900 dark:even:bg-slate-900/70 dark:hover:bg-blue-950/20">
                 <td className="px-4 py-4 text-sm font-semibold text-slate-700 dark:text-slate-300">{item.employee ? employeeId(item) : dash}</td>
                 <td className="px-4 py-4"><EmployeeIdentity item={item} /></td>
+                <td className="px-4 py-4 text-sm font-semibold text-slate-800 dark:text-slate-200"><RequestForDate item={item} /></td>
                 <td className="px-4 py-4"><span className="inline-flex rounded-md bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-800 dark:bg-blue-950 dark:text-blue-200">{item.requestTypeLabel}</span></td>
                 <td className="px-4 py-4"><p className="mb-3 line-clamp-2 text-sm text-slate-600 dark:text-slate-300">{item.reason}</p><RequestDetails item={item} compact /></td>
                 <td className="px-4 py-4"><StatusPill item={item} /></td>
-                <td className="relative px-4 py-4" onClick={(event) => event.stopPropagation()}>
-                  {item.status === 'PENDING' ? <button type="button" aria-label={`Actions for ${item.employee?.name ?? item.applicationId}`} onClick={() => setMenu((value) => value === item.id ? null : item.id)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"><MoreVertical size={20} /></button> : <span className="text-slate-400">{dash}</span>}
-                  {item.status === 'PENDING' && menu === item.id && <div className="absolute right-10 top-3 z-20 w-40 rounded-lg border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                    <button type="button" onClick={() => { if (needsGrantedStatus(item)) { setMenu(null); setSelected(item); } else quickDecision.mutate({ item, action: 'APPROVE' }); }} className="w-full rounded px-3 py-2 text-left text-sm font-medium text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950">Approve</button>
-                    <button type="button" onClick={() => quickDecision.mutate({ item, action: 'REJECT' })} className="w-full rounded px-3 py-2 text-left text-sm font-medium text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950">Reject</button>
-                    <button type="button" onClick={() => { setTransfer(item); setMenu(null); }} className="w-full rounded px-3 py-2 text-left text-sm font-medium text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950">Transfer To</button>
-                  </div>}
+                <td className="px-3 py-4" onClick={(event) => event.stopPropagation()}>
+                  {rowActions(item)}
                 </td>
               </tr>
             ))}
@@ -703,6 +856,15 @@ export function UnifiedReviewQueue({ scope }: { scope: 'team' | 'company' }) {
           </tbody>
         </table>
       </div>
+      </>
+      )}
+      {rejecting && (
+        <RejectDialog
+          item={rejecting}
+          pending={quickDecision.isPending}
+          onCancel={() => setRejecting(null)}
+          onConfirm={(reason) => quickDecision.mutate({ item: rejecting, action: 'REJECT', reason })}
+        />
       )}
       {transfer && <TransferModal item={transfer} onCancel={() => setTransfer(null)} onDone={() => setTransfer(null)} />}
       {selected && (isSystemItem(selected)

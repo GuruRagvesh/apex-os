@@ -29,7 +29,7 @@ describe('Phase 3 connected frontend contract', () => {
   it('renders team/company correction queues and explicit creator confirmation', () => {
     const panel = source('frontend/components/attendance/AttendanceReviewsPanel.tsx');
     expect(panel).toContain('My team');
-    expect(panel).toContain('Company pending');
+    expect(panel).toContain('All pending');
     expect(panel).not.toContain('HR final review');
     const queue = source('frontend/components/attendance/RegularizationQueue.tsx');
     expect(queue).toContain('confirmCreatorDecision');
@@ -51,6 +51,15 @@ describe('Phase 3 connected frontend contract', () => {
     const legacyRoute = source('frontend/app/(dashboard)/attendance/reviews/page.tsx');
     expect(legacyRoute).toContain("tab: 'reviews'");
     expect(legacyRoute).toContain("redirect(`/attendance/admin?");
+  });
+
+  it('hands review links on to HR Attendance → Requests only when that switch is on', () => {
+    const workspace = source('frontend/components/attendance/AttendanceConsoleWorkspace.tsx');
+    expect(workspace).toContain('useReviewsHandOff(openedOn)');
+    const handOff = source('frontend/components/hr-management/reviews-hand-off.ts');
+    expect(handOff).toContain("input.initialTab !== 'reviews' || input.reload");
+    expect(handOff).toContain('input.attendanceOn === true ? HR_REQUESTS_HREF : null');
+    expect(handOff).toContain('#requests');
   });
 
   it('personal balances show the single Annual pool, never a separate Emergency pool', () => {

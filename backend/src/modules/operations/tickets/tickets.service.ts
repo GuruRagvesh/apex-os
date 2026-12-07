@@ -13,6 +13,7 @@ import { ActiveWorkdayPolicyService } from '../../../common/services/active-work
 import { TVAService } from '../../../common/services/tva.service';
 import { TicketLedgerService, LEDGER_PAUSE_REASONS, LEDGER_STAGES, LEDGER_OWNER_TYPES, LEDGER_SOURCES } from './ticket-ledger.service';
 import { TicketImportService } from './ticket-import.service';
+import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 
 function isUUID(str: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
@@ -583,8 +584,10 @@ export class TicketsService {
       throw new ForbiddenException('You do not have permission to assign Task tickets to other users');
     }
 
+    // Admin with a top-bar department: its people, the managers who head it, and the admin.
+    const viewDept = viewDepartmentOf(user);
     const users = await this.prisma.user.findMany({
-      where: { isActive: true },
+      where: { isActive: true, ...(viewDept ? viewDepartmentPeopleWhere(viewDept, user.id) : {}) },
       select: {
         id: true,
         name: true,
@@ -1303,7 +1306,8 @@ export class TicketsService {
   // filtered through the existing canViewTicket() scope check: the same rule that
   // already governs who may see/act on the ticket, meaning this can never notify
   // someone who isn't actually allowed to review it. Always excludes the assignee.
-  private async resolveReviewNotificationRecipients(ticket: any): Promise<string[]> {
+  // Public so the overdue alerts reach exactly the same reviewers.
+  async resolveReviewNotificationRecipients(ticket: any): Promise<string[]> {
     try {
       if (this.ticketAccess.isSelfAssigned(ticket)) {
         if (ticket.approverId) return [ticket.approverId];
@@ -3450,8 +3454,10 @@ export class TicketsService {
     const scopedWhere = await this.ticketAccess.buildTicketWhereForUser(filters, user);
     // Approval requests have their own queue and CLOSED is final. Neither is a
     // Kanban lane, so do not fetch and silently discard them after the query.
+    // Meeting tickets are records of meetings, not work to move across the board.
     const where = this.andWhere(scopedWhere, {
       status: { notIn: [TicketStatus.PENDING_APPROVAL, TicketStatus.CLOSED] },
+      meeting: { is: null },
     });
 
     const tickets = await this.prisma.ticket.findMany({

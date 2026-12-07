@@ -284,6 +284,8 @@ export interface MyAttendanceDayV2 {
   dataSource: 'APEX_OS' | 'HISTORICAL_RECORD' | null;
   /** Whether the existing regularization workflow may be offered for the day. */
   correctionAllowed: boolean;
+  /** Recorded work sessions and their added-up time (gaps excluded), when known. */
+  sessionRecord?: { count: number; workedMinutes: number | null } | null;
 
   unavailable: UnavailableField[];
 }
@@ -430,6 +432,10 @@ export interface MapDayInput {
   hasWorkEvidence?: boolean;
   /** Published company-calendar classification; never an attendance verdict. */
   calendar?: MyAttendanceDayV2['calendar'];
+  /** Decided by the caller (see correction-eligibility.ts); this mapper applies no rule. */
+  correctionAllowed?: boolean;
+  /** Recorded work sessions for the day, read by the caller. */
+  sessionRecord?: MyAttendanceDayV2['sessionRecord'];
 }
 
 /**
@@ -465,7 +471,16 @@ export function mapDay(input: MapDayInput): MyAttendanceDayV2 {
       calendar: input.calendar ?? null,
     };
   }
-  if (!result || !result.official || result.status === null) {
+  // Today is never shown as Absent while it can still change: an unsettled
+  // ABSENT on the current date (no punch yet) reads as not evaluated, so the
+  // Today card cannot say "Final" and the calendar cannot say "Absent".
+  // An open workday keeps its own IN_PROGRESS handling below.
+  const unsettledAbsentToday =
+    isToday &&
+    result?.status === 'ABSENT' &&
+    result.evaluationState !== 'FINALIZED' &&
+    !result.exceptionFlags.includes('WORKDAY_STILL_OPEN');
+  if (!result || !result.official || result.status === null || unsettledAbsentToday) {
     return {
       ...emptyDay(date, { isToday, isFuture: false }, [
         { field: 'outcome', reason: UNAVAILABLE_REASONS.NO_OFFICIAL_RESULT },
@@ -554,7 +569,8 @@ export function mapDay(input: MapDayInput): MyAttendanceDayV2 {
     sourceFlags: [...flags],
     unmappedSourceFlags: unmappedFlags(flags),
     dataSource: 'APEX_OS',
-    correctionAllowed: date < companyToday,
+    correctionAllowed: input.correctionAllowed ?? false,
+    sessionRecord: input.sessionRecord ?? null,
     unavailable: figureGaps(result.presenceMinutes, result.requiredMinutes),
   };
 }

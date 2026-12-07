@@ -46,18 +46,49 @@ export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL
   ? `${process.env.NEXT_PUBLIC_API_URL.replace(/\/api\/?$/, '')}/api`
   : 'http://localhost:3001/api';
 
+/** Window event fired when the backend refuses a request with a SALES_CRM_* code. */
+export const SALES_CRM_FORBIDDEN_EVENT = 'apex:sales-crm-forbidden';
+
 export const api = axios.create({
   baseURL: API_BASE_URL,
   headers: { 'Content-Type': 'application/json' },
 });
 
+// Pages the admin's top-bar department filter never narrows. Requests made
+// from them tell the server to ignore the filter (VIEW_SCOPE_HEADER, read by
+// the backend's JwtStrategy), so every figure on them stays company-wide.
+export const COMPANY_WIDE_PATHS = ['/attendance/payroll', '/analytics', '/assets', '/tickets/new'] as const;
+export const VIEW_SCOPE_HEADER = 'X-View-Scope';
+
+export function isCompanyWidePath(pathname: string): boolean {
+  return COMPANY_WIDE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+}
+
 api.interceptors.request.use((config) => {
   if (typeof window !== 'undefined') {
     const token = localStorage.getItem('apex_token');
     if (token) config.headers.Authorization = `Bearer ${token}`;
+    if (isCompanyWidePath(window.location.pathname)) config.headers[VIEW_SCOPE_HEADER] = 'company';
   }
   return config;
 });
+
+/**
+ * A failed request as a real Error carrying the response fields callers read
+ * (message, status, errors, code…). A plain object here showed up as
+ * "[object Object]" whenever a page let the rejection go uncaught.
+ */
+function apiError(fields: Record<string, any>): Error {
+  const text = typeof fields.message === 'string' && fields.message
+    ? fields.message
+    : typeof fields.message?.message === 'string' ? fields.message.message
+    : `The request failed${fields.status ? ` (${fields.status})` : ''}.`;
+  const error = Object.assign(new Error(text), fields);
+  // Keep `message` exactly as the server sent it (some callers read message.errors),
+  // and enumerable, as it was on the plain object.
+  Object.defineProperty(error, 'message', { value: fields.message ?? text, enumerable: true, writable: true, configurable: true });
+  return error;
+}
 
 api.interceptors.response.use(
   (response) => response.data,
@@ -66,7 +97,8 @@ api.interceptors.response.use(
       localStorage.removeItem('apex_token');
       localStorage.removeItem('apex-auth');
       // Only redirect if not already on the login page
-      if (!window.location.pathname.startsWith('/login')) {
+      // The widget on another website shows its own sign-in button instead.
+      if (!window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/embed/')) {
         // Come back to this page after signing in again (e.g. "Fill now" in an
         // asset form email opened with an old session). The login page only
         // follows same-site paths (frontend/lib/return-path.ts).
@@ -81,12 +113,19 @@ api.interceptors.response.use(
     const retryAfterMs = parseRetryAfterMs(error.response?.headers?.['retry-after'])
       ?? parseRetryAfterMs(data?.retryAfterSeconds != null ? String(data.retryAfterSeconds) : undefined);
     if (error.response?.status === 403) {
-      return Promise.reject({ ...data, status, retryAfterMs, message: data?.message || 'You do not have permission to perform this action.' });
+      // Sales CRM entitlement changed mid-session (revoked, expired, functions
+      // removed). Announce it; the Sales CRM workspace listens, re-reads the
+      // entitlement and decides whether to leave. Transport only: no store,
+      // no redirect here.
+      if (typeof window !== 'undefined' && typeof data?.code === 'string' && data.code.startsWith('SALES_CRM_')) {
+        try { window.dispatchEvent(new CustomEvent(SALES_CRM_FORBIDDEN_EVENT, { detail: { code: data.code } })); } catch { /* old browsers */ }
+      }
+      return Promise.reject(apiError({ ...data, status, retryAfterMs, message: data?.message || 'You do not have permission to perform this action.' }));
     }
     if (Array.isArray(data?.message)) {
-      return Promise.reject({ ...data, status, retryAfterMs, message: data.message.join(', ') });
+      return Promise.reject(apiError({ ...data, status, retryAfterMs, message: data.message.join(', ') }));
     }
-    return Promise.reject(data ? { ...data, status, retryAfterMs } : Object.assign(error, { retryAfterMs }));
+    return Promise.reject(data ? apiError({ ...data, status, retryAfterMs }) : Object.assign(error, { retryAfterMs }));
   },
 );
 

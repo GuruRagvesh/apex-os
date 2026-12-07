@@ -112,7 +112,7 @@ describe('Kanban payload: lean include without inline profile photos', () => {
     await service.getKanban(filters, { id: 'lead-1' });
     expect(buildTicketWhereForUser).toHaveBeenCalledWith(filters, { id: 'lead-1' });
     expect(findMany.mock.calls[0][0].where).toEqual({
-      AND: [scopedWhere, { status: { notIn: [TicketStatus.PENDING_APPROVAL, TicketStatus.CLOSED] } }],
+      AND: [scopedWhere, { status: { notIn: [TicketStatus.PENDING_APPROVAL, TicketStatus.CLOSED] }, meeting: { is: null } }],
     });
   });
 

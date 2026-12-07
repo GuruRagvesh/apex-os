@@ -10,6 +10,16 @@ export function getLocalTodayISO(): string {
   return `${year}-${month}-${day}`;
 }
 
+/** YYYY-MM-DD of an ISO instant in the browser's local time zone, or null when it is not a date. */
+export function getLocalDateString(isoDate: string): string | null {
+  const parsed = new Date(isoDate);
+  if (isNaN(parsed.getTime())) return null;
+  const year = parsed.getFullYear();
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  const day = String(parsed.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function getLocalTomorrowISO(): string {
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);

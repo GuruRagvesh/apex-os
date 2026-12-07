@@ -131,6 +131,18 @@ export class EmailService {
     }
   }
 
+  // ── Apex welcome invitation (Phase 0C) ──────────────────────────────────────
+
+  /**
+   * The one onboarding email. Callers pass text that is already HTML-escaped;
+   * the link is built by UserInvitationsService from FRONTEND_URL. The email
+   * never contains a password. Soft path: returns false, never throws.
+   */
+  async sendWelcomeInvitation(to: string, parts: { title: string; bodyHtml: string; buttonText: string; buttonUrl: string }, subject = 'Welcome to Apex OS: set up your account'): Promise<boolean> {
+    const html = this.buildHtml(parts.title, parts.bodyHtml, parts.buttonText, parts.buttonUrl);
+    return this.sendEmail(to, subject, html);
+  }
+
   // ── Test email — strict path ─────────────────────────────────────────────────
 
   async sendTestEmail(to?: string) {
@@ -369,6 +381,7 @@ export class EmailService {
     await this.sendEmail(to, `Assigned to you: ${ticketId}`, html);
   }
 
+  /** Asset form sent by HR. Returns whether the provider accepted the email. */
   async sendAssetForm(to: string, input: {
     recipientName: string; formCode: string; purpose: 'ASSIGN' | 'HANDOVER'; scope: 'SINGLE' | 'MULTIPLE'; sentByName: string; formUrl: string;
   }): Promise<boolean> {

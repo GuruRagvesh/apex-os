@@ -95,3 +95,47 @@ a routine release.
   deployed environment.
 - Any migration triggered by a merge, a tag, or a CI job without a human
   confirming the target database first.
+
+## Sales CRM membership (allowlist) release
+
+Sales CRM access requires an explicit ACTIVE row in `sales_crm_members` for everyone, ADMIN and SUPER_ADMIN included. No row, a
+REMOVED row or an unreadable row means no CRM access (fail closed).
+
+Migration chain: `20261121160000` (table, plus a bootstrap of active SUPER_ADMIN accounts), `20261121170000` (operational
+fields), `20261121180000` (corrective: moves every ACTIVE membership that is not on the approved list to REMOVED, history kept,
+audited; requires exactly one valid `guru.thanumoorthy@technoedgels.com` SUPER_ADMIN account, matched case-insensitively,
+or the migration fails), `20261125120000` (transfers the approved administrator from Subrat to Guru on a database where the
+previous Subrat version of `20261121180000` had already succeeded; a no-op everywhere else).
+
+Approved administrator: since 2026-11-25 Guru Thanumoorthy (`guru.thanumoorthy@technoedgels.com`) replaces Subrat. The approved
+list stays at 12 people. Guru's account must already be active, non-system and SUPER_ADMIN; no migration or script grants a role,
+creates an account or renames one. The CRM tools (membership and access-profile reconciliation, onboarding, reactivation) use
+Guru as their default audit actor. Subrat is no longer required anywhere.
+
+Recovering the 2026-11-25 staging failure (`20261121180000` failed with P3018 / P0001 because no Subrat account exists): the
+failed file ran as one implicit transaction, so it changed nothing (verify: no REMOVED rows and no `sales_crm_access_audits` rows
+from it). After a verified backup and with the corrected code deployed, run
+`npx prisma migrate resolve --rolled-back 20261121180000_sales_crm_membership_approved_only --schema prisma/schema.prisma`
+and then `npx prisma migrate deploy --schema prisma/schema.prisma`. Never use `--applied` for it.
+
+Order for an existing environment (each step is a human-run, approved release step):
+
+1. Verified backup, then identity gate and read-only preflight as above.
+2. `prisma migrate deploy` runs the whole chain. The old application never reads `sales_crm_members`, so the table is inert
+   until the new code is live, and the new code starts only after the chain (including the corrective migration) has succeeded.
+   There is therefore no window in which the bootstrap rows are honoured.
+3. Run `scripts/sales-crm-membership-reconcile.ts` (dry run first, review the plan, then `--apply`), then
+   `scripts/sales-crm-access-profile-reconcile.ts` the same way. **The migrations add only the administrator; everyone else gets
+   no CRM access until these two run.** (2026-11-25: staging was left with only Guru because this step was skipped.) On a remote
+   non-production database (e.g. staging, from the Render shell) set
+   `SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL=approved-write:<the exact DATABASE_URL host>` for the run. The production database is
+   refused by both tools whatever that variable says; production needs its own reviewed procedure.
+4. `scripts/sales-crm-membership-readiness.ts` must report `ready: true`, `approvedAdministrator.activeMember: true` (Guru), and
+   `approvedWithoutActiveMembership` may list only known deferrals (an inactive or not-yet-onboarded account). Remotely it needs
+   `SALES_CRM_RECONCILE_REMOTE_APPROVAL=approved:<host>` (read-only).
+5. Deploy the new application code.
+
+Fresh environment (no real users yet): `migrate` -> seed/onboard users -> run the membership reconciliation -> readiness check.
+`20261121180000` and `20261125120000` skip only the administrator requirement, and only while there are no non-system user accounts. Until the reconciliation
+runs, Sales CRM is closed for everyone; the application logs an error at startup when there is no active administrator member,
+and the readiness script exits non-zero.

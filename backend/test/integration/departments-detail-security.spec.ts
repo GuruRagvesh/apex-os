@@ -90,7 +90,7 @@ describe('Department detail: scoped, and never returns confidential fields (HTTP
     const users: any[] = res.body.users ?? res.body.data?.users;
     const member = users.find((u) => u.email === SECRET_EMAIL);
     expect(member).toBeDefined();
-    expect(Object.keys(member).sort()).toEqual(['_count', 'avatar', 'departmentId', 'email', 'id', 'isActive', 'name', 'role'].sort());
+    expect(Object.keys(member).sort()).toEqual(['_count', 'avatar', 'departmentId', 'email', 'id', 'isActive', 'name', 'photoUrl', 'role'].sort());
     expectNoSecrets(res.body);
   });
 

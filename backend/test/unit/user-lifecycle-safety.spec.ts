@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { addDepartmentProjection } from '../helpers/department-projection-tx';
 import { UsersService } from '../../src/modules/core/users/users.service';
 import { AccessPolicyService } from '../../src/common/services/access-policy.service';
 
@@ -559,6 +560,10 @@ describe('Account & Access can make an inactive INTERN an active HR ADMIN', () =
       // Deactivated, not archived.
       operationalEvent: { findFirst: jest.fn(async () => null) },
     };
+    // A department change aligns the organisation projection inside one transaction (the double is its own transaction client).
+    prisma.$transaction = jest.fn(async (fn: any) => fn(prisma));
+    prisma.operationalEvent.create = jest.fn(async () => ({ id: 'evt' }));
+    addDepartmentProjection(prisma, { departmentId: 'dept-hr', roleId: 'role-admin' });
     const service = new UsersService(
       prisma, policy as any,
       { log: jest.fn(async (e: any) => void audit.push(e)) } as any, {} as any, {} as any,

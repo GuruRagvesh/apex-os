@@ -32,14 +32,19 @@
 
 .db-header-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
+}
+
+/* The Export and Import buttons are touch targets below 1024px (WP-15). */
+@media (max-width: 1023px) {
+  .db-header-actions button { min-height: 44px; }
 }
 
 /* Sections */
 .db-section {
   position: relative;
-  border-top: 4px solid transparent;
 }
 
 .db-section-header {
@@ -93,21 +98,14 @@
   }
 }
 
-/* Accents */
-.db-accent-clients {
-  border-top-color: var(--color-primary);
-}
-.db-accent-leads {
-  border-top-color: var(--color-info);
-}
-.db-accent-vendors {
-  border-top-color: var(--color-warning);
-}
-.db-accent-trainers {
-  border-top-color: #8B5CF6; /* Violet */
-}
+/* Accents: Night Blue has no coloured card edges, so the dataset classes no longer paint one. The dataset name and
+   code identify each section. */
+.db-accent-clients,
+.db-accent-leads,
+.db-accent-vendors,
+.db-accent-trainers,
 .db-accent-services {
-  border-top-color: var(--color-success);
+  border-top-color: var(--color-border);
 }
 
 /* Tables */
@@ -254,13 +252,12 @@
 }
 
 .db-switch-button-active {
-  background-color: var(--color-primary);
-  color: white;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+  background-color: var(--nb-brand);
+  color: var(--nb-on-brand);
 }
 
 .db-switch-button-active:hover {
-  color: white;
+  color: var(--nb-on-brand);
 }
 
 .db-modal-sm {
@@ -433,7 +430,7 @@
   cursor: pointer;
   border: none;
   background: transparent;
-  color: var(--color-text);
+  color: var(--color-text-primary);
   font-weight: 500;
   transition: all 0.2s;
 }
@@ -443,11 +440,11 @@
 }
 
 .db-switch-button-active {
-  background: var(--color-primary);
-  color: white;
+  background: var(--nb-brand);
+  color: var(--nb-on-brand);
 }
 .db-switch-button-active:hover {
-  background: var(--color-primary);
+  background: var(--nb-brand);
 }
 
 /* Colgroup Sizing */
@@ -518,25 +515,23 @@
   background: var(--color-surface);
   cursor: pointer;
   text-align: left;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .db-switch-button:hover {
-  border-color: var(--color-primary);
-  box-shadow: 0 10px 20px rgba(15, 23, 42, 0.08);
-  transform: translateY(-1px);
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-hover);
 }
 
+/* The selected dataset: brand border and tint; its code square turns solid brand. */
 .db-switch-button-active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  box-shadow: 0 10px 24px rgba(79, 70, 229, 0.16);
+  border-color: var(--nb-brand);
+  background: var(--nb-brand-soft);
 }
 
 .db-switch-button-active:hover {
-  background: var(--color-primary-soft);
-  border-color: var(--color-primary);
+  background: var(--nb-brand-soft);
+  border-color: var(--nb-brand);
 }
 
 .db-switch-code {
@@ -592,13 +587,13 @@
 }
 
 .db-switch-button-active .db-switch-code {
-  background: var(--color-primary);
-  color: #ffffff;
+  background: var(--nb-brand);
+  color: var(--nb-on-brand);
 }
 
 .db-switch-button-active .db-switch-count {
-  border-color: rgba(79, 70, 229, 0.25);
-  background: #ffffff;
+  border-color: var(--nb-brand-soft-line);
+  background: var(--color-surface);
   color: var(--color-primary);
 }
 
@@ -612,3 +607,7 @@
     width: 220px;
   }
 }
+.db-record-view { display: inline-flex; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
+.db-record-view button { min-height: 36px; padding: var(--space-2) var(--space-3); border: 0; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
+.db-record-view button[aria-pressed="true"] { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; }
+.db-record-view button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }

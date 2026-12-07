@@ -1,31 +1,29 @@
 'use client';
 
-// Adapted from intern source (src/components/layout/Topbar.tsx). Structure,
-// state, and behavior are ported as-is (search, import/add-lead actions,
-// notifications, profile dropdown, theme toggle). Adapted pieces only:
-//   - useAuth() now comes from lib/sales-crm/auth-adapter.ts (Apex real
-//     auth), not intern's mock lib/auth.ts
-//   - useTheme() now comes from lib/sales-crm/theme.tsx (CRM-local, scoped
-//     theme), not intern's document.documentElement-writing version
-//   - every route is prefixed with /sales-crm, and the bare /sales-crm
-//     landing route is treated as the Dashboard page everywhere intern
-//     checked pathname === "/dashboard"
-//   - logout redirects to /login, which is Apex's real login page (the one
-//     explicitly-allowed root link per the containment rules)
-//   - a "Phase 1 · Local data" badge next to the page title
+// Adapted from intern source (src/components/layout/Topbar.tsx): search, import and add-lead actions, the account menu and the
+// theme toggle. Adapted pieces:
+//   - useAuth() comes from the shared auth adapter (Apex real auth), useTheme() from the CRM-local scoped theme
+//   - every route is prefixed with /sales-crm, and the bare /sales-crm landing route is the Dashboard page
+//   - logout redirects to /login, Apex's real login page
+// WP-20 S6: the mock bell is gone (the app layer injects the shared Apex bell through `notificationBell`), the import button
+// exists only for people whose evaluated entitlement holds the action, nothing is written to the browser's audit log, the
+// standalone-data badge and the no-op profile and location entries are gone, and the account menu is keyboard-operable.
 
-import { useState, useRef, useEffect } from 'react';
-import { useAuth, ROLE_LABELS, Role, logAction, canImport } from '@apex/sales-crm-shared';
+import { useState, useRef, useEffect, useId, useCallback } from 'react';
+import { useAuth } from '@apex/sales-crm-shared';
+import { salesCrmImportExportApi, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
+import ImportWorkflowDialog from '@apex/sales-crm-shared/components/ImportWorkflowDialog';
+import QuickAdd from '@apex/sales-crm-shared/components/QuickAdd';
 import { useTheme } from '../lib/theme';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { filterLeadsFromDashboard } from '@apex/sales-crm-shared/lib/dashboard-calculations';
 import shell from '../styles/shell.module.css';
 import ui from '@apex/sales-crm-shared/styles/primitives.module.css';
+import { dispatchSalesCrmShellSearch } from '@apex/sales-crm-shared';
 import {
   type LucideIcon,
   Search,
-  BarChart3,
   Import,
+  Linkedin,
   Plus,
   Sun,
   Moon,
@@ -36,86 +34,224 @@ import {
   Handshake,
   Database,
   Settings,
-  Bell,
+  Building2,
+  GraduationCap,
   User,
   MapPin,
   LogOut,
 } from 'lucide-react';
 
+type LocationRefreshState =
+  | { status: 'idle'; message: '' }
+  | { status: 'loading'; message: 'Finding your location…' }
+  | { status: 'success'; message: string }
+  | { status: 'error'; message: string };
+
+export const locationErrorMessage = (code?: number) => {
+  if (code === 1) return 'Location permission was denied.';
+  if (code === 2) return 'Your location is currently unavailable.';
+  if (code === 3) return 'Location lookup timed out. Try again.';
+  return 'Location could not be refreshed.';
+};
+
 const PAGE_ICONS: Record<string, LucideIcon> = {
   '/sales-crm/dashboard': LayoutDashboard,
-  '/sales-crm/analytics': BarChart3,
   '/sales-crm/leads': Target,
   '/sales-crm/requirements-sourcing': ClipboardList,
   '/sales-crm/deals': Handshake,
   '/sales-crm/database': Database,
   '/sales-crm/settings': Settings,
+  '/sales-crm/clients': Building2,
+  '/sales-crm/trainers': GraduationCap,
 };
 
 const PAGE_LABELS: Record<string, string> = {
   '/sales-crm/dashboard': 'Dashboard',
-  '/sales-crm/analytics': 'Analytics',
   '/sales-crm/leads': 'Leads',
   '/sales-crm/requirements-sourcing': 'Requirements & Sourcing',
   '/sales-crm/deals': 'Deals',
   '/sales-crm/database': 'Database',
   '/sales-crm/settings': 'Settings',
+  '/sales-crm/clients': 'Clients',
+  '/sales-crm/trainers': 'Trainers',
 };
+
+/** The page itself or a real child path of it. A look-alike such as `/sales-crm/leads-evil` is neither. */
+export const isPageOrChild = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
+
+/** The page's import action, from where the person is. Pages without an import entry return null. */
+export function importActionFor(pathname: string): 'leads.import' | 'database.import' | null {
+  // The top bar offers no import on the Dashboard (its own header no longer carries Import or Export either, 2026-11-30).
+  if (isPageOrChild(pathname, '/sales-crm/leads')) return 'leads.import';
+  if (isPageOrChild(pathname, '/sales-crm/database')) return 'database.import';
+  return null;
+}
+
+const SEARCH_PLACEHOLDERS: Record<string, string> = {
+  '/sales-crm/leads': 'Search leads, companies, contacts...',
+  '/sales-crm/requirements-sourcing': 'Search requirements...',
+  '/sales-crm/deals': 'Search deals, companies...',
+  '/sales-crm/clients': 'Search clients...',
+  '/sales-crm/trainers': 'Search trainers and skills...',
+  '/sales-crm/database': 'Search database records...',
+};
+
+/** A visible shell search must drive a real filter. Unsupported and detail pages return null and render no fake control. */
+export function shellSearchTarget(pathname: string): string | null {
+  if (pathname === '/sales-crm' || pathname === '/sales-crm/dashboard') return '/sales-crm/leads';
+  return Object.prototype.hasOwnProperty.call(SEARCH_PLACEHOLDERS, pathname) ? pathname : null;
+}
+
+export function shellSearchPlaceholder(pathname: string): string | null {
+  if (pathname === '/sales-crm' || pathname === '/sales-crm/dashboard') return 'Search leads, deals, companies...';
+  return SEARCH_PLACEHOLDERS[pathname] ?? null;
+}
 
 interface TopbarProps {
   onToggleMobile: () => void;
+  /** Whether the mobile navigation drawer is open, and the id of the drawer the menu button controls. */
+  mobileOpen?: boolean;
+  sidebarId?: string;
+  /** The shared notification bell, injected by the app layer. */
+  notificationBell?: React.ReactNode;
 }
 
-export default function Topbar({ onToggleMobile }: TopbarProps) {
+export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId = 'sales-crm-sidebar', notificationBell = null }: TopbarProps) {
   const { user, logout } = useAuth();
   const { theme, setTheme } = useTheme();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const entitlement = useSalesCrmAccess((state) => state.entitlement);
 
   const isDashboardPath = pathname === '/sales-crm' || pathname === '/sales-crm/dashboard';
-  const showAddLead = pathname.startsWith('/sales-crm/leads');
-  const showImport = isDashboardPath || showAddLead || pathname.startsWith('/sales-crm/database');
+  const onLeadsPage = isPageOrChild(pathname, '/sales-crm/leads');
+  const canCreateLeads = entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes('leads.create');
+  const showAddLead = onLeadsPage && canCreateLeads;
+  // The import button exists only when the evaluated entitlement holds the action for this page. No role is consulted, and
+  // without the action there is no button to refuse.
+  const importAction = importActionFor(pathname);
+  const showImport = importAction !== null && entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes(importAction);
+  const canImportLeads = entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes('leads.import');
+  // Quick Add (moved here from the Dashboard header, 2026-11-30): every authorized Sales CRM user, on every CRM page except Leads
+  // (2026-12-02: the Leads page already has Add Lead and Add LinkedIn Lead). The popup itself offers only the choices the person's
+  // actions allow and closes if access is revoked.
+  const canQuickAdd = !onLeadsPage && entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes('crm.workspace.open');
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [uiMessage, setUiMessage] = useState<string | null>(null);
+  const [searchDraft, setSearchDraft] = useState({ pathname, value: searchParams.get('search') ?? '' });
+  const searchQuery = searchDraft.pathname === pathname ? searchDraft.value : searchParams.get('search') ?? '';
+  const searchTarget = shellSearchTarget(pathname);
+  const searchPlaceholder = shellSearchPlaceholder(pathname);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const profileRef = useRef<HTMLDivElement>(null);
-  const notificationsRef = useRef<HTMLDivElement>(null);
-  const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
-
-  // Mock notifications state
-  const [notifications, setNotifications] = useState([
-    { id: 1, type: 'Lead', text: 'New lead assigned', read: false },
-    { id: 2, type: 'System', text: 'Maintenance at 10 PM', read: true },
-  ]);
-
+  // Leads search is server-driven. Debounce URL updates so typing does not issue one list/summary request per keystroke;
+  // submitting the form still applies immediately and Dashboard search still navigates explicitly.
   useEffect(() => {
+    if (searchTarget !== pathname || pathname !== '/sales-crm/leads') return;
+    const query = searchQuery.trim();
+    if ((searchParams.get('search') ?? '') === query) return;
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (query) params.set('search', query); else params.delete('search');
+      const next = params.toString();
+      router.replace(next ? `${pathname}?${next}` : pathname);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [pathname, router, searchParams, searchQuery, searchTarget]);
+
+  // The dialog belongs to the person who opened it: a different account on the same screen never sees it.
+  const importOwnerId = user?.id ?? '';
+  const [leadImportFor, setLeadImportFor] = useState<string | null>(null);
+  const leadImportOpen = leadImportFor !== null && leadImportFor === importOwnerId && canImportLeads;
+  const setLeadImportOpen = (open: boolean) => setLeadImportFor(open ? importOwnerId : null);
+  // Quick Add belongs to the person who opened it, like the import dialog.
+  const [quickAddFor, setQuickAddFor] = useState<string | null>(null);
+  const quickAddOpen = quickAddFor !== null && quickAddFor === importOwnerId && canQuickAdd;
+  const closeQuickAdd = useCallback(() => setQuickAddFor(null), [setQuickAddFor]);
+  const profileRef = useRef<HTMLDivElement>(null);
+  const profileButtonRef = useRef<HTMLButtonElement>(null);
+  const menuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const menuId = useId();
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [locationRefresh, setLocationRefresh] = useState<LocationRefreshState>({ status: 'idle', message: '' });
+  // Which menu item to focus once the menu is open (set by the key or click that opened it). A ref: it is read by an effect
+  // after the menu renders and never drives rendering itself.
+  const focusRequest = useRef<'first' | 'last' | null>(null);
+
+  const closeProfile = useCallback((returnFocus: boolean) => {
+    setIsProfileOpen(false);
+    focusRequest.current = null;
+    if (returnFocus) profileButtonRef.current?.focus();
+  }, [setIsProfileOpen]);
+
+  // A press outside the account menu closes it; Escape closes it and returns focus to its button.
+  useEffect(() => {
+    if (!isProfileOpen) return;
     function handleClickOutside(event: MouseEvent) {
-      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
-        setIsProfileOpen(false);
-      }
-      if (notificationsRef.current && !notificationsRef.current.contains(event.target as Node)) {
-        setIsNotificationsOpen(false);
-      }
+      if (profileRef.current && !profileRef.current.contains(event.target as Node)) closeProfile(false);
     }
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setIsProfileOpen(false);
-        setIsNotificationsOpen(false);
-      }
+      if (event.key === 'Escape') closeProfile(true);
     }
-    if (isProfileOpen || isNotificationsOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      document.addEventListener('keydown', handleEscape);
-    }
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleEscape);
     };
-  }, [isProfileOpen, isNotificationsOpen]);
+  }, [isProfileOpen, closeProfile]);
+
+  useEffect(() => {
+    if (!isProfileOpen || !focusRequest.current) return;
+    const items = menuItemRefs.current.filter(Boolean) as HTMLButtonElement[];
+    (focusRequest.current === 'last' ? items[items.length - 1] : items[0])?.focus();
+    focusRequest.current = null;
+  }, [isProfileOpen]);
+
+  const onMenuKeyDown = (event: React.KeyboardEvent) => {
+    const items = menuItemRefs.current.filter(Boolean) as HTMLButtonElement[];
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const focusAt = (index: number) => { event.preventDefault(); items[(index + items.length) % items.length]?.focus(); };
+    if (event.key === 'ArrowDown') focusAt(at + 1);
+    else if (event.key === 'ArrowUp') focusAt(at <= 0 ? items.length - 1 : at - 1);
+    else if (event.key === 'Home') focusAt(0);
+    else if (event.key === 'End') focusAt(items.length - 1);
+    else if (event.key === 'Tab') closeProfile(false);
+  };
+
+  // Identity belongs here, not authorization. Never expose the entitlement's function/action list in the account label.
+  // The position is the Apex-resolved value (/auth/me `position`), never a CRM role label. Blank or missing reads "Position not set".
+  const positionLabel = user.position?.trim() || 'Position not set';
+  const positionMissing = positionLabel === 'Position not set';
+
+  const refreshLocation = () => {
+    const geolocation = globalThis.navigator?.geolocation;
+    if (!geolocation?.getCurrentPosition) {
+      setLocationRefresh({ status: 'error', message: 'Location is not available in this browser.' });
+      return;
+    }
+
+    setLocationRefresh({ status: 'loading', message: 'Finding your location…' });
+    geolocation.getCurrentPosition(
+      (position) => {
+        const capturedAt = new Date().toISOString();
+        setLocationRefresh({
+          status: 'success',
+          message: `Location refreshed · accuracy ${Math.round(position.coords.accuracy)} m`,
+        });
+        // Session-only hand-off for a live consumer on this page. Coordinates are never written to browser storage.
+        window.dispatchEvent(new CustomEvent('salescrm:location-refreshed', {
+          detail: {
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracy: position.coords.accuracy,
+            capturedAt,
+          },
+        }));
+      },
+      (error) => setLocationRefresh({ status: 'error', message: locationErrorMessage(error.code) }),
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
+    );
+  };
 
   // Find current page info
   const pageKey = isDashboardPath
@@ -126,65 +262,23 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchQuery.trim()) return;
+    const query = searchQuery.trim();
+    if (!query || !searchTarget) return;
 
-    // Only trigger search on pages that support it
-    if (pathname.startsWith('/sales-crm/leads')) {
-      const params = new URLSearchParams(searchParams?.toString() || '');
-      params.set('search', searchQuery);
-      router.push(`/sales-crm/leads?${params.toString()}`);
-    } else if (isDashboardPath) {
-      filterLeadsFromDashboard('search', searchQuery);
-    }
-    // Other pages: no-op (search not wired yet)
+    const params = new URLSearchParams(searchTarget === pathname ? searchParams.toString() : '');
+    params.set('search', query);
+    dispatchSalesCrmShellSearch(searchTarget, query);
+    router.push(`${searchTarget}?${params.toString()}`);
   };
 
   const handleImportClick = () => {
-    if (!user) return;
-    const userRole = user.role as Role;
-
-    if (!canImport(userRole)) {
-      setUiMessage('You do not have permission to import data.');
-      return;
-    }
-
-    if (pathname.startsWith('/sales-crm/database')) {
+    if (!user || !showImport) return;
+    if (importAction === 'database.import') {
+      // The Database screen opens its own import dialog after its own permission check.
       window.dispatchEvent(new Event('salescrm:open-database-import'));
     } else {
-      fileInputRef.current?.click();
+      setLeadImportOpen(true);
     }
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      setUiMessage(`File selected: ${e.target.files[0].name}. Upload functionality coming soon.`);
-    }
-    e.target.value = '';
-  };
-
-  const markNotificationsRead = () => {
-    setNotifications(notifications.map((n) => ({ ...n, read: true })));
-    if (user) {
-      logAction({
-        userId: user.id,
-        userName: user.name,
-        userRole: user.role,
-        action: 'update',
-        collection: 'System',
-        details: 'Marked all notifications as read.',
-      });
-    }
-  };
-
-  const getSearchPlaceholder = () => {
-    if (isDashboardPath) return 'Search leads, deals, companies...';
-    if (pathname.startsWith('/sales-crm/analytics')) return 'Search analytics reports...';
-    if (pathname.startsWith('/sales-crm/leads')) return 'Search leads, companies, contacts...';
-    if (pathname.startsWith('/sales-crm/requirements-sourcing')) return 'Search requirements...';
-    if (pathname.startsWith('/sales-crm/deals')) return 'Search deals, companies...';
-    if (pathname.startsWith('/sales-crm/database')) return 'Search database records...';
-    if (pathname.startsWith('/sales-crm/settings')) return 'Search settings...';
-    return 'Search...';
   };
 
   if (!user) return null;
@@ -192,7 +286,7 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
   return (
     <header className={shell.topbar}>
       {/* Mobile hamburger */}
-      <button className={shell['topbar-hamburger']} onClick={onToggleMobile} aria-label="Toggle menu">
+      <button type="button" className={shell['topbar-hamburger']} onClick={onToggleMobile} aria-label="Toggle menu" aria-expanded={mobileOpen} aria-controls={sidebarId}>
         <Menu size={22} />
       </button>
 
@@ -206,21 +300,24 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
           )}
           {pageLabel}
         </h1>
-        <span className={`${ui['ui-badge']} ${ui['ui-badge-primary']}`}>Phase 1 · Local data</span>
       </div>
 
       {/* Search */}
       <div className={shell['topbar-search']}>
-        <form onSubmit={handleSearch} className={ui['ui-search-wrapper']}>
-          <Search size={16} className={ui['ui-search-icon']} />
-          <input
-            type="text"
-            placeholder={getSearchPlaceholder()}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className={ui['ui-search-input']}
-          />
-        </form>
+        {searchTarget && searchPlaceholder && (
+          <form onSubmit={handleSearch} className={ui['ui-search-wrapper']}>
+            <Search size={16} className={ui['ui-search-icon']} />
+            <input
+              type="search"
+              maxLength={200}
+              placeholder={searchPlaceholder}
+              aria-label={searchPlaceholder.replace(/[.]{3}$/, '')}
+              value={searchQuery}
+              onChange={(e) => setSearchDraft({ pathname, value: e.target.value })}
+              className={ui['ui-search-input']}
+            />
+          </form>
+        )}
       </div>
 
       {/* Right section */}
@@ -228,23 +325,55 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
         {/* Actions */}
         {(showAddLead || showImport) && (
           <div className={shell['topbar-actions']}>
-            <input type="file" ref={fileInputRef} className="hidden" accept=".csv, .xlsx, .xls" onChange={handleFileChange} />
             {showImport && (
-              <button className={`${ui['ui-btn']} ${ui['ui-btn-secondary']} ${ui['ui-btn-sm']}`} onClick={handleImportClick}>
-                <Import size={16} />
+              <button
+                className={`${ui['ui-btn']} ${ui['ui-btn-secondary']} ${ui['ui-btn-sm']} ${shell['topbar-import']}`}
+                aria-label={importAction === 'database.import' ? 'Import master data' : 'Import leads'}
+                title={importAction === 'database.import' ? 'Import master data' : 'Import leads'}
+                onClick={handleImportClick}
+              >
+                <Import size={16} aria-hidden="true" />
                 <span className="hidden lg:inline">Import</span>
               </button>
             )}
             {showAddLead && (
               <button
                 className={`${ui['ui-btn']} ${ui['ui-btn-primary']} ${ui['ui-btn-sm']}`}
+                aria-label="Add LinkedIn lead"
+                title="Add LinkedIn lead"
+                onClick={() => router.push('/sales-crm/leads?action=add-linkedin')}
+              >
+                <Linkedin size={16} aria-hidden="true" />
+                <span className="hidden lg:inline">Add LinkedIn Lead</span>
+              </button>
+            )}
+            {showAddLead && (
+              <button
+                className={`${ui['ui-btn']} ${ui['ui-btn-primary']} ${ui['ui-btn-sm']}`}
+                aria-label="Add lead"
+                title="Add lead"
                 onClick={() => router.push('/sales-crm/leads?action=add')}
               >
-                <Plus size={16} />
+                <Plus size={16} aria-hidden="true" />
                 <span className="hidden lg:inline">Add Lead</span>
               </button>
             )}
           </div>
+        )}
+
+        {/* Quick Add, immediately before the theme and notification controls. */}
+        {canQuickAdd && (
+          <button
+            type="button"
+            className={`${ui['ui-btn']} ${ui['ui-btn-primary']} ${ui['ui-btn-sm']} ${shell['topbar-quick-add']}`}
+            aria-label="Quick Add"
+            title="Quick Add"
+            aria-haspopup="dialog"
+            onClick={() => setQuickAddFor(importOwnerId)}
+          >
+            <Plus size={16} aria-hidden="true" />
+            <span className="hidden lg:inline">Quick Add</span>
+          </button>
         )}
 
         <button
@@ -256,81 +385,28 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
           {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
         </button>
 
-        <div ref={notificationsRef} style={{ position: 'relative' }}>
-          <button
-            className={shell['topbar-theme-toggle']}
-            aria-label="Notifications"
-            title="Notifications"
-            onClick={() => {
-              setIsNotificationsOpen(!isNotificationsOpen);
-              setIsProfileOpen(false);
-            }}
-          >
-            <Bell size={18} />
-            {notifications.some((n) => !n.read) && (
-              <span
-                style={{
-                  position: 'absolute',
-                  top: 6,
-                  right: 6,
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  background: 'var(--color-danger)',
-                }}
-              />
-            )}
-          </button>
+        {/* The shared notification bell (supplied by the app layer, where the mock bell used to be). */}
+        {notificationBell}
 
-          {isNotificationsOpen && (
-            <div
-              className={ui['ui-card']}
-              style={{ position: 'absolute', right: 0, top: '110%', width: 300, zIndex: 60 }}
-            >
-              <div className={ui['ui-card-header']}>
-                <span className={ui['ui-card-title']}>Notifications</span>
-                {notifications.some((n) => !n.read) && (
-                  <button onClick={markNotificationsRead} className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}>
-                    Mark all read
-                  </button>
-                )}
-              </div>
-              <div className={ui['ui-card-body']} style={{ maxHeight: 260, overflowY: 'auto' }}>
-                {notifications.length === 0 ? (
-                  <p className={ui['ui-empty-desc']}>No notifications.</p>
-                ) : (
-                  notifications.map((n) => (
-                    <div key={n.id} style={{ display: 'flex', gap: 8, padding: '8px 0' }}>
-                      <div
-                        style={{
-                          width: 6,
-                          height: 6,
-                          borderRadius: '50%',
-                          marginTop: 6,
-                          flexShrink: 0,
-                          background: n.read ? 'var(--color-border-strong)' : 'var(--color-primary)',
-                        }}
-                      />
-                      <div>
-                        <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--color-text-muted)' }}>{n.type}</div>
-                        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)' }}>{n.text}</div>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* User Info / Profile Dropdown */}
+        {/* Account menu */}
         <div ref={profileRef} style={{ position: 'relative' }}>
           <button
+            ref={profileButtonRef}
+            type="button"
             className={shell['topbar-user-info']}
             style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+            aria-label="Account menu"
+            aria-haspopup="menu"
+            aria-expanded={isProfileOpen}
+            aria-controls={menuId}
             onClick={() => {
-              setIsProfileOpen(!isProfileOpen);
-              setIsNotificationsOpen(false);
+              if (isProfileOpen) { closeProfile(false); return; }
+              focusRequest.current = 'first';
+              setIsProfileOpen(true);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown') { event.preventDefault(); focusRequest.current = 'first'; setIsProfileOpen(true); }
+              else if (event.key === 'ArrowUp') { event.preventDefault(); focusRequest.current = 'last'; setIsProfileOpen(true); }
             }}
           >
             <div className={shell['topbar-user-avatar']} style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
@@ -338,66 +414,89 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
             </div>
             <div className={shell['topbar-user-details']}>
               <span className={shell['topbar-user-name']}>{user.name}</span>
-              <span className={shell['topbar-user-role']} style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
-                {ROLE_LABELS[user.role as Role]}
+              <span
+                className={`${shell['topbar-user-role']} ${positionMissing ? shell['topbar-user-role-muted'] : ''}`}
+                title={positionLabel}
+              >
+                {positionLabel}
               </span>
             </div>
           </button>
 
           {isProfileOpen && (
-            <div className={ui['ui-card']} style={{ position: 'absolute', right: 0, top: '110%', width: 260, zIndex: 60 }}>
-              <div className={ui['ui-card-body']} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <p style={{ fontWeight: 600, color: 'var(--color-text-primary)', margin: 0 }}>{user.name}</p>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', margin: 0 }}>{user.email}</p>
+            <div className={`${ui['ui-card']} ${shell['topbar-account-menu']}`}>
+              <div className={`${ui['ui-card-body']} ${shell['topbar-account-summary']}`}>
+                <span className={shell['topbar-account-eyebrow']}>Profile</span>
+                <p className={shell['topbar-account-name']}>{user.name}</p>
+                <p className={shell['topbar-account-position']} title={positionLabel}>{positionLabel}</p>
               </div>
 
-              <div style={{ borderTop: '1px solid var(--color-border)', padding: 'var(--space-2)' }}>
-                <button className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`} style={{ width: '100%', justifyContent: 'flex-start' }} onClick={() => setIsProfileOpen(false)}>
+              <div className={shell['topbar-account-appearance']} aria-label="Appearance">
+                <span className={shell['topbar-account-eyebrow']}>Appearance</span>
+                <div className={shell['topbar-account-theme-options']}>
+                  <button type="button" className={`${ui['ui-btn']} ${ui['ui-btn-sm']} ${theme === 'light' ? ui['ui-btn-primary'] : ui['ui-btn-secondary']}`} onClick={() => setTheme('light')} aria-pressed={theme === 'light'}>
+                    <Sun size={16} aria-hidden="true" /> Light
+                  </button>
+                  <button type="button" className={`${ui['ui-btn']} ${ui['ui-btn-sm']} ${theme === 'dark' ? ui['ui-btn-primary'] : ui['ui-btn-secondary']}`} onClick={() => setTheme('dark')} aria-pressed={theme === 'dark'}>
+                    <Moon size={16} aria-hidden="true" /> Dark
+                  </button>
+                </div>
+              </div>
+
+              <div id={menuId} role="menu" aria-label="Account" onKeyDown={onMenuKeyDown} className={shell['topbar-account-actions']}>
+                <button role="menuitem" tabIndex={-1} ref={(el) => { menuItemRefs.current[0] = el; }} className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`} onClick={() => { closeProfile(false); router.push('/profile'); }}>
                   <User size={16} /> My Profile
                 </button>
 
                 <button
-                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}
-                  style={{ width: '100%', justifyContent: 'flex-start' }}
-                  onClick={() => {
-                    setUiMessage('Location feature coming soon.');
-                    setIsProfileOpen(false);
-                  }}
+                  role="menuitem"
+                  tabIndex={-1}
+                  ref={(el) => { menuItemRefs.current[1] = el; }}
+                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
+                  onClick={refreshLocation}
+                  disabled={locationRefresh.status === 'loading'}
                 >
-                  <MapPin size={16} /> Location
+                  <MapPin size={16} /> {locationRefresh.status === 'loading' ? 'Refreshing Location…' : 'Refresh Location'}
                 </button>
+                {locationRefresh.status !== 'idle' && (
+                  <p className={`${shell['topbar-location-status']} ${locationRefresh.status === 'error' ? shell['topbar-location-status--error'] : ''}`} role="status">
+                    {locationRefresh.message}
+                  </p>
+                )}
 
                 <button
-                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}
-                  style={{ width: '100%', justifyContent: 'flex-start' }}
+                  role="menuitem"
+                  tabIndex={-1}
+                  ref={(el) => { menuItemRefs.current[2] = el; }}
+                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
                   onClick={() => {
-                    setIsProfileOpen(false);
-                    if (isDashboardPath) {
-                      window.dispatchEvent(new Event('salescrm:refresh-dashboard'));
-                      logAction({ userId: user.id, userName: user.name, userRole: user.role, action: 'update', collection: 'System', details: 'Refreshed dashboard from My Dashboards.' });
-                    } else {
-                      router.push('/sales-crm/dashboard');
-                      logAction({ userId: user.id, userName: user.name, userRole: user.role, action: 'update', collection: 'System', details: 'Opened dashboard from My Dashboards.' });
-                    }
+                    closeProfile(false);
+                    if (isDashboardPath) window.dispatchEvent(new Event('salescrm:refresh-dashboard'));
+                    else router.push('/sales-crm/dashboard');
                   }}
                 >
                   <LayoutDashboard size={16} /> My Dashboards
                 </button>
 
                 <button
-                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}
-                  style={{ width: '100%', justifyContent: 'flex-start' }}
+                  role="menuitem"
+                  tabIndex={-1}
+                  ref={(el) => { menuItemRefs.current[3] = el; }}
+                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
                   onClick={() => {
+                    closeProfile(false);
                     router.push('/sales-crm/settings');
-                    setIsProfileOpen(false);
                   }}
                 >
                   <Settings size={16} /> Settings
                 </button>
 
                 <button
-                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']}`}
-                  style={{ width: '100%', justifyContent: 'flex-start', color: 'var(--color-danger)' }}
+                  role="menuitem"
+                  tabIndex={-1}
+                  ref={(el) => { menuItemRefs.current[4] = el; }}
+                  className={`${ui['ui-btn']} ${ui['ui-btn-ghost']} ${ui['ui-btn-sm']} ${shell['topbar-menu-item']}`}
+                  style={{ color: 'var(--nb-alert-ink)' }}
                   onClick={() => {
                     logout();
                     router.replace('/login');
@@ -411,21 +510,22 @@ export default function Topbar({ onToggleMobile }: TopbarProps) {
         </div>
       </div>
 
-      {/* UI Message Modal */}
-      {uiMessage && (
-        <div className={ui['ui-modal-overlay']} onClick={() => setUiMessage(null)}>
-          <div className={ui['ui-modal']} onClick={(e) => e.stopPropagation()}>
-            <div className={ui['ui-modal-body']}>
-              <h3 className={ui['ui-modal-title']}>Notice</h3>
-              <p style={{ marginTop: 8, color: 'var(--color-text-secondary)' }}>{uiMessage}</p>
-            </div>
-            <div className={ui['ui-modal-footer']}>
-              <button className={`${ui['ui-btn']} ${ui['ui-btn-primary']}`} onClick={() => setUiMessage(null)}>
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+      {quickAddOpen && <QuickAdd key={importOwnerId} userId={importOwnerId} onClose={closeQuickAdd} />}
+
+      {leadImportOpen && (
+        <ImportWorkflowDialog
+          key={importOwnerId ?? 'anonymous'}
+          id="lead-import"
+          title="Import leads"
+          subtitle="The server checks every row first. Nothing is saved until you confirm."
+          requiredAction="leads.import"
+          accept=".csv,text/csv"
+          fileHint="CSV file (maximum 5 MB, 1,000 rows)"
+          run={(file, dryRun) => salesCrmImportExportApi.leadImport(file, dryRun)}
+          loadHistory={() => salesCrmImportExportApi.history('leads')}
+          onApplied={() => window.dispatchEvent(new Event('salescrm:leads-imported'))}
+          onClose={() => setLeadImportOpen(false)}
+        />
       )}
     </header>
   );

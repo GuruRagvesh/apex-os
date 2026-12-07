@@ -9,6 +9,7 @@ import { RolesGuard } from '../../../shared/guards/roles.guard';
 import { Roles } from '../../../shared/decorators/roles.decorator';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { ROLES } from '../../../shared/constants/roles';
+import { CreateUserInput, UserOnboardingService } from './invitations/user-onboarding.service';
 
 @ApiTags('Users')
 @ApiBearerAuth()
@@ -17,14 +18,9 @@ import { ROLES } from '../../../shared/constants/roles';
 export class UsersController {
   constructor(
     private usersService: UsersService,
+    private onboarding: UserOnboardingService,
     private employeeIds: EmployeeIdService,
   ) {}
-
-  /** Set or correct the company Employee ID (OWN + 4 digits). HR, admins and super admin; logged with a reason. */
-  @Patch(':id/employee-id')
-  changeEmployeeId(@Param('id') id: string, @Request() req: any, @Body() body: any) {
-    return this.employeeIds.change(req.user.id ?? req.user.sub, id, body);
-  }
 
   @Get('me')
   getMe(@CurrentUser() user: any) {
@@ -95,7 +91,7 @@ export class UsersController {
 
   @Patch('me/preferences')
   async updatePreferences(@CurrentUser() user: any, @Body() body: any) {
-    return this.usersService.savePreferences(user.id ?? user.sub, body);
+    return this.usersService.savePreferences(user.id ?? user.sub, body, user);
   }
 
   /** Read-only setup health (Phase 1). Authority is checked in the service: Admin, Super Admin or isHR. */
@@ -145,18 +141,12 @@ export class UsersController {
   @Post()
   @UseGuards(RolesGuard) @Roles(ROLES.ADMIN, ROLES.SUPER_ADMIN)
   create(
-    @Body()
-    body: {
-      name: string;
-      email: string;
-      password: string;
-      roleId: string;
-      departmentId?: string | null;
-      joiningDate?: string;
-    },
+    @Body() body: CreateUserInput,
     @CurrentUser() actor: any,
   ) {
-    return this.usersService.create(body, actor?.id);
+    // Invitation-first when no password is sent (Phase 0C); the optional
+    // Sales CRM section is saved in the same transaction as the account.
+    return this.onboarding.create(body, actor?.id);
   }
 
   @Put(':id')
@@ -219,6 +209,12 @@ export class UsersController {
   @Patch(':id/profile')
   updateProfile(@Param('id') id: string, @Request() req: any, @Body() dto: any) {
     return this.usersService.updateProfile(req.user.id ?? req.user.sub, id, dto);
+  }
+
+  /** Set or correct the company Employee ID (OWN + 4 digits). HR, admins and super admin; logged with a reason. */
+  @Patch(':id/employee-id')
+  changeEmployeeId(@Param('id') id: string, @Request() req: any, @Body() body: any) {
+    return this.employeeIds.change(req.user.id ?? req.user.sub, id, body);
   }
 
   @Patch(':id/admin-correction')
