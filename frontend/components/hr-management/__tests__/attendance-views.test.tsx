@@ -6,7 +6,7 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AttendanceDaily } from '../attendance/attendance-daily';
 import { AttendanceMonthly } from '../attendance/attendance-monthly';
-import { AttendanceRequests, NOT_APPLIED_TEXT } from '../attendance/attendance-requests';
+import { AttendanceRequests } from '../attendance/attendance-requests';
 import { AttendanceKpis } from '../attendance/attendance-kpis';
 import { ATTENDANCE_DESIGN_FIXTURE as FX } from '../attendance/attendance-design-fixture';
 import { OtherApprovals } from '../attendance/attendance-other-approvals';
@@ -103,10 +103,11 @@ describe('Attendance requests', () => {
     return dialog;
   };
 
-  it('an approval the server cannot apply (day not processed, no attendance setup) gets a plain message, not "Internal server error"', async () => {
+  it('a server failure on approving a correction gets the generic message, not a guessed cause and not "Internal server error"', async () => {
     const dialog = await approveCorrection(Object.assign(new Error('Internal server error'), { status: 500 }));
-    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent(NOT_APPLIED_TEXT));
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Could not save the decision. Try again.'));
     expect(within(dialog).queryByText(/internal server error/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/attendance setup/i)).not.toBeInTheDocument();
   });
 
   it('a day that cannot be made official (409 ATTENDANCE_NOT_OFFICIAL) is explained in plain words, with the person and the day', async () => {
