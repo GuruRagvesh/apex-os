@@ -34,7 +34,7 @@ export interface LeadScopeFlags { inRecordScope?: boolean; inWriteScope?: boolea
 export function toLeadView(lead: any, user: any, policy: LeadAccessPolicy, extra: Record<string, unknown> = {}, flags: LeadScopeFlags = {}): LeadView {
   const shared = flags.inRecordScope === false;
   const canViewContact = shared
-    ? policy.isAdmin(user) || policy.isOwner(lead, user) || policy.isFormerOwner(lead, user)
+    ? policy.isAdmin(user) || policy.isOwner(lead, user) || policy.isFormerOwner(lead, user) || policy.isRoutingManager(lead, user)
     : policy.canViewContact(lead, user);
   const canEdit = policy.canMutate(lead, user) && flags.inWriteScope !== false && !shared;
   const isFormerOwner = policy.isFormerOwner(lead, user);

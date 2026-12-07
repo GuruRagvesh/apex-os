@@ -131,7 +131,8 @@ describe('Leads with No Task: exact rule', () => {
 describe('calls, connected calls and meetings', () => {
   it('a completed call is only an explicit Call activity', () => {
     expect(isCompletedCall('Call')).toBe(true);
-    for (const other of ['Follow-up', 'Status Changed', 'Meeting', 'Follow-up Done']) expect(isCompletedCall(other)).toBe(false);
+    expect(isCompletedCall('Teams Call')).toBe(true);
+    for (const other of ['Follow-up', 'Status Changed', 'Meeting', 'Follow-up Done', 'Missed Call', 'Call Dropped', 'Reconnected']) expect(isCompletedCall(other)).toBe(false);
   });
   it('connected is only an explicit two-way outcome, never inferred from a stage', () => {
     expect(isConnectedCall({ callOutcome: 'Connected' })).toBe(true);

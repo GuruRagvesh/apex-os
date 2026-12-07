@@ -14,6 +14,8 @@ export type LeadOperation = keyof typeof LEAD_OPERATION_ACTIONS;
 
 export interface LeadAccessRecord {
   ownerId?: string | null;
+  /** The Apex department the lead is routed to (owner / team scoping), not the prospect's own department. */
+  departmentId?: string | null;
   accessGrants?: Array<{ userId?: string | null; revokedAt?: Date | null }>;
 }
 
@@ -117,12 +119,32 @@ export class LeadAccessPolicy {
     return actions.includes('leads.contact.view');
   }
 
-  canViewContact(lead: LeadAccessRecord, user: any): boolean {
-    return this.isAdmin(user) || this.isOwner(lead, user) || this.isFormerOwner(lead, user) || this.hasContactAction(user);
+  /**
+   * The routing Manager of a lead: a MANAGER with active Sales CRM access whose CRM scope covers the department the lead is
+   * routed to (COMPANY scope covers every lead). Decided from the lead and the caller's own entitlement only, so it holds on
+   * every path, including the shared directory, without trusting how the caller loaded the lead. Team Leads and Employees are
+   * never routing managers, and a Manager with TEAM or OWN scope is not one either (fails closed).
+   */
+  isRoutingManager(lead: LeadAccessRecord, user: any): boolean {
+    if (this.roleName(user) !== 'MANAGER') return false;
+    const entitlement = user?.salesCrmEntitlement;
+    if (!entitlement || entitlement.hasWorkspaceAccess === false) return false;
+    const scope = entitlement.scope;
+    if (scope?.level === 'COMPANY') return true;
+    if (scope?.level === 'DEPARTMENT') {
+      const departmentIds: string[] = Array.isArray(scope.departmentIds) ? scope.departmentIds : [];
+      return Boolean(lead.departmentId) && departmentIds.includes(lead.departmentId as string);
+    }
+    return false;
   }
 
-  /** Activity and follow-up text flagged as containing contact details: Admin / Super Admin or the owner. */
+  /** Contact data: Admin / Super Admin, the owner, a former owner, the lead's routing Manager, or `leads.contact.view`. */
+  canViewContact(lead: LeadAccessRecord, user: any): boolean {
+    return this.isAdmin(user) || this.isOwner(lead, user) || this.isFormerOwner(lead, user) || this.isRoutingManager(lead, user) || this.hasContactAction(user);
+  }
+
+  /** Activity, follow-up and note text flagged as containing contact details: Admin / Super Admin, the owner or the routing Manager. */
   canViewActivitySensitive(lead: LeadAccessRecord, user: any): boolean {
-    return this.isAdmin(user) || this.isOwner(lead, user);
+    return this.isAdmin(user) || this.isOwner(lead, user) || this.isRoutingManager(lead, user);
   }
 }

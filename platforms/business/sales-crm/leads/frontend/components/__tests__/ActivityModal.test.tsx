@@ -153,3 +153,37 @@ describe("ActivityModal: ordinary activity and note", () => {
     expect(screen.queryByLabelText("New Stage")).not.toBeInTheDocument();
   });
 });
+
+describe("ActivityModal: Add Activity types", () => {
+  const typeSelect = () => screen.getByLabelText("Type of activity") as HTMLSelectElement;
+  const typeComment = (text: string) => fireEvent.change(screen.getByPlaceholderText("Add the activity note, outcome, or next action"), { target: { value: text } });
+  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
+
+  it.each(["Created", "Level 2", "Level 6", "Closed"])("offers the same full list at %s, without the types the CRM writes itself", (stage) => {
+    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage={stage as any} />);
+    const values = [...typeSelect().options].map((o) => o.value);
+    expect(values).toEqual(expect.arrayContaining(["Call", "Missed Call", "Call Dropped", "Reconnected", "Teams Call", "WhatsApp", "LinkedIn Message", "Meeting", "Demo", "Site Visit", "Proposal", "Quotation", "Deal Update", "Lead Updated", "Contact Details Incorrect", "Custom"]));
+    for (const system of ["Follow-up Done", "Lead Created", "Status Changed", "Owner Changed"]) expect(values).not.toContain(system);
+    expect(new Set(values).size).toBe(values.length);
+  });
+
+  it("saves a picked type under its own name", () => {
+    const onSave = jest.fn();
+    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Level 2" />);
+    fireEvent.change(typeSelect(), { target: { value: "Missed Call" } });
+    typeComment("No answer");
+    save();
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ activityType: "Missed Call", stage: "Level 2" }));
+  });
+
+  it("Custom asks for an activity name and saves under it", () => {
+    const onSave = jest.fn();
+    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Level 6" />);
+    fireEvent.change(typeSelect(), { target: { value: "Custom" } });
+    typeComment("Sent the invite");
+    expect(screen.getByRole("button", { name: "Save Activity" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Activity name/), { target: { value: "  Webinar   invite " } });
+    save();
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ activityType: "Webinar invite" }));
+  });
+});
