@@ -26,7 +26,6 @@ describe('retiring the old pages', () => {
     expect(retiredRedirectTarget('/attendance/reviews', '', base)).toBe('/analytics/hr/attendance#requests');
     expect(retiredRedirectTarget('/assets', '', base)).toBe('/analytics/hr/assets#register');
     expect(retiredRedirectTarget('/assets/123', '', base)).toBe('/analytics/hr/assets#register');
-    expect(retiredRedirectTarget('/asset-forms', '', base)).toBe('/analytics/hr/assets#requests');
     expect(retiredRedirectTarget('/team', '', base)).toBe('/analytics/hr/people');
     expect(retiredRedirectTarget('/insights', '', base)).toBe('/analytics/hr');
     expect(retiredRedirectTarget('/analytics', '', base)).toBe('/analytics/hr');
@@ -35,6 +34,15 @@ describe('retiring the old pages', () => {
   it('never touches pages that stay: HR Management, My attendance, imports, payroll, teams', () => {
     for (const p of ['/analytics/hr', '/analytics/hr/people', '/attendance', '/attendance/import', '/attendance/payroll', '/teams', '/assetsx', '/my-assets']) {
       expect(retiredRedirectTarget(p, '', base)).toBeNull();
+    }
+  });
+
+  it('employees keep reaching their asset forms: the list and each form (emails link here), for everyone', () => {
+    const employee: HrAccess = { ...base, visible: false, scope: 'NONE', tabs: { people: false, attendance: false, assets: false } };
+    for (const access of [base, employee]) {
+      for (const p of ['/asset-forms', '/asset-forms/', '/asset-forms/form-123', '/asset-forms/form-123/']) {
+        expect(retiredRedirectTarget(p, '', access)).toBeNull();
+      }
     }
   });
 
