@@ -11,7 +11,10 @@
  * The last two tests write, after every read-only test: the first registers
  * and edits one item through Inventory's service (the register fields, Block 7
  * item 1); the second marks an item missing, refuses to retire an item someone
- * holds and retires one as lost (statuses, Block 7 item 2).
+ * holds and retires one as lost (statuses, Block 7 item 2). The very last one
+ * runs asset tickets through AssetTicketsService (Block 7 item 3a): a transfer
+ * handed over moves the assignment, a lost-or-stolen approval marks the item
+ * missing, and only the requester can cancel a waiting request.
  */
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { formatInTimeZone } from 'date-fns-tz';
@@ -21,6 +24,7 @@ import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope
 import { HrAccessService } from '../../src/modules/platform/hr-analytics/hr-access.service';
 import { HrAssetsService } from '../../src/modules/platform/hr-analytics/assets/hr-assets.service';
 import { AssetsService } from '../../src/modules/operations/assets/assets.service';
+import { AssetTicketsService } from '../../src/modules/operations/assets/asset-tickets.service';
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
@@ -288,5 +292,66 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     expect(withRetired.assets.find((r) => r.code === 'M-1')).toMatchObject({ state: 'LEFT', status: 'LOST', retiredBy: 'Person Hr', retiredReason: 'Not found after a month', attention: false });
     const story = await svc.story(viewer(P('adm')), 'a-hr4-m1');
     expect(story.events.at(-1)).toMatchObject({ kind: 'RETIRED', text: 'Retired: Lost · Not found after a month', by: 'Person Hr' });
+  });
+
+  // Block 7 item 3a. Writes; runs after the tests above (L-1 is still with Person One).
+  it('give to a colleague moves the item on Handed over; lost or stolen marks it missing on approval (writes; last)', async () => {
+    const inventory = new AssetsService(prisma, tva);
+    let n = 0;
+    const tickets: any = { create: async () => { n += 1; return { id: `tk-hr4-3a-${n}`, ticketId: `TKT-HR4-3A-${n}` }; }, findOne: async (id: string) => ({ id }) };
+    const mail: any = { handlers: async () => [{ id: P('hr'), name: 'Person Hr', departmentId: DA }], ticketRaised: async () => undefined };
+    const notifications: any = { sendNotification: async () => ({}) };
+    const tix = new AssetTicketsService(prisma, tickets, inventory, mail, notifications);
+    const e1 = { id: P('e1'), name: 'Person One', role: { name: 'EMPLOYEE' } };
+    const hr = { id: P('hr'), name: 'Person Hr', role: { name: 'EMPLOYEE' }, isHR: true };
+
+    // Give L-1 to Person Mgr: approved, ready, handed over.
+    await tix.create(e1, { kind: 'TRANSFER', title: 'Give laptop', description: 'Why: Changing teams', items: [{ assetId: 'a-hr4-l1' }], transferToUserId: P('mgr') });
+    const transfer = await prisma.assetRequest.findUniqueOrThrow({ where: { ticketId: 'tk-hr4-3a-1' } });
+    expect(transfer).toMatchObject({ requestType: 'GIVE_TO_COLLEAGUE', transferToUserId: P('mgr'), linkedAssetId: 'a-hr4-l1' });
+    await expect(tix.ready(hr, transfer.id)).rejects.toBeInstanceOf(ConflictException); // not approved yet
+    await tix.decide(hr, transfer.id, { decision: 'ACCEPTED' });
+    await expect(tix.handedOver(hr, transfer.id)).rejects.toBeInstanceOf(ConflictException); // not ready yet
+    await expect(tix.ready(e1, transfer.id)).rejects.toBeInstanceOf(ForbiddenException);
+    await tix.ready(hr, transfer.id);
+    await tix.handedOver(hr, transfer.id);
+    await expect(tix.handedOver(hr, transfer.id)).rejects.toBeInstanceOf(ConflictException); // a second click moves nothing
+
+    const allocations = await prisma.assetAllocation.findMany({ where: { assetId: 'a-hr4-l1' }, orderBy: { createdAt: 'asc' } });
+    expect(allocations.map((a) => [a.employeeId, a.returned])).toEqual([[P('e1'), true], [P('mgr'), false]]);
+    expect(allocations[0].toDate?.toISOString().slice(0, 10)).toBe(TODAY);
+    expect(allocations[1].fromDate.toISOString().slice(0, 10)).toBe(TODAY);
+    const done = await prisma.assetRequest.findUniqueOrThrow({ where: { id: transfer.id } });
+    expect(done.status).toBe('COMPLETED');
+    expect([done.readyById, done.handedOverById]).toEqual([P('hr'), P('hr')]);
+    expect(await prisma.assetAuditEvent.count({ where: { entityId: 'a-hr4-l1', action: 'TRANSFERRED' } })).toBe(1);
+    const reg = await svc.register(viewer(P('hr')), { view: 'asset' });
+    expect(reg.assets.find((r) => r.code === 'L-1')?.holder?.name).toBe('Person Mgr');
+    const rows = await svc.requests(viewer(P('adm')));
+    expect(rows.requests.find((r) => r.id === transfer.id)).toMatchObject({ kindLabel: 'Give to a colleague', transferTo: 'Person Mgr', readyOn: expect.any(String), handedOverOn: expect.any(String), next: null });
+
+    // Person One no longer holds L-1, so a second transfer of it cannot even be raised.
+    await expect(tix.create(e1, { kind: 'TRANSFER', title: 'Again', items: [{ assetId: 'a-hr4-l1' }], transferToUserId: P('adm') })).rejects.toBeInstanceOf(BadRequestException);
+
+    // Lost or stolen: a new item with Person One, reported lost; HR approves; it is marked missing, not retired.
+    await prisma.companyAsset.create({ data: { id: 'a-hr4-l9', assetCode: 'L-9', assetTypeId: 't-hr4-l', brandModel: 'Model X', ownership: 'OWNED', status: 'ALLOCATED' } as any });
+    await prisma.assetAllocation.create({ data: { id: 'x-hr4-9', assetId: 'a-hr4-l9', employeeId: P('e1'), employeeName: 'Person One', fromDate: d('2026-11-01') } as any });
+    await expect(tix.create(e1, { kind: 'LOST', title: 'Lost laptop', items: [{ assetId: 'a-hr4-l9' }], lostOn: '2026-12-06' })).rejects.toThrow('future');
+    await tix.create(e1, { kind: 'LOST', title: 'Lost laptop', description: 'Why: Lost while travelling', items: [{ assetId: 'a-hr4-l9' }], lostOn: '2026-12-04', lostPlace: 'Client office' });
+    const lostReq = await prisma.assetRequest.findFirstOrThrow({ where: { requestType: 'LOST_OR_STOLEN', linkedAssetId: 'a-hr4-l9' } });
+    await tix.decide(hr, lostReq.id, { decision: 'ACCEPTED' });
+    const l9 = await prisma.companyAsset.findUniqueOrThrow({ where: { id: 'a-hr4-l9' } });
+    expect([l9.missingSince?.toISOString().slice(0, 10), l9.lastSeenNote, l9.status, l9.retiredAt]).toEqual(['2026-12-04', 'Client office', 'ALLOCATED', null]);
+    const missing = await prisma.assetAuditEvent.findFirstOrThrow({ where: { entityId: 'a-hr4-l9', action: 'MARKED_MISSING' } });
+    expect(missing).toMatchObject({ actorId: P('hr'), actorName: 'Person Hr' });
+    expect((await prisma.assetRequest.findUniqueOrThrow({ where: { id: lostReq.id } })).status).toBe('COMPLETED');
+
+    // Cancel: only the person who raised it, only while waiting.
+    await tix.create(e1, { kind: 'NEW', title: 'Second screen', items: [{ assetType: 'Monitor' }] });
+    const waiting = await prisma.assetRequest.findFirstOrThrow({ where: { requestType: 'ASSET_REQUEST', employeeId: P('e1'), decision: null, cancelledAt: null, ticketId: { startsWith: 'tk-hr4-3a-' } } });
+    await expect(tix.cancel(hr, waiting.id, { reason: 'Not mine' })).rejects.toBeInstanceOf(ForbiddenException);
+    await tix.cancel(e1, waiting.id, { reason: 'Got one from my team' });
+    expect(await prisma.assetRequest.findUniqueOrThrow({ where: { id: waiting.id } })).toMatchObject({ status: 'CANCELLED', cancelledById: P('e1'), cancelReason: 'Got one from my team' });
+    await expect(tix.decide(hr, waiting.id, { decision: 'ACCEPTED' })).rejects.toBeInstanceOf(ConflictException);
   });
 });

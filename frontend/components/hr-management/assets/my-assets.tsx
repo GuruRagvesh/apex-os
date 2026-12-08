@@ -5,14 +5,18 @@
 // own records, through existing self-service endpoints:
 //   What I have     GET  /assets/users/:me/allocations  (refuses anyone else's id)
 //   My requests     GET  /assets/requests/mine
-//   Raise a request GET  /asset-tickets/options, POST /asset-tickets (New, Replacement, Return)
-// Repair, Give to a colleague, Lost or stolen, "Needed by", signing in Apex,
-// downloading the form, uploading a signed copy and cancelling need the approved
-// schema change: they stay visible, greyed out, with a short note.
+//   Raise a request GET  /asset-tickets/options, POST /asset-tickets
+//                   (New, Replacement, Return, Give to a colleague, Lost or stolen)
+//   Choose a colleague GET /asset-tickets/colleagues (id, name, department only)
+//   Cancel          POST /asset-tickets/:id/cancel {reason} (own request, while waiting)
+// Repair, "Needed by", signing in Apex, downloading the form, uploading a signed
+// copy and the manager step are not built yet: they stay visible, greyed out,
+// with a short note.
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
 import { useAuthStore } from '@apex/core-identity';
+import { SearchableSelect } from '@apex/shared-ui';
 import { httpMessage } from '../http-error';
 import type { AssetForm } from '@/app/(dashboard)/(operations)/assets/asset-form-shared';
 import s from './my-assets.module.css';
@@ -21,22 +25,39 @@ const c = (...n: Array<string | false | null | undefined>) => n.filter(Boolean).
 export const SCHEMA_NOTE = 'Needs the approved schema change';
 
 interface MyAllocation { id: string; fromDate: string; asset?: { id?: string; assetCode?: string; brandModel?: string | null; specification?: string | null; status?: string; assetType?: { name?: string } | null } | null }
-interface MyRequestRow { id: string; requestCode: string; requestType: string; requestedAssetType: string | null; requestedItems: unknown; reason: string; status: string; priority: string; adminRemark: string | null; createdAt: string }
+interface MyRequestRow {
+  id: string; requestCode: string; requestType: string; requestedAssetType: string | null; requestedItems: unknown; reason: string; status: string; priority: string; adminRemark: string | null; createdAt: string;
+  // Asset tickets only (Block 7 item 3a); absent on older rows.
+  ticketId?: string | null; decision?: string | null; readyAt?: string | null; handedOverAt?: string | null; cancelledAt?: string | null; cancelReason?: string | null;
+  transferToUserId?: string | null; lostOn?: string | null; lostPlace?: string | null;
+}
 interface TicketOptions { types: string[]; held: Array<{ id: string; assetCode: string; assetType: string | null; brandModel: string | null }>; handlerName: string | null }
+export interface Colleague { id: string; name: string; department: string | null }
 
 export const myAssetsApi = {
   allocations: (userId: string) => r<MyAllocation[]>(api.get(`/assets/users/${encodeURIComponent(userId)}/allocations`)),
   requests: () => r<MyRequestRow[]>(api.get('/assets/requests/mine')),
   forms: () => r<AssetForm[]>(api.get('/asset-forms/mine')),
   options: () => r<TicketOptions>(api.get('/asset-tickets/options')),
+  colleagues: () => r<Colleague[]>(api.get('/asset-tickets/colleagues')),
   raise: (body: Record<string, unknown>) => r<{ ticketId: string; ticketCode: string }>(api.post('/asset-tickets', body)),
+  cancel: (requestId: string, reason: string) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/cancel`, { reason })),
 };
 
 /* ── what the page shows (the live page and the dev fixture fill the same shapes) ── */
 export interface MeInfo { name: string; designation: string | null; department: string | null; employeeCode: string | null; manager: string | null }
 export interface MyItem { assetId: string | null; tag: string; type: string; brandModel: string; spec: string | null; since: string | null; inRepair: boolean }
-export interface MyReq { id: string; kind: string; items: string[]; daysAgo: number; urgent: boolean; state: 'p' | 'r' | 'a' | 'd'; reason: string; hrNote: string | null }
-export interface MyAssetsData { me: MeInfo; items: MyItem[]; types: string[]; handler: string | null; requests: MyReq[] }
+/** state: p waiting, a approved, y ready to collect, d done, r not approved, c cancelled. */
+export interface MyReq {
+  id: string; kind: string; items: string[]; daysAgo: number; urgent: boolean; state: 'p' | 'r' | 'a' | 'y' | 'd' | 'c'; reason: string; hrNote: string | null;
+  /** The stored row's id (for Cancel); the code above is what people read. */
+  rowId?: string; canCancel?: boolean;
+  /** Give to a colleague: who it goes to ("Not recorded" when gone). */
+  to?: string | null;
+  /** Lost date and place, or the cancel reason. */
+  detail?: string | null;
+}
+export interface MyAssetsData { me: MeInfo; items: MyItem[]; types: string[]; handler: string | null; requests: MyReq[]; colleagues?: Colleague[] }
 type Kind = 'new' | 'replace' | 'repair' | 'return' | 'transfer' | 'lost';
 
 const ico = (p: ReactNode) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{p}</svg>;
@@ -45,15 +66,23 @@ const EK: Array<[Kind, string, string, () => ReactNode, boolean]> = [
   ['replace', 'Replacement', 'Swap an item that is old, slow or worn out', () => <><path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2" /><path d="M20 4v5h-5M4 20v-5h5" /></>, true],
   ['repair', 'Repair or damage', 'Something is broken or not working', () => <path key="a" d="M14 6a4 4 0 0 0-5 5L4 16l4 4 5-5a4 4 0 0 0 5-5l-3 3-3-3z" />, false],
   ['return', 'Return', 'Hand an item back to HR', () => <><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></>, true],
-  ['transfer', 'Give to a colleague', 'Pass an item to someone else', () => <path key="a" d="M7 7h11l-3-3M17 17H6l3 3" />, false],
-  ['lost', 'Lost or stolen', 'Report an item you can’t find', () => <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5M11 8v4M11 15h.01" /></>, false],
+  ['transfer', 'Give to a colleague', 'Pass an item to someone else', () => <path key="a" d="M7 7h11l-3-3M17 17H6l3 3" />, true],
+  ['lost', 'Lost or stolen', 'Report an item you can’t find', () => <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5M11 8v4M11 15h.01" /></>, true],
 ];
 const STAGES = ['Submitted', 'Manager approved', 'HR approved', 'Ready to collect', 'Done'];
-const REASONS: Record<'new' | 'replace' | 'return', string[]> = {
+type SendKind = 'new' | 'replace' | 'return' | 'transfer' | 'lost';
+const REASONS: Record<SendKind, string[]> = {
   new: ['New joiner setup', 'Need a second screen', 'Work needs it', 'Lost the old one'],
   replace: ['Too slow for my work', 'Old / worn out', 'Keeps breaking', 'Wrong spec for my role'],
   return: ['Leaving the company', 'No longer needed', 'Changing role', 'Got a replacement'],
+  transfer: ['Changing teams', 'Colleague needs it', 'Shared item'],
+  lost: ['Lost while travelling', 'Stolen', 'Can’t find it in office'],
 };
+const SENDS: readonly string[] = ['new', 'replace', 'return', 'transfer', 'lost'];
+/** One item at a time for these kinds (the server refuses more). */
+const ONE_ITEM: readonly string[] = ['transfer', 'lost'];
+/** Today in the browser, yyyy-MM-dd: the latest date "last seen" can be (the server checks the company date). */
+const todayKey = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
 const TICO: Record<string, () => ReactNode> = {
   laptop: () => <><rect x="4" y="5" width="16" height="11" rx="1.5" /><path d="M2 19h20" /></>,
   'desktop pc': () => <><rect x="7" y="3" width="10" height="18" rx="1.5" /><circle cx="12" cy="16" r="1" /></>,
@@ -76,17 +105,20 @@ export function typeName(t: string | null | undefined): string {
   return v.split(/\s+/).map((w) => (w.length <= 3 ? w : w[0] + w.slice(1).toLowerCase())).join(' ');
 }
 
-interface Draft { why?: string; txt?: string; urg?: 'Normal' | 'Urgent'; cond?: Record<string, 'GOOD' | 'DAMAGED'>; lwd?: string }
-const KIND_TITLE: Record<'new' | 'replace' | 'return', string> = { new: 'New asset request', replace: 'Asset replacement', return: 'Asset return' };
+/** to: colleague id (Give to a colleague); when / where: last seen (Lost or stolen). */
+interface Draft { why?: string; txt?: string; urg?: 'Normal' | 'Urgent'; cond?: Record<string, 'GOOD' | 'DAMAGED'>; lwd?: string; to?: string; when?: string; where?: string }
+const KIND_TITLE: Record<SendKind, string> = { new: 'New asset request', replace: 'Asset replacement', return: 'Asset return', transfer: 'Give to a colleague', lost: 'Lost or stolen' };
 
 /** The request body for POST /asset-tickets (the existing Help ticket asset part). Exported for the tests. */
-export function ticketBody(kind: 'new' | 'replace' | 'return', sel: string[], qty: Record<string, number>, d: Draft) {
+export function ticketBody(kind: SendKind, sel: string[], qty: Record<string, number>, d: Draft) {
   const note = d.txt?.trim();
   const why = d.why ?? '';
   const description = [why && `Why: ${why}`, note].filter(Boolean).join('. ') || undefined;
   const base = { title: KIND_TITLE[kind], description, priority: d.urg === 'Urgent' ? 'URGENT' : 'MEDIUM' };
   if (kind === 'new') return { ...base, kind: 'NEW', items: sel.map((t) => ({ assetType: t, quantity: qty[t] ?? 1 })) };
   if (kind === 'replace') return { ...base, kind: 'REPLACE', items: sel.map((id) => ({ assetId: id, problem: [why, note].filter(Boolean).join(' — ') })) };
+  if (kind === 'transfer') return { ...base, kind: 'TRANSFER', items: sel.map((id) => ({ assetId: id })), transferToUserId: d.to };
+  if (kind === 'lost') return { ...base, kind: 'LOST', items: sel.map((id) => ({ assetId: id })), lostOn: d.when, lostPlace: d.where?.trim() || undefined };
   const leaving = why === 'Leaving the company';
   return {
     ...base, kind: 'RETURN', items: sel.map((id) => ({ assetId: id, condition: d.cond?.[id] ?? 'GOOD' })),
@@ -99,8 +131,15 @@ function Locked({ children, className }: { children: ReactNode; className?: stri
 }
 
 /** The page itself. `top` (dev fixture only) adds the design's own top bar, for the pixel check. */
-export function MyAssetsView({ data, onSend, top }: { data: MyAssetsData; onSend: (body: Record<string, unknown>) => Promise<{ ticketCode: string }>; top?: boolean }) {
+export function MyAssetsView({ data, onSend, onCancel, top }: {
+  data: MyAssetsData;
+  onSend: (body: Record<string, unknown>) => Promise<{ ticketCode: string }>;
+  /** Cancel one of my waiting requests (the stored row id) with a reason. */
+  onCancel?: (rowId: string, reason: string) => Promise<unknown>;
+  top?: boolean;
+}) {
   const [tab, setTab] = useState<'raise' | 'mine' | 'reqs'>('raise');
+  const [cancelling, setCancelling] = useState<{ rowId: string; reason: string; busy: boolean; err: string } | null>(null);
   const [kind, setKind] = useState<Kind | ''>('');
   const [sel, setSel] = useState<Record<string, boolean>>({});
   const [qty, setQty] = useState<Record<string, number>>({});
@@ -116,18 +155,36 @@ export function MyAssetsView({ data, onSend, top }: { data: MyAssetsData; onSend
   }, [toast]);
 
   const { me, items, types, handler, requests } = data;
+  const colleagues = data.colleagues ?? [];
   const held = items.filter((i) => i.assetId && !i.inRepair);
   const picked = Object.keys(sel).filter((k) => sel[k]);
   const reset = () => { setKind(''); setSel({}); setQty({}); setD({}); setStep(0); setErr(''); };
-  const valid = step === 0 ? !!kind : step === 1 ? picked.length > 0 : step === 2 ? !!d.why && (d.why !== 'Leaving the company' || kind !== 'return' || !!d.lwd) : true;
+  const detailsOk = !!d.why
+    && (d.why !== 'Leaving the company' || kind !== 'return' || !!d.lwd)
+    && (kind !== 'transfer' || !!d.to)
+    && (kind !== 'lost' || (!!d.when && d.when <= todayKey()));
+  const valid = step === 0 ? !!kind : step === 1 ? picked.length > 0 : step === 2 ? detailsOk : true;
   const label = (k: string) => (kind === 'new' ? `${(qty[k] ?? 1) > 1 ? `${qty[k]} × ` : ''}${typeName(k)}` : (() => { const i = items.find((x) => x.assetId === k); return i ? `${typeName(i.type)} ${i.tag}` : k; })());
+  const colleagueLabel = (p: Colleague) => `${p.name}${p.department ? ` · ${p.department}` : ''}`;
+
+  const confirmCancel = async () => {
+    if (!cancelling || !onCancel || !cancelling.reason.trim()) return;
+    setCancelling({ ...cancelling, busy: true, err: '' });
+    try {
+      await onCancel(cancelling.rowId, cancelling.reason.trim());
+      setCancelling(null);
+      setToast('Request cancelled');
+    } catch (e) {
+      setCancelling({ ...cancelling, busy: false, err: httpMessage(e) ?? 'Could not cancel the request. Try again.' });
+    }
+  };
 
   const send = async () => {
-    if (kind !== 'new' && kind !== 'replace' && kind !== 'return') return;
+    if (!SENDS.includes(kind)) return;
     setBusy(true);
     setErr('');
     try {
-      const out = await onSend(ticketBody(kind, picked, qty, d));
+      const out = await onSend(ticketBody(kind as SendKind, picked, qty, d));
       reset();
       setTab('reqs');
       setToast(`Request ${out.ticketCode} sent to HR`);
@@ -183,10 +240,10 @@ export function MyAssetsView({ data, onSend, top }: { data: MyAssetsData; onSend
       } else {
         body = held.length ? (
           <>
-            <p className={c('ehint')}>Tick the items this is about.</p>
+            <p className={c('ehint')}>{ONE_ITEM.includes(kind) ? 'Choose the item this is about (one at a time).' : 'Tick the items this is about.'}</p>
             <div className={c('egrid')}>
               {held.map((a) => (
-                <div key={a.assetId} role="checkbox" tabIndex={0} aria-checked={!!sel[a.assetId!]} className={c('eitem', 'pick', sel[a.assetId!] && 'on')} onClick={() => setSel({ ...sel, [a.assetId!]: !sel[a.assetId!] })}>
+                <div key={a.assetId} role="checkbox" tabIndex={0} aria-checked={!!sel[a.assetId!]} className={c('eitem', 'pick', sel[a.assetId!] && 'on')} onClick={() => setSel(ONE_ITEM.includes(kind) ? (sel[a.assetId!] ? {} : { [a.assetId!]: true }) : { ...sel, [a.assetId!]: !sel[a.assetId!] })}>
                   <span className={c('ck')}>{sel[a.assetId!] ? '✓' : ''}</span><i>{tIco(typeName(a.type))}</i>
                   <div className={c('eb')}><b>{typeName(a.type)}</b><span>{a.brandModel}</span><small>{a.tag}{a.spec ? ` · ${a.spec}` : ''}</small></div>
                 </div>
@@ -196,7 +253,7 @@ export function MyAssetsView({ data, onSend, top }: { data: MyAssetsData; onSend
         ) : <div className={c('eempty')}>You don’t hold any items, so there is nothing to choose here. Go back and pick “New item”.</div>;
       }
     } else if (step === 2) {
-      const R = REASONS[kind as 'new' | 'replace' | 'return'] ?? [];
+      const R = REASONS[kind as SendKind] ?? [];
       body = (
         <>
           <label className={c('el')}>Why?</label>
@@ -213,6 +270,20 @@ export function MyAssetsView({ data, onSend, top }: { data: MyAssetsData; onSend
               ))}
               {d.why === 'Leaving the company' && <div className={c('e2')}><label className={c('el')}>Last working day<input type="date" value={d.lwd ?? ''} onChange={(e) => setD({ ...d, lwd: e.target.value })} /></label></div>}
             </>
+          )}
+          {kind === 'transfer' && (
+            <div className={c('el')}>Give to
+              <SearchableSelect aria-label="Give to" searchPlaceholder="Type a name…" value={d.to ?? ''} onChange={(e) => setD({ ...d, to: e.target.value || undefined })}>
+                <option value="">Choose a colleague</option>
+                {colleagues.map((p) => <option key={p.id} value={p.id}>{colleagueLabel(p)}</option>)}
+              </SearchableSelect>
+            </div>
+          )}
+          {kind === 'lost' && (
+            <div className={c('e2')}>
+              <label className={c('el')}>When did you last see it?<input type="date" max={todayKey()} value={d.when ?? ''} onChange={(e) => setD({ ...d, when: e.target.value || undefined })} /></label>
+              <label className={c('el')}>Where?<input aria-label="Where?" maxLength={500} placeholder="e.g. Client office" value={d.where ?? ''} onChange={(e) => setD({ ...d, where: e.target.value })} /></label>
+            </div>
           )}
           {(kind === 'new' || kind === 'replace') && (
             <>
@@ -238,6 +309,8 @@ export function MyAssetsView({ data, onSend, top }: { data: MyAssetsData; onSend
               <div><small>Request</small><b>{kindName}</b></div>
               <div><small>Items</small><b>{picked.map(label).join(', ')}</b></div>
               <div><small>Reason</small><b>{d.why ?? '—'}</b></div>
+              {kind === 'transfer' && <div><small>Give to</small><b>{(() => { const p = colleagues.find((x) => x.id === d.to); return p ? colleagueLabel(p) : '—'; })()}</b></div>}
+              {kind === 'lost' && <div><small>Last seen</small><b>{`${fd(d.when) ?? '—'}${d.where?.trim() ? ` · ${d.where.trim()}` : ''}`}</b></div>}
               {(kind === 'new' || kind === 'replace') && <div><small>When</small><b>{d.urg === 'Urgent' ? 'Urgent' : 'Normal'}</b></div>}
               {d.txt?.trim() && <div className={c('w')}><small>Note</small><b style={{ fontWeight: 500 }}>{d.txt.trim()}</b></div>}
               <div className={c('w')}><small>Goes to</small><b>HR{handler ? ` (${handler})` : ''}</b></div>
@@ -253,7 +326,7 @@ export function MyAssetsView({ data, onSend, top }: { data: MyAssetsData; onSend
       );
     }
     const navNote = step === 0
-      ? 'Repair, Give to a colleague and Lost or stolen open after the approved schema change.'
+      ? 'Repair opens later.'
       : step === 2 && (kind === 'new' || kind === 'replace') ? '“Needed by” needs the approved schema change.' : '';
     return (
       <section className={c('ecard')}>
@@ -319,28 +392,55 @@ export function MyAssetsView({ data, onSend, top }: { data: MyAssetsData; onSend
               <>
                 {requests.map((q) => {
                   const rej = q.state === 'r';
-                  const stage = q.state === 'd' ? 5 : q.state === 'a' ? 3 : 1;
+                  const cancelled = q.state === 'c';
+                  const stopped = rej || cancelled;
+                  const stage = q.state === 'd' ? 5 : q.state === 'y' ? 4 : q.state === 'a' ? 3 : 1;
+                  const open = cancelling && cancelling.rowId === q.rowId ? cancelling : null;
                   return (
                     <div key={q.id} className={c('ereq')}>
                       <div className={c('erh')}>
-                        <div><b>{q.kind}</b> · {q.items.join(', ')}<small>{q.id} · {q.daysAgo ? `${q.daysAgo} day${q.daysAgo === 1 ? '' : 's'} ago` : 'today'}{q.urgent ? <> · <b style={{ color: 'var(--alert)' }}>Urgent</b></> : null}</small></div>
-                        <span className={c('est', rej ? 'r' : stage >= 4 && 'd')}>{rej ? 'Not approved' : STAGES[stage - 1]}</span>
+                        <div>
+                          <b>{q.kind}</b> · {q.items.join(', ')}
+                          {q.to ? <small>{`to ${q.to}`}</small> : null}
+                          <small>{q.id} · {q.daysAgo ? `${q.daysAgo} day${q.daysAgo === 1 ? '' : 's'} ago` : 'today'}{q.urgent ? <> · <b style={{ color: 'var(--alert)' }}>Urgent</b></> : null}</small>
+                        </div>
+                        <span className={c('est', stopped ? 'r' : stage >= 4 && 'd')}>{rej ? 'Not approved' : cancelled ? 'Cancelled' : STAGES[stage - 1]}</span>
                       </div>
                       <div className={c('etl')}>
                         {STAGES.map((x, k) => (
                           // No manager step exists yet: that dot never lights up.
-                          <div key={x} className={c(rej && k >= stage ? 'x' : k < stage && k !== 1 && 'on')} title={k === 1 ? SCHEMA_NOTE : undefined}><i /><span>{x}</span></div>
+                          <div key={x} className={c(stopped && k >= stage ? 'x' : k < stage && k !== 1 && 'on')} title={k === 1 ? SCHEMA_NOTE : undefined}><i /><span>{x}</span></div>
                         ))}
                       </div>
-                      {q.reason && <div className={c('erm')}>{q.reason}{rej && q.hrNote ? <><br /><b>HR:</b> {q.hrNote}</> : null}</div>}
+                      {(q.reason || q.detail) && (
+                        <div className={c('erm')}>
+                          {q.reason}
+                          {q.detail ? <>{q.reason ? <br /> : null}{q.detail}</> : null}
+                          {rej && q.hrNote ? <><br /><b>HR:</b> {q.hrNote}</> : null}
+                        </div>
+                      )}
+                      {open && (
+                        <div className={c('erm')} role="group" aria-label={`Cancel ${q.id}`}>
+                          <label className={c('el')}>Why are you cancelling?
+                            <textarea aria-label="Why are you cancelling?" maxLength={500} value={open.reason} onChange={(e) => setCancelling({ ...open, reason: e.target.value, err: '' })} />
+                          </label>
+                          {open.err && <p role="alert" className={c('enote')} style={{ color: 'var(--alert)', fontWeight: 600 }}>{open.err}</p>}
+                          <div className={c('era')}>
+                            <button type="button" className={c('eb2')} onClick={() => setCancelling(null)} disabled={open.busy}>Keep it</button>
+                            <button type="button" className={c('ecx')} disabled={open.busy || !open.reason.trim()} onClick={() => void confirmCancel()}>{open.busy ? 'Cancelling…' : 'Cancel request'}</button>
+                          </div>
+                        </div>
+                      )}
                       <div className={c('era')}>
                         <Locked>Download form</Locked>
-                        {q.state === 'p' && <Locked className="ecx">Cancel</Locked>}
+                        {q.state === 'p' && q.canCancel && onCancel && q.rowId && !open && (
+                          <button type="button" className={c('ecx')} aria-label={`Cancel ${q.id}`} onClick={() => setCancelling({ rowId: q.rowId!, reason: '', busy: false, err: '' })}>Cancel</button>
+                        )}
                       </div>
                     </div>
                   );
                 })}
-                <p className={c('enote')}>Download form and Cancel need the approved schema change.</p>
+                <p className={c('enote')}>Download form needs the approved schema change. You can cancel a request until HR decides it.</p>
               </>
             ) : <div className={c('eempty')}>No requests yet.</div>}
           </section>
@@ -355,21 +455,34 @@ export function MyAssetsView({ data, onSend, top }: { data: MyAssetsData; onSend
 
 /* ── live data ── */
 const fd = (v?: string | null) => (v ? new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }).format(new Date(v)) : null);
-const KIND_LABEL: Record<string, string> = { ASSET_REQUEST: 'New', ASSET_REPLACEMENT: 'Replacement', ASSET_RETURN: 'Return', REPAIR: 'Repair' };
+const KIND_LABEL: Record<string, string> = {
+  ASSET_REQUEST: 'New', ASSET_REPLACEMENT: 'Replacement', ASSET_RETURN: 'Return', REPAIR: 'Repair', GIVE_TO_COLLEAGUE: 'Give to a colleague', LOST_OR_STOLEN: 'Lost or stolen',
+};
 
-/** Maps the stored request rows to what the page shows. Exported for the tests. */
-export function toMyReqs(rows: MyRequestRow[], now = Date.now()): MyReq[] {
+/** Maps the stored request rows to what the page shows. `colleagues` names who a transfer goes to. Exported for the tests. */
+export function toMyReqs(rows: MyRequestRow[], now = Date.now(), colleagues: Colleague[] = []): MyReq[] {
   return rows.map((q) => {
     const list = Array.isArray(q.requestedItems) ? (q.requestedItems as Array<{ assetType?: string; quantity?: number; assetCode?: string }>) : [];
     const items = list.length
       ? list.map((i) => (i.assetType ? `${(i.quantity ?? 1) > 1 ? `${i.quantity} × ` : ''}${typeName(i.assetType)}` : i.assetCode ?? 'Item'))
       : [q.requestedAssetType ? typeName(q.requestedAssetType) : 'Item'];
     const st = q.status.toUpperCase();
-    const state: MyReq['state'] = st === 'REJECTED' ? 'r' : ['FULFILLED', 'CLOSED', 'COMPLETED', 'DONE'].includes(st) ? 'd' : ['APPROVED', 'ACCEPTED', 'PARTIAL'].includes(st) ? 'a' : 'p';
+    const cancelled = st === 'CANCELLED' || !!q.cancelledAt;
+    const done = ['FULFILLED', 'CLOSED', 'COMPLETED', 'DONE'].includes(st) || !!q.handedOverAt;
+    const approved = ['APPROVED', 'ACCEPTED', 'PARTIAL'].includes(st);
+    const state: MyReq['state'] = cancelled ? 'c' : st === 'REJECTED' ? 'r' : done ? 'd' : approved && q.readyAt ? 'y' : approved ? 'a' : 'p';
+    const transfer = q.requestType === 'GIVE_TO_COLLEAGUE';
+    const detail = cancelled && q.cancelReason
+      ? `You cancelled: ${q.cancelReason}`
+      : q.lostOn ? `Last seen ${fd(q.lostOn)}${q.lostPlace ? ` · ${q.lostPlace}` : ''}` : null;
     return {
-      id: q.requestCode, kind: KIND_LABEL[q.requestType] ?? typeName(q.requestType), items,
+      id: q.requestCode, rowId: q.id, kind: KIND_LABEL[q.requestType] ?? typeName(q.requestType), items,
       daysAgo: Math.max(0, Math.floor((now - new Date(q.createdAt).getTime()) / 86_400_000)),
       urgent: ['URGENT', 'HIGH'].includes((q.priority ?? '').toUpperCase()), state, reason: q.reason, hrNote: q.adminRemark,
+      // Only asset tickets raised here, still waiting for HR (the server checks again).
+      canCancel: state === 'p' && !!q.ticketId && !q.decision,
+      to: transfer && q.transferToUserId ? colleagues.find((p) => p.id === q.transferToUserId)?.name ?? 'Not recorded' : null,
+      detail,
     };
   });
 }
@@ -383,6 +496,8 @@ export function MyAssets() {
   const alloc = useQuery({ ...base, queryKey: ['my-assets', 'items', me], queryFn: () => myAssetsApi.allocations(me), enabled: hasHydrated && !!me });
   const reqs = useQuery({ ...base, queryKey: ['my-assets', 'requests'], queryFn: myAssetsApi.requests, enabled: hasHydrated });
   const opts = useQuery({ ...base, queryKey: ['my-assets', 'options'], queryFn: myAssetsApi.options, enabled: hasHydrated });
+  // Who an item can be given to; the page still works without it (the list is just empty).
+  const mates = useQuery({ ...base, staleTime: 300_000, queryKey: ['my-assets', 'colleagues'], queryFn: myAssetsApi.colleagues, enabled: hasHydrated });
 
   if (alloc.isLoading || reqs.isLoading || opts.isLoading || !hasHydrated) return <div className={c('emp')}><div className={c('emain')}><p className={c('ehint')}>Loading your assets…</p></div></div>;
   if (alloc.isError || reqs.isError) return <div className={c('emp')}><div className={c('emain')}><div className={c('eempty')}>Your assets could not load. Try again later.</div></div></div>;
@@ -395,7 +510,8 @@ export function MyAssets() {
     })),
     types: opts.data?.types ?? [],
     handler: opts.data?.handlerName ?? null,
-    requests: toMyReqs(reqs.data ?? []),
+    requests: toMyReqs(reqs.data ?? [], Date.now(), mates.data ?? []),
+    colleagues: mates.data ?? [],
   };
   return (
     <MyAssetsView
@@ -404,6 +520,10 @@ export function MyAssets() {
         const out = await myAssetsApi.raise(body);
         await client.invalidateQueries({ queryKey: ['my-assets'] });
         return out;
+      }}
+      onCancel={async (rowId, reason) => {
+        await myAssetsApi.cancel(rowId, reason);
+        await client.invalidateQueries({ queryKey: ['my-assets'] });
       }}
     />
   );

@@ -19,7 +19,10 @@ type Item = {
 };
 type Stage = { key: string; label: string; state: 'done' | 'current' | 'todo' | 'rejected'; at: string | null; hint?: string };
 export type AssetTicket = {
-  id: string; kind: 'NEW' | 'RETURN' | 'REPLACE'; kindLabel: string; status: string; createdAt: string; items: Item[];
+  id: string; kind: 'NEW' | 'RETURN' | 'REPLACE' | 'TRANSFER' | 'LOST'; kindLabel: string;
+  /** Give to a colleague: who gets it. Lost or stolen: when and where it was last seen. */
+  transferTo?: { id: string; name: string } | null; lostOn?: string | null; lostPlace?: string | null;
+  status: string; createdAt: string; items: Item[];
   returnReason: string | null; lastWorkingDay: string | null; handlerName: string | null;
   requester: { id: string | null; name: string; department: string | null };
   decision: 'ACCEPTED' | 'PARTIAL' | 'REJECTED' | null; decisionNote: string | null; decidedByName: string | null; decidedAt: string | null;
@@ -56,10 +59,19 @@ function FreeCount({ data, type, needed }: { data: AssetTicket; type: string | n
 const REASON: Record<string, string> = { LEAVING: 'Leaving the company', VENDOR: 'Vendor wants it back', NOT_NEEDED: 'Not needed any more' };
 const DECISION_LABEL: Record<string, string> = { ACCEPTED: 'Approved', PARTIAL: 'Partly approved', REJECTED: 'Rejected' };
 const FORM_LABEL = { ASSIGN: 'Issuance form', HANDOVER: 'Handover form' } as const;
-const ITEMS_TITLE = { NEW: 'Assets requested', RETURN: 'Assets to return', REPLACE: 'Assets to replace' } as const;
+const ITEMS_TITLE = { NEW: 'Assets requested', RETURN: 'Assets to return', REPLACE: 'Assets to replace', TRANSFER: 'Asset to give', LOST: 'Asset lost or stolen' } as const;
+/** The heading over the items; a kind this page doesn't know yet still gets one. */
+export const itemsTitle = (kind: string) => (ITEMS_TITLE as Record<string, string>)[kind] ?? 'Assets';
 const when = (value: string | null, withTime = true) => value
   ? new Date(value).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(withTime ? { hour: '2-digit', minute: '2-digit', hour12: false } : { year: 'numeric' }), timeZone: withTime ? 'Asia/Kolkata' : 'UTC' })
   : '';
+/** The line under one item: condition (return), problem (replace), who gets it (give), when and where last seen (lost). */
+export function itemDetail(data: Pick<AssetTicket, 'kind' | 'transferTo' | 'lostOn' | 'lostPlace'>, item: Pick<Item, 'condition' | 'note' | 'problem'>): string {
+  if (data.kind === 'RETURN') return [item.condition === 'DAMAGED' ? 'Damaged' : 'Good', item.note].filter(Boolean).join(' · ');
+  if (data.kind === 'TRANSFER') return `To ${data.transferTo?.name?.trim() || 'Not recorded'}`;
+  if (data.kind === 'LOST') return [`Last seen ${data.lostOn ? dayOnly(data.lostOn) : 'Not recorded'}`, data.lostPlace?.trim()].filter(Boolean).join(', ');
+  return item.problem ?? '';
+}
 const dayOnly = (value: string) => new Date(value).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 const timeOnly = (value: string) => new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
 const ticketAge = (value: string) => {
@@ -194,7 +206,7 @@ export function AssetTicketView({ ticket, data, activity }: { ticket: any; data:
       <div className="grid min-w-0 gap-4">
         <section className={BOX}>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <h2 className={BOX_TITLE}>{ITEMS_TITLE[data.kind]}</h2>
+            <h2 className={BOX_TITLE}>{itemsTitle(data.kind)}</h2>
             {data.canDecide && (
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => setDialog('REJECTED')} className={`${BTN_SM} ${DANGER}`}>Reject</button>
@@ -229,7 +241,7 @@ export function AssetTicketView({ ticket, data, activity }: { ticket: any; data:
                       {data.kind === 'REPLACE' && !data.completed && item.given !== false && <FreeCount data={data} type={item.assetType} needed={1} />}
                     </div>
                     <span className="mt-0.5 block text-[12px] leading-4 text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-                      {data.kind === 'RETURN' ? [item.condition === 'DAMAGED' ? 'Damaged' : 'Good', item.note].filter(Boolean).join(' · ') : item.problem}
+                      {itemDetail(data, item)}
                       {item.given === false ? ' · not taken' : ''}
                     </span>
                   </li>

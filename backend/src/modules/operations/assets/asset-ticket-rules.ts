@@ -8,20 +8,36 @@ import { BadRequestException } from '@nestjs/common';
  *   REPLACE  - assets they hold that are damaged or faulty, each with what is wrong.
  * HR accepts all, accepts some (partial) or rejects; the ticket closes on that decision,
  * and HR then sends the matching asset form.
+ *
+ * Added with the owner's decisions of 8 Dec 2026 (Block 7 item 3a):
+ *   TRANSFER - "Give to a colleague": one item they hold and the colleague. HR approves,
+ *              marks it ready, then Handed over moves the item to the colleague.
+ *   LOST     - "Lost or stolen": one item they hold, when it was last seen and where.
+ *              HR's approval marks the item missing; nothing is retired automatically.
  */
-export const ASSET_TICKET_KINDS = ['NEW', 'RETURN', 'REPLACE'] as const;
+export const ASSET_TICKET_KINDS = ['NEW', 'RETURN', 'REPLACE', 'TRANSFER', 'LOST'] as const;
 export type AssetTicketKind = typeof ASSET_TICKET_KINDS[number];
 
 /** The asset_requests.requestType each kind is stored as. */
-export const REQUEST_TYPE_OF: Record<AssetTicketKind, string> = { NEW: 'ASSET_REQUEST', RETURN: 'ASSET_RETURN', REPLACE: 'ASSET_REPLACEMENT' };
-export const KIND_OF_REQUEST_TYPE: Record<string, AssetTicketKind> = { ASSET_REQUEST: 'NEW', ASSET_RETURN: 'RETURN', ASSET_REPLACEMENT: 'REPLACE' };
+export const REQUEST_TYPE_OF: Record<AssetTicketKind, string> = {
+  NEW: 'ASSET_REQUEST', RETURN: 'ASSET_RETURN', REPLACE: 'ASSET_REPLACEMENT', TRANSFER: 'GIVE_TO_COLLEAGUE', LOST: 'LOST_OR_STOLEN',
+};
+export const KIND_OF_REQUEST_TYPE: Record<string, AssetTicketKind> = {
+  ASSET_REQUEST: 'NEW', ASSET_RETURN: 'RETURN', ASSET_REPLACEMENT: 'REPLACE', GIVE_TO_COLLEAGUE: 'TRANSFER', LOST_OR_STOLEN: 'LOST',
+};
+
+/** Kinds where HR hands something over after approving: Mark ready, then Handed over. */
+export const handsOver = (kind: AssetTicketKind | undefined) => kind === 'NEW' || kind === 'REPLACE' || kind === 'TRANSFER';
+
+/** Cancel reason, lost place: at most this many characters. */
+export const ASSET_TICKET_TEXT_MAX = 500;
 
 export const RETURN_REASONS = ['LEAVING', 'VENDOR', 'NOT_NEEDED'] as const;
 export const ASSET_CONDITIONS = ['GOOD', 'DAMAGED'] as const;
 export const DECISIONS = ['ACCEPTED', 'PARTIAL', 'REJECTED'] as const;
 export type AssetTicketDecision = typeof DECISIONS[number];
 
-export const KIND_LABEL: Record<AssetTicketKind, string> = { NEW: 'New asset', RETURN: 'Return', REPLACE: 'Replace' };
+export const KIND_LABEL: Record<AssetTicketKind, string> = { NEW: 'New asset', RETURN: 'Return', REPLACE: 'Replace', TRANSFER: 'Give to a colleague', LOST: 'Lost or stolen' };
 export const RETURN_REASON_LABEL: Record<string, string> = { LEAVING: 'Leaving the company', VENDOR: 'Vendor wants it back', NOT_NEEDED: 'Not needed any more' };
 export const CONDITION_LABEL: Record<string, string> = { GOOD: 'Good', DAMAGED: 'Damaged' };
 
@@ -57,7 +73,7 @@ export const assetTypeKey = (name?: string | null) => String(name ?? '').trim().
  * `onForms` counts the assets already on this ticket's live issuance forms (by type key).
  */
 export function issueNeeds(kind: AssetTicketKind, items: AssetTicketItem[], onForms: Map<string, number>): IssueNeed[] {
-  if (kind === 'RETURN') return [];
+  if (kind !== 'NEW' && kind !== 'REPLACE') return [];
   const byKey = new Map<string, IssueNeed>();
   for (const item of items) {
     if (item.given !== true || !item.assetType) continue;
@@ -91,6 +107,11 @@ export interface AssetTicketPlan {
   items: AssetTicketItem[];
   returnReason: string | null;
   lastWorkingDay: Date | null;
+  /** TRANSFER only: the colleague's account id (the service checks they are active and not the requester). */
+  transferToUserId: string | null;
+  /** LOST only: when it was last seen (required, not after the company date) and where (optional). */
+  lostOn: Date | null;
+  lostPlace: string | null;
 }
 
 const clean = (value: unknown, max: number) => {
@@ -106,11 +127,12 @@ const dayOnly = (value: unknown): Date | null => {
 
 /**
  * Checks what the employee submitted. `typeNames` are the asset types Apex knows;
- * `held` are the assets the employee holds now (RETURN/REPLACE may only pick those).
+ * `held` are the assets the employee holds now (RETURN/REPLACE/TRANSFER/LOST may only pick those).
+ * `companyToday` (yyyy-MM-dd, TVAService) is "today" for the lost date; defaults to today's UTC date.
  */
-export function planAssetTicket(body: any, typeNames: string[], held: HeldAsset[], today: Date): AssetTicketPlan {
+export function planAssetTicket(body: any, typeNames: string[], held: HeldAsset[], today: Date, companyToday?: string): AssetTicketPlan {
   const kind = String(body?.kind ?? '').toUpperCase() as AssetTicketKind;
-  if (!ASSET_TICKET_KINDS.includes(kind)) throw new BadRequestException('Choose New asset, Return or Replace.');
+  if (!ASSET_TICKET_KINDS.includes(kind)) throw new BadRequestException('Choose New asset, Return, Replace, Give to a colleague or Lost or stolen.');
   const title = clean(body?.title, 200);
   if (!title) throw new BadRequestException('Title is required.');
   const description = clean(body?.description, 4000);
@@ -118,6 +140,7 @@ export function planAssetTicket(body: any, typeNames: string[], held: HeldAsset[
   const raw: any[] = Array.isArray(body?.items) ? body.items : [];
   if (!raw.length) throw new BadRequestException(kind === 'NEW' ? 'Choose at least one asset you need.' : 'Choose at least one of your assets.');
   if (raw.length > MAX_ITEMS) throw new BadRequestException(`Choose at most ${MAX_ITEMS} assets on one ticket.`);
+  if ((kind === 'TRANSFER' || kind === 'LOST') && raw.length !== 1) throw new BadRequestException('Choose one item at a time for this request.');
 
   let items: AssetTicketItem[];
   if (kind === 'NEW') {
@@ -146,6 +169,7 @@ export function planAssetTicket(body: any, typeNames: string[], held: HeldAsset[
         if (!(ASSET_CONDITIONS as readonly string[]).includes(condition)) throw new BadRequestException(`Say whether ${asset.assetCode} is in good condition or damaged.`);
         return { ...base, condition, note: clean(item?.note, 300) };
       }
+      if (kind === 'TRANSFER' || kind === 'LOST') return base;
       const problem = clean(item?.problem, 300);
       if (!problem) throw new BadRequestException(`Say what is wrong with ${asset.assetCode}.`);
       return { ...base, problem };
@@ -164,7 +188,25 @@ export function planAssetTicket(body: any, typeNames: string[], held: HeldAsset[
       if (lastWorkingDay < todayStart) throw new BadRequestException('Your last working day cannot be in the past.');
     }
   }
-  return { kind, title, description, priority, items, returnReason, lastWorkingDay };
+
+  let transferToUserId: string | null = null;
+  if (kind === 'TRANSFER') {
+    transferToUserId = clean(body?.transferToUserId, 64);
+    if (!transferToUserId) throw new BadRequestException('Choose the colleague to give it to.');
+  }
+
+  let lostOn: Date | null = null;
+  let lostPlace: string | null = null;
+  if (kind === 'LOST') {
+    lostOn = dayOnly(body?.lostOn);
+    if (!lostOn) throw new BadRequestException('When did you last see it? Give a date.');
+    const todayKey = companyToday ?? today.toISOString().slice(0, 10);
+    if (lostOn.toISOString().slice(0, 10) > todayKey) throw new BadRequestException('The date you last saw it cannot be in the future.');
+    const place = typeof body?.lostPlace === 'string' ? body.lostPlace.trim() : '';
+    if (place.length > ASSET_TICKET_TEXT_MAX) throw new BadRequestException(`Where can be at most ${ASSET_TICKET_TEXT_MAX} characters.`);
+    lostPlace = place || null;
+  }
+  return { kind, title, description, priority, items, returnReason, lastWorkingDay, transferToUserId, lostOn, lostPlace };
 }
 
 /** Why HR rejects a ticket or leaves items out. "Other" needs a note. */
@@ -217,7 +259,7 @@ export interface StageForm { purpose: 'ASSIGN' | 'HANDOVER' | string; status: st
  */
 export function assetTicketStages(
   kind: AssetTicketKind,
-  request: { createdAt: Date; decision: string | null; decidedAt: Date | null },
+  request: { createdAt: Date; decision: string | null; decidedAt: Date | null; readyAt?: Date | null; handedOverAt?: Date | null; cancelledAt?: Date | null },
   forms: StageForm[],
   /** An extra asset is still with HR (see extraWaiting): the ticket cannot complete yet. */
   extraPending = false,
@@ -243,14 +285,28 @@ export function assetTicketStages(
   };
 
   const requested: Stage = { key: 'REQUESTED', label: 'Requested', state: 'done', at: request.createdAt };
+  // Cancelled by the employee before HR decided: it stops there.
+  if (request.cancelledAt && !request.decision) {
+    return { stages: [requested, { key: 'CANCELLED', label: 'Cancelled', state: 'rejected', at: request.cancelledAt }], completed: true, completedAt: request.cancelledAt };
+  }
   if (request.decision === 'REJECTED') {
     return { stages: [requested, { key: 'DECISION', label: 'Rejected', state: 'rejected', at: request.decidedAt }], completed: true, completedAt: request.decidedAt };
   }
   const decided = Boolean(request.decision);
   const approval: Stage = { key: 'DECISION', label: request.decision === 'PARTIAL' ? 'Partly approved' : 'Approved', state: decided ? 'done' : 'current', at: request.decidedAt, hint: decided ? undefined : 'Waiting for HR' };
 
-  let rest: Array<{ key: string; label: string; at: Date | null; hint: string }>;
-  if (kind === 'REPLACE') {
+  let rest: Array<{ key: string; label: string; at: Date | null; hint: string; recordOnly?: boolean }>;
+  const readyAt = request.readyAt ?? null;
+  const handedOverAt = request.handedOverAt ?? null;
+  if (kind === 'LOST') {
+    // Approval marks the item missing: nothing more to do.
+    rest = [];
+  } else if (kind === 'TRANSFER') {
+    rest = [
+      { key: 'READY', label: 'Ready to collect', at: readyAt, hint: 'HR to get it ready' },
+      { key: 'HANDED_OVER', label: 'Handed over', at: readyAt ? handedOverAt : null, hint: 'HR to hand it over' },
+    ];
+  } else if (kind === 'REPLACE') {
     const issue = group('ASSIGN');
     const handover = group('HANDOVER');
     rest = [
@@ -268,15 +324,22 @@ export function assetTicketStages(
     ];
   }
 
-  if (extraPending) {
+  if (extraPending && rest.length) {
     const last = rest[rest.length - 1];
     rest[rest.length - 1] = { ...last, at: null, hint: 'Extra asset request with HR' };
+  }
+
+  // New and replace: HR's Ready to collect / Handed over show once recorded, but never hold up
+  // completion (the asset forms still do the issue; approving never moves stock).
+  if ((kind === 'NEW' || kind === 'REPLACE') && decided) {
+    if (readyAt) rest.unshift({ key: 'READY', label: 'Ready to collect', at: readyAt, hint: '', recordOnly: true });
+    if (handedOverAt) rest.splice(rest.length - 1, 0, { key: 'HANDED_OVER', label: 'Handed over', at: handedOverAt, hint: '', recordOnly: true });
   }
 
   const stages: Stage[] = [requested, approval];
   let reachedCurrent = !decided;
   for (const step of rest) {
-    if (!reachedCurrent && step.at) { stages.push({ key: step.key, label: step.label, state: 'done', at: step.at }); continue; }
+    if (step.recordOnly || (!reachedCurrent && step.at)) { stages.push({ key: step.key, label: step.label, state: 'done', at: step.at }); continue; }
     stages.push({ key: step.key, label: step.label, state: reachedCurrent ? 'todo' : 'current', at: null, hint: reachedCurrent ? undefined : step.hint });
     reachedCurrent = true;
   }
@@ -289,12 +352,17 @@ export function describeItem(kind: AssetTicketKind, item: AssetTicketItem): stri
   if (kind === 'NEW') return `${item.assetType}${(item.quantity ?? 1) > 1 ? ` x${item.quantity}` : ''}${item.note ? ` (${item.note})` : ''}`;
   const name = `${item.assetCode}${item.assetType ? ` ${item.assetType}` : ''}${item.brandModel ? `, ${item.brandModel}` : ''}`;
   if (kind === 'RETURN') return `${name}: ${CONDITION_LABEL[item.condition ?? ''] ?? item.condition}${item.note ? ` (${item.note})` : ''}`;
+  if (kind === 'TRANSFER' || kind === 'LOST') return name;
   return `${name}: ${item.problem}`;
 }
 
-/** Which asset form purposes may be sent for a kind: NEW issues, RETURN takes back, REPLACE does both. */
+/**
+ * Which asset form purposes may be sent for a kind: NEW issues, RETURN takes back, REPLACE does both.
+ * TRANSFER moves the item on Handed over and LOST only marks it missing: no forms.
+ */
 export function formPurposesFor(kind: AssetTicketKind): Array<'ASSIGN' | 'HANDOVER'> {
   if (kind === 'NEW') return ['ASSIGN'];
   if (kind === 'RETURN') return ['HANDOVER'];
+  if (kind === 'TRANSFER' || kind === 'LOST') return [];
   return ['ASSIGN', 'HANDOVER'];
 }

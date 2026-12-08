@@ -6,9 +6,10 @@ import { TicketsService } from '../tickets/tickets.service';
 import { AssetMailService } from './asset-mail.service';
 import { hasLeftCompany } from './asset-states';
 import {
-  assetTicketStages, AssetTicketItem, AssetTicketKind, DECISION_REASONS, describeItem, extraWaiting, formPurposesFor, HeldAsset, KIND_LABEL, KIND_OF_REQUEST_TYPE,
+  ASSET_TICKET_TEXT_MAX, assetTicketStages, AssetTicketItem, AssetTicketKind, DECISION_REASONS, describeItem, extraWaiting, formPurposesFor, handsOver, HeldAsset, KIND_LABEL, KIND_OF_REQUEST_TYPE,
   planAssetTicket, planDecision, REQUEST_TYPE_OF, RETURN_REASON_LABEL, Stage,
 } from './asset-ticket-rules';
+import { dateColumn } from './asset-status-actions';
 import { loadFreeAssets, loadIssueNeeds } from './asset-ticket-picks';
 import { AssetsService } from './assets.service';
 import { loadStock } from './asset-stock';
@@ -22,13 +23,19 @@ const STATUS_OF_DECISION: Record<string, string> = { ACCEPTED: 'ACCEPTED', PARTI
 const MAX_EXTRA_WAITING = 5;
 const cleanText = (value: unknown, max: number) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
 const EXTRA_HINT = 'Extra asset request with HR';
+const APPROVED = ['ACCEPTED', 'PARTIAL'];
+const dayKey = (date: Date | null | undefined) => (date ? date.toISOString().slice(0, 10) : null);
+/** Who may be given an item: the same people HR can send asset forms to. */
+const COLLEAGUE_WHERE = { isActive: true, isSystemAccount: false, organizationParticipation: 'WORKFORCE' } as const;
 
 /** The profile's "Requested assets" status: where the ticket is, in the employee's words. */
 const PROFILE_STATUS: Record<string, string> = {
   DECISION: 'Waiting for HR approval', FORM_SENT: 'Approved · HR is preparing your assets', NEW_ISSUED: 'Approved · HR is preparing your new asset',
   FORM_FILLED: 'Asset form waiting to be filled', OLD_RETURNED: 'Old asset to be handed over', COMPLETED: 'HR is checking',
+  READY: 'Approved · HR is getting it ready', HANDED_OVER: 'Ready to collect',
 };
 export function profileStatus(stages: Stage[], completed: boolean) {
+  if (stages.some((stage) => stage.key === 'CANCELLED')) return { state: 'CANCELLED' as const, label: 'Cancelled' };
   if (stages.some((stage) => stage.state === 'rejected')) return { state: 'REJECTED' as const, label: 'Rejected' };
   if (completed) return { state: 'COMPLETED' as const, label: 'Completed' };
   const current = stages.find((stage) => stage.state === 'current');
@@ -63,12 +70,21 @@ export class AssetTicketsService {
     const requester = await this.prisma.user.findUnique({ where: { id: user.id }, select: { id: true, name: true, departmentId: true, department: { select: { name: true } }, workLocation: true, reportingManager: true, isActive: true } });
     if (!requester?.isActive) throw new ForbiddenException('Your account is not active.');
     const [typeNames, held] = await Promise.all([this.typeNames(), this.heldAssets(user)]);
-    const plan = planAssetTicket(body, typeNames, held, new Date());
+    const plan = planAssetTicket(body, typeNames, held, new Date(), this.assets.companyToday());
+    // Give to a colleague: an active colleague, never yourself (checked here, not trusted from the client).
+    let colleague: { id: string; name: string } | null = null;
+    if (plan.kind === 'TRANSFER') {
+      if (plan.transferToUserId === requester.id) throw new BadRequestException('Choose a colleague, not yourself.');
+      colleague = await this.prisma.user.findFirst({ where: { id: plan.transferToUserId!, ...COLLEAGUE_WHERE }, select: { id: true, name: true } });
+      if (!colleague) throw new BadRequestException('Choose an active colleague from the list.');
+    }
     const handler = (await this.mail.handlers())[0];
     if (!handler?.departmentId) throw new BadRequestException('No one in HR is set to receive asset tickets yet. Ask an admin.');
 
     const lines = plan.items.map((item) => describeItem(plan.kind, item));
     if (plan.returnReason) lines.push(`Reason: ${RETURN_REASON_LABEL[plan.returnReason]}${plan.lastWorkingDay ? `, last working day ${dayText(plan.lastWorkingDay)}` : ''}`);
+    if (colleague) lines.push(`Give to: ${colleague.name.trim()}`);
+    if (plan.lostOn) lines.push(`Last seen ${dayText(plan.lostOn)}${plan.lostPlace ? `, ${plan.lostPlace}` : ''}`);
 
     // An ordinary Help ticket to HR: no due date, task type, project or estimate.
     const ticket: any = await this.tickets.create({
@@ -86,6 +102,7 @@ export class AssetTicketsService {
         requestedItems: plan.items as any, linkedAssetId: plan.kind === 'NEW' ? null : plan.items[0]?.assetId ?? null,
         reason: plan.description ?? plan.title, priority: plan.priority, status: 'SUBMITTED',
         returnReason: plan.returnReason, lastWorkingDay: plan.lastWorkingDay, adminOwner: handler.name,
+        transferToUserId: colleague?.id ?? null, lostOn: plan.lostOn, lostPlace: plan.lostPlace,
       } });
     } catch (error) {
       // Never leave an asset ticket without its details.
@@ -120,20 +137,33 @@ export class AssetTicketsService {
       .map(({ recipientId, ...form }) => ({ ...form, isRecipient: recipientId === user?.id }));
     const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
     const { stages, completed } = assetTicketStages(kind, request, forms, extraWaiting(items, forms));
-    const canSendForms = canDecide && ['ACCEPTED', 'PARTIAL'].includes(request.decision ?? '') && !completed;
+    const approved = APPROVED.includes(request.decision ?? '');
+    const issues = kind === 'NEW' || kind === 'REPLACE';
+    const canSendForms = canDecide && approved && !completed && formPurposesFor(kind).length > 0;
     // For HR deciding a new asset or a replacement: how many of each requested kind are free now.
-    const stock = canDecide && kind !== 'RETURN' ? await loadStock(this.prisma).catch(() => []) : [];
+    const stock = canDecide && issues ? await loadStock(this.prisma).catch(() => []) : [];
+    const handover = canDecide && approved && handsOver(kind) && !request.cancelledAt && request.status !== 'COMPLETED';
+    const transferTo = request.transferToUserId
+      ? await this.prisma.user.findUnique({ where: { id: request.transferToUserId }, select: { id: true, name: true } })
+      : null;
     return {
       id: request.id, kind, kindLabel: KIND_LABEL[kind], status: request.status, createdAt: request.createdAt,
       items,
       returnReason: request.returnReason, lastWorkingDay: request.lastWorkingDay, handlerName: request.adminOwner,
       requester: { id: request.employeeId, name: request.employeeName, department: request.department },
       decision: request.decision, decisionNote: request.decisionNote, decidedByName: request.decidedByName, decidedAt: request.decidedAt,
+      transferTo: transferTo ? { id: transferTo.id, name: transferTo.name.trim() } : null,
+      lostOn: request.lostOn, lostPlace: request.lostPlace,
+      readyAt: request.readyAt, handedOverAt: request.handedOverAt,
+      cancelledAt: request.cancelledAt, cancelReason: request.cancelReason,
       stages, completed, forms: shownForms, reasons: DECISION_REASONS,
-      canDecide: canDecide && !request.decision,
+      canDecide: canDecide && !request.decision && !request.cancelledAt,
+      canReady: handover && !request.readyAt,
+      canHandOver: handover && Boolean(request.readyAt) && !request.handedOverAt,
+      canCancel: user?.id === request.employeeId && !request.decision && !request.cancelledAt,
       canSendForms,
       // What HR still has to pick from stock and send pre-filled on an issuance form.
-      needs: canSendForms && kind !== 'RETURN' ? await loadIssueNeeds(this.prisma, request) : [],
+      needs: canSendForms && issues ? await loadIssueNeeds(this.prisma, request) : [],
       formPurposes: formPurposesFor(kind),
       stock: stock.map(({ key, label, available, total }) => ({ key, label, available, total })),
     };
@@ -147,36 +177,239 @@ export class AssetTicketsService {
     if (!(await this.canDecide(user))) throw new ForbiddenException('Only Admin (HR) can decide asset tickets.');
     const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
     if (!request?.ticketId) throw new NotFoundException('Asset ticket not found.');
+    if (request.cancelledAt) throw new ConflictException('This request was cancelled by the employee.');
     if (request.decision) throw new ConflictException('This asset ticket has already been decided.');
     const kind = KIND_OF_REQUEST_TYPE[request.requestType];
     const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
     const { decision, given, note } = planDecision(body, items.length);
     const actor = await this.prisma.user.findUnique({ where: { id: user.id }, select: { id: true, name: true } });
 
-    const claimed = await this.prisma.assetRequest.updateMany({
-      where: { id: request.id, decision: null },
+    const claim = (db: any) => db.assetRequest.updateMany({
+      where: { id: request.id, decision: null, cancelledAt: null },
       data: {
         decision, decisionNote: note, decidedById: actor!.id, decidedByName: actor!.name, decidedAt: new Date(),
         status: STATUS_OF_DECISION[decision], adminRemark: note ?? request.adminRemark,
         requestedItems: items.map((item, index) => ({ ...item, given: given[index] })) as any,
       },
     });
-    if (!claimed.count) throw new ConflictException('Someone else just decided this asset ticket. Refresh to see it.');
+    const lostApproved = kind === 'LOST' && decision !== 'REJECTED';
+    if (lostApproved) {
+      // Lost or stolen, approved: the decision and the item's Missing mark are written together.
+      await this.markLostItemMissing(actor!, request, items, claim);
+    } else {
+      const claimed = await claim(this.prisma);
+      if (!claimed.count) throw new ConflictException('Someone else just decided this asset ticket. Refresh to see it.');
+    }
 
     if (decision === 'REJECTED') await this.moveTicket(request.ticketId, 'CLOSED', user);
 
     const givenLines = items.filter((_, index) => given[index]).map((item) => describeItem(kind, item));
+    const approvedText: Record<AssetTicketKind, string> = {
+      NEW: 'HR will send you an asset form to fill in.', RETURN: 'HR will send you a handover form.', REPLACE: 'HR will send you the forms for the swap.',
+      TRANSFER: 'HR will get the item ready and hand it over to your colleague.', LOST: 'HR has marked the item as missing.',
+    };
     const message = decision === 'REJECTED'
       ? `Rejected. ${note}`
       : decision === 'PARTIAL'
         ? `Approved: ${givenLines.join('; ')}. Not given: ${note}`
-        : `Approved. ${kind === 'NEW' ? 'HR will send you an asset form to fill in.' : kind === 'RETURN' ? 'HR will send you a handover form.' : 'HR will send you the forms for the swap.'}`;
+        : `Approved. ${approvedText[kind] ?? approvedText.REPLACE}`;
     await this.notifications.sendNotification(request.employeeId!, 'assetForm', {
       title: `Your asset ticket ${request.requestCode} was ${decision === 'REJECTED' ? 'rejected' : decision === 'PARTIAL' ? 'partly approved' : 'approved'}`,
       message, type: decision === 'REJECTED' ? NotificationType.WARNING : NotificationType.SUCCESS,
       link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket', dedupeKey: `asset-ticket-decided:${request.id}`,
     }).catch(() => undefined);
+    // A lost-or-stolen request completes at approval.
+    if (lostApproved) await this.syncStage(request.id, user);
     return this.forTicket(user, request.ticketId);
+  }
+
+  /**
+   * Lost or stolen, approved (owner's decision 4): in one transaction, the decision is claimed and
+   * the item is marked Missing from the day it was last seen, with where as the last-seen note,
+   * logged MARKED_MISSING with who (the same audit shape as Mark missing). Nothing is retired.
+   */
+  private async markLostItemMissing(actor: { id: string; name: string }, request: any, items: AssetTicketItem[], claim: (db: any) => Promise<{ count: number }>) {
+    const assetId = items[0]?.assetId ?? request.linkedAssetId;
+    const asset = assetId ? await this.prisma.companyAsset.findUnique({ where: { id: assetId } }) : null;
+    if (!asset) throw new ConflictException('The item on this request is no longer in the register.');
+    if (hasLeftCompany(asset.status)) throw new ConflictException(`${asset.assetCode} has already left the company. Reject this request or check with an admin.`);
+    const missingSince: Date = request.lostOn ?? dateColumn(this.assets.companyToday());
+    const lastSeenNote: string | null = request.lostPlace ?? null;
+    await this.prisma.$transaction(async (tx: any) => {
+      const claimed = await claim(tx);
+      if (!claimed.count) throw new ConflictException('Someone else just decided this asset ticket. Refresh to see it.');
+      await tx.companyAsset.update({ where: { id: asset.id }, data: { missingSince, lastSeenNote } });
+      await tx.assetAuditEvent.create({ data: {
+        actorId: actor.id, actorName: actor.name, entityType: 'ASSET', entityId: asset.id, action: 'MARKED_MISSING',
+        before: { missingSince: dayKey(asset.missingSince), lastSeenNote: asset.lastSeenNote ?? null },
+        after: { missingSince: dayKey(missingSince), lastSeenNote },
+        metadata: { requestId: request.id, requestCode: request.requestCode },
+      } });
+    });
+  }
+
+  /** Who may be given an item (Give to a colleague): active colleagues, not me. Id, name and department only. */
+  async colleagues(user: any) {
+    const people = await this.prisma.user.findMany({
+      where: { ...COLLEAGUE_WHERE, id: { not: user.id } },
+      select: { id: true, name: true, department: { select: { name: true } } },
+      orderBy: { name: 'asc' },
+    });
+    return people.map((person: any) => ({ id: person.id, name: String(person.name ?? '').trim(), department: person.department?.name ?? null }));
+  }
+
+  /**
+   * The employee who raised it cancels it while HR has not decided yet (owner's decision 5).
+   * Others get 403; once decided (or already cancelled) 409. The Help ticket closes the way a
+   * rejection closes it.
+   */
+  async cancel(user: any, requestId: string, body: any) {
+    const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
+    if (!request?.ticketId) throw new NotFoundException('Asset ticket not found.');
+    if (!user?.id || request.employeeId !== user.id) throw new ForbiddenException('Only the person who raised this request can cancel it.');
+    const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
+    if (!reason) throw new BadRequestException('Say why you are cancelling.');
+    if (reason.length > ASSET_TICKET_TEXT_MAX) throw new BadRequestException(`The reason can be at most ${ASSET_TICKET_TEXT_MAX} characters.`);
+    if (request.cancelledAt) throw new ConflictException('This request is already cancelled.');
+    if (request.decision) throw new ConflictException('HR has already decided this request, so it can no longer be cancelled.');
+    const cancelledAt = new Date();
+    const claimed = await this.prisma.assetRequest.updateMany({
+      where: { id: request.id, decision: null, cancelledAt: null },
+      data: { cancelledAt, cancelledById: user.id, cancelReason: reason, status: 'CANCELLED' },
+    });
+    if (!claimed.count) throw new ConflictException('HR has just decided this request. Refresh to see it.');
+    await this.moveTicket(request.ticketId, 'CLOSED', user, true);
+    await this.notifyHrOfCancel(request, user, reason);
+    return { id: request.id, status: 'CANCELLED', cancelledAt, cancelReason: reason };
+  }
+
+  /**
+   * In-app notice to HR that the employee cancelled (owner, 8 Dec: HR may already be preparing
+   * the item). Goes to the ticket's assignee and every asset-ticket handler, once each, never to
+   * the employee who cancelled. A failed notice never undoes the cancel.
+   */
+  private async notifyHrOfCancel(request: { id: string; ticketId: string | null; requestCode: string; employeeName?: string | null }, user: any, reason: string) {
+    const ticket = await this.prisma.ticket.findUnique({ where: { id: request.ticketId! }, select: { assignedToId: true } }).catch(() => null);
+    const handlers = await this.mail.handlers().catch(() => [] as Array<{ id: string }>);
+    const people = new Set([ticket?.assignedToId, ...handlers.map((handler) => handler.id)].filter((id): id is string => Boolean(id) && id !== user.id));
+    const who = String(request.employeeName ?? user?.name ?? '').trim() || 'The employee';
+    for (const personId of people) {
+      await this.notifications.sendNotification(personId, 'assetForm', {
+        title: `${who} cancelled asset ticket ${request.requestCode}`, message: `Reason: ${reason}`,
+        type: NotificationType.WARNING, link: `/tickets/${request.ticketId}`, entityId: request.ticketId!, entityType: 'Ticket',
+        dedupeKey: `asset-ticket-cancelled:${request.id}:${personId}`,
+      }).catch(() => undefined);
+    }
+  }
+
+  /** HR, after approving a kind that hands something over: the item is ready to collect. */
+  async ready(user: any, requestId: string) {
+    const request = await this.handoverRequest(user, requestId);
+    if (request.readyAt) throw new ConflictException('This request is already marked ready.');
+    const claimed = await this.prisma.assetRequest.updateMany({
+      where: { id: request.id, readyAt: null, cancelledAt: null, decision: { in: APPROVED } },
+      data: { readyAt: new Date(), readyById: user.id },
+    });
+    if (!claimed.count) throw new ConflictException('Someone else just changed this request. Refresh to see it.');
+    await this.notifications.sendNotification(request.employeeId!, 'assetForm', {
+      title: `Your asset ticket ${request.requestCode} is ready to collect`, message: 'HR has it ready for you.',
+      type: NotificationType.SUCCESS, link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket', dedupeKey: `asset-ticket-ready:${request.id}`,
+    }).catch(() => undefined);
+    return this.forTicket(user, request.ticketId!);
+  }
+
+  /**
+   * HR, after Mark ready: handed over. For a transfer this moves the item to the colleague
+   * (one transaction) and completes the request. For new and replacement it only records the
+   * step; the asset forms still do the issue.
+   */
+  async handedOver(user: any, requestId: string) {
+    const request = await this.handoverRequest(user, requestId);
+    if (!request.readyAt) throw new ConflictException('Mark it ready first.');
+    if (request.handedOverAt) throw new ConflictException('This request is already handed over.');
+    const kind = KIND_OF_REQUEST_TYPE[request.requestType];
+    const now = new Date();
+    const claim = (db: any) => db.assetRequest.updateMany({
+      where: { id: request.id, handedOverAt: null, readyAt: { not: null }, cancelledAt: null },
+      data: { handedOverAt: now, handedOverById: user.id },
+    });
+    let colleagueName: string | null = null;
+    if (kind === 'TRANSFER') colleagueName = await this.moveTransferredItem(user, request, claim, now);
+    else {
+      const claimed = await claim(this.prisma);
+      if (!claimed.count) throw new ConflictException('Someone else just recorded this handover. Refresh to see it.');
+    }
+    await this.syncStage(request.id, user);
+    await this.notifications.sendNotification(request.employeeId!, 'assetForm', {
+      title: `Your asset ticket ${request.requestCode} is handed over`, message: colleagueName ? `The item is now with ${colleagueName}.` : 'HR has recorded the handover.',
+      type: NotificationType.SUCCESS, link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket', dedupeKey: `asset-ticket-handed-over:${request.id}`,
+    }).catch(() => undefined);
+    return this.forTicket(user, request.ticketId!);
+  }
+
+  /** The checks Mark ready and Handed over share: HR, an approved, live request of a kind that hands something over. */
+  private async handoverRequest(user: any, requestId: string) {
+    if (!(await this.canDecide(user))) throw new ForbiddenException('Only HR can record handovers on asset tickets.');
+    const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
+    if (!request?.ticketId) throw new NotFoundException('Asset ticket not found.');
+    if (!handsOver(KIND_OF_REQUEST_TYPE[request.requestType])) throw new BadRequestException('Nothing is handed over on this kind of request.');
+    if (request.cancelledAt) throw new ConflictException('This request was cancelled by the employee.');
+    if (!APPROVED.includes(request.decision ?? '')) throw new ConflictException('Approve the request first.');
+    if (request.status === 'COMPLETED') throw new ConflictException('This request is already complete.');
+    return request;
+  }
+
+  /**
+   * Give to a colleague, handed over (owner's decision 3): in ONE transaction the request is
+   * claimed, the giver's open assignment is closed (returned) and a new one opened for the
+   * colleague, and the move is logged in the item's story. 409 if the giver no longer holds it.
+   */
+  private async moveTransferredItem(actorUser: any, request: any, claim: (db: any) => Promise<{ count: number }>, now: Date): Promise<string> {
+    const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
+    const assetId = items[0]?.assetId ?? request.linkedAssetId;
+    if (!assetId || !request.transferToUserId || !request.employeeId) throw new ConflictException('This request has no item or colleague recorded.');
+    const [actor, colleague] = await Promise.all([
+      this.prisma.user.findUnique({ where: { id: actorUser.id }, select: { id: true, name: true } }),
+      this.prisma.user.findFirst({ where: { id: request.transferToUserId, ...COLLEAGUE_WHERE }, select: { id: true, name: true, reportingManager: true, department: { select: { name: true } } } }),
+    ]);
+    if (!colleague) throw new ConflictException('The colleague is no longer active. Reject or cancel this request instead.');
+    const colleagueName = colleague.name.trim();
+    const giverName = String(request.employeeName ?? '').trim();
+    // The giver's open assignment of this item, matched the same way their own list is.
+    const held: any[] = await this.assets.listUserAllocations({ id: request.employeeId }, request.employeeId);
+    const open = held.find((allocation) => allocation.asset?.id === assetId && !allocation.returned);
+    const code = items[0]?.assetCode ?? open?.asset?.assetCode ?? 'The item';
+    if (!open) throw new ConflictException(`${code} is no longer with ${giverName || 'the employee'}, so it cannot be handed over.`);
+    if (hasLeftCompany(open.asset?.status)) throw new ConflictException(`${code} has already left the company.`);
+    const onForm = await this.prisma.assetFormItem.findFirst({ where: { assetId, active: true }, select: { form: { select: { formCode: true } } } });
+    if (onForm) throw new ConflictException(`${code} is on open asset form ${onForm.form.formCode}. Finish or cancel that form first.`);
+    const day = dateColumn(this.assets.companyToday());
+
+    await this.prisma.$transaction(async (tx: any) => {
+      const claimed = await claim(tx);
+      if (!claimed.count) throw new ConflictException('Someone else just recorded this handover. Refresh to see it.');
+      const closed = await tx.assetAllocation.updateMany({
+        where: { id: open.id, returned: false },
+        data: {
+          returned: true, toDate: day, workflowStatus: 'CLOSED', closedAt: now, closedById: actor!.id,
+          remarks: [open.remarks, `Given to ${colleagueName} via ${request.requestCode}`].filter(Boolean).join(' · '),
+        },
+      });
+      if (!closed.count) throw new ConflictException(`${code} is no longer with ${giverName || 'the employee'}, so it cannot be handed over.`);
+      const created = await tx.assetAllocation.create({ data: {
+        assetId, employeeId: colleague.id, employeeName: colleagueName, branch: colleague.department?.name ?? null,
+        fromDate: day, conditionAtIssue: open.conditionAtIssue ?? null, hodManagerName: colleague.reportingManager ?? null,
+        accessories: open.accessories ?? undefined, workflowStatus: 'ACTIVE_ASSIGNMENT', createdById: actor!.id,
+        remarks: `Given by ${giverName} via ${request.requestCode}`,
+      } });
+      await tx.companyAsset.update({ where: { id: assetId }, data: { status: 'ALLOCATED' } });
+      await tx.assetAuditEvent.create({ data: {
+        actorId: actor!.id, actorName: actor!.name, entityType: 'ASSET', entityId: assetId, action: 'TRANSFERRED',
+        before: { holder: giverName, allocationId: open.id }, after: { holder: colleagueName, allocationId: created.id },
+        metadata: { requestId: request.id, requestCode: request.requestCode },
+      } });
+    });
+    return colleagueName;
   }
 
   /**
@@ -188,13 +421,15 @@ export class AssetTicketsService {
     if (!request?.ticketId || !['ACCEPTED', 'PARTIAL'].includes(request.decision ?? '') || request.status === 'COMPLETED') return;
     const forms = await this.prisma.assetForm.findMany({ where: { assetRequestId: request.id }, select: { purpose: true, status: true, sentAt: true, submittedAt: true, verifiedAt: true } });
     const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
-    const { completed } = assetTicketStages(KIND_OF_REQUEST_TYPE[request.requestType], request, forms, extraWaiting(items, forms));
+    const kind = KIND_OF_REQUEST_TYPE[request.requestType];
+    const { completed } = assetTicketStages(kind, request, forms, extraWaiting(items, forms));
     if (!completed) return;
     const claimed = await this.prisma.assetRequest.updateMany({ where: { id: request.id, status: { not: 'COMPLETED' } }, data: { status: 'COMPLETED' } });
     if (!claimed.count) return;
     await this.moveTicket(request.ticketId, 'DONE', actor);
+    const doneText = kind === 'TRANSFER' ? 'The item has been handed over to your colleague.' : kind === 'LOST' ? 'HR has recorded the item as missing.' : 'Every asset on it has been issued or checked in.';
     await this.notifications.sendNotification(request.employeeId!, 'assetForm', {
-      title: `Your asset ticket ${request.requestCode} is complete`, message: 'Every asset on it has been issued or checked in.',
+      title: `Your asset ticket ${request.requestCode} is complete`, message: doneText,
       type: NotificationType.SUCCESS, link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket', dedupeKey: `asset-ticket-completed:${request.id}`,
     }).catch(() => undefined);
   }
@@ -295,10 +530,15 @@ export class AssetTicketsService {
     await this.assets.assertCanReadPersonAssets(user, userId, 'You can only view your own asset requests.');
     const requests = await this.prisma.assetRequest.findMany({ where: { employeeId: userId, ticketId: { not: null } }, orderBy: { createdAt: 'desc' }, take: 50 });
     if (!requests.length) return [];
-    const forms = await this.prisma.assetForm.findMany({
-      where: { assetRequestId: { in: requests.map((request) => request.id) } },
-      select: { assetRequestId: true, purpose: true, status: true, sentAt: true, submittedAt: true, verifiedAt: true },
-    });
+    const transferIds = [...new Set(requests.map((request) => request.transferToUserId).filter((id): id is string => Boolean(id)))];
+    const [forms, colleagues] = await Promise.all([
+      this.prisma.assetForm.findMany({
+        where: { assetRequestId: { in: requests.map((request) => request.id) } },
+        select: { assetRequestId: true, purpose: true, status: true, sentAt: true, submittedAt: true, verifiedAt: true },
+      }),
+      transferIds.length ? this.prisma.user.findMany({ where: { id: { in: transferIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+    ]);
+    const nameOf = new Map((colleagues as Array<{ id: string; name: string }>).map((person) => [person.id, person.name.trim()]));
     return requests.map((request) => {
       const kind = KIND_OF_REQUEST_TYPE[request.requestType];
       const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
@@ -308,6 +548,12 @@ export class AssetTicketsService {
         id: request.id, ticketId: request.ticketId, code: request.requestCode, kind, kindLabel: KIND_LABEL[kind], createdAt: request.createdAt,
         items: items.map((item) => ({ text: describeItem(kind, item), given: item.given ?? null, extra: Boolean(item.extra) })),
         status: profileStatus(stages, completed),
+        stages,
+        transferToName: request.transferToUserId ? nameOf.get(request.transferToUserId) ?? null : null,
+        lostOn: request.lostOn, lostPlace: request.lostPlace,
+        readyAt: request.readyAt, handedOverAt: request.handedOverAt,
+        cancelledAt: request.cancelledAt, cancelReason: request.cancelReason,
+        canCancel: user?.id === request.employeeId && !request.decision && !request.cancelledAt,
       };
     });
   }
@@ -386,7 +632,7 @@ export class AssetTicketsService {
    * status directly with the same timestamps a normal Done / Close sets, and a
    * history line. A closed or deleted ticket is left alone.
    */
-  private async moveTicket(ticketId: string, status: 'DONE' | 'CLOSED', user: any) {
+  private async moveTicket(ticketId: string, status: 'DONE' | 'CLOSED', user: any, byRequester = false) {
     const existing = await this.prisma.ticket.findUnique({ where: { id: ticketId }, select: { status: true, createdById: true, assignedToId: true, actualCompletedAt: true, closedAt: true, cancelledAt: true } });
     if (!existing || existing.status === 'CLOSED' || existing.status === status) return;
     const now = new Date();
@@ -397,7 +643,8 @@ export class AssetTicketsService {
       ...(status === 'CLOSED' && !existing.cancelledAt && { cancelledAt: now }),
     } });
     // Completion can follow the employee filling their form; the change is HR's ticket moving on, not the employee closing it.
-    const changedById = user?.id && user.id !== existing.createdById ? user.id : existing.assignedToId ?? user?.id;
+    // A cancel is the employee closing it, so the history names them.
+    const changedById = byRequester ? user?.id : user?.id && user.id !== existing.createdById ? user.id : existing.assignedToId ?? user?.id;
     if (changedById) await this.prisma.ticketHistory.create({ data: { ticketId, field: 'status', oldValue: existing.status, newValue: status, changedById } }).catch(() => undefined);
   }
 

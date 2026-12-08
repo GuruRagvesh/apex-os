@@ -54,6 +54,11 @@ const required = (label: string) => (value: unknown) => {
 export class AssetsService {
   constructor(private readonly prisma: PrismaService, private readonly tva: TVAService) {}
 
+  /** The company's business date (yyyy-MM-dd, TVAService), for "not in the future" checks and assignment dates. */
+  companyToday(): string {
+    return this.tva.companyToday();
+  }
+
   /**
    * Inventory as the requester may see it. With an admin's top-bar department
    * (view-scope.ts), only items assigned to that department's people are shown;

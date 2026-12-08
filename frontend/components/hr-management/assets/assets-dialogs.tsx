@@ -401,12 +401,12 @@ export function RetireDialog({ row, onClose, onDone }: { row: RegisterAssetRow; 
   return (
     <Dialog title={`Retire ${row.code}`} id="as-retire-title" busy={busy} onClose={onClose} foot={<Foot err={e} busy={busy} onClose={onClose} label="Retire" red onGo={go} />}>
       <p style={{ margin: '0 0 10px' }}><b>{row.type}</b> · {row.brandModel}</p>
-      <Field label="Why it leaves" required>
-        <select value={status} onChange={(x) => setStatus(x.target.value as RetireStatus | '')}>
+      <PickField label="Why it leaves" required>
+        <Select aria-label="Why it leaves" value={status} onChange={(x) => setStatus(x.target.value as RetireStatus | '')}>
           <option value="">Choose</option>
           {RETIRE_CHOICES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
-      </Field>
+        </Select>
+      </PickField>
       {status ? <p style={{ margin: '-4px 0 10px', fontSize: 12, color: 'var(--muted)' }}>{RETIRE_CHOICES.find(([k]) => k === status)?.[2]}</p> : null}
       <Field label="Reason" required hint="Kept on the item's story with your name and the date."><textarea rows={3} maxLength={STATUS_TEXT_MAX} value={reason} onChange={(x) => setReason(x.target.value)} /></Field>
       <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>It leaves the register (turn on “Show retired” to see it). Sold and lost can’t be undone.</p>

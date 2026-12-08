@@ -5,6 +5,7 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn() }, unwrap: (p: unknown) => p }));
 jest.mock('@apex/core-identity', () => ({ useAuthStore: () => ({ user: null, hasHydrated: false }) }));
 import { fireEvent, render, screen } from '@testing-library/react';
+import { chooseOption, selectedLabel } from '@/__tests__/helpers/select-helpers';
 import { MyAssetsView, SCHEMA_NOTE, ticketBody, toMyReqs, typeName, type MyAssetsData } from '../assets/my-assets';
 
 const DATA: MyAssetsData = {
@@ -20,8 +21,56 @@ describe('My assets page', () => {
     expect(screen.getByText('Manager: —')).toBeInTheDocument();
     expect(screen.queryByText(/preview as/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/HR view/)).not.toBeInTheDocument();
-    for (const n of [/Repair or damage/, /Give to a colleague/, /Lost or stolen/]) expect(screen.getByRole('button', { name: n })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Return/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Repair or damage/ })).toBeDisabled();
+    for (const n of [/Return/, /Give to a colleague/, /Lost or stolen/]) expect(screen.getByRole('button', { name: n })).toBeEnabled();
+  });
+  it('give to a colleague: one item, the reason and the colleague, then the ticket body', async () => {
+    const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-2' });
+    render(<MyAssetsView data={{ ...DATA, colleagues: [{ id: 'u-9', name: 'Person One', department: 'Sales' }] }} onSend={onSend} />);
+    fireEvent.click(screen.getByRole('button', { name: /Give to a colleague/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Changing teams' }));
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    chooseOption('Give to', 'Person One · Sales');
+    expect(selectedLabel('Give to')).toBe('Person One · Sales');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('Person One · Sales')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await screen.findByText('Request TKT-2 sent to HR');
+    expect(onSend).toHaveBeenCalledWith({ title: 'Give to a colleague', description: 'Why: Changing teams', priority: 'MEDIUM', kind: 'TRANSFER', items: [{ assetId: 'a1' }], transferToUserId: 'u-9' });
+  });
+  it('lost or stolen asks when it was last seen (required) and where (optional)', () => {
+    render(<MyAssetsView data={DATA} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Lost or stolen/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stolen' }));
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(screen.getByPlaceholderText('e.g. Client office')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('When did you last see it?'), { target: { value: '2026-12-01' } });
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  });
+  it('My requests: Cancel only while waiting, with a required reason', async () => {
+    const onCancel = jest.fn().mockResolvedValue(undefined);
+    const reqs = [
+      { id: 'TKT-5', rowId: 'r5', kind: 'New', items: ['Laptop'], daysAgo: 1, urgent: false, state: 'p' as const, reason: 'Why: Work', hrNote: null, canCancel: true },
+      { id: 'TKT-6', rowId: 'r6', kind: 'Give to a colleague', items: ['Laptop'], to: 'Person One', daysAgo: 2, urgent: false, state: 'y' as const, reason: '', hrNote: null, canCancel: false },
+    ];
+    render(<MyAssetsView data={{ ...DATA, requests: reqs }} onSend={jest.fn()} onCancel={onCancel} />);
+    fireEvent.click(screen.getByRole('button', { name: /My requests/ }));
+    expect(screen.getAllByRole('button', { name: /^Cancel/ })).toHaveLength(1);
+    expect(screen.getByText('to Person One')).toBeInTheDocument();
+    expect(screen.getAllByText('Ready to collect').length).toBeGreaterThan(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel TKT-5' }));
+    const confirm = screen.getByRole('button', { name: 'Cancel request' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Why are you cancelling?'), { target: { value: 'Got one from my team' } });
+    fireEvent.click(confirm);
+    await screen.findByText('Request cancelled');
+    expect(onCancel).toHaveBeenCalledWith('r5', 'Got one from my team');
   });
   it('a new-item request walks the four steps and sends the ticket body', async () => {
     const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-1' });
@@ -58,7 +107,33 @@ describe('request bodies and rows', () => {
   });
   it('stored requests map to the steps; type names read as words', () => {
     const [q] = toMyReqs([{ id: 'x', requestCode: 'TKT-9', requestType: 'ASSET_REQUEST', requestedAssetType: 'LAPTOP', requestedItems: [{ assetType: 'LAPTOP', quantity: 2 }], reason: 'Why: Work', status: 'REJECTED', priority: 'HIGH', adminRemark: 'Not in stock', createdAt: '2026-12-01T00:00:00Z' }], Date.parse('2026-12-05T06:00:00Z'));
-    expect(q).toEqual({ id: 'TKT-9', kind: 'New', items: ['2 × Laptop'], daysAgo: 4, urgent: true, state: 'r', reason: 'Why: Work', hrNote: 'Not in stock' });
+    expect(q).toEqual({ id: 'TKT-9', rowId: 'x', kind: 'New', items: ['2 × Laptop'], daysAgo: 4, urgent: true, state: 'r', reason: 'Why: Work', hrNote: 'Not in stock', canCancel: false, to: null, detail: null });
     expect([typeName('DESKTOP PC'), typeName('SIM'), typeName('Monitor')]).toEqual(['Desktop PC', 'SIM', 'Monitor']);
+  });
+  it('transfer, lost, ready and cancelled rows read from the new steps', () => {
+    const base = { requestedAssetType: null, reason: '', priority: 'MEDIUM', adminRemark: null, createdAt: '2026-12-01T00:00:00Z', ticketId: 't' };
+    const rows = toMyReqs([
+      { ...base, id: 'a', requestCode: 'TKT-1', requestType: 'ASSET_REQUEST', requestedItems: [{ assetType: 'LAPTOP' }], status: 'SUBMITTED', decision: null },
+      { ...base, id: 'b', requestCode: 'TKT-2', requestType: 'GIVE_TO_COLLEAGUE', requestedItems: [{ assetCode: 'L-1', assetType: 'LAPTOP' }], status: 'ACCEPTED', decision: 'ACCEPTED', readyAt: '2026-12-02T05:00:00Z', transferToUserId: 'u-9' },
+      { ...base, id: 'c', requestCode: 'TKT-3', requestType: 'LOST_OR_STOLEN', requestedItems: [{ assetCode: 'L-2', assetType: 'LAPTOP' }], status: 'SUBMITTED', decision: null, lostOn: '2026-11-30', lostPlace: 'Client office' },
+      { ...base, id: 'd', requestCode: 'TKT-4', requestType: 'ASSET_REPLACEMENT', requestedItems: [], status: 'CANCELLED', decision: null, cancelledAt: '2026-12-02T05:00:00Z', cancelReason: 'Not needed' },
+      { ...base, id: 'e', requestCode: 'TKT-5', requestType: 'GIVE_TO_COLLEAGUE', requestedItems: [], status: 'COMPLETED', decision: 'ACCEPTED', readyAt: '2026-12-02T05:00:00Z', handedOverAt: '2026-12-03T05:00:00Z', transferToUserId: 'u-gone' },
+      { ...base, id: 'f', requestCode: 'TKT-6', requestType: 'ASSET_REQUEST', requestedItems: [], status: 'SUBMITTED', decision: null, ticketId: null },
+    ], Date.parse('2026-12-05T06:00:00Z'), [{ id: 'u-9', name: 'Person One', department: null }]);
+    expect(rows.map((r) => [r.id, r.kind, r.state, r.canCancel])).toEqual([
+      ['TKT-1', 'New', 'p', true], ['TKT-2', 'Give to a colleague', 'y', false], ['TKT-3', 'Lost or stolen', 'p', true],
+      ['TKT-4', 'Replacement', 'c', false], ['TKT-5', 'Give to a colleague', 'd', false], ['TKT-6', 'New', 'p', false],
+    ]);
+    expect(rows[1].to).toBe('Person One');
+    expect(rows[4].to).toBe('Not recorded');
+    expect(rows[2].detail).toBe('Last seen 30 Nov 2026 · Client office');
+    expect(rows[3].detail).toBe('You cancelled: Not needed');
+  });
+  it('request bodies for give to a colleague and lost or stolen', () => {
+    expect(ticketBody('transfer', ['a1'], {}, { why: 'Shared item', to: 'u-9', txt: 'For the demo' }))
+      .toEqual({ title: 'Give to a colleague', description: 'Why: Shared item. For the demo', priority: 'MEDIUM', kind: 'TRANSFER', items: [{ assetId: 'a1' }], transferToUserId: 'u-9' });
+    expect(ticketBody('lost', ['a1'], {}, { why: 'Stolen', when: '2026-12-01', where: ' Client office ' }))
+      .toEqual({ title: 'Lost or stolen', description: 'Why: Stolen', priority: 'MEDIUM', kind: 'LOST', items: [{ assetId: 'a1' }], lostOn: '2026-12-01', lostPlace: 'Client office' });
+    expect(ticketBody('lost', ['a1'], {}, { why: 'Stolen', when: '2026-12-01' })).not.toHaveProperty('lostPlace', expect.anything());
   });
 });

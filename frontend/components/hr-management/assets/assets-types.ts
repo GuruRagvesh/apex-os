@@ -236,11 +236,28 @@ export interface AssetRequestRow {
   decision: string | null;
   /** 'ticket' = decide through /asset-tickets/:id/decide; 'legacy' = PATCH /assets/requests/:id (admins). */
   via: 'ticket' | 'legacy';
+  /** Waiting for a decision. */
   open: boolean;
+  // Block 7 item 3a (optional: the dev fixture predates them).
+  /** The kind in words ("Give to a colleague"); show this, not the raw request type. */
+  kindLabel?: string;
+  /** HR's next button: decide (Approve / Reject), ready (Mark ready), handover (Handed over); null when nothing is left. */
+  next?: 'decide' | 'ready' | 'handover' | null;
+  /** Give to a colleague: who it goes to; null when not recorded. */
+  transferTo?: string | null;
+  /** Lost or stolen: when last seen (yyyy-MM-dd) and where. */
+  lostOn?: string | null;
+  lostPlace?: string | null;
+  readyOn?: string | null;
+  handedOverOn?: string | null;
+  cancelledOn?: string | null;
+  cancelReason?: string | null;
 }
 
 export interface AssetsRequestsData {
   requests: AssetRequestRow[];
+  /** Header: "N waiting for a decision · N to hand over". */
+  counts?: { waiting: number; toHandOver: number };
   forms: Array<{ id: string; code: string; purpose: string; status: string; recipient: string; sentOn: string; items: number }>;
   movements: Array<{ allocationId: string; assetId: string; code: string; type: string; person: string; kind: 'GIVEN' | 'RETURNED'; on: string }>;
   can: AssetsCan;
