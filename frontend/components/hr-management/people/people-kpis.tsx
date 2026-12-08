@@ -143,4 +143,3 @@ const peopleCount = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** '2026-11' -> "Nov ’26". */
 const monthLabel = (m: string) => `${MONTH_SHORT[Number(m.slice(5, 7)) - 1]} ’${m.slice(2, 4)}`;
-
