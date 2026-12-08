@@ -750,7 +750,7 @@ describe('T8 reviewer active-work clock and withdrawal (PostgreSQL)', () => {
 
   // ── 20–21: reviewer totals ──────────────────────────────────────────────────────
 
-  it('20/21. repair rows never count in the dashboard's reviewer totals', async () => {
+  it("20/21. repair rows never count in the dashboard's reviewer totals", async () => {
     const a = await inReview();
     await tickets.startReview(a.id, R, userObj(R));
     advance(600);

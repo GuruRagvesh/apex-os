@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import SourcingQueue from "../screens/SourcingQueue";
 import FulfilledRequirements from "../screens/FulfilledRequirements";
 import { MANAGER_ACTIONS, SOURCER_ACTIONS, VIEWER_ACTIONS, makeDetail, makeQueueItem, makeQueuePage, renderWithQuery, requirementsApi, serverError } from "./test-utils";
-import { chooseOption, getSelect, selectedLabel } from "@/__tests__/helpers/select-helpers";
+import { chooseOption, getSelect, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi = requirementsApi();
 const mockTrainersApi = { options: jest.fn(async () => []) };

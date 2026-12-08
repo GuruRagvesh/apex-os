@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ClientDetail from "../screens/ClientDetail";
 import { SALES_ACTIONS, clientApi, makeDetail, renderWithQuery, serverError } from "./test-utils";
-import { getSelect, selectedLabel } from "@/__tests__/helpers/select-helpers";
+import { getSelect, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi = clientApi();
 const mockRequirementsApi = { createDirect: jest.fn() };

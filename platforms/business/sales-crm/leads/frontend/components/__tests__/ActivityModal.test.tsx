@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import ActivityModal from "../ActivityModal";
 import { STAGE_FORMS } from "../../../shared/types/stage-forms";
-import { chooseOption, optionLabels } from "@/__tests__/helpers/select-helpers";
+import { chooseOption, optionLabels } from "@apex/shared-ui/testing/select-helpers";
 
 let mockActions: string[] = [];
 const mockOwners = jest.fn(async (..._args: unknown[]) => [{ id: "u9", name: "Uma Sourcing", department: "Sourcing" }]);

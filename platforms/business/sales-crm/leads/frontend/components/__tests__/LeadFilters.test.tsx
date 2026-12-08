@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import LeadFilters from "../LeadFilters";
-import { chooseOption, optionLabels } from "@/__tests__/helpers/select-helpers";
+import { chooseOption, optionLabels } from "@apex/shared-ui/testing/select-helpers";
 // The type-to-search picker (SearchableSelect) takes the same <option> children and onChange(e.target.value) as a native select;
 // it is rendered as one here so these tests keep asserting the options, values and change behaviour they always did.
 jest.mock("@apex/shared-ui", () => {

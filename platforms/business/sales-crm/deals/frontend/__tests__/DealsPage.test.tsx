@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import DealsPage from "../screens/DealsPage";
-import { chooseOption, selectedLabel } from "@/__tests__/helpers/select-helpers";
+import { chooseOption, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
 import { amountError, dateInputValue, formatDealAmount, stageTone } from "../lib/deal-vocab";
 
 const mockList = jest.fn();

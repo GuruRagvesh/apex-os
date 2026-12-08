@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import RequirementDetail from "../screens/RequirementDetail";
 import PoUploadModal from "../components/PoUploadModal";
 import { MANAGER_ACTIONS, SOURCER_ACTIONS, VIEWER_ACTIONS, makeDetail, renderWithQuery, requirementsApi, serverError } from "./test-utils";
-import { chooseOption } from "@/__tests__/helpers/select-helpers";
+import { chooseOption } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi: any = { ...requirementsApi(), uploadDocument: jest.fn(), downloadDocument: jest.fn(), listDocuments: jest.fn() };
 const mockTrainersApi = { options: jest.fn(async () => []) };

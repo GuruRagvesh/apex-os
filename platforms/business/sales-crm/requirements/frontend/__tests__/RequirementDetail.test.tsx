@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import RequirementDetail from "../screens/RequirementDetail";
 import { MANAGER_ACTIONS, SOURCER_ACTIONS, T0, makeDetail, makeMatch, renderWithQuery, requirementsApi, serverError } from "./test-utils";
-import { chooseOption } from "@/__tests__/helpers/select-helpers";
+import { chooseOption } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi = requirementsApi();
 const mockTrainersApi = { options: jest.fn(async () => []) };

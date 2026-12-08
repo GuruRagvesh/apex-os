@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import TrainerDetail from "../screens/TrainerDetail";
 import { SOURCING_ACTIONS, VIEWER_ACTIONS, makeDetail, renderWithQuery, serverError, trainerApi } from "./test-utils";
-import { chooseOption } from "@/__tests__/helpers/select-helpers";
+import { chooseOption } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi = trainerApi();
 let mockActions: string[] = SOURCING_ACTIONS;

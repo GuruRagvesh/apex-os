@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import FulfilledRequirements from "../screens/FulfilledRequirements";
 import { MANAGER_ACTIONS, makeQueueItem, renderWithQuery, requirementsApi, serverError } from "./test-utils";
-import { chooseOption, getSelect, openOptionLabels, selectedLabel } from "@/__tests__/helpers/select-helpers";
+import { chooseOption, getSelect, openOptionLabels, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi = requirementsApi();
 const mockClientsApi = { options: jest.fn(), contacts: jest.fn() };

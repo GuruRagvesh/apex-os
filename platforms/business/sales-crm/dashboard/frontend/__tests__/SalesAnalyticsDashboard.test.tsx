@@ -10,7 +10,7 @@ import { FILTER_KEYS, legacyAnalyticsTarget, parseFilters, parseVisualGroupings,
 import { defaultCalendarRange } from "../components/DateRangePicker";
 import { bucketLabels, defaultConversionPeople, shadeOf, visibleSlots } from "../components/LeadsFollowupCharts";
 import { StageRateDialog, formatShare, participationShares } from "../components/ActivityCharts";
-import { chooseOption, getSelect, optionLabels, querySelect, selectedLabel } from "@/__tests__/helpers/select-helpers";
+import { chooseOption, getSelect, optionLabels, querySelect, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
 // The type-to-search picker (SearchableSelect) takes the same <option> children and onChange(e.target.value) as a native select;
 // it is rendered as one here so these tests keep asserting the options, values and change behaviour they always did.
 jest.mock("@apex/shared-ui", () => {

@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import CallActionModal from "../CallActionModal";
 import { makeLead, serverError } from "../../__tests__/test-utils";
-import { chooseOption, optionLabels } from "@/__tests__/helpers/select-helpers";
+import { chooseOption, optionLabels } from "@apex/shared-ui/testing/select-helpers";
 
 function setup(onLogCall = jest.fn(async () => undefined), lead = makeLead()) {
   const onClose = jest.fn();

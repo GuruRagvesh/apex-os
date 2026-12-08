@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import UserFormModal from "../components/UserFormModal";
-import { getAllSelects, optionLabels } from "@/__tests__/helpers/select-helpers";
+import { getAllSelects, optionLabels } from "@apex/shared-ui/testing/select-helpers";
 
 const EXPECTED = ["SUPER ADMIN", "ADMIN", "MANAGER", "TL", "EMPLOYEE"];
 

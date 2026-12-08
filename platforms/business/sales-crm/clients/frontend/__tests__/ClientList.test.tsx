@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ClientList from "../screens/ClientList";
 import { SALES_ACTIONS, VIEWER_ACTIONS, clientApi, makeListItem, makeListPage, renderWithQuery, serverError } from "./test-utils";
-import { chooseOption } from "@/__tests__/helpers/select-helpers";
+import { chooseOption } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi = clientApi();
 let mockActions: string[] = SALES_ACTIONS;

@@ -4709,7 +4709,9 @@ testRealRepoDebtCounts({
   // 4 -> 8 on 2026-10-22: staging now includes the dashboard-owned
   // Team Insights and attendance composition edges. They remain explicitly
   // allowlisted until the legacy frontend consumers are migrated in full.
-  'DEBT-P4-DASHBOARD-LEGACY-FRONTEND': 8,
+  // 8 -> 9 on 2026-12-08: the Home hero's Call button uses the shared useStartCall hook
+  // (frontend/components/workday/start-call.ts), inside the already-allowlisted workday folder.
+  'DEBT-P4-DASHBOARD-LEGACY-FRONTEND': 9,
   // RETIRED 2026-08-18: leaveApi moved to the Leave component's own
   // frontend/api and LeaveScreen imports it relatively, so its last legacy
   // edge is gone. Both recorded conditions were met -- LEAVE_STATUS_COLORS
@@ -5362,6 +5364,9 @@ assertContract('every department mutation survived the move', () => {
   // instant "Set as Team Lead" (PUT /users/:id { roleId }) is gone: a team
   // lead change and a move from another department are now requests approved
   // in Pending approvals. Toasts name the list that changed.
+  // Owner, 7 Dec 2026: adding anyone to a department (also people with no
+  // department) is a request to that department's Manager then HR, so the
+  // instant "add member" (PUT /users/:id { departmentId }) is gone too.
   const problems = [];
   const DEPT_UI = 'platforms/core/organization/departments/frontend/components/department-ui.tsx';
   const DEPT_TEAMS = 'platforms/workforce/teams/team-management/frontend/components/DepartmentTeams.tsx';
@@ -5389,7 +5394,6 @@ assertContract('every department mutation survived the move', () => {
 
   const DETAIL_REQUIRED = [
     '<DepartmentFormDialog',
-    'usersApi.update(userId, { departmentId: department.id })',
     'usersApi.update(userId, { departmentId: null })',
     'departmentsApi.requestMove(department.id,',
     'departmentsApi.getPendingRequests(id)',
@@ -5399,7 +5403,6 @@ assertContract('every department mutation survived the move', () => {
     "queryKey: ['department-managers', id]",
     "toast.success('Manager updated')",
     "toast.success('Manager removed')",
-    'toast.success(`Added to ${department.name}`)',
     "toast.success('Request sent for approval')",
     '<RequestTeamLeadDialog',
   ];
@@ -5407,6 +5410,7 @@ assertContract('every department mutation survived the move', () => {
     if (!detail.includes(r)) problems.push(`DepartmentDetailScreen: missing ${r}`);
   }
   if (detail.includes('roleId: tlRole.id')) problems.push('DepartmentDetailScreen: the instant company-role change is back');
+  if (detail.includes('departmentId: department.id')) problems.push('DepartmentDetailScreen: the instant add-to-department is back');
 
   const TEAMS_REQUIRED = [
     'teamsApi.removeMember(team.id, userId)',
@@ -5418,14 +5422,14 @@ assertContract('every department mutation survived the move', () => {
   }
 
   // Mutation count must not drift: none on the list screen, 2 in the shared
-  // department pop-ups (save, delete), 5 on the detail screen (remove from
-  // department, remove manager, add member, move request, set manager).
+  // department pop-ups (save, delete), 4 on the detail screen (remove from
+  // department, remove manager, add-member request, set manager).
   const listCount = (list.match(/useMutation\(/g) ?? []).length;
   const uiCount = (ui.match(/useMutation\(/g) ?? []).length;
   const detailCount = (detail.match(/useMutation\(/g) ?? []).length;
   if (listCount !== 0) problems.push(`DepartmentsScreen: expected 0 mutations, found ${listCount}`);
   if (uiCount !== 2) problems.push(`department-ui: expected 2 mutations, found ${uiCount}`);
-  if (detailCount !== 5) problems.push(`DepartmentDetailScreen: expected 5 mutations, found ${detailCount}`);
+  if (detailCount !== 4) problems.push(`DepartmentDetailScreen: expected 4 mutations, found ${detailCount}`);
   return problems;
 });
 

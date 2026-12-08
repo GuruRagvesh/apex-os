@@ -1,7 +1,7 @@
 import type * as React from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { chooseOption, getSelect } from "@/__tests__/helpers/select-helpers";
+import { chooseOption, getSelect } from "@apex/shared-ui/testing/select-helpers";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SalesCrmDashboard, { AnalyticsSectionPage, todaysDashboardHeading } from "../components/SalesCrmDashboard";
 import ReportPage from "../components/ReportPage";

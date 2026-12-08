@@ -6,7 +6,7 @@ import LeadTabs from "../LeadTabs";
 import FollowupTab from "../FollowupTab";
 import RequirementTab from "../RequirementTab";
 import { mapBackendLead } from "../../api/lead-adapter";
-import { getSelect } from "@/__tests__/helpers/select-helpers";
+import { getSelect } from "@apex/shared-ui/testing/select-helpers";
 import { leadSummaryFilters } from "../../api/lead-calculations";
 import { OWNER_ACTIONS, api, followupRow, followupsApi, makeLead, renderWithQuery as render } from "../../__tests__/test-utils";
 

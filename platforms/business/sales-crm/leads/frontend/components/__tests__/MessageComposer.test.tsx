@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import MessageComposer from "../MessageComposer";
-import { chooseOption, optionLabels, optionStates, selectedLabel } from "@/__tests__/helpers/select-helpers";
+import { chooseOption, optionLabels, optionStates, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
 
 // The composer talks only to salesCrmCommunicationsApi; everything else in the API surface is the real module.
 const mockComms = {

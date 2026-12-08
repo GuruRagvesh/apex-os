@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import SalesCrmSettings from "../components/SalesCrmSettings";
-import { chooseOption } from "@/__tests__/helpers/select-helpers";
+import { chooseOption } from "@apex/shared-ui/testing/select-helpers";
 
 const settingsApi = {
   configuration: jest.fn(), saveConfiguration: jest.fn(), configurationVersions: jest.fn(), configurationVersion: jest.fn(), restoreConfiguration: jest.fn(),
