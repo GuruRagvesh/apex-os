@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { cleanPrefix, nextAssetCode, prefixOf, typePrefix } from './asset-codes';
+import { consecutiveCodes, readBulkCount, readSerialNumbers } from './asset-bulk-add';
 import { currentAllocationsWhere, historyAllocationsWhere, historyReason } from './asset-history';
 import { CHECK_WITH_HR, checkStatusChange, hasLeftCompany, leftCompanyMessage, statusWords } from './asset-states';
 import { dateColumn, MarkFoundDto, MarkMissingDto, readStatusBody, RetireAssetDto } from './asset-status-actions';
@@ -173,8 +174,8 @@ export class AssetsService {
     if (open) throw new BadRequestException(`This asset is on open asset form ${open.form.formCode}. Finish or cancel that form first.`);
   }
 
-  private async audit(user: any, entityType: string, entityId: string, action: string, before?: any, after?: any) {
-    await this.prisma.assetAuditEvent.create({ data: { actorId: user.id, actorName: user.name, entityType, entityId, action, before: before ?? undefined, after: after ?? undefined } });
+  private async audit(user: any, entityType: string, entityId: string, action: string, before?: any, after?: any, client: Prisma.TransactionClient | PrismaService = this.prisma) {
+    await client.assetAuditEvent.create({ data: { actorId: user.id, actorName: user.name, entityType, entityId, action, before: before ?? undefined, after: after ?? undefined } });
   }
 
   /**
@@ -262,24 +263,8 @@ export class AssetsService {
    */
   async createAsset(user: any, body: any) {
     const typedCode = String(body.assetCode ?? '').trim().toUpperCase();
-    const fields = readRegisterFields(body);
-    // Brand and model, when given, also fill the older brandModel column ("Brand Model").
-    const brandModel = joinBrandModel(fields.brand, fields.model) ?? String(body.brandModel ?? '').trim();
-    const ownership = String(body.ownership ?? '').toUpperCase();
-    if (!brandModel || !['OWNED', 'RENTED'].includes(ownership)) throw new BadRequestException('Brand/model and owned/rented are required.');
-    let assetTypeId = clean(body.assetTypeId) as string | null;
-    const customTypeName = String(body.assetTypeName ?? '').trim().toUpperCase();
-    if (customTypeName) {
-      const codePrefix = cleanPrefix(body.codePrefix) ?? (typedCode ? prefixOf(typedCode) : null);
-      const existingType = await this.prisma.assetType.findUnique({ where: { name: customTypeName } });
-      const assetType = await this.prisma.assetType.upsert({
-        where: { name: customTypeName },
-        update: { isActive: true, ...(codePrefix && !existingType?.codePrefix && { codePrefix }) },
-        create: { name: customTypeName, isActive: true, codePrefix },
-      });
-      assetTypeId = assetType.id;
-      if (!existingType) await this.audit(user, 'ASSET_TYPE', assetType.id, 'CREATED', undefined, assetType);
-    }
+    const { fields, brandModel, ownership } = this.readRegisterBasics(body);
+    const assetTypeId = await this.resolveAssetType(this.prisma, user, body, typedCode);
     if (fields.specs) await this.assertTypeHasSpecs(assetTypeId);
     const prefix = assetTypeId ? await typePrefix(this.prisma, { id: assetTypeId }) : null;
     if (!typedCode && !prefix) throw new BadRequestException('This asset type has no Asset ID prefix yet. Type the Asset ID, like L-58; Apex will use its letters for the next ones.');
@@ -302,7 +287,14 @@ export class AssetsService {
 
   private async registerAsset(user: any, body: any, { assetCode, brandModel, ownership, assetTypeId, fields }: { assetCode: string; brandModel: string; ownership: string; assetTypeId: string | null; fields: RegisterFieldValues }) {
     const status = checkStatusChange(null, body.status ?? 'AVAILABLE', 'create');
-    const row = await this.prisma.companyAsset.create({ data: {
+    const row = await this.prisma.companyAsset.create({ data: this.newAssetData(body, { assetCode, brandModel, ownership, assetTypeId, fields, status }), include: { assetType: true } });
+    await this.audit(user, 'ASSET', row.id, 'CREATED', undefined, row);
+    return row;
+  }
+
+  /** The columns of a new asset, the same for single and bulk add. */
+  private newAssetData(body: any, { assetCode, brandModel, ownership, assetTypeId, fields, status }: { assetCode: string; brandModel: string; ownership: string; assetTypeId: string | null; fields: RegisterFieldValues; status: string }) {
+    return {
       assetCode, brandModel, ownership, assetTypeId,
       // The older columns keep being filled: a typed value wins, else the new field's.
       specification: (clean(body.specification) as string | null) ?? specsText(fields.specs),
@@ -314,9 +306,100 @@ export class AssetsService {
       vendorReturnDate: date(body.vendorReturnDate), purchaseCost: clean(body.purchaseCost) as any,
       monthlyRent: clean(body.monthlyRent) as any, status,
       chargerIncluded: bool(body.chargerIncluded), notes: clean(body.notes) as string | null,
-    }, include: { assetType: true } });
-    await this.audit(user, 'ASSET', row.id, 'CREATED', undefined, row);
-    return row;
+    };
+  }
+
+  /**
+   * Bulk add (Block 7 item 7): 1 to 50 identical items, each with its own
+   * automatic Asset ID. Same fields and rules as createAsset, plus count and an
+   * optional serialNumbers list (one per item). count 1 is exactly createAsset.
+   * Several items are written in one transaction (all or nothing) with
+   * consecutive codes; a clash with someone adding at the same moment (P2002 on
+   * assetCode) rolls it back and retries with fresh numbers, as createAsset does.
+   * One CREATED audit event per item, sharing a batch marker in metadata.
+   */
+  async createAssets(user: any, body: any): Promise<{ batchId: string | null; count: number; assets: Array<{ id: string; assetCode: string }> }> {
+    const count = readBulkCount(body?.count);
+    const rawSerials = body?.serialNumbers;
+    const single = { ...(body ?? {}) };
+    delete single.count;
+    delete single.serialNumbers;
+    if (count === 1) {
+      if (rawSerials !== undefined && rawSerials !== null) single.serialNumber = readSerialNumbers(rawSerials, 1)[0];
+      const row = await this.createAsset(user, single);
+      return { batchId: null, count: 1, assets: [{ id: row.id, assetCode: row.assetCode }] };
+    }
+    if (single.giveTo !== undefined || single.employeeId !== undefined) throw new BadRequestException('“Give to” works for one item at a time. Add the items, then give each one from its row.');
+    if (String(single.assetCode ?? '').trim()) throw new BadRequestException('Apex gives each item its own Asset ID when adding more than one. Leave Asset ID empty.');
+    if (String(single.serialNumber ?? '').trim() || String(single.modelNumber ?? '').trim()) throw new BadRequestException('With more than one item, give each its own serial number (one per line), or leave them empty.');
+    delete single.serialNumber;
+    delete single.modelNumber;
+    const serials = readSerialNumbers(rawSerials, count);
+    const { fields, brandModel, ownership } = this.readRegisterBasics(single);
+    const status = checkStatusChange(null, single.status ?? 'AVAILABLE', 'create');
+    const batchId = randomUUID();
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const assetTypeId = await this.resolveAssetType(tx, user, single, '');
+          if (fields.specs) await this.assertTypeHasSpecs(assetTypeId, tx);
+          const prefix = assetTypeId ? await typePrefix(tx, { id: assetTypeId }) : null;
+          if (!prefix) throw new BadRequestException('This asset type has no Asset ID prefix yet. Add one item with a typed Asset ID, like L-58, then add the rest together.');
+          await this.assertSerialsFree(tx, serials);
+          const codes = consecutiveCodes(await nextAssetCode(tx, prefix), count);
+          const assets: Array<{ id: string; assetCode: string }> = [];
+          for (const [i, assetCode] of codes.entries()) {
+            const data = this.newAssetData(single, { assetCode, brandModel, ownership, assetTypeId, fields: { ...fields, serialNumber: serials[i] }, status });
+            const row = await tx.companyAsset.create({ data, include: { assetType: true } });
+            await tx.assetAuditEvent.create({ data: { actorId: user.id, actorName: user.name, entityType: 'ASSET', entityId: row.id, action: 'CREATED', after: row as any, metadata: { batchId, batchSize: count, position: i + 1 } } });
+            assets.push({ id: row.id, assetCode: row.assetCode });
+          }
+          return { batchId, count, assets };
+        }, { timeout: 30_000 });
+      } catch (error) {
+        const taken = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+        if (!taken || attempt >= 4) throw error;
+      }
+    }
+  }
+
+  /** The fields every register path needs: register fields, brand/model and owned/rented. */
+  private readRegisterBasics(body: any) {
+    const fields = readRegisterFields(body);
+    // Brand and model, when given, also fill the older brandModel column ("Brand Model").
+    const brandModel = joinBrandModel(fields.brand, fields.model) ?? String(body.brandModel ?? '').trim();
+    const ownership = String(body.ownership ?? '').toUpperCase();
+    if (!brandModel || !['OWNED', 'RENTED'].includes(ownership)) throw new BadRequestException('Brand/model and owned/rented are required.');
+    return { fields, brandModel, ownership };
+  }
+
+  /** The asset type: the chosen one, or a new type by name (created or reactivated) with its ID prefix. */
+  private async resolveAssetType(client: Prisma.TransactionClient | PrismaService, user: any, body: any, typedCode: string): Promise<string | null> {
+    const customTypeName = String(body.assetTypeName ?? '').trim().toUpperCase();
+    if (!customTypeName) return clean(body.assetTypeId) as string | null;
+    const codePrefix = cleanPrefix(body.codePrefix) ?? (typedCode ? prefixOf(typedCode) : null);
+    const existingType = await client.assetType.findUnique({ where: { name: customTypeName } });
+    const assetType = await client.assetType.upsert({
+      where: { name: customTypeName },
+      update: { isActive: true, ...(codePrefix && !existingType?.codePrefix && { codePrefix }) },
+      create: { name: customTypeName, isActive: true, codePrefix },
+    });
+    if (!existingType) await this.audit(user, 'ASSET_TYPE', assetType.id, 'CREATED', undefined, assetType, client);
+    return assetType.id;
+  }
+
+  /** A batch's serial numbers must not already be on another asset (serial number, or the older modelNumber column). */
+  private async assertSerialsFree(client: Prisma.TransactionClient, serials: Array<string | null>) {
+    const given = serials.filter((s): s is string => !!s);
+    if (!given.length) return;
+    const taken = await client.companyAsset.findFirst({
+      where: { OR: given.flatMap((s) => [{ serialNumber: { equals: s, mode: 'insensitive' as const } }, { modelNumber: { equals: s, mode: 'insensitive' as const } }]) },
+      select: { assetCode: true, serialNumber: true, modelNumber: true },
+    });
+    if (taken) {
+      const serial = given.find((s) => [taken.serialNumber, taken.modelNumber].some((v) => v?.toUpperCase() === s.toUpperCase())) ?? 'A serial number';
+      throw new ConflictException(`${serial} is already on ${taken.assetCode}. Check the serial numbers.`);
+    }
   }
 
   async updateAsset(user: any, id: string, body: any) {
@@ -355,8 +438,8 @@ export class AssetsService {
   }
 
   /** Structured specs are kept only for types marked hasSpecs (laptops, desktops). */
-  private async assertTypeHasSpecs(assetTypeId: string | null) {
-    const type = assetTypeId ? await this.prisma.assetType.findUnique({ where: { id: assetTypeId }, select: { hasSpecs: true } }) : null;
+  private async assertTypeHasSpecs(assetTypeId: string | null, client: Prisma.TransactionClient | PrismaService = this.prisma) {
+    const type = assetTypeId ? await client.assetType.findUnique({ where: { id: assetTypeId }, select: { hasSpecs: true } }) : null;
     if (!type?.hasSpecs) throw new BadRequestException('This asset type has no specs. Use Specification instead.');
   }
 
