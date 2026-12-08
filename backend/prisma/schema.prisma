@@ -5718,7 +5718,9 @@ model AssetForm {
   purpose               String
   /// SINGLE | MULTIPLE
   scope                 String
-  /// SENT -> SUBMITTED (handover awaiting HR check) -> COMPLETED, or CANCELLED
+  /// SENT -> SUBMITTED (handover awaiting HR check) -> COMPLETED, or CANCELLED.
+  /// Paper: SENT -> PRINTED (HR printed it) -> SIGNED_COPY_RECEIVED (signed copy uploaded, HR checks it) -> COMPLETED.
+  /// Online submit stays open until SUBMITTED/COMPLETED. List in code: asset-form-statuses.ts.
   status                String          @default("SENT")
   recipientId           String
   recipientName         String

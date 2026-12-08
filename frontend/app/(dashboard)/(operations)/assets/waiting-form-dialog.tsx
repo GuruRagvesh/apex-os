@@ -7,7 +7,7 @@ import { api, unwrap as r } from '@apex/shared-auth';
 import toast from 'react-hot-toast';
 import { RotateCcw, X, XCircle } from 'lucide-react';
 import { useConfirmDialog } from '@apex/shared-ui';
-import { AssetForm, AssetFormStatusBadge, formatMoment } from './asset-form-shared';
+import { AssetForm, AssetFormStatusBadge, formatMoment, isAwaitingEmployee } from './asset-form-shared';
 
 const errorText = (error: any, fallback: string) => error?.response?.data?.message ?? error?.message ?? fallback;
 const titleOf = (form: AssetForm) =>
@@ -77,7 +77,7 @@ export function WaitingFormDialog({ formId, onClose }: { formId: string; onClose
           )}
         </div>
 
-        {form?.status === 'SENT' && (
+        {form && isAwaitingEmployee(form.status) && (
           <div className="flex flex-col-reverse gap-2 border-t border-[var(--border-subtle)] px-6 py-4 sm:flex-row sm:justify-end">
             {/* Cancel form asks first (owner, 2026-11-26: cancelling a form asks everywhere). */}
             <button type="button" disabled={cancel.isPending} onClick={async () => { if (await confirm({ title: 'Cancel this form?', confirmLabel: 'Cancel form', cancelLabel: 'Keep form' })) cancel.mutate(); }} className="apex-btn inline-flex items-center justify-center gap-2 rounded-control bg-[#B91C1C] text-white hover:bg-[#991818] disabled:opacity-50"><XCircle size={14} /> {cancel.isPending ? 'Cancelling…' : 'Cancel form'}</button>
@@ -100,7 +100,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  */
 export function OpenAssetForm({ form, className, children, manage = true }: { form: { id: string; status: string }; className?: string; children: ReactNode; /** false: the employee's own form opens its page, to fill it in. */ manage?: boolean }) {
   const [open, setOpen] = useState(false);
-  if (!manage || form.status !== 'SENT') return <Link href={`/asset-forms/${form.id}`} className={className}>{children}</Link>;
+  if (!manage || !isAwaitingEmployee(form.status)) return <Link href={`/asset-forms/${form.id}`} className={className}>{children}</Link>;
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={className}>{children}</button>

@@ -101,7 +101,7 @@ export function managerSummary(m: ManagerStep | null | undefined): string | null
   if (!m.decision) return `Waiting for the manager (${who})`;
   return [m.decision === 'APPROVED' ? 'Manager approved' : 'Not approved by the manager', who, m.decidedAt ? when(m.decidedAt) : null, m.note].filter(Boolean).join(' · ');
 }
-const formStatus = (status: string) => status === 'SENT' ? 'Waiting for employee' : status === 'SUBMITTED' ? 'Submitted' : status === 'COMPLETED' ? 'Completed' : titleCase(status);
+const formStatus = (status: string) => status === 'SENT' ? 'Waiting for employee' : status === 'PRINTED' ? 'Printed · waiting for signatures' : status === 'SIGNED_COPY_RECEIVED' ? 'Signed copy uploaded' : status === 'SUBMITTED' ? 'Submitted' : status === 'COMPLETED' ? 'Completed' : titleCase(status);
 const stageState = (stage: Stage) => stage.state === 'done' ? 'done' : stage.state === 'current' ? 'current step' : stage.state === 'rejected' ? 'rejected' : 'not yet';
 const stageLabelClass = (stage: Stage) => stage.state === 'todo' ? 'text-[var(--text-secondary)]'
   : stage.state === 'rejected' ? 'text-[var(--danger-text)]'

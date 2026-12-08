@@ -15,6 +15,7 @@ import { AssetsService } from './assets.service';
 import { loadStock } from './asset-stock';
 import { HR_REMINDER_LIMIT, hrReminderDue } from './asset-ticket-reminders';
 import { istDaysBetween } from './asset-form-reminders';
+import { isOpenForm } from './asset-form-statuses';
 import { photoRights } from './asset-request-photo-rules';
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
@@ -591,7 +592,7 @@ export class AssetTicketsService {
     const form = await this.prisma.assetForm.findUnique({ where: { id: formId }, select: { id: true, recipientId: true, recipientName: true, purpose: true, status: true, assetRequestId: true } });
     if (!form) throw new NotFoundException('Asset form not found.');
     if (form.recipientId !== user?.id) throw new ForbiddenException('Only the employee this form was sent to can ask for more.');
-    if (form.purpose !== 'ASSIGN' || form.status !== 'SENT' || !form.assetRequestId) throw new BadRequestException('You can ask for one more asset only while filling in an issuance form from your asset ticket.');
+    if (form.purpose !== 'ASSIGN' || !isOpenForm(form.status) || !form.assetRequestId) throw new BadRequestException('You can ask for one more asset only while filling in an issuance form from your asset ticket.');
     const request = await this.prisma.assetRequest.findUnique({ where: { id: form.assetRequestId } });
     if (!request?.ticketId || KIND_OF_REQUEST_TYPE[request.requestType] !== 'NEW' || request.status === 'COMPLETED' || !['ACCEPTED', 'PARTIAL'].includes(request.decision ?? '')) {
       throw new BadRequestException('This asset ticket can no longer take more requests. Raise a new asset ticket under Help.');

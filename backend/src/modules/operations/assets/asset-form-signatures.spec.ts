@@ -260,7 +260,8 @@ describe('AssetFormFilesService: signed copies', () => {
     const { prisma, storage, service } = filesSetup();
     await service.addDocument(HR, 'form-1', upload(JPEG, { originalname: 'scan.jpg', mimetype: 'image/jpeg' }));
     expect(storage.upload).toHaveBeenCalledWith('emp-1', JPEG, 'image/jpeg');
-    expect(prisma.assetForm.updateMany).not.toHaveBeenCalled();
+    // Only the status moves (SENT -> SIGNED_COPY_RECEIVED); the signature method is left alone.
+    expect(prisma.assetForm.updateMany.mock.calls.map((call: any) => call[0].data)).toEqual([{ status: 'SIGNED_COPY_RECEIVED' }]);
   });
 
   it('someone else\'s form: 403; missing form: 404; cancelled form: 409', async () => {
