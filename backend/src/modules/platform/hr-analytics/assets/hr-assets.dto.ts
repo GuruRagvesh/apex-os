@@ -44,6 +44,11 @@ export class AssetsRegisterQueryDto extends AssetsFilterDto {
   @IsOptional()
   @IsIn(['0', '1'])
   attention?: '0' | '1';
+
+  /** "1" = also retired items (sold, lost, scrapped, returned to the vendor). Off by default. */
+  @IsOptional()
+  @IsIn(['0', '1'])
+  retired?: '0' | '1';
 }
 
 export const ASSET_ID = ID;

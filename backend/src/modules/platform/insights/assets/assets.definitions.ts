@@ -6,7 +6,8 @@
  *  - CompanyAsset.status is free text (String, default AVAILABLE). Values the
  *    code writes: AVAILABLE, ALLOCATED, IN_REPAIR (assets.service.ts),
  *    RETURN_PENDING (asset-forms.service.ts:414), RETURNED_TO_VENDOR and
- *    SCRAPPED (asset-states.ts LEFT_COMPANY_STATUSES, asset-records.service.ts:110).
+ *    SCRAPPED (asset-states.ts LEFT_COMPANY_STATUSES, asset-records.service.ts:110),
+ *    SOLD and LOST (Retire, assets.service.ts retireAsset).
  *    RESERVED is read (asset-forms.service.ts:221, asset-workbook-merge.ts:39)
  *    but never written. The admin edit form uppercases any typed status.
  *  - AssetAllocation: open while `returned` is false. `employeeId` is a plain
@@ -32,7 +33,7 @@
 import type { NumberDefinition } from '../attendance/attendance.definitions';
 
 /** Statuses of items that have left the company: kept as a record, never counted. */
-export const GONE_STATUSES = ['RETURNED_TO_VENDOR', 'SCRAPPED'] as const;
+export const GONE_STATUSES = ['RETURNED_TO_VENDOR', 'SCRAPPED', 'SOLD', 'LOST'] as const;
 export const IN_REPAIR = 'IN_REPAIR';
 export const AVAILABLE = 'AVAILABLE';
 /** Statuses that agree with an open assignment. */
@@ -49,7 +50,7 @@ const norm = (status: string | null | undefined) => String(status ?? '').trim().
 
 /**
  * One item's state from its status and how many open assignments it has.
- *  - left the company (returned to the vendor, scrapped): GONE;
+ *  - left the company (returned to the vendor, scrapped, sold, lost): GONE;
  *  - marked in repair: IN_REPAIR, even while still assigned (a repair can be
  *    logged on an item someone holds);
  *  - assigned and marked handed out or being returned: WITH_PERSON;

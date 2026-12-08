@@ -91,7 +91,7 @@ export class HrAssetsService {
   async register(viewer: any, query: AssetsRegisterQueryDto = {}): Promise<AssetsRegisterData> {
     const scope = await this.gate(viewer);
     const world = await this.world(scope, this.tva.companyToday());
-    return computeRegister(world, this.filters(query), query.view ?? 'asset', query.attention === '1', this.can(viewer));
+    return computeRegister(world, this.filters(query), query.view ?? 'asset', query.attention === '1', this.can(viewer), query.retired === '1');
   }
 
   /** The register as CSV: the rows the page shows (filters and "needs attention" applied). */
@@ -175,6 +175,7 @@ export class HrAssetsService {
           id: true, assetCode: true, assetTypeId: true, brandModel: true, specification: true, modelNumber: true, ownership: true, vendorName: true,
           brand: true, model: true, serialNumber: true, specs: true, warrantyEndsOn: true, condition: true, entityName: true,
           acquisitionDate: true, vendorReturnDate: true, purchaseCost: true, monthlyRent: true, status: true, chargerIncluded: true, notes: true, createdAt: true, updatedAt: true,
+          missingSince: true, lastSeenNote: true, retiredAt: true, retiredById: true, retiredReason: true,
           assetType: { select: { name: true } },
         },
       }),
@@ -243,7 +244,20 @@ export class HrAssetsService {
       notes: a.notes,
       createdOn: this.dateOf(a.createdAt),
       updatedOn: this.dateOf(a.updatedAt),
+      missingSince: day(a.missingSince),
+      lastSeenNote: typeof a.lastSeenNote === 'string' && a.lastSeenNote.trim() ? a.lastSeenNote.trim() : null,
+      retiredOn: a.retiredAt ? this.dateOf(a.retiredAt) : null,
+      retiredBy: null,
+      retiredReason: typeof a.retiredReason === 'string' && a.retiredReason.trim() ? a.retiredReason.trim() : null,
     }));
+    // Who retired an item: any account, even one outside the viewer's people list; "Not recorded" (null) when gone.
+    const retiredIds = [...new Set(assets.map((a: any) => a.retiredById).filter((x: unknown): x is string => typeof x === 'string' && x.length > 0))];
+    const retirers = retiredIds.length ? await this.prisma.user.findMany({ where: { id: { in: retiredIds } }, select: { id: true, name: true } }) : [];
+    const retirerName = new Map(retirers.map((u: any) => [u.id, String(u.name ?? '').trim() || null]));
+    for (const row of assetRows) {
+      const a: any = assets.find((x: any) => x.id === row.id);
+      row.retiredBy = a?.retiredById ? retirerName.get(a.retiredById) ?? null : null;
+    }
     const repairOf = new Map<string, string>();
     for (const r of openRepairs as any[]) if (r.assetId && !repairOf.has(r.assetId)) repairOf.set(r.assetId, r.id);
     return { today, assets: assetRows, allocations: allocs, people, types, departments, openRepairs: repairOf };
@@ -260,11 +274,15 @@ export class HrAssetsService {
   private async audit(entityId?: string): Promise<AuditIn[]> {
     const rows = await this.prisma.assetAuditEvent.findMany({
       where: entityId ? { entityId } : undefined,
-      select: { actorName: true, action: true, entityType: true, entityId: true, createdAt: true },
+      // The "after" values only for one item's story (missing date, retire reason); not for the 5000-row tab read.
+      select: { actorName: true, action: true, entityType: true, entityId: true, createdAt: true, ...(entityId && { after: true }) },
       orderBy: { createdAt: 'desc' },
       take: entityId ? 200 : 5000,
     });
-    return rows.map((e: any) => ({ actor: String(e.actorName ?? '').trim() || 'Someone', action: e.action, entityType: e.entityType, entityId: e.entityId, on: this.dateOf(e.createdAt) }));
+    return rows.map((e: any) => ({
+      actor: String(e.actorName ?? '').trim() || 'Someone', action: e.action, entityType: e.entityType, entityId: e.entityId, on: this.dateOf(e.createdAt),
+      ...(e.after && typeof e.after === 'object' && !Array.isArray(e.after) && { after: e.after as Record<string, unknown> }),
+    }));
   }
 
   private itemsText(items: unknown, type: string | null): string {

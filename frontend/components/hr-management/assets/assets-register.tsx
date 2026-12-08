@@ -5,18 +5,21 @@
 // "All items" switch), and the CSV of the rows shown. Each row's actions open
 // the existing Inventory action through the Assets dialogs. Actions the
 // viewer's role would be refused are greyed out with the reason, never hidden.
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ResolveRecordDialog } from '@/app/(dashboard)/(operations)/assets/record-dialogs';
 import type { AssetsRegisterData, RegisterAssetRow } from './assets-types';
-import { AssetFormDialog, BackFromRepairDialog, IssueDialog, RepairDialog, ReturnDialog, StoryPanel } from './assets-dialogs';
+import { AssetFormDialog, BackFromRepairDialog, FoundDialog, IssueDialog, MissingDialog, RepairDialog, RetireDialog, ReturnDialog, StoryPanel } from './assets-dialogs';
 import { DASH, Locked, StatePill, conditionLabel, cx, day, entityLabel, inr, specsLine, todayIso } from './assets-ui';
 
 export const ADMIN_ONLY = 'Admins only';
 const REGISTER_ONLY = 'HR or admins only';
 const STOCK_ONLY = 'HR or admins only';
+/** Why Retire is greyed out for an item someone holds (the server refuses it with 409 too). */
+export const RETURN_FIRST = 'Return it first';
+export const FORM_FIRST = 'On an asset form: finish or cancel it first';
 export const FORMS_LATER = 'Asset forms need the approved schema change';
 
-type Act = { kind: 'edit' | 'issue' | 'return' | 'repair' | 'back' | 'resolve' | 'story'; row: RegisterAssetRow };
+type Act = { kind: 'edit' | 'issue' | 'return' | 'repair' | 'back' | 'resolve' | 'story' | 'missing' | 'found' | 'retire'; row: RegisterAssetRow };
 
 /** The actions one row offers, in the order shown. Exported for the tests. */
 export function rowActions(row: RegisterAssetRow, can: AssetsRegisterData['can']): Array<{ kind: Act['kind']; label: string; locked?: string }> {
@@ -28,13 +31,27 @@ export function rowActions(row: RegisterAssetRow, can: AssetsRegisterData['can']
   if ((row.state === 'IN_USE' || row.state === 'WITH_LEAVER') && row.allocationId && !row.unclear) out.push({ kind: 'return', label: 'Return', locked: can.stockActions ? undefined : STOCK_ONLY });
   if (row.state === 'SPARE' || row.state === 'IN_USE') out.push({ kind: 'repair', label: 'Repair', locked: can.stockActions ? undefined : STOCK_ONLY });
   if (row.state === 'IN_REPAIR' && row.openRepairId) out.push({ kind: 'back', label: 'Back from repair', locked: can.stockActions ? undefined : STOCK_ONLY });
+  if (row.missingSince) out.push({ kind: 'found', label: 'Found', locked: can.register ? undefined : REGISTER_ONLY });
+  else out.push({ kind: 'missing', label: 'Mark missing', locked: can.register ? undefined : REGISTER_ONLY });
+  const held = !!row.allocationId || row.state === 'IN_USE' || row.state === 'WITH_LEAVER';
+  out.push({ kind: 'retire', label: 'Retire', locked: !can.register ? REGISTER_ONLY : held ? RETURN_FIRST : row.state === 'RESERVED' ? FORM_FIRST : undefined });
   return out;
+}
+
+/** The status tags beside an item's state: Damaged, and Missing since the date (both red). */
+export function statusTags(r: RegisterAssetRow): string[] {
+  const t: string[] = [];
+  if (r.condition === 'DAMAGED') t.push('Damaged');
+  if (r.missingSince) t.push(`Missing since ${day(r.missingSince)}`);
+  return t;
 }
 
 /** Why an item needs attention, in the design's small tags (red = act soon). */
 function whyTags(r: RegisterAssetRow): Array<[string, boolean]> {
   const w: Array<[string, boolean]> = [];
+  if (r.missingSince) w.push([`Missing since ${day(r.missingSince)}`, true]);
   if (r.state === 'WITH_LEAVER') w.push(['With a leaver', true]);
+  if (r.condition === 'DAMAGED') w.push(['Damaged', true]);
   if (r.state === 'IN_REPAIR') w.push(['In repair', false]);
   if (r.unclear) w.push(['Holder not linked', false]);
   if (!r.acquiredOn) w.push(['No purchase date', false]);
@@ -64,13 +81,16 @@ function ageOf(acquiredOn: string | null, today: string): string {
 }
 
 export function AssetsRegister({
-  data, view, attention, onView, onAttention, onDownload, downloading, onDone,
+  data, view, attention, retired = false, onView, onAttention, onRetired, onDownload, downloading, onDone,
 }: {
   data: AssetsRegisterData;
   view: 'asset' | 'person';
   attention: boolean;
+  /** Also show retired items (sold, lost, scrapped, returned to the vendor); only with "All items". */
+  retired?: boolean;
   onView: (v: 'asset' | 'person') => void;
   onAttention: (on: boolean) => void;
+  onRetired?: (on: boolean) => void;
   onDownload: () => void;
   downloading: boolean;
   onDone: (msg: string) => void;
@@ -140,6 +160,11 @@ export function AssetsRegister({
         <>
           <div className={cx('bar3')}>
             <Toggle label="Needs attention" value={attention ? '1' : '0'} onChange={(v) => onAttention(v === '1')} options={[['1', 'Needs attention'], ['0', 'All items']]} />
+            {!attention && onRetired && (
+              <label className={cx('sub')} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', marginLeft: 10 }}>
+                <input type="checkbox" checked={retired} onChange={(x) => onRetired(x.target.checked)} /> Show retired
+              </label>
+            )}
           </div>
           <div className={cx('tw')}>
             <table className={cx('rg')}>
@@ -162,7 +187,7 @@ export function AssetsRegister({
                       <td>{r.holder ? <>{r.holder.name}{r.unclear ? <> <span className={cx('tc')}>unclear</span></> : null}</> : DASH}</td>
                       <td>{r.holder?.department ?? DASH}</td>
                       <td className={cx('num')}>{day(r.since)}</td>
-                      <td><StatePill state={r.state} />{r.condition === 'DAMAGED' && <> <span className={cx('why', 'r')}>Damaged</span></>}</td>
+                      <td><StatePill state={r.state} status={r.status} />{statusTags(r).map((t) => <Fragment key={t}> <span className={cx('why', 'r')}>{t}</span></Fragment>)}</td>
                       <td>{conditionLabel(r.condition) ?? DASH}</td>
                       <td>{rented ? 'Rented' : 'Owned'}{rented ? (r.rent ? sub(`${inr(r.rent)} a month`) : null) : (r.cost ? sub(inr(r.cost)) : null)}</td>
                       <td>{entityLabel(r.entityName) ?? DASH}</td>
@@ -195,6 +220,9 @@ export function AssetsRegister({
       {act?.kind === 'return' && <ReturnDialog row={act.row} onClose={close} onDone={done} />}
       {act?.kind === 'repair' && <RepairDialog row={act.row} onClose={close} onDone={done} />}
       {act?.kind === 'back' && <BackFromRepairDialog row={act.row} onClose={close} onDone={done} />}
+      {act?.kind === 'missing' && <MissingDialog row={act.row} onClose={close} onDone={done} />}
+      {act?.kind === 'found' && <FoundDialog row={act.row} onClose={close} onDone={done} />}
+      {act?.kind === 'retire' && <RetireDialog row={act.row} onClose={close} onDone={done} />}
       {act?.kind === 'resolve' && act.row.allocationId && (
         <ResolveRecordDialog
           row={{

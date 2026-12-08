@@ -174,7 +174,7 @@ describe('AssetsService allocation lifecycle', () => {
     prisma.companyAsset = { findUnique: jest.fn().mockResolvedValue({ assetCode: 'L-02', status: 'RETURNED_TO_VENDOR' }) };
 
     await expect(service.createAllocation(actor, { assetId: 'asset-2', employeeName: 'Asha Rao', fromDate: '2026-11-16' }))
-      .rejects.toThrow('L-02 is no longer with the company (returned to the vendor or scrapped).');
+      .rejects.toThrow('L-02 is no longer with the company (returned to the vendor, scrapped, sold or lost).');
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });
