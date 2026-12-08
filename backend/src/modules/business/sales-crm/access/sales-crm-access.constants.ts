@@ -73,6 +73,7 @@ export const SALES_CRM_ACTIONS = [
   // Unified Sales Analytics Dashboard (2026-11-25): the report sections beyond the Dashboard overview, and their export.
   // Held by role only (DASHBOARD_ROLE_ACTIONS); a function or an ALLOW override never hands them out.
   'dashboard.analytics.view',
+  'dashboard.reports.view',
   'dashboard.data_health.view',
   'dashboard.revenue.view',
   'dashboard.export',
@@ -155,9 +156,9 @@ export const ROLE_BASELINE_ACTIONS: Record<string, readonly SalesCrmAction[]> = 
     'leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.bulk', 'leads.activity.create', 'followups.manage',
     'requirements.manage', 'deals.work', 'deals.amount.view', 'requirements.budget.view', 'sourcing.trainer_budget.view',
     'clients.view', 'trainers.view', 'database.view', 'analytics.view', 'crm.audit.view',
-    'dashboard.analytics.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
+    'dashboard.analytics.view', 'dashboard.reports.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
   ],
-  TEAM_LEAD: ['deals.amount.view', 'dashboard.analytics.view', 'dashboard.export'],
+  TEAM_LEAD: ['trainers.view', 'deals.amount.view', 'dashboard.analytics.view', 'dashboard.export'],
 };
 
 /**
@@ -167,6 +168,7 @@ export const ROLE_BASELINE_ACTIONS: Record<string, readonly SalesCrmAction[]> = 
  */
 export const DASHBOARD_ROLE_ACTIONS: Readonly<Partial<Record<SalesCrmAction, readonly string[]>>> = {
   'dashboard.analytics.view': ['TEAM_LEAD', 'MANAGER'],
+  'dashboard.reports.view': ['MANAGER'],
   'dashboard.export': ['TEAM_LEAD', 'MANAGER'],
   'dashboard.data_health.view': ['MANAGER'],
   'dashboard.revenue.view': ['MANAGER'],

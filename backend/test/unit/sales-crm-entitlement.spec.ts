@@ -34,6 +34,21 @@ function profile(over: Partial<EntitlementProfileInput> = {}): EntitlementProfil
 }
 
 const CTX = { managedDepartmentIds: [], ledTeamIds: [] };
+
+describe('Dashboard report and Trainer tab role access', () => {
+  it.each(['MANAGER', 'ADMIN', 'SUPER_ADMIN'])('%s can open Analytics and Reports and Trainers', role => {
+    expect(actionsFor(role, [])).toEqual(expect.arrayContaining(['dashboard.reports.view', 'trainers.view']));
+  });
+  it('Team Lead can read Trainers and their team dashboard, but cannot open Analytics and Reports', () => {
+    const actions = actionsFor('TEAM_LEAD', []);
+    expect(actions).toEqual(expect.arrayContaining(['trainers.view', 'dashboard.analytics.view']));
+    expect(actions).not.toContain('trainers.manage');
+    expect(actions).not.toContain('dashboard.reports.view');
+  });
+  it.each(['EMPLOYEE', 'INTERN', 'TEAM_LEAD'])('%s cannot acquire manager reports through an override', role => {
+    expect(actionsFor(role, [], [{ action: 'dashboard.reports.view', effect: 'ALLOW' }])).not.toContain('dashboard.reports.view');
+  });
+});
 const evalFor = (u: EntitlementUserInput, p?: EntitlementProfileInput | null, ctx = CTX, now = NOW) => evaluateSalesCrmEntitlement(u, p ?? null, ctx, now);
 
 describe('Sales CRM entitlement — workspace access', () => {

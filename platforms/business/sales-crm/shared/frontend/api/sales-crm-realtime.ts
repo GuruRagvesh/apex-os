@@ -49,7 +49,7 @@ export const SALES_CRM_TOPIC_RESOURCES: Readonly<Record<string, readonly string[
   deals: ['deals'],
   clients: ['clients', 'client', 'client-contacts'],
   trainers: ['trainers', 'trainer'],
-  dashboard: ['dashboard'],
+  dashboard: ['dashboard', 'team-dashboard'],
   analytics: ['analytics'],
   settings: ['settings', 'lead-columns'],
   audit: ['audit'],
@@ -197,6 +197,7 @@ export function createSalesCrmRealtime(options: SalesCrmRealtimeOptions): SalesC
 export const SALES_CRM_SAFE_PATHS: readonly string[] = [
   '/sales-crm',
   '/sales-crm/dashboard',
+  '/sales-crm/analytics',
   '/sales-crm/leads',
   '/sales-crm/requirements-sourcing',
   '/sales-crm/deals',

@@ -45,6 +45,7 @@ export default function RecordsDialog({ request, params, userId, canOpenLeads, o
       title={request.title}
       subtitle={query.data ? (query.data.total > rows.length ? `Showing ${rows.length} of ${query.data.total}` : `${query.data.total} record${query.data.total === 1 ? "" : "s"}`) : "Loading…"}
       onClose={onClose}
+      kind="info"
       requiredAction="crm.workspace.open"
       className={styles.recordsDialog}
       footer={<button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={onClose}>Close</button>}

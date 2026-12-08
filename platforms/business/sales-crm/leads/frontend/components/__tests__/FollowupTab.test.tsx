@@ -272,7 +272,7 @@ describe("FollowupTab: edit, reschedule and delete are for the function the serv
 describe("FollowupTab: dialogs, focus, account switch and revocation", () => {
   beforeEach(() => { mockApi.list.mockResolvedValue([followupRow()]); });
 
-  it("moves focus into the dialog, Escape closes it, and focus returns to the button that opened it", async () => {
+  it("moves focus into the dialog, Escape keeps it open, × closes it, and focus returns to the button that opened it", async () => {
     const user = userEvent.setup();
     renderWithQuery(<FollowupTab lead={makeLead()} onUpdate={jest.fn()} />);
     const opener = await screen.findByRole("button", { name: /Complete/ });
@@ -280,7 +280,10 @@ describe("FollowupTab: dialogs, focus, account switch and revocation", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog.contains(document.activeElement)).toBe(true);
+    // A form dialog keeps what was typed: Escape does nothing, only × or Cancel close it.
     await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });

@@ -24,4 +24,15 @@ describe("lead filter address helpers", () => {
     expect(sameLeadSelection(parseLeadFilters(new URLSearchParams("owner=u1")), { filters: { owner: "u1" }, overdueOnly: false })).toBe(true);
     expect(sameLeadSelection(EMPTY_LEAD_SELECTION, parseLeadFilters(new URLSearchParams("overdue=1")))).toBe(false);
   });
+  it("reads the team Dashboard drill-through keys only when well formed, and writes them back", () => {
+    const params = new URLSearchParams("inScope=1&createdFrom=2026-12-01&createdTo=2026-12-07&overdueFollowups=1&kpi=active");
+    const selection = parseLeadFilters(params);
+    expect(selection.filters).toMatchObject({ inScope: true, createdFrom: "2026-12-01", createdTo: "2026-12-07", overdueFollowups: true, kpi: "active" });
+    expect(Object.fromEntries(writeLeadFilters(new URLSearchParams(), selection))).toEqual({ inScope: "1", createdFrom: "2026-12-01", createdTo: "2026-12-07", overdueFollowups: "1", kpi: "active" });
+    const bad = parseLeadFilters(new URLSearchParams("inScope=yes&createdFrom=2026-12-07&createdTo=2026-12-01&overdueFollowups=true"));
+    expect(bad.filters.inScope).toBeUndefined();
+    expect(bad.filters.createdFrom).toBeUndefined();
+    expect(bad.filters.overdueFollowups).toBeUndefined();
+    expect(parseLeadFilters(new URLSearchParams("createdFrom=2026-12-01")).filters.createdFrom).toBeUndefined();
+  });
 });

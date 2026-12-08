@@ -66,9 +66,10 @@ function chain(options: { recipients?: string[]; popup?: boolean | Error; gatewa
   };
   const audits: any[] = [];
   const audit = { record: jest.fn(async (input: any) => { audits.push(input); return { id: `audit-${audits.length}` }; }) };
-  const recipients = { resolve: jest.fn(async () => options.recipients ?? ['recipient-1', 'recipient-2']) };
+  const recipients = { dashboardObservers: jest.fn(async () => []), resolve: jest.fn(async () => options.recipients ?? ['recipient-1', 'recipient-2']) };
   const notifications = new SalesCrmNotificationService(new SalesCrmRealtimeService(gateway as any), notificationEvents as any);
-  const events = new SalesCrmEventsService(audit as any, recipients as any, notifications);
+  const prisma = {}; // The observer lookup itself is mocked; this only enables the after-commit refresh.
+  const events = new SalesCrmEventsService(audit as any, recipients as any, notifications, prisma as any);
   const tx: any = {
     salesCrmNotification: { upsert: jest.fn(async ({ create }: any) => ({ id: `crm-${create.targetUserId}`, ...create })) },
     notification: { upsert: jest.fn(async ({ create }: any) => ({ id: `apex-${create.userId}`, ...create })) },
@@ -148,6 +149,30 @@ describe('WP-20 S1 safe realtime envelope', () => {
   });
 
   describe('B-U4 no sensitive values', () => {
+    it('adds a single silent observer refresh after commit without making a notification row', async () => {
+      const c = chain();
+      c.recipients.dashboardObservers.mockResolvedValue(['manager', 'manager', SENTINEL.actorId] as never);
+      const envelopes = await c.events.record(c.tx, sentinelInput('lead.activity_added'));
+      // Nothing is looked up inside the write transaction (s19: the lookup held the connection past Prisma's 5 s limit).
+      expect(c.recipients.dashboardObservers).not.toHaveBeenCalled();
+      expect(envelopes.filter(e => e.userId === 'manager')).toEqual([]);
+      expect(c.tx.notification.upsert).not.toHaveBeenCalled();
+      expect(c.gateway.emitSalesCrmChanged).not.toHaveBeenCalled();
+      await c.events.deliverAfterCommit(envelopes);
+      expect(c.recipients.dashboardObservers).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: 'lead.activity_added' }));
+      expect((c.recipients.dashboardObservers.mock.calls as unknown as unknown[][])[0][0]).not.toBe(c.tx);
+      const managers = c.emitted.filter(e => e.userId === 'manager');
+      expect(managers).toHaveLength(1);
+      // The actor already has an envelope for this event, so no second refresh.
+      expect(c.emitted.filter(e => e.userId === SENTINEL.actorId)).toHaveLength(1);
+    });
+
+    it('a failing observer lookup after commit is logged, never thrown', async () => {
+      const c = chain();
+      c.recipients.dashboardObservers.mockRejectedValue(new Error('pool exhausted') as never);
+      const envelopes = await c.events.record(c.tx, sentinelInput('lead.activity_added'));
+      await expect(c.events.deliverAfterCommit(envelopes)).resolves.toBeUndefined();
+    });
     it('no sentinel title, message, name, company, contact, money, file name, URL, entity or actor id reaches any payload', async () => {
       const payloads: any[] = [];
       const allEnvelopes: any[] = [];

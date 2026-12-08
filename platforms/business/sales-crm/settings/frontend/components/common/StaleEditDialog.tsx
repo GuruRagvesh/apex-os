@@ -20,6 +20,7 @@ export default function StaleEditDialog({ id, what, requiredAction, onReload, on
     <CrmDialog
       id={id}
       title={`${what} changed`}
+      kind="confirm"
       onClose={onKeepEditing}
       requiredAction={requiredAction}
       footer={

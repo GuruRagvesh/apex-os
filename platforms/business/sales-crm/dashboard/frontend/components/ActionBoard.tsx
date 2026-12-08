@@ -251,6 +251,7 @@ export function ActionListDialog({ category, filters, userId, removed, count, ca
   return (
     <CrmDialog
       id="action-board-all"
+      kind="info"
       title={label}
       subtitle={total === undefined ? "Loading…" : `${count} ${category === "requirements" ? "from the last 7 days" : "today"} · Asia/Kolkata`}
       onClose={onClose}

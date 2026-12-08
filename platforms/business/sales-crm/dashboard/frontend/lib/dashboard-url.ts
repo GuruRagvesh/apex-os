@@ -203,12 +203,41 @@ export const REQUIREMENTS_HREF = "/sales-crm/requirements-sourcing";
 
 const LEGACY_VIEW_SECTION: Record<string, DashboardTab> = { overview: "overview", managers: "leads-followup", lifecycle: "leads-followup" };
 
-/** Where an old `/sales-crm/analytics` address goes: the closest allowed Dashboard section, with only a valid date pair kept. */
-export function legacyAnalyticsTarget(params: ParamsLike, access: { sections: readonly DashboardTab[]; filters: boolean }): string {
-  const wanted = LEGACY_VIEW_SECTION[params.get("view") ?? ""] ?? "dashboard";
-  const section = access.sections.includes(wanted) ? wanted : access.sections[0] ?? "dashboard";
-  const out = new URLSearchParams({ section });
+/** The Analytics and Reports pages (2026-12-07): one address per report section, under /sales-crm/analytics. */
+export const ANALYTICS_SECTION_PATHS = ["overview", "leads-followup", "activity", "requirements-clients", "revenue", "trainers"] as const satisfies readonly DashboardTab[];
+export type AnalyticsSectionPath = (typeof ANALYTICS_SECTION_PATHS)[number];
+export const isAnalyticsSectionPath = (value: string | null | undefined): value is AnalyticsSectionPath => (ANALYTICS_SECTION_PATHS as readonly string[]).includes(value ?? "");
+export const analyticsSectionHref = (section: AnalyticsSectionPath, query = "") => `/sales-crm/analytics/${section}${query ? `?${query}` : ""}`;
+
+/** Old Dashboard section keys and the Analytics page that replaced each. `data-health` has no page of its own: it opens Overview. */
+const LEGACY_DASHBOARD_SECTION: Record<string, AnalyticsSectionPath> = {
+  overview: "overview", "leads-followup": "leads-followup", activity: "activity", "requirements-clients": "requirements-clients",
+  revenue: "revenue", trainers: "trainers", leads: "leads-followup", "follow-up": "leads-followup", "data-health": "overview",
+};
+
+/**
+ * Where an old `/sales-crm/dashboard?section=<analytics section>` link goes (2026-12-07): the matching Analytics page, keeping only the
+ * well-formed filters and view keys that page reads. Returns null for `section=dashboard` or no section (the Dashboard itself). The
+ * Analytics page never redirects back to the Dashboard (a section the person may not open shows the forbidden notice there), so this
+ * can never loop. The server checks every kept filter again.
+ */
+export function legacyDashboardSectionTarget(params: ParamsLike): string | null {
+  const target = LEGACY_DASHBOARD_SECTION[params.get("section") ?? ""];
+  if (!target) return null;
+  const out = writeDashboardParams(new URLSearchParams(), { filters: parseFilters(params, true), groupBy: parseGroupBy(params) ?? null });
+  const view = writeView(new URLSearchParams(), parseView(params));
+  for (const [key, value] of view) out.set(key, value);
+  for (const [visual, value] of Object.entries(parseVisualGroupings(params)) as Array<[GroupedVisual, DashboardGroupBy]>) out.set(VISUAL_GROUP_KEYS[visual], value);
+  return analyticsSectionHref(target, out.toString());
+}
+
+/** Where an old `/sales-crm/analytics?view=…` address goes: the matching Analytics page (with a valid From / To kept), or null to stay on the catalogue. */
+export function legacyAnalyticsTarget(params: ParamsLike): string | null {
+  const view = params.get("view");
+  if (!view) return null;
+  const wanted = (LEGACY_VIEW_SECTION[view] ?? "overview") as AnalyticsSectionPath;
+  const out = new URLSearchParams();
   const from = params.get("from") ?? "", to = params.get("to") ?? "";
-  if (access.filters && DATE.test(from) && DATE.test(to) && from <= to) { out.set("from", from); out.set("to", to); }
-  return `/sales-crm/dashboard?${out.toString()}`;
+  if (DATE.test(from) && DATE.test(to) && from <= to) { out.set("from", from); out.set("to", to); }
+  return analyticsSectionHref(wanted, out.toString());
 }

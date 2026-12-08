@@ -29,6 +29,7 @@ import {
   Moon,
   Menu,
   LayoutDashboard,
+  BarChart3,
   Target,
   ClipboardList,
   Handshake,
@@ -56,6 +57,7 @@ export const locationErrorMessage = (code?: number) => {
 
 const PAGE_ICONS: Record<string, LucideIcon> = {
   '/sales-crm/dashboard': LayoutDashboard,
+  '/sales-crm/analytics': BarChart3,
   '/sales-crm/leads': Target,
   '/sales-crm/requirements-sourcing': ClipboardList,
   '/sales-crm/deals': Handshake,
@@ -67,6 +69,7 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
 
 const PAGE_LABELS: Record<string, string> = {
   '/sales-crm/dashboard': 'Dashboard',
+  '/sales-crm/analytics': 'Analytics and Reports',
   '/sales-crm/leads': 'Leads',
   '/sales-crm/requirements-sourcing': 'Requirements & Sourcing',
   '/sales-crm/deals': 'Deals',
@@ -97,6 +100,9 @@ const SEARCH_PLACEHOLDERS: Record<string, string> = {
 };
 
 /** A visible shell search must drive a real filter. Unsupported and detail pages return null and render no fake control. */
+/** Why Dark is unavailable while the TechnoEdge Green palette is on. */
+export const GREEN_NO_DARK_REASON = 'Green is set in Apex Settings and has no dark version';
+
 export function shellSearchTarget(pathname: string): string | null {
   if (pathname === '/sales-crm' || pathname === '/sales-crm/dashboard') return '/sales-crm/leads';
   return Object.prototype.hasOwnProperty.call(SEARCH_PLACEHOLDERS, pathname) ? pathname : null;
@@ -118,7 +124,10 @@ interface TopbarProps {
 
 export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId = 'sales-crm-sidebar', notificationBell = null }: TopbarProps) {
   const { user, logout } = useAuth();
-  const { theme, setTheme } = useTheme();
+  const { theme, palette, setTheme } = useTheme();
+  // TechnoEdge Green (chosen in Apex Settings) is light-only: while it is on, Dark is unavailable and says why.
+  const greenOn = palette === 'green';
+  const greenReasonId = useId();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -376,14 +385,30 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
           </button>
         )}
 
-        <button
-          className={shell['topbar-theme-toggle']}
-          aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
-          title={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
-          onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-        >
-          {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
-        </button>
+        {greenOn ? (
+          // Kept focusable (aria-disabled, not disabled) so the reason is reachable by hover, focus and screen readers.
+          <button
+            type="button"
+            className={shell['topbar-theme-toggle']}
+            aria-label="Switch to dark theme"
+            aria-disabled="true"
+            aria-describedby={greenReasonId}
+            title={GREEN_NO_DARK_REASON}
+            onClick={(event) => event.preventDefault()}
+          >
+            <Moon size={18} />
+            <span id={greenReasonId} className="sr-only">{GREEN_NO_DARK_REASON}</span>
+          </button>
+        ) : (
+          <button
+            className={shell['topbar-theme-toggle']}
+            aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+            title={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+          >
+            {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+          </button>
+        )}
 
         {/* The shared notification bell (supplied by the app layer, where the mock bell used to be). */}
         {notificationBell}
@@ -437,10 +462,25 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
                   <button type="button" className={`${ui['ui-btn']} ${ui['ui-btn-sm']} ${theme === 'light' ? ui['ui-btn-primary'] : ui['ui-btn-secondary']}`} onClick={() => setTheme('light')} aria-pressed={theme === 'light'}>
                     <Sun size={16} aria-hidden="true" /> Light
                   </button>
-                  <button type="button" className={`${ui['ui-btn']} ${ui['ui-btn-sm']} ${theme === 'dark' ? ui['ui-btn-primary'] : ui['ui-btn-secondary']}`} onClick={() => setTheme('dark')} aria-pressed={theme === 'dark'}>
+                  <button
+                    type="button"
+                    className={`${ui['ui-btn']} ${ui['ui-btn-sm']} ${theme === 'dark' ? ui['ui-btn-primary'] : ui['ui-btn-secondary']}`}
+                    onClick={() => setTheme('dark')}
+                    aria-pressed={theme === 'dark'}
+                    disabled={greenOn}
+                    aria-describedby={greenOn ? `${greenReasonId}-menu` : undefined}
+                  >
                     <Moon size={16} aria-hidden="true" /> Dark
                   </button>
                 </div>
+                {greenOn && (
+                  <p id={`${greenReasonId}-menu`} className={shell['topbar-account-palette-note']}>
+                    {GREEN_NO_DARK_REASON}.{' '}
+                    <a href="/settings?tab=appearance" onClick={(event) => { event.preventDefault(); closeProfile(false); router.push('/settings?tab=appearance'); }}>
+                      Open Display &amp; theme
+                    </a>
+                  </p>
+                )}
               </div>
 
               <div id={menuId} role="menu" aria-label="Account" onKeyDown={onMenuKeyDown} className={shell['topbar-account-actions']}>

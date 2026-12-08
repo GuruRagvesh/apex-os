@@ -432,9 +432,12 @@ export default function LeadList({
 
     return createPortal(
       <div className={styles["lead-action-popover"]} ref={menuRef} role="group" aria-label="Lead actions" onKeyDown={handleMenuKeys}>
+        {/* Why Email and Call are unavailable, as visible text (a title alone is not shown to touch or keyboard users). */}
+        {!hasContact && <p id={`lead-${lead.id}-contact-hidden`} className={styles["lead-action-reason"]}>Contact details are hidden for you</p>}
         <button
           className={styles["lead-action-item"]}
           disabled={!hasContact}
+          aria-describedby={hasContact ? undefined : `lead-${lead.id}-contact-hidden`}
           onClick={(e) => {
             e.stopPropagation();
             if (hasContact) handleEmail(lead);
@@ -447,6 +450,7 @@ export default function LeadList({
         <button
           className={styles["lead-action-item"]}
           disabled={!hasContact}
+          aria-describedby={hasContact ? undefined : `lead-${lead.id}-contact-hidden`}
           onClick={(e) => {
             e.stopPropagation();
             if (hasContact) handleCall(lead);

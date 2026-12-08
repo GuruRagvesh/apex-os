@@ -102,6 +102,11 @@ function rowMatchesFilters(row: Row | null, userId: string, filters: Record<stri
     const created = new Date(String(row.createdAt ?? row.createdDate ?? ""));
     if (!Number.isFinite(created.getTime()) || created.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) !== filters.createdOn) return false;
   }
+  if (filters.createdFrom && filters.createdTo) {
+    const created = new Date(String(row.createdAt ?? row.createdDate ?? ""));
+    const day = Number.isFinite(created.getTime()) ? created.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "";
+    if (!day || day < filters.createdFrom || day > filters.createdTo) return false;
+  }
   if (filters.search) {
     const term = String(filters.search).trim().toLowerCase();
     const text = [row.company, row.poc, row.location, row.email, row.phone, row.alternatePhone].filter(Boolean).join(" ").toLowerCase();

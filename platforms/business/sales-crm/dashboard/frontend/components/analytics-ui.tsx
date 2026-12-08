@@ -29,7 +29,7 @@ export function KpiStrip({ items, label, layout = "default" }: { items: KpiItem[
   return <InHero><KpiCards items={items} label={label} layout={layout} /></InHero>;
 }
 
-function KpiCards({ items, label, layout }: { items: KpiItem[]; label: string; layout: KpiLayout }) {
+export function KpiCards({ items, label, layout }: { items: KpiItem[]; label: string; layout: KpiLayout }) {
   return (
     <section className={`${styles.kpis} ${LAYOUT_CLASS[layout] ?? ""}`} aria-label={label}>
       {items.map((item) => {

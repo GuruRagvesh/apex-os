@@ -16,7 +16,15 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
  * A side drawer over the Dashboard that shows one requirement with the existing requirement view, so the person acts on it without leaving
  * the Dashboard (no navigation, the address does not change). role="dialog" + aria-modal; focus moves in, Tab stays inside, Escape or the
  * close button closes it and focus returns to the row that opened it. The requirement's own dialogs (edit, note, upload…) open above it.
+ *
+ * An information pop-up (the spec's "info" kind): a press outside, Escape or × closes it. It is drawn inside the CRM root (like the Leads
+ * row menu), not on <body>: the CRM's tokens and its Night Blue / Green theme live on that root, and outside it the drawer had no surface.
  */
+/** The CRM root (it carries data-salescrm-theme and every CRM token); <body> only in an isolated render without one. */
+export function drawerRoot(): HTMLElement {
+  return document.querySelector<HTMLElement>("[data-salescrm-theme]") ?? document.body;
+}
+
 export default function RequirementDrawer({ requirementId, summary, onClose }: { requirementId: string; summary: string; onClose: () => void }) {
   const panel = useRef<HTMLDivElement>(null);
 
@@ -50,7 +58,7 @@ export default function RequirementDrawer({ requirementId, summary, onClose }: {
 
   if (typeof document === "undefined") return null;
   return createPortal(
-    <div className={styles.drawerOverlay} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className={styles.drawerOverlay} data-dialog-kind="info" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div ref={panel} role="dialog" aria-modal="true" aria-labelledby="dashboard-requirement-title" tabIndex={-1} className={styles.drawer} onKeyDown={onKeyDown}>
         <div className={styles.drawerHead}>
           <div>
@@ -68,6 +76,6 @@ export default function RequirementDrawer({ requirementId, summary, onClose }: {
         </div>
       </div>
     </div>,
-    document.body,
+    drawerRoot(),
   );
 }

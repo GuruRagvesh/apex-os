@@ -45,6 +45,29 @@ export function kolkataDayRange(day: string): { gte: Date; lt: Date } | null {
 /** Nothing matches: the shape every builder returns when it must fail closed. */
 export const NO_RECORDS = { id: { in: [] as string[] } };
 
+/** Follow-up statuses that end a follow-up: anything else is still incomplete. */
+export const CLOSED_FOLLOWUP_STATUSES = ['Completed', 'Cancelled', 'Canceled'] as const;
+/** The CRM's follow-up overdue grace (FOLLOWUP_OVERDUE_GRACE_MS in sales-crm/followups/followup-logic.ts, 5 minutes). */
+const OVERDUE_GRACE_MS = 5 * 60_000;
+
+/**
+ * The ONE "lead with an overdue follow-up" rule shared by the team Dashboard's Overdue Follow-ups card and the Leads page filter it
+ * opens (`overdueFollowups=1`), so the card and the list always agree. A lead counts once however many overdue follow-ups it has.
+ * Overdue = still incomplete (not Completed / Cancelled, no completion time) and due before now minus the 5-minute grace.
+ * Recommended-but-unconfirmed interpretation (2026-12-07): see CRM-SPLIT-INVENTORY.md.
+ */
+export function overdueFollowupLeadCondition(now: Date) {
+  return {
+    followups: {
+      some: {
+        status: { notIn: [...CLOSED_FOLLOWUP_STATUSES] },
+        completedAt: null,
+        dueAt: { lt: new Date(now.getTime() - OVERDUE_GRACE_MS) },
+      },
+    },
+  };
+}
+
 /** Former-owner grants still in force for this user (source LeadAccessGrant: revokedAt null). */
 export function activeGrantLeadIds(grants: LeadAccessGrantRecord[], userId: string, now: Date): string[] {
   return [...new Set(grants
@@ -156,6 +179,8 @@ export class SalesAccessService {
   async buildLeadReadWhereForUser(filters: any = {}, user?: any): Promise<any> {
     const entitlement = this.entitlementFor(user);
     if (!entitlement || !(entitlement.actions ?? []).includes('leads.view')) return NO_RECORDS;
+    // Team Dashboard drill-through: the same operational scope the Dashboard counts in (no former-owner grants).
+    if (filters.inScope) return this.andWhere(this.buildFilterWhere(filters, user), await this.buildScope(user, false), { deletedAt: null });
     return this.andWhere(this.buildFilterWhere(filters, user), { deletedAt: null });
   }
 
@@ -306,6 +331,8 @@ export class SalesAccessService {
       where.ownerId = user.id;
       where.followups = { some: { status: 'Pending', dueAt: { lte: new Date(Date.now() - 5 * 60_000) } } };
     }
+    // Team Dashboard "Overdue Follow-ups" drill-through: the card's own predicate, any owner (scope comes from `inScope`).
+    if (filters.overdueFollowups && !filters.overdueOnly) Object.assign(where, overdueFollowupLeadCondition(new Date()));
     if (filters.leadStage) where.leadStage = filters.leadStage;
     // A funnel group (several exact stages); ignored when a single stage is also chosen.
     if (!filters.leadStage && Array.isArray(filters.leadStages) && filters.leadStages.length) where.leadStage = { in: filters.leadStages };
@@ -320,6 +347,12 @@ export class SalesAccessService {
       const day = kolkataDayRange(String(filters.createdOn));
       if (day) where.createdAt = day;
       else where.id = { in: [] }; // not a real calendar day: nothing matches
+    } else if (filters.createdFrom || filters.createdTo) {
+      // Inclusive local days [createdFrom, createdTo] in Asia/Kolkata: from the start of createdFrom to the start of the day after createdTo.
+      const first = kolkataDayRange(String(filters.createdFrom ?? filters.createdTo));
+      const last = kolkataDayRange(String(filters.createdTo ?? filters.createdFrom));
+      if (first && last && first.gte <= last.gte) where.createdAt = { gte: first.gte, lt: last.lt };
+      else where.id = { in: [] }; // not real days, or reversed: nothing matches
     } else if (filters.dateFrom || filters.dateTo) {
       where.createdAt = {};
       if (filters.dateFrom) where.createdAt.gte = new Date(filters.dateFrom);

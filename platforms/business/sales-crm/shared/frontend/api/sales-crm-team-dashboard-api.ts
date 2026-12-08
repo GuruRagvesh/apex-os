@@ -1,0 +1,103 @@
+// Sales CRM — team Dashboard and Analytics reports HTTP API (2026-12-07): `/api/sales-crm/dashboard/team*` and
+// `/api/sales-crm/analytics/reports*`. The server decides scope, people, every figure and every record; nothing is widened here.
+
+import { api, unwrap as r } from '@apex/shared-auth';
+
+/** The shared filter bar: Date (preset + its date / from / to), Person, Stage, Source. */
+export interface TeamFilterParams {
+  datePreset?: string;
+  date?: string;
+  from?: string;
+  to?: string;
+  personId?: string;
+  stage?: string;
+  source?: string;
+}
+
+export type TeamPanelId = 'leads-by-person' | 'funnel' | 'calls-by-person' | 'new-leads' | 'stage-changes' | 'activities';
+
+export type ResolvedRange =
+  | { status: 'ok'; preset: string; label: string; from: string; to: string; toExclusive: string; timezone: string }
+  | { status: 'pending'; preset: string; label: string; timezone: string; message: string };
+
+export interface TeamFilterOptions {
+  scopeLevel: string;
+  people: Array<{ id: string; name: string }>;
+  stages: string[];
+  sources: string[];
+  datePresets: Array<{ key: string; label: string }>;
+}
+
+export interface PersonRow { personId: string | null; personName: string; inScopeDirectory: boolean; count: number; leads?: number; extra?: Record<string, number> }
+
+export interface KpiCard { value: number | null; drill: Record<string, string> | null; confirmed: boolean; period?: string; pending?: boolean }
+
+export interface TeamDashboardResponse {
+  snapshotAt: string;
+  scopeLevel: string;
+  range: ResolvedRange;
+  filters: { date: string; person: string | null; stage: string | null; source: string | null };
+  kpis: { totalLeads: KpiCard; activeLeads: KpiCard; newLeads: KpiCard; overdueFollowups: KpiCard };
+  panels: null | {
+    leadsByPerson: { basis: string; rows: PersonRow[]; total: number };
+    funnel: { basis: string; rows: Array<{ stage: string; leads: number; configured: boolean }> };
+    callsByPerson: { basis: string; rows: PersonRow[]; done: number; planned: number };
+    newLeads: { basis: string; total: number; rows: Array<Record<string, string>>; byCreator: Array<{ personId: string | null; personName: string; count: number }> };
+    stageChanges: { basis: string; rows: PersonRow[]; total: number };
+    activities: { basis: string; rows: PersonRow[]; total: number; leads: number; label: string };
+  };
+}
+
+export interface TeamRecordsResponse {
+  panel: TeamPanelId;
+  status: 'ok' | 'pending';
+  range: ResolvedRange;
+  total: number;
+  offset?: number;
+  pageSize?: number;
+  label?: string;
+  done?: number;
+  planned?: number;
+  pending?: number;
+  records: Array<Record<string, string | number | null>>;
+}
+
+export interface ReportDefinition { slug: string; title: string; definition: string; dateBasis: string; person: string; status: 'ready' | 'partial' | 'pending'; openQuestions: string[] }
+
+export interface ReportResponse {
+  report: ReportDefinition;
+  status: 'ok' | 'partial' | 'pending' | 'date-pending';
+  snapshotAt: string;
+  scopeLevel: string;
+  range: ResolvedRange;
+  filters: { date: string; person: string | null; stage: string | null; source: string | null };
+  dateApplied?: boolean;
+  basis?: 'scheduled' | 'completed' | 'overdue';
+  summary?: Record<string, number | string>;
+  total?: number;
+  offset?: number;
+  pageSize?: number;
+  records?: Array<Record<string, string | number | null>>;
+  byPerson?: PersonRow[];
+  byType?: Array<{ type: string; count: number; leads: number }>;
+  byTransition?: Array<{ transition: string; count: number; leads: number }>;
+  byCreator?: Array<{ personId: string | null; personName: string; count: number }>;
+  byStage?: Array<{ stage: string; leads: number; configured: boolean; percent: number }>;
+  byGroup?: Array<{ group: string; meaning: string; stages: string[]; leads: number }>;
+  bySource?: Array<{ source: string; leads: number }>;
+  pendingMeasures?: string[];
+}
+
+/** Only the keys that hold a value are sent. */
+function clean(params: Record<string, unknown>): Record<string, string> {
+  return Object.fromEntries(Object.entries(params).filter(([, value]) => (typeof value === 'string' && value !== '') || typeof value === 'number').map(([k, v]) => [k, String(v)]));
+}
+
+export const salesCrmTeamDashboardApi = {
+  options: (signal?: AbortSignal) => r<TeamFilterOptions>(api.get('/sales-crm/dashboard/team/options', { signal })),
+  dashboard: (params: TeamFilterParams, signal?: AbortSignal) => r<TeamDashboardResponse>(api.get('/sales-crm/dashboard/team', { params: clean({ ...params }), signal })),
+  records: (panel: TeamPanelId, params: TeamFilterParams & { subjectId?: string; subjectStage?: string; offset?: number }, signal?: AbortSignal) =>
+    r<TeamRecordsResponse>(api.get(`/sales-crm/dashboard/team/records/${encodeURIComponent(panel)}`, { params: clean({ ...params }), signal })),
+  report: (slug: string, params: TeamFilterParams & { basis?: string; offset?: number }, signal?: AbortSignal) =>
+    r<ReportResponse>(api.get(`/sales-crm/analytics/reports/${encodeURIComponent(slug)}`, { params: clean({ ...params }), signal })),
+};
