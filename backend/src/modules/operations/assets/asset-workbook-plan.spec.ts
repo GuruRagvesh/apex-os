@@ -11,8 +11,8 @@ const m = (over: Partial<MasterRow>): MasterRow => ({ code: 'L-01', person: 'Ash
 describe('asset holder matching', () => {
   const people = [
     { id: 'u1', name: 'Aniket Phapale' },
-    { id: 'admin', name: 'Shubham Suryawanshi', role: { name: 'ADMIN' } },
-    { id: 'mgr', name: 'Shubham Suryawanshi', role: { name: 'MANAGER' } },
+    { id: 'admin', name: 'Hema Testname', role: { name: 'ADMIN' } },
+    { id: 'mgr', name: 'Hema Testname', role: { name: 'MANAGER' } },
     { id: 'u3', name: 'Irfan' },
   ];
 
@@ -22,7 +22,7 @@ describe('asset holder matching', () => {
   });
 
   it('picks the admin login when one person has two accounts', () => {
-    expect(pickAccount(sureMatches('Shubham Suryawanshi', people))?.id).toBe('admin');
+    expect(pickAccount(sureMatches('Hema Testname', people))?.id).toBe('admin');
   });
 
   it('remembers links already made in Apex for a sheet name', () => {

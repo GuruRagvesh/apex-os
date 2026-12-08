@@ -212,8 +212,8 @@ describe('AssetsService registering new stock', () => {
   };
 
   it('lets HR (a flag, not a role) register assets', async () => {
-    const { service } = setup({ id: 'hr-1', name: 'Shubham Suryawanshi ', isActive: true, isHR: true, role: { name: 'EMPLOYEE' } });
-    await expect(service.assertCanRegister({ id: 'hr-1' })).resolves.toMatchObject({ id: 'hr-1', name: 'Shubham Suryawanshi' });
+    const { service } = setup({ id: 'hr-1', name: 'Hema Testname ', isActive: true, isHR: true, role: { name: 'EMPLOYEE' } });
+    await expect(service.assertCanRegister({ id: 'hr-1' })).resolves.toMatchObject({ id: 'hr-1', name: 'Hema Testname' });
   });
 
   it('lets admins and super admins register assets', async () => {
@@ -228,7 +228,7 @@ describe('AssetsService registering new stock', () => {
 
   it('gives a new asset the next Asset ID for its type when none is typed', async () => {
     const { prisma, service } = setup(null);
-    const row: any = await service.createAsset({ id: 'hr-1', name: 'Shubham' }, { assetTypeId: 'type-laptop', brandModel: 'Lenovo E14', ownership: 'OWNED' });
+    const row: any = await service.createAsset({ id: 'hr-1', name: 'Hema' }, { assetTypeId: 'type-laptop', brandModel: 'Lenovo E14', ownership: 'OWNED' });
     expect(row.assetCode).toBe('L-58');
     expect(prisma.companyAsset.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ assetCode: 'L-58', status: 'AVAILABLE' }) }));
   });

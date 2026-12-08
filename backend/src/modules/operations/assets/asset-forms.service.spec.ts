@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { AssetFormsService } from './asset-forms.service';
 
-const HR = { id: 'hr-1', name: 'Shubham Suryawanshi', email: 'hr@example.test', isHR: true, isActive: true, role: { name: 'EMPLOYEE' } };
+const HR = { id: 'hr-1', name: 'Hema Testname', email: 'hr@example.test', isHR: true, isActive: true, role: { name: 'EMPLOYEE' } };
 const EMPLOYEE = { id: 'emp-1', name: 'Shama', isHR: false, isActive: true, role: { name: 'INTERN' } };
 const RECIPIENT = {
   id: 'emp-1', name: 'Shama ', email: 'shama@example.test', employeeId: 'TE-21', designation: 'AI & R&D Intern',
@@ -21,7 +21,7 @@ function setup(form: any = {}) {
   const baseForm = { id: 'form-1', formCode: 'AF-1', purpose: 'ASSIGN', scope: 'MULTIPLE', status: 'SENT', recipientId: 'emp-1', recipientName: 'Shama', recipientDepartment: 'AI and R&D', sentById: 'hr-1', ...form };
   const tx = {
     user: { findUnique: jest.fn().mockResolvedValue(HR), findMany: jest.fn().mockResolvedValue([HR]) },
-    // Who issues assets (asset-issuers.ts): Shubham only, in these tests.
+    // Who issues assets (asset-issuers.ts): Hema only, in these tests.
     appSetting: { findUnique: jest.fn().mockResolvedValue({ value: { emails: ['hr@example.test'] } }) },
     companyAsset: { findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn(), findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn(), create: jest.fn().mockResolvedValue({ id: 'asset-new', assetCode: 'L-99' }) },
     assetType: { findFirst: jest.fn().mockResolvedValue({ id: 'type-laptop', codePrefix: 'L' }) },
@@ -153,12 +153,12 @@ describe('AssetFormsService.submit (assign)', () => {
 
     expect(tx.assetAllocation.create).toHaveBeenCalledWith({ data: expect.objectContaining({
       assetId: 'asset-l36', employeeId: 'emp-1', employeeName: 'Shama', fromDate: new Date('2026-11-12T00:00:00.000Z'), conditionAtIssue: 'Good',
-      hodManagerName: 'Guru Thanumoorthy', accessories: { charger: true }, remarks: expect.stringContaining('issued by Shubham Suryawanshi'),
+      hodManagerName: 'Guru Thanumoorthy', accessories: { charger: true }, remarks: expect.stringContaining('issued by Hema Testname'),
     }) });
     expect(tx.companyAsset.update).toHaveBeenCalledWith({ where: { id: 'asset-l36' }, data: { status: 'ALLOCATED', chargerIncluded: true } });
     expect(tx.assetFormItem.create).toHaveBeenCalledWith({ data: expect.objectContaining({ brandModel: 'Lenovo ThinkPad', outcome: 'ASSIGNED', active: false, allocationId: 'alloc-new' }) });
     expect(tx.assetForm.updateMany).toHaveBeenCalledWith({ where: { id: 'form-1', status: 'SENT' }, data: expect.objectContaining({
-      status: 'COMPLETED', enteredName: 'Shama Kadam', enteredEmployeeCode: 'TE-21', issuedByName: 'Shubham Suryawanshi', acknowledgementText: expect.stringContaining('I, Shama Kadam, confirm'),
+      status: 'COMPLETED', enteredName: 'Shama Kadam', enteredEmployeeCode: 'TE-21', issuedByName: 'Hema Testname', acknowledgementText: expect.stringContaining('I, Shama Kadam, confirm'),
     }) });
     expect(notifications.sendNotification).toHaveBeenCalledWith('hr-1', 'assetForm', expect.objectContaining({ message: 'Assigned: L-36.' }));
   });
@@ -210,7 +210,7 @@ describe('AssetFormsService: assets not in Apex yet', () => {
   });
   const body = (items: any[]) => ({ acknowledged: true, details: DETAILS, issuedById: 'hr-1', issuedDate: '2026-11-12', items });
   const reviewForm = (purpose: string, item: any = {}) => ({
-    id: 'form-1', formCode: 'AF-1', purpose, status: 'SUBMITTED', recipientId: 'emp-1', recipientName: 'Shama', issuedByName: 'Shubham Suryawanshi', items: [{
+    id: 'form-1', formCode: 'AF-1', purpose, status: 'SUBMITTED', recipientId: 'emp-1', recipientName: 'Shama', issuedByName: 'Hema Testname', items: [{
       id: 'i1', assetId: null, assetCode: null, unregistered: true, enteredAssetCode: 'L-99', assetTypeName: 'LAPTOP', brandModel: 'Dell Latitude',
       specification: null, serialNumber: 'DL-555', ownership: 'RENTED', entityName: 'VRN', chargerIncluded: true, outcome: 'PENDING_REVIEW',
       issueDate: new Date('2026-11-12'), returnDate: new Date('2026-11-12'), employeeCondition: 'Good', employeeRemark: null, ...item,
@@ -307,7 +307,7 @@ describe('AssetFormsService review, verify and cancel', () => {
   it('HR moves a flagged asset to the employee, closing the old assignment', async () => {
     const { tx, prisma, service } = setup();
     prisma.user.findUnique.mockResolvedValue(HR);
-    tx.assetForm.findUnique.mockResolvedValue({ id: 'form-1', formCode: 'AF-1', purpose: 'ASSIGN', status: 'SUBMITTED', recipientId: 'emp-1', recipientName: 'Shama', issuedByName: 'Shubham Suryawanshi', items: [
+    tx.assetForm.findUnique.mockResolvedValue({ id: 'form-1', formCode: 'AF-1', purpose: 'ASSIGN', status: 'SUBMITTED', recipientId: 'emp-1', recipientName: 'Shama', issuedByName: 'Hema Testname', items: [
       { id: 'i1', assetId: 'asset-l36', assetCode: 'L-36', outcome: 'PENDING_REVIEW', issueDate: new Date('2026-11-12'), employeeCondition: 'Good', chargerIncluded: true, employeeRemark: null },
       { id: 'i2', assetId: 'asset-m04', assetCode: 'M-04', outcome: 'PENDING_REVIEW', issueDate: new Date('2026-11-12'), employeeCondition: 'Good', chargerIncluded: null, employeeRemark: null },
     ] });
@@ -315,7 +315,7 @@ describe('AssetFormsService review, verify and cancel', () => {
 
     await service.review({ id: 'hr-1' }, 'form-1', { items: [{ itemId: 'i1', decision: 'ASSIGN' }, { itemId: 'i2', decision: 'REJECT', note: 'Not ours' }] });
 
-    expect(tx.assetAllocation.update).toHaveBeenCalledWith({ where: { id: 'alloc-old' }, data: expect.objectContaining({ returned: true, remarks: 'Moved to Shama by Shubham Suryawanshi via form AF-1' }) });
+    expect(tx.assetAllocation.update).toHaveBeenCalledWith({ where: { id: 'alloc-old' }, data: expect.objectContaining({ returned: true, remarks: 'Moved to Shama by Hema Testname via form AF-1' }) });
     expect(tx.assetAllocation.create).toHaveBeenCalledWith({ data: expect.objectContaining({ assetId: 'asset-l36', employeeId: 'emp-1' }) });
     expect(tx.assetFormItem.update).toHaveBeenCalledWith({ where: { id: 'i2' }, data: expect.objectContaining({ outcome: 'REJECTED' }) });
   });
@@ -360,7 +360,7 @@ describe('AssetFormsService.sendDueReminders', () => {
   const NOW = new Date('2026-11-18T04:30:00.000Z'); // 10:00 IST
   const waiting = (over: any = {}) => ({
     id: 'form-1', formCode: 'AF-1', purpose: 'ASSIGN', status: 'SENT', recipientId: 'emp-1', recipientName: 'Shama', recipientEmail: 'shama@example.test',
-    sentByName: 'Shubham', sentAt: new Date('2026-11-16T09:00:00.000Z'), emailSentAt: new Date('2026-11-16T09:00:00.000Z'), lastReminderAt: null, reminderCount: 0, ...over,
+    sentByName: 'Hema', sentAt: new Date('2026-11-16T09:00:00.000Z'), emailSentAt: new Date('2026-11-16T09:00:00.000Z'), lastReminderAt: null, reminderCount: 0, ...over,
   });
   function reminders(forms: any[], emailed = true) {
     const { prisma, email, notifications, service } = setup();
