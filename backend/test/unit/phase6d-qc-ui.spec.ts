@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { createHash } from 'crypto';
 
-// Phase 6D QC (ApexOS QC.xlsx: Sonali 3, 5, 6, 7, 10; Shama 2). The frontend
+// Phase 6D QC (ApexOS QC.xlsx: Sneha 3, 5, 6, 7, 10; Shalini 2). The frontend
 // has no test runner of its own, so the wiring is checked from source; the
 // dialog positioning cause was reproduced in a browser (see the report).
 
@@ -20,7 +20,7 @@ const deptTeams = read('platforms/workforce/teams/team-management/frontend/compo
 const teamsScreen = read('platforms/workforce/teams/team-management/frontend/screens/TeamsScreen.tsx');
 const teamDetail = read('platforms/workforce/teams/team-management/frontend/screens/TeamDetailScreen.tsx');
 
-describe('Sonali 3 / Shama 2: the Manage Teams tab is gone', () => {
+describe('Sneha 3 / Shalini 2: the Manage Teams tab is gone', () => {
   it('no sidebar entry points at /teams, in any mode', () => {
     expect(sidebar).not.toMatch(/href:\s*'\/teams'/);
     expect(sidebar).not.toContain("label: 'Manage Teams'");
@@ -42,7 +42,7 @@ describe('Sonali 3 / Shama 2: the Manage Teams tab is gone', () => {
   });
 });
 
-describe('Sonali 3 / 7: New Team inside Departments, teams shown per department', () => {
+describe('Sneha 3 / 7: New Team inside Departments, teams shown per department', () => {
   it('New Team sits right after New Department, in the same button group', () => {
     const group = deptList.slice(deptList.indexOf('{/* New Department, then New Team'), deptList.indexOf('{/* Cards */}'));
     expect(group.indexOf('New Department')).toBeGreaterThan(-1);
@@ -107,7 +107,7 @@ describe('Sonali 3 / 7: New Team inside Departments, teams shown per department'
   });
 });
 
-describe('Sonali 5: Users & Roles dialogs are centred on the screen', () => {
+describe('Sneha 5: Users & Roles dialogs are centred on the screen', () => {
   it('the dashboard <main> keeps no transform after its entry animation', () => {
     expect(css).toContain('animation: apex-page-in 0.18s ease-out backwards;');
     expect(css).not.toContain('animation: apex-page-in 0.18s ease-out both;');
@@ -140,7 +140,7 @@ describe('Sonali 5: Users & Roles dialogs are centred on the screen', () => {
   });
 });
 
-describe('Sonali 6: user cards keep the approved responsive directory layout', () => {
+describe('Sneha 6: user cards keep the approved responsive directory layout', () => {
   const card = users.slice(users.indexOf('{filteredUsers.map((u: any) => {'), users.indexOf('{filteredUsers.length === 0'));
 
   it('uses equal fixed-height cards in a responsive 1 / 2 / 3-column grid', () => {
@@ -185,7 +185,7 @@ describe('Sonali 6: user cards keep the approved responsive directory layout', (
 });
 
 describe('boundaries', () => {
-  it('Sonali 10: My Team changes only through an explicit, reviewed baseline update', () => {
+  it('Sneha 10: My Team changes only through an explicit, reviewed baseline update', () => {
     // SHA-256 of the page (line endings normalised) at main 139134f. Phase 6D
     // must not touch it; a later, deliberate My Team change updates this hash.
     // Updated since: the team-status poll now backs off while it fails

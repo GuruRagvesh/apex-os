@@ -20,20 +20,20 @@ const render = (service: CommunicationRenderContextService, keys: string[], over
 describe('outbound template names', () => {
   it('uses the CRM display name for the lead owner and the sender, not the Apex name', async () => {
     const { service } = build({
-      'u-owner': { name: 'Snehal P', email: 'snehal.p@technoedgels.com', salesCrmMember: { displayName: 'Snehal Pokharkar' } },
-      'u-sender': { name: 'Subrat SuperAdmin', email: 'subrat@technoedgels.com', salesCrmMember: { displayName: 'Subrat Admin' } },
+      'u-owner': { name: 'Smita M', email: 'smita.p@integration.invalid', salesCrmMember: { displayName: 'Smita Mockwell' } },
+      'u-sender': { name: 'Sudhir SuperAdmin', email: 'sudhir@integration.invalid', salesCrmMember: { displayName: 'Sudhir Admin' } },
     });
     const ctx = await render(service, ['lead_owner', 'owner_name', 'sender_name']);
-    expect(ctx.values).toMatchObject({ lead_owner: 'Snehal Pokharkar', owner_name: 'Snehal Pokharkar', sender_name: 'Subrat Admin' });
+    expect(ctx.values).toMatchObject({ lead_owner: 'Smita Mockwell', owner_name: 'Smita Mockwell', sender_name: 'Sudhir Admin' });
   });
 
   it('falls back to the canonical Apex name when there is no display name, a blank one, or no membership row', async () => {
     const { service } = build({
-      'u-owner': { name: 'Harshal Tilekar', email: 'h@x.test', salesCrmMember: { displayName: '   ' } },
-      'u-sender': { name: 'Vaishnavi', email: 'v@x.test', salesCrmMember: null },
+      'u-owner': { name: 'Hemant Exemplar', email: 'h@x.test', salesCrmMember: { displayName: '   ' } },
+      'u-sender': { name: 'Varsha', email: 'v@x.test', salesCrmMember: null },
     });
     const ctx = await render(service, ['lead_owner', 'owner_name', 'sender_name']);
-    expect(ctx.values).toMatchObject({ lead_owner: 'Harshal Tilekar', owner_name: 'Harshal Tilekar', sender_name: 'Vaishnavi' });
+    expect(ctx.values).toMatchObject({ lead_owner: 'Hemant Exemplar', owner_name: 'Hemant Exemplar', sender_name: 'Varsha' });
   });
 
   it('a name with no mapped user id is left exactly as given: an unowned lead renders empty, and a viewer with no id keeps the typed name', async () => {
@@ -45,14 +45,14 @@ describe('outbound template names', () => {
 
   it('never loads or exposes the role label, functions, actions or any authorization detail', async () => {
     const { service, findUnique } = build({
-      'u-owner': { name: 'Snehal P', email: 'snehal.p@technoedgels.com', salesCrmMember: { displayName: 'Snehal Pokharkar' } },
+      'u-owner': { name: 'Smita M', email: 'smita.p@integration.invalid', salesCrmMember: { displayName: 'Smita Mockwell' } },
     });
     const ctx = await render(service, ['lead_owner', 'owner_email']);
     const selects = findUnique.mock.calls.map((call: any[]) => JSON.stringify(call[0].select));
     expect(selects.join('|')).toMatch(/displayName/);
     expect(selects.join('|')).not.toMatch(/roleLabel|function|action|role|state|department/i);
     expect(JSON.stringify(ctx)).not.toMatch(/roleLabel|SUPER|functions|crm\./i);
-    expect(ctx.values.owner_email).toBe('snehal.p@technoedgels.com'); // unchanged behaviour
+    expect(ctx.values.owner_email).toBe('smita.p@integration.invalid'); // unchanged behaviour
   });
 
   it('only loads people when a placeholder actually needs them', async () => {

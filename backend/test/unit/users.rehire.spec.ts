@@ -11,9 +11,9 @@ const D = (s: string) => new Date(`${s}T00:00:00.000Z`);
 
 function fixture(over: { user?: any; profiles?: any[]; archivedAt?: Date | null; snapshot?: any } = {}) {
   const user = {
-    id: 'shruti',
-    name: 'Shruti Deokule',
-    email: 'shruti.technointern@outlook.com',
+    id: 'shreya',
+    name: 'Shreya Docname',
+    email: 'shreya.technointern@outlook.com',
     isActive: false,
     roleId: 'role-intern',
     departmentId: 'dept-old',
@@ -82,9 +82,9 @@ function fixture(over: { user?: any; profiles?: any[]; archivedAt?: Date | null;
   return { service, prisma, tx, user };
 }
 
-const REHIRE = { password: 'new-secret', roleId: 'role-employee', departmentId: 'dept-retail', joiningDate: '2026-08-24', name: 'Shruti Deokule' };
+const REHIRE = { password: 'new-secret', roleId: 'role-employee', departmentId: 'dept-retail', joiningDate: '2026-08-24', name: 'Shreya Docname' };
 
-const CREATE = { name: 'Shruti Deokule', email: 'SHRUTI.technointern@outlook.com ', password: 'x1234567', roleId: 'role-employee', joiningDate: '2026-08-24' };
+const CREATE = { name: 'Shreya Docname', email: 'SHREYA.technointern@outlook.com ', password: 'x1234567', roleId: 'role-employee', joiningDate: '2026-08-24' };
 const bodyOf = async (p: Promise<unknown>): Promise<any> => ((await p.catch((e) => e)) as any).getResponse();
 
 describe('adding a user whose email is already held (Phase 2, B2)', () => {
@@ -97,7 +97,7 @@ describe('adding a user whose email is already held (Phase 2, B2)', () => {
     const body = await bodyOf(attempt);
     expect(body).toEqual(expect.objectContaining({
       code: 'EMAIL_BELONGS_TO_ARCHIVED_USER',
-      inactiveUser: { id: 'shruti', name: 'Shruti Deokule', archivedAt: '2026-10-12T10:00:00.000Z' },
+      inactiveUser: { id: 'shreya', name: 'Shreya Docname', archivedAt: '2026-10-12T10:00:00.000Z' },
     }));
     expect(body.message).toMatch(/Rehire them/);
     expect(tx.user.create).not.toHaveBeenCalled();
@@ -107,7 +107,7 @@ describe('adding a user whose email is already held (Phase 2, B2)', () => {
     const { service, tx, prisma, user } = fixture({ archivedAt: null });
     prisma.user.findFirst.mockResolvedValueOnce(user);
     const body = await bodyOf(service.create(CREATE, 'admin-1'));
-    expect(body).toEqual(expect.objectContaining({ code: 'EMAIL_BELONGS_TO_DEACTIVATED_USER', inactiveUser: { id: 'shruti', name: 'Shruti Deokule', archivedAt: null } }));
+    expect(body).toEqual(expect.objectContaining({ code: 'EMAIL_BELONGS_TO_DEACTIVATED_USER', inactiveUser: { id: 'shreya', name: 'Shreya Docname', archivedAt: null } }));
     expect(body.message).toMatch(/Reactivate/);
     expect(tx.user.create).not.toHaveBeenCalled();
   });
@@ -115,13 +115,13 @@ describe('adding a user whose email is already held (Phase 2, B2)', () => {
   it('an active or scheduled account: points at the existing person', async () => {
     const active = fixture({ user: { isActive: true } });
     active.prisma.user.findFirst.mockResolvedValueOnce(active.user);
-    expect(await bodyOf(active.service.create(CREATE))).toEqual(expect.objectContaining({ code: 'EMAIL_BELONGS_TO_ACTIVE_USER', existingUser: expect.objectContaining({ id: 'shruti' }) }));
+    expect(await bodyOf(active.service.create(CREATE))).toEqual(expect.objectContaining({ code: 'EMAIL_BELONGS_TO_ACTIVE_USER', existingUser: expect.objectContaining({ id: 'shreya' }) }));
 
     const scheduled = fixture({ user: { employmentState: 'SCHEDULED_TO_JOIN', scheduledActivationOn: D('2099-01-01') } });
     scheduled.prisma.user.findFirst.mockResolvedValueOnce(scheduled.user);
     expect(await bodyOf(scheduled.service.create(CREATE))).toEqual(expect.objectContaining({
       code: 'EMAIL_BELONGS_TO_ACTIVE_USER',
-      existingUser: { id: 'shruti', name: 'Shruti Deokule', scheduledActivationOn: '2099-01-01' },
+      existingUser: { id: 'shreya', name: 'Shreya Docname', scheduledActivationOn: '2099-01-01' },
     }));
   });
 
@@ -133,18 +133,18 @@ describe('adding a user whose email is already held (Phase 2, B2)', () => {
 
   it('is decided under a lock on the normalized address, inside the transaction', async () => {
     const { service, tx } = fixture();
-    tx.user.create.mockResolvedValue({ id: 'new-1', name: 'Shruti Deokule', password: 'h' });
+    tx.user.create.mockResolvedValue({ id: 'new-1', name: 'Shreya Docname', password: 'h' });
     (tx.user as any).findMany = jest.fn().mockResolvedValue([]);
     (tx as any).$queryRaw = jest.fn().mockResolvedValue([{ employeeId: 'TE-9' }]);
     await service.create(CREATE, 'admin-1');
     const lock = (tx as any).$queryRaw.mock.calls[0];
     expect(lock[0].join('?')).toMatch(/pg_advisory_xact_lock/);
-    expect(lock).toContain('user-email:shruti.technointern@outlook.com');
+    expect(lock).toContain('user-email:shreya.technointern@outlook.com');
   });
 
   it('a permanently deleted person no longer holds the address: a fresh account is created', async () => {
     const { service, tx } = fixture();
-    tx.user.create.mockResolvedValue({ id: 'new-1', name: 'Shruti Deokule', password: 'h' });
+    tx.user.create.mockResolvedValue({ id: 'new-1', name: 'Shreya Docname', password: 'h' });
     (tx as any).$queryRaw = jest.fn().mockResolvedValue([{ employeeId: 'TE-9' }]);
     const created: any = await service.create(CREATE, 'admin-1');
     expect(created.employeeId).toBe('TE-9');
@@ -156,17 +156,17 @@ describe('rehiring an inactive person', () => {
   it('reactivates the same account with the new password, role, department and joining date', async () => {
     const { service, tx } = fixture();
 
-    const result: any = await service.rehire('shruti', REHIRE, 'admin-1');
+    const result: any = await service.rehire('shreya', REHIRE, 'admin-1');
 
     expect(tx.user.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'shruti' },
+      where: { id: 'shreya' },
       data: expect.objectContaining({
         isActive: true,
         roleId: 'role-employee',
         departmentId: 'dept-retail',
         joiningDate: D('2026-08-24'),
         lastWorkingDate: null,
-        name: 'Shruti Deokule',
+        name: 'Shreya Docname',
       }),
     }));
     const sent = tx.user.update.mock.calls[0][0].data.password;
@@ -179,7 +179,7 @@ describe('rehiring an inactive person', () => {
   it('closes the previous attendance profile the day before and opens a new one on the rehire date', async () => {
     const { service, tx } = fixture();
 
-    await service.rehire('shruti', REHIRE, 'admin-1');
+    await service.rehire('shreya', REHIRE, 'admin-1');
 
     expect(tx.employeeAttendanceProfile.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['profile-old'] } },
@@ -187,7 +187,7 @@ describe('rehiring an inactive person', () => {
     });
     expect(tx.employeeAttendanceProfile.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        userId: 'shruti',
+        userId: 'shreya',
         assignedShiftId: 'shift-1',
         effectiveFrom: D('2026-08-24'),
         effectiveTo: null,
@@ -199,12 +199,12 @@ describe('rehiring an inactive person', () => {
   it('records a reactivation in the same transaction, keeping the previous employment dates', async () => {
     const { service, tx, prisma } = fixture();
 
-    await service.rehire('shruti', REHIRE, 'admin-1');
+    await service.rehire('shreya', REHIRE, 'admin-1');
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(tx.operationalEvent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        entityId: 'shruti',
+        entityId: 'shreya',
         action: 'USER_REHIRED',
         fromState: 'INACTIVE',
         toState: 'ACTIVE',
@@ -221,7 +221,7 @@ describe('rehiring an inactive person', () => {
   it('refuses a rehire date on or before the start of a CLOSED previous profile, changing nothing', async () => {
     const { service, tx } = fixture({ profiles: [{ id: 'profile-old', effectiveFrom: D('2026-09-01'), effectiveTo: D('2026-10-12') }] });
 
-    await expect(service.rehire('shruti', REHIRE, 'admin-1')).rejects.toThrow(/must be after 2026-09-01/);
+    await expect(service.rehire('shreya', REHIRE, 'admin-1')).rejects.toThrow(/must be after 2026-09-01/);
     expect(tx.user.update).not.toHaveBeenCalled();
     expect(tx.employeeAttendanceProfile.updateMany).not.toHaveBeenCalled();
     expect(tx.operationalEvent.create).not.toHaveBeenCalled();
@@ -232,7 +232,7 @@ describe('rehiring an inactive person', () => {
     // date carries it on: no new profile, nothing closed, no policy lookup.
     const { service, tx } = fixture({ profiles: [{ id: 'profile-current', effectiveFrom: D('2026-09-15') }] });
 
-    const result = await service.rehire('shruti', REHIRE, 'admin-1');
+    const result = await service.rehire('shreya', REHIRE, 'admin-1');
 
     expect(result.joiningDate).toEqual(D('2026-08-24'));
     expect(tx.employeeAttendanceProfile.create).not.toHaveBeenCalled();
@@ -250,7 +250,7 @@ describe('rehiring an inactive person', () => {
     const shift = { id: 'shift-1', attendancePolicyId: 'ap-1', category: AttendanceCategory.REGULAR_EMPLOYEE, status: PolicyStatus.ACTIVE, effectiveFrom: D('2026-09-15'), effectiveTo: null };
     tx.shiftPolicy.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([shift]);
 
-    const result = await service.rehire('shruti', REHIRE, 'admin-1');
+    const result = await service.rehire('shreya', REHIRE, 'admin-1');
 
     expect(result.joiningDate).toEqual(D('2026-08-24'));
     expect(tx.employeeAttendanceProfile.create).toHaveBeenCalledWith({ data: expect.objectContaining({ assignedShiftId: 'shift-1', effectiveFrom: D('2026-08-24') }) });
@@ -260,7 +260,7 @@ describe('rehiring an inactive person', () => {
     const { service, tx } = fixture({ profiles: [] });
     tx.shiftPolicy.findMany.mockResolvedValue([]);
 
-    const result: any = await service.rehire('shruti', REHIRE, 'admin-1');
+    const result: any = await service.rehire('shreya', REHIRE, 'admin-1');
 
     expect(result.isActive).toBe(true);
     expect(tx.user.update).toHaveBeenCalledWith(expect.objectContaining({
@@ -283,7 +283,7 @@ describe('rehiring an inactive person', () => {
 
   it('schedules a future rehire without granting login access early', async () => {
     const { service, tx } = fixture({ profiles: [] });
-    await service.rehire('shruti', { ...REHIRE, joiningDate: '2099-01-01' }, 'admin-1');
+    await service.rehire('shreya', { ...REHIRE, joiningDate: '2099-01-01' }, 'admin-1');
 
     expect(tx.user.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
@@ -293,7 +293,7 @@ describe('rehiring an inactive person', () => {
       }),
     }));
     expect(tx.employmentPeriod.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ userId: 'shruti', startReason: 'REHIRE', startDate: D('2099-01-01') }),
+      data: expect.objectContaining({ userId: 'shreya', startReason: 'REHIRE', startDate: D('2099-01-01') }),
     });
     const event = tx.operationalEvent.create.mock.calls
       .map((call: any[]) => call[0].data)
@@ -306,9 +306,9 @@ describe('rehiring an inactive person', () => {
     ['your own account', {}, ForbiddenException, /own account/],
   ])('refuses %s', async (_l, over, type, msg) => {
     const { service, prisma } = fixture(over as any);
-    const actor = _l === 'your own account' ? 'shruti' : 'admin-1';
-    await expect(service.rehire('shruti', REHIRE, actor)).rejects.toBeInstanceOf(type as any);
-    await expect(service.rehire('shruti', REHIRE, actor)).rejects.toThrow(msg as RegExp);
+    const actor = _l === 'your own account' ? 'shreya' : 'admin-1';
+    await expect(service.rehire('shreya', REHIRE, actor)).rejects.toBeInstanceOf(type as any);
+    await expect(service.rehire('shreya', REHIRE, actor)).rejects.toThrow(msg as RegExp);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
@@ -319,14 +319,14 @@ describe('rehiring an inactive person', () => {
     ['an invalid joining date', { joiningDate: '2026-02-30' }, /valid date/],
   ])('refuses %s before changing anything', async (_l, over, msg) => {
     const { service, prisma } = fixture();
-    await expect(service.rehire('shruti', { ...REHIRE, ...(over as any) }, 'admin-1')).rejects.toThrow(msg as RegExp);
+    await expect(service.rehire('shreya', { ...REHIRE, ...(over as any) }, 'admin-1')).rejects.toThrow(msg as RegExp);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('a role removed after the form opened: a remediation, nothing changed', async () => {
     const { service, prisma, tx } = fixture();
     prisma.role.findUnique.mockResolvedValue(null);
-    const body = await bodyOf(service.rehire('shruti', REHIRE, 'admin-1'));
+    const body = await bodyOf(service.rehire('shreya', REHIRE, 'admin-1'));
     expect(body).toEqual(expect.objectContaining({ error: 'REMEDIATION', code: 'ROLE_NOT_FOUND_OR_REMOVED' }));
     expect(body.remediation.actions.map((a: any) => a.id)).toContain('CHOOSE_ANOTHER_ROLE');
     expect(tx.user.update).not.toHaveBeenCalled();
@@ -335,19 +335,19 @@ describe('rehiring an inactive person', () => {
   it('a department removed after the form opened: choose another or continue without one', async () => {
     const { service, tx } = fixture();
     (tx as any).department.findUnique.mockResolvedValue(null);
-    const body = await bodyOf(service.rehire('shruti', REHIRE, 'admin-1'));
+    const body = await bodyOf(service.rehire('shreya', REHIRE, 'admin-1'));
     expect(body.code).toBe('DEPARTMENT_NOT_FOUND_OR_REMOVED');
     expect(body.remediation.actions.map((a: any) => a.id)).toEqual(['CHOOSE_ANOTHER_DEPARTMENT', 'CONTINUE_WITHOUT_DEPARTMENT', 'OPEN_DEPARTMENTS', 'COPY_DIAGNOSTIC']);
     expect(tx.user.update).not.toHaveBeenCalled();
 
     const without = fixture();
-    await without.service.rehire('shruti', { ...REHIRE, departmentId: '' }, 'admin-1');
+    await without.service.rehire('shreya', { ...REHIRE, departmentId: '' }, 'admin-1');
     expect(without.tx.user.update.mock.calls[0][0].data.departmentId).toBeNull();
   });
 
   it('is for archived people only: a deactivated account is sent to Reactivate', async () => {
     const { service, prisma } = fixture({ archivedAt: null });
-    const body = await bodyOf(service.rehire('shruti', REHIRE, 'admin-1'));
+    const body = await bodyOf(service.rehire('shreya', REHIRE, 'admin-1'));
     expect(body).toEqual(expect.objectContaining({ code: 'USER_NOT_ARCHIVED' }));
     expect(body.message).toMatch(/Reactivate/);
     expect(prisma.$transaction).not.toHaveBeenCalled();
@@ -363,7 +363,7 @@ describe('reactivating a deactivated person (Phase 2, B6)', () => {
 
   it('brings back the same account and employment period, revoking old sessions and reset codes', async () => {
     const { service, tx } = deactivated();
-    const result: any = await service.reactivate('shruti', {}, 'admin-1');
+    const result: any = await service.reactivate('shreya', {}, 'admin-1');
     const data = tx.user.update.mock.calls[0][0].data;
     expect(data).toEqual(expect.objectContaining({ isActive: true, employmentState: 'ACTIVE', roleId: 'role-intern', departmentId: 'dept-old' }));
     expect(data.sessionsRevokedAt).toBeInstanceOf(Date);
@@ -378,32 +378,32 @@ describe('reactivating a deactivated person (Phase 2, B6)', () => {
   it('re-checks the role and department; the department may be cleared', async () => {
     const { service, prisma, tx } = deactivated();
     prisma.role.findUnique.mockResolvedValue(null);
-    expect((await bodyOf(service.reactivate('shruti', { roleId: 'gone' }, 'admin-1'))).code).toBe('ROLE_NOT_FOUND_OR_REMOVED');
+    expect((await bodyOf(service.reactivate('shreya', { roleId: 'gone' }, 'admin-1'))).code).toBe('ROLE_NOT_FOUND_OR_REMOVED');
     expect(tx.user.update).not.toHaveBeenCalled();
 
     const cleared = deactivated();
-    await cleared.service.reactivate('shruti', { departmentId: null }, 'admin-1');
+    await cleared.service.reactivate('shreya', { departmentId: null }, 'admin-1');
     expect(cleared.tx.user.update.mock.calls[0][0].data.departmentId).toBeNull();
   });
 
   it('refuses archived, scheduled, active, own and system accounts', async () => {
-    expect((await bodyOf(fixture().service.reactivate('shruti', {}, 'admin-1'))).code).toBe('USER_IS_ARCHIVED');
-    expect((await bodyOf(deactivated({ employmentState: 'SCHEDULED_TO_JOIN', scheduledActivationOn: D('2099-01-01') }).service.reactivate('shruti', {}, 'admin-1'))).code).toBe('USER_SCHEDULED_TO_JOIN');
-    await expect(deactivated({ isActive: true }).service.reactivate('shruti', {}, 'admin-1')).rejects.toThrow(/already active/);
-    await expect(deactivated().service.reactivate('shruti', {}, 'shruti')).rejects.toThrow(/own account/);
-    await expect(deactivated({ isSystemAccount: true }).service.reactivate('shruti', {}, 'admin-1')).rejects.toThrow(/system account/);
+    expect((await bodyOf(fixture().service.reactivate('shreya', {}, 'admin-1'))).code).toBe('USER_IS_ARCHIVED');
+    expect((await bodyOf(deactivated({ employmentState: 'SCHEDULED_TO_JOIN', scheduledActivationOn: D('2099-01-01') }).service.reactivate('shreya', {}, 'admin-1'))).code).toBe('USER_SCHEDULED_TO_JOIN');
+    await expect(deactivated({ isActive: true }).service.reactivate('shreya', {}, 'admin-1')).rejects.toThrow(/already active/);
+    await expect(deactivated().service.reactivate('shreya', {}, 'shreya')).rejects.toThrow(/own account/);
+    await expect(deactivated({ isSystemAccount: true }).service.reactivate('shreya', {}, 'admin-1')).rejects.toThrow(/system account/);
   });
 
   it('someone deactivated before their joining date goes back to waiting for it', async () => {
     const { service, tx } = deactivated({ joiningDate: D('2099-01-01') });
-    await service.reactivate('shruti', {}, 'admin-1');
+    await service.reactivate('shreya', {}, 'admin-1');
     expect(tx.user.update.mock.calls[0][0].data).toEqual(expect.objectContaining({ isActive: false, employmentState: 'SCHEDULED_TO_JOIN', scheduledActivationOn: D('2099-01-01') }));
   });
 
   it('cannot race an archive or deletion', async () => {
     const { service, tx } = deactivated();
     tx.userLifecycleOperation.count.mockResolvedValue(1);
-    await expect(service.reactivate('shruti', {}, 'admin-1')).rejects.toThrow(/running/);
+    await expect(service.reactivate('shreya', {}, 'admin-1')).rejects.toThrow(/running/);
     expect(tx.user.update).not.toHaveBeenCalled();
   });
 
@@ -425,7 +425,7 @@ describe('the rehire route', () => {
 describe('rehire and the archive lifecycle', () => {
   it('invalidates the usable archive snapshot so it can no longer authorize a deletion', async () => {
     const { service, tx } = fixture({ snapshot: { id: 'snap-1', version: 2 } });
-    await service.rehire('shruti', REHIRE, 'admin-1');
+    await service.rehire('shreya', REHIRE, 'admin-1');
     expect(tx.userArchiveSnapshot.update).toHaveBeenCalledWith({
       where: { id: 'snap-1' },
       data: expect.objectContaining({ status: 'INVALIDATED_REHIRED', invalidationReason: 'USER_REHIRED' }),
@@ -438,46 +438,46 @@ describe('rehire and the archive lifecycle', () => {
 
   it('revokes every token issued before the rehire', async () => {
     const { service, tx } = fixture();
-    await service.rehire('shruti', REHIRE, 'admin-1');
+    await service.rehire('shreya', REHIRE, 'admin-1');
     expect(tx.user.update.mock.calls[0][0].data.sessionsRevokedAt).toBeInstanceOf(Date);
   });
 
   it('accepts the same email, and a changed email only when it is free', async () => {
     const same = fixture();
-    await same.service.rehire('shruti', { ...REHIRE, email: 'SHRUTI.technointern@outlook.com' }, 'admin-1');
-    expect(same.tx.user.update.mock.calls[0][0].data.email).toBe('shruti.technointern@outlook.com');
+    await same.service.rehire('shreya', { ...REHIRE, email: 'SHREYA.technointern@outlook.com' }, 'admin-1');
+    expect(same.tx.user.update.mock.calls[0][0].data.email).toBe('shreya.technointern@outlook.com');
 
     const changed = fixture();
-    await changed.service.rehire('shruti', { ...REHIRE, email: 'shruti.new@example.test' }, 'admin-1');
-    expect(changed.tx.user.update.mock.calls[0][0].data.email).toBe('shruti.new@example.test');
+    await changed.service.rehire('shreya', { ...REHIRE, email: 'shreya.new@example.test' }, 'admin-1');
+    expect(changed.tx.user.update.mock.calls[0][0].data.email).toBe('shreya.new@example.test');
 
     const taken = fixture();
     taken.prisma.user.findFirst.mockResolvedValue({ id: 'someone-else', name: 'Someone Else', isActive: true });
-    expect(await bodyOf(taken.service.rehire('shruti', { ...REHIRE, email: 'taken@example.test' }, 'admin-1'))).toEqual(expect.objectContaining({ code: 'EMAIL_BELONGS_TO_ACTIVE_USER' }));
+    expect(await bodyOf(taken.service.rehire('shreya', { ...REHIRE, email: 'taken@example.test' }, 'admin-1'))).toEqual(expect.objectContaining({ code: 'EMAIL_BELONGS_TO_ACTIVE_USER' }));
     expect(taken.tx.user.update).not.toHaveBeenCalled();
     // Never compared against the person's own row.
-    expect(taken.prisma.user.findFirst.mock.calls[0][0].where.id).toEqual({ not: 'shruti' });
+    expect(taken.prisma.user.findFirst.mock.calls[0][0].where.id).toEqual({ not: 'shreya' });
 
     const bad = fixture();
-    await expect(bad.service.rehire('shruti', { ...REHIRE, email: 'not-an-email' }, 'admin-1')).rejects.toThrow(/valid email/);
+    await expect(bad.service.rehire('shreya', { ...REHIRE, email: 'not-an-email' }, 'admin-1')).rejects.toThrow(/valid email/);
   });
 
   it('cannot run while another lifecycle operation holds the user', async () => {
     const { service, prisma } = fixture();
     prisma.userLifecycleOperation.create.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }));
-    await expect(service.rehire('shruti', REHIRE, 'admin-1')).rejects.toThrow(/already running/);
+    await expect(service.rehire('shreya', REHIRE, 'admin-1')).rejects.toThrow(/already running/);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('cannot rehire a user who is being permanently deleted', async () => {
     const { service, tx, prisma } = fixture();
     tx.userLifecycleOperation.count.mockResolvedValue(1);
-    await expect(service.rehire('shruti', REHIRE, 'admin-1')).rejects.toThrow(/being permanently deleted/);
+    await expect(service.rehire('shreya', REHIRE, 'admin-1')).rejects.toThrow(/being permanently deleted/);
     expect(prisma.userLifecycleOperation.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ state: 'FAILED' }) }));
   });
 
   it('refuses the system account', async () => {
     const { service } = fixture({ user: { isSystemAccount: true } });
-    await expect(service.rehire('shruti', REHIRE, 'admin-1')).rejects.toThrow(/system account/);
+    await expect(service.rehire('shreya', REHIRE, 'admin-1')).rejects.toThrow(/system account/);
   });
 });

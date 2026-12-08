@@ -327,7 +327,7 @@ describe('TeamInsightsService analytics rules', () => {
   it('uses the live work ledger for break and meeting status', async () => {
     const prisma = prismaDouble();
     prisma.user.findUnique.mockResolvedValue({
-      id: 'u1', name: 'Asha Rao', photoUrl: null, avatar: null, currentStatus: 'WORKING',
+      id: 'u1', name: 'Asha Rix', photoUrl: null, avatar: null, currentStatus: 'WORKING',
       role: { name: 'EMPLOYEE' }, department: { id: 'd1', name: 'Retail' },
     });
     prisma.workSession.findFirst.mockResolvedValue({
@@ -350,7 +350,7 @@ describe('TeamInsightsService analytics rules', () => {
   it('shows leave from the universal user status when no work session is open', async () => {
     const prisma = prismaDouble();
     prisma.user.findUnique.mockResolvedValue({
-      id: 'u1', name: 'Asha Rao', photoUrl: null, avatar: null, currentStatus: 'ON_LEAVE',
+      id: 'u1', name: 'Asha Rix', photoUrl: null, avatar: null, currentStatus: 'ON_LEAVE',
       role: { name: 'EMPLOYEE' }, department: { id: 'd1', name: 'Retail' },
     });
     prisma.workSession.findFirst.mockResolvedValue(null);

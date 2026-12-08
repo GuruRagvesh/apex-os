@@ -12,7 +12,7 @@ export function clientRow(over: Record<string, any> = {}) {
     paymentTerms: 'Net 30', website: 'https://acme.test', operatingLocations: ['Pune', 'Mumbai'], city: 'Pune', country: 'India', gst: null, clientCode: null,
     empanelledAt: new Date('2026-01-01'), logisticsValue: { toString: () => '12500.00' }, ownerId: 'owner1', owner: { id: 'owner1', name: 'Omar Owner' },
     archivedAt: null, createdAt: T0, updatedAt: T0,
-    contacts: [{ id: 'k1', firstName: 'Asha', lastName: 'Rao', email: 'asha@acme.test', phone: '+919000000001', designation: 'Head of L&D', isPrimary: true, isDecisionMaker: true }],
+    contacts: [{ id: 'k1', firstName: 'Asha', lastName: 'Rix', email: 'asha@acme.test', phone: '+919000000001', designation: 'Head of L&D', isPrimary: true, isDecisionMaker: true }],
     trainers: [], activities: [], followups: [], notes: [], _count: { trainers: 2 },
     ...over,
   };
@@ -49,7 +49,7 @@ export function buildClients(options: ClientHarnessOptions = {}) {
     findFirst: jest.fn(async (args: any) => {
       if (args?.where?.email) return options.duplicates?.email ? { id: 'other' } : null;
       if (args?.where?.normalizedPhone) return options.duplicates?.phone ? { id: 'other' } : null;
-      return options.primary === undefined ? { id: 'k1', firstName: 'Asha', lastName: 'Rao' } : options.primary;
+      return options.primary === undefined ? { id: 'k1', firstName: 'Asha', lastName: 'Rix' } : options.primary;
     }),
     update: jest.fn(async (..._a: any[]) => { calls.push('contact.update'); return {}; }),
     create: jest.fn(async (..._a: any[]) => { calls.push('contact.create'); return {}; }),

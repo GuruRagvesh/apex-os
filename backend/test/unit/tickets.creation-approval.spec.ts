@@ -198,23 +198,23 @@ describe('B2 resolveTaskCreationApprover — Team Lead resolution + fallbacks', 
   }
   const svcWith = (dir: any[]) => new HierarchyApprovalService(makePrisma(dir));
 
-  // The reported AI & R&D department: Tejas (MANAGER head), Guru (sole TEAM_LEAD), Pratik (INTERN).
+  // The reported AI & R&D department: Tarun (MANAGER head), Gautam (sole TEAM_LEAD), Prakash (INTERN).
   const aiDept = () => [
-    { id: 'pratik', name: 'Pratik', employeeId: 'P1', teamLeadName: null, reportingManager: null, isActive: true, departmentId: 'AI', role: { name: 'INTERN' }, teamMemberships: [] },
-    { id: 'guru', name: 'Guru Thanumoorthy', employeeId: 'G1', isActive: true, departmentId: 'AI', role: { name: 'TEAM_LEAD' }, teamMemberships: [] },
-    { id: 'tejas', name: 'Tejas Kadam', employeeId: 'T1', isActive: true, departmentId: 'AI', role: { name: 'MANAGER' }, teamMemberships: [] },
+    { id: 'prakash', name: 'Prakash', employeeId: 'P1', teamLeadName: null, reportingManager: null, isActive: true, departmentId: 'AI', role: { name: 'INTERN' }, teamMemberships: [] },
+    { id: 'gautam', name: 'Gautam Samplename', employeeId: 'G1', isActive: true, departmentId: 'AI', role: { name: 'TEAM_LEAD' }, teamMemberships: [] },
+    { id: 'tarun', name: 'Tarun Mockname', employeeId: 'T1', isActive: true, departmentId: 'AI', role: { name: 'MANAGER' }, teamMemberships: [] },
   ];
 
-  it('Pratik (INTERN, no explicit TL) → Guru via the single department Team Lead', async () => {
-    expect(await svcWith(aiDept()).resolveTaskCreationApprover('pratik'))
-      .toEqual({ id: 'guru', name: 'Guru Thanumoorthy', tier: 'TEAM_LEAD' });
+  it('Prakash (INTERN, no explicit TL) → Gautam via the single department Team Lead', async () => {
+    expect(await svcWith(aiDept()).resolveTaskCreationApprover('prakash'))
+      .toEqual({ id: 'gautam', name: 'Gautam Samplename', tier: 'TEAM_LEAD' });
   });
 
   it('explicit teamLeadName mapping wins over the department fallback', async () => {
     const dir = aiDept();
-    dir[0].teamLeadName = 'G1'; // Pratik explicitly mapped to Guru
-    dir.push({ id: 'guru2', name: 'Other TL', employeeId: 'G2', isActive: true, departmentId: 'AI', role: { name: 'TEAM_LEAD' }, teamMemberships: [] });
-    expect((await svcWith(dir).resolveTaskCreationApprover('pratik'))?.id).toBe('guru');
+    dir[0].teamLeadName = 'G1'; // Prakash explicitly mapped to Gautam
+    dir.push({ id: 'gautam2', name: 'Other TL', employeeId: 'G2', isActive: true, departmentId: 'AI', role: { name: 'TEAM_LEAD' }, teamMemberships: [] });
+    expect((await svcWith(dir).resolveTaskCreationApprover('prakash'))?.id).toBe('gautam');
   });
 
   it('structural team relation resolves when no explicit mapping (lead outside the dept)', async () => {
@@ -228,36 +228,36 @@ describe('B2 resolveTaskCreationApprover — Team Lead resolution + fallbacks', 
   it('Employee follows the same department fallback rule', async () => {
     const dir = aiDept();
     dir[0] = { id: 'emp', name: 'Emp', employeeId: 'E1', isActive: true, departmentId: 'AI', role: { name: 'EMPLOYEE' }, teamMemberships: [] } as any;
-    expect((await svcWith(dir).resolveTaskCreationApprover('emp'))?.id).toBe('guru');
+    expect((await svcWith(dir).resolveTaskCreationApprover('emp'))?.id).toBe('gautam');
   });
 
   it('multiple active department Team Leads → fails clearly', async () => {
     const dir = aiDept();
-    dir.push({ id: 'guru2', name: 'Other TL', employeeId: 'G2', isActive: true, departmentId: 'AI', role: { name: 'TEAM_LEAD' }, teamMemberships: [] });
-    await expect(svcWith(dir).resolveTaskCreationApprover('pratik')).rejects.toThrow(/Multiple active Team Leads/);
+    dir.push({ id: 'gautam2', name: 'Other TL', employeeId: 'G2', isActive: true, departmentId: 'AI', role: { name: 'TEAM_LEAD' }, teamMemberships: [] });
+    await expect(svcWith(dir).resolveTaskCreationApprover('prakash')).rejects.toThrow(/Multiple active Team Leads/);
   });
 
   it('no active department Team Lead → null (caller fails clearly)', async () => {
     const dir = aiDept().filter((u) => u.role.name !== 'TEAM_LEAD');
-    expect(await svcWith(dir).resolveTaskCreationApprover('pratik')).toBeNull();
+    expect(await svcWith(dir).resolveTaskCreationApprover('prakash')).toBeNull();
   });
 
   it('ignores an inactive department Team Lead', async () => {
     const dir = aiDept();
     dir[1].isActive = false;
-    expect(await svcWith(dir).resolveTaskCreationApprover('pratik')).toBeNull();
+    expect(await svcWith(dir).resolveTaskCreationApprover('prakash')).toBeNull();
   });
 
   it('a MANAGER is never chosen as the Team Lead approver', async () => {
-    const dir = aiDept().filter((u) => u.role.name !== 'TEAM_LEAD'); // only Tejas (MANAGER) + Pratik
-    expect(await svcWith(dir).resolveTaskCreationApprover('pratik')).toBeNull();
+    const dir = aiDept().filter((u) => u.role.name !== 'TEAM_LEAD'); // only Tarun (MANAGER) + Prakash
+    expect(await svcWith(dir).resolveTaskCreationApprover('prakash')).toBeNull();
   });
 
   it('never selects the creator as their own approver (self team-lead skipped → dept TL used)', async () => {
     const dir = [
-      { id: 'pratik', name: 'Pratik', employeeId: 'P1', isActive: true, departmentId: 'AI', role: { name: 'INTERN' }, teamMemberships: [{ team: { teamLeadId: 'pratik' } }] },
-      { id: 'guru', name: 'Guru Thanumoorthy', employeeId: 'G1', isActive: true, departmentId: 'AI', role: { name: 'TEAM_LEAD' }, teamMemberships: [] },
+      { id: 'prakash', name: 'Prakash', employeeId: 'P1', isActive: true, departmentId: 'AI', role: { name: 'INTERN' }, teamMemberships: [{ team: { teamLeadId: 'prakash' } }] },
+      { id: 'gautam', name: 'Gautam Samplename', employeeId: 'G1', isActive: true, departmentId: 'AI', role: { name: 'TEAM_LEAD' }, teamMemberships: [] },
     ];
-    expect((await svcWith(dir).resolveTaskCreationApprover('pratik'))?.id).toBe('guru');
+    expect((await svcWith(dir).resolveTaskCreationApprover('prakash'))?.id).toBe('gautam');
   });
 });

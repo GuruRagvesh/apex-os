@@ -34,13 +34,13 @@ function reset() {
     const member = over.member === undefined ? 'ACTIVE' : over.member;
     people[id] = { name, member, user: user({ id, roleName, crmMember: member === 'ACTIVE', departmentDefaultAccess: true, ...u }), profile: functions ? derived(functions) : null, ...over };
   };
-  add('subrat', 'Subrat SuperAdmin', 'SUPER_ADMIN', null, { displayName: 'Subrat Admin' });
-  add('mitali', 'Mitali Kamble', 'EMPLOYEE', ['PRE_SALES']); // owns no lead
-  add('sumedh', 'Sumedh Sadaphal', 'TEAM_LEAD', ['PRE_SALES', 'SALES', 'LEADERSHIP']);
-  add('sushant', 'Sushant Gire', 'EMPLOYEE', ['PRE_SALES', 'SOURCING']);
-  add('pavan', 'Pavan Lalwani', 'EMPLOYEE', ['PRE_SALES', 'SOURCING'], { displayName: 'Pavan L' });
-  add('krunal', 'Krunal Mehta', 'MANAGER', ['LEADERSHIP']); // Manager baseline: can own leads
-  add('tejas', 'Tejas Kadam', 'MANAGER', ['LEADERSHIP']);
+  add('sudhir', 'Sudhir SuperAdmin', 'SUPER_ADMIN', null, { displayName: 'Sudhir Admin' });
+  add('mina', 'Mina Sampleton', 'EMPLOYEE', ['PRE_SALES']); // owns no lead
+  add('suresh', 'Suresh Demophal', 'TEAM_LEAD', ['PRE_SALES', 'SALES', 'LEADERSHIP']);
+  add('sushil', 'Sushil Testwell', 'EMPLOYEE', ['PRE_SALES', 'SOURCING']);
+  add('paresh', 'Paresh Placeman', 'EMPLOYEE', ['PRE_SALES', 'SOURCING'], { displayName: 'Paresh P' });
+  add('kunal', 'Kunal Demoson', 'MANAGER', ['LEADERSHIP']); // Manager baseline: can own leads
+  add('tarun', 'Tarun Mockname', 'MANAGER', ['LEADERSHIP']);
   add('viewer', 'Vera Viewer', 'EMPLOYEE', ['FOLLOW_UP']); // leads.view only: no update, no reassign
   add('removed', 'Rita Removed', 'EMPLOYEE', ['PRE_SALES'], { member: 'REMOVED' });
   add('komal', 'Komal', 'EMPLOYEE', null, { member: null });
@@ -81,69 +81,69 @@ describe('lead-owner selectors (Leads filter, reassign pickers)', () => {
   beforeEach(() => {
     reset();
     for (const key of Object.keys(scopes)) delete scopes[key];
-    scopes.subrat = { level: 'COMPANY', departmentIds: [], userIds: ['subrat'] };
+    scopes.sudhir = { level: 'COMPANY', departmentIds: [], userIds: ['sudhir'] };
   });
   const build = () => { const prisma = fakePrisma(); return { prisma, service: new LeadOwnerEligibilityService(prisma as any, authz, access) }; };
   const names = (rows: Array<{ name: string }>) => rows.map((r) => r.name);
 
-  it('a Super Admin gets every eligible member, including a member who owns no lead (Mitali), each exactly once', async () => {
-    const rows = await build().service.listForViewer(asCaller('subrat'));
-    expect(names(rows)).toEqual(['Krunal Mehta', 'Mitali Kamble', 'Pavan L', 'Subrat Admin', 'Sumedh Sadaphal', 'Sushant Gire', 'Tejas Kadam']);
+  it('a Super Admin gets every eligible member, including a member who owns no lead (Mina), each exactly once', async () => {
+    const rows = await build().service.listForViewer(asCaller('sudhir'));
+    expect(names(rows)).toEqual(['Kunal Demoson', 'Mina Sampleton', 'Paresh P', 'Sudhir Admin', 'Suresh Demophal', 'Sushil Testwell', 'Tarun Mockname']);
     expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
     for (const row of rows) expect(Object.keys(row).sort()).toEqual(['id', 'name']);
   });
 
   it('is the same eligible set the reassign pickers use (one definition), without hard-coded names', async () => {
     const { service } = build();
-    expect(await service.listForViewer(asCaller('subrat'))).toEqual(await service.listEligible());
+    expect(await service.listForViewer(asCaller('sudhir'))).toEqual(await service.listEligible());
   });
 
   it('excludes removed, inactive, archived, non-member and unrelated Apex users, and Komal', async () => {
-    const list = names(await build().service.listForViewer(asCaller('subrat')));
+    const list = names(await build().service.listForViewer(asCaller('sudhir')));
     for (const excluded of ['Rita Removed', 'Ian Inactive', 'Ada Archived', 'Ana Apex', 'Komal']) expect(list).not.toContain(excluded);
-    for (const included of ['Krunal Mehta', 'Tejas Kadam']) expect(list).toContain(included); // Managers hold leads.update by role baseline
+    for (const included of ['Kunal Demoson', 'Tarun Mockname']) expect(list).toContain(included); // Managers hold leads.update by role baseline
   });
 
   it('a person whose membership or entitlement changes drops out at once (nothing is cached)', async () => {
     const { service } = build();
-    expect(names(await service.listForViewer(asCaller('subrat')))).toContain('Mitali Kamble');
-    people.mitali.member = 'REMOVED';
-    people.mitali.user = { ...people.mitali.user, crmMember: false };
-    expect(names(await service.listForViewer(asCaller('subrat')))).not.toContain('Mitali Kamble');
+    expect(names(await service.listForViewer(asCaller('sudhir')))).toContain('Mina Sampleton');
+    people.mina.member = 'REMOVED';
+    people.mina.user = { ...people.mina.user, crmMember: false };
+    expect(names(await service.listForViewer(asCaller('sudhir')))).not.toContain('Mina Sampleton');
   });
 
   it('uses the CRM display name when set and the Apex name otherwise', async () => {
-    const list = names(await build().service.listForViewer(asCaller('subrat')));
-    expect(list).toContain('Subrat Admin');
-    expect(list).not.toContain('Subrat SuperAdmin');
-    expect(list).toContain('Pavan L');
-    expect(list).toContain('Mitali Kamble');
+    const list = names(await build().service.listForViewer(asCaller('sudhir')));
+    expect(list).toContain('Sudhir Admin');
+    expect(list).not.toContain('Sudhir SuperAdmin');
+    expect(list).toContain('Paresh P');
+    expect(list).toContain('Mina Sampleton');
   });
 
   it('never reads leads: a historical owner who is not an active member cannot appear', async () => {
     const { prisma, service } = build();
     expect((prisma as any).lead).toBeUndefined();
-    const list = names(await service.listForViewer(asCaller('subrat')));
+    const list = names(await service.listForViewer(asCaller('sudhir')));
     expect(list).not.toContain('Rita Removed');
   });
 
   it.each([
-    ['DEPARTMENT', ['sumedh', 'mitali', 'krunal']],
-    ['TEAM', ['sumedh', 'sushant']],
-    ['OWN', ['sumedh']],
+    ['DEPARTMENT', ['suresh', 'mina', 'kunal']],
+    ['TEAM', ['suresh', 'sushil']],
+    ['OWN', ['suresh']],
   ] as const)('a %s-scope caller is offered only the eligible people inside their scope', async (level, userIds) => {
-    scopes.sumedh = { level, departmentIds: level === 'DEPARTMENT' ? ['d1'] : [], userIds: [...userIds] };
-    const rows = names(await build().service.listForViewer(asCaller('sumedh')));
+    scopes.suresh = { level, departmentIds: level === 'DEPARTMENT' ? ['d1'] : [], userIds: [...userIds] };
+    const rows = names(await build().service.listForViewer(asCaller('suresh')));
     const expected = userIds.map((id) => people[id].displayName ?? people[id].name).sort();
     expect(rows).toEqual(expected);
-    expect(rows).not.toContain('Subrat Admin');
+    expect(rows).not.toContain('Sudhir Admin');
   });
 
   it('a scoped caller is not offered someone outside their scope even though that person is eligible', async () => {
-    scopes.sumedh = { level: 'TEAM', departmentIds: [], userIds: ['sumedh', 'sushant'] };
-    const rows = names(await build().service.listForViewer(asCaller('sumedh')));
-    expect(rows).not.toContain('Mitali Kamble');
-    expect(rows).not.toContain('Pavan L');
+    scopes.suresh = { level: 'TEAM', departmentIds: [], userIds: ['suresh', 'sushil'] };
+    const rows = names(await build().service.listForViewer(asCaller('suresh')));
+    expect(rows).not.toContain('Mina Sampleton');
+    expect(rows).not.toContain('Paresh P');
   });
 
   it('a caller whose scope cannot be resolved (did not pass the guard) gets nothing, never the directory', async () => {
@@ -151,38 +151,38 @@ describe('lead-owner selectors (Leads filter, reassign pickers)', () => {
   });
 
   it('an empty scope id list asks the database nothing', async () => {
-    scopes.sumedh = { level: 'TEAM', departmentIds: [], userIds: [] };
+    scopes.suresh = { level: 'TEAM', departmentIds: [], userIds: [] };
     const { prisma, service } = build();
-    expect(await service.listForViewer(asCaller('sumedh'))).toEqual([]);
+    expect(await service.listForViewer(asCaller('suresh'))).toEqual([]);
     expect(prisma.user.findMany).not.toHaveBeenCalled();
   });
 
   it('scoping only narrows the database query by id; it does not widen membership or eligibility', async () => {
-    scopes.sumedh = { level: 'TEAM', departmentIds: [], userIds: ['sumedh', 'komal', 'removed'] };
+    scopes.suresh = { level: 'TEAM', departmentIds: [], userIds: ['suresh', 'komal', 'removed'] };
     const { prisma, service } = build();
-    expect(names(await service.listForViewer(asCaller('sumedh')))).toEqual(['Sumedh Sadaphal']);
-    expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ isActive: true, isSystemAccount: false, salesCrmMember: { is: { state: 'ACTIVE' } }, id: { in: ['sumedh', 'komal', 'removed'] } }) }));
+    expect(names(await service.listForViewer(asCaller('suresh')))).toEqual(['Suresh Demophal']);
+    expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ isActive: true, isSystemAccount: false, salesCrmMember: { is: { state: 'ACTIVE' } }, id: { in: ['suresh', 'komal', 'removed'] } }) }));
   });
 });
 
 describe('sourcing-owner selector stays distinct from the lead-owner rule', () => {
   beforeEach(reset);
-  it('Mitali (PRE_SALES only) may own leads but is not offered as a sourcing owner; Sushant and Pavan are both', async () => {
+  it('Mina (PRE_SALES only) may own leads but is not offered as a sourcing owner; Sushil and Paresh are both', async () => {
     const prisma = fakePrisma() as any;
     const lead = new LeadOwnerEligibilityService(prisma, authz, access);
     const sourcing = new SourcingOwnerEligibilityService(prisma, authz);
-    expect(await lead.isEligible('mitali')).toBe(true);
-    expect(await sourcing.isEligible('mitali')).toBe(false);
+    expect(await lead.isEligible('mina')).toBe(true);
+    expect(await sourcing.isEligible('mina')).toBe(false);
     const sourcingNames = (await sourcing.listEligible({ limit: 50 })).map((o) => o.name);
-    expect(sourcingNames).toEqual(expect.arrayContaining(['Sushant Gire', 'Pavan L']));
-    expect(sourcingNames).not.toContain('Mitali Kamble');
-    for (const excluded of ['Krunal Mehta', 'Tejas Kadam', 'Komal', 'Rita Removed', 'Ana Apex', 'Ian Inactive']) expect(sourcingNames).not.toContain(excluded);
+    expect(sourcingNames).toEqual(expect.arrayContaining(['Sushil Testwell', 'Paresh P']));
+    expect(sourcingNames).not.toContain('Mina Sampleton');
+    for (const excluded of ['Kunal Demoson', 'Tarun Mockname', 'Komal', 'Rita Removed', 'Ana Apex', 'Ian Inactive']) expect(sourcingNames).not.toContain(excluded);
     expect(new Set(sourcingNames).size).toBe(sourcingNames.length);
   });
-  it('an explicit sourcing.work grant would make Mitali eligible there, with no change to the lead rule', async () => {
-    people.mitali.profile = derived(['PRE_SALES', 'SOURCING']);
+  it('an explicit sourcing.work grant would make Mina eligible there, with no change to the lead rule', async () => {
+    people.mina.profile = derived(['PRE_SALES', 'SOURCING']);
     const prisma = fakePrisma() as any;
-    expect(await new SourcingOwnerEligibilityService(prisma, authz).isEligible('mitali')).toBe(true);
+    expect(await new SourcingOwnerEligibilityService(prisma, authz).isEligible('mina')).toBe(true);
   });
 });
 
@@ -199,26 +199,26 @@ describe('Activity Log Person options', () => {
     return { service: new AuditReaderService(prisma, accessStub, authorization), authorization };
   };
 
-  it('lists the ACTIVE CRM members with workspace access for a company viewer: Krunal and Tejas included, nobody unrelated, Komal never', async () => {
-    const { service } = reader({ level: 'COMPANY', departmentIds: [], userIds: ['subrat'] });
-    const options: any = await service.filterOptions({ id: 'subrat' });
+  it('lists the ACTIVE CRM members with workspace access for a company viewer: Kunal and Tarun included, nobody unrelated, Komal never', async () => {
+    const { service } = reader({ level: 'COMPANY', departmentIds: [], userIds: ['sudhir'] });
+    const options: any = await service.filterOptions({ id: 'sudhir' });
     const listed = options.actors.map((a: any) => a.name);
-    expect(listed).toEqual(expect.arrayContaining(['Subrat Admin', 'Mitali Kamble', 'Krunal Mehta', 'Tejas Kadam', 'Sumedh Sadaphal', 'Sushant Gire', 'Pavan L']));
+    expect(listed).toEqual(expect.arrayContaining(['Sudhir Admin', 'Mina Sampleton', 'Kunal Demoson', 'Tarun Mockname', 'Suresh Demophal', 'Sushil Testwell', 'Paresh P']));
     for (const excluded of ['Komal', 'Ana Apex', 'Rita Removed', 'Ian Inactive', 'Ada Archived']) expect(listed).not.toContain(excluded);
     expect(new Set(options.actors.map((a: any) => a.id)).size).toBe(options.actors.length);
   });
 
   it('a scoped viewer sees only the members their scope covers', async () => {
-    const { service, authorization } = reader({ level: 'TEAM', departmentIds: [], userIds: ['sumedh', 'sushant'] });
-    const options: any = await service.filterOptions({ id: 'sumedh' });
-    expect(options.actors.map((a: any) => a.name).sort()).toEqual(['Sumedh Sadaphal', 'Sushant Gire']);
-    expect(authorization.workspaceUsers).toHaveBeenCalledWith(expect.arrayContaining(['sumedh', 'sushant']), expect.any(Number));
+    const { service, authorization } = reader({ level: 'TEAM', departmentIds: [], userIds: ['suresh', 'sushil'] });
+    const options: any = await service.filterOptions({ id: 'suresh' });
+    expect(options.actors.map((a: any) => a.name).sort()).toEqual(['Suresh Demophal', 'Sushil Testwell']);
+    expect(authorization.workspaceUsers).toHaveBeenCalledWith(expect.arrayContaining(['suresh', 'sushil']), expect.any(Number));
   });
 
   it('without the membership-aware resolver there is no list at all, never the whole directory', async () => {
     const prisma: any = { salesCrmLegacyUserMap: { findMany: jest.fn(async () => []) } };
-    const service = new AuditReaderService(prisma, { resolveAuditScope: async () => ({ level: 'COMPANY', departmentIds: [], userIds: ['subrat'] }) } as any);
-    expect(((await service.filterOptions({ id: 'subrat' })) as any).actors).toEqual([]);
+    const service = new AuditReaderService(prisma, { resolveAuditScope: async () => ({ level: 'COMPANY', departmentIds: [], userIds: ['sudhir'] }) } as any);
+    expect(((await service.filterOptions({ id: 'sudhir' })) as any).actors).toEqual([]);
   });
 });
 
@@ -226,28 +226,28 @@ describe('Analytics Owner options', () => {
   beforeEach(reset);
   const leadRows = (...owners: Array<{ id: string; name: string }>) => owners.map((o) => ({ owner: { id: o.id, name: o.name, salesCrmMember: { displayName: null }, department: { id: 'd1', name: 'Sales & Delivery' } } }));
   const build = (scope: { people: Array<{ id: string; name: string }> }) => {
-    const prisma: any = { lead: { findMany: jest.fn(async () => leadRows({ id: 'subrat', name: 'Subrat Admin' }, { id: 'removed', name: 'Rita Removed' })), groupBy: jest.fn(async () => []) } };
+    const prisma: any = { lead: { findMany: jest.fn(async () => leadRows({ id: 'sudhir', name: 'Sudhir Admin' }, { id: 'removed', name: 'Rita Removed' })), groupBy: jest.fn(async () => []) } };
     const eligibility = new LeadOwnerEligibilityService(fakePrisma() as any, authz, access);
     const service: any = new AnalyticsService(prisma, {} as any, eligibility);
     service.scope = jest.fn(async () => ({ people: scope.people }));
     service.scopedLeadWhere = jest.fn(async () => ({}));
     return service as AnalyticsService;
   };
-  const members = Object.keys({ subrat: 1, mitali: 1, sumedh: 1, sushant: 1, pavan: 1, krunal: 1, tejas: 1 }).map((id) => ({ id, name: people[id]?.name ?? id }));
+  const members = Object.keys({ sudhir: 1, mina: 1, suresh: 1, sushil: 1, paresh: 1, kunal: 1, tarun: 1 }).map((id) => ({ id, name: people[id]?.name ?? id }));
 
   it('offers every eligible member in scope as an owner, including those who own no lead; never a former member who owns a lead', async () => {
     reset();
-    scopes.subrat = { level: 'COMPANY', departmentIds: [], userIds: ['subrat'] };
-    const options: any = await build({ people: Object.keys(people).filter((id) => people[id].member === 'ACTIVE').map((id) => ({ id, name: people[id].name })) }).filterOptions({} as any, { id: 'subrat' });
-    expect(options.owners.map((o: any) => o.name)).toEqual(['Krunal Mehta', 'Mitali Kamble', 'Pavan L', 'Subrat Admin', 'Sumedh Sadaphal', 'Sushant Gire', 'Tejas Kadam']);
+    scopes.sudhir = { level: 'COMPANY', departmentIds: [], userIds: ['sudhir'] };
+    const options: any = await build({ people: Object.keys(people).filter((id) => people[id].member === 'ACTIVE').map((id) => ({ id, name: people[id].name })) }).filterOptions({} as any, { id: 'sudhir' });
+    expect(options.owners.map((o: any) => o.name)).toEqual(['Kunal Demoson', 'Mina Sampleton', 'Paresh P', 'Sudhir Admin', 'Suresh Demophal', 'Sushil Testwell', 'Tarun Mockname']);
     expect(options.owners.map((o: any) => o.name)).not.toContain('Rita Removed');
   });
 
   it('a person outside the caller\'s analytics scope is not offered even when eligible', async () => {
     reset();
-    scopes.subrat = { level: 'COMPANY', departmentIds: [], userIds: ['subrat'] };
-    const options: any = await build({ people: [{ id: 'subrat', name: 'Subrat SuperAdmin' }, { id: 'mitali', name: 'Mitali Kamble' }] }).filterOptions({} as any, { id: 'subrat' });
-    expect(options.owners.map((o: any) => o.name)).toEqual(['Mitali Kamble', 'Subrat Admin']);
+    scopes.sudhir = { level: 'COMPANY', departmentIds: [], userIds: ['sudhir'] };
+    const options: any = await build({ people: [{ id: 'sudhir', name: 'Sudhir SuperAdmin' }, { id: 'mina', name: 'Mina Sampleton' }] }).filterOptions({} as any, { id: 'sudhir' });
+    expect(options.owners.map((o: any) => o.name)).toEqual(['Mina Sampleton', 'Sudhir Admin']);
     expect(members.length).toBeGreaterThan(0);
   });
 });
@@ -267,9 +267,9 @@ describe('route', () => {
   }
   beforeAll(async () => {
     reset();
-    scopes.subrat = { level: 'COMPANY', departmentIds: [], userIds: ['subrat'] };
-    scopes.sumedh = { level: 'TEAM', departmentIds: [], userIds: ['sumedh', 'sushant'] };
-    scopes.mitali = { level: 'OWN', departmentIds: [], userIds: ['mitali'] };
+    scopes.sudhir = { level: 'COMPANY', departmentIds: [], userIds: ['sudhir'] };
+    scopes.suresh = { level: 'TEAM', departmentIds: [], userIds: ['suresh', 'sushil'] };
+    scopes.mina = { level: 'OWN', departmentIds: [], userIds: ['mina'] };
     scopes.viewer = { level: 'OWN', departmentIds: [], userIds: ['viewer'] };
     const service = new LeadOwnerEligibilityService(fakePrisma() as any, authz, access);
     const moduleRef = await Test.createTestingModule({
@@ -291,11 +291,11 @@ describe('route', () => {
 
   it('a Super Admin gets the full eligible list; every leads.view holder (own scope or not) gets the same full list for the shared directory', async () => {
     reset();
-    const full = await http().get('/sales-crm/lead-owners/filter-options').set('x-test-user', 'subrat').expect(200);
-    expect(full.body.map((o: any) => o.name)).toEqual(['Krunal Mehta', 'Mitali Kamble', 'Pavan L', 'Subrat Admin', 'Sumedh Sadaphal', 'Sushant Gire', 'Tejas Kadam']);
-    const team = await http().get('/sales-crm/lead-owners/filter-options').set('x-test-user', 'sumedh').expect(200);
+    const full = await http().get('/sales-crm/lead-owners/filter-options').set('x-test-user', 'sudhir').expect(200);
+    expect(full.body.map((o: any) => o.name)).toEqual(['Kunal Demoson', 'Mina Sampleton', 'Paresh P', 'Sudhir Admin', 'Suresh Demophal', 'Sushil Testwell', 'Tarun Mockname']);
+    const team = await http().get('/sales-crm/lead-owners/filter-options').set('x-test-user', 'suresh').expect(200);
     expect(team.body).toEqual(full.body);
-    const own = await http().get('/sales-crm/lead-owners/filter-options').set('x-test-user', 'mitali').expect(200);
+    const own = await http().get('/sales-crm/lead-owners/filter-options').set('x-test-user', 'mina').expect(200);
     expect(own.body).toEqual(full.body);
     // a view-only person (no reassign right) cannot open the picker list, and may use the filter, which lists every eligible member (the Leads page is a shared directory)
     await http().get('/sales-crm/lead-owners').set('x-test-user', 'viewer').expect(403);
@@ -322,32 +322,32 @@ describe('module wiring', () => {
     beforeEach(() => {
       reset();
       for (const key of Object.keys(scopes)) delete scopes[key];
-      scopes.subrat = { level: 'COMPANY', departmentIds: [], userIds: ['subrat'] };
+      scopes.sudhir = { level: 'COMPANY', departmentIds: [], userIds: ['sudhir'] };
     });
     const build = () => { const prisma = fakePrisma(); return { prisma, service: new LeadOwnerEligibilityService(prisma as any, authz, access) }; };
     const names = (rows: Array<{ name: string }>) => rows.map((r) => r.name);
     const caller = (id: string, actions: string[] = ['leads.view'], hasWorkspaceAccess = true) => ({ id, salesCrmEntitlement: { userId: id, hasWorkspaceAccess, actions } });
-    it('offers an OWN-scope leads.view holder every eligible member, so she can filter down to Subrat', async () => {
-      scopes.sumedh = { level: 'OWN', departmentIds: [], userIds: ['sumedh'] };
-      const rows = await build().service.listForDirectory(caller('sumedh'));
+    it('offers an OWN-scope leads.view holder every eligible member, so she can filter down to Sudhir', async () => {
+      scopes.suresh = { level: 'OWN', departmentIds: [], userIds: ['suresh'] };
+      const rows = await build().service.listForDirectory(caller('suresh'));
       expect(names(rows)).toEqual(await build().service.listEligible().then(names));
-      expect(names(rows)).toContain('Subrat Admin');
+      expect(names(rows)).toContain('Sudhir Admin');
       for (const row of rows) expect(Object.keys(row).sort()).toEqual(['id', 'name']);
     });
     it('still excludes removed, inactive, archived and non-member accounts', async () => {
-      const rows = names(await build().service.listForDirectory(caller('sumedh')));
+      const rows = names(await build().service.listForDirectory(caller('suresh')));
       for (const excluded of ['Rita Removed', 'Ian Inactive', 'Ada Archived', 'Komal', 'Ana Apex']) expect(rows).not.toContain(excluded);
     });
     it('fails closed without workspace access, without leads.view or without an entitlement', async () => {
       const { service, prisma } = build();
-      expect(await service.listForDirectory(caller('sumedh', ['leads.view'], false))).toEqual([]);
-      expect(await service.listForDirectory(caller('sumedh', ['leads.create']))).toEqual([]);
-      expect(await service.listForDirectory(asCaller('sumedh'))).toEqual([]);
+      expect(await service.listForDirectory(caller('suresh', ['leads.view'], false))).toEqual([]);
+      expect(await service.listForDirectory(caller('suresh', ['leads.create']))).toEqual([]);
+      expect(await service.listForDirectory(asCaller('suresh'))).toEqual([]);
       expect(prisma.user.findMany).not.toHaveBeenCalled();
     });
     it('leaves the scoped listForViewer (Analytics) unchanged', async () => {
-      scopes.sumedh = { level: 'OWN', departmentIds: [], userIds: ['sumedh'] };
-      expect(names(await build().service.listForViewer(asCaller('sumedh')))).toEqual(['Sumedh Sadaphal']);
+      scopes.suresh = { level: 'OWN', departmentIds: [], userIds: ['suresh'] };
+      expect(names(await build().service.listForViewer(asCaller('suresh')))).toEqual(['Suresh Demophal']);
     });
   });
 });

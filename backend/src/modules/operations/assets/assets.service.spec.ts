@@ -142,14 +142,14 @@ describe('AssetsService allocation lifecycle', () => {
   });
 
   it('loads active allocations for an employee profile by user id, employee id, or imported name', async () => {
-    prisma.user.findUnique.mockResolvedValue({ id: 'user-1', employeeId: 'EMP-001', name: 'Asha Rao' });
+    prisma.user.findUnique.mockResolvedValue({ id: 'user-1', employeeId: 'EMP-001', name: 'Asha Rix' });
     prisma.user.findMany.mockResolvedValue([
-      { id: 'user-1', employeeId: 'EMP-001', name: 'Asha Rao' },
-      { id: 'user-2', employeeId: 'EMP-002', name: 'Aniket Phapale' },
+      { id: 'user-1', employeeId: 'EMP-001', name: 'Asha Rix' },
+      { id: 'user-2', employeeId: 'EMP-002', name: 'Asha Testname' },
     ]);
     prisma.assetAllocation.findMany.mockResolvedValue([
-      { id: 'allocation-1', employeeId: null, employeeName: 'Asha Kumari Rao' },
-      { id: 'allocation-2', employeeId: null, employeeName: 'Aniket Dattatray Phapale' },
+      { id: 'allocation-1', employeeId: null, employeeName: 'Asha Kumari Rix' },
+      { id: 'allocation-2', employeeId: null, employeeName: 'Asha Rani Testname' },
     ]);
 
     const result = await service.listUserAllocations(actor, 'user-1');
@@ -162,9 +162,9 @@ describe('AssetsService allocation lifecycle', () => {
   });
 
   it('loads returned assets for the profile\'s Past assets list', async () => {
-    prisma.user.findUnique.mockResolvedValue({ id: 'user-1', employeeId: null, name: 'Asha Rao' });
-    prisma.user.findMany.mockResolvedValue([{ id: 'user-1', employeeId: null, name: 'Asha Rao' }]);
-    prisma.assetAllocation.findMany.mockResolvedValue([{ id: 'allocation-9', employeeId: 'user-1', employeeName: 'Asha Rao', returned: true }]);
+    prisma.user.findUnique.mockResolvedValue({ id: 'user-1', employeeId: null, name: 'Asha Rix' });
+    prisma.user.findMany.mockResolvedValue([{ id: 'user-1', employeeId: null, name: 'Asha Rix' }]);
+    prisma.assetAllocation.findMany.mockResolvedValue([{ id: 'allocation-9', employeeId: 'user-1', employeeName: 'Asha Rix', returned: true }]);
 
     const result = await service.listUserAssetHistory(actor, 'user-1');
 
@@ -176,7 +176,7 @@ describe('AssetsService allocation lifecycle', () => {
     prisma.assetAllocation.findFirst = jest.fn().mockResolvedValue(null);
     prisma.companyAsset = { findUnique: jest.fn().mockResolvedValue({ assetCode: 'L-02', status: 'RETURNED_TO_VENDOR' }) };
 
-    await expect(service.createAllocation(actor, { assetId: 'asset-2', employeeName: 'Asha Rao', fromDate: '2026-11-16' }))
+    await expect(service.createAllocation(actor, { assetId: 'asset-2', employeeName: 'Asha Rix', fromDate: '2026-11-16' }))
       .rejects.toThrow('L-02 is no longer with the company (returned to the vendor, scrapped, sold or lost).');
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -217,12 +217,12 @@ describe('AssetsService registering new stock', () => {
   });
 
   it('lets admins and super admins register assets', async () => {
-    const { service } = setup({ id: 'sa-1', name: 'Subrat', isActive: true, isHR: false, role: { name: 'SUPER_ADMIN' } });
+    const { service } = setup({ id: 'sa-1', name: 'Sudhir', isActive: true, isHR: false, role: { name: 'SUPER_ADMIN' } });
     await expect(service.assertCanRegister({ id: 'sa-1' })).resolves.toMatchObject({ id: 'sa-1' });
   });
 
   it('refuses anyone else', async () => {
-    const { service } = setup({ id: 'emp-1', name: 'Shama', isActive: true, isHR: false, role: { name: 'INTERN' } });
+    const { service } = setup({ id: 'emp-1', name: 'Shalini', isActive: true, isHR: false, role: { name: 'INTERN' } });
     await expect(service.assertCanRegister({ id: 'emp-1' })).rejects.toThrow('Only HR and admins can register assets.');
   });
 
@@ -279,10 +279,10 @@ describe('AssetsService editing a record from its row', () => {
 
   it('edits every rental column and moves the month to its first day', async () => {
     prisma.assetRentalPayment.findUnique.mockResolvedValue({ id: 'r1' });
-    await service.updateRental(admin, 'r1', { periodMonth: '2026-10-01', employeeName: 'Shama', monthlyRent: '950', paid: 'true' });
+    await service.updateRental(admin, 'r1', { periodMonth: '2026-10-01', employeeName: 'Shalini', monthlyRent: '950', paid: 'true' });
     const data = prisma.assetRentalPayment.update.mock.calls[0][0].data;
     expect(data.periodMonth.toISOString().slice(0, 10)).toBe('2026-10-01');
-    expect(data).toMatchObject({ employeeName: 'Shama', monthlyRent: 950, paid: true });
+    expect(data).toMatchObject({ employeeName: 'Shalini', monthlyRent: 950, paid: true });
     await expect(service.updateRental(admin, 'r1', { monthlyRent: '' })).rejects.toThrow('Monthly rent');
   });
 
