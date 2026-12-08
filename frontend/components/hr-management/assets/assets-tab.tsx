@@ -14,13 +14,13 @@ import { httpStatus } from '../http-error';
 import { DatePicker, type Preset } from '../people/people-tab';
 import { pickOf } from '../people/people-range';
 import { TipProvider } from '../people/people-ui';
-import { assetsApi, assetsKeys, type AssetsFilters } from './assets-api';
+import { EMPTY_FILTERS, anyFilter, assetsApi, assetsKeys, filtersFromSearch, searchWithFilters, type AssetsFilters } from './assets-api';
 import { AssetsKpis } from './assets-kpis';
 import { AssetsAnalytics } from './assets-analytics';
 import { AssetsRegister } from './assets-register';
 import { AssetsRequests } from './assets-requests';
 import { AssetFormDialog } from './assets-dialogs';
-import type { AssetsRegisterData, AssetsRequestsData, AssetsTabData } from './assets-types';
+import type { AssetsFilterOptions, AssetsRegisterData, AssetsRequestsData, AssetsTabData, FilterOption } from './assets-types';
 import { AS_ROOT, cx } from './assets-ui';
 
 /** Dev only: the data to show instead of calling the server (the design fixture). */
@@ -31,7 +31,7 @@ export interface AssetsFixture {
   requests: AssetsRequestsData;
 }
 
-const EMPTY: AssetsFilters = { from: '', to: '', departmentId: '', typeId: '', search: '' };
+const EMPTY = EMPTY_FILTERS;
 const VIEWS = ['analytics', 'register', 'requests'] as const;
 type View = (typeof VIEWS)[number];
 
@@ -42,9 +42,23 @@ const VIEW_CARDS: Array<{ key: View | 'add'; title: string; text: string; icon: 
   { key: 'add', title: 'Add asset', text: 'New item or type', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> },
 ];
 
-/** The design's other header filters (the server cannot filter by these yet), at the design's widths. */
-const LATER: Array<[string, number]> = [['All categories', 147], ['All companies', 129], ['All models', 177], ['All statuses', 119], ['Owned or rented', 145], ['Any year added', 144], ['Any warranty', 158], ['Any age', 128]];
-const LATER_WHY = 'Not available yet: needs the approved schema change';
+type ListKey = Exclude<keyof AssetsFilterOptions, 'departments' | 'types'>;
+type HeaderKey = 'category' | 'entity' | 'model' | 'status' | 'ownership' | 'year' | 'warranty' | 'age';
+/** The design's other header filters, at the design's widths. Each narrows every card, chart, the register, its CSV and the given / returned list. */
+export const HEADER_FILTERS: Array<{ key: HeaderKey; list: ListKey; all: string; w: number; label: string; why: string }> = [
+  { key: 'category', list: 'categories', all: 'All categories', w: 147, label: 'Category', why: "The asset type's category, as set on the type." },
+  { key: 'entity', list: 'entities', all: 'All companies', w: 129, label: 'Company', why: 'The company that owns or rents the item (Company, VRN or Dot & Dash).' },
+  { key: 'model', list: 'models', all: 'All models', w: 177, label: 'Model', why: 'Brand and model as written on the item (any case).' },
+  { key: 'status', list: 'statuses', all: 'All statuses', w: 119, label: 'Status', why: 'Where the item is today. Damaged and Missing are flags on top, so an item can be in use and damaged.' },
+  { key: 'ownership', list: 'ownerships', all: 'Owned or rented', w: 145, label: 'Owned or rented', why: 'Bought by the company, or rented from a vendor.' },
+  { key: 'year', list: 'years', all: 'Any year added', w: 144, label: 'Year added', why: 'The financial year the item was bought or rented. Items with no such date use the day they were added to Apex.' },
+  { key: 'warranty', list: 'warranties', all: 'Any warranty', w: 158, label: 'Warranty', why: 'Active: more than 60 days left. Ending: within 60 days. Ended: the date has passed. Not recorded: no warranty date.' },
+  { key: 'age', list: 'ages', all: 'Any age', w: 128, label: 'Age', why: 'Age from the date bought or rented (the Age profile groups). No date: Age not recorded.' },
+];
+const NO_LIST = 'Not available: the server did not send these choices';
+
+/** The filters in the address bar on first load (none on the server). */
+const initialFilters = (): AssetsFilters => (typeof window === 'undefined' ? EMPTY : filtersFromSearch(window.location.search));
 
 function viewFromHash(): View {
   const h = window.location.hash.slice(1);
@@ -63,9 +77,9 @@ function failText(error: unknown, what: string) {
 /** `fixture` (dev only): render this data instead of calling the server, to compare the page with the design. */
 export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
   const client = useQueryClient();
-  const [filters, setFilters] = useState<AssetsFilters>(EMPTY);
+  const [filters, setFilters] = useState<AssetsFilters>(initialFilters);
   const [preset, setPreset] = useState<Preset | null>(null);
-  const [searchText, setSearchText] = useState('');
+  const [searchText, setSearchText] = useState(() => initialFilters().search);
   const [regView, setRegView] = useState<'asset' | 'person'>('person');
   const [attention, setAttention] = useState(true);
   // Retired items (sold, lost, scrapped, returned to the vendor) are out of the register unless asked for.
@@ -83,6 +97,12 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
     const t = setTimeout(() => setFilters((f) => (f.search === searchText.trim() ? f : { ...f, search: searchText.trim() })), 300);
     return () => clearTimeout(t);
   }, [searchText]);
+  // Every filter lives in the address bar (the #view hash and other parameters are kept), so a filtered page can be shared or reloaded.
+  useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    const next = searchWithFilters(search, filters);
+    if (next !== search) window.history.replaceState(window.history.state, '', `${pathname}${next}${hash}`);
+  }, [filters]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(''), 4000);
@@ -136,6 +156,47 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
     setAttention(true);
   };
   const box = (text: string) => <section className={cx('card', 'mt')}><p className={cx('sub')} style={{ margin: 0, paddingTop: 16 }}>{text}</p></section>;
+  const filtered = anyFilter(filters);
+  // Nothing in stock for these filters: say so, rather than cards full of zeros.
+  const empty = data.kpis.total === 0;
+  const emptyBox = (
+    <section className={cx('card', 'mt')} role="status">
+      <p className={cx('sub')} style={{ margin: 0, paddingTop: 16 }}>
+        {filtered ? 'No assets match these filters.' : 'No assets are recorded yet.'}{' '}
+        {filtered && <button type="button" className={cx('lnk')} onClick={reset}>Reset the filters</button>}
+      </p>
+    </section>
+  );
+  const pick = (key: HeaderKey) => (e: { target: { value: string } }) => setFilters({ ...filters, [key]: e.target.value });
+  const headerSelect = (h: (typeof HEADER_FILTERS)[number]) => {
+    const list = data.filters[h.list] as FilterOption[] | undefined;
+    const value = filters[h.key];
+    if (!list) {
+      return (
+        <div key={h.key} className={cx('sel', 'later')} title={NO_LIST}>
+          <Select aria-label={`${h.label} (${NO_LIST})`} title={NO_LIST} disabled value="" style={{ ['--w' as string]: `${h.w}px` }}><option value="">{h.all}</option></Select>
+        </div>
+      );
+    }
+    // A value from the address bar that no item has today still shows as picked.
+    const options = value && !list.some((o) => o.id === value) ? [...list, { id: value, label: value }] : list;
+    return (
+      <div key={h.key} className={cx('sel', 'wd')} title={h.why}>
+        {/* Long lists (models) can be typed into. */}
+        {options.length > 12 ? (
+          <SearchableSelect aria-label={h.label} title={h.why} searchPlaceholder={`Type a ${h.label.toLowerCase()}…`} value={value} onChange={pick(h.key)} style={{ ['--w' as string]: `${h.w}px` }}>
+            <option value="">{h.all}</option>
+            {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+          </SearchableSelect>
+        ) : (
+          <Select aria-label={h.label} title={h.why} value={value} onChange={pick(h.key)} style={{ ['--w' as string]: `${h.w}px` }}>
+            <option value="">{h.all}</option>
+            {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+          </Select>
+        )}
+      </div>
+    );
+  };
 
   return (
     <TipProvider>
@@ -149,9 +210,7 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
                 {data.filters.departments.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
               </SearchableSelect>
             </div>
-            <div className={cx('sel', 'later')} title={LATER_WHY}>
-              <Select aria-label={`${LATER[0][0]} (${LATER_WHY})`} disabled value={LATER[0][0]} style={{ ['--w' as string]: `${LATER[0][1]}px` }}><option>{LATER[0][0]}</option></Select>
-            </div>
+            {headerSelect(HEADER_FILTERS[0])}
             <div className={cx('sel')}>
               <Select aria-label="Asset type" value={filters.typeId} onChange={(e) => setFilters({ ...filters, typeId: e.target.value })}>
                 <option value="">All asset types</option>
@@ -162,14 +221,10 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
               <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
               <input placeholder="Person, asset tag or model" aria-label="Search by person, asset tag or model" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} />
             </div>
-            {LATER.slice(1).map(([l, w]) => (
-              <div key={l} className={cx('sel', 'later')} title={LATER_WHY}>
-                <Select aria-label={`${l} (${LATER_WHY})`} disabled value={l} style={{ ['--w' as string]: `${w}px` }}><option>{l}</option></Select>
-              </div>
-            ))}
+            {HEADER_FILTERS.slice(1).map(headerSelect)}
             <button type="button" className={cx('reset')} onClick={reset}>Reset</button>
           </div>
-          <AssetsKpis data={data} />
+          {empty ? emptyBox : <AssetsKpis data={data} />}
         </div>
       </HrHero>
 
@@ -196,7 +251,8 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
           })}
         </nav>
 
-        {view === 'analytics' && (
+        {view === 'analytics' && empty && emptyBox}
+        {view === 'analytics' && !empty && (
           <AssetsAnalytics
             data={data}
             onType={(typeId) => { setFilters({ ...filters, typeId }); show('register'); }}
@@ -226,7 +282,7 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
 
         {note && <p className={cx('sub')} role="alert" style={{ color: 'var(--alert)' }}>{note}</p>}
         <div className={cx('foot')}>
-          &ldquo;Today&rdquo; cards and tables are live; repairs, movement, purchases and rent follow the dates picked. Department, Asset type and Search filter everything. Add, edit, issue, return and repair use the existing Inventory actions and rules, unchanged. Damaged, missing, condition, company, structured specs and the manager view need the schema proposal, so they show &quot;—&quot; or a note.
+          &ldquo;Today&rdquo; cards and tables are live; repairs, movement, purchases and rent follow the dates picked. Every header filter narrows the cards, charts, the register, its CSV and the given / returned list, and is kept in the address bar; requests and asset forms follow Department and Search. Add, edit, issue, return and repair use the existing Inventory actions and rules, unchanged.
         </div>
 
         {adding && (registerData ? (

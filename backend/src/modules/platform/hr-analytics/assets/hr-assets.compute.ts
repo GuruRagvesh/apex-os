@@ -28,6 +28,8 @@ import type {
   AssetStory,
   AssetsTabData,
   AttentionRow,
+  AssetsFilterOptions,
+  FilterOption,
   MonthAmount,
   PersonRef,
   RegisterAssetRow,
@@ -137,18 +139,42 @@ export interface AuditIn {
   after?: Record<string, unknown> | null;
 }
 
+/** The header filters a status can take: where the item is today, or a flag on top of it. */
+export const STATUS_FILTERS = ['IN_USE', 'SPARE', 'RESERVED', 'IN_REPAIR', 'DAMAGED', 'MISSING', 'WITH_LEAVER'] as const;
+export const OWNERSHIP_FILTERS = ['OWNED', 'RENTED'] as const;
+/** Warranty: more than 60 days left, ending within 60 days (the design's window), ended, not recorded. */
+export const WARRANTY_FILTERS = ['active', 'soon', 'ended', 'unknown'] as const;
+export const WARRANTY_SOON_DAYS = 60;
+/** Age from the date bought or rented: the Age profile buckets (0 = under 1 y ... 4 = 4+ y, unk = not recorded). */
+export const AGE_FILTERS = ['0', '1', '2', '3', '4', 'unk'] as const;
+export const NONE = 'none';
+
 export interface Filters {
   departmentId?: string;
   typeId?: string;
   search?: string;
+  /** The asset type's category; "none" = a type with no category. */
+  category?: string;
+  /** The company (entity); "none" = not recorded. */
+  entity?: string;
+  /** Brand and model, trimmed, any case; "none" = not recorded. */
+  model?: string;
+  status?: (typeof STATUS_FILTERS)[number];
+  ownership?: (typeof OWNERSHIP_FILTERS)[number];
+  /** "fy2025": the financial year added (date bought or rented, else the day it was registered). */
+  year?: string;
+  warranty?: (typeof WARRANTY_FILTERS)[number];
+  age?: (typeof AGE_FILTERS)[number];
 }
 
 export interface AssetWorld {
   today: string;
+  /** First month of the financial year (1-12) for "Year added"; April when absent. */
+  fyStartMonth?: number;
   assets: AssetIn[];
   allocations: AllocIn[];
   people: PersonIn[];
-  types: Array<{ id: string; name: string; codePrefix: string | null; hasSpecs?: boolean }>;
+  types: Array<{ id: string; name: string; codePrefix: string | null; hasSpecs?: boolean; category?: string | null }>;
   departments: Array<{ id: string; name: string }>;
   /** Asset id -> its open repair id (for Back from repair). */
   openRepairs?: Map<string, string>;
@@ -222,11 +248,22 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
   const q = (filters.search ?? '').trim().toLowerCase();
   const rows: RegisterAssetRow[] = [];
   const withSpecs = new Set(world.types.filter((t) => t.hasSpecs).map((t) => t.id));
+  const categoryOf = new Map(world.types.map((t) => [t.id, cleanText(t.category)]));
+  const fyStart = world.fyStartMonth ?? 4;
+  const model = filters.model ? (filters.model === NONE ? NONE : modelKey(filters.model)) : null;
   for (const a of world.assets) {
     const o = open.get(a.id);
     const state = stateOf(a, o, people);
     if (state === 'LEFT' && !includeLeft) continue;
     if (filters.typeId && typeKey(a) !== filters.typeId) continue;
+    if (filters.category && ((a.typeId ? categoryOf.get(a.typeId) : null) ?? NONE) !== filters.category) continue;
+    if (filters.entity && (a.entityName ?? NONE) !== filters.entity) continue;
+    if (model && (modelKey(a.brandModel) || NONE) !== model) continue;
+    if (filters.status && !statusMatches(filters.status, state, a)) continue;
+    if (filters.ownership && ownershipOf(a) !== filters.ownership) continue;
+    if (filters.year && `fy${fyOf(addedOn(a), fyStart)}` !== filters.year) continue;
+    if (filters.warranty && warrantyOf(a.warrantyEndsOn ?? null, world.today) !== filters.warranty) continue;
+    if (filters.age && AGE_FILTERS[ageBucket(a.acquiredOn, world.today)] !== filters.age) continue;
     const holder = personRef(o, people);
     const holderPerson = o?.holderId ? people.get(o.holderId) : undefined;
     if (filters.departmentId) {
@@ -276,6 +313,78 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
     });
   }
   return rows.sort((x, y) => x.code.localeCompare(y.code, undefined, { numeric: true }));
+}
+
+const cleanText = (v: string | null | undefined) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+/** Brand and model compared trimmed, in any case, with runs of spaces as one. */
+const modelKey = (v: string | null | undefined) => (v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const ownershipOf = (a: AssetIn): 'OWNED' | 'RENTED' => (a.ownership.toUpperCase() === 'RENTED' ? 'RENTED' : 'OWNED');
+/** Year added: the date bought or rented, else the day it was registered. */
+const addedOn = (a: AssetIn) => a.acquiredOn ?? a.createdOn;
+/** The year the financial year containing this day starts in. */
+export const fyOf = (day: string, fyStartMonth: number) => (Number(day.slice(5, 7)) >= fyStartMonth ? Number(day.slice(0, 4)) : Number(day.slice(0, 4)) - 1);
+const fyLabel = (fy: number, fyStartMonth: number) => (fyStartMonth === 1 ? `Added ${fy}` : `Added FY ${String(fy % 100).padStart(2, '0')}–${String((fy + 1) % 100).padStart(2, '0')}`);
+
+export function warrantyOf(endsOn: string | null, today: string): (typeof WARRANTY_FILTERS)[number] {
+  if (!endsOn) return 'unknown';
+  if (endsOn < today) return 'ended';
+  return endsOn <= addDaysTo(today, WARRANTY_SOON_DAYS) ? 'soon' : 'active';
+}
+
+function statusMatches(status: (typeof STATUS_FILTERS)[number], state: AssetState, a: AssetIn): boolean {
+  if (status === 'DAMAGED') return state !== 'LEFT' && a.condition === 'DAMAGED';
+  if (status === 'MISSING') return state !== 'LEFT' && !!a.missingSince;
+  return state === status;
+}
+
+const STATUS_OPTIONS: FilterOption[] = [
+  { id: 'IN_USE', label: 'Working (in use)' },
+  { id: 'SPARE', label: 'Spare' },
+  { id: 'RESERVED', label: 'Reserved for a form' },
+  { id: 'IN_REPAIR', label: 'In repair' },
+  { id: 'DAMAGED', label: 'Damaged' },
+  { id: 'MISSING', label: 'Missing' },
+  { id: 'WITH_LEAVER', label: 'With leavers' },
+];
+const WARRANTY_OPTIONS: FilterOption[] = [
+  { id: 'active', label: 'Warranty active' },
+  { id: 'soon', label: `Ending in ${WARRANTY_SOON_DAYS} days` },
+  { id: 'ended', label: 'Warranty ended' },
+  { id: 'unknown', label: 'Warranty not recorded' },
+];
+const AGE_OPTIONS: FilterOption[] = AGE_FILTERS.map((id, i) => ({ id, label: id === 'unk' ? 'Age not recorded' : `Age ${AGE_BUCKETS[i]}` }));
+
+/**
+ * The header filters' choices. Categories, companies, models and years come
+ * from the items in stock today (retired items left out), whatever is picked,
+ * so a choice never disappears while it is selected.
+ */
+export function filterOptions(world: AssetWorld): Omit<AssetsFilterOptions, 'departments' | 'types'> {
+  const rows = world.assets.filter((a) => !GONE_STATUSES.includes(a.status.toUpperCase())).sort((x, y) => x.code.localeCompare(y.code, undefined, { numeric: true }));
+  const categoryOf = new Map(world.types.map((t) => [t.id, cleanText(t.category)]));
+  const fyStart = world.fyStartMonth ?? 4;
+  const byLabel = (a: FilterOption, b: FilterOption) => a.label.localeCompare(b.label);
+  const listOf = (values: Array<string | null>, noneLabel: string) => {
+    const seen = new Map<string, FilterOption>();
+    let none = false;
+    for (const v of values) {
+      if (!v) { none = true; continue; }
+      const key = v.toLowerCase();
+      if (!seen.has(key)) seen.set(key, { id: v, label: v });
+    }
+    return [...[...seen.values()].sort(byLabel), ...(none ? [{ id: NONE, label: noneLabel }] : [])];
+  };
+  const years = [...new Set(rows.map((a) => fyOf(addedOn(a), fyStart)))].sort((a, b) => b - a);
+  return {
+    categories: listOf(rows.map((a) => (a.typeId ? categoryOf.get(a.typeId) ?? null : null)), 'No category'),
+    entities: listOf(rows.map((a) => a.entityName ?? null), 'Company not recorded'),
+    models: listOf(rows.map((a) => cleanText(a.brandModel)?.replace(/\s+/g, ' ') ?? null), 'Model not recorded'),
+    statuses: STATUS_OPTIONS,
+    ownerships: [{ id: 'OWNED', label: 'Owned' }, { id: 'RENTED', label: 'Rented' }],
+    years: years.map((fy) => ({ id: `fy${fy}`, label: fyLabel(fy, fyStart) })),
+    warranties: WARRANTY_OPTIONS,
+    ages: AGE_OPTIONS,
+  };
 }
 
 function ageBucket(acquiredOn: string | null, today: string): number {
@@ -569,7 +678,7 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
     scope: 'COMPANY',
     generatedAt: input.generatedAt,
     range: { fromMonth: input.fromMonth, toMonth: input.toMonth, from, until, today, fyStartMonth: input.fyStartMonth },
-    filters: { departments: deps, types: input.types.map((t) => ({ id: t.id, label: t.name })).sort((a, b) => a.label.localeCompare(b.label)) },
+    filters: { departments: deps, types: input.types.map((t) => ({ id: t.id, label: t.name })).sort((a, b) => a.label.localeCompare(b.label)), ...filterOptions(input) },
     can: input.can,
     kpis: {
       total: rows.length,

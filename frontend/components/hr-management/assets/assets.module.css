@@ -2201,15 +2201,19 @@
   cursor: pointer;
 }
 
-/* The greyed header filters keep the design's widths (its options set them). */
+/* The header filters keep the design's widths (its options set them). */
 .as .later select,
-.as .later button[aria-haspopup='listbox'] {
+.as .later button[aria-haspopup='listbox'],
+.as .wd select,
+.as .wd button[aria-haspopup='listbox'] {
   width: var(--w);
 }
 
 @media (max-width: 720px) {
   .as .later select,
-  .as .later button[aria-haspopup='listbox'] {
+  .as .later button[aria-haspopup='listbox'],
+  .as .wd select,
+  .as .wd button[aria-haspopup='listbox'] {
     width: 100%;
   }
 }

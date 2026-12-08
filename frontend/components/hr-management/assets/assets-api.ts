@@ -30,13 +30,71 @@ export interface AssetsFilters {
   departmentId: string;
   typeId: string;
   search: string;
+  /** The header filters; '' = all. Values are the ids the server sends in `filters`. */
+  category: string;
+  entity: string;
+  model: string;
+  status: string;
+  ownership: string;
+  year: string;
+  warranty: string;
+  age: string;
 }
+
+export const EMPTY_FILTERS: AssetsFilters = { from: '', to: '', departmentId: '', typeId: '', search: '', category: '', entity: '', model: '', status: '', ownership: '', year: '', warranty: '', age: '' };
+
+/** The filters that narrow the items (everything but the dates). */
+export const NARROWING = ['departmentId', 'typeId', 'search', 'category', 'entity', 'model', 'status', 'ownership', 'year', 'warranty', 'age'] as const;
+
+/** What each key may hold when read back from the address bar; anything else is dropped (the server would refuse it). */
+const URL_RULES: Record<keyof AssetsFilters, RegExp> = {
+  from: /^\d{4}-(0[1-9]|1[0-2])$/,
+  to: /^\d{4}-(0[1-9]|1[0-2])$/,
+  departmentId: /^[A-Za-z0-9_-]{1,64}$/,
+  typeId: /^[A-Za-z0-9_-]{1,64}$/,
+  search: /^[\s\S]{1,100}$/,
+  category: /^[\s\S]{1,80}$/,
+  entity: /^(Company|VRN|Dot & Dash|none)$/,
+  model: /^[\s\S]{1,200}$/,
+  status: /^(IN_USE|SPARE|RESERVED|IN_REPAIR|DAMAGED|MISSING|WITH_LEAVER)$/,
+  ownership: /^(OWNED|RENTED)$/,
+  year: /^fy\d{4}$/,
+  warranty: /^(active|soon|ended|unknown)$/,
+  age: /^([0-4]|unk)$/,
+};
+const FILTER_KEYS = Object.keys(EMPTY_FILTERS) as Array<keyof AssetsFilters>;
+
+/** The filters written in the address bar (`?category=…&status=…`); unknown or invalid values are ignored. */
+export function filtersFromSearch(search: string): AssetsFilters {
+  const q = new URLSearchParams(search);
+  const out: AssetsFilters = { ...EMPTY_FILTERS };
+  for (const key of FILTER_KEYS) {
+    const v = (q.get(key) ?? '').trim();
+    if (v && URL_RULES[key].test(v)) out[key] = v;
+  }
+  return out;
+}
+
+/** The address bar's query with the filters written in (empty ones removed); other parameters are kept. */
+export function searchWithFilters(search: string, f: AssetsFilters): string {
+  const q = new URLSearchParams(search);
+  for (const key of FILTER_KEYS) {
+    const v = f[key].trim();
+    if (v) q.set(key, v);
+    else q.delete(key);
+  }
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+/** Any filter picked (the dates do not count). */
+export const anyFilter = (f: AssetsFilters) => NARROWING.some((k) => f[k].trim() !== '');
 
 export function params(f: Record<string, string | undefined>): Record<string, string> {
   return Object.fromEntries(Object.entries(f).filter(([, v]) => typeof v === 'string' && v.trim() !== '').map(([k, v]) => [k, (v as string).trim()]));
 }
 
-const narrow = (f: AssetsFilters) => ({ departmentId: f.departmentId, typeId: f.typeId, search: f.search });
+const narrow = (f: AssetsFilters) => Object.fromEntries(NARROWING.map((k) => [k, f[k]])) as Record<(typeof NARROWING)[number], string>;
 
 export const assetsKeys = {
   all: ['hr-analytics', 'assets'] as const,

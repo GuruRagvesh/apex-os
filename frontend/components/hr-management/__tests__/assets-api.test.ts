@@ -10,10 +10,10 @@ jest.mock('@apex/shared-auth', () => ({
   unwrap: (p: unknown) => p,
 }));
 
-import { assetPhotosApi, assetsApi, photoProblem, uploadPhotos, type AssetsFilters } from '../assets/assets-api';
+import { EMPTY_FILTERS, assetPhotosApi, assetsApi, photoProblem, uploadPhotos, type AssetsFilters } from '../assets/assets-api';
 import { myAssetsApi } from '../assets/my-assets';
 
-const F: AssetsFilters = { from: '2026-04', to: '2026-12', departmentId: 'd-1', typeId: '', search: ' lap ' };
+const F: AssetsFilters = { ...EMPTY_FILTERS, from: '2026-04', to: '2026-12', departmentId: 'd-1', typeId: '', search: ' lap ' };
 
 beforeEach(() => {
   get.mockReset().mockResolvedValue({});

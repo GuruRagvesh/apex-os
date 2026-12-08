@@ -17,9 +17,27 @@ export interface AssetsRange {
   fyStartMonth: number;
 }
 
+export interface FilterOption {
+  id: string;
+  label: string;
+}
+
+/** The header filters' choices. Categories, companies, models and years come from the items in stock; the rest are fixed lists. */
 export interface AssetsFilterOptions {
-  departments: Array<{ id: string; label: string }>;
-  types: Array<{ id: string; label: string }>;
+  departments: FilterOption[];
+  types: FilterOption[];
+  /** The asset type's category; "none" = a type with no category. */
+  categories: FilterOption[];
+  /** The company (entity) that owns or rents the item; "none" = not recorded. */
+  entities: FilterOption[];
+  /** Brand and model as written; "none" = not recorded. */
+  models: FilterOption[];
+  statuses: FilterOption[];
+  ownerships: FilterOption[];
+  /** Financial year of the date bought or rented, else of the day it was registered ("fy2025"). */
+  years: FilterOption[];
+  warranties: FilterOption[];
+  ages: FilterOption[];
 }
 
 /**
