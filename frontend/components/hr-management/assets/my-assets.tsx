@@ -205,6 +205,12 @@ function Locked({ children, className, note }: { children: ReactNode; className?
   return <button type="button" className={c(className, 'off')} disabled title={note} aria-disabled="true">{children}</button>;
 }
 
+/** `?tab=waiting` (the manager's notification link) opens Waiting for you; anything else opens Raise a request. */
+export function initialMyAssetsTab(): 'raise' | 'mgr' {
+  if (typeof window === 'undefined') return 'raise';
+  return new URLSearchParams(window.location.search).get('tab') === 'waiting' ? 'mgr' : 'raise';
+}
+
 /** The page itself. `top` (dev fixture only) adds the design's own top bar, for the pixel check. */
 export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onUploadSigned, onManagerDecide, top }: {
   data: MyAssetsData;
@@ -221,7 +227,7 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onU
   onUploadSigned?: (formId: string, file: File) => Promise<unknown>;
   top?: boolean;
 }) {
-  const [tab, setTab] = useState<'raise' | 'mine' | 'reqs' | 'mgr'>('raise');
+  const [tab, setTab] = useState<'raise' | 'mine' | 'reqs' | 'mgr'>(initialMyAssetsTab);
   const [mgrNotes, setMgrNotes] = useState<Record<string, string>>({});
   const [mgrBusy, setMgrBusy] = useState('');
   const pendingForMe = data.pendingForMe ?? [];
@@ -517,13 +523,20 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onU
             <button type="button" className={c(tab === 'raise' && 'on')} aria-pressed={tab === 'raise'} onClick={() => setTab('raise')}>Raise a request</button>
             <button type="button" className={c(tab === 'mine' && 'on')} aria-pressed={tab === 'mine'} onClick={() => setTab('mine')}>What I have</button>
             <button type="button" className={c(tab === 'reqs' && 'on')} aria-pressed={tab === 'reqs'} onClick={() => setTab('reqs')}>My requests <span className={c('enum')}>{pending || ''}</span></button>
-            {pendingForMe.length > 0 && (
+            {(pendingForMe.length > 0 || tab === 'mgr') && (
               <button type="button" className={c(tab === 'mgr' && 'on')} aria-pressed={tab === 'mgr'} onClick={() => setTab('mgr')}>Waiting for you <span className={c('enum')}>{pendingForMe.length}</span></button>
             )}
           </nav>
         </section>
 
         {tab === 'raise' && raise()}
+
+        {tab === 'mgr' && pendingForMe.length === 0 && (
+          <section className={c('ecard')} aria-label="Waiting for you">
+            <div className={c('eh')}><h2>Waiting for you</h2></div>
+            <div className={c('eempty')}>Nothing is waiting for your decision.</div>
+          </section>
+        )}
 
         {tab === 'mgr' && pendingForMe.length > 0 && (
           <section className={c('ecard')} aria-label="Waiting for you">

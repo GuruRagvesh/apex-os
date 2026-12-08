@@ -22,8 +22,8 @@ import { motion } from 'motion/react';
 import { markDeliberateSignOut } from '@/lib/return-path';
 import { useInsightsAccess } from '@/components/insights/use-insights-access';
 import { insightsNavItem } from '@/components/insights/insights-nav';
-import { useHrAccess } from '@/components/hr-management/use-hr-access';
-import { HR_BASE, hrManagementNavItem, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
+import { useHrAccess, useMyAssetsWaitingCount } from '@/components/hr-management/use-hr-access';
+import { HR_BASE, MY_ASSETS_HREF, hrManagementNavItem, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -147,6 +147,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // HR Management and My assets: shown only when their feature switches are on
   // (GET /hr-analytics/access). Off, unknown or failed: the sidebar is as before.
   const hrAccess = useHrAccess().data;
+  // Asset requests waiting for my decision as a manager: a count on My assets (only while it is switched on).
+  const myAssetsWaiting = useMyAssetsWaitingCount(hrAccess?.selfService?.myAssets === true);
   const hrItem = hrManagementNavItem(hrAccess);
   // The footer identity is a shortcut to the signed-in person's complete
   // Users & Roles record. Keep the personal dashboard as a safe hydration
@@ -271,22 +273,25 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   ];
 
   // ── Intern-style animated nav button ──────────────────────────────────────
-  function NavItem({ href, label, icon: Icon }: { href: string; label: string; icon: any }) {
+  function NavItem({ href, label, icon: Icon, count }: { href: string; label: string; icon: any; count?: number | null }) {
+    const badge = count && count > 0 ? (count > 99 ? '99+' : String(count)) : null;
+    const badgeTitle = badge ? `${label}: ${count} waiting for your decision` : label;
     // HR Management lives under /analytics/hr; there the ticket "Analytics" item is not the current page.
     const active = pathname === href || (pathname.startsWith(href + '/') && !(href === '/analytics' && pathname.startsWith(HR_BASE)));
 
     if (collapsed) {
       return (
-        <Link href={href} title={label}>
+        <Link href={href} title={badgeTitle}>
           <div
             className={cn(
-              'flex items-center justify-center py-2.5 rounded-xl transition-colors cursor-pointer border',
+              'relative flex items-center justify-center py-2.5 rounded-xl transition-colors cursor-pointer border',
               active
                 ? 'bg-blue-600/15 text-blue-400 border-blue-900/40 shadow-inner'
                 : 'text-slate-500 hover:bg-slate-900 hover:text-slate-100 border-transparent',
             )}
           >
             <Icon size={18} className="flex-shrink-0" />
+            {badge && <span className="absolute right-1 top-1 min-w-[16px] rounded-full bg-blue-600 px-1 text-center text-[10px] font-bold leading-4 text-white" aria-hidden="true">{badge}</span>}
           </div>
         </Link>
       );
@@ -338,6 +343,11 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
           >
             {label}
           </motion.span>
+          {badge && (
+            <span className="ml-auto min-w-[20px] rounded-full bg-blue-600/20 px-1.5 text-center text-[11px] font-bold leading-5 text-blue-300" title={badgeTitle}>
+              {badge}<span className="sr-only"> waiting for your decision</span>
+            </span>
+          )}
         </motion.div>
       </Link>
     );
@@ -507,7 +517,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         {selfServiceNav.length > 0 && (
           <>
             <SectionLabel>Self-service</SectionLabel>
-            {selfServiceNav.map((item) => <NavItem key={item.href} {...item} />)}
+            {selfServiceNav.map((item) => <NavItem key={item.href} {...item} count={item.href === MY_ASSETS_HREF ? myAssetsWaiting : undefined} />)}
           </>
         )}
 

@@ -132,7 +132,8 @@ export class AssetTicketsService {
       await this.notifications.sendNotification(manager.id, 'assetForm', {
         title: `${requester.name.trim()} needs your approval: asset ticket ${ticket.ticketId}`,
         message: `${KIND_LABEL[plan.kind]}: ${lines.join('; ')}`,
-        type: NotificationType.WARNING, link: `/tickets/${ticket.id}`, entityId: ticket.id, entityType: 'Ticket', dedupeKey: `asset-ticket-manager:${requestId}`,
+        // My assets → Waiting for you: where the manager decides (they may not see the ticket itself).
+        type: NotificationType.WARNING, link: '/my-assets?tab=waiting', entityId: ticket.id, entityType: 'Ticket', dedupeKey: `asset-ticket-manager:${requestId}`,
       }).catch(() => undefined);
     }
     // requestId: so the form can add photos to the new request (POST /asset-tickets/:requestId/attachments).

@@ -537,7 +537,7 @@ describe('manager step (Block 7 item 8)', () => {
       expect(await service.create(EMPLOYEE, { kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }] })).toMatchObject({ nextStep: 'MANAGER' });
       expect(mail.managerFor).toHaveBeenCalledWith('emp-1');
       expect(prisma.assetRequest.create.mock.calls[0][0].data).toMatchObject({ managerId: 'mgr-1', managerName: 'Mira Testname', managerRemark: null });
-      expect(notifications.sendNotification).toHaveBeenCalledWith('mgr-1', 'assetForm', expect.objectContaining({ dedupeKey: 'asset-ticket-manager:req-1' }));
+      expect(notifications.sendNotification).toHaveBeenCalledWith('mgr-1', 'assetForm', expect.objectContaining({ dedupeKey: 'asset-ticket-manager:req-1', link: '/my-assets?tab=waiting' }));
     });
 
     it('no usable manager (none, the requester, or inactive: managerFor gives null): straight to HR, recorded on the request', async () => {
