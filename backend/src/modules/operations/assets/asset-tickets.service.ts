@@ -128,8 +128,8 @@ export class AssetTicketsService {
       select: { id: true, formCode: true, purpose: true, status: true, sentAt: true, submittedAt: true, verifiedAt: true, recipientId: true },
     });
     const canDecide = await this.canDecide(user);
-    // Asset forms are HR's record (owner, 2026-11-29): the people who decide asset tickets (HR Admin, Admin,
-    // Super Admin) see every form on the ticket; the person a form was sent to sees their own; anyone else who
+    // Asset forms are HR's record (owner, 2026-11-29): the people who decide asset tickets (Admin, Super Admin
+    // and the listed handlers) see every form on the ticket; the person a form was sent to sees their own; anyone else who
     // can see the ticket sees none. (Ticket authority is never keyed off the HR flag — hr-authority.spec.)
     const keepsRecords = canDecide;
     const shownForms = forms
@@ -653,8 +653,11 @@ export class AssetTicketsService {
    * HR works from the Admin login. The handler emails setting still decides who RECEIVES new
    * asset tickets; it no longer grants decision rights to a non-admin account.
    */
+  /** Admin / Super Admin, or anyone on the asset-ticket handler list in Settings (owner, 8 Dec 2026). */
   private async canDecide(user: any) {
-    return ADMIN_ROLES.includes(roleOf(user));
+    if (ADMIN_ROLES.includes(roleOf(user))) return true;
+    const handlers = await this.mail.handlers();
+    return handlers.some((handler) => handler.id === user?.id);
   }
 
   private async typeNames() {
