@@ -13,7 +13,7 @@ function fixture(over: { user?: any; profiles?: any[]; archivedAt?: Date | null;
   const user = {
     id: 'shreya',
     name: 'Shreya Docname',
-    email: 'shreya.technointern@outlook.com',
+    email: 'shreya.technointern@integration.invalid',
     isActive: false,
     roleId: 'role-intern',
     departmentId: 'dept-old',
@@ -84,7 +84,7 @@ function fixture(over: { user?: any; profiles?: any[]; archivedAt?: Date | null;
 
 const REHIRE = { password: 'new-secret', roleId: 'role-employee', departmentId: 'dept-retail', joiningDate: '2026-08-24', name: 'Shreya Docname' };
 
-const CREATE = { name: 'Shreya Docname', email: 'SHREYA.technointern@outlook.com ', password: 'x1234567', roleId: 'role-employee', joiningDate: '2026-08-24' };
+const CREATE = { name: 'Shreya Docname', email: 'SHREYA.technointern@integration.invalid ', password: 'x1234567', roleId: 'role-employee', joiningDate: '2026-08-24' };
 const bodyOf = async (p: Promise<unknown>): Promise<any> => ((await p.catch((e) => e)) as any).getResponse();
 
 describe('adding a user whose email is already held (Phase 2, B2)', () => {
@@ -139,7 +139,7 @@ describe('adding a user whose email is already held (Phase 2, B2)', () => {
     await service.create(CREATE, 'admin-1');
     const lock = (tx as any).$queryRaw.mock.calls[0];
     expect(lock[0].join('?')).toMatch(/pg_advisory_xact_lock/);
-    expect(lock).toContain('user-email:shreya.technointern@outlook.com');
+    expect(lock).toContain('user-email:shreya.technointern@integration.invalid');
   });
 
   it('a permanently deleted person no longer holds the address: a fresh account is created', async () => {
@@ -444,8 +444,8 @@ describe('rehire and the archive lifecycle', () => {
 
   it('accepts the same email, and a changed email only when it is free', async () => {
     const same = fixture();
-    await same.service.rehire('shreya', { ...REHIRE, email: 'SHREYA.technointern@outlook.com' }, 'admin-1');
-    expect(same.tx.user.update.mock.calls[0][0].data.email).toBe('shreya.technointern@outlook.com');
+    await same.service.rehire('shreya', { ...REHIRE, email: 'SHREYA.technointern@integration.invalid' }, 'admin-1');
+    expect(same.tx.user.update.mock.calls[0][0].data.email).toBe('shreya.technointern@integration.invalid');
 
     const changed = fixture();
     await changed.service.rehire('shreya', { ...REHIRE, email: 'shreya.new@example.test' }, 'admin-1');

@@ -29,7 +29,7 @@ describe('DepartmentsService — DMM-2B single Department Head enforcement (Mana
     it('assigns an active MANAGER as a department manager', async () => {
       prisma.department.findUnique.mockResolvedValue({ id: 'dept-1' });
       prisma.user.findUnique.mockResolvedValue({
-        id: 'user-1', name: 'Sudhir', email: 'sudhir@x.com', avatar: null, isActive: true,
+        id: 'user-1', name: 'Sudhir', email: 'sudhir@integration.invalid', avatar: null, isActive: true,
         role: { id: 'role-mgr', name: 'MANAGER' },
       });
       prisma.managerDeptAccess.findUnique.mockResolvedValue(null);
@@ -46,7 +46,7 @@ describe('DepartmentsService — DMM-2B single Department Head enforcement (Mana
     it('replaces the existing department head when a different user is assigned, leaving exactly one row', async () => {
       prisma.department.findUnique.mockResolvedValue({ id: 'dept-1' });
       prisma.user.findUnique.mockResolvedValue({
-        id: 'user-2', name: 'New Head', email: 'newhead@x.com', avatar: null, isActive: true,
+        id: 'user-2', name: 'New Head', email: 'newhead@integration.invalid', avatar: null, isActive: true,
         role: { id: 'role-mgr', name: 'MANAGER' },
       });
       // user-2 is not currently the head themselves — a different user (e.g. user-1) holds the row.
