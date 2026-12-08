@@ -19,12 +19,18 @@ type Kind = 'text' | 'textarea' | 'date' | 'month' | 'number' | 'select';
 type Spec = { key: string; label: string; kind?: Kind; required?: boolean; options?: Array<[string, string]>; disabled?: boolean; hint?: string; wide?: boolean };
 
 const HELD = ['ALLOCATED', 'RESERVED', 'RETURN_PENDING'];
+/** Sold and lost are final (set by Retire in HR Management -> Assets, with a reason). */
+const FINAL = ['SOLD', 'LOST'];
+const MANUAL = ['AVAILABLE', 'IN_REPAIR', 'RETURNED_TO_VENDOR', 'SCRAPPED'];
 const YES_NO: Array<[string, string]> = [['true', 'Yes'], ['false', 'No']];
 const label = (v: string) => v.charAt(0) + v.slice(1).toLowerCase().replaceAll('_', ' ');
 
 function specsFor(section: EditableSection, row: any, types: any[]): Spec[] {
   if (section === 'registry') {
     const held = HELD.includes(row.status);
+    const final = FINAL.includes(row.status);
+    // A status this form does not know (typed elsewhere) is kept and shown as written, not swapped for the first option.
+    const unknown = !held && !final && row.status && !MANUAL.includes(row.status);
     return [
       { key: 'assetCode', label: 'Asset ID', required: true },
       { key: 'assetTypeId', label: 'Type', kind: 'select', options: [['', 'No type'], ...types.filter(t => t.isActive || t.id === row.assetTypeId).map((t): [string, string] => [t.id, t.name])] },
@@ -40,7 +46,9 @@ function specsFor(section: EditableSection, row: any, types: any[]): Spec[] {
       { key: 'chargerIncluded', label: 'Charger', kind: 'select', options: YES_NO },
       held
         ? { key: 'status', label: 'Status', kind: 'select', options: [[row.status, label(row.status)]], disabled: true, hint: 'Follows the assignment. Use Assign, Return or an asset form.' }
-        : { key: 'status', label: 'Status', kind: 'select', options: ['AVAILABLE', 'IN_REPAIR', 'RETURNED_TO_VENDOR', 'SCRAPPED'].map((s): [string, string] => [s, label(s)]) },
+        : final
+          ? { key: 'status', label: 'Status', kind: 'select', options: [[row.status, label(row.status)]], disabled: true, hint: 'Retired with a reason; sold and lost items keep this status.' }
+          : { key: 'status', label: 'Status', kind: 'select', options: [...(unknown ? [row.status] : []), ...MANUAL].map((s): [string, string] => [s, label(s)]) },
       { key: 'notes', label: 'Notes', kind: 'textarea', wide: true },
     ];
   }

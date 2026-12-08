@@ -4,13 +4,19 @@
  * data set (test/unit/hr-assets-compute.spec.ts).
  *
  * Where an item is today (AssetState):
- *   LEFT        status RETURNED_TO_VENDOR or SCRAPPED: not stock, not counted
+ *   LEFT        status RETURNED_TO_VENDOR, SCRAPPED, SOLD or LOST (retired): not stock,
+ *               not counted, out of the register unless "Show retired" is on
  *   IN_REPAIR   status IN_REPAIR
  *   WITH_LEAVER an open allocation whose holder has left the company
  *   IN_USE      an open allocation held by a current employee (or ALLOCATED / RETURN_PENDING)
  *   RESERVED    status RESERVED (on an open asset form)
  *   SPARE       anything else (AVAILABLE, nobody holds it)
+ *
+ * Damaged (condition DAMAGED) and Missing (missingSince set) are flags on top
+ * of the state: an item in use can be damaged, a spare one missing. Both need
+ * attention and are not healthy (Block 7 item 2).
  */
+import { LEFT_COMPANY_STATUSES } from '../../../operations/assets/asset-states';
 import type {
   AssetCondition,
   AssetRequestRow,
@@ -28,14 +34,13 @@ import type {
   RegisterPersonRow,
 } from './hr-assets.types';
 
-export const GONE_STATUSES = ['RETURNED_TO_VENDOR', 'SCRAPPED'];
+export const GONE_STATUSES: readonly string[] = LEFT_COMPANY_STATUSES;
 export const CHECK_WITH_HR = 'CHECK_WITH_HR';
 export const WAITING_ALERT_DAYS = 3;
 export const UNASSIGNED_DAYS = 90;
 export const LONG_REPAIR_DAYS = 14;
 export const MOVEMENT_MONTHS = 4;
 export const NEEDS_SCHEMA = [
-  'Damaged and Missing (condition, missing-since)',
   'Health by company and repair rate by company (company entity)',
   'Repairs by problem (problem category)',
   'Right laptop for the job (laptop tiers)',
@@ -70,6 +75,13 @@ export interface AssetIn {
   notes: string | null;
   createdOn: string;
   updatedOn: string;
+  /** Missing (yyyy-MM-dd) and the last-seen note; absent or null when not missing. */
+  missingSince?: string | null;
+  lastSeenNote?: string | null;
+  /** Retire: the day (company date), the person's name (null when not found) and the reason. */
+  retiredOn?: string | null;
+  retiredBy?: string | null;
+  retiredReason?: string | null;
 }
 
 export interface AllocIn {
@@ -121,6 +133,8 @@ export interface AuditIn {
   entityType: string;
   entityId: string;
   on: string;
+  /** The event's "after" values (read for one item's story only). */
+  after?: Record<string, unknown> | null;
 }
 
 export interface Filters {
@@ -221,6 +235,9 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
     }
     if (q && ![a.code, a.brandModel, a.serial ?? '', holder?.name ?? '', typeLabel(a)].some((s) => s.toLowerCase().includes(q))) continue;
     const unclear = o?.workflowStatus === CHECK_WITH_HR;
+    const missingSince = a.missingSince ?? null;
+    // A retired item needs nothing more; damaged and missing items in stock do.
+    const flagged = state !== 'LEFT' && (a.condition === 'DAMAGED' || !!missingSince);
     rows.push({
       id: a.id,
       code: a.code,
@@ -248,9 +265,14 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
       allocationId: o?.id ?? null,
       openRepairId: world.openRepairs?.get(a.id) ?? null,
       unclear,
-      attention: unclear || state === 'IN_REPAIR' || state === 'WITH_LEAVER',
+      attention: unclear || state === 'IN_REPAIR' || state === 'WITH_LEAVER' || flagged,
       chargerIncluded: a.chargerIncluded,
       notes: a.notes,
+      missingSince,
+      lastSeenNote: a.lastSeenNote ?? null,
+      retiredOn: a.retiredOn ?? null,
+      retiredBy: a.retiredBy ?? null,
+      retiredReason: a.retiredReason ?? null,
     });
   }
   return rows.sort((x, y) => x.code.localeCompare(y.code, undefined, { numeric: true }));
@@ -303,7 +325,10 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
   const inRepair = count('IN_REPAIR');
   const withLeavers = count('WITH_LEAVER');
   const unclear = rows.filter((r) => r.unclear && r.state !== 'IN_REPAIR' && r.state !== 'WITH_LEAVER').length;
-  const needs = inRepair + withLeavers + unclear;
+  const damaged = rows.filter((r) => r.condition === 'DAMAGED').length;
+  const missing = rows.filter((r) => r.missingSince).length;
+  // Each item once, whatever the number of reasons (in repair, with a leaver, unclear, damaged, missing).
+  const needs = rows.filter((r) => r.attention).length;
   const openRepairs = repairs.filter((r) => !r.completedOn && !['COMPLETED', 'CANCELLED'].includes(r.status.toUpperCase()));
   const longRepairs = openRepairs.filter((r) => daysBetween(r.reportedOn, today) > LONG_REPAIR_DAYS).length;
   const spareRows = rows.filter((r) => r.state === 'SPARE');
@@ -334,8 +359,10 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
   const typeLines = new Map<string, AssetsTabData['byType'][number]>();
   for (const r of rows) {
     const key = r.typeId ?? 'none';
-    const line = typeLines.get(key) ?? { id: key, label: r.type, total: 0, inUse: 0, spare: 0, reserved: 0, inRepair: 0, withLeavers: 0 };
+    const line = typeLines.get(key) ?? { id: key, label: r.type, total: 0, inUse: 0, spare: 0, reserved: 0, inRepair: 0, withLeavers: 0, damaged: 0, missing: 0 };
     line.total += 1;
+    if (r.condition === 'DAMAGED') line.damaged = (line.damaged ?? 0) + 1;
+    if (r.missingSince) line.missing = (line.missing ?? 0) + 1;
     if (r.state === 'IN_USE') line.inUse += 1;
     else if (r.state === 'SPARE') line.spare += 1;
     else if (r.state === 'RESERVED') line.reserved += 1;
@@ -397,9 +424,10 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
   const attention: AttentionRow[] = rows
     .filter((r) => r.attention)
     .map((r) => {
-      const reason: AttentionRow['reason'] = r.state === 'IN_REPAIR' ? 'IN_REPAIR' : r.state === 'WITH_LEAVER' ? 'WITH_LEAVER' : 'UNCLEAR';
+      const reason: AttentionRow['reason'] = r.missingSince ? 'MISSING' : r.state === 'IN_REPAIR' ? 'IN_REPAIR' : r.state === 'WITH_LEAVER' ? 'WITH_LEAVER' : r.unclear ? 'UNCLEAR' : 'DAMAGED';
       const holderLeft = r.holder?.id ? people.get(r.holder.id)?.leftOn ?? null : null;
-      const since = reason === 'IN_REPAIR' ? repairSince.get(r.id) ?? null : reason === 'WITH_LEAVER' ? holderLeft : r.since;
+      // Damaged has no recorded date: "—", never 0 days.
+      const since = reason === 'MISSING' ? r.missingSince ?? null : reason === 'IN_REPAIR' ? repairSince.get(r.id) ?? null : reason === 'WITH_LEAVER' ? holderLeft : reason === 'UNCLEAR' ? r.since : null;
       return { assetId: r.id, code: r.code, type: r.type, reason, holder: r.holder, since, days: since ? daysBetween(since, today) : null };
     })
     .sort((a, b) => (b.days ?? -1) - (a.days ?? -1));
@@ -443,7 +471,7 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
   const all = registerRows(input, filters, true);
   const leftOn = (id: string) => {
     const a = assetById.get(id)!;
-    return a.vendorReturnOn ?? a.updatedOn;
+    return a.retiredOn ?? a.vendorReturnOn ?? a.updatedOn;
   };
   const years = new Map<string, { year: string; bought: number; rented: number; left: number }>();
   const yr = (y: string) => years.get(y) ?? { year: y, bought: 0, rented: 0, left: 0 };
@@ -463,7 +491,7 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
   const byYear = [...years.values()].sort((a, b) => a.year.localeCompare(b.year));
   const whyLeftMap = new Map<string, number>();
   for (const r of all) if (r.state === 'LEFT') {
-    const reason = r.status.toUpperCase() === 'SCRAPPED' ? 'Scrapped' : 'Returned to the vendor';
+    const reason = leftLabel(r.status);
     whyLeftMap.set(reason, (whyLeftMap.get(reason) ?? 0) + 1);
   }
   const whyLeft = [...whyLeftMap.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count);
@@ -549,7 +577,7 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
       inUse: count('IN_USE'),
       spare: spareRows.length,
       joinersNext30: joiners.length,
-      needsAttention: { count: needs, inRepair, withLeavers, unclear, longRepairs, damaged: null, missing: null, alert: longRepairs > 0 },
+      needsAttention: { count: needs, inRepair, withLeavers, unclear, longRepairs, damaged, missing, alert: longRepairs > 0 || missing > 0 },
       healthRate: { pct: rows.length ? round2(((rows.length - needs) / rows.length) * 100) : null, healthy: rows.length - needs, total: rows.length },
       unassigned90,
       monthlyRent: { amount: rents.some((r) => r.month === thisMonth) ? rentOf(thisMonth) : null, bars: rentMonths.map((m) => ({ month: m, label: monthLabel(m), amount: rentOf(m) })) },
@@ -598,8 +626,15 @@ export function auditKind(e: AuditIn): 'given' | 'taken' | 'repairs' | null {
 
 // ---------- register ----------
 
-export function computeRegister(world: AssetWorld, filters: Filters, view: 'asset' | 'person', attentionOnly: boolean, can: AssetsCan): AssetsRegisterData {
-  const all = registerRows(world, filters);
+/** Why an item left, in words HR reads ("Sold", "Lost" ...); an unknown status is shown as written. */
+export function leftLabel(status: string): string {
+  const s = status.toUpperCase();
+  return ({ SCRAPPED: 'Scrapped', SOLD: 'Sold', LOST: 'Lost', RETURNED_TO_VENDOR: 'Returned to the vendor' } as Record<string, string>)[s] ?? (s ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ') : 'Not recorded');
+}
+
+/** The register. Retired items (sold, lost, scrapped, returned to the vendor) only with includeRetired; never counted as attention. */
+export function computeRegister(world: AssetWorld, filters: Filters, view: 'asset' | 'person', attentionOnly: boolean, can: AssetsCan, includeRetired = false): AssetsRegisterData {
+  const all = registerRows(world, filters, includeRetired);
   const attentionCount = all.filter((r) => r.attention).length;
   const assets = attentionOnly ? all.filter((r) => r.attention) : all;
   const people = new Map(world.people.map((p) => [p.id, p]));
@@ -640,7 +675,7 @@ export function registerCsv(rows: RegisterAssetRow[]): string {
   const lines = [REGISTER_CSV_HEADER.map(esc).join(',')];
   for (const r of rows) {
     lines.push(
-      [r.code, r.type, r.brandModel, r.specification, r.serial, r.ownership.toUpperCase() === 'RENTED' ? 'Rented' : 'Owned', r.vendor, r.acquiredOn, r.cost, r.rent, stateLabel(r.state), r.holder?.name, r.holder?.department, r.since, r.attention ? (r.unclear ? 'Unclear record' : 'Yes') : '']
+      [r.code, r.type, r.brandModel, r.specification, r.serial, r.ownership.toUpperCase() === 'RENTED' ? 'Rented' : 'Owned', r.vendor, r.acquiredOn, r.cost, r.rent, r.state === 'LEFT' ? leftLabel(r.status) : stateLabel(r.state), r.holder?.name, r.holder?.department, r.since, r.attention ? (r.missingSince ? `Missing since ${r.missingSince}` : r.unclear ? 'Unclear record' : 'Yes') : '']
         .map(esc)
         .join(','),
     );
@@ -749,11 +784,34 @@ export function computeStory(world: AssetWorld, assetId: string, repairs: Repair
     events.push({ on: r.reportedOn, kind: 'REPAIR', text: `Sent for repair${r.cost !== null ? ` · ₹${Math.round(r.cost).toLocaleString('en-IN')}` : ''}`, by: null });
     if (r.completedOn) events.push({ on: r.completedOn, kind: 'BACK_FROM_REPAIR', text: 'Back from repair', by: null });
   }
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  let missingLogged = false;
+  let retiredLogged = false;
   for (const e of audit.filter((x) => x.entityId === assetId && x.entityType.toUpperCase().includes('ASSET') && !x.entityType.toUpperCase().includes('ALLOCATION'))) {
-    if (e.action.toUpperCase().includes('CREATE')) continue;
-    events.push({ on: e.on, kind: 'CHANGE', text: 'Details changed', by: e.actor });
+    const action = e.action.toUpperCase();
+    if (action.includes('CREATE')) continue;
+    if (action === 'MARKED_MISSING') {
+      missingLogged = true;
+      const note = text(e.after?.lastSeenNote);
+      events.push({ on: text(e.after?.missingSince) ?? e.on, kind: 'MISSING', text: `Missing${note ? ` · last seen: ${note}` : ''}`, by: e.actor });
+    } else if (action === 'FOUND') {
+      const note = text(e.after?.note);
+      events.push({ on: e.on, kind: 'FOUND', text: `Found${note ? ` · ${note}` : ''}`, by: e.actor });
+    } else if (action === 'RETIRED') {
+      retiredLogged = true;
+      const why = text(e.after?.retiredReason);
+      events.push({ on: e.on, kind: 'RETIRED', text: `Retired: ${leftLabel(text(e.after?.status) ?? asset.status)}${why ? ` · ${why}` : ''}`, by: e.actor });
+    } else {
+      events.push({ on: e.on, kind: 'CHANGE', text: 'Details changed', by: e.actor });
+    }
   }
-  if (row.state === 'LEFT') events.push({ on: asset.vendorReturnOn ?? asset.updatedOn, kind: 'CHANGE', text: asset.status.toUpperCase() === 'SCRAPPED' ? 'Scrapped' : 'Returned to the vendor', by: null });
+  // The columns, when the audit trail has no event for them (older rows, or a trimmed trail).
+  if (asset.missingSince && !missingLogged) events.push({ on: asset.missingSince, kind: 'MISSING', text: `Missing${asset.lastSeenNote ? ` · last seen: ${asset.lastSeenNote}` : ''}`, by: null });
+  if (row.state === 'LEFT' && !retiredLogged) {
+    events.push(asset.retiredOn
+      ? { on: asset.retiredOn, kind: 'RETIRED', text: `Retired: ${leftLabel(asset.status)}${asset.retiredReason ? ` · ${asset.retiredReason}` : ''}`, by: asset.retiredBy ?? null }
+      : { on: asset.vendorReturnOn ?? asset.updatedOn, kind: 'CHANGE', text: leftLabel(asset.status), by: null });
+  }
   events.sort((a, b) => a.on.localeCompare(b.on));
   return { asset: row, events };
 }

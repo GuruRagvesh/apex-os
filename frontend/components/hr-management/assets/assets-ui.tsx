@@ -68,8 +68,29 @@ export const STATE: Record<AssetState, [string, string]> = {
   LEFT: ['Left the company', '#E07A7E'],
 };
 
-export function StatePill({ state, unclear }: { state: AssetState; unclear?: boolean }) {
-  const [label, c] = STATE[state];
+/** Why a retired item left (the status it carries); an unknown status is shown as written, never dropped. */
+export const LEFT_LABEL: Record<string, string> = { SCRAPPED: 'Scrapped', SOLD: 'Sold', LOST: 'Lost', RETURNED_TO_VENDOR: 'Returned to the vendor' };
+export function leftLabel(status: string | null | undefined): string {
+  const s = String(status ?? '').trim().toUpperCase();
+  if (!s) return NOT_RECORDED;
+  return LEFT_LABEL[s] ?? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ');
+}
+
+/** The ways to retire an item, in the Retire dialog. */
+export const RETIRE_CHOICES: Array<['SCRAPPED' | 'SOLD' | 'LOST' | 'RETURNED_TO_VENDOR', string, string]> = [
+  ['SCRAPPED', 'Scrapped', 'Broken beyond repair, thrown away or recycled.'],
+  ['SOLD', 'Sold', 'Sold to an employee, a buyer or back to a dealer.'],
+  ['LOST', 'Lost', 'Confirmed lost or stolen; not coming back.'],
+  ['RETURNED_TO_VENDOR', 'Returned to the vendor', 'A rented or faulty item that went back to the vendor.'],
+];
+
+/** Free text kept to this length (missing note, retire reason), as the server checks. */
+export const STATUS_TEXT_MAX = 500;
+
+export function StatePill({ state, unclear, status }: { state: AssetState; unclear?: boolean; status?: string }) {
+  const [base, c] = STATE[state] ?? [leftLabel(status ?? state), 'var(--muted)'];
+  // A retired item says why it left (Sold, Lost ...), not only "Left the company".
+  const label = state === 'LEFT' && status ? leftLabel(status) : base;
   return (
     <>
       <span className={cx('pill', 'st')} style={{ ['--c' as string]: c }}>{label}</span>

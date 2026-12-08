@@ -4,7 +4,7 @@
  * field. Figures that would need the schema proposal are null ("—").
  */
 
-/** Where an item is today. LEFT = returned to the vendor or scrapped (not counted as stock). */
+/** Where an item is today. LEFT = returned to the vendor, scrapped, sold or lost (retired; not counted as stock). */
 export type AssetState = 'IN_USE' | 'SPARE' | 'RESERVED' | 'IN_REPAIR' | 'WITH_LEAVER' | 'LEFT';
 
 export interface AssetsRange {
@@ -55,11 +55,13 @@ export interface AssetsKpis {
     unclear: number;
     /** Repairs out more than 14 days. */
     longRepairs: number;
-    /** Need the condition / missing fields (schema proposal). */
-    damaged: null;
-    missing: null;
+    /** Condition recorded as Damaged (may also be in repair or with a leaver). */
+    damaged: number;
+    /** Marked missing (missingSince set). */
+    missing: number;
     alert: boolean;
   };
+  /** Items needing nothing ÷ all items: in repair, with a leaver, unclear, damaged and missing are not healthy. */
   healthRate: { pct: number | null; healthy: number; total: number };
   unassigned90: number;
   /** null when no rent is recorded for this month yet. */
@@ -82,6 +84,10 @@ export interface TypeLine {
   reserved: number;
   inRepair: number;
   withLeavers: number;
+  /** Condition Damaged; may overlap the states above. */
+  damaged?: number;
+  /** Marked missing; may overlap the states above. */
+  missing?: number;
 }
 
 export interface DepartmentLine {
@@ -98,7 +104,8 @@ export interface AttentionRow {
   assetId: string;
   code: string;
   type: string;
-  reason: 'IN_REPAIR' | 'WITH_LEAVER' | 'UNCLEAR';
+  /** The first that applies: missing, in repair, with a leaver, unclear, damaged. */
+  reason: 'MISSING' | 'IN_REPAIR' | 'WITH_LEAVER' | 'UNCLEAR' | 'DAMAGED';
   holder: PersonRef | null;
   since: string | null;
   days: number | null;
@@ -190,6 +197,13 @@ export interface RegisterAssetRow {
   attention: boolean;
   chargerIncluded: boolean;
   notes: string | null;
+  /** Missing since (yyyy-MM-dd); null when not missing. */
+  missingSince?: string | null;
+  lastSeenNote?: string | null;
+  /** Retired (sold, lost, scrapped or returned to the vendor through Retire): the day, who and why; null when not recorded. */
+  retiredOn?: string | null;
+  retiredBy?: string | null;
+  retiredReason?: string | null;
 }
 
 export interface RegisterPersonRow {
@@ -234,5 +248,5 @@ export interface AssetsRequestsData {
 
 export interface AssetStory {
   asset: RegisterAssetRow;
-  events: Array<{ on: string; kind: 'REGISTERED' | 'GIVEN' | 'RETURNED' | 'REPAIR' | 'BACK_FROM_REPAIR' | 'CHANGE'; text: string; by: string | null }>;
+  events: Array<{ on: string; kind: 'REGISTERED' | 'GIVEN' | 'RETURNED' | 'REPAIR' | 'BACK_FROM_REPAIR' | 'CHANGE' | 'MISSING' | 'FOUND' | 'RETIRED'; text: string; by: string | null }>;
 }

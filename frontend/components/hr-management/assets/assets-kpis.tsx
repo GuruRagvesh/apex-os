@@ -68,12 +68,14 @@ export function AssetsKpis({ data }: { data: AssetsTabData }) {
   const repairs = data.repairsByMonth.reduce((s, m) => s + m.count, 0);
   const rentMonth = MONTHS[Number(data.range.today.slice(5, 7)) - 1];
   const D = <b>{DASH}</b>;
+  // A figure the server did not send (an older response) reads "—", never 0.
+  const num = (v: number | null | undefined) => <b>{v ?? DASH}</b>;
   return (
     <section className={cx('kpis', 'kg')} aria-label="Key numbers">
       <Group title="What we have · today" d={0}>
         <Card
           label="Total assets"
-          tip={tipText('Total assets', 'Every item Apex records today, owned and rented. Items returned to the vendor or scrapped are not counted.')}
+          tip={tipText('Total assets', 'Every item Apex records today, owned and rented. Retired items (returned to the vendor, scrapped, sold or lost) are not counted.')}
           value={<Count value={n} format={whole} />}
           viz={n ? <div className={cx('sbar')}><i style={{ width: `${(k.byOwnership.owned / n) * 100}%`, background: 'var(--s2)' }} /><i style={{ width: `${(k.byOwnership.rented / n) * 100}%`, background: 'var(--s4)' }} /></div> : null}
           sub={<>{data.byType.length} type{data.byType.length === 1 ? '' : 's'} · <span className={cx('term')}>owned</span> <b>{k.byOwnership.owned}</b> · <span className={cx('term')}>rented</span> <b>{k.byOwnership.rented}</b></>}
@@ -99,15 +101,15 @@ export function AssetsKpis({ data }: { data: AssetsTabData }) {
           bad={na.alert}
           tip={tipText(
             'Needs attention',
-            <>Items in repair, still with a leaver, or with an unclear record.<br />In repair: <b>{na.inRepair}</b> · With leavers: <b>{na.withLeavers}</b> · Unclear: <b>{na.unclear}</b><br />Damaged and missing need the schema change, so they are not counted yet.<br />Red when a repair has been out more than {data.assumptions.longRepairDays} days.</>,
+            <>Items in repair, still with a leaver, with an unclear record, damaged or missing. Each item counts once.<br />In repair: <b>{na.inRepair}</b> · With leavers: <b>{na.withLeavers}</b> · Unclear: <b>{na.unclear}</b> · Damaged: {num(na.damaged)} · Missing: {num(na.missing)}<br />Red when an item is missing or a repair has been out more than {data.assumptions.longRepairDays} days.</>,
           )}
           value={<Count value={na.count} format={whole} />}
-          viz={<Bars values={[na.inRepair, na.damaged, na.missing, na.withLeavers]} colors={['var(--s3)', '#E07A7E', 'var(--alert)', 'var(--s4)']} />}
-          sub={<><b>{na.inRepair}</b> repair · {D} damaged · {D} missing · <b>{na.withLeavers}</b> leavers</>}
+          viz={<Bars values={[na.inRepair, na.damaged ?? null, na.missing ?? null, na.withLeavers]} colors={['var(--s3)', '#E07A7E', 'var(--alert)', 'var(--s4)']} />}
+          sub={<><b>{na.inRepair}</b> repair · {num(na.damaged)} damaged · {num(na.missing)} missing · <b>{na.withLeavers}</b> leavers</>}
         />
         <Card
           label="Health rate"
-          tip={tipText('Health rate', 'Items not needing attention ÷ all items. Damaged and missing are not counted until the schema change.')}
+          tip={tipText('Health rate', 'Items needing nothing ÷ all items. Not healthy: in repair, with a leaver, unclear record, damaged or missing.')}
           value={<Count value={k.healthRate.pct} format={pct1} />}
           viz={<Ring pct={k.healthRate.pct} />}
           sub={k.healthRate.total ? <>working or spare · <b>{k.healthRate.total - k.healthRate.healthy}</b> not</> : DASH}

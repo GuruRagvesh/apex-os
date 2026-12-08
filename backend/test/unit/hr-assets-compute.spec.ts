@@ -114,8 +114,8 @@ describe('the cards', () => {
     expect([k.total, k.inUse, k.spare, k.joinersNext30]).toEqual([6, 2, 2, 1]);
     expect(k.byOwnership).toEqual({ owned: 5, rented: 1 });
   });
-  it('needs attention = in repair + with leavers + unclear; damaged and missing are "—"', () => {
-    expect(k.needsAttention).toEqual({ count: 3, inRepair: 1, withLeavers: 1, unclear: 1, longRepairs: 1, damaged: null, missing: null, alert: true });
+  it('needs attention = in repair + with leavers + unclear (+ damaged + missing, none here)', () => {
+    expect(k.needsAttention).toEqual({ count: 3, inRepair: 1, withLeavers: 1, unclear: 1, longRepairs: 1, damaged: 0, missing: 0, alert: true });
   });
   it('health rate and unassigned 90+ days', () => {
     expect(k.healthRate).toEqual({ pct: 50, healthy: 3, total: 6 });

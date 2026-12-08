@@ -68,6 +68,8 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
   const [searchText, setSearchText] = useState('');
   const [regView, setRegView] = useState<'asset' | 'person'>('person');
   const [attention, setAttention] = useState(true);
+  // Retired items (sold, lost, scrapped, returned to the vendor) are out of the register unless asked for.
+  const [retired, setRetired] = useState(false);
   const [adding, setAdding] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [toast, setToast] = useState('');
@@ -75,6 +77,7 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
 
   // "Needs attention" only narrows the By asset list (the design's default there).
   const attOn = regView === 'asset' && attention;
+  const retiredOn = regView === 'asset' && !attOn && retired;
   const view = useSyncExternalStore(onHashChange, viewFromHash, () => 'analytics' as View);
   useEffect(() => {
     const t = setTimeout(() => setFilters((f) => (f.search === searchText.trim() ? f : { ...f, search: searchText.trim() })), 300);
@@ -94,7 +97,7 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
   const base = { retry: false, staleTime: 60_000, placeholderData: keepPreviousData, meta: { persist: false } } as const;
   const analytics = useQuery({ ...base, queryKey: assetsKeys.analytics(filters), queryFn: () => assetsApi.analytics(filters), enabled: !fixture });
   // The register also feeds Add asset (the types and their ID prefixes).
-  const register = useQuery({ ...base, queryKey: assetsKeys.register(filters, regView, attOn), queryFn: () => assetsApi.register(filters, regView, attOn), enabled: !fixture && (view === 'register' || adding) });
+  const register = useQuery({ ...base, queryKey: assetsKeys.register(filters, regView, attOn, retiredOn), queryFn: () => assetsApi.register(filters, regView, attOn, retiredOn), enabled: !fixture && (view === 'register' || adding) });
   const requests = useQuery({ ...base, queryKey: assetsKeys.requests(filters), queryFn: () => assetsApi.requests(filters), enabled: !fixture && view === 'requests' });
 
   const done = async (msg: string) => {
@@ -208,8 +211,10 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
               data={registerData}
               view={regView}
               attention={attention}
+              retired={retired}
               onView={setRegView}
               onAttention={setAttention}
+              onRetired={setRetired}
               onDownload={download}
               downloading={downloading}
               onDone={done}
