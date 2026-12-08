@@ -5,7 +5,7 @@
  *
  *   npx ts-node --transpile-only scripts/sales-crm-access-profile-reconcile.ts            # plan + before/after action matrix
  *   npx ts-node --transpile-only scripts/sales-crm-access-profile-reconcile.ts --apply    # write
- *   ... --actor-email=guru.thanumoorthy@technoedgels.com                                   # who the audit rows name (default)
+ *   ... --actor-email=<admin email>                                                  # who the audit rows name (default: APPROVED_CRM_ADMINISTRATOR_EMAIL)
  *
  * What it does: creates or updates a DERIVED access profile to EXACTLY the approved function set, through the canonical audited
  * administration service (SalesCrmAuthorizationService.update, notify:false). It never writes profile rows itself. These are
@@ -174,7 +174,7 @@ export function planProfiles(snapshot: Snapshot, options: ReconcileOptions): { p
     const account = matches[0];
     base.accountId = account.id; base.role = account.role;
     if (account.isSystemAccount) base.blockers.push('system accounts cannot receive CRM profiles');
-    // A globally inactive approved person (e.g. Ajay before reactivation) is deferred, exactly like the membership plan defers them:
+    // A globally inactive approved person (e.g. someone awaiting reactivation) is deferred, exactly like the membership plan defers them:
     // nothing is written for them and they do not block everyone else. Re-run after the approved reactivation.
     if (!account.isActive && !account.isSystemAccount) { base.status = 'DEFERRED_INACTIVE'; return base; }
     if (account.role !== target.expectedRole) base.blockers.push(`role mismatch: expected ${target.expectedRole}, actual ${account.role}`);

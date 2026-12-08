@@ -10,7 +10,7 @@ function makeDb() {
   const state: any = {
     users: {
       target: { id: 'target', isActive: true, isSystemAccount: false, employmentState: 'ACTIVE', accessEndsAt: null, departmentId: 'ops', role: { name: 'EMPLOYEE' }, email: 't@example.com', name: 'Target' },
-      tejas: { id: 'tejas', isActive: true, isSystemAccount: false, employmentState: 'ACTIVE', accessEndsAt: null, departmentId: 'ops', role: { name: 'MANAGER' }, email: 'tj@example.com', name: 'Tejas' },
+      tarun: { id: 'tarun', isActive: true, isSystemAccount: false, employmentState: 'ACTIVE', accessEndsAt: null, departmentId: 'ops', role: { name: 'MANAGER' }, email: 'tj@example.com', name: 'Tarun' },
       boss: { id: 'boss', isActive: true, isSystemAccount: false, employmentState: 'ACTIVE', accessEndsAt: null, departmentId: 'ops', role: { name: 'ADMIN' }, email: 'b@example.com', name: 'Boss' },
     },
     departments: { ops: { id: 'ops', salesCrmDefaultAccess: false }, sales: { id: 'sales', salesCrmDefaultAccess: true } },
@@ -153,12 +153,12 @@ describe('SalesCrmAuthorizationService', () => {
     await expect(service.update('boss', 'target', { mode: 'GRANT', functions: ['SALES'], reason: 'Race' })).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('Tejas: DEPARTMENT scope override on the Sales & Delivery department, Apex department unchanged', async () => {
+  it('Tarun: DEPARTMENT scope override on the Sales & Delivery department, Apex department unchanged', async () => {
     const { service, state } = makeService();
-    const out = await service.update('boss', 'tejas', { mode: 'GRANT', functions: ['LEADERSHIP'], scopeLevel: 'DEPARTMENT', scopeDepartmentIds: ['sales'], reason: 'Approved Sales & Delivery manager scope' });
+    const out = await service.update('boss', 'tarun', { mode: 'GRANT', functions: ['LEADERSHIP'], scopeLevel: 'DEPARTMENT', scopeDepartmentIds: ['sales'], reason: 'Approved Sales & Delivery manager scope' });
     expect(out.entitlement.scope).toEqual({ level: 'DEPARTMENT', departmentIds: ['sales'], teamIds: [], overridden: true });
-    expect(state.users.tejas.departmentId).toBe('ops');
-    expect(state.users.tejas.role.name).toBe('MANAGER');
+    expect(state.users.tarun.departmentId).toBe('ops');
+    expect(state.users.tarun.role.name).toBe('MANAGER');
   });
 
   describe('validation', () => {

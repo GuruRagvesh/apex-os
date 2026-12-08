@@ -45,7 +45,7 @@ describe('WP-13 trainers API: validation and wiring (the access guard has its ow
   beforeEach(() => jest.clearAllMocks());
 
   const http = () => request(app.getHttpServer());
-  const valid = { fullName: ' Meera Nair ', email: ' meera@trainers.test ', technologies: ['Python'] };
+  const valid = { fullName: ' Meera Nova ', email: ' meera@trainers.test ', technologies: ['Python'] };
 
   describe('GET /sales-crm/trainers', () => {
     it('applies the defaults (page 1, 25 per page, by name ascending)', async () => {
@@ -82,7 +82,7 @@ describe('WP-13 trainers API: validation and wiring (the access guard has its ow
   describe('POST /sales-crm/trainers', () => {
     it('trims text and passes the actor', async () => {
       await http().post('/sales-crm/trainers').send({ ...valid, phone: ' 99 ', dailyRate: 15000, availability: 'AVAILABLE' }).expect(201);
-      expect(trainers.create).toHaveBeenCalledWith(expect.objectContaining({ fullName: 'Meera Nair', email: 'meera@trainers.test', phone: '99', dailyRate: 15000 }), expect.objectContaining({ id: 'u1' }));
+      expect(trainers.create).toHaveBeenCalledWith(expect.objectContaining({ fullName: 'Meera Nova', email: 'meera@trainers.test', phone: '99', dailyRate: 15000 }), expect.objectContaining({ id: 'u1' }));
     });
 
     it.each([

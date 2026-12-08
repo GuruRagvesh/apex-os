@@ -44,7 +44,7 @@ describe('TicketsService.create — assignedToId resolution (cuid, not UUID)', (
 
   it('keeps a real cuid assignedToId instead of nulling it out via the name-lookup fallback', async () => {
     const realCuidAssigneeId = 'cl9ebqhxk00003b6tlmmz3pgw'; // cuid() shape — isUUID() returns false for this
-    prisma.user.findFirst.mockResolvedValue({ id: realCuidAssigneeId, name: 'Pratik' });
+    prisma.user.findFirst.mockResolvedValue({ id: realCuidAssigneeId, name: 'Prakash' });
     prisma.ticket.create.mockImplementation(({ data }: any) =>
       Promise.resolve({ id: 'ticket-1', ticketId: 'TKT-001', assignedTo: null, ...data }),
     );
@@ -65,13 +65,13 @@ describe('TicketsService.create — assignedToId resolution (cuid, not UUID)', (
   });
 
   it('still resolves a typed display name to the matching user id', async () => {
-    prisma.user.findFirst.mockResolvedValue({ id: 'user-resolved-id', name: 'Sonali' });
+    prisma.user.findFirst.mockResolvedValue({ id: 'user-resolved-id', name: 'Sneha' });
     prisma.ticket.create.mockImplementation(({ data }: any) =>
       Promise.resolve({ id: 'ticket-2', ticketId: 'TKT-002', assignedTo: null, ...data }),
     );
 
     await service.create(
-      { title: 'Apex QC 2', category: 'OPERATIONS', priority: 'HIGH', assignedToId: 'Sonali' },
+      { title: 'Apex QC 2', category: 'OPERATIONS', priority: 'HIGH', assignedToId: 'Sneha' },
       'creator-1',
       { role: { name: 'MANAGER' } },
     );

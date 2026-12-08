@@ -2,7 +2,7 @@
 
 // Workforce Teams — the retired Manage Teams page.
 //
-// QC (Sonali 3, Shama 2): there is no standalone Teams page any more. Teams are
+// QC (items 3 and 2): there is no standalone Teams page any more. Teams are
 // created and managed inside their department (Departments → New Team, and the
 // Teams container on each department). The /teams route survives only so old
 // links and bookmarks land somewhere useful; it sends the person to Departments.

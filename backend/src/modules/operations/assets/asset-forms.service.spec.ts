@@ -53,14 +53,14 @@ describe('AssetFormsService.send', () => {
   });
 
   it('lets a super admin send forms, without the HR flag', async () => {
-    const SUPER_ADMIN = { id: 'sa-1', name: 'Subrat SuperAdmin', isHR: false, isActive: true, role: { name: 'SUPER_ADMIN' } };
+    const SUPER_ADMIN = { id: 'sa-1', name: 'Sudhir SuperAdmin', isHR: false, isActive: true, role: { name: 'SUPER_ADMIN' } };
     const { tx, prisma, service } = setup();
     prisma.user.findUnique.mockResolvedValueOnce(SUPER_ADMIN).mockResolvedValueOnce(RECIPIENT);
     tx.assetForm.create.mockResolvedValue({ id: 'form-1', formCode: 'AF-1', purpose: 'ASSIGN', scope: 'SINGLE', recipientId: 'emp-1', recipientName: 'Sana', recipientEmail: RECIPIENT.email, sentByName: SUPER_ADMIN.name, items: [] });
 
     await service.send({ id: 'sa-1' }, { purpose: 'ASSIGN', scope: 'SINGLE', recipientId: 'emp-1' });
 
-    expect(tx.assetForm.create.mock.calls[0][0].data).toMatchObject({ sentById: 'sa-1', sentByName: 'Subrat SuperAdmin' });
+    expect(tx.assetForm.create.mock.calls[0][0].data).toMatchObject({ sentById: 'sa-1', sentByName: 'Sudhir SuperAdmin' });
   });
 
   it('sends an empty form for the employee to fill in and notifies them', async () => {

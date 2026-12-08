@@ -1,5 +1,5 @@
 /**
- * Regression for the Ajay/Gunjan reactivation: a CLOSED attendance profile keeps the inactive interval out of the nightly
+ * Regression for the Anil/Gauri reactivation: a CLOSED attendance profile keeps the inactive interval out of the nightly
  * unreported-absence job, while the legacy OPEN-ENDED profile would let that job charge the whole gap as LWP.
  *
  * Real UnreportedAbsenceService and real LeaveWorkingDayService (the real "is this date covered by a profile" rule); only the

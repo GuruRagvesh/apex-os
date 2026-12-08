@@ -201,7 +201,7 @@ describe('Attendance requests', () => {
 
   it('"Transfer to…" lists the reviewers the server offers and transfers to the chosen one', async () => {
     const forward = jest.fn().mockResolvedValue({});
-    const candidates = jest.fn().mockResolvedValue({ items: [{ id: 'u-9', employeeId: 'E9', name: 'Ravi Kumar', role: 'MANAGER', department: { id: 'd', name: 'Ops' } }] });
+    const candidates = jest.fn().mockResolvedValue({ items: [{ id: 'u-9', employeeId: 'E9', name: 'Ravi Kestrel', role: 'MANAGER', department: { id: 'd', name: 'Ops' } }] });
     const lv = { ...FX.requests.rows.find((r) => r.kind === 'lv')!, id: 'lv-t', name: 'Leave Person', canDecide: true, state: 'p' as const };
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -226,7 +226,7 @@ describe('Attendance requests', () => {
 describe('Other approvals', () => {
   const item = {
     id: 's-1', applicationId: 'a', requestType: 'SALES_CRM_ACCESS_REQUEST', requestTypeLabel: 'Sales CRM Access', subjectUserId: 'u1',
-    employee: { id: 'u1', employeeId: 'E1', name: 'Mira Shah', avatar: null, photoUrl: null, designation: null, role: null, department: { id: 'd', name: 'Sales' } },
+    employee: { id: 'u1', employeeId: 'E1', name: 'Mira Sample', avatar: null, photoUrl: null, designation: null, role: null, department: { id: 'd', name: 'Sales' } },
     reason: 'Needs pipeline access', requestDate: '2026-12-01T05:00:00.000Z', status: 'PENDING', sourceStatus: 'PENDING', details: {},
     assignedReviewer: null, origin: 'USER', generatedBy: null, requester: null, affectedEmployee: null, requiresApproval: true, reviewActions: ['APPROVE', 'REJECT'],
   } as unknown as UnifiedReviewItem;

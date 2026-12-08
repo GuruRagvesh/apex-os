@@ -3,22 +3,22 @@ import { masterStatus, planAssets, samePerson, sameSheetPerson, SheetRow, Master
 
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const row = (over: Partial<SheetRow>): SheetRow => ({
-  code: 'L-01', person: 'Asha Rao', from: d('2026-04-01'), to: null, returned: false,
+  code: 'L-01', person: 'Asha Rix', from: d('2026-04-01'), to: null, returned: false,
   branch: 'AI', condition: 'Good', hod: 'Lead', repairingCost: null, repairingDate: null, ...over,
 });
-const m = (over: Partial<MasterRow>): MasterRow => ({ code: 'L-01', person: 'Asha Rao', status: 'ACTIVE', issueDate: d('2026-04-01'), returnDate: null, ...over });
+const m = (over: Partial<MasterRow>): MasterRow => ({ code: 'L-01', person: 'Asha Rix', status: 'ACTIVE', issueDate: d('2026-04-01'), returnDate: null, ...over });
 
 describe('asset holder matching', () => {
   const people = [
-    { id: 'u1', name: 'Aniket Phapale' },
+    { id: 'u1', name: 'Asha Testname' },
     { id: 'admin', name: 'Hema Testname', role: { name: 'ADMIN' } },
     { id: 'mgr', name: 'Hema Testname', role: { name: 'MANAGER' } },
-    { id: 'u3', name: 'Irfan' },
+    { id: 'u3', name: 'Imran' },
   ];
 
   it('matches full names and first + last names', () => {
-    expect(sureMatches('Aniket Dattatray Phapale', people).map((p) => p.id)).toEqual(['u1']);
-    expect(sureMatches('  aniket   PHAPALE ', people).map((p) => p.id)).toEqual(['u1']);
+    expect(sureMatches('Asha Rani Testname', people).map((p) => p.id)).toEqual(['u1']);
+    expect(sureMatches('  asha   TESTNAME ', people).map((p) => p.id)).toEqual(['u1']);
   });
 
   it('picks the admin login when one person has two accounts', () => {
@@ -26,9 +26,9 @@ describe('asset holder matching', () => {
   });
 
   it('remembers links already made in Apex for a sheet name', () => {
-    const resolve = holderResolver(people, [{ employeeName: 'Irfan Mulla', employeeId: 'u3' }]);
-    expect(resolve('Irfan Mulla')).toEqual({ userId: 'u3', how: 'linked-before' });
-    expect(resolve('Niraj Thakur')).toEqual({ userId: null, how: 'not-in-apex' });
+    const resolve = holderResolver(people, [{ employeeName: 'Imran Nullname', employeeId: 'u3' }]);
+    expect(resolve('Imran Nullname')).toEqual({ userId: 'u3', how: 'linked-before' });
+    expect(resolve('Niraj Unlisted')).toEqual({ userId: null, how: 'not-in-apex' });
   });
 });
 
@@ -41,9 +41,9 @@ describe('asset workbook plan', () => {
   });
 
   it('treats a one-letter surname slip as the same person', () => {
-    expect(sameSheetPerson('Komal Wable', 'Komal Wabale')).toBe(true);
-    expect(sameSheetPerson('Sonali', 'Sonali Karveer')).toBe(false);
-    expect(sameSheetPerson('Asha Rao', 'Asha Roy')).toBe(false);
+    expect(sameSheetPerson('Kiran Mocker', 'Kiran Mockker')).toBe(true);
+    expect(sameSheetPerson('Sneha', 'Sneha Fictional')).toBe(false);
+    expect(sameSheetPerson('Asha Rix', 'Asha Rox')).toBe(false);
   });
 
   it('counts a row typed twice once', () => {
@@ -54,11 +54,11 @@ describe('asset workbook plan', () => {
 
   it('closes earlier holders and keeps history when the Master names the holder', () => {
     const [plan] = planAssets(
-      [m({ person: 'Asha Rao', status: 'NOT_ACTIVE' }), m({ person: 'Ravi Kumar', status: 'ACTIVE' })],
-      [row({ person: 'Asha Rao' }), row({ person: 'Ravi Kumar', from: d('2026-06-01') })],
+      [m({ person: 'Asha Rix', status: 'NOT_ACTIVE' }), m({ person: 'Ravi Kestrel', status: 'ACTIVE' })],
+      [row({ person: 'Asha Rix' }), row({ person: 'Ravi Kestrel', from: d('2026-06-01') })],
     );
-    expect(plan.holder).toBe('Ravi Kumar');
-    expect(plan.rows.find((r) => r.person === 'Asha Rao')).toMatchObject({ returned: true, to: d('2026-06-01') });
+    expect(plan.holder).toBe('Ravi Kestrel');
+    expect(plan.rows.find((r) => r.person === 'Asha Rix')).toMatchObject({ returned: true, to: d('2026-06-01') });
     expect(plan.status).toBe('ALLOCATED');
   });
 
@@ -86,11 +86,11 @@ describe('asset workbook plan', () => {
   });
 
   it('uses the Employee ID to decide who is who, whatever the spelling', () => {
-    expect(samePerson({ person: 'Ajaysing Chavhan', employeeCode: 'OWN0019' }, { person: 'Ajay Singh', employeeCode: 'own0019' })).toBe(true);
-    expect(samePerson({ person: 'Asha Rao', employeeCode: 'OWN0001' }, { person: 'Asha Rao', employeeCode: 'OWN0002' })).toBe(false);
+    expect(samePerson({ person: 'Anilkumar Samplekar', employeeCode: 'OWN0019' }, { person: 'Anil Sampleson', employeeCode: 'own0019' })).toBe(true);
+    expect(samePerson({ person: 'Asha Rix', employeeCode: 'OWN0001' }, { person: 'Asha Rix', employeeCode: 'OWN0002' })).toBe(false);
     const [plan] = planAssets(
-      [m({ person: 'Ajay Singh', employeeCode: 'OWN0019' })],
-      [row({ person: 'Ajaysing Sanjaysing Chavhan', employeeCode: 'OWN0019' })],
+      [m({ person: 'Anil Sampleson', employeeCode: 'OWN0019' })],
+      [row({ person: 'Anilkumar Rajkumar Samplekar', employeeCode: 'OWN0019' })],
     );
     expect(plan.rows).toHaveLength(1);
     expect(plan.rows[0]).toMatchObject({ returned: false, checkWithHr: null, employeeCode: 'OWN0019' });

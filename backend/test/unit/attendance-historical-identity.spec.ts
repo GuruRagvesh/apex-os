@@ -9,14 +9,14 @@ import {
 } from '../../scripts/attendance-recovery-apply/historical-identity';
 
 const ROLES = ['ADMIN', 'EMPLOYEE', 'INTERN', 'MANAGER', 'SUPER_ADMIN', 'TEAM_LEAD'];
-const m = (over: Partial<FormerEmployeeMaster> = {}): FormerEmployeeMaster => ({ employeeId: 'OWN0018', name: 'Balendu Anand', employeeType: 'Employee', designation: null, ...over });
+const m = (over: Partial<FormerEmployeeMaster> = {}): FormerEmployeeMaster => ({ employeeId: 'OWN0018', name: 'Bhanu Example', employeeType: 'Employee', designation: null, ...over });
 const user = (over: Partial<ExistingUser> = {}): ExistingUser => ({ id: 'u1', name: 'Someone Else', employeeId: null, email: 'someone@example.com', isActive: true, ...over });
 
 describe('planning', () => {
   it('plans an inactive, minimal identity with an undeliverable placeholder email', () => {
     const p = planHistoricalIdentity(m(), [user()], ROLES);
     expect(p.ok).toBe(true);
-    expect(p.data).toEqual({ email: 'own0018@former-employee.invalid', name: 'Balendu Anand', roleName: 'EMPLOYEE', employeeId: 'OWN0018', employmentType: 'Full-time', designation: null, isActive: false });
+    expect(p.data).toEqual({ email: 'own0018@former-employee.invalid', name: 'Bhanu Example', roleName: 'EMPLOYEE', employeeId: 'OWN0018', employmentType: 'Full-time', designation: null, isActive: false });
     expect(placeholderEmail('OWN0018')).toMatch(/\.invalid$/);
   });
 
@@ -33,9 +33,9 @@ describe('planning', () => {
 
   it.each([
     ['the Employee ID is already assigned', [user({ employeeId: 'OWN0018' })], m(), 'EMPLOYEE_ID_ALREADY_ASSIGNED'],
-    ['an Apex user already has that exact name', [user({ name: 'balendu  ANAND' })], m(), 'NAME_ALREADY_EXISTS'],
+    ['an Apex user already has that exact name', [user({ name: 'bhanu  EXAMPLE' })], m(), 'NAME_ALREADY_EXISTS'],
     ['the placeholder email is taken', [user({ email: 'OWN0018@former-employee.invalid' })], m(), 'EMAIL_ALREADY_EXISTS'],
-    ['a first-name-only account exists (possible same person)', [user({ name: 'Vishal', isActive: false })], m({ employeeId: 'OWN0028', name: 'Vishal Bornare' }), 'FIRST_NAME_ONLY_ACCOUNT_EXISTS'],
+    ['a first-name-only account exists (possible same person)', [user({ name: 'Vinod', isActive: false })], m({ employeeId: 'OWN0028', name: 'Vinod Bornname' }), 'FIRST_NAME_ONLY_ACCOUNT_EXISTS'],
     ['the master has no name', [], m({ name: ' ' }), 'NO_NAME'],
     ['the employee type has no Apex role', [], m({ employeeType: 'Director' }), 'ROLE_NOT_FOUND'],
   ])('refuses when %s', (_l, users, master, code) => {
@@ -43,7 +43,7 @@ describe('planning', () => {
   });
 
   it('does not treat a longer name that merely starts the same way as a first-name-only account', () => {
-    expect(planHistoricalIdentity(m({ employeeId: 'OWN0028', name: 'Vishal Bornare' }), [user({ name: 'Vishal Patel' })], ROLES).ok).toBe(true);
+    expect(planHistoricalIdentity(m({ employeeId: 'OWN0028', name: 'Vinod Bornname' }), [user({ name: 'Vinod Example' })], ROLES).ok).toBe(true);
   });
 });
 
@@ -86,7 +86,7 @@ describe('creating', () => {
     const r = await createHistoricalIdentities(f.db, [plan], guard());
     expect(r).toEqual([{ employeeId: 'OWN0018', userId: 'new-1' }]);
     const data = f.created[0];
-    expect(data).toMatchObject({ isActive: false, employeeId: 'OWN0018', email: 'own0018@former-employee.invalid', name: 'Balendu Anand' });
+    expect(data).toMatchObject({ isActive: false, employeeId: 'OWN0018', email: 'own0018@former-employee.invalid', name: 'Bhanu Example' });
     expect(data.password).toMatch(/^\$2[aby]\$10\$/);
     expect(data.password).toHaveLength(60);
     expect(await bcrypt.compare('', data.password)).toBe(false);
@@ -95,7 +95,7 @@ describe('creating', () => {
 
   it('two identities never share a password hash', async () => {
     const f = fakeDb();
-    await createHistoricalIdentities(f.db, [plan, { ...plan, employeeId: 'OWN0043', email: 'own0043@former-employee.invalid', name: 'Sahil Waykar' }], guard());
+    await createHistoricalIdentities(f.db, [plan, { ...plan, employeeId: 'OWN0043', email: 'own0043@former-employee.invalid', name: 'Sameer Wayname' }], guard());
     expect(f.created[0].password).not.toBe(f.created[1].password);
   });
 

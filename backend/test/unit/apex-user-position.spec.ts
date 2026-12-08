@@ -25,7 +25,7 @@ describe('resolveApexPosition', () => {
     const user: any = {
       designation: null,
       role: { name: 'SUPER_ADMIN' },
-      salesCrmMember: { roleLabel: 'Sales Head', displayName: 'Subrat Admin', departmentId: 'd1' },
+      salesCrmMember: { roleLabel: 'Sales Head', displayName: 'Sudhir Admin', departmentId: 'd1' },
       salesCrmAccessProfile: { functions: [{ function: 'LEADERSHIP' }, { function: 'SALES' }] },
       departmentMemberships: [{ isPrimary: true, designation: null }],
     };
@@ -42,7 +42,7 @@ describe('resolveApexPosition', () => {
 });
 
 describe('/auth/me and the login response carry the resolved position', () => {
-  const stored = (over: Record<string, any> = {}) => ({ id: 'u1', name: 'Pavan Lalwani', email: 'p@x.test', password: 'HASH-NEVER-RETURNED', designation: '  Chief Executive Officer ', role: { id: 'r', name: 'ADMIN', level: 2 }, department: { id: 'd', name: 'Company / Operations', color: '#000' }, ...over });
+  const stored = (over: Record<string, any> = {}) => ({ id: 'u1', name: 'Paresh Placeman', email: 'p@x.test', password: 'HASH-NEVER-RETURNED', designation: '  Chief Executive Officer ', role: { id: 'r', name: 'ADMIN', level: 2 }, department: { id: 'd', name: 'Company / Operations', color: '#000' }, ...over });
   const serviceWith = (user: any) => {
     const service: any = Object.create(AuthService.prototype);
     service.prisma = { user: { findUnique: jest.fn(async () => user) } };
@@ -74,15 +74,15 @@ describe('/auth/me and the login response carry the resolved position', () => {
   });
 
   it('the controller returns the Apex profile unchanged plus the CRM summary: position is not touched by the CRM side', async () => {
-    const authService: any = { getProfile: jest.fn(async () => ({ id: 'u1', name: 'Subrat SuperAdmin', designation: null, position: null })) };
+    const authService: any = { getProfile: jest.fn(async () => ({ id: 'u1', name: 'Sudhir SuperAdmin', designation: null, position: null })) };
     const crm: any = {
       snapshot: jest.fn(async () => ({ userId: 'u1', hasWorkspaceAccess: true, status: 'ACTIVE', accessSource: 'ROLE', startsAt: null, expiresAt: null, functions: [], actions: [], scope: { level: 'COMPANY', departmentIds: [], teamIds: [], overridden: false }, evaluatedAt: 'x' })),
-      crmDisplayNameOf: jest.fn(async () => 'Subrat Admin'),
+      crmDisplayNameOf: jest.fn(async () => 'Sudhir Admin'),
     };
     const result: any = await new AuthController(authService, crm).getProfile({ id: 'u1' });
     expect(result.position).toBeNull();
-    expect(result.name).toBe('Subrat SuperAdmin'); // the Apex name; the CRM display name travels under salesCrm only
-    expect(result.salesCrm.displayName).toBe('Subrat Admin');
+    expect(result.name).toBe('Sudhir SuperAdmin'); // the Apex name; the CRM display name travels under salesCrm only
+    expect(result.salesCrm.displayName).toBe('Sudhir Admin');
     expect(Object.keys(result.salesCrm)).not.toContain('roleLabel');
   });
 

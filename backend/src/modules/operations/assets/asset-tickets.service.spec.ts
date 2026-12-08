@@ -11,7 +11,7 @@ import { NO_MANAGER_REMARK } from './asset-ticket-rules';
 import { AssetTicketsService } from './asset-tickets.service';
 
 const HR = { id: 'hr-1', name: 'Hema Testname', email: 'hr@example.test', departmentId: 'dept-hr', role: { name: 'ADMIN' } };
-const EMPLOYEE = { id: 'emp-1', name: 'Shama', role: { name: 'EMPLOYEE' } };
+const EMPLOYEE = { id: 'emp-1', name: 'Shalini', role: { name: 'EMPLOYEE' } };
 
 function setup() {
   const prisma: any = {
@@ -41,7 +41,7 @@ function setup() {
   };
   const mail: any = { handlers: jest.fn().mockResolvedValue([HR]), ticketRaised: jest.fn().mockResolvedValue(undefined), managerFor: jest.fn().mockResolvedValue(null) };
   const notifications: any = { sendNotification: jest.fn().mockResolvedValue({}) };
-  prisma.user.findUnique.mockImplementation(({ where }: any) => Promise.resolve(where.id === 'hr-1' ? HR : { id: 'emp-1', name: 'Shama ', departmentId: 'dept-ai', department: { name: 'AI and R&D' }, workLocation: 'Pune HQ', reportingManager: null, isActive: true }));
+  prisma.user.findUnique.mockImplementation(({ where }: any) => Promise.resolve(where.id === 'hr-1' ? HR : { id: 'emp-1', name: 'Shalini ', departmentId: 'dept-ai', department: { name: 'AI and R&D' }, workLocation: 'Pune HQ', reportingManager: null, isActive: true }));
   return { prisma, tickets, assets, mail, notifications, service: new AssetTicketsService(prisma, tickets, assets, mail, notifications) };
 }
 
@@ -55,7 +55,7 @@ describe('AssetTicketsService.create', () => {
     expect(creatorId).toBe('emp-1');
     expect(ticketData).toMatchObject({ type: 'HELP', category: 'HR', title: 'Joining kit', departmentId: 'dept-ai', targetDepartmentId: 'dept-hr', assignedToId: 'hr-1', assigneeIds: ['hr-1'] });
     expect(ticketData.dueDate).toBeUndefined();
-    expect(prisma.assetRequest.create.mock.calls[0][0].data).toMatchObject({ requestCode: 'TKT-101', requestType: 'ASSET_REQUEST', ticketId: 't-1', employeeId: 'emp-1', employeeName: 'Shama' });
+    expect(prisma.assetRequest.create.mock.calls[0][0].data).toMatchObject({ requestCode: 'TKT-101', requestType: 'ASSET_REQUEST', ticketId: 't-1', employeeId: 'emp-1', employeeName: 'Shalini' });
     expect(mail.ticketRaised).toHaveBeenCalledWith(expect.objectContaining({ ticketCode: 'TKT-101', lines: ['Laptop', 'Mouse x2'] }));
   });
 
@@ -167,7 +167,7 @@ describe('AssetTicketsService.syncStage', () => {
 describe('AssetTicketsService.sendHrReminders', () => {
   const now = new Date('2026-11-20T04:30:00Z');
   const waiting = (id: string, createdAt: string, over: any = {}) => ({
-    id, ticketId: `t-${id}`, requestCode: `TKT-${id}`, requestType: 'ASSET_REQUEST', employeeName: 'Shama', requestedItems: [{ assetType: 'Laptop', quantity: 1 }],
+    id, ticketId: `t-${id}`, requestCode: `TKT-${id}`, requestType: 'ASSET_REQUEST', employeeName: 'Shalini', requestedItems: [{ assetType: 'Laptop', quantity: 1 }],
     decision: null, status: 'SUBMITTED', createdAt: new Date(createdAt), hrReminderCount: 0, hrLastReminderAt: null, ...over,
   });
   const reminderSetup = () => {
@@ -321,7 +321,7 @@ describe('AssetTicketsService.cancel', () => {
 describe('AssetTicketsService: Mark ready and Handed over', () => {
   const at = new Date('2026-12-01T05:00:00Z');
   const transfer = {
-    id: 'req-1', ticketId: 't-1', requestCode: 'TKT-101', requestType: 'GIVE_TO_COLLEAGUE', employeeId: 'emp-1', employeeName: 'Shama', decision: 'ACCEPTED', status: 'ACCEPTED',
+    id: 'req-1', ticketId: 't-1', requestCode: 'TKT-101', requestType: 'GIVE_TO_COLLEAGUE', employeeId: 'emp-1', employeeName: 'Shalini', decision: 'ACCEPTED', status: 'ACCEPTED',
     createdAt: at, decidedAt: at, readyAt: null, handedOverAt: null, cancelledAt: null, transferToUserId: 'u-9', linkedAssetId: 'a1',
     requestedItems: [{ assetId: 'a1', assetCode: 'L-36', assetType: 'Laptop', brandModel: 'Lenovo', given: true }],
   };
@@ -380,7 +380,7 @@ describe('AssetTicketsService: Mark ready and Handed over', () => {
     expect(created).toMatchObject({ assetId: 'a1', employeeId: 'u-9', employeeName: 'Asha Test', workflowStatus: 'ACTIVE_ASSIGNMENT', createdById: 'hr-1' });
     expect(created.fromDate.toISOString()).toBe('2026-12-08T00:00:00.000Z');
     expect(prisma.companyAsset.update).toHaveBeenCalledWith({ where: { id: 'a1' }, data: { status: 'ALLOCATED' } });
-    expect(prisma.assetAuditEvent.create.mock.calls[0][0].data).toMatchObject({ actorId: 'hr-1', entityType: 'ASSET', entityId: 'a1', action: 'TRANSFERRED', before: { holder: 'Shama', allocationId: 'al-1' }, after: { holder: 'Asha Test', allocationId: 'al-new' } });
+    expect(prisma.assetAuditEvent.create.mock.calls[0][0].data).toMatchObject({ actorId: 'hr-1', entityType: 'ASSET', entityId: 'a1', action: 'TRANSFERRED', before: { holder: 'Shalini', allocationId: 'al-1' }, after: { holder: 'Asha Test', allocationId: 'al-new' } });
     // A transfer completes at Handed over.
     expect(prisma.assetRequest.updateMany).toHaveBeenCalledWith({ where: { id: 'req-1', status: { not: 'COMPLETED' } }, data: { status: 'COMPLETED' } });
     expect(prisma.ticket.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'DONE' }) }));

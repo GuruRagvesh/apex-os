@@ -5,7 +5,7 @@ const entitlement = (actions: string[]) => ({ hasWorkspaceAccess: true, actions 
 const open = (actions: string[]) => CRM_ROUTES.filter((route) => canOpenRoute(route, entitlement(actions))).map((route) => route.label);
 
 const MANAGER = ["dashboard.reports.view", "crm.workspace.open", "leads.view", "leads.create", "leads.update", "leads.reassign", "leads.bulk", "leads.activity.create", "followups.manage", "requirements.manage", "deals.work", "deals.amount.view", "requirements.budget.view", "sourcing.trainer_budget.view", "clients.view", "trainers.view", "database.view", "analytics.view", "crm.audit.view", "dashboard.analytics.view"];
-const SUMEDH = ["crm.workspace.open", "leads.view", "leads.create", "leads.update", "leads.reassign", "leads.activity.create", "presales.work", "requirements.manage", "followups.manage", "clients.view", "clients.manage", "database.view", "leads.import", "sales.pipeline.update", "deals.work", "deals.amount.view", "meetings.manage", "analytics.view", "requirements.budget.view", "trainers.view", "crm.audit.view"];
+const SURESH = ["crm.workspace.open", "leads.view", "leads.create", "leads.update", "leads.reassign", "leads.activity.create", "presales.work", "requirements.manage", "followups.manage", "clients.view", "clients.manage", "database.view", "leads.import", "sales.pipeline.update", "deals.work", "deals.amount.view", "meetings.manage", "analytics.view", "requirements.budget.view", "trainers.view", "crm.audit.view"];
 const PRE_SALES = ["crm.workspace.open", "leads.view", "leads.create", "leads.update", "leads.reassign", "leads.activity.create", "presales.work", "requirements.manage", "followups.manage", "clients.view", "database.view", "leads.import"];
 const PRE_SALES_SOURCING = [...PRE_SALES, "sourcing.work", "trainers.view", "trainers.manage", "sourcing.trainer_budget.view"];
 const ADMIN = ["dashboard.reports.view", "crm.workspace.open", "leads.view", "requirements.manage", "clients.view", "trainers.view", "deals.work", "database.view", "analytics.view", "crm.settings.manage", "crm.audit.view", "crm.access.admin", "dashboard.analytics.view"];
@@ -17,8 +17,8 @@ describe("approved access policy: sidebar modules derived from actions", () => {
     expect(MANAGER).not.toContain("crm.access.admin");
   });
 
-  it("Sumedh opens Deals and Settings (audit only) as the Sales & Delivery department lead", () => {
-    expect(open(SUMEDH)).toEqual(expect.arrayContaining(["Deals", "Settings", "Leads", "Requirements & Sourcing", "Clients", "Trainers", "Database"]));
+  it("Suresh opens Deals and Settings (audit only) as the Sales & Delivery department lead", () => {
+    expect(open(SURESH)).toEqual(expect.arrayContaining(["Deals", "Settings", "Leads", "Requirements & Sourcing", "Clients", "Trainers", "Database"]));
   });
 
   it("Employees never open Deals, Analytics or Settings", () => {

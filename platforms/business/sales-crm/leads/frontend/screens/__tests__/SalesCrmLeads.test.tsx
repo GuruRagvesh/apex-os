@@ -294,14 +294,14 @@ describe("Leads screen: composable filters", () => {
 
 describe("Leads screen: the Owner filter lists eligible people, not just current lead owners", () => {
   const optionNames = () => [...(screen.getByLabelText("Owner") as HTMLSelectElement).options].map((o) => o.textContent);
-  const eligible = [{ id: "u1", name: "Omar Owner" }, { id: "u3", name: "Mitali Kamble" }, { id: "u4", name: "Zara Zero" }];
+  const eligible = [{ id: "u1", name: "Omar Owner" }, { id: "u3", name: "Mina Sampleton" }, { id: "u4", name: "Zara Zero" }];
 
   it("offers an eligible member who owns no lead (and the owner of the only loaded leads) from the server list", async () => {
     mockApi.getOwnerFilterOptions.mockResolvedValue(eligible);
     mount();
     await screen.findByText("Company 1");
-    await screen.findByRole("option", { name: "Mitali Kamble" });
-    expect(optionNames()).toEqual(["All Owners", "Omar Owner", "Mitali Kamble", "Zara Zero"]);
+    await screen.findByRole("option", { name: "Mina Sampleton" });
+    expect(optionNames()).toEqual(["All Owners", "Omar Owner", "Mina Sampleton", "Zara Zero"]);
     expect(mockApi.getOwnerFilterOptions).toHaveBeenCalledTimes(1);
   });
 
@@ -309,8 +309,8 @@ describe("Leads screen: the Owner filter lists eligible people, not just current
     mockApi.getOwnerFilterOptions.mockResolvedValue(eligible);
     mockApi.getAll.mockResolvedValue([row(1), row(2, { ownerId: "u9", owner: { id: "u9", name: "Former Member" } })]);
     mount();
-    await screen.findByRole("option", { name: "Mitali Kamble" });
-    expect(optionNames()).toEqual(["All Owners", "Omar Owner", "Mitali Kamble", "Zara Zero"]);
+    await screen.findByRole("option", { name: "Mina Sampleton" });
+    expect(optionNames()).toEqual(["All Owners", "Omar Owner", "Mina Sampleton", "Zara Zero"]);
     expect(optionNames().filter((n) => n === "Omar Owner")).toHaveLength(1);
     expect(optionNames()).not.toContain("Former Member");
   });
@@ -319,14 +319,14 @@ describe("Leads screen: the Owner filter lists eligible people, not just current
     mockActions = ["leads.view"];
     mockApi.getOwnerFilterOptions.mockResolvedValue(eligible);
     mount();
-    await screen.findByRole("option", { name: "Mitali Kamble" });
+    await screen.findByRole("option", { name: "Mina Sampleton" });
     expect(mockApi.getEligibleOwners).not.toHaveBeenCalled();
   });
 
   it("selecting an owner with no matching leads keeps the selection and shows an empty table, not a reset filter", async () => {
     mockApi.getOwnerFilterOptions.mockResolvedValue(eligible);
     mount();
-    await screen.findByRole("option", { name: "Mitali Kamble" });
+    await screen.findByRole("option", { name: "Mina Sampleton" });
     fireEvent.change(screen.getByLabelText("Owner"), { target: { value: "u3" } });
     expect(screen.getByLabelText("Owner")).toHaveValue("u3");
     expect(screen.queryByText("Company 1")).not.toBeInTheDocument();
@@ -347,7 +347,7 @@ describe("Leads screen: the Owner filter lists eligible people, not just current
     mockParams = new URLSearchParams("owner=u9");
     mockApi.getOwnerFilterOptions.mockResolvedValue(eligible);
     mount();
-    await screen.findByRole("option", { name: "Mitali Kamble" });
+    await screen.findByRole("option", { name: "Mina Sampleton" });
     expect(screen.getByLabelText("Owner")).toHaveValue("u9");
     expect(optionNames()).toContain("Selected owner");
     expect(optionNames()).not.toContain("Former Member");
@@ -358,7 +358,7 @@ describe("Leads screen: the Owner filter lists eligible people, not just current
     mockApi.getEligibleOwners.mockResolvedValue(eligible);
     mockApi.getOwnerFilterOptions.mockResolvedValue(eligible);
     const view = mount();
-    await screen.findByRole("option", { name: "Mitali Kamble" });
+    await screen.findByRole("option", { name: "Mina Sampleton" });
     await waitFor(() => expect(mockApi.getEligibleOwners).toHaveBeenCalled());
     const keys = view.client.getQueryCache().findAll({ queryKey: ["sales-crm", "lead-owners"] }).map((query) => JSON.stringify(query.queryKey)).sort();
     expect(keys).toEqual([JSON.stringify(["sales-crm", "lead-owners", "u1"]), JSON.stringify(["sales-crm", "lead-owners", "u1", "filter"])].sort());
@@ -372,7 +372,7 @@ describe("Leads screen: the Owner filter lists eligible people, not just current
     mount();
     await screen.findByText("Company 1");
     await waitFor(() => expect(mockApi.getEligibleOwners).toHaveBeenCalled());
-    await screen.findByRole("option", { name: "Mitali Kamble" });
+    await screen.findByRole("option", { name: "Mina Sampleton" });
   });
 });
 

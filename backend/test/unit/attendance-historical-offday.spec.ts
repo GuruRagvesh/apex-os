@@ -115,7 +115,7 @@ describe('O3 insert-only and idempotent', () => {
 
 describe('O4 the export prints an off day as an off day', () => {
   const TZ = 'Asia/Kolkata';
-  const emp = (): AdminEmployee => ({ id: 'u1', employeeId: 'OWN0024', name: 'Charu Kadam', department: 'Sales', designation: 'Executive', employeeType: 'Full-time' });
+  const emp = (): AdminEmployee => ({ id: 'u1', employeeId: 'OWN0024', name: 'Chanda Fakename', department: 'Sales', designation: 'Executive', employeeType: 'Full-time' });
   const facts = (over: Partial<DayFacts> = {}): DayFacts => ({
     userId: 'u1', date: '2026-05-01', status: 'HOLIDAY', evaluationState: 'FINALIZED', punchInAt: null, punchOutAt: null,
     punchInSource: null, punchOutSource: null, workedMinutes: 0, breakMinutes: 0, lateMinutes: 0, leaveDeducted: 0, lwpDeducted: 0, leaveType: null,
