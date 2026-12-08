@@ -133,6 +133,25 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     expect(await rowCounts()).toEqual(before);
   });
 
+  it('one damaged and one missing item: the cards read 1 and 1, needs attention goes up by 2', async () => {
+    const base = (await svc.analytics(viewer(P('adm')))).kpis.needsAttention;
+    // M-1 is a spare and L-1 is in use; neither needs attention before this.
+    await prisma.companyAsset.update({ where: { id: 'a-hr4-m1' }, data: { condition: 'DAMAGED' } });
+    await prisma.companyAsset.update({ where: { id: 'a-hr4-l1' }, data: { missingSince: d('2026-12-01'), lastSeenNote: 'Meeting room' } });
+    try {
+      const t = await svc.analytics(viewer(P('adm')));
+      const sql: any[] = await prisma.$queryRawUnsafe(
+        `SELECT count(*) FILTER (WHERE condition = 'DAMAGED')::int AS damaged, count(*) FILTER (WHERE "missingSince" IS NOT NULL)::int AS missing
+           FROM company_assets WHERE status NOT IN ('RETURNED_TO_VENDOR','SCRAPPED','SOLD','LOST')`,
+      );
+      expect([sql[0].damaged, sql[0].missing]).toEqual([1, 1]);
+      expect(t.kpis.needsAttention).toMatchObject({ damaged: 1, missing: 1, count: base.count + 2 });
+    } finally {
+      await prisma.companyAsset.update({ where: { id: 'a-hr4-m1' }, data: { condition: null } });
+      await prisma.companyAsset.update({ where: { id: 'a-hr4-l1' }, data: { missingSince: null, lastSeenNote: null } });
+    }
+  });
+
   it('HR sees the company but not the admin-only actions', async () => {
     const t = await svc.analytics(viewer(P('hr')));
     expect(t.kpis.total).toBe(4);
