@@ -5,6 +5,8 @@
  * then every 2 days, at most 3 reminders, employee only. The job runs at 10:00 IST
  * on weekdays, so a day that falls on a weekend is caught up on Monday.
  * After the 3rd reminder Apex stops; HR can still press "Send again".
+ * Only SENT forms are chased: once HR marks a form PRINTED (paper signature) or a
+ * signed copy arrives (SIGNED_COPY_RECEIVED), no "fill in your form" email is sent.
  */
 export const REMINDER_LIMIT = 3;
 export const FIRST_REMINDER_AFTER_DAYS = 1;

@@ -69,7 +69,7 @@ const timeOnly = (value: string) => new Date(value).toLocaleTimeString('en-GB', 
 /** Blue outline, for secondary buttons (Cancel). Main actions use apex-btn-primary. */
 export const BLUE_OUTLINE = 'apex-btn border border-[var(--accent)] bg-transparent text-[var(--accent-text)] hover:bg-[var(--accent-subtle)]';
 const titleCase = (value: string | null) => value ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : '';
-const formStatus = (status: string) => status === 'SENT' ? 'Waiting for employee' : status === 'SUBMITTED' ? 'Submitted' : status === 'COMPLETED' ? 'Completed' : titleCase(status);
+const formStatus = (status: string) => status === 'SENT' ? 'Waiting for employee' : status === 'PRINTED' ? 'Printed · waiting for signatures' : status === 'SIGNED_COPY_RECEIVED' ? 'Signed copy uploaded' : status === 'SUBMITTED' ? 'Submitted' : status === 'COMPLETED' ? 'Completed' : titleCase(status);
 
 /**
  * The asset ticket page: its own header, the stages (worked out by the server from what

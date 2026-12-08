@@ -14,7 +14,9 @@
  * holds and retires one as lost (statuses, Block 7 item 2). The very last one
  * runs asset tickets through AssetTicketsService (Block 7 item 3a): a transfer
  * handed over moves the assignment, a lost-or-stolen approval marks the item
- * missing, and only the requester can cancel a waiting request.
+ * missing, and only the requester can cancel a waiting request. After that, asset
+ * forms with the statuses PRINTED and SIGNED_COPY_RECEIVED are stored (the widened
+ * CHECK constraints) and appear on the requests tab.
  */
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { formatInTimeZone } from 'date-fns-tz';
@@ -368,5 +370,24 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     await tix.cancel(e1, waiting.id, { reason: 'Got one from my team' });
     expect(await prisma.assetRequest.findUniqueOrThrow({ where: { id: waiting.id } })).toMatchObject({ status: 'CANCELLED', cancelledById: P('e1'), cancelReason: 'Got one from my team' });
     await expect(tix.decide(hr, waiting.id, { decision: 'ACCEPTED' })).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  // Block 7 item 4 follow-up: migration 20261208120000_asset_form_statuses widens both asset_forms CHECKs.
+  // Writes; last. Not run locally (needs the CI Postgres with every migration applied).
+  it('asset forms: PRINTED and SIGNED_COPY_RECEIVED are stored without an online acknowledgement; unknown statuses are still refused', async () => {
+    const form = (code: string, status: string, extra: Record<string, unknown> = {}) => prisma.assetForm.create({ data: {
+      formCode: code, purpose: 'ASSIGN', scope: 'SINGLE', status, recipientId: P('e1'), recipientName: 'Person One', recipientEmail: `${P('e1')}@integration.invalid`,
+      sentById: P('hr'), sentByName: 'Person Hr', ...extra,
+    } as any });
+    const printed = await form('AF-HR4-P', 'PRINTED');
+    const signed = await form('AF-HR4-S', 'SIGNED_COPY_RECEIVED', { signedAt: new Date('2026-12-04T05:00:00Z'), signatureMethod: 'UPLOADED_COPY' });
+    expect([printed.status, printed.acknowledgedAt, signed.status, signed.acknowledgedAt]).toEqual(['PRINTED', null, 'SIGNED_COPY_RECEIVED', null]);
+    await expect(form('AF-HR4-X', 'SIGNED')).rejects.toThrow(/asset_forms_status_check/);
+    // A completed form still needs its acknowledgement.
+    await expect(form('AF-HR4-C', 'COMPLETED')).rejects.toThrow(/asset_forms_acknowledged_check/);
+    const done = await prisma.assetForm.update({ where: { id: signed.id }, data: { status: 'COMPLETED', acknowledgedAt: signed.signedAt, verifiedById: P('hr'), verifiedByName: 'Person Hr', verifiedAt: new Date() } });
+    expect(done.status).toBe('COMPLETED');
+    const rows = await svc.requests(viewer(P('adm')));
+    expect(rows.forms.filter((f) => f.code.startsWith('AF-HR4-')).map((f) => [f.code, f.status]).sort()).toEqual([['AF-HR4-P', 'PRINTED'], ['AF-HR4-S', 'COMPLETED']]);
   });
 });

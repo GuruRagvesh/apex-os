@@ -22,6 +22,7 @@ import {
   type RepairIn,
   type RequestIn,
 } from './hr-assets.compute';
+import { ACTIVE_FORM_STATUSES } from '../../../operations/assets/asset-form-statuses';
 import { ASSET_ID, type AssetsFilterDto, type AssetsQueryDto, type AssetsRegisterQueryDto } from './hr-assets.dto';
 import type { AssetCondition, AssetsCan, AssetSpecs, AssetsRegisterData, AssetsRequestsData, AssetStory, AssetsTabData } from './hr-assets.types';
 
@@ -122,7 +123,7 @@ export class HrAssetsService {
         take: 500,
       }),
       this.prisma.assetForm.findMany({
-        where: { OR: [{ status: { in: ['SENT', 'SUBMITTED'] } }, { updatedAt: { gte: new Date(Date.now() - 120 * 86400000) } }] },
+        where: { OR: [{ status: { in: [...ACTIVE_FORM_STATUSES] } }, { updatedAt: { gte: new Date(Date.now() - 120 * 86400000) } }] },
         select: { id: true, formCode: true, purpose: true, status: true, recipientName: true, sentAt: true, _count: { select: { items: true } } },
         orderBy: { sentAt: 'desc' },
         take: 300,

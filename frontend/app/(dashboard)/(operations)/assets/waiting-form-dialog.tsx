@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
 import toast from 'react-hot-toast';
 import { RotateCcw, X, XCircle } from 'lucide-react';
-import { AssetForm, AssetFormStatusBadge, formatMoment } from './asset-form-shared';
+import { AssetForm, AssetFormStatusBadge, formatMoment, isAwaitingEmployee } from './asset-form-shared';
 
 const errorText = (error: any, fallback: string) => error?.response?.data?.message ?? error?.message ?? fallback;
 const titleOf = (form: AssetForm) =>
@@ -77,7 +77,7 @@ export function WaitingFormDialog({ formId, onClose }: { formId: string; onClose
           )}
         </div>
 
-        {form?.status === 'SENT' && (
+        {form && isAwaitingEmployee(form.status) && (
           <div className="flex flex-col-reverse gap-2 border-t border-[var(--border-subtle)] px-6 py-4 sm:flex-row sm:justify-end">
             {confirmCancel ? (
               <>
@@ -107,7 +107,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  */
 export function OpenAssetForm({ form, className, children, manage = true }: { form: { id: string; status: string }; className?: string; children: ReactNode; /** false: the employee's own form opens its page, to fill it in. */ manage?: boolean }) {
   const [open, setOpen] = useState(false);
-  if (!manage || form.status !== 'SENT') return <Link href={`/asset-forms/${form.id}`} className={className}>{children}</Link>;
+  if (!manage || !isAwaitingEmployee(form.status)) return <Link href={`/asset-forms/${form.id}`} className={className}>{children}</Link>;
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={className}>{children}</button>

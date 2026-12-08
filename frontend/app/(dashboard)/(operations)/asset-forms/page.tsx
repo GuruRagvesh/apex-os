@@ -6,14 +6,14 @@ import { api, unwrap as r } from '@apex/shared-auth';
 import { useAuthStore } from '@apex/core-identity';
 import { PageHeader } from '@apex/shared-ui';
 import { ChevronRight, ClipboardList } from 'lucide-react';
-import { AssetForm, AssetFormStatusBadge, formTitle, formatMoment, itemLabel, liveItems } from '../assets/asset-form-shared';
+import { AssetForm, AssetFormStatusBadge, formTitle, formatMoment, isAwaitingEmployee, itemLabel, liveItems } from '../assets/asset-form-shared';
 
 /** Asset forms HR has sent to the signed-in employee. */
 export default function MyAssetFormsPage() {
   const { hasHydrated } = useAuthStore();
   const query = useQuery({ queryKey: ['asset-forms', 'mine'], queryFn: () => r<AssetForm[]>(api.get('/asset-forms/mine')), enabled: hasHydrated });
   const forms = query.data ?? [];
-  const waiting = forms.filter((form) => form.status === 'SENT').length;
+  const waiting = forms.filter((form) => isAwaitingEmployee(form.status)).length;
 
   return (
     <div className="max-w-5xl space-y-4">
