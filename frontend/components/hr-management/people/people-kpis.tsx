@@ -36,7 +36,6 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
   const tipProps = useTip();
   const asOf = `As of ${dayMonth(data.range.until)}`;
   const departments = data.makeup.byDepartment.filter((d) => d.id !== 'none').length;
-  const months = monthsIn(data.range.fromMonth, data.range.toMonth);
   const level = data.assumptions.attritionFlagLevel.value;
   const mix = MIX_ORDER.filter((b) => b !== 'OTHER' || k.employmentMix.OTHER > 0);
   const g = k.genderMix;
@@ -93,20 +92,19 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
           <span>Women <b>{g.women.hidden ? fewer : women ?? DASH}</b></span>
           <span>Non-binary <b>{g.nonBinary.hidden ? fewer : known(g.nonBinary) ?? DASH}</b></span>
           <span>Men <b>{g.men.hidden ? fewer : men ?? DASH}</b></span>
-          {notRecorded > 0 && <span style={{ flexBasis: '100%' }}>Not recorded <b>{notRecorded}</b></span>}
+          {notRecorded > 0 && <span style={{ flexBasis: '100%' }}><b>{notRecorded}</b> not recorded</span>}
         </div>
       </Card>
 
       <Card
-        label="Attrition"
+        label="Attrition · 12 months"
         alert={k.attrition.flagged}
-        flag={k.attrition.flagged ? `12 mo above ${pct0(level)}` : undefined}
-        tip={tipText('Attrition', `Leavers in the selected dates ÷ average headcount over them. The flag shows when the last 12 months pass ${pct0(level)} (level to be agreed).`)}
+        flag={k.attrition.flagged ? `above ${pct0(level)}` : undefined}
+        tip={tipText('Attrition · 12 months', `Leavers in the 12 months up to the end of the selected dates (${monthLabel(k.attrition.fromMonth)} – ${monthLabel(k.attrition.toMonth)}) ÷ average headcount over those months. Flagged above ${pct0(level)} (level to be agreed).`)}
       >
         <div className={`${s.kv} ${s.num}`}><Count value={k.attrition.rate == null ? null : k.attrition.rate * 100} format={(v) => `${v.toFixed(0)}%`} /></div>
         <div className={s.ks}>
-          <b>{k.attrition.leavers}</b> left
-          {months < 12 ? <> · last 12 months <b>{pct0(k.attrition.last12Months)}</b></> : <> in {months} months</>}
+          <b>{k.attrition.leavers}</b> left · {monthLabel(k.attrition.fromMonth)} – {monthLabel(k.attrition.toMonth)}
         </div>
       </Card>
 
@@ -117,12 +115,13 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
         <div className={s.ks}>Median <b>{yrs(k.tenure.medianYears)}</b> · longest <b>{yrs(k.tenure.longestYears)}</b></div>
       </Card>
 
-      <Card label="Average age" tip={tipText('Average age', `From date of birth. Profiles without a date of birth are left out (${ageMissing}).`)}>
+      <Card label="Average age" tip={tipText('Average age', `From date of birth. Profiles without a date of birth are left out (${ageMissing}). With dates of birth for ${fewer} people, no average is shown.`)}>
         <div className={`${s.kv} ${s.num}`}>
           {k.age.averageYears == null ? DASH : <><Count value={k.age.averageYears} format={(v) => String(Math.round(v))} /><small>yrs</small></>}
         </div>
         <div className={s.ks}>
-          {k.age.largestGroup ? <>Largest group <b>{k.age.largestGroup.label}</b> ({k.age.largestGroup.count} people)</> : <>Not recorded <b>{ageMissing}</b></>}
+          {k.age.largestGroup && <>Largest group <b>{k.age.largestGroup.label}</b> ({peopleCount(k.age.largestGroup.count)}){ageMissing > 0 ? ' · ' : ''}</>}
+          {ageMissing > 0 && <>age known for <b>{k.age.known}</b> of {k.headcount}</>}
         </div>
       </Card>
 
@@ -140,7 +139,7 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
 }
 
 const yrs = (v: number | null) => (v == null ? DASH : `${v.toFixed(1)} yrs`);
-
-function monthsIn(from: string, to: string): number {
-  return (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1;
-}
+const peopleCount = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** '2026-11' -> "Nov ’26". */
+const monthLabel = (m: string) => `${MONTH_SHORT[Number(m.slice(5, 7)) - 1]} ’${m.slice(2, 4)}`;

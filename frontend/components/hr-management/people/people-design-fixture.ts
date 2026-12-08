@@ -66,9 +66,11 @@ export const PEOPLE_DESIGN_FIXTURE: PeopleTabData = {
       }
     },
     "attrition": {
-      "rate": 0.14010507880910683,
-      "leavers": 5,
-      "averageHeadcount": 35.7,
+      "rate": 0.20240963855421684,
+      "leavers": 7,
+      "averageHeadcount": 34.6,
+      "fromMonth": "2025-12",
+      "toMonth": "2026-11",
       "last12Months": 0.20240963855421684,
       "flagged": true
     },
@@ -79,6 +81,7 @@ export const PEOPLE_DESIGN_FIXTURE: PeopleTabData = {
     },
     "age": {
       "averageYears": 31,
+      "known": 37,
       "notRecorded": 1,
       "largestGroup": {
         "key": "25to34",

@@ -8,12 +8,16 @@
  *   C role INTERN, Dept Two
  */
 import {
+  addReportDay,
   attendancePct,
   computeAttendanceTab,
   computeDailyRegister,
   computeRequests,
   dailyExportRows,
   dailyStatus,
+  emptyAgg,
+  hm,
+  leaveSplit,
   safeCell,
   type AnalyticsInput,
   type AttDay,
@@ -441,3 +445,39 @@ describe('HR Attendance: daily register', () => {
 });
 
 // The monthly register reads the monthly report: see hr-attendance-report-parity.spec.ts.
+
+// Staging check 7 Dec 2026: unpaid leave equalled no-shows (147 = 147) because the
+// 3-day unreported-absence LWP (absent 1, leave 0) was added to unpaid leave too.
+describe('HR Attendance: unpaid leave is approved unpaid leave only', () => {
+  const base = { schedule: 'Scheduled Workday', present: 0, absent: 0, halfDay: 0, leave: 0, lwpPortion: null } as const;
+
+  it('leaveSplit: approved unpaid leave is unpaid, approved leave is paid, an absence is neither', () => {
+    expect(leaveSplit({ ...base, attendanceStatus: 'LWP / Unpaid Leave', leave: 1, lwpPortion: 1 })).toEqual({ paid: 0, unpaid: 1 });
+    expect(leaveSplit({ ...base, attendanceStatus: 'Approved Leave', leave: 1, leaveType: 'Unpaid Leave' })).toEqual({ paid: 0, unpaid: 1 });
+    expect(leaveSplit({ ...base, attendanceStatus: 'Approved Leave', leave: 1, leaveType: 'Casual Leave' })).toEqual({ paid: 1, unpaid: 0 });
+    expect(leaveSplit({ ...base, attendanceStatus: 'Approved Leave', leave: 0.5 })).toEqual({ paid: 0.5, unpaid: 0 });
+    // 3-day rule: LWP with no leave behind it stays a no-show only.
+    expect(leaveSplit({ ...base, attendanceStatus: 'LWP / Unpaid Leave', absent: 1, lwpPortion: 1 })).toEqual({ paid: 0, unpaid: 0 });
+    expect(leaveSplit({ ...base, attendanceStatus: 'Absent', absent: 1 })).toEqual({ paid: 0, unpaid: 0 });
+  });
+
+  it('addReportDay: a 3-day-rule LWP counts once, as a no-show', () => {
+    const a = emptyAgg();
+    addReportDay(a, { ...base, attendanceStatus: 'LWP / Unpaid Leave', absent: 1, lwpPortion: 1 });
+    addReportDay(a, { ...base, attendanceStatus: 'Absent', absent: 1 });
+    addReportDay(a, { ...base, attendanceStatus: 'LWP / Unpaid Leave', leave: 1, lwpPortion: 1 });
+    addReportDay(a, { ...base, attendanceStatus: 'Approved Leave', leave: 1 });
+    expect(a.noShow).toBe(2);
+    expect(a.unpaidLeave).toBe(1);
+    expect(a.paidLeave).toBe(1);
+  });
+});
+
+describe('hm: hours and minutes', () => {
+  it('rounds the total first, so 59.6 minutes never shows as 60m', () => {
+    expect(hm(8 * 60 + 59.6)).toBe('9h 00m');
+    expect(hm(8 * 60 + 59.4)).toBe('8h 59m');
+    expect(hm(65)).toBe('1h 05m');
+    expect(hm(0)).toBe('0h 00m');
+  });
+});

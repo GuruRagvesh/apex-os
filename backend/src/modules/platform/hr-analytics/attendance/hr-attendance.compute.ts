@@ -209,6 +209,24 @@ export type ReportDayRow = MonthlyReportInput['dailyRows'][number];
 const REPORT_NOT_COUNTED = new Set(['Not Yet Joined', 'Post Employment', 'Future / Not Yet Applicable']);
 
 /**
+ * Approved leave on one report day, split into paid and unpaid. Unpaid leave is
+ * approved unpaid leave only: the report's Leave Days on an "LWP / Unpaid
+ * Leave" row (1 when the LWP came from an approved UNPAID leave, 0 when it came
+ * from the unreported-absence rule, which the report counts as Absent) or on a
+ * row whose Leave Type is Unpaid Leave (an approved unpaid half day).
+ *
+ * The report's own LWP / Unpaid Days column also counts the absence LWP and
+ * unplanned half days, which is salary deduction, not leave; HR shows those as
+ * No-show and Half day instead.
+ */
+export function leaveSplit(v: ReportDayRow['values']): { paid: number; unpaid: number } {
+  const leave = num(v.leave);
+  if (leave <= 0) return { paid: 0, unpaid: 0 };
+  const unpaid = v.attendanceStatus === 'LWP / Unpaid Leave' || v.leaveType === 'Unpaid Leave';
+  return unpaid ? { paid: 0, unpaid: leave } : { paid: leave, unpaid: 0 };
+}
+
+/**
  * Adds one report day to the totals, with the report's own rules, so the sums
  * equal the report's monthly columns:
  *  expected   = Working Days (a scheduled workday, not before joining or after
@@ -216,7 +234,9 @@ const REPORT_NOT_COUNTED = new Set(['Not Yet Joined', 'Post Employment', 'Future
  *  inDays     = the report's Present column (Present, Late, Short Hours)
  *  halfDays   = Half Days, noShow = Absent Days, toCheck = Unresolved Days
  *  eligible   = present + absent + half days (Eligible Working Days)
- *  unpaidLeave = LWP / Unpaid Days; paidLeave = Leave Days on other rows
+ *  unpaidLeave = approved unpaid leave only (leaveSplit); paidLeave = other
+ *               approved leave. An LWP day from the unreported-absence rule
+ *               carries no leave, so it is a no-show and nothing else.
  *  late       = Late Arrival "Yes"; shortDays = 9-hour Shortfall
  *  missingIn / missingOut = the Missing Punch Details of the day
  */
@@ -227,9 +247,9 @@ export function addReportDay(a: Agg, v: ReportDayRow['values']) {
   a.halfDays += num(v.halfDay);
   a.noShow += num(v.absent);
   a.eligible += num(v.present) + num(v.absent) + num(v.halfDay);
-  if (status === 'LWP / Unpaid Leave') a.unpaidLeave += num(v.lwpPortion);
-  else a.paidLeave += num(v.leave);
-  if (status === 'Half Day') a.unpaidLeave += num(v.lwpPortion);
+  const split = leaveSplit(v);
+  a.paidLeave += split.paid;
+  a.unpaidLeave += split.unpaid;
   if (v.lateArrival === 'Yes') a.late += 1;
   if (typeof v.nineHourCompletion === 'string' && v.nineHourCompletion.startsWith('Shortfall')) a.shortDays += 1;
   if (v.punchIn && v.punchOut && typeof v.workHours === 'number') {
@@ -838,7 +858,10 @@ const DAILY_STATUS_LABEL: Record<DailyStatus, string> = {
 
 export const DAILY_EXPORT_HEADER = ['Employee', 'Employee ID', 'Department', 'Shift', 'Status', 'First in', 'Last out', 'Sessions', 'Session times', 'Worked', 'Note'];
 
-const hm = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+export const hm = (m: number) => {
+  const t = Math.round(m);
+  return `${Math.floor(t / 60)}h ${String(t % 60).padStart(2, '0')}m`;
+};
 
 /** The register's rows for the Excel download, every cell formula-safe. */
 export function dailyExportRows(data: DailyRegisterData): Array<Array<string | number>> {
@@ -977,7 +1000,10 @@ export function computeMonthlyRegister(input: MonthlyInput): MonthlyRegisterData
     const counts = shiftCounts.get(summary.userId) ?? new Map<string, number>();
     const mainShift = [...counts.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
     // The report's Leave Days include unpaid leave days; the register shows them apart.
-    const paidLeave = round2(daily.reduce((n, r) => n + (r.values.attendanceStatus === 'LWP / Unpaid Leave' ? 0 : num(r.values.leave)), 0));
+    // Unpaid leave is approved unpaid leave only (leaveSplit), not the report's
+    // LWP / Unpaid Days, which also counts absences under the 3-day rule.
+    const paidLeave = round2(daily.reduce((n, r) => n + leaveSplit(r.values).paid, 0));
+    const unpaidLeave = round2(daily.reduce((n, r) => n + leaveSplit(r.values).unpaid, 0));
     const pct = typeof v.attendancePercent === 'number' ? v.attendancePercent : null;
     rows.push({
       personId: summary.userId,
@@ -989,7 +1015,7 @@ export function computeMonthlyRegister(input: MonthlyInput): MonthlyRegisterData
       present: num(v.presentDays),
       halfDays: num(v.halfDays),
       paidLeave,
-      unpaidLeave: num(v.lwpDays),
+      unpaidLeave,
       noShow: num(v.absentDays),
       holidays: num(v.holidayDays),
       weeklyOffs: num(v.weeklyOffDays),

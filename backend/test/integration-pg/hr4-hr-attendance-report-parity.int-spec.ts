@@ -12,7 +12,8 @@
  *   A  present every working day; an ABSENT row stored on Sunday 9 Aug (a day off)
  *   B  present every working day, and worked Sunday 16 Aug (weekly-off row, punches)
  *   C  present every working day except Thursday 13 Aug, which has no row
- *   D  a mixed month: late, half day, paid leave, unpaid leave, absent, missing punch
+ *   D  a mixed month: late, half day, paid leave, unpaid leave, absent, missing punch,
+ *      and one LWP from the three-day unreported-absence rule (an absence, not leave)
  *   E, F and the actors: no stored rows at all
  */
 import * as ExcelJS from 'exceljs';
@@ -94,6 +95,7 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
       [working[3]]: { status: 'LWP', calculationReason: 'APPROVED_UNPAID_LEAVE', lwpDeducted: 1, ...noPunch },
       [working[4]]: { status: 'ABSENT', calculationReason: 'NO_ATTENDANCE', ...noPunch },
       [working[5]]: { status: 'MISSING_PUNCH', punchOutAt: null },
+      [working[6]]: { status: 'LWP', calculationReason: 'UNREPORTED_ABSENCE_3_DAYS', lwpDeducted: 1, ...noPunch },
     };
     for (const date of working) await givenAttendance(h.prisma, D.id, date, mixed[date] ?? { status: 'PRESENT' });
   });
@@ -101,6 +103,16 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
   afterAll(async () => {
     await h?.close();
   });
+
+  // HR's "Unpaid leave" is approved unpaid leave only (owner, 7 Dec 2026). The
+  // report's "LWP / Unpaid Days" is the deduction count and also holds three-day-rule
+  // LWP, which the report already counts as Absent; HR counts that day once, as a no-show.
+  const approvedUnpaid = (daily: Array<{ values: Record<string, unknown> }>) =>
+    daily.reduce((n, r) => {
+      const v = r.values;
+      const unpaid = v.attendanceStatus === 'LWP / Unpaid Leave' || v.leaveType === 'Unpaid Leave';
+      return n + (unpaid && typeof v.leave === 'number' ? v.leave : 0);
+    }, 0);
 
   async function both(actor: any) {
     const register = await hr.monthly(actor, { month: MONTH });
@@ -123,7 +135,6 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
         present: row.present,
         halfDays: row.halfDays,
         noShow: row.noShow,
-        unpaidLeave: row.unpaidLeave,
         leaveTotal: row.paidLeave + row.unpaidLeave,
         holidays: row.holidays,
         weeklyOffs: row.weeklyOffs,
@@ -137,7 +148,6 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
         present: v.presentDays,
         halfDays: v.halfDays,
         noShow: v.absentDays,
-        unpaidLeave: v.lwpDays,
         leaveTotal: v.leaveDays,
         holidays: v.holidayDays,
         weeklyOffs: v.weeklyOffDays,
@@ -147,6 +157,7 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
         attendancePct: pct,
       });
       const daily = report.dailyRows.filter((r) => r.userId === row.personId);
+      expect(row.unpaidLeave).toBe(approvedUnpaid(daily));
       expect(row.codes).toEqual(register.days.map((x) => dayCodeOf(daily.find((r) => r.businessDate === `${MONTH}-${String(x.day).padStart(2, '0')}`)?.values.attendanceStatus)));
     }
   });
@@ -193,7 +204,7 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
       eligible: col('eligibleWorkingDays'),
       halfDays: col('halfDays'),
       noShow: col('absentDays'),
-      unpaidLeave: col('lwpDays'),
+      unpaidLeave: approvedUnpaid(report.dailyRows),
       leaveTotal: col('leaveDays'),
       late: col('lateDays'),
       shortDays: col('daysBelowNineHours'),
@@ -210,7 +221,80 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
       }
     }
     // A's off-day absence, C's missing day and everyone with no rows are to check, not no-shows.
-    expect(t.noShow).toBe(1); // D only
+    expect(t.noShow).toBe(2); // D only: the plain absence and the three-day-rule LWP
+  });
+
+  // Staging check item 3 (owner, 7 Dec 2026): "On time 1.6%; late cut-off 780 vs 630?".
+  // Late is the report's rule: the evaluated row's lateMinutes > 0, i.e. punch-in after the
+  // shift start plus grace (09:30 + grace here). lateArrivalBoundaryMinutes (780 = 13:00) is
+  // not used. A punch-in at 11:00 is late even though it is before 13:00; a stored LATE status
+  // with lateMinutes 0 is on time. HR's late tile and On time % read the same column.
+  it('late follows the report (lateMinutes after shift start + grace), not the 13:00 boundary', async () => {
+    const SEP = '2026-09';
+    const E = seed.employees.E.id;
+    const [y, m] = SEP.split('-').map(Number);
+    const calendar = new BusinessCalendarService(h.prisma, h.moduleRef.get(TVAService));
+    const sepWorking = (await calendar.classifyMonth(y, m)).days.filter((d: any) => d.isWorkingDay).map((d: any) => d.businessDate);
+    const cases: Array<[string, Record<string, any>]> = [
+      [sepWorking[0], { status: 'PRESENT', lateMinutes: 30, punchInAt: T(sepWorking[0], '04:30') }], // 10:00 IST: late
+      [sepWorking[1], { status: 'PRESENT', lateMinutes: 90, punchInAt: T(sepWorking[1], '05:30') }], // 11:00 IST, before 13:00: late
+      [sepWorking[2], { status: 'LATE', lateMinutes: 0, punchInAt: T(sepWorking[2], '04:05') }], // stored LATE, 0 minutes: on time
+      [sepWorking[3], { status: 'PRESENT', lateMinutes: 0, punchInAt: T(sepWorking[3], '04:05') }], // 09:35 IST: on time
+    ];
+    for (const [date, fields] of cases) await givenAttendance(h.prisma, E, date, fields);
+
+    const actor = seed.actors.admin;
+    const report = await reports.build(actor, { month: SEP });
+    const reportLate = report.dailyRows.filter((r) => r.userId === E && r.values.lateArrival === 'Yes').map((r) => String(r.values.date ?? r.businessDate ?? ''));
+    expect(reportLate).toHaveLength(2);
+    const tab = await hr.analytics(actor, { from: SEP, to: SEP });
+    const col = (key: string) => report.monthlySummaryRows.reduce((n, r) => n + (typeof r.values[key] === 'number' ? (r.values[key] as number) : 0), 0);
+    expect(tab.kpis.total.late).toBe(col('lateDays'));
+    expect(tab.kpis.total.late).toBe(2);
+    // On time % on the card is 1 - late / days in; E's four days in give 50%.
+    const e = report.monthlySummaryRows.find((r) => r.userId === E)!.values;
+    expect(e.lateDays).toBe(2);
+  });
+
+  // Staging check item 5 (owner, 7 Dec 2026): "monthly trend 100% Apr-Sep, then 2.7/0/0".
+  // Each month's trend point is built from that month's report rows, so it equals the report for
+  // that month. A month with no evaluated days has nothing counted (eligible 0): the chart shows a
+  // gap there, never 0%.
+  it('the trend has one point per month, each equal to that month\'s report; an empty month counts nothing', async () => {
+    const actor = seed.actors.admin;
+    const tab = await hr.analytics(actor, { from: '2026-08', to: '2026-10' });
+    expect(tab.trend.buckets).toHaveLength(3);
+    for (const [i, month] of ['2026-08', '2026-09', '2026-10'].entries()) {
+      const report = await reports.build(actor, { month });
+      const col = (key: string) => report.monthlySummaryRows.reduce((n, r) => n + (typeof r.values[key] === 'number' ? (r.values[key] as number) : 0), 0);
+      const agg = tab.trend.buckets[i].agg;
+      expect({ eligible: agg.eligible, halfDays: agg.halfDays, noShow: agg.noShow, late: agg.late, toCheck: agg.toCheck }).toEqual({
+        eligible: col('eligibleWorkingDays'),
+        halfDays: col('halfDays'),
+        noShow: col('absentDays'),
+        late: col('lateDays'),
+        toCheck: col('unresolvedDays'),
+      });
+      const single = await hr.analytics(actor, { from: month, to: month });
+      expect(agg).toEqual(single.kpis.total);
+    }
+    // October has no evaluated rows for anyone: nothing is counted, so there is no attendance % to plot.
+    expect(tab.trend.buckets[2].agg.eligible).toBe(0);
+    expect(tab.trend.buckets[2].agg.inDays).toBe(0);
+  });
+
+  it('unpaid leave is approved unpaid leave only; a three-day-rule LWP is a no-show and is not counted twice', async () => {
+    const actor = seed.actors.admin;
+    const { register, report } = await both(actor);
+    const D = seed.employees.D.id;
+    const row = register.rows.find((r) => r.personId === D)!;
+    const v = report.monthlySummaryRows.find((r) => r.userId === D)!.values;
+    expect({ noShow: row.noShow, unpaidLeave: row.unpaidLeave, paidLeave: row.paidLeave }).toEqual({ noShow: 2, unpaidLeave: 1, paidLeave: 1 });
+    expect(v.absentDays).toBe(2); // the report counts the three-day-rule day as Absent too
+    expect(v.lwpDays).toBe(2); // and also as an LWP deduction, which is why HR does not use lwpDays
+    const t = (await hr.analytics(actor, { from: MONTH, to: MONTH })).kpis.total;
+    expect(t.unpaidLeave).toBe(1);
+    expect(t.noShow).toBe(2);
   });
 
   it.each(['admin', 'hr', 'operator'] as const)("%s: the HR monthly download lists exactly the register's people, with the report's figures", async (who) => {
