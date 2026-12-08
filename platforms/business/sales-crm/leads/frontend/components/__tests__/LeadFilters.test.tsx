@@ -78,4 +78,41 @@ describe("LeadFilters", () => {
     setup();
     expect(screen.queryByRole("button", { name: "Clear Filters" })).not.toBeInTheDocument();
   });
+
+  it("places sort order after the date and Leads Settings after Overdue follow-ups only, and toggles the order", () => {
+    const onSortDirectionChange = jest.fn();
+    const onOpenSettings = jest.fn();
+    const { container } = render(
+      <LeadFilters {...base} setFilters={jest.fn()} onClear={jest.fn()} onToggleOverdue={jest.fn()}
+        sortDirection="desc" onSortDirectionChange={onSortDirectionChange} onOpenSettings={onOpenSettings} />,
+    );
+    const order = Array.from(container.querySelectorAll("[data-filter-key]")).map((el) => el.getAttribute("data-filter-key"));
+    expect(order).toEqual(["owner", "stage", "source", "date", "sort", "overdue", "settings"]);
+    expect(screen.queryByRole("button", { name: /refresh/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Sort order: descending/ }));
+    expect(onSortDirectionChange).toHaveBeenCalledWith("asc");
+    fireEvent.click(screen.getByRole("button", { name: "Leads Settings" }));
+    expect(onOpenSettings).toHaveBeenCalled();
+  });
+
+  it("moves a filter box when its grip is dragged onto another, and with Alt+Arrow keys, and remembers the order", () => {
+    window.localStorage.clear();
+    const { container } = render(
+      <LeadFilters {...base} setFilters={jest.fn()} onClear={jest.fn()} onToggleOverdue={jest.fn()}
+        onSortDirectionChange={jest.fn()} onOpenSettings={jest.fn()} />,
+    );
+    const keys = () => Array.from(container.querySelectorAll("[data-filter-key]")).map((el) => el.getAttribute("data-filter-key"));
+    const dataTransfer = { setData: jest.fn(), setDragImage: jest.fn(), effectAllowed: "" };
+    fireEvent.dragStart(screen.getByRole("button", { name: /Move Leads Settings/ }), { dataTransfer });
+    const ownerBox = container.querySelector('[data-filter-key="owner"]')!;
+    fireEvent.dragOver(ownerBox, { dataTransfer });
+    fireEvent.drop(ownerBox, { dataTransfer });
+    expect(keys()).toEqual(["settings", "owner", "stage", "source", "date", "sort", "overdue"]);
+    expect(JSON.parse(window.localStorage.getItem("sales-crm.leads.filterOrder")!)).toEqual(keys());
+
+    fireEvent.keyDown(screen.getByRole("button", { name: /Move Leads Settings/ }), { key: "ArrowRight", altKey: true });
+    expect(keys()).toEqual(["owner", "settings", "stage", "source", "date", "sort", "overdue"]);
+    window.localStorage.clear();
+  });
 });

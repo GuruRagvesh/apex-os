@@ -176,6 +176,13 @@ ipcMain.on('apex:fit', (event, width, height) => {
   // Grows and shrinks from its bottom-right corner, where it was placed.
   widget.setBounds(onScreen({ x: x + oldW - w, y: y + oldH - h, width: w, height: h }));
 });
+// Dragging the widget moves the window. A window drag region would swallow the clicks
+// that minimize and maximize the widget, so the page reports the drag instead.
+ipcMain.on('apex:move', (event, x, y) => {
+  if (!fromWidget(event) || !Number.isFinite(Number(x)) || !Number.isFinite(Number(y))) return;
+  const [width, height] = widget.getSize();
+  widget.setBounds(onScreen({ x: Math.round(Number(x)), y: Math.round(Number(y)), width, height }));
+});
 ipcMain.on('apex:hide', (event) => { if (fromWidget(event)) hideWidget(); });
 ipcMain.on('apex:sign-in', (event) => { if (fromWidget(event)) openSignIn(); });
 

@@ -1957,3 +1957,442 @@
   border-color: var(--crm-destructive);
   color: #FFFFFF;
 }
+
+/* Lead-detail contact card and inline duplicate warnings: existing palette tokens. */
+.lead-secondary-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(44px, .55fr);
+  align-items: center;
+  border-bottom: 1px solid var(--color-border);
+}
+.lead-stage-action { min-width: 0; padding: 6px; }
+.lead-stage-action select { width: 100%; min-width: 0; font-size: 14px; }
+.lead-secondary-actions > div:last-child > button { width: 100%; }
+.lead-secondary-actions .lead-profile-action { font-size: 12px; flex-wrap: wrap; }
+.lead-profile-card .lead-field-label { display: inline-flex; align-items: center; gap: 8px; }
+.lead-profile-card .lead-field-label svg { flex-shrink: 0; color: var(--color-primary); }
+.lead-profile-card .lead-profile-heading .lead-company { font-size: 20px; line-height: 28px; }
+.lead-profile-card::before { background: var(--nb-brand); height: 64px; }
+.lead-contact-options { display: flex; flex-direction: column; gap: 12px; }
+.lead-contact-options a, .lead-contact-options button {
+  border: 1px solid var(--color-border); border-radius: 12px; padding: 12px;
+  background: var(--color-surface); color: var(--color-primary); text-align: left;
+}
+.lead-contact-options input, .lead-contact-options select { width: 100%; padding: 8px; }
+.lead-duplicate-warning {
+  margin-top: 8px; padding: 12px; border: 1px solid var(--nb-line);
+  border-left: 3px solid var(--nb-brand); border-radius: 12px;
+  background: var(--nb-page); color: var(--nb-text); font-size: 14px; overflow-wrap: anywhere;
+}
+.lead-duplicate-warning strong { display: flex; align-items: flex-start; gap: 8px; }
+.lead-duplicate-warning strong svg { flex-shrink: 0; color: var(--nb-brand); }
+.lead-duplicate-warning dl { margin: 8px 0 0; }
+.lead-duplicate-warning dl + dl { border-top: 1px solid var(--nb-line); padding-top: 8px; }
+.lead-duplicate-warning dl div { display: flex; gap: 6px; }
+.lead-duplicate-warning dt { font-weight: 600; }
+.lead-duplicate-warning dd { margin: 0; min-width: 0; }
+.lead-duplicate-warning button { color: var(--nb-brand); text-decoration: underline; }
+.lead-profile-card .lead-profile-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lead-info-panel .lead-field-label { display: inline-flex; align-items: center; gap: 8px; }
+.lead-info-panel .lead-field-label svg { flex-shrink: 0; }
+
+/* ── Lead summary as stacked blocks (2026-12-08, matches the reference structure) ─────────────────────
+   A brand band sits behind the top of the column; the identity card, the details card, the metric tiles
+   and Lead Properties float on it as separate rounded blocks. Theme tokens only, so Green, light and dark apply. */
+.lead-profile-stack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 28px 10px 10px;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+}
+.lead-profile-stack::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 96px;
+  background: var(--nb-brand);
+  z-index: 0;
+}
+.lead-profile-stack > * { position: relative; z-index: 1; }
+.lead-profile-stack > :global(.ui-card) { margin: 0; border-radius: 12px; box-shadow: var(--shadow-sm); }
+
+/* Identity card: avatar overlapping its top edge, company name, stage chip, then the action tile grid. */
+.lead-profile-stack .lead-profile-card { overflow: visible; }
+.lead-profile-stack .lead-profile-card::before { display: none; }
+.lead-profile-stack .lead-profile-identity {
+  grid-template-columns: 1fr;
+  justify-items: start;
+  text-align: left;
+  gap: 6px;
+  padding: 0 14px 12px;
+}
+.lead-profile-stack .lead-profile-identity .lead-avatar {
+  width: 48px;
+  height: 48px;
+  margin-top: -20px;
+  border-radius: 12px;
+  font-size: 1.1rem;
+}
+.lead-profile-stack .lead-profile-heading { padding-top: 0; }
+.lead-profile-stack .lead-profile-heading .lead-company { font-size: 20px; line-height: 26px; }
+.lead-profile-stage-chip {
+  display: inline-flex;
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--nb-brand-soft, var(--color-primary-soft));
+  color: var(--nb-brand, var(--color-primary));
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+/* Action tiles: icon above label, inner hairlines between cells, two rows of three. */
+.lead-profile-stack .lead-profile-actions,
+.lead-profile-stack .lead-secondary-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  border-top: 1px solid var(--color-border);
+  border-bottom: 0;
+}
+.lead-profile-stack .lead-profile-actions .lead-profile-action,
+.lead-profile-stack .lead-secondary-actions .lead-profile-action,
+.lead-profile-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 4px;
+  border: 0;
+  border-right: 1px solid var(--color-border);
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-secondary, var(--color-text-primary));
+  text-align: center;
+  flex-wrap: nowrap;
+}
+.lead-profile-stack .lead-profile-actions > :last-child,
+.lead-profile-stack .lead-secondary-actions > :last-child .lead-profile-action,
+.lead-profile-stack .lead-secondary-actions > :last-child { border-right: 0; }
+.lead-profile-stack .lead-profile-action svg { color: var(--nb-brand, var(--color-primary)); }
+.lead-profile-stack .lead-profile-action:hover:not(:disabled) { background: var(--color-surface-hover); color: var(--nb-brand, var(--color-primary)); }
+.lead-profile-stack .lead-profile-action:disabled { color: var(--color-text-muted); cursor: not-allowed; }
+.lead-profile-stack .lead-profile-action:disabled svg { color: var(--color-text-muted); }
+.lead-profile-stack .lead-profile-action:focus-visible,
+.lead-profile-tile select:focus-visible { outline: 2px solid var(--nb-brand, var(--color-primary)); outline-offset: -2px; }
+.lead-profile-stack .lead-secondary-actions > div { min-width: 0; display: flex; }
+.lead-profile-stack .lead-stage-action { padding: 8px 6px; }
+.lead-profile-tile select {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--nb-brand, var(--color-primary));
+}
+.lead-profile-tile-caption { font-size: 12px; color: var(--color-text-muted); }
+
+/* Details card: icon + label + value rows, compact. */
+.lead-profile-block { padding: 0; }
+.lead-profile-block-body { padding: 6px 14px; }
+.lead-profile-block .lead-field-row { min-height: 34px; padding: 6px 0; }
+.lead-profile-block .lead-field-label svg,
+.lead-profile-metric-tile .lead-field-label svg { color: var(--nb-brand, var(--color-primary)); }
+
+/* Metric tiles: value on top, small label below, two per row. */
+.lead-profile-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.lead-profile-metric-tile.lead-field-row {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+.lead-profile-metric-tile.lead-field-row:last-child { border-bottom: 1px solid var(--color-border); }
+.lead-profile-metric-tile .lead-field-value { font-size: 16px; font-weight: 700; }
+.lead-profile-metric-tile .lead-field-value.lead-field-empty { font-size: 14px; font-weight: 500; }
+.lead-profile-metric-tile .lead-field-label { font-size: 12px; }
+
+@media (max-width: 520px) {
+  .lead-profile-stack .lead-profile-actions,
+  .lead-profile-stack .lead-secondary-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lead-profile-stack .lead-profile-action,
+  .lead-profile-tile { min-height: 64px; }
+  .lead-profile-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* The ⋮ menu opens over the blocks below the identity card. */
+.lead-profile-stack > .lead-profile-card { z-index: 3; }
+
+/* ── 2026-12-08: compact blocks and anchored hand-off choosers ─────────────────────────────────────── */
+.lead-profile-stack { gap: 8px; padding: 22px 8px 8px; }
+.lead-profile-stack::before { height: 80px; }
+.lead-profile-stack .lead-profile-identity { gap: 4px; padding: 0 12px 8px; }
+.lead-profile-stack .lead-profile-identity .lead-avatar { width: 40px; height: 40px; margin-top: -16px; border-radius: 10px; font-size: 0.95rem; }
+.lead-profile-stack .lead-profile-heading .lead-company { font-size: 17px; line-height: 22px; }
+.lead-profile-stage-chip { margin-top: 4px; padding: 0 8px; font-size: 11px; line-height: 18px; }
+
+.lead-profile-stack .lead-profile-actions .lead-profile-action,
+.lead-profile-stack .lead-secondary-actions .lead-profile-action,
+.lead-profile-tile {
+  min-height: 50px;
+  gap: 2px;
+  padding: 6px 4px;
+  font-size: 11.5px;
+}
+.lead-profile-stack .lead-profile-action svg { width: 16px; height: 16px; }
+.lead-profile-stack .lead-stage-action { padding: 5px 6px; }
+.lead-profile-tile select { height: 24px; font-size: 11.5px; border-radius: 6px; }
+.lead-profile-tile-caption { font-size: 11px; line-height: 14px; }
+
+.lead-profile-block-body { padding: 2px 12px; }
+.lead-profile-block .lead-field-row { min-height: 30px; padding: 5px 0; --lead-field-label-width: 104px; }
+.lead-profile-block .lead-field-label,
+.lead-profile-block .lead-field-value { font-size: 13px; }
+
+.lead-profile-metric-grid { gap: 8px; }
+.lead-profile-metric-tile.lead-field-row { min-height: 50px; padding: 7px 10px; gap: 2px; border-radius: 10px; }
+.lead-profile-metric-tile .lead-field-value { font-size: 14px; }
+.lead-profile-metric-tile .lead-field-value.lead-field-empty { font-size: 13px; }
+.lead-profile-metric-tile .lead-field-label { font-size: 11px; }
+
+/* Chooser: a small dropdown under the tapped tile, inside the lead card (never covered by the right panel). */
+.lead-contact-rows { position: relative; }
+.lead-profile-stack .lead-handoff-menu {
+  position: absolute;
+  top: 52px;
+  z-index: 30;
+  width: min(250px, calc(100% - 16px));
+  min-width: 0;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+  transform: none;
+}
+.lead-profile-stack .lead-handoff-menu-call { left: 8px; }
+.lead-profile-stack .lead-handoff-menu-email { left: 50%; transform: translateX(-50%); }
+.lead-profile-stack .lead-handoff-menu-message { right: 8px; }
+.lead-profile-stack .lead-handoff-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.lead-profile-stack .lead-handoff-item svg { color: var(--nb-brand, var(--color-primary)); flex-shrink: 0; }
+.lead-profile-stack .lead-handoff-item:hover,
+.lead-profile-stack .lead-handoff-item:focus-visible { background: var(--color-surface-hover); outline: none; }
+.lead-profile-stack .lead-handoff-item:focus-visible { box-shadow: inset 0 0 0 2px var(--nb-brand, var(--color-primary)); }
+.lead-profile-stack .lead-handoff-picker { display: grid; gap: 3px; padding: 6px 10px; font-size: 11px; color: var(--color-text-muted); }
+.lead-profile-stack .lead-handoff-picker select {
+  font: inherit; font-size: 13px; color: var(--color-text-primary); background: var(--color-surface);
+  border: 1px solid var(--color-border); border-radius: 6px; padding: 3px 6px;
+}
+.lead-profile-stack .lead-handoff-note { margin: 4px 10px 2px; font-size: 11px; line-height: 15px; color: var(--color-text-muted); }
+.lead-profile-stack .lead-handoff-copy-input {
+  margin: 2px 10px 4px; padding: 4px 6px; font-size: 13px; border: 1px solid var(--color-border);
+  border-radius: 6px; background: var(--color-bg); color: var(--color-text-primary);
+}
+@media (max-width: 520px) {
+  .lead-profile-stack .lead-profile-actions .lead-profile-action,
+  .lead-profile-stack .lead-secondary-actions .lead-profile-action,
+  .lead-profile-tile { min-height: 48px; }
+  .lead-profile-stack .lead-handoff-item { min-height: 40px; }
+}
+
+/* Stage form: the optional requirement fields grouped in one tidy panel (Level 3(A), 4(A)). */
+.lead-capture-panel {
+  margin: 4px 0 0;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-bg);
+  min-width: 0;
+}
+.lead-capture-legend {
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+.lead-capture-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
+.lead-capture-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: start;
+}
+.lead-capture-grid > * { min-width: 0; margin-bottom: 0 !important; }
+.lead-capture-grid select,
+.lead-capture-grid input { width: 100%; }
+@media (max-width: 520px) {
+  .lead-capture-grid { grid-template-columns: 1fr; }
+}
+
+/* (2026-12-08) Filters bar: sort order after the date, Leads Settings after "Overdue follow-ups only". */
+.lead-filter-sort-button,
+.lead-filter-settings-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.lead-filter-settings-button svg {
+  color: var(--nb-brand, var(--color-primary));
+}
+
+/* Movable leads table columns and lead page tabs (drag and drop). */
+.lead-col-draggable,
+.lead-tab-draggable {
+  cursor: grab;
+  user-select: none;
+}
+
+.lead-col-draggable:active,
+.lead-tab-draggable:active {
+  cursor: grabbing;
+}
+
+.lead-col-drop-target {
+  box-shadow: inset 3px 0 0 var(--nb-brand, var(--color-primary));
+  background: color-mix(in srgb, var(--nb-brand, var(--color-primary)) 8%, transparent);
+}
+
+.lead-tab-drop-target {
+  outline: 2px dashed var(--nb-brand, var(--color-primary));
+  outline-offset: -2px;
+}
+
+/* (2026-12-08) Add Lead: the same brand-green title bar as the popups, and the same friendlier fields. */
+.lead-create-header {
+  background: linear-gradient(135deg, var(--nb-brand) 0%, color-mix(in srgb, var(--nb-brand) 80%, #000) 100%);
+  border-bottom: none;
+}
+.lead-create-header h2 {
+  color: #fff;
+}
+.lead-create-header span {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.32);
+  color: #fff;
+}
+.lead-create-card label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.lead-create-card input:not([type="checkbox"]):not([type="radio"]),
+.lead-create-card select {
+  min-height: 40px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.lead-create-card textarea {
+  min-height: 96px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.lead-create-card input::placeholder,
+.lead-create-card textarea::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+/* (2026-12-08) Movable filter boxes: each sits beside a grip that is the drag handle. */
+.lead-filter-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  border-radius: 12px;
+}
+.lead-filter-item > :not(.lead-filter-grip) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.lead-filter-grip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 32px;
+  border-radius: 6px;
+  color: var(--color-text-muted);
+  cursor: grab;
+  opacity: 0.55;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+.lead-filter-item:hover .lead-filter-grip,
+.lead-filter-grip:focus-visible {
+  opacity: 1;
+  background-color: color-mix(in srgb, var(--nb-brand, var(--color-primary)) 10%, transparent);
+  color: var(--nb-brand, var(--color-primary));
+}
+.lead-filter-grip:active {
+  cursor: grabbing;
+}
+.lead-filter-grip:focus-visible {
+  outline: 2px solid var(--nb-brand, var(--color-primary));
+  outline-offset: 1px;
+}
+.lead-filter-drop-target {
+  outline: 2px dashed var(--nb-brand, var(--color-primary));
+  outline-offset: 2px;
+}
+.lead-col-grip {
+  display: inline-block;
+  vertical-align: -1px;
+  margin-right: 4px;
+  opacity: 0.4;
+}
+.lead-col-draggable:hover .lead-col-grip {
+  opacity: 1;
+  color: var(--nb-brand, var(--color-primary));
+}

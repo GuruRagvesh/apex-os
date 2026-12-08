@@ -316,7 +316,7 @@ describe('WP-20 S2 navigation targets', () => {
 
 describe('Live dashboard observers are separate from notification recipients', () => {
   it('refreshes only workspace-enabled dashboard viewers with scoped leads, including profile-less administrators', async () => {
-    const { resolver, tx, access } = build({ users: {
+    const { resolver, tx, access, authorization } = build({ users: {
       manager: { actions: ['dashboard.analytics.view'] },
       admin: { actions: ['dashboard.analytics.view'], profile: false },
       out: { actions: ['dashboard.analytics.view'] },
@@ -325,7 +325,8 @@ describe('Live dashboard observers are separate from notification recipients', (
       inactive: { actions: ['dashboard.analytics.view'], active: false },
     }, scope: new Set(['manager:l1', 'admin:l1', 'employee:l1', 'denied:l1']) });
     expect(await resolver.dashboardObservers(tx, { eventType: 'lead.activity_added', actorId: 'employee', leadId: 'l1' })).toEqual(['manager', 'admin']);
-    expect(access.buildLeadWhereForUser).toHaveBeenCalledWith({}, expect.objectContaining({ id: 'manager' }), { includeGrants: false });
+    expect(authorization.snapshot).toHaveBeenCalledWith('manager', undefined, tx);
+    expect(access.buildLeadWhereForUser).toHaveBeenCalledWith({}, expect.objectContaining({ id: 'manager' }), { includeGrants: false, db: tx });
     expect(tx.user.findMany.mock.calls[0][0].where).toMatchObject({ isActive: true, isSystemAccount: false, salesCrmMember: { is: { state: 'ACTIVE' } } });
   });
 });

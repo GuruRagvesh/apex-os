@@ -75,8 +75,8 @@ export class LeadsController {
 
   @Post('identity-check')
   @RequireSalesCrmAction('leads.create')
-  checkIdentity(@Body() dto: CheckLeadIdentityDto) {
-    return this.leadsService.checkIdentity(dto);
+  checkIdentity(@Body() dto: CheckLeadIdentityDto, @CurrentUser() user: any) {
+    return this.leadsService.checkIdentity(dto, user);
   }
 
   @Patch('bulk')

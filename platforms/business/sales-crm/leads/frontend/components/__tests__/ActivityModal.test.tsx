@@ -98,16 +98,52 @@ describe("ActivityModal: stage change", () => {
     expect((onSave.mock.calls[0][0] as any).stageDetails).toEqual({});
   });
 
-  it("requires a stage comment and the stage's own required fields", () => {
+  it("requires a stage comment when the stage has no reason, remark or note of its own", () => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
-    pickStage("Level 4(B)");
+    pickStage("Level 2");
     saveStage();
     expect(screen.getByText("Comment is required")).toBeInTheDocument();
-    comment("Training confirmed");
+    comment("Pitched");
     saveStage();
     expect(screen.getAllByText("This field is required").length).toBeGreaterThan(0);
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Level 1", "callbackReason"], ["Level 1(A)", "callbackNote"], ["Level 4(B)", "confirmationNote"],
+    ["Closed", "finalRemark"], ["Hold", "holdReason"], ["Level 3", "meetingAgenda"], ["Level 5", "invoiceOrStatusNote"],
+  ])("%s shows one remark field, no Stage Comment, and requires it", (stage, field) => {
+    const onSave = jest.fn();
+    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
+    pickStage(stage);
+    expect(screen.queryByLabelText(/Stage Comment/)).toBeNull();
+    expect(document.getElementById(field)).not.toBeNull();
+    saveStage();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("puts Level 4(B)'s Confirmation Note last", () => {
+    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode />);
+    pickStage("Level 4(B)");
+    const ids = ["confirmedDate", "confirmedBy", "confirmationNote"].map((id) => document.getElementById(id)!);
+    expect(ids[0].compareDocumentPosition(ids[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ids[1].compareDocumentPosition(ids[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("stores a Closed stage's Final Remark as the comment, once", () => {
+    const onSave = jest.fn();
+    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
+    pickStage("Closed");
+    fireEvent.change(document.getElementById("closureReason")!, { target: { value: "Not interested" } });
+    fireEvent.change(document.getElementById("closedDate")!, { target: { value: "2000-01-01" } });
+    fireEvent.change(document.getElementById("canRecontact")!, { target: { value: "No" } });
+    fireEvent.change(document.getElementById("finalRemark")!, { target: { value: "Not the decision maker" } });
+    saveStage();
+    const saved = onSave.mock.calls[0][0] as any;
+    expect(saved.comment).toBe("Not the decision maker");
+    expect(saved.stageDetails).not.toHaveProperty("finalRemark");
+    expect(saved.stageDetails).toMatchObject({ closureReason: "Not interested", canRecontact: "No" });
   });
 
   it("turns a stage's scheduled action into follow-up date, time and note on the activity", () => {
@@ -118,9 +154,8 @@ describe("ActivityModal: stage change", () => {
     fireEvent.change(document.getElementById("revisitDate")!, { target: { value: "2099-02-03" } });
     fireEvent.change(document.getElementById("revisitTime")!, { target: { value: "11:15" } });
     fireEvent.change(document.getElementById("futureRequirementNote")!, { target: { value: "Call after budget" } });
-    comment("Parked");
     saveStage();
-    expect((onSave.mock.calls[0][0] as any)).toMatchObject({ stage: "Hold", followupDate: "2099-02-03", followupTime: "11:15", followupNote: "Call after budget" });
+    expect((onSave.mock.calls[0][0] as any)).toMatchObject({ stage: "Hold", comment: "Budget freeze", followupDate: "2099-02-03", followupTime: "11:15", followupNote: "Call after budget" });
   });
 
   it("shows the reason a failed save came back with, above the buttons", () => {
@@ -151,6 +186,9 @@ describe("ActivityModal: ordinary activity and note", () => {
     render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" noteOnlyMode />);
     expect(screen.getByText("Add Note")).toBeInTheDocument();
     expect(screen.queryByLabelText("New Stage")).not.toBeInTheDocument();
+    // One Note box only: no Custom Activity Name / Description and no second comment.
+    expect(document.getElementById("customDescription")).toBeNull();
+    expect(screen.getByLabelText(/^Note/)).toBeInTheDocument();
   });
 });
 

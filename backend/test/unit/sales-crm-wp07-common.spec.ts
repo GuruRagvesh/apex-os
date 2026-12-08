@@ -112,7 +112,7 @@ describe('WP-07 Sales CRM common services', () => {
       for (const removed of ['lead.owner_transfer_requested', 'lead.owner_transfer_partially_approved', 'lead.owner_transfer_rejected']) expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).not.toContain(removed);
       expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).toContain('lead.owner_changed');
       const audit = { record: jest.fn() };
-      const recipients = { resolve: jest.fn().mockResolvedValue(['u1']) };
+      const recipients = { resolve: jest.fn().mockResolvedValue(['u1']), dashboardObservers: jest.fn().mockResolvedValue([]) };
       const notifications = { persistNewBatch: jest.fn().mockResolvedValue([{ userId: 'u1' }]), actorEcho: jest.fn((userId: string) => ({ userId, echo: true })), deliverAfterCommit: jest.fn() };
       const service = new SalesCrmEventsService(audit as any, recipients as any, notifications as any);
       const result = await service.record({} as any, { eventType: 'lead.created', aggregateId: 'l1', actorId: 'a1', leadId: 'l1' });

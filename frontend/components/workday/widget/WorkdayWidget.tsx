@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Coffee, LogIn, LogOut, Maximize2, Minus, Phone, PictureInPicture2, SquareArrowDownLeft, UsersRound, X } from 'lucide-react';
+import { Coffee, LogIn, LogOut, Maximize2, Minus, Phone, PictureInPicture2, Play, SquareArrowDownLeft, UsersRound, X } from 'lucide-react';
 import { useIsPhone } from '@apex/shared-utilities';
 import { useAuthStore } from '@apex/core-identity';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
@@ -17,8 +17,9 @@ import { BreakModal } from '../BreakModal';
 import { EndDayModal } from '../EndDayModal';
 import { MeetingChooser } from '../MeetingChooser';
 import { showMeetingOverlay } from '../meeting-overlay-store';
-import { readWorkdayView } from '../workday-offer';
+import { readWorkdayView, workdayOffer } from '../workday-offer';
 import { readWorkStatus } from '../work-status';
+import { workdayApi } from '@/lib/api';
 import type { DesktopBridge } from './desktop-bridge';
 import { canPopOut, usePopOut } from './pop-out';
 import { SmokeTimer } from './SmokeTimer';
@@ -163,9 +164,9 @@ function useToday(popped: Window | null) {
  * itself and saves once at the end, kept inside the window; `endedDrag` tells a
  * click that followed a drag apart from a real one.
  */
-function useDrag(layout: WidgetLayout, setLayout: ViewProps['setLayout']) {
+function useDrag(layout: WidgetLayout, setLayout: ViewProps['setLayout'], desktop?: DesktopBridge) {
   const box = useRef<HTMLElement>(null);
-  const from = useRef<{ x: number; y: number; rect: DOMRect } | null>(null);
+  const from = useRef<{ x: number; y: number; rect: DOMRect; screenX: number; screenY: number; windowX: number; windowY: number } | null>(null);
   const dragged = useRef(false);
 
   const place = (event: PointerEvent) => {
@@ -182,7 +183,10 @@ function useDrag(layout: WidgetLayout, setLayout: ViewProps['setLayout']) {
       dragged.current = false;
       const blocked = (event.target as HTMLElement).closest('[data-no-drag]');
       if (event.button !== 0 || blocked || !box.current) return;
-      from.current = { x: event.clientX, y: event.clientY, rect: box.current.getBoundingClientRect() };
+      from.current = {
+        x: event.clientX, y: event.clientY, rect: box.current.getBoundingClientRect(),
+        screenX: event.screenX, screenY: event.screenY, windowX: window.screenX, windowY: window.screenY,
+      };
       event.currentTarget.setPointerCapture(event.pointerId); // a quick flick leaves the widget at once
     },
     onPointerMove(event: PointerEvent<HTMLElement>) {
@@ -192,12 +196,14 @@ function useDrag(layout: WidgetLayout, setLayout: ViewProps['setLayout']) {
         if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) return;
         dragged.current = true;
       }
+      // In the desktop app the whole window moves; the widget stays put inside it.
+      if (desktop) { desktop.moveTo(start.windowX + event.screenX - start.screenX, start.windowY + event.screenY - start.screenY); return; }
       const next = place(event);
       box.current.style.setProperty('--right', `${next.right}px`);
       box.current.style.setProperty('--bottom', `${next.bottom}px`);
     },
     onPointerUp(event: PointerEvent<HTMLElement>) {
-      if (from.current && dragged.current) setLayout(place(event));
+      if (from.current && dragged.current && !desktop) setLayout(place(event));
       from.current = null;
     },
     onPointerCancel() { from.current = null; },
@@ -230,7 +236,9 @@ function ResizeGrip({ value, range, onChange }: { value: number; range: { min: n
 
 function Minimized({ layout, setLayout, onClose, appearance, pop }: ViewProps & { appearance: ReturnType<typeof useWidgetAppearance>[0] }) {
   const { face, seconds } = useToday(pop.popped);
-  const { box, endedDrag, handlers, position } = useDrag(layout, setLayout);
+  const { box, endedDrag, handlers, position } = useDrag(layout, setLayout, pop.desktop);
+  // The browser's floating window moves by its own title bar; the page and the desktop app move by dragging the widget.
+  const drag = pop.popped && !pop.desktop ? {} : handlers;
   const text = face.kind === 'timer' ? formatClock(seconds) : face.text;
   const { aspect, digitWidth } = SMOKE_STYLE[appearance];
   const spill = layout.smoke / digitWidth;
@@ -249,7 +257,7 @@ function Minimized({ layout, setLayout, onClose, appearance, pop }: ViewProps & 
           <SmokeTimer text={text} appearance={appearance} />
         </div>
       ) : <span aria-hidden="true" className={styles.plainStatus} style={{ color: face.color ?? undefined }}>{text}</span>}
-      <button type="button" className={styles.restore} aria-label={`${text}. Open the workday widget`} {...(pop.popped ? {} : handlers)}
+      <button type="button" className={styles.restore} aria-label={`${text}. Open the workday widget`} {...drag}
         onClick={() => { if (!endedDrag()) setLayout({ view: 'expanded' }); }} />
       <button type="button" className={styles.hoverClose} aria-label="Close workday timer" onClick={onClose}><X size={12} /></button>
       {pop.desktop
@@ -263,14 +271,18 @@ function Minimized({ layout, setLayout, onClose, appearance, pop }: ViewProps & 
 function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
   const client = useQueryClient();
   const { today, day, face, seconds, breaks } = useToday(pop.popped);
-  const { box, handlers, position } = useDrag(layout, setLayout);
+  const { box, handlers, position } = useDrag(layout, setLayout, pop.desktop);
+  const drag = pop.popped && !pop.desktop ? {} : handlers;
   const { punchEnabled, isLoading: punchStatusLoading } = useAttendanceV2();
-  const [dialog, setDialog] = useState<'break' | 'meeting' | 'endDay' | 'punchOut' | null>(null);
+  const [dialog, setDialog] = useState<'break' | 'meeting' | 'endDay' | 'punchIn' | 'punchOut' | null>(null);
+  const [starting, setStarting] = useState(false);
 
   const { session, startWorkAt, isStaleSession } = readWorkdayView(today);
   const status = readWorkStatus(today);
   const working = status.kind === 'working' && !isStaleSession;
   const look = startWorkAt ? attendanceLook(day) : null;
+  // Before the day starts the last button is Start Day; once it has started it is End Day.
+  const canStart = workdayOffer(today) === 'start';
 
   const done = () => {
     setDialog(null);
@@ -281,6 +293,23 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
   // the plain End Day dialog otherwise and for a day left open earlier.
   // Popped out, a dialog opens in the Apex tab, which is brought forward where the browser allows it.
   const show = (next: NonNullable<typeof dialog>) => { setDialog(next); if (pop.popped) window.focus(); };
+  // The same choice as WorkdayBar's Start Work: with punching on, starting the day is a
+  // punch in (photo and location); otherwise the plain start. Never the legacy start while
+  // the punch setting is still loading, or a day could start with no punch behind it.
+  const startDay = async () => {
+    if (punchStatusLoading) { toast('Checking attendance settings…'); return; }
+    if (punchEnabled) { show('punchIn'); return; }
+    setStarting(true);
+    try {
+      await workdayApi.startWork();
+      toast.success('Workday started!');
+    } catch (err) {
+      toast.error((err as Error)?.message || 'Failed to start workday');
+    } finally {
+      setStarting(false);
+      done();
+    }
+  };
   const endDay = () => {
     if (isStaleSession) show('endDay');
     else if (punchStatusLoading) toast('Checking attendance settings…');
@@ -296,13 +325,14 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
       {dialog === 'endDay' && <EndDayModal session={session} elapsedWorkMinutes={Math.floor(seconds / 60)} totalBreakMinutes={breaks} onClose={() => setDialog(null)} onEnded={done} />}
       {/* A punch finished on a phone closes without onPunched, so closing refreshes too. */}
       {dialog === 'punchOut' && <PunchModal type="PUNCH_OUT" onClose={done} onPunched={done} />}
+      {dialog === 'punchIn' && <PunchModal type="PUNCH_IN" onClose={done} onPunched={done} />}
     </>
   );
 
   return (
     <section ref={box} aria-label="Workday widget" className={styles.card} style={{ ...position, '--w': pop.popped && !pop.desktop ? 'min(100vw, 112vh)' : `${layout.width}px` } as React.CSSProperties}>
       {!pop.popped && <ResizeGrip value={layout.width} range={WIDGET_WIDTH} onChange={(width) => setLayout({ width })} />}
-      <header className={styles.header} {...(pop.popped ? {} : handlers)}>
+      <header className={styles.header} {...drag}>
         <span className={styles.logos}>
           <span className={styles.apex} role="img" aria-label="Apex">A</span>
           <Image src="/brand/technoedge-logo.png" alt="TechnoEdge" width={56} height={56} draggable={false} />
@@ -336,7 +366,9 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
         <Action icon={<UsersRound />} label="Meeting" tone="#2563EB" disabled={!working && status.kind !== 'meeting'}
           onClick={() => (status.kind === 'meeting' ? showMeetingOverlay() : show('meeting'))} />
         <Action icon={<Phone />} label="Call" disabled note="Available in Phase 2" />
-        <Action icon={<LogOut />} label="End Day" disabled={!working && !isStaleSession} onClick={endDay} />
+        {canStart
+          ? <Action icon={<Play />} label={starting ? 'Starting…' : 'Start Day'} tone="#10B981" disabled={starting} onClick={() => void startDay()} />
+          : <Action icon={<LogOut />} label="End Day" disabled={!working && !isStaleSession} onClick={endDay} />}
       </div>
 
       {pop.popped ? createPortal(dialogs, document.body) : dialogs}

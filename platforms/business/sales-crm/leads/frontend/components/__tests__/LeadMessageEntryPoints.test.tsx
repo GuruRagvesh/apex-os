@@ -91,9 +91,10 @@ describe("LeadInfoPanel: Message action and history", () => {
     expect(screen.queryByRole("button", { name: /Log Call/ })).not.toBeInTheDocument();
   });
 
-  it("existing phone and email links outside the composer are unchanged", () => {
+  it("Call is a direct tel: link and Email opens the compose chooser (Gmail, Outlook, default app)", () => {
     render(<LeadInfoPanel lead={makeLead()} onUpdate={jest.fn()} />);
-    expect(screen.getByRole("link", { name: /Phone/ })).toHaveAttribute("href", "tel:+919000000001");
-    expect(screen.getByRole("link", { name: /Email/ })).toHaveAttribute("href", "mailto:asha@acme.test");
+    expect(screen.getByRole("link", { name: /Call/ })).toHaveAttribute("href", "tel:+919000000001");
+    fireEvent.click(screen.getByRole("button", { name: /^Email$/ }));
+    expect(screen.getByRole("link", { name: /Default email application/ }).getAttribute("href")).toMatch(/^mailto:asha(@|%40)acme\.test$/);
   });
 });

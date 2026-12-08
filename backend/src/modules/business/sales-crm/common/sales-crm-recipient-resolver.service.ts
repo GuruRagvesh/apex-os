@@ -33,7 +33,7 @@ export class SalesCrmRecipientResolverService {
     });
     const result: string[] = [];
     for (const { id } of candidates) {
-      const entitlement = await this.authorization.snapshot(id);
+      const entitlement = await this.authorization.snapshot(id, undefined, tx);
       if (!entitlement?.hasWorkspaceAccess || !entitlement.actions.includes('dashboard.analytics.view')) continue;
       let leadId = input.leadId;
       if (!leadId && input.followupId) leadId = (await tx.followUp.findUnique({ where: { id: input.followupId }, select: { leadId: true } }))?.leadId;
@@ -44,7 +44,7 @@ export class SalesCrmRecipientResolverService {
         continue;
       }
       if (leadId) {
-        const where = await this.access.buildLeadWhereForUser({}, { id, salesCrmEntitlement: entitlement }, { includeGrants: false });
+        const where = await this.access.buildLeadWhereForUser({}, { id, salesCrmEntitlement: entitlement }, { includeGrants: false, db: tx });
         // Archiving must also invalidate a lead that was previously visible. Keep all authority predicates.
         const includeArchived = (value: any): any => Array.isArray(value) ? value.map(includeArchived)
           : value && typeof value === 'object' && !(value instanceof Date)

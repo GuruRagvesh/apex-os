@@ -941,3 +941,39 @@
     min-height: 44px;
   }
 }
+
+/* Collapsed or compact rail (2026-12-08): the footer note was only made transparent, so in a 72px rail its text
+   still wrapped one word (or one character, with width: 0) per line. That invisible column of text filled the
+   rail and squeezed the page list into a scroll box showing a single icon. Take the note out of the layout but
+   keep it for assistive technology, and hide the divider, so every page icon fits without a scrollbar. */
+.shell--collapsed .sidebar-footer-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.shell--collapsed .sidebar-footer { padding: 0; }
+.shell--collapsed .sidebar-footer-divider { display: none; }
+.shell--collapsed .sidebar-nav { padding-inline: var(--space-2); }
+
+@media (min-width: 769px) and (max-width: 1100px) {
+  .sidebar-footer-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .sidebar-footer { padding: 0; }
+  .sidebar-footer-divider { display: none; }
+  .sidebar-nav { padding-inline: var(--space-2); }
+}

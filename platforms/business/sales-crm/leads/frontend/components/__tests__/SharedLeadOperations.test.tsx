@@ -50,7 +50,8 @@ describe("shared lead: lead panel", () => {
     fireEvent.click(screen.getByRole("button", { name: /More/ }));
     expect(screen.getByRole("button", { name: /Add Activity/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Add Note/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Message/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Message \(logged only\)/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Message$/ })).toBeDisabled(); // hand-off only, contacts hidden
     expect(screen.queryByRole("button", { name: /Log Call/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Change Stage/ })).not.toBeInTheDocument();
     expect((screen.getByDisplayValue("Cold") as HTMLSelectElement).disabled).toBe(true);
@@ -84,7 +85,7 @@ describe("shared lead: lead panel", () => {
     render(<LeadInfoPanel lead={colleagueLead({ canAddActivity: true })} onUpdate={jest.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /More/ }));
     expect(screen.getByRole("button", { name: /Add Activity/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Message|Log Call|Add Note/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Message \(logged only\)|Log Call|Add Note/ })).not.toBeInTheDocument();
   });
 });
 

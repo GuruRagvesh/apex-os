@@ -6,6 +6,8 @@
 export interface DesktopBridge {
   /** Sizes the see-through window to the widget. */
   fit(width: number, height: number): void;
+  /** Moves the see-through window, in screen pixels, while the person drags the widget. */
+  moveTo(x: number, y: number): void;
   /** Hides the widget to the tray or menu bar; the app keeps running. */
   hide(): void;
   /** Opens the Apex sign-in window; the widget reloads once signed in. */

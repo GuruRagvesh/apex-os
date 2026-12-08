@@ -84,7 +84,7 @@ describe("salesCrmLeadsApi routes", () => {
     await salesCrmLeadsApi.changeStage("l1", { stage: "Cold", comment: "c", stageChangeRequestId: "r" });
     expect(mockPost).toHaveBeenCalledWith("/sales-crm/leads/l1/stage-change", expect.objectContaining({ stage: "Cold" }));
     await salesCrmLeadsApi.checkIdentity("+91900");
-    expect(mockPost).toHaveBeenCalledWith("/sales-crm/leads/identity-check", { phone: "+91900" });
+    expect(mockPost).toHaveBeenCalledWith("/sales-crm/leads/identity-check", { phone: "+91900" }, { signal: undefined });
     await salesCrmLeadsApi.getEligibleOwners();
     expect(mockGet).toHaveBeenCalledWith("/sales-crm/lead-owners");
     await salesCrmLeadsApi.saveColumns([{ id: "company" }]);

@@ -5,7 +5,7 @@ import { Lead, LeadStage, Activity, Role, classifyCrmError } from "@apex/sales-c
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import ActivityModal from "./ActivityModal";
 import CallActionModal, { CallData } from "./CallActionModal";
-import { Phone, Mail, MoreHorizontal, Activity as ActivityIcon, Edit3, PhoneCall, MessageSquare } from "lucide-react";
+import { Phone, Mail, MoreVertical, Activity as ActivityIcon, Edit3, PhoneCall, MessageSquare, UserRound, Briefcase, MapPin, CalendarClock, Gauge, Clock3 } from "lucide-react";
 import MessageComposer from "./MessageComposer";
 import CommunicationHistory from "./CommunicationHistory";
 import { useSearchParams } from "next/navigation";
@@ -16,6 +16,7 @@ import { buildUpdatePayload } from "../api/lead-adapter";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import ProtectedValue from "./ProtectedValue";
+import LeadContactActions from "./LeadContactActions";
 
 /** What a read-only field shows when nothing is recorded: a plain muted value, never a warning or validation box. */
 export const NOT_RECORDED = "Not recorded";
@@ -197,11 +198,15 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
   };
 
   const handleSaveSecondary = async () => {
-    if (!canEdit) return;
+    if (!canEdit && !canChangeOwner) return;
     setSecondaryError("");
     try {
+      if (editLead.leadOwner !== lead.leadOwner) {
+        if (!canChangeOwner) { setSecondaryError("You cannot change the owner of this lead."); return; }
+        await salesCrmLeadsApi.reassignOwner(lead.id, editLead.leadOwner);
+      }
       const changes = buildUpdatePayload(lead, editLead);
-      if (Object.keys(changes).length) await salesCrmLeadsApi.update(lead.id, changes);
+      if (canEdit && Object.keys(changes).length) await salesCrmLeadsApi.update(lead.id, changes);
     } catch (err) {
       const failure = classifyCrmError(err);
       setSecondaryError(failure.message);
@@ -212,7 +217,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
     onUpdate(lead);
   };
 
-  const ownerName = (id: string) => ownerDirectory.find((u) => u.id === id)?.name || (id === lead.leadOwner ? lead.leadOwnerName : undefined) || id;
+  const ownerName = (id: string) => ownerDirectory.find((u) => u.id === id)?.name || (id === lead.leadOwner ? lead.leadOwnerName : undefined) || "Owner not recorded";
 
   void isStrictFutureDate;
   void getLocalTomorrowISO;
@@ -242,6 +247,8 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
       {actionError && !isActivityModalOpen && (
         <div role="alert" className={styles["lead-field-error-text"]}>{actionError}</div>
       )}
+      {/* Reference layout: a brand band behind separate stacked blocks (identity + actions, contact details, metrics, properties). */}
+      <div className={styles["lead-profile-stack"]}>
       {/* Identity Card (Primary) */}
       <div className={`${ui["ui-card"]} ${styles["lead-header-info"]} ${styles["lead-profile-card"]} ${styles["lead-panel-primary-border"]}`} onDoubleClick={() => { if (canEdit || canChangeOwner) setIsEditingPrimary(true); }}>
         <div className={`lead-summary-identity-row ${styles["lead-profile-identity"]}`}>
@@ -254,33 +261,23 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
             ) : (
               <h2 className={`${styles["lead-company"]} ${styles["lead-panel-company-title"]}`}>{editLead.company}</h2>
             )}
+            <span className={styles["lead-profile-stage-chip"]}>{editLead.leadStage || "No stage"}</span>
           </div>
         </div>
 
-        {/* Quick Actions Row */}
-        <div className={styles["lead-profile-actions"]}>
-           {canViewContacts && editLead.phone ? (
-             <a href={`tel:${editLead.phone}`} className={styles["lead-profile-action"]}>
-               <Phone size={14} className={styles["lead-mr-2"]} /> Phone
-             </a>
-           ) : (
-             <button type="button" disabled aria-disabled="true" title="Contact details are hidden for you" className={`${styles["lead-profile-action"]} ${styles["lead-profile-action-button"]}`}>
-               <Phone size={14} className={styles["lead-mr-2"]} /> Phone
-             </button>
-           )}
-           {canViewContacts && editLead.email ? (
-             <a href={`mailto:${editLead.email}`} className={styles["lead-profile-action"]}>
-               <Mail size={14} className={styles["lead-mr-2"]} /> Email
-             </a>
-           ) : (
-             <button type="button" disabled aria-disabled="true" title="Contact details are hidden for you" className={`${styles["lead-profile-action"]} ${styles["lead-profile-action-button"]}`}>
-               <Mail size={14} className={styles["lead-mr-2"]} /> Email
-             </button>
-           )}
+        <LeadContactActions lead={editLead} canViewContact={canViewContacts}>
+          <div className={`${styles["lead-stage-action"]} ${styles["lead-profile-tile"]}`}><select aria-label="Lead stage"
+                  className={`${ui["ui-select"]} ui-select-sm ${styles["lead-flex-1"]}`}
+                  disabled={!canChangeStage}
+                  value={editLead.leadStage}
+                  onChange={e => handleStageChangeClick(e.target.value as LeadStage)}
+                >
+                  {STAGE_OPTIONS.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
+                </select><span className={styles["lead-profile-tile-caption"]} aria-hidden="true">Stage</span></div>
            {(canAddActivity || canCommunicate || canChangeStage) && (
            <div className={styles["lead-relative"]}>
-             <button ref={moreButtonRef} className={`${styles["lead-profile-action"]} ${styles["lead-profile-action-button"]}`} onClick={() => setShowMoreMenu(!showMoreMenu)}>
-                <MoreHorizontal size={14} className={styles["lead-mr-2"]} /> More
+             <button aria-expanded={showMoreMenu} aria-label="More lead actions" ref={moreButtonRef} className={`${styles["lead-profile-action"]} ${styles["lead-profile-action-button"]}`} onClick={() => setShowMoreMenu(!showMoreMenu)}>
+                <MoreVertical size={18} strokeWidth={1.8} aria-hidden="true" /><span aria-hidden="true">More</span>
              </button>
              {showMoreMenu && (
                <div className={`${ui["ui-card"]} ${styles["lead-absolute"]} ${styles["lead-panel-more-menu"]}`}>
@@ -313,25 +310,17 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
              )}
            </div>
            )}
-        </div>
+        </LeadContactActions>
+      </div>
 
-        {/* Primary Editable details block */}
-        <div className={`lead-primary-fields-block ${styles["lead-p-8"]} ${styles["lead-mt-2"]}`}>
+      {/* Contact and lead details: its own block, as in the reference. Double-click edits, with the same permissions. */}
+      <div className={`${ui["ui-card"]} ${styles["lead-profile-block"]}`} onDoubleClick={() => { if (canEdit || canChangeOwner) setIsEditingPrimary(true); }}>
+        <div className={`lead-primary-fields-block ${styles["lead-profile-block-body"]}`}>
             <div className={styles["lead-field-grid"]}>
-              <div className={styles["lead-field-row"]}>
-                <span className={styles["lead-field-label"]}>Stage</span>
-                <select
-                  className={`${ui["ui-select"]} ui-select-sm ${styles["lead-flex-1"]}`}
-                  disabled={!canChangeStage}
-                  value={editLead.leadStage}
-                  onChange={e => handleStageChangeClick(e.target.value as LeadStage)}
-                >
-                  {STAGE_OPTIONS.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
-                </select>
-              </div>
+
 
               <div className={styles["lead-field-row"]}>
-                <span className={styles["lead-field-label"]}>POC</span>
+                <span className={styles["lead-field-label"]}><UserRound size={16} strokeWidth={1.8} aria-hidden="true" />POC</span>
                 {isEditingPrimary ? (
                   <input className={`${ui["ui-input"]} ui-input-sm ${styles["lead-flex-1"]}`} value={editLead.poc} onChange={e => setEditLead({...editLead, poc: e.target.value})} />
                 ) : (
@@ -340,8 +329,8 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
               </div>
 
               <div className={styles["lead-field-row"]}>
-                <span className={styles["lead-field-label"]}>Role</span>
-                {isEditingPrimary ? (
+                <span className={styles["lead-field-label"]}><Briefcase size={16} strokeWidth={1.8} aria-hidden="true" />Role</span>
+                {isEditingPrimary && canViewContacts ? (
                   <input className={`${ui["ui-input"]} ui-input-sm ${styles["lead-flex-1"]}`} value={editLead.designation} onChange={e => setEditLead({...editLead, designation: e.target.value})} />
                 ) : (
                   canViewContacts ? fieldValue(editLead.designation) : <span className={styles["lead-field-value"]}><ProtectedValue /></span>
@@ -349,8 +338,8 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
               </div>
 
               <div className={styles["lead-field-row"]}>
-                <span className={styles["lead-field-label"]}>Phone</span>
-                {isEditingPrimary ? (
+                <span className={styles["lead-field-label"]}><Phone size={16} strokeWidth={1.8} aria-hidden="true" />Phone</span>
+                {isEditingPrimary && canViewContacts ? (
                   <input className={`${ui["ui-input"]} ui-input-sm ${styles["lead-flex-1"]}`} value={editLead.phone} onChange={e => setEditLead({...editLead, phone: e.target.value})} />
                 ) : (
                   canViewContacts ? fieldValue(editLead.phone) : <span className={styles["lead-field-value"]}><ProtectedValue /></span>
@@ -358,8 +347,8 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
               </div>
 
               <div className={styles["lead-field-row"]}>
-                <span className={styles["lead-field-label"]}>Email</span>
-                {isEditingPrimary ? (
+                <span className={styles["lead-field-label"]}><Mail size={16} strokeWidth={1.8} aria-hidden="true" />Email</span>
+                {isEditingPrimary && canViewContacts ? (
                   <input className={`${ui["ui-input"]} ui-input-sm ${styles["lead-flex-1"]}`} value={editLead.email} onChange={e => setEditLead({...editLead, email: e.target.value})} />
                 ) : (
                   canViewContacts ? fieldValue(editLead.email, styles["lead-word-break-all"]) : <span className={styles["lead-field-value"]}><ProtectedValue /></span>
@@ -367,7 +356,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
               </div>
 
               <div className={styles["lead-field-row"]}>
-                <span className={styles["lead-field-label"]}>Location</span>
+                <span className={styles["lead-field-label"]}><MapPin size={16} strokeWidth={1.8} aria-hidden="true" />Location</span>
                 {isEditingPrimary ? (
                   <input className={`${ui["ui-input"]} ui-input-sm ${styles["lead-flex-1"]}`} value={editLead.location} onChange={e => setEditLead({...editLead, location: e.target.value})} />
                 ) : (
@@ -375,36 +364,6 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
                 )}
               </div>
 
-              <div className={styles["lead-field-row"]}>
-                <span className={styles["lead-field-label"]}>Next follow-up</span>
-                {fieldValue(editLead.nextFollowUpDate)}
-              </div>
-
-              <div className={styles["lead-field-row"]}>
-                <span className={styles["lead-field-label"]}>Lead Score</span>
-                {isEditingPrimary ? (
-                   <input type="number" className={`${ui["ui-input"]} ui-input-sm ${styles["lead-flex-1"]}`} value={editLead.leadScore || ""} onChange={e => setEditLead({...editLead, leadScore: parseInt(e.target.value) || undefined})} />
-                ) : (
-                   fieldValue(editLead.leadScore)
-                )}
-              </div>
-
-              <div className={styles["lead-field-row"]}>
-                <span className={styles["lead-field-label"]}>Lead Age</span>
-                <span className={styles["lead-field-value"]}>{calculateAge(editLead.createdDate)}</span>
-              </div>
-
-              <div className={styles["lead-field-row"]}>
-                <span className={styles["lead-field-label"]}>Owner</span>
-                {isEditingPrimary && canChangeOwner ? (
-                  <select aria-label="Lead owner" className={`${ui["ui-select"]} ui-select-sm ${styles["lead-flex-1"]}`} value={editLead.leadOwner} onChange={e => setEditLead({...editLead, leadOwner: e.target.value})}>
-                    {!ownerDirectory.some(u => u.id === editLead.leadOwner) && <option value={editLead.leadOwner}>{ownerName(editLead.leadOwner)}</option>}
-                    {ownerDirectory.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-                  </select>
-                ) : (
-                  <span className={styles["lead-field-value"]}>{ownerName(editLead.leadOwner)}</span>
-                )}
-              </div>
             </div>
         </div>
 
@@ -422,12 +381,29 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
         )}
       </div>
 
+      {/* Metric tiles, as in the reference (score and next follow-up side by side). */}
+      <div className={styles["lead-profile-metric-grid"]} onDoubleClick={() => { if (canEdit) setIsEditingPrimary(true); }}>
+              <div className={`${styles["lead-field-row"]} ${styles["lead-profile-metric-tile"]}`}>
+                <span className={styles["lead-field-label"]}><Gauge size={16} strokeWidth={1.8} aria-hidden="true" />Lead Score</span>
+                {isEditingPrimary ? (
+                   <input type="number" className={`${ui["ui-input"]} ui-input-sm ${styles["lead-flex-1"]}`} value={editLead.leadScore || ""} onChange={e => setEditLead({...editLead, leadScore: parseInt(e.target.value) || undefined})} />
+                ) : (
+                   fieldValue(editLead.leadScore)
+                )}
+              </div>
+
+              <div className={`${styles["lead-field-row"]} ${styles["lead-profile-metric-tile"]}`}>
+                <span className={styles["lead-field-label"]}><CalendarClock size={16} strokeWidth={1.8} aria-hidden="true" />Next follow-up</span>
+                {fieldValue(editLead.nextFollowUpAt ? new Date(editLead.nextFollowUpAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : editLead.nextFollowUpDate)}
+              </div>
+      </div>
+
       {/* Properties Accordion / Dropdown */}
-      <div className={`${ui["ui-card"]} ${styles["lead-mt-4"]}`}>
+      <div className={`${ui["ui-card"]} ${styles["lead-profile-block"]}`}>
         <div className={`${ui["ui-card-header"]} ${styles["lead-flex"]} ${styles["lead-justify-between"]} ${styles["lead-align-center"]} ${styles["lead-cursor-pointer"]}`} onClick={() => setShowGroupSelector(!showGroupSelector)}>
           <div className={`${styles["lead-flex-row"]} ${styles["lead-align-center"]}`}>
             <h3 className={`${ui["ui-card-title"]} ${styles["lead-mr-2"]}`}>Lead Properties</h3>
-            <Edit3 size={14} className={styles["lead-text-muted"]} />
+            {(canEdit || canChangeOwner) && <button type="button" aria-label="Edit lead properties" onClick={e => { e.stopPropagation(); setIsEditingSecondary(true); }}><Edit3 size={16} aria-hidden="true" /></button>}
           </div>
           <span className={`${styles["lead-text-xs"]} ${styles["lead-text-muted"]}`}>{selectedGroups.length} Selected</span>
         </div>
@@ -449,7 +425,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
           </div>
         )}
 
-        <div className={ui["ui-card-body"]} onDoubleClick={() => { if(canEdit) setIsEditingSecondary(true); }}>
+        <div className={ui["ui-card-body"]} onDoubleClick={() => { if(canEdit || canChangeOwner) setIsEditingSecondary(true); }}>
           {secondaryError && <div role="alert" className={styles["lead-field-error-text"]}>{secondaryError}</div>}
           {isEditingSecondary && (
             <div className={`${styles["lead-mb-4"]} ${styles["lead-flex"]} ${styles["lead-justify-end"]}`}>
@@ -458,6 +434,22 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
           )}
 
           <div className={styles["lead-field-grid"]}>
+              <div className={styles["lead-field-row"]}>
+                <span className={styles["lead-field-label"]}><Clock3 size={16} strokeWidth={1.8} aria-hidden="true" />Lead Age</span>
+                <span className={styles["lead-field-value"]}>{calculateAge(editLead.createdDate)}</span>
+              </div>
+
+              <div className={styles["lead-field-row"]}>
+                <span className={styles["lead-field-label"]}><UserRound size={16} strokeWidth={1.8} aria-hidden="true" />Owner</span>
+                {isEditingSecondary && canChangeOwner ? (
+                  <select aria-label="Lead owner" className={`${ui["ui-select"]} ui-select-sm ${styles["lead-flex-1"]}`} value={editLead.leadOwner} onChange={e => setEditLead({...editLead, leadOwner: e.target.value})}>
+                    {!ownerDirectory.some(u => u.id === editLead.leadOwner) && <option value={editLead.leadOwner}>{ownerName(editLead.leadOwner)}</option>}
+                    {ownerDirectory.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
+                ) : (
+                  <span className={styles["lead-field-value"]}>{ownerName(editLead.leadOwner)}</span>
+                )}
+              </div>
             {selectedGroups.includes("Personal Information") && (
               <>
                 <div className={`${styles["lead-field-row"]} ${styles["lead-mb-2"]} ${styles["lead-grid-col-full"]}`}><span className={`${styles["lead-text-xs"]} ${styles["lead-text-muted"]} ${styles["lead-font-medium"]}`}>Personal Information</span></div>
@@ -473,11 +465,11 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
                 <div className={`${styles["lead-field-row"]} ${styles["lead-mb-2"]} ${styles["lead-mt-2"]} ${styles["lead-grid-col-full"]}`}><span className={`${styles["lead-text-xs"]} ${styles["lead-text-muted"]} ${styles["lead-font-medium"]}`}>Contact Information</span></div>
                 <div className={styles["lead-field-row"]}>
                   <span className={styles["lead-field-label"]}>Alternate No</span>
-                  {isEditingSecondary ? <input className={`${ui["ui-input"]} ${styles["lead-field-edit-sm"]}`} value={editLead.alternateNumber || ""} onChange={e => setEditLead({...editLead, alternateNumber: e.target.value})} /> : canViewContacts ? fieldValue(editLead.alternateNumber) : <span className={styles["lead-field-value"]}><ProtectedValue /></span>}
+                  {isEditingSecondary && canViewContacts ? <input className={`${ui["ui-input"]} ${styles["lead-field-edit-sm"]}`} value={editLead.alternateNumber || ""} onChange={e => setEditLead({...editLead, alternateNumber: e.target.value})} /> : canViewContacts ? fieldValue(editLead.alternateNumber) : <span className={styles["lead-field-value"]}><ProtectedValue /></span>}
                 </div>
                 <div className={styles["lead-field-row"]}>
                   <span className={styles["lead-field-label"]}>LinkedIn</span>
-                  {isEditingSecondary ? <input className={`${ui["ui-input"]} ${styles["lead-field-edit-sm"]}`} value={editLead.linkedin || ""} onChange={e => setEditLead({...editLead, linkedin: e.target.value})} /> : canViewContacts ? fieldValue(editLead.linkedin) : <span className={styles["lead-field-value"]}><ProtectedValue /></span>}
+                  {isEditingSecondary && canViewContacts ? <input className={`${ui["ui-input"]} ${styles["lead-field-edit-sm"]}`} value={editLead.linkedin || ""} onChange={e => setEditLead({...editLead, linkedin: e.target.value})} /> : canViewContacts ? fieldValue(editLead.linkedin) : <span className={styles["lead-field-value"]}><ProtectedValue /></span>}
                 </div>
                 <div className={styles["lead-field-row"]}>
                   <span className={styles["lead-field-label"]}>Website</span>
@@ -543,6 +535,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
             )}
           </div>
         </div>
+      </div>
       </div>
 
       {archiveControl}

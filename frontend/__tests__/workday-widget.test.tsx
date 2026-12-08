@@ -12,15 +12,15 @@ jest.mock('../components/notifications/NotificationBell', () => ({ NotificationB
 jest.mock('../components/workday/BreakModal', () => ({ BreakModal: () => <div>break dialog</div> }));
 jest.mock('../components/workday/MeetingChooser', () => ({ MeetingChooser: () => <div>meeting dialog</div> }));
 jest.mock('../components/workday/EndDayModal', () => ({ EndDayModal: () => <div>end day dialog</div> }));
-jest.mock('../components/attendance/PunchModal', () => ({ PunchModal: () => <div>punch out dialog</div> }));
+jest.mock('../components/attendance/PunchModal', () => ({ PunchModal: ({ type }: { type: string }) => <div>{type === 'PUNCH_IN' ? 'punch in dialog' : 'punch out dialog'}</div> }));
 const mockPunch = { punchEnabled: false, isLoading: false };
 jest.mock('../components/attendance/useAttendanceV2', () => ({ useAttendanceV2: () => mockPunch }));
 const mockDay = jest.fn();
 jest.mock('../components/attendance-v2/my-attendance-v2-api', () => ({ getMyAttendanceTodayV2: () => mockDay() }));
 jest.mock('@apex/shared-utilities', () => ({ useIsPhone: () => false }));
 jest.mock('@apex/core-users/api', () => ({ usersApi: { getPreferences: jest.fn(), updatePreferences: jest.fn() } }));
-jest.mock('react-hot-toast', () => ({ __esModule: true, default: jest.fn() }));
-jest.mock('../lib/api', () => ({ workdayApi: { getToday: jest.fn() } }));
+jest.mock('react-hot-toast', () => ({ __esModule: true, default: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }));
+jest.mock('../lib/api', () => ({ workdayApi: { getToday: jest.fn(), startWork: jest.fn() } }));
 
 import { WorkdayWidget } from '@/components/workday/widget/WorkdayWidget';
 import { WidgetAppearanceSetting } from '@/components/workday/widget/WidgetAppearanceSetting';
@@ -173,6 +173,35 @@ describe('the widget', () => {
       fireEvent.click(screen.getByRole('button', { name }));
       expect(screen.getByText(dialog)).toBeTruthy();
     }
+  });
+
+  it('offers Start Day before the day starts and End Day once it has, never both', async () => {
+    const notStarted = async () => ({ session: null, allSessions: [], firstStartTime: null, focusedWorkMinutes: 0, totalBreakMinutes: 0 });
+    getToday.mockImplementation(notStarted);
+    const startWork = workdayApi.startWork as unknown as jest.Mock;
+    startWork.mockReset();
+    // Without punching, Start Day starts the day and the widget then offers End Day.
+    startWork.mockImplementation(async () => {
+      getToday.mockImplementation(async () => {
+        const start = new Date().toISOString();
+        const session = { id: 's', status: 'WORKING', startWorkAt: start, totalBreakMinutes: 0, breakLogs: [] };
+        return { session, allSessions: [session], firstStartTime: start, focusedWorkMinutes: 0, totalBreakMinutes: 0 };
+      });
+    });
+    const view = mount(<WorkdayWidget />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start Day' }));
+    expect(screen.queryByRole('button', { name: 'End Day' })).toBeNull();
+    await waitFor(() => expect(startWork).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('button', { name: 'End Day' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start Day' })).toBeNull();
+    view.unmount();
+    // With punching on, Start Day is a punch in, and the plain start is never called.
+    getToday.mockImplementation(notStarted);
+    mockPunch.punchEnabled = true;
+    mount(<WorkdayWidget />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start Day' }));
+    expect(screen.getByText('punch in dialog')).toBeTruthy();
+    expect(startWork).toHaveBeenCalledTimes(1);
   });
 
   it('stays closed once closed', async () => {

@@ -12,7 +12,8 @@ const config: Config = {
     "../shared/**/*.{ts,tsx}",
     // The app shell (Global Search palette, cold-start banner) lives here; its
     // own classes were never generated (e.g. the search panel lost its top spacing).
-    "../apps/**/*.{ts,tsx}",
+    // Only the web shell supplies frontend classes; do not scan desktop dependencies.
+    "../apps/web/**/*.{ts,tsx}",
   ],
   prefix: "",
   theme: {

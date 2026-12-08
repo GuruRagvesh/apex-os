@@ -639,3 +639,88 @@
   outline: none;
   box-shadow: 0 0 0 3px rgba(11, 122, 88, 0.35);
 }
+
+/* ============================================================
+   (2026-12-08) POPUPS: brand-green title bar and friendlier fields
+   Every Sales CRM popup (CrmDialog and the raw .ui-modal ones: Add Activity, Update Stage, Log Call, Message, Archive,
+   Leads Settings, follow-ups, clients, trainers…) gets a filled title bar in the brand colour (TechnoEdge Green in the
+   green palette), white title, subtitle and close button, and roomier, clearer text fields.
+   ============================================================ */
+.ui-modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: linear-gradient(135deg, var(--nb-brand) 0%, color-mix(in srgb, var(--nb-brand) 80%, #000) 100%);
+  color: #fff;
+  border-bottom: none;
+  gap: var(--space-3);
+}
+.ui-modal-header .ui-modal-title,
+.ui-modal-header h2,
+.ui-modal-header h3 {
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ui-modal-header p {
+  color: rgba(255, 255, 255, 0.86);
+}
+.ui-modal-header .ui-modal-close {
+  flex-shrink: 0;
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  min-width: 32px;
+  min-height: 32px;
+}
+.ui-modal-header .ui-modal-close:hover:not(:disabled) {
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.26);
+}
+.ui-modal-header .ui-modal-close:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* Fields inside a popup: a label that reads clearly, a comfortable height, visible placeholder and hover. */
+.ui-modal .ui-form-group {
+  gap: 6px;
+  margin-bottom: var(--space-4);
+}
+.ui-modal .ui-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-secondary, var(--color-text-primary));
+}
+.ui-modal .ui-input,
+.ui-modal .ui-select {
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 14px;
+  border-radius: 10px;
+}
+.ui-modal .ui-textarea {
+  min-height: 96px;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  border-radius: 10px;
+  resize: vertical;
+}
+.ui-modal .ui-input::placeholder,
+.ui-modal .ui-textarea::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+.ui-modal .ui-input:hover:not(:disabled):not(:focus),
+.ui-modal .ui-select:hover:not(:disabled):not(:focus),
+.ui-modal .ui-textarea:hover:not(:disabled):not(:focus) {
+  border-color: color-mix(in srgb, var(--nb-brand) 55%, var(--color-border-strong));
+}
+.ui-modal .ui-input[readonly] {
+  background-color: var(--color-bg);
+}
+.ui-modal-footer {
+  border-top: 1px solid var(--color-border);
+}

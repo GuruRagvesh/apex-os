@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { PrismaService } from '../../prisma/prisma.service';
 import { ROLES } from '../../shared/constants/roles';
 import { AccessPolicyService } from './access-policy.service';
+import { Prisma } from '@prisma/client';
 
 /**
  * Sales CRM record scope (WP-02). The level and its department/team ids come
@@ -215,9 +216,9 @@ export class SalesAccessService {
    * `includeGrants: false` drops live former-owner grants, which give
    * read-only access (used by every write path).
    */
-  async buildLeadWhereForUser(filters: any = {}, user?: any, options: { includeGrants?: boolean; archived?: boolean } = {}): Promise<any> {
+  async buildLeadWhereForUser(filters: any = {}, user?: any, options: { includeGrants?: boolean; archived?: boolean; db?: Prisma.TransactionClient } = {}): Promise<any> {
     const filterWhere = this.buildFilterWhere(filters, user);
-    const scopeWhere = await this.buildScope(user, options.includeGrants !== false);
+    const scopeWhere = await this.buildScope(user, options.includeGrants !== false, options.db);
     // `archived` is only for the administrator's read-only Archived Leads list; every other caller keeps the active-only rule.
     return this.andWhere(filterWhere, scopeWhere, options.archived ? { deletedAt: { not: null } } : { deletedAt: null });
   }
@@ -366,12 +367,12 @@ export class SalesAccessService {
    * SalesCrmAccessGuard evaluated for this request (SalesCrmAuthorizationService).
    * No snapshot means the call did not pass the guard: fail closed.
    */
-  private async buildScope(user?: any, includeGrants = true): Promise<any> {
+  private async buildScope(user?: any, includeGrants = true, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<any> {
     // Leads carry their owner department, so DEPARTMENT scope needs no member lookup.
-    const resolved = await this.resolveScope(user, false);
+    const resolved = await this.resolveScope(user, false, db);
     if (!resolved) return NO_RECORDS;
     if (resolved.level === 'COMPANY') return {};
-    return leadScopeWhere(user.id, resolved, includeGrants ? await this.activeLeadGrantIds(user.id) : []);
+    return leadScopeWhere(user.id, resolved, includeGrants ? await this.activeLeadGrantIds(user.id, db) : []);
   }
 
   /**
@@ -379,8 +380,8 @@ export class SalesAccessService {
    * (SalesCrmLeadAccessGrant, WP-05). The grant gives read access at every
    * scope level below COMPANY; write paths ignore it.
    */
-  protected async activeLeadGrantIds(userId: string): Promise<string[]> {
-    const grants = await this.prisma.salesCrmLeadAccessGrant.findMany({
+  protected async activeLeadGrantIds(userId: string, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<string[]> {
+    const grants = await db.salesCrmLeadAccessGrant.findMany({
       where: { userId, revokedAt: null },
       select: { leadId: true, userId: true, revokedAt: true },
     });
@@ -405,27 +406,27 @@ export class SalesAccessService {
     return entitlement;
   }
 
-  private async resolveScope(user: any, departmentUsers = true): Promise<ResolvedCrmScope | null> {
+  private async resolveScope(user: any, departmentUsers = true, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<ResolvedCrmScope | null> {
     const entitlement = this.entitlementFor(user);
     if (!entitlement) return null;
     const scope = entitlement.scope ?? { level: 'OWN', departmentIds: [], teamIds: [] };
-    return this.resolveIds(user.id, { level: scope.level, departmentIds: scope.departmentIds ?? [], teamIds: scope.teamIds ?? [] }, departmentUsers);
+    return this.resolveIds(user.id, { level: scope.level, departmentIds: scope.departmentIds ?? [], teamIds: scope.teamIds ?? [] }, departmentUsers, db);
   }
 
-  private async resolveIds(userId: string, scope: { level: CrmScopeLevel; departmentIds: string[]; teamIds: string[] }, departmentUsers = true): Promise<ResolvedCrmScope> {
+  private async resolveIds(userId: string, scope: { level: CrmScopeLevel; departmentIds: string[]; teamIds: string[] }, departmentUsers = true, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<ResolvedCrmScope> {
     if (scope.level === 'TEAM' && scope.teamIds.length) {
       const [members, teams] = await Promise.all([
-        this.prisma.teamMember.findMany({ where: { teamId: { in: scope.teamIds }, team: { isActive: true } }, select: { userId: true } }),
-        this.prisma.team.findMany({ where: { id: { in: scope.teamIds }, isActive: true }, select: { teamLeadId: true } }),
+        db.teamMember.findMany({ where: { teamId: { in: scope.teamIds }, team: { isActive: true } }, select: { userId: true } }),
+        db.team.findMany({ where: { id: { in: scope.teamIds }, isActive: true }, select: { teamLeadId: true } }),
       ]);
-      const ids = await this.activeMembersOnly(userId, [userId, ...members.map((m) => m.userId), ...(teams.map((t) => t.teamLeadId).filter(Boolean) as string[])]);
+      const ids = await this.activeMembersOnly(userId, [userId, ...members.map((m) => m.userId), ...(teams.map((t) => t.teamLeadId).filter(Boolean) as string[])], db);
       return { level: 'TEAM', departmentIds: [], userIds: ids };
     }
     if (scope.level === 'DEPARTMENT' && scope.departmentIds.length) {
       if (!departmentUsers) return { level: 'DEPARTMENT', departmentIds: scope.departmentIds, userIds: [userId] };
       // Members only. A member's CRM department (when set) decides where they sit for CRM scope; otherwise their Apex department does.
       const inDept = { in: scope.departmentIds };
-      const users = await this.prisma.user.findMany({
+      const users = await db.user.findMany({
         where: { salesCrmMember: { is: { state: 'ACTIVE', OR: [{ departmentId: inDept }, { departmentId: null, user: { departmentId: inDept } }] } } },
         select: { id: true },
       });
@@ -437,9 +438,9 @@ export class SalesAccessService {
   }
 
   /** Keeps the caller (already entitled, so already a member) and every other ACTIVE CRM member in the list. */
-  private async activeMembersOnly(callerId: string, ids: string[]): Promise<string[]> {
+  private async activeMembersOnly(callerId: string, ids: string[], db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<string[]> {
     const unique = [...new Set(ids)];
-    const rows = await this.prisma.user.findMany({ where: { id: { in: unique }, salesCrmMember: { is: { state: 'ACTIVE' } } }, select: { id: true } });
+    const rows = await db.user.findMany({ where: { id: { in: unique }, salesCrmMember: { is: { state: 'ACTIVE' } } }, select: { id: true } });
     const active = new Set(rows.map((row) => row.id));
     return unique.filter((id) => id === callerId || active.has(id));
   }

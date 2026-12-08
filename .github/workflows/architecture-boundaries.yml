@@ -12,13 +12,13 @@ name: Architecture Boundaries
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
-      - staging
 
 permissions:
   contents: read
+
+concurrency:
+  group: architecture-boundaries-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   boundaries:
