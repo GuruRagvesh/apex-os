@@ -122,7 +122,10 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     const sql: any[] = await prisma.$queryRawUnsafe(`SELECT count(*)::int AS n FROM company_assets WHERE status NOT IN ('RETURNED_TO_VENDOR','SCRAPPED')`);
     expect(t.kpis.total).toBe(sql[0].n);
     expect([t.kpis.total, t.kpis.inUse, t.kpis.spare]).toEqual([4, 1, 1]);
-    expect(t.kpis.needsAttention).toMatchObject({ count: 2, inRepair: 1, withLeavers: 1, longRepairs: 1, damaged: null, missing: null });
+    // Damaged and missing are real counts since Block 7 item 2 (they were null placeholders); this seed has none yet.
+    const dm: any[] = await prisma.$queryRawUnsafe(`SELECT count(*) FILTER (WHERE condition = 'DAMAGED')::int AS damaged, count(*) FILTER (WHERE "missingSince" IS NOT NULL)::int AS missing FROM company_assets WHERE status NOT IN ('RETURNED_TO_VENDOR','SCRAPPED','SOLD','LOST')`);
+    expect(t.kpis.needsAttention).toMatchObject({ count: 2, inRepair: 1, withLeavers: 1, longRepairs: 1, damaged: dm[0].damaged, missing: dm[0].missing });
+    expect([dm[0].damaged, dm[0].missing]).toEqual([0, 0]);
     expect(t.kpis.unassigned90).toBe(1);
     expect(t.kpis.monthlyRent.amount).toBe(500);
     expect(t.kpis.repairCost.amount).toBe(700);
