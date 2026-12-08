@@ -9,7 +9,8 @@ import { createHash } from 'crypto';
 const REPO = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), 'utf8').replace(/\r\n/g, '\n');
 
-const sidebar = read('frontend/components/layout/sidebar.tsx');
+// The menu items and who sees them live in sidebar-nav.ts; the component in sidebar.tsx.
+const sidebar = read('frontend/components/layout/sidebar.tsx') + read('frontend/components/layout/sidebar-nav.ts');
 const css = read('frontend/app/globals.css');
 const users = read('platforms/core/users/administration/frontend/screens/UsersScreen.tsx');
 // Archive, Rehire and Permanently delete live in their own module; they are Users & Roles dialogs too.
@@ -27,7 +28,7 @@ describe('Sneha 3 / Shalini 2: the Manage Teams tab is gone', () => {
   });
 
   it('Managers and HR reach their departments from the main nav; admins keep it in Admin only', () => {
-    expect(sidebar).toContain("{ href: '/departments', label: 'Departments', icon: Building2       },");
+    expect(sidebar).toMatch(/\{ href: '\/departments', label: 'Departments', icon: Building2\s*\},/);
     expect(sidebar).toContain('const showScopedDepartments = (isManager || isHR) && !isAdmin;');
     expect(sidebar).toContain(".filter((item) => item.href !== '/departments' || showScopedDepartments);");
   });
