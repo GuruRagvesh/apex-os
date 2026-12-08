@@ -86,6 +86,7 @@ export class AssetTicketsService {
     if (plan.returnReason) lines.push(`Reason: ${RETURN_REASON_LABEL[plan.returnReason]}${plan.lastWorkingDay ? `, last working day ${dayText(plan.lastWorkingDay)}` : ''}`);
     if (colleague) lines.push(`Give to: ${colleague.name.trim()}`);
     if (plan.lostOn) lines.push(`Last seen ${dayText(plan.lostOn)}${plan.lostPlace ? `, ${plan.lostPlace}` : ''}`);
+    if (plan.neededBy) lines.push(`Needed by ${dayText(plan.neededBy)}`);
 
     // An ordinary Help ticket to HR: no due date, task type, project or estimate.
     const ticket: any = await this.tickets.create({
@@ -105,6 +106,7 @@ export class AssetTicketsService {
         reason: plan.description ?? plan.title, priority: plan.priority, status: 'SUBMITTED',
         returnReason: plan.returnReason, lastWorkingDay: plan.lastWorkingDay, adminOwner: handler.name,
         transferToUserId: colleague?.id ?? null, lostOn: plan.lostOn, lostPlace: plan.lostPlace,
+        requiredByDate: plan.neededBy,
       }, select: { id: true } }));
     } catch (error) {
       // Never leave an asset ticket without its details.
@@ -157,7 +159,7 @@ export class AssetTicketsService {
       requester: { id: request.employeeId, name: request.employeeName, department: request.department },
       decision: request.decision, decisionNote: request.decisionNote, decidedByName: request.decidedByName, decidedAt: request.decidedAt,
       transferTo: transferTo ? { id: transferTo.id, name: transferTo.name.trim() } : null,
-      lostOn: request.lostOn, lostPlace: request.lostPlace,
+      lostOn: request.lostOn, lostPlace: request.lostPlace, neededBy: request.requiredByDate ?? null,
       readyAt: request.readyAt, handedOverAt: request.handedOverAt,
       cancelledAt: request.cancelledAt, cancelReason: request.cancelReason,
       stages, completed, forms: shownForms, reasons: DECISION_REASONS,
@@ -213,6 +215,7 @@ export class AssetTicketsService {
     const approvedText: Record<AssetTicketKind, string> = {
       NEW: 'HR will send you an asset form to fill in.', RETURN: 'HR will send you a handover form.', REPLACE: 'HR will send you the forms for the swap.',
       TRANSFER: 'HR will get the item ready and hand it over to your colleague.', LOST: 'HR has marked the item as missing.',
+      REPAIR: 'HR will arrange the repair.',
     };
     const message = decision === 'REJECTED'
       ? `Rejected. ${note}`
@@ -224,8 +227,8 @@ export class AssetTicketsService {
       message, type: decision === 'REJECTED' ? NotificationType.WARNING : NotificationType.SUCCESS,
       link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket', dedupeKey: `asset-ticket-decided:${request.id}`,
     }).catch(() => undefined);
-    // A lost-or-stolen request completes at approval.
-    if (lostApproved) await this.syncStage(request.id, user);
+    // Lost or stolen and repair requests complete at approval.
+    if (lostApproved || (kind === 'REPAIR' && decision !== 'REJECTED')) await this.syncStage(request.id, user);
     return this.forTicket(user, request.ticketId);
   }
 
@@ -433,7 +436,7 @@ export class AssetTicketsService {
     const claimed = await this.prisma.assetRequest.updateMany({ where: { id: request.id, status: { not: 'COMPLETED' } }, data: { status: 'COMPLETED' } });
     if (!claimed.count) return;
     await this.moveTicket(request.ticketId, 'DONE', actor);
-    const doneText = kind === 'TRANSFER' ? 'The item has been handed over to your colleague.' : kind === 'LOST' ? 'HR has recorded the item as missing.' : 'Every asset on it has been issued or checked in.';
+    const doneText = kind === 'TRANSFER' ? 'The item has been handed over to your colleague.' : kind === 'LOST' ? 'HR has recorded the item as missing.' : kind === 'REPAIR' ? 'HR has taken the repair from here.' : 'Every asset on it has been issued or checked in.';
     await this.notifications.sendNotification(request.employeeId!, 'assetForm', {
       title: `Your asset ticket ${request.requestCode} is complete`, message: doneText,
       type: NotificationType.SUCCESS, link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket', dedupeKey: `asset-ticket-completed:${request.id}`,
@@ -556,7 +559,7 @@ export class AssetTicketsService {
         status: profileStatus(stages, completed),
         stages,
         transferToName: request.transferToUserId ? nameOf.get(request.transferToUserId) ?? null : null,
-        lostOn: request.lostOn, lostPlace: request.lostPlace,
+        lostOn: request.lostOn, lostPlace: request.lostPlace, neededBy: request.requiredByDate ?? null,
         readyAt: request.readyAt, handedOverAt: request.handedOverAt,
         cancelledAt: request.cancelledAt, cancelReason: request.cancelReason,
         canCancel: user?.id === request.employeeId && !request.decision && !request.cancelledAt,

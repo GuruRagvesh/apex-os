@@ -20,9 +20,11 @@ type Item = {
 };
 type Stage = { key: string; label: string; state: 'done' | 'current' | 'todo' | 'rejected'; at: string | null; hint?: string };
 export type AssetTicket = {
-  id: string; kind: 'NEW' | 'RETURN' | 'REPLACE' | 'TRANSFER' | 'LOST'; kindLabel: string;
+  id: string; kind: 'NEW' | 'RETURN' | 'REPLACE' | 'TRANSFER' | 'LOST' | 'REPAIR'; kindLabel: string;
   /** Give to a colleague: who gets it. Lost or stolen: when and where it was last seen. */
   transferTo?: { id: string; name: string } | null; lostOn?: string | null; lostPlace?: string | null;
+  /** New item / Replacement: the day the employee needs it by; null when not given. */
+  neededBy?: string | null;
   status: string; createdAt: string; items: Item[];
   returnReason: string | null; lastWorkingDay: string | null; handlerName: string | null;
   requester: { id: string | null; name: string; department: string | null };
@@ -62,7 +64,7 @@ function FreeCount({ data, type, needed }: { data: AssetTicket; type: string | n
 const REASON: Record<string, string> = { LEAVING: 'Leaving the company', VENDOR: 'Vendor wants it back', NOT_NEEDED: 'Not needed any more' };
 const DECISION_LABEL: Record<string, string> = { ACCEPTED: 'Approved', PARTIAL: 'Partly approved', REJECTED: 'Rejected' };
 const FORM_LABEL = { ASSIGN: 'Issuance form', HANDOVER: 'Handover form' } as const;
-const ITEMS_TITLE = { NEW: 'Assets requested', RETURN: 'Assets to return', REPLACE: 'Assets to replace', TRANSFER: 'Asset to give', LOST: 'Asset lost or stolen' } as const;
+const ITEMS_TITLE = { NEW: 'Assets requested', RETURN: 'Assets to return', REPLACE: 'Assets to replace', TRANSFER: 'Asset to give', LOST: 'Asset lost or stolen', REPAIR: 'Assets to repair' } as const;
 /** The heading over the items; a kind this page doesn't know yet still gets one. */
 export const itemsTitle = (kind: string) => (ITEMS_TITLE as Record<string, string>)[kind] ?? 'Assets';
 const when = (value: string | null, withTime = true) => value
@@ -199,6 +201,7 @@ export function AssetTicketView({ ticket, data, activity }: { ticket: any; data:
     ['Ticket age', ticketAge(data.createdAt)],
     ['Items', extrasCount ? `${baseCount} + ${extrasCount} extra` : String(baseCount)],
     ...(data.lastWorkingDay ? [['Last working day', when(data.lastWorkingDay, false)] as [string, string]] : []),
+    ...(data.neededBy ? [['Needed by', when(data.neededBy, false)] as [string, string]] : []),
   ];
 
   const showOutcome = !data.canDecide || data.forms.length > 0 || data.canSendForms || picking;
