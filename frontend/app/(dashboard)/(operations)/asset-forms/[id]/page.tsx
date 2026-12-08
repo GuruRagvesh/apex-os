@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
 import { useAuthStore } from '@apex/core-identity';
 import { PageHeader } from '@apex/shared-ui';
+import { SearchableSelect } from '@apex/shared-ui/components/searchable-select';
 import toast from 'react-hot-toast';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, Plus, RotateCcw, Trash2, XCircle } from 'lucide-react';
 import {
@@ -434,13 +435,14 @@ export default function AssetFormPage() {
           <Section number={4} title={isAssign ? 'Issued by admin' : 'Handed over to admin'}>
             {canFill ? (
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="grid gap-1.5">
-                  <span className="apex-label">Admin name <span className="text-[var(--danger-text)]">*</span></span>
-                  <select value={issuedById} onChange={(event) => setIssuedById(event.target.value)} className="apex-input h-9 rounded-control px-3 text-sm" disabled={issuersQuery.isLoading}>
+                {/* Not inside a wrapping <label>: a click on a list row would re-open the list. */}
+                <div className="grid gap-1.5">
+                  <label htmlFor="asset-form-admin-name" className="apex-label">Admin name <span className="text-[var(--danger-text)]">*</span></label>
+                  <SearchableSelect id="asset-form-admin-name" value={issuedById} onChange={(event) => setIssuedById(event.target.value)} triggerClassName="apex-input h-9 rounded-control px-3 text-sm" disabled={issuersQuery.isLoading}>
                     <option value="">{issuersQuery.isLoading ? 'Loading…' : isAssign ? 'Who gave you the asset?' : 'Who took the asset back?'}</option>
                     {(issuersQuery.data ?? []).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-                  </select>
-                </label>
+                  </SearchableSelect>
+                </div>
                 <div className="grid gap-1.5">
                   <span className="apex-label">Date</span>
                   <p className="flex h-9 items-center rounded-control border border-[var(--border-primary)] px-3 text-sm tabular-nums text-[var(--text-primary)]">{formatDay(today)}</p>
@@ -613,7 +615,7 @@ export default function AssetFormPage() {
       {askMore && <AskMoreDialog formId={form.id} types={typesQuery.data ?? []} onClose={() => setAskMore(false)} />}
 
       {confirmCancel && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,23,42,0.4)] p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmCancel(false); }}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,23,42,0.4)] p-4">
           <div role="alertdialog" aria-modal="true" aria-labelledby="cancel-form-title" className="apex-modal w-full max-w-[400px] rounded-panel p-6">
             <h2 id="cancel-form-title" className="text-base font-semibold text-[var(--text-primary)]">Cancel form {form.formCode}?</h2>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">{form.recipientName} won&apos;t be able to fill it in. You can send a new form later.</p>
@@ -683,7 +685,7 @@ function AskMoreDialog({ formId, types, onClose }: { formId: string; types: stri
     ask.mutate();
   };
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6"
       onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby="ask-more-title" className="apex-modal w-full max-w-[440px] rounded-panel">
         <div className="border-b border-[var(--border-subtle)] px-6 py-4">

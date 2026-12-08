@@ -18,6 +18,9 @@
 //   - Sales CRM queries (keys that start with "sales-crm") are NEVER written, and any that an older version already
 //     wrote are removed when the cache is restored: CRM data is business-sensitive, access can be revoked at any moment,
 //     and a cached answer from yesterday must never outlive the permission that produced it (WP-20 D10).
+//   - Inventory / asset queries (keys that start with "asset" or "user-asset") are NEVER written either (owner, 7 Dec):
+//     HR's uploads and corrections are one company-wide record, and nobody may open Inventory, a profile's Assets
+//     tab or an asset ticket and be shown a copy their browser saved earlier. They always load from the server.
 //   - Storage problems (quota, private mode, corrupt JSON) are swallowed: the
 //     app then simply behaves as before, loading from the backend.
 
@@ -42,7 +45,9 @@ export interface KeyValueStorage {
 
 /** Sales CRM data is never persisted; see the rules above. */
 export const NEVER_PERSISTED_KEY_ROOT = 'sales-crm';
-const isNeverPersisted = (queryKey: readonly unknown[]) => queryKey[0] === NEVER_PERSISTED_KEY_ROOT;
+/** Inventory data: always fresh from the server, never a saved copy (see the rules above). */
+export const isAssetQueryKey = (root: unknown) => typeof root === 'string' && (root.startsWith('asset') || root.startsWith('user-asset'));
+const isNeverPersisted = (queryKey: readonly unknown[]) => queryKey[0] === NEVER_PERSISTED_KEY_ROOT || isAssetQueryKey(queryKey[0]);
 
 interface Saved {
   v: number;
@@ -63,7 +68,7 @@ export function restoreQueryCache(client: QueryClient, storage: KeyValueStorage,
       storage.removeItem(cacheKeyFor(userId));
       return false;
     }
-    // Migration: drop any Sales CRM queries an earlier version saved, and rewrite the entry without them.
+    // Migration: drop any Sales CRM or asset queries an earlier version saved, and rewrite the entry without them.
     const state = saved.state as { queries?: Array<{ queryKey?: readonly unknown[] }> } | null;
     if (state && Array.isArray(state.queries)) {
       const kept = state.queries.filter((query) => !(Array.isArray(query?.queryKey) && isNeverPersisted(query.queryKey)));

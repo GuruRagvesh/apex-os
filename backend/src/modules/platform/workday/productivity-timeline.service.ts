@@ -100,7 +100,7 @@ export class ProductivityTimelineService {
    * requester is re-read from the database, so it has to be carried over or the
    * timeline would ignore the department filter.
    */
-  private async requesterScope(requesterId: string, viewDepartmentId: string | null = null) {
+  async requesterScope(requesterId: string, viewDepartmentId: string | null = null) {
     const requester = await this.prisma.user.findUnique({
       where: { id: requesterId },
       include: { role: true, department: true },
@@ -336,7 +336,7 @@ export class ProductivityTimelineService {
           ...interval,
           id: `status-${type.toLowerCase()}-${ticket.id}-${suffix}`,
           type,
-          label: type === 'OPEN' ? `${ticket.ticketId} · Open / not started` : `${ticket.ticketId} · Awaiting review`,
+          label: type === 'OPEN' ? `${ticket.ticketId} · Open / not started` : `${ticket.ticketId} · Under review`,
           ticketDbId: ticket.id,
           ticketId: ticket.ticketId,
           ticketTitle: ticket.title,
@@ -436,14 +436,16 @@ export class ProductivityTimelineService {
         const start = new Date(Math.max(dayStart.getTime(), segment.start.getTime()));
         const end = new Date(Math.min(dayEnd.getTime(), segment.end.getTime()));
         if (end <= start) return [];
+        const completionPoint = segment.type === 'COMPLETED';
+        const startMinute = Math.max(0, (start.getTime() - dayStart.getTime()) / 60_000);
         return [{
           ...segment,
           id: `${segment.id}-${date}`,
           startAt: start.toISOString(),
-          endAt: end.toISOString(),
-          startMinute: Math.max(0, (start.getTime() - dayStart.getTime()) / 60_000),
-          endMinute: Math.min(1440, (end.getTime() - dayStart.getTime()) / 60_000),
-          durationSeconds: seconds({ start, end }),
+          endAt: completionPoint ? start.toISOString() : end.toISOString(),
+          startMinute,
+          endMinute: completionPoint ? startMinute : Math.min(1440, (end.getTime() - dayStart.getTime()) / 60_000),
+          durationSeconds: completionPoint ? 0 : seconds({ start, end }),
           continuesBefore: segment.start < dayStart,
           continuesAfter: segment.end > dayEnd,
         }];

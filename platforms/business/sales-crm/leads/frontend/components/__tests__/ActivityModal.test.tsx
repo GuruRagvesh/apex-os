@@ -1,5 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import ActivityModal from "../ActivityModal";
+import { STAGE_FORMS } from "../../../shared/types/stage-forms";
+import { chooseOption, optionLabels } from "@/__tests__/helpers/select-helpers";
 
 let mockActions: string[] = [];
 const mockOwners = jest.fn(async (..._args: unknown[]) => [{ id: "u9", name: "Uma Sourcing", department: "Sourcing" }]);
@@ -9,14 +11,17 @@ jest.mock("@apex/sales-crm-shared/api", () => ({
 }));
 beforeEach(() => { mockActions = []; });
 
-const pickStage = (stage: string) => fireEvent.change(screen.getByLabelText("New Stage"), { target: { value: stage } });
+// The stage drop-down shows each stage's title; the value it reports is the stage itself.
+const stageTitle = (stage: string) => STAGE_FORMS[stage as keyof typeof STAGE_FORMS].title;
+const stageOf = (title: string) => Object.values(STAGE_FORMS).find((conf) => conf.title === title)!.stage;
+const pickStage = (stage: string) => chooseOption(screen.getByLabelText("New Stage"), stageTitle(stage));
 const comment = (text: string) => fireEvent.change(screen.getByLabelText(/Stage Comment/), { target: { value: text } });
 const saveStage = () => fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
 
 describe("ActivityModal: stage change", () => {
   it("offers all 17 server stages, including Level 3(A) and Level 4(B)", () => {
     render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode />);
-    const options = [...(screen.getByLabelText("New Stage") as HTMLSelectElement).options].map((o) => o.value);
+    const options = optionLabels(screen.getByLabelText("New Stage")).map(stageOf);
     expect(options).toEqual(expect.arrayContaining(["Level 3(A)", "Level 4(A)", "Level 4(B)", "Hold"]));
     expect(options.filter((o) => o !== "Custom")).toHaveLength(17);
   });
@@ -61,7 +66,7 @@ describe("ActivityModal: stage change", () => {
     pickStage("Level 4(A)");
     fireEvent.change(document.getElementById("requirementTitle")!, { target: { value: "AWS training" } });
     fireEvent.change(document.getElementById("requirementDetails")!, { target: { value: "15 people" } });
-    fireEvent.change(document.getElementById("requirementPriority")!, { target: { value: "High" } });
+    chooseOption(document.getElementById("requirementPriority")!, "High");
     comment("Requirement received");
     saveStage();
     expect(onSave).toHaveBeenCalledTimes(1);
@@ -155,13 +160,14 @@ describe("ActivityModal: ordinary activity and note", () => {
 });
 
 describe("ActivityModal: Add Activity types", () => {
-  const typeSelect = () => screen.getByLabelText("Type of activity") as HTMLSelectElement;
+  // The rounded shared drop-down: its options are read and picked by label (each value equals its label).
+  const typeSelect = () => screen.getByLabelText("Type of activity");
   const typeComment = (text: string) => fireEvent.change(screen.getByPlaceholderText("Add the activity note, outcome, or next action"), { target: { value: text } });
   const save = () => fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
 
   it.each(["Created", "Level 2", "Level 6", "Closed"])("offers the same full list at %s, without the types the CRM writes itself", (stage) => {
     render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage={stage as any} />);
-    const values = [...typeSelect().options].map((o) => o.value);
+    const values = optionLabels(typeSelect());
     expect(values).toEqual(expect.arrayContaining(["Call", "Missed Call", "Call Dropped", "Reconnected", "Teams Call", "WhatsApp", "LinkedIn Message", "Meeting", "Demo", "Site Visit", "Proposal", "Quotation", "Deal Update", "Lead Updated", "Contact Details Incorrect", "Custom"]));
     for (const system of ["Follow-up Done", "Lead Created", "Status Changed", "Owner Changed"]) expect(values).not.toContain(system);
     expect(new Set(values).size).toBe(values.length);
@@ -170,7 +176,7 @@ describe("ActivityModal: Add Activity types", () => {
   it("saves a picked type under its own name", () => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Level 2" />);
-    fireEvent.change(typeSelect(), { target: { value: "Missed Call" } });
+    chooseOption(typeSelect(), "Missed Call");
     typeComment("No answer");
     save();
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ activityType: "Missed Call", stage: "Level 2" }));
@@ -179,7 +185,7 @@ describe("ActivityModal: Add Activity types", () => {
   it("Custom asks for an activity name and saves under it", () => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Level 6" />);
-    fireEvent.change(typeSelect(), { target: { value: "Custom" } });
+    chooseOption(typeSelect(), "Custom");
     typeComment("Sent the invite");
     expect(screen.getByRole("button", { name: "Save Activity" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Activity name/), { target: { value: "  Webinar   invite " } });

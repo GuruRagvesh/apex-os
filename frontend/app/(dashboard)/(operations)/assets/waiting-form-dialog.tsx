@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
 import toast from 'react-hot-toast';
 import { RotateCcw, X, XCircle } from 'lucide-react';
+import { useConfirmDialog } from '@apex/shared-ui';
 import { AssetForm, AssetFormStatusBadge, formatMoment } from './asset-form-shared';
 
 const errorText = (error: any, fallback: string) => error?.response?.data?.message ?? error?.message ?? fallback;
@@ -20,11 +21,12 @@ const titleOf = (form: AssetForm) =>
 export function WaitingFormDialog({ formId, onClose }: { formId: string; onClose: () => void }) {
   const qc = useQueryClient();
   const query = useQuery({ queryKey: ['asset-form', formId], queryFn: () => r<AssetForm>(api.get(`/asset-forms/${formId}`)) });
-  const [confirmCancel, setConfirmCancel] = useState(false);
   const form = query.data;
+  const { confirm, dialog } = useConfirmDialog();
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    // The "Cancel this form?" check closes on its own Esc; this pop-up stays open behind it.
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('[role="alertdialog"]')) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
@@ -65,8 +67,6 @@ export function WaitingFormDialog({ formId, onClose }: { formId: string; onClose
         <div className="px-6 py-5">
           {query.isLoading ? <div className="h-32 animate-pulse rounded-control bg-[var(--bg-secondary)]" /> : !form ? (
             <p className="text-sm text-[var(--danger-text)]">This form could not be loaded.</p>
-          ) : confirmCancel ? (
-            <p className="text-sm text-[var(--text-secondary)]">Cancel {form.formCode}? {form.recipientName} won&apos;t be able to fill it in. You can send a new form later.</p>
           ) : (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
               <Row label="Sent to">{form.recipientName} <span className="text-[var(--text-tertiary)]">({form.recipientEmail})</span></Row>
@@ -79,20 +79,13 @@ export function WaitingFormDialog({ formId, onClose }: { formId: string; onClose
 
         {form?.status === 'SENT' && (
           <div className="flex flex-col-reverse gap-2 border-t border-[var(--border-subtle)] px-6 py-4 sm:flex-row sm:justify-end">
-            {confirmCancel ? (
-              <>
-                <button type="button" autoFocus onClick={() => setConfirmCancel(false)} className="apex-btn border border-[var(--accent)] bg-transparent text-[var(--accent-text)] hover:bg-[var(--accent-subtle)] rounded-control">Keep form</button>
-                <button type="button" disabled={cancel.isPending} onClick={() => cancel.mutate()} className="apex-btn apex-btn-primary rounded-control disabled:opacity-50">{cancel.isPending ? 'Cancelling…' : 'Cancel form'}</button>
-              </>
-            ) : (
-              <>
-                <button type="button" onClick={() => setConfirmCancel(true)} className="apex-btn border border-[var(--accent)] bg-transparent text-[var(--accent-text)] hover:bg-[var(--accent-subtle)] inline-flex items-center justify-center gap-2 rounded-control"><XCircle size={14} /> Cancel form</button>
-                <button type="button" disabled={resend.isPending} onClick={() => resend.mutate()} className="apex-btn apex-btn-primary inline-flex items-center justify-center gap-2 rounded-control disabled:opacity-50"><RotateCcw size={14} /> {resend.isPending ? 'Sending…' : 'Send again'}</button>
-              </>
-            )}
+            {/* Cancel form asks first (owner, 2026-11-26: cancelling a form asks everywhere). */}
+            <button type="button" disabled={cancel.isPending} onClick={async () => { if (await confirm({ title: 'Cancel this form?', confirmLabel: 'Cancel form', cancelLabel: 'Keep form' })) cancel.mutate(); }} className="apex-btn inline-flex items-center justify-center gap-2 rounded-control bg-[#B91C1C] text-white hover:bg-[#991818] disabled:opacity-50"><XCircle size={14} /> {cancel.isPending ? 'Cancelling…' : 'Cancel form'}</button>
+            <button type="button" disabled={resend.isPending} onClick={() => resend.mutate()} className="apex-btn apex-btn-primary inline-flex items-center justify-center gap-2 rounded-control disabled:opacity-50"><RotateCcw size={14} /> {resend.isPending ? 'Sending…' : 'Send again'}</button>
           </div>
         )}
       </div>
+      {dialog}
     </div>
   );
 }

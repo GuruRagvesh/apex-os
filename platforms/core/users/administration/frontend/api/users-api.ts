@@ -32,6 +32,70 @@
 
 import { api, unwrap as r, API_BASE_URL as API_URL, VIEW_SCOPE_HEADER } from '@apex/shared-auth';
 
+/** Saves a file through the browser's normal download. */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * A plain .zip (files stored, not re-compressed: the backup .xlsx files are
+ * already compressed) for downloading several people's backups as one file.
+ */
+export async function zipFiles(files: { name: string; blob: Blob }[]): Promise<Blob> {
+  const table = new Uint32Array(256).map((_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc32 = (bytes: Uint8Array) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) c = table[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const enc = new TextEncoder();
+  const now = new Date();
+  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
+  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const parts: BlobPart[] = [];
+  const central: Uint8Array<ArrayBuffer>[] = [];
+  const used = new Set<string>();
+  let offset = 0;
+  for (const f of files) {
+    // Two people with the same file name get "(2)", "(3)" … instead of overwriting each other.
+    let name = f.name;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = f.name.replace(/(\.[^.]*)?$/, ` (${n})$1`);
+    used.add(name.toLowerCase());
+    const nameBytes = enc.encode(name) as Uint8Array<ArrayBuffer>;
+    const data = new Uint8Array(await f.blob.arrayBuffer());
+    const crc = crc32(data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x0800, true);
+    local.setUint16(8, 0, true); local.setUint16(10, dosTime, true); local.setUint16(12, dosDate, true);
+    local.setUint32(14, crc, true); local.setUint32(18, data.length, true); local.setUint32(22, data.length, true);
+    local.setUint16(26, nameBytes.length, true); local.setUint16(28, 0, true);
+    parts.push(local.buffer, nameBytes, data);
+    const cd = new DataView(new ArrayBuffer(46));
+    cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true); cd.setUint16(8, 0x0800, true);
+    cd.setUint16(10, 0, true); cd.setUint16(12, dosTime, true); cd.setUint16(14, dosDate, true);
+    cd.setUint32(16, crc, true); cd.setUint32(20, data.length, true); cd.setUint32(24, data.length, true);
+    cd.setUint16(28, nameBytes.length, true); cd.setUint32(42, offset, true);
+    const entry = new Uint8Array(46 + nameBytes.length);
+    entry.set(new Uint8Array(cd.buffer), 0); entry.set(nameBytes, 46);
+    central.push(entry);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const cdSize = central.reduce((s, e) => s + e.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, central.length, true); end.setUint16(10, central.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
+}
+
 export const usersApi = {
   getAll: (params?: any) => r(api.get('/users', { params })),
   /** Every user, ignoring the admin's top-bar department: for pickers that must reach the whole company. */
@@ -52,23 +116,23 @@ export const usersApi = {
   update: (id: string, data: any) => r(api.put(`/users/${id}`, data)),
   resetPassword: (id: string, newPassword: string) => r(api.put(`/users/${id}/reset-password`, { newPassword })),
   deactivate: (id: string) => r(api.delete(`/users/${id}`)),
-  downloadBackup: async (id: string, userName?: string) => {
+  /** The backup workbook as a file, without saving it (several are zipped together on Users & Roles). */
+  fetchBackup: async (id: string, userName?: string): Promise<{ blob: Blob; filename: string }> => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('apex_token') : '';
     const res = await fetch(`${API_URL}/users/${id}/backup`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) throw new Error(`Backup failed: ${res.status}`);
     const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
     // Prefer filename from backend Content-Disposition; fall back to local construction
     const disposition = res.headers.get('Content-Disposition');
     const serverName = disposition?.match(/filename="([^"]+)"/)?.[1];
     const safe = (userName || id).replace(/[^a-z0-9]/gi, '_').toLowerCase();
-    a.download = serverName ?? `backup-${safe}-${new Date().toISOString().split('T')[0]}.xlsx`;
-    a.click();
-    URL.revokeObjectURL(url);
+    return { blob, filename: serverName ?? `backup-${safe}-${new Date().toISOString().split('T')[0]}.xlsx` };
+  },
+  downloadBackup: async (id: string, userName?: string) => {
+    const { blob, filename } = await usersApi.fetchBackup(id, userName);
+    saveBlob(blob, filename);
   },
   getStats: () => r(api.get('/users/stats')),
   uploadPhoto: async (file: File) => {

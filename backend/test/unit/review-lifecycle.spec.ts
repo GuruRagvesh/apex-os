@@ -21,7 +21,7 @@ import {
 const REPO = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), 'utf8');
 
-describe('reviewer metrics (shared by analytics and the dashboard)', () => {
+describe('reviewer metrics (the dashboard)', () => {
   const at = (s: string) => new Date(s);
   const sla = { LOW: 48, MEDIUM: 24, HIGH: 8, URGENT: 4 };
 
@@ -72,10 +72,8 @@ describe('reviewer metrics (shared by analytics and the dashboard)', () => {
     expect(toMetricsCycle({ decision: 'APPROVED', reviewerWorkSeconds: 1, reviewStartedAt: null, reviewEndedAt: null }).priority).toBe('MEDIUM');
   });
 
-  it('analytics and the dashboard read the same rows through the same calculator', () => {
-    const analytics = read('backend/src/modules/platform/analytics/analytics.service.ts');
-    const dashboard = read('backend/src/modules/platform/dashboard/dashboard.service.ts');
-    for (const src of [analytics, dashboard]) {
+  it('the dashboard reads the review rows through the shared calculator', () => {    const dashboard = read('backend/src/modules/platform/dashboard/dashboard.service.ts');
+    for (const src of [dashboard]) {
       expect(src).toContain('select: REVIEW_METRICS_CYCLE_SELECT');
       expect(src).toContain('computeReviewerMetrics(reviewCycles.map(toMetricsCycle), config.review)');
       expect(src).not.toMatch(/reviewerWorkSeconds \|\| 0\) > limitSeconds/); // the old active-time-as-SLA test
@@ -181,11 +179,12 @@ describe('ticket page review controls (UI)', () => {
     const page = read('frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx');
     expect(page).toContain("ticket.timers.activeClock === 'REVIEWER_WORK'");
     expect(page).not.toContain('REVIEWER_APPROVAL');
-    expect(page).toContain('Reviewer active: {formatHoursMinutes(ticket.timers.reviewerWorkSeconds)}');
-    expect(page).toContain('Review turnaround: {formatHoursMinutes(ticket.timers.reviewTurnaroundSeconds)}');
-    expect(page).toContain('Ticket age:');
+    // Redesign 2026-11-24: the timers are cells in the Details box.
+    expect(page).toContain('formatHoursMinutes(ticket.timers.reviewerWorkSeconds)');
+    expect(page).toContain('formatHoursMinutes(ticket.timers.reviewTurnaroundSeconds)');
+    expect(page).toContain("label: 'Ticket age'");
     expect(page).toContain('disabled={!review.canStartReview || reviewActionPending}');
-    expect(page).toContain('{withdrawMutation.isPending ? \'Withdrawing…\' : \'Withdraw Submission\'}');
+    expect(page).toContain("{withdrawMutation.isPending ? 'Withdrawing…' : 'Withdraw submission'}");
     expect(page).toContain('qc.invalidateQueries({ queryKey: WORKDAY_TODAY_QUERY_KEY });');
     expect(page).toContain('aria-live="polite"');
   });

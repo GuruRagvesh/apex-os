@@ -1,0 +1,199 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(10, 27, 54, .38);
+  backdrop-filter: blur(5px);
+}
+
+.dialog {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #c9b08c;
+  border-radius: 20px;
+  color: #11233f;
+  background: #fcfaf6;
+  box-shadow: 0 22px 56px rgba(7, 27, 58, .18);
+  animation: cardReveal .34s cubic-bezier(.22, .8, .24, 1) both;
+}
+
+.close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 8;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid #d7e0eb;
+  border-radius: 50%;
+  color: #294767;
+  background: #fff;
+}
+
+.close:hover { background: #f5f8fb; }
+.brand {
+  position: absolute;
+  top: 22px;
+  left: 24px;
+  z-index: 4;
+  color: #173f6f;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .14em;
+}
+
+.selfCard {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  width: min(740px, 100%);
+  min-height: 380px;
+}
+
+.selfVisual,
+.reminderVisual {
+  position: relative;
+  overflow: hidden;
+  border-right: 1px solid #dbe3ec;
+  background: #e8eef1;
+}
+
+.selfVisual .avatar {
+  position: absolute;
+  z-index: 5;
+  top: 105px;
+  left: 50%;
+  width: 132px;
+  height: 132px;
+  transform: translateX(-50%);
+}
+
+.selfMessage {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  padding: 52px 58px 46px;
+  text-align: left;
+}
+
+.eyebrow {
+  margin: 0 0 10px;
+  color: #61758d;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .15em;
+  text-transform: uppercase;
+}
+
+.selfMessage h2 {
+  margin: 0;
+  color: #102f58;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(38px, 5vw, 48px);
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -.035em;
+}
+
+.recipient { margin: 13px 0 0; color: #173f6f; font-size: 20px; font-weight: 750; line-height: 1.2; }
+.rule { width: 72px; height: 2px; margin-top: 19px; background: #aeb997; }
+.note { margin: 20px 0 0; color: #52677f; font-size: 14px; line-height: 1.65; }
+.signature { display: grid; gap: 2px; margin-top: 25px; color: #687b90; font-family: Georgia, 'Times New Roman', serif; font-size: 12px; }
+.signature strong { color: #173f6f; font-size: 14px; font-weight: 600; }
+
+.avatar {
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+  border: 5px solid #fff;
+  border-radius: 50%;
+  color: #fff;
+  background: #315d8d;
+  box-shadow: 0 9px 22px rgba(14, 48, 91, .17);
+  font-size: 24px;
+  font-weight: 750;
+  animation: portraitReveal .38s .06s cubic-bezier(.22, .8, .24, 1) both;
+}
+
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.celebrationArt { position: absolute; inset: 0; z-index: 2; color: #284f71; pointer-events: none; }
+.sparkles { position: absolute; top: 67px; right: 31px; opacity: .8; animation: inkReveal .4s .14s ease-out both; }
+.cakeLine { position: absolute; right: 28px; bottom: 28px; color: #365a78; opacity: .84; }
+.ribbon { position: absolute; bottom: 36px; left: 24px; width: 82px; height: 31px; border-bottom: 2px solid #b28a5d; border-radius: 50%; transform: rotate(7deg); opacity: .9; }
+.ribbon::before { content: ''; position: absolute; bottom: -2px; left: -1px; width: 25px; height: 17px; border: 2px solid #b28a5d; border-right: 0; border-radius: 50% 0 0 50%; transform: rotate(-20deg); }
+
+.reminderCard {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  width: min(650px, 100%);
+  min-height: 310px;
+}
+
+.reminderVisual { min-height: 310px; }
+.reminderVisual .brand { top: 20px; left: 21px; }
+.reminderVisual .avatar { position: absolute; z-index: 5; top: 89px; left: 50%; width: 112px; height: 112px; transform: translateX(-50%); }
+.reminderVisual .sparkles { top: 67px; right: 21px; }
+.reminderVisual .cakeLine { right: 18px; bottom: 22px; width: 29px; }
+.reminderVisual .ribbon { bottom: 30px; left: 17px; width: 61px; }
+.reminderBody { align-self: center; min-width: 0; padding: 48px 55px 40px 45px; text-align: left; }
+.reminderBody h2 { margin: 0; max-width: 350px; color: #123a67; font-size: 26px; font-weight: 750; line-height: 1.22; letter-spacing: -.025em; }
+.department { margin: 7px 0 -5px; color: #718197; font-size: 12px; }
+.reminderBody .note { max-width: 350px; margin: 18px 0 23px; }
+.primary, .secondary { display: inline-flex; min-height: 42px; align-items: center; justify-content: center; border-radius: 10px; padding: 0 18px; font-size: 12px; font-weight: 750; }
+.primary { border: 0; color: #fff; background: #173f6f; }
+.primary:hover { background: #10345f; }
+.secondary { margin-left: 7px; border: 1px solid #ced8e4; color: #4d627b; background: #fff; }
+.secondary:hover { background: #f6f8fb; }
+.primary:disabled, .secondary:disabled { opacity: .62; }
+.primary:focus-visible, .secondary:focus-visible, .close:focus-visible { outline: 3px solid #a8caec; outline-offset: 2px; }
+
+@media (max-width: 600px) {
+  .backdrop { padding: 12px; }
+  .selfCard { grid-template-columns: 165px minmax(0, 1fr); min-height: 330px; }
+  .selfVisual .avatar { top: 100px; width: 102px; height: 102px; }
+  .selfMessage { padding: 45px 32px; }
+  .selfMessage h2 { font-size: 34px; }
+  .recipient { font-size: 17px; }
+  .note { font-size: 13px; }
+  .reminderCard { grid-template-columns: 150px minmax(0, 1fr); min-height: 290px; }
+  .reminderVisual { min-height: 290px; }
+  .reminderVisual .avatar { top: 92px; width: 94px; height: 94px; }
+  .reminderVisual .cakeLine { display: none; }
+  .reminderBody { padding: 43px 25px 34px; }
+  .reminderBody h2 { font-size: 21px; }
+  .primary, .secondary { width: 100%; }
+  .secondary { margin: 8px 0 0; }
+}
+
+@media (max-width: 390px) {
+  .selfCard, .reminderCard { grid-template-columns: 125px minmax(0, 1fr); }
+  .selfMessage, .reminderBody { padding-right: 18px; padding-left: 20px; }
+  .selfMessage h2 { font-size: 28px; }
+  .selfVisual .avatar, .reminderVisual .avatar { width: 82px; height: 82px; }
+  .brand { left: 15px; font-size: 9px; }
+}
+
+@keyframes cardReveal {
+  from { opacity: 0; transform: translateY(12px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes portraitReveal {
+  from { opacity: 0; transform: translateX(-50%) translateY(7px); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+@keyframes inkReveal {
+  from { opacity: 0; transform: scale(.82); }
+  to { opacity: .8; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop { backdrop-filter: none; }
+  .dialog, .avatar, .sparkles { animation: none; }
+}

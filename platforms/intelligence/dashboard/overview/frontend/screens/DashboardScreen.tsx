@@ -17,7 +17,6 @@ import { motion } from 'motion/react';
 import { AlertTriangle } from 'lucide-react';
 import { SmartAnnouncementsCarousel, type HomeCarouselData } from '../components/SmartAnnouncementsCarousel';
 import { HeroQuickActions } from './HeroQuickActions';
-import { PersonalHighlightsSection } from './PersonalHighlightsSection';
 
 type HeroScene = 'morning' | 'late-morning' | 'afternoon' | 'evening' | 'sunset' | 'night';
 
@@ -73,8 +72,6 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode 
   const user = useAuthStore(s => s.user);
   const roleObj = user?.role as any;
   const role: string = roleObj?.name ?? (typeof roleObj === 'string' ? roleObj : '') ?? '';
-  const isContributor = role === 'EMPLOYEE' || role === 'INTERN';
-  const canViewPersonalHighlights = ['INTERN', 'EMPLOYEE', 'TEAM_LEAD', 'MANAGER'].includes(role);
   const canManageAnnouncements = Boolean((user as any)?.isHR) || ['MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(role);
 
   const [heroTimeOverride, setHeroTimeOverride] = useState<HeroScene | null>(null);
@@ -137,7 +134,7 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode 
   const timeOfDay = greetingForScene(heroScene);
 
   return (
-    <div className="apex-fade-in" style={{ maxWidth: '1280px', margin: '0 auto', paddingBottom: 48 }}>
+    <div className="apex-fade-in apex-home" style={{ maxWidth: '1280px', margin: '0 auto', paddingBottom: 48 }}>
 
       {/* ── HERO: greeting, integrated workday controls and the KPI row ── */}
       <motion.section
@@ -161,14 +158,16 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode 
         </div>
         <HeroGridMesh />
         <div className="relative z-10 flex flex-col gap-5">
-          {/* On phones the header row dissolves so Today's workday (Start Work) can sit above Quick access. */}
-          <div className="flex flex-wrap items-start justify-between gap-4 max-sm:contents">
+          {/* The hero's greeting line holds Break and Meeting on the right (the one exception to the
+              title-only rule, DESIGN.md 7). On phones this wrapper dissolves so Today's workday
+              (Start Work) can sit above Break and Meeting. */}
+          <div className="flex flex-wrap items-center justify-between gap-4 max-sm:contents">
             <div className="min-w-0">
               <h1 className="apex-dashboard-hero-title">
                 Good {timeOfDay}, {firstName}
               </h1>
             </div>
-            {user?.id && <HeroQuickActions userId={user.id} />}
+            {user?.id && <HeroQuickActions />}
           </div>
 
           <div className="apex-hero-workday max-sm:order-1">
@@ -193,11 +192,11 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode 
       )}
 
       {/* Shared Home sections use the same role-scoped read model for all roles. */}
-      {(!isContributor || Boolean(carousel?.announcement) || Boolean(carousel?.criticalAnnouncements.length)) && <div className="mb-3">
-        <SmartAnnouncementsCarousel data={carousel} recognition={isContributor ? [] : carousel?.recognition}
-          announcementsOnly={isContributor} loading={carouselLoading && !!user} error={carouselError} onRetry={() => retryCarousel()}
+      <div className="mb-3">
+        <SmartAnnouncementsCarousel data={carousel}
+          loading={carouselLoading && !!user} error={carouselError} onRetry={() => retryCarousel()}
           canManageAnnouncements={canManageAnnouncements} />
-      </div>}
+      </div>
       {/* ── MY CALENDAR: attendance / productivity ── */}
       {personalPanel && (
         <motion.div
@@ -208,8 +207,6 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode 
           {personalPanel}
         </motion.div>
       )}
-
-      {user?.id && canViewPersonalHighlights && isContributor && <div className="mt-6"><PersonalHighlightsSection /></div>}
 
     </div>
   );

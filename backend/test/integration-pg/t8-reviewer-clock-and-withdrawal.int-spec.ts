@@ -1,11 +1,11 @@
 /**
  * Phase 4 against real PostgreSQL: the reviewer active-work clock, the review
- * decision races, withdrawal, and reviewer analytics.
+ * decision races, withdrawal, and reviewer totals.
  *
  * Real: Prisma, PostgreSQL, row and advisory locks, the one-active-timed index,
  * TicketsService (startReview / pauseReview / withdraw / approve / reject /
  * update), TicketLedgerService, WorkdayService, ActiveWorkdayPolicyService,
- * AnalyticsService and DashboardService reviewer metrics. Doubled: websocket
+ * DashboardService reviewer metrics. Doubled: websocket
  * gateway, notifications, event bus, operational event log (all recorded),
  * the permission service (a fixed reviewer set, see `access`), the SLA
  * decorator.
@@ -25,7 +25,6 @@ import { AttendanceAuthorityService } from '../../src/common/services/attendance
 import { TicketLedgerService } from '../../src/modules/operations/tickets/ticket-ledger.service';
 import { TicketsService } from '../../src/modules/operations/tickets/tickets.service';
 import { WorkdayService } from '../../src/modules/platform/workday/workday.service';
-import { AnalyticsService } from '../../src/modules/platform/analytics/analytics.service';
 import { DashboardService } from '../../src/modules/platform/dashboard/dashboard.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 import { oneActiveIndexState } from './one-active-index';
@@ -43,9 +42,7 @@ describe('T8 reviewer active-work clock and withdrawal (PostgreSQL)', () => {
   let tva: TVAService;
   let ledger: TicketLedgerService;
   let workday: WorkdayService;
-  let tickets: TicketsService;
-  let analytics: AnalyticsService;
-  let dashboard: DashboardService;
+  let tickets: TicketsService;  let dashboard: DashboardService;
   let nowMs = 0;
   let seq = 0;
 
@@ -229,9 +226,7 @@ describe('T8 reviewer active-work clock and withdrawal (PostgreSQL)', () => {
       ledger, {} as any, new ActiveWorkdayPolicyService(tva), tva,
     );
     const timing = { getSlaConfig: async () => ({ review: { LOW: 48, MEDIUM: 24, HIGH: 8, URGENT: 4 } }) };
-    // Ticket scope is not under test here: everything is visible (admin-like).
-    analytics = new AnalyticsService(prisma, { buildTicketWhereForUser: async () => ({}) } as any, timing as any, { roleName: () => 'MANAGER' } as any, tva, {} as any);
-    dashboard = new DashboardService(prisma, { buildTicketWhereForUser: async () => ({}) } as any, timing as any, {} as any, {} as any, {} as any, tva);
+    // Ticket scope is not under test here: everything is visible (admin-like).    dashboard = new DashboardService(prisma, { buildTicketWhereForUser: async () => ({}) } as any, timing as any, {} as any, {} as any, {} as any, tva);
     expect(await oneActiveIndexState(prisma)).toMatchObject({ exists: true, valid: true });
   });
 
@@ -496,8 +491,8 @@ describe('T8 reviewer active-work clock and withdrawal (PostgreSQL)', () => {
     advance(60);
     await tickets.update(t.id, { status: TicketStatus.REVIEW }, W);
     expect((await cyclesOf(t.id)).map((c) => c.decision)).toEqual(['CANCELLED', null]);
-    const m = await analytics.getReviewerMetrics(R, { id: R, role: { name: 'MANAGER' } });
-    expect(m.completedApprovalsCount).toBe(0); // a cancellation is not a review decision
+    const w = await (dashboard as any).getApprovalWorkload({ id: R, role: { name: 'MANAGER' } });
+    expect(w.completedReviews).toBe(0); // a cancellation is not a review decision
     expect(await auditClean()).toBe('CLEAN');
   });
 
@@ -753,9 +748,9 @@ describe('T8 reviewer active-work clock and withdrawal (PostgreSQL)', () => {
     expectNothingAnnounced();
   });
 
-  // ── 20–21: analytics ──────────────────────────────────────────────────────
+  // ── 20–21: reviewer totals ──────────────────────────────────────────────────────
 
-  it('20/21. repair rows never count; analytics and the dashboard agree on reviewer totals', async () => {
+  it('20/21. repair rows never count in the dashboard's reviewer totals', async () => {
     const a = await inReview();
     await tickets.startReview(a.id, R, userObj(R));
     advance(600);
@@ -784,13 +779,8 @@ describe('T8 reviewer active-work clock and withdrawal (PostgreSQL)', () => {
     const c = await inReview();
     await tickets.withdraw(c.id, W, userObj(W)); // a withdrawal is not a review of R's
 
-    const m = await analytics.getReviewerMetrics(R, { id: R, role: { name: 'MANAGER' } });
-    expect(m).toMatchObject({
-      completedApprovalsCount: 2, totalApprovalSeconds: 600, timedReviewsCount: 1, averageApprovalSeconds: 600,
-      approvalPercent: 50, rejectionPercent: 50, withdrawnCount: 0,
-    });
     const workload = await (dashboard as any).getApprovalWorkload({ id: R, role: { name: 'MANAGER' } });
-    expect(workload).toMatchObject({ completedReviews: m.completedApprovalsCount, avgApprovalTime: m.averageApprovalSeconds, slaBreaches: m.approvalSlaBreaches });
+    expect(workload).toMatchObject({ completedReviews: 2, avgApprovalTime: 600 });
     expect(await auditClean()).toBe('CLEAN');
   });
 
@@ -803,10 +793,7 @@ describe('T8 reviewer active-work clock and withdrawal (PostgreSQL)', () => {
     const timers = await timersOf(t.id);
     expect(timers.employeeWorkSeconds).toBe(employeeBefore);
     expect(timers.employeeWorkSeconds).toBe(600);
-    expect(timers.reviewerWorkSeconds).toBe(1800);
-    const em = await analytics.getEmployeeMetrics(R, { id: R, role: { name: 'MANAGER' } });
-    expect(em.productiveHours).toBe(0); // reviewing is not R's employee work
-  });
+    expect(timers.reviewerWorkSeconds).toBe(1800);  });
 
   it('23. the timer audit is CLEAN after a mix of successes, refusals and rollbacks', async () => {
     const t = await inReview();

@@ -8,6 +8,7 @@
 // Looks come from the Assets design (assets.module.css).
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { SearchableSelect, Select } from '@apex/shared-ui';
 import { HrHero } from '../hr-shell';
 import { httpStatus } from '../http-error';
 import { DatePicker, type Preset } from '../people/people-tab';
@@ -140,19 +141,19 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
           <div className={cx('fr')} role="search" aria-label="Assets filters">
             <DatePicker data={{ range: { ...data.range, earliestMonth: null } }} value={range} preset={shownPreset} onApply={(r, pr) => { setFilters({ ...filters, ...r }); setPreset(pr); }} />
             <div className={cx('sel')}>
-              <select aria-label="Department" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
+              <SearchableSelect aria-label="Department" searchPlaceholder="Type a department…" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
                 <option value="">All departments</option>
                 {data.filters.departments.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-              </select>
+              </SearchableSelect>
             </div>
             <div className={cx('sel', 'later')} title={LATER_WHY}>
-              <select aria-label={`${LATER[0][0]} (${LATER_WHY})`} disabled style={{ ['--w' as string]: `${LATER[0][1]}px` }}><option>{LATER[0][0]}</option></select>
+              <Select aria-label={`${LATER[0][0]} (${LATER_WHY})`} disabled value={LATER[0][0]} style={{ ['--w' as string]: `${LATER[0][1]}px` }}><option>{LATER[0][0]}</option></Select>
             </div>
             <div className={cx('sel')}>
-              <select aria-label="Asset type" value={filters.typeId} onChange={(e) => setFilters({ ...filters, typeId: e.target.value })}>
+              <Select aria-label="Asset type" value={filters.typeId} onChange={(e) => setFilters({ ...filters, typeId: e.target.value })}>
                 <option value="">All asset types</option>
                 {data.filters.types.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-              </select>
+              </Select>
             </div>
             <div className={cx('search')}>
               <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
@@ -160,7 +161,7 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
             </div>
             {LATER.slice(1).map(([l, w]) => (
               <div key={l} className={cx('sel', 'later')} title={LATER_WHY}>
-                <select aria-label={`${l} (${LATER_WHY})`} disabled style={{ ['--w' as string]: `${w}px` }}><option>{l}</option></select>
+                <Select aria-label={`${l} (${LATER_WHY})`} disabled value={l} style={{ ['--w' as string]: `${w}px` }}><option>{l}</option></Select>
               </div>
             ))}
             <button type="button" className={cx('reset')} onClick={reset}>Reset</button>

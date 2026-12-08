@@ -1,3 +1,4 @@
+import { SearchableSelect, Select } from "@apex/shared-ui";
 import { LeadFilterState } from "../api/lead-calculations";
 import { STAGE_FORMS } from "../../shared/types/stage-forms";
 import styles from "../styles/leads.module.css";
@@ -34,8 +35,9 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
 
   return (
     <div className={styles["lead-filters-card"]}>
-      <select
-        className={ui["ui-select"]}
+      <SearchableSelect
+        className="w-full"
+        triggerClassName={`${ui["ui-select"]} max-md:min-h-[44px]`}
         aria-label="Owner" value={filters.owner || ""}
         onChange={(e) => setFilters({ ...filters, owner: e.target.value })}
       >
@@ -45,26 +47,29 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
         {ownerOptions.map((u) => (
           <option key={u.id} value={u.id}>{u.name}</option>
         ))}
-      </select>
+      </SearchableSelect>
 
-      <select
-        className={ui["ui-select"]}
+      <Select
+        className="w-full"
+        triggerClassName={`${ui["ui-select"]} max-md:min-h-[44px]`}
         aria-label="Stage" value={filters.stages?.length ? "__funnel_group__" : (filters.stage || "")}
         onChange={(e) => setFilters({ ...filters, stage: e.target.value, stages: undefined })}
       >
         <option value="">All Stages</option>
         {filters.stages?.length ? <option value="__funnel_group__">Funnel: {filters.stages.join(" + ")}</option> : null}
         {STAGE_CHOICES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
-      </select>
+      </Select>
 
-      <select
-        className={ui["ui-select"]}
+      <SearchableSelect
+        className="w-full"
+        triggerClassName={`${ui["ui-select"]} max-md:min-h-[44px]`}
+        searchPlaceholder="Type a source…"
         aria-label="Source" value={filters.source || ""}
         onChange={(e) => setFilters({ ...filters, source: e.target.value })}
       >
         <option value="">All Sources</option>
         {sourceChoices.map((source) => <option key={source} value={source}>{source}</option>)}
-      </select>
+      </SearchableSelect>
 
       <input
         type="date"

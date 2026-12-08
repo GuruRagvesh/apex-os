@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CameraOff, MapPinOff } from 'lucide-react';
 import { ModalPortal } from '../ui/ModalPortal';
+import { Select } from '@apex/shared-ui';
 import { formatTime } from './attendance-status';
 import {
   ACTION_LABEL,
@@ -147,10 +148,11 @@ export function ManualRecoveryForm({
               </Field>
 
               <Field label="Why it could not be recorded" error={validation.errors.recoveryReason}>
-                <select
+                <Select
                   value={recoveryReason}
                   onChange={(e) => setRecoveryReason(e.target.value as RecoveryReason)}
-                  className="apex-input w-full text-sm"
+                  className="w-full"
+                  triggerClassName="apex-input w-full text-sm"
                 >
                   <option value="">Select a reason…</option>
                   {RECOVERY_REASONS.map((r) => (
@@ -158,7 +160,7 @@ export function ManualRecoveryForm({
                       {REASON_LABEL[r]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </Field>
 
               <Field label="Employee informed at" error={validation.errors.employeeInformedAt}>

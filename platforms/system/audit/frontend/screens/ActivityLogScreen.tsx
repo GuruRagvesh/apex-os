@@ -8,13 +8,20 @@ import { departmentsApi, lockedByTopBarHint, useTopBarDepartment } from '@apex/c
 import { useRouter } from 'next/navigation';
 import {
   Activity, AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Download,
-  ExternalLink, Info, Package, RotateCcw, Search, Siren, X,
+  Copy, ExternalLink, Info, Package, RotateCcw, Search, Siren, X,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { CreatedRangeFilter, SearchableSelect, Select, serializeDateRanges, type PickedDateRange } from '@apex/shared-ui';
 import { eventsApi } from '../api';
 import { getCompanyNow, getCompanyStartOfDay, getCompanyTodayStart } from '@/lib/company-date';
 import { InventoryActivityPanel } from './InventoryActivityPanel';
 
-type DateRange = 'today' | 'last7' | 'last30' | 'all' | 'custom';
+type DateRange = 'today' | 'last7' | 'last30' | 'all';
+// Quick choices in the date picker (owner, 2026-11-26); a month, a year or dragged
+// ranges replace the old Period select and the custom From / To dates.
+const DATE_PRESETS: Array<{ id: DateRange; label: string }> = [
+  { id: 'today', label: 'Today' }, { id: 'last7', label: 'Last 7 days' }, { id: 'last30', label: 'Last 30 days' }, { id: 'all', label: 'All time' },
+];
 type Severity = '' | 'info' | 'warning' | 'critical';
 
 type AuditEvent = {
@@ -104,8 +111,8 @@ const ACTION_OPTIONS: Array<{ value: string; label: string; category: string }> 
 const CATEGORY_STYLE: Record<string, { label: string; color: string; dot: string }> = {
   tickets: { label: 'Ticket', color: 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300', dot: '#3b82f6' },
   attendance: { label: 'Attendance', color: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300', dot: '#10b981' },
-  leave: { label: 'Leave', color: 'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300', dot: '#8b5cf6' },
-  projects: { label: 'Project', color: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300', dot: '#6366f1' },
+  leave: { label: 'Leave', color: 'bg-sky-50 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300', dot: '#2E7FC4' },
+  projects: { label: 'Project', color: 'bg-[#F0F7FF] text-[#18468B] dark:bg-blue-950/40 dark:text-blue-300', dot: '#18468B' },
   people: { label: 'People', color: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300', dot: '#0891b2' },
   settings: { label: 'Settings', color: 'bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300', dot: '#f97316' },
   sales: { label: 'Sales', color: 'bg-pink-50 text-pink-700 dark:bg-pink-950/40 dark:text-pink-300', dot: '#ec4899' },
@@ -170,8 +177,7 @@ export default function ActivityLogScreen() {
   const canFilterPeople = isAdmin || isDeptLead;
 
   const [dateRange, setDateRange] = useState<DateRange>('last7');
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
+  const [pickedRanges, setPickedRanges] = useState<PickedDateRange[]>([]);
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query.trim());
   const [category, setCategory] = useState('');
@@ -226,23 +232,23 @@ export default function ActivityLogScreen() {
     if (departmentId) result.departmentId = departmentId;
     if (personId) result.userId = personId;
     const now = getCompanyNow();
-    if (dateRange === 'today') {
+    if (pickedRanges.length) {
+      // Several ranges (e.g. 1–10 and 15–20); the server reads each end as a whole company day.
+      result.ranges = serializeDateRanges(pickedRanges);
+    } else if (dateRange === 'today') {
       result.from = getCompanyTodayStart().toISOString();
     } else if (dateRange === 'last7' || dateRange === 'last30') {
       const start = getCompanyStartOfDay(new Date(now));
       start.setDate(start.getDate() - (dateRange === 'last7' ? 6 : 29));
       result.from = start.toISOString();
-    } else if (dateRange === 'custom') {
-      if (customFrom) result.from = new Date(`${customFrom}T00:00:00`).toISOString();
-      if (customTo) result.to = new Date(`${customTo}T23:59:59.999`).toISOString();
     }
     return result;
-  }, [page, deferredQuery, category, eventType, severity, departmentId, personId, dateRange, customFrom, customTo]);
+  }, [page, deferredQuery, category, eventType, severity, departmentId, personId, dateRange, pickedRanges]);
 
   useEffect(() => {
     setPage(1);
     setExpandedEventId(null);
-  }, [deferredQuery, category, eventType, severity, departmentId, personId, dateRange, customFrom, customTo]);
+  }, [deferredQuery, category, eventType, severity, departmentId, personId, dateRange, pickedRanges]);
 
   useEffect(() => {
     if (!eventType || !category) return;
@@ -273,11 +279,11 @@ export default function ActivityLogScreen() {
       ? item.category === 'attendance' || item.category === 'leave'
       : item.category === category)
     : ACTION_OPTIONS;
-  const activeFilters = [deferredQuery, category, eventType, severity, pickedDepartmentId, personId, dateRange === 'custom' ? customFrom || customTo : ''].filter(Boolean).length;
+  const activeFilters = [deferredQuery, category, eventType, severity, pickedDepartmentId, personId, pickedRanges.length ? 'ranges' : ''].filter(Boolean).length;
 
   const resetFilters = () => {
     setQuery(''); setCategory(''); setEventType(''); setSeverity(''); setDepartmentId(''); setPersonId('');
-    setDateRange('last7'); setCustomFrom(''); setCustomTo(''); setPage(1);
+    setDateRange('last7'); setPickedRanges([]); setPage(1);
   };
 
   const exportPage = () => {
@@ -300,16 +306,14 @@ export default function ActivityLogScreen() {
   };
 
   return (
-    <div id="apex-main-content" className="space-y-4 pb-8">
-      <section className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <h1 className="apex-page-title">Activity Log</h1>
-        {logView === 'operations' && <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={exportPage} disabled={!items.length} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--border-primary)] bg-[var(--surface-card)] px-3 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-blue-300 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40"><Download size={14} /> Export</button>
-        </div>}
+    <div id="apex-main-content" className="space-y-4 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-5">
+      <section className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-[20px] font-bold leading-7 text-[var(--text-primary)]">Activity log</h2>
+        {logView === 'operations' && <button type="button" onClick={exportPage} disabled={!items.length} className="inline-flex h-8 items-center justify-center gap-2 whitespace-nowrap rounded-[12px] border border-[var(--accent)] bg-[var(--surface-card)] px-3 text-[14px] font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-subtle)] disabled:cursor-not-allowed disabled:opacity-50"><Download size={14} /> Export</button>}
       </section>
 
-      <div className="flex flex-col gap-2 xl:flex-row xl:items-center">
-        <nav aria-label="Activity log sections" className="flex min-w-0 flex-nowrap gap-1 overflow-x-auto rounded-card border border-[var(--border-primary)] bg-[var(--bg-secondary)] p-1 xl:w-fit xl:shrink-0">
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+        <nav aria-label="Activity log sections" className="flex min-w-0 flex-nowrap gap-0.5 overflow-x-auto rounded-[14px] border border-[var(--border-primary)] bg-[var(--bg-secondary)] p-1 lg:w-fit lg:shrink-0">
           {CATEGORY_OPTIONS.map((option) => {
             const isActive = logView === 'operations' && category === option.value;
             return <button
@@ -317,17 +321,17 @@ export default function ActivityLogScreen() {
               key={option.value || 'all'}
               aria-pressed={isActive}
               onClick={() => { setLogView('operations'); setCategory(option.value); }}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control px-2 text-xs font-semibold transition ${isActive ? 'bg-blue-600 text-white shadow-sm' : 'text-[var(--text-secondary)] hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)]'}`}
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-2 text-xs font-semibold transition ${isActive ? 'bg-[var(--accent)] text-white shadow-sm' : 'text-[var(--text-secondary)] hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)]'}`}
             >{option.value === '' && <Activity size={14} />}{option.label}</button>;
           })}
           {isAdmin && <button
             type="button"
             aria-pressed={logView === 'inventory'}
             onClick={() => setLogView('inventory')}
-            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control px-2 text-xs font-semibold transition ${logView === 'inventory' ? 'bg-blue-600 text-white shadow-sm' : 'text-[var(--text-secondary)] hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)]'}`}
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-2 text-xs font-semibold transition ${logView === 'inventory' ? 'bg-[var(--accent)] text-white shadow-sm' : 'text-[var(--text-secondary)] hover:bg-[var(--surface-card)] hover:text-[var(--text-primary)]'}`}
           ><Package size={14} /> Inventory</button>}
         </nav>
-        {logView === 'operations' && <label className="relative block min-w-0 flex-1 xl:w-72 xl:flex-none">
+        {logView === 'operations' && <label className="relative block min-w-0 flex-1 lg:min-w-[160px]">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search activity…" aria-label="Search activity" className="apex-input h-10 w-full pl-9 pr-9 text-xs" />
           {query && <button type="button" aria-label="Clear search" onClick={() => setQuery('')} className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-control text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"><X size={14} /></button>}
@@ -335,24 +339,21 @@ export default function ActivityLogScreen() {
       </div>
 
       {logView === 'inventory' && isAdmin ? <InventoryActivityPanel /> : <>
-      <section className="apex-card !p-4">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1.5fr)_repeat(4,minmax(130px,0.75fr))]">
-          <FilterSelect label="Period" value={dateRange} onChange={(value) => setDateRange(value as DateRange)} options={[{ value: 'today', label: 'Today' }, { value: 'last7', label: 'Last 7 days' }, { value: 'last30', label: 'Last 30 days' }, { value: 'all', label: 'All time' }, { value: 'custom', label: 'Custom period' }]} />
+      <section>
+        <div className="flex flex-wrap items-center gap-2 [&>label]:w-[150px] [&>div.locked]:w-[150px]">
+          <CreatedRangeFilter subject="activity by date" ranges={pickedRanges} onApply={(next) => { setPickedRanges(next); if (!next.length) setDateRange('last7'); }}
+            presets={DATE_PRESETS} activePreset={dateRange} onPreset={(id) => { setPickedRanges([]); setDateRange(id as DateRange); }} />
           {canFilterPeople ? (
             <FilterSelect label="Department" value={departmentId} onChange={setDepartmentId} lockedHint={topBarDepartment ? lockedByTopBarHint(topBarDepartment.name) : undefined} options={[{ value: '', label: isAdmin ? 'All departments' : 'All managed departments' }, ...departments.map((department: any) => ({ value: department.id, label: department.name ?? 'Unnamed department' }))]} />
-          ) : <div className="flex h-10 items-center rounded-lg border border-[var(--border-primary)] bg-[var(--bg-secondary)] px-3 text-xs text-[var(--text-tertiary)]">Your department</div>}
+          ) : <div className="locked flex h-8 items-center rounded-[12px] border border-[var(--border-primary)] bg-[var(--bg-secondary)] px-3 text-xs text-[var(--text-tertiary)]">Your department</div>}
           {canFilterPeople ? (
-            <FilterSelect label="Person" value={personId} onChange={setPersonId} options={[{ value: '', label: departmentId ? 'Everyone in department' : (isAdmin ? 'All people' : 'All managed people') }, ...visiblePeople.map((person: any) => ({ value: person.id, label: person.name ?? person.email ?? 'Unnamed user' }))]} />
-          ) : <div className="flex h-10 items-center rounded-lg border border-[var(--border-primary)] bg-[var(--bg-secondary)] px-3 text-xs text-[var(--text-tertiary)]">Your activity only</div>}
+            <FilterSelect searchable label="Person" value={personId} onChange={setPersonId} options={[{ value: '', label: departmentId ? 'Everyone in department' : (isAdmin ? 'All people' : 'All managed people') }, ...visiblePeople.map((person: any) => ({ value: person.id, label: person.name ?? person.email ?? 'Unnamed user' }))]} />
+          ) : <div className="locked flex h-8 items-center rounded-[12px] border border-[var(--border-primary)] bg-[var(--bg-secondary)] px-3 text-xs text-[var(--text-tertiary)]">Your activity only</div>}
           <FilterSelect label="Event" value={eventType} onChange={setEventType} options={[{ value: '', label: 'All event types' }, ...filteredActions]} />
           <FilterSelect label="Severity" value={severity} onChange={(value) => setSeverity(value as Severity)} options={[{ value: '', label: 'All severity levels' }, { value: 'info', label: 'Information' }, { value: 'warning', label: 'Needs attention' }, { value: 'critical', label: 'Critical' }]} />
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
-          {dateRange === 'custom' && <><input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} aria-label="From date" className="h-8 rounded-lg border border-[var(--border-primary)] bg-[var(--surface-card)] px-2 text-xs text-[var(--text-secondary)]" /><span className="text-xs text-[var(--text-tertiary)]">to</span><input type="date" min={customFrom || undefined} value={customTo} onChange={(event) => setCustomTo(event.target.value)} aria-label="To date" className="h-8 rounded-lg border border-[var(--border-primary)] bg-[var(--surface-card)] px-2 text-xs text-[var(--text-secondary)]" /></>}
           <div className="ml-auto flex items-center gap-2">
             {isFetching && !isLoading && <span className="text-caption text-[var(--text-tertiary)]">Updating…</span>}
-            <button type="button" onClick={resetFilters} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"><RotateCcw size={14} /> Reset{activeFilters ? ` (${activeFilters})` : ''}</button>
+            <button type="button" onClick={resetFilters} className="inline-flex h-8 items-center gap-1.5 rounded-[12px] px-2.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-subtle)]"><RotateCcw size={14} /> Reset{activeFilters ? ` (${activeFilters})` : ''}</button>
           </div>
         </div>
       </section>
@@ -367,14 +368,17 @@ export default function ActivityLogScreen() {
         )}
       </section>
 
-      {!isLoading && !isError && data.total > 0 && <section className="flex flex-col items-center justify-between gap-3 rounded-xl border border-[var(--border-primary)] bg-[var(--surface-card)] px-4 py-3 sm:flex-row"><p className="text-xs text-[var(--text-secondary)]">Showing <strong>{(data.page - 1) * data.pageSize + 1}–{Math.min(data.page * data.pageSize, data.total)}</strong> of <strong>{data.total}</strong> events</p><div className="flex items-center gap-2"><button type="button" aria-label="Previous page" disabled={data.page <= 1 || isFetching} onClick={() => setPage((value) => Math.max(1, value - 1))} className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-primary)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40"><ChevronLeft size={14} /> Previous</button><span className="px-2 text-xs font-semibold text-[var(--text-secondary)]">Page {data.page} of {Math.max(1, data.totalPages)}</span><button type="button" aria-label="Next page" disabled={data.page >= data.totalPages || isFetching} onClick={() => setPage((value) => value + 1)} className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-primary)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40">Next <ChevronRight size={14} /></button></div></section>}
+      {!isLoading && !isError && data.total > 0 && <section className="flex flex-col items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3 sm:flex-row"><p className="text-xs text-[var(--text-secondary)]">Showing <strong>{(data.page - 1) * data.pageSize + 1}–{Math.min(data.page * data.pageSize, data.total)}</strong> of <strong>{data.total}</strong> events</p><div className="flex items-center gap-2"><button type="button" aria-label="Previous page" disabled={data.page <= 1 || isFetching} onClick={() => setPage((value) => Math.max(1, value - 1))} className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-primary)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40"><ChevronLeft size={14} /> Previous</button><span className="px-2 text-xs font-semibold text-[var(--text-secondary)]">Page {data.page} of {Math.max(1, data.totalPages)}</span><button type="button" aria-label="Next page" disabled={data.page >= data.totalPages || isFetching} onClick={() => setPage((value) => value + 1)} className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-primary)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] disabled:opacity-40">Next <ChevronRight size={14} /></button></div></section>}
       </>}
     </div>
   );
 }
 
-function FilterSelect({ label, value, onChange, options, lockedHint }: { label: string; value: string; onChange: (value: string) => void; options: Array<{ value: string; label: string }>; lockedHint?: string }) {
-  return <label className="relative block" title={lockedHint}><span className="sr-only">{label}</span><select value={value} disabled={Boolean(lockedHint)} onChange={(event) => onChange(event.target.value)} className={`h-10 disabled:cursor-not-allowed w-full appearance-none rounded-lg border px-3 pr-8 text-xs outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-950 ${value ? 'border-blue-300 bg-blue-50/70 font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300' : 'border-[var(--border-primary)] bg-[var(--surface-card)] text-[var(--text-secondary)]'}`}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select><ChevronRight size={14} className="pointer-events-none absolute right-2.5 top-1/2 rotate-90 -translate-y-1/2 text-[var(--text-tertiary)]" /></label>;
+function FilterSelect({ label, value, onChange, options, lockedHint, searchable }: { label: string; value: string; onChange: (value: string) => void; options: Array<{ value: string; label: string }>; lockedHint?: string; searchable?: boolean }) {
+  const look = `h-8 disabled:cursor-not-allowed w-full rounded-[12px] border px-3 text-xs outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-950 ${value ? 'border-blue-300 bg-blue-50/70 font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300' : 'border-[var(--border-primary)] bg-[var(--surface-card)] text-[var(--text-secondary)]'}`;
+  // Not wrapped in a <label>: a label would re-click the trigger when a name in the open list is picked.
+  if (searchable) return <SearchableSelect aria-label={label} title={lockedHint} value={value} disabled={Boolean(lockedHint)} onChange={(event) => onChange(event.target.value)} className="w-[150px]" triggerClassName={look}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</SearchableSelect>;
+  return <Select aria-label={label} title={lockedHint} value={value} disabled={Boolean(lockedHint)} onChange={(event) => onChange(event.target.value)} className="block" triggerClassName={look}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</Select>;
 }
 
 function TimelineActivityList({ groups, expandedEventId, onToggle, onOpen }: { groups: Array<{ label: string; events: AuditEvent[] }>; expandedEventId: string | null; onToggle: (eventId: string) => void; onOpen: (url: string) => void }) {
@@ -407,7 +411,10 @@ function TimelineActivityList({ groups, expandedEventId, onToggle, onOpen }: { g
           </button>
           {isExpanded && <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-secondary)]/60 px-4 py-3 sm:pl-[52px]">
             <dl className="grid gap-x-8 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">{details.map(([label, value]) => <div key={`${label}-${value}`} className="grid grid-cols-[90px_minmax(0,1fr)] gap-2 text-caption"><dt className="font-bold text-[var(--text-tertiary)]">{label}</dt><dd className="break-words font-semibold text-[var(--text-secondary)]">{value}</dd></div>)}</dl>
-            {event.entityUrl && <button type="button" onClick={() => onOpen(event.entityUrl!)} className="apex-btn apex-btn-primary mt-3 inline-flex h-8 items-center gap-1.5 rounded-control px-3 text-xs font-semibold"><ExternalLink size={14} /> Open record</button>}
+            {(event.entityUrl || event.entityId) && <div className="mt-3 flex flex-wrap gap-1.5">
+              {event.entityUrl && <button type="button" onClick={() => onOpen(event.entityUrl!)} className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--accent)] px-2.5 text-[11px] font-semibold text-white hover:bg-[var(--accent-hover)]"><ExternalLink size={12} /> Open record</button>}
+              {event.entityId && <button type="button" onClick={() => { void navigator.clipboard?.writeText(event.entityId!).then(() => toast.success('Record ID copied'), () => toast.error('Could not copy the record ID')); }} className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[10px] border border-[var(--accent)] bg-[var(--surface-card)] px-2.5 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent-subtle)]"><Copy size={12} /> Copy record ID</button>}
+            </div>}
           </div>}
         </article>;
       })}

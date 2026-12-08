@@ -14,6 +14,7 @@ import toast from 'react-hot-toast';
 import { usersApi } from '@apex/core-users/api';
 import { RemediationDialog, useRemediation, withFormFixes } from '@apex/shared-remediation';
 import { createRemediationActionRunner } from '@apex/shared-remediation/api';
+import { PeoplePopup, SearchableSelect, Select, peopleBtn, roleWords, type ModalDismissPolicy } from '@apex/shared-ui';
 
 /** A random UUID v4 for idempotency; never derived from the person. */
 export function newIdempotencyKey(): string {
@@ -76,20 +77,12 @@ const RETENTION_LABELS: Record<string, string> = {
   PAYROLL: 'Closed payroll months',
 };
 
-function ModalShell({ title, children, onClose, labelledBy }: { title: string; children: React.ReactNode; onClose: () => void; labelledBy: string }) {
+/** The standard Users & Roles pop-up. Dismissal follows the shared semantic policy. */
+function ModalShell({ title, children, onClose, labelledBy, footer, busy = false, dismissPolicy = 'data-entry' }: { title: string; children: React.ReactNode; onClose: () => void; labelledBy: string; footer: React.ReactNode; busy?: boolean; dismissPolicy?: ModalDismissPolicy }) {
   return (
-    <div
-      className="fixed inset-0 !m-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={labelledBy}
-      onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); }}
-    >
-      <div className="apex-modal w-full max-w-lg p-6 modal-enter max-h-[calc(100vh-2rem)] overflow-y-auto">
-        <h3 id={labelledBy} className="font-bold text-lg mb-3" style={{ color: 'var(--text-primary)' }}>{title}</h3>
-        {children}
-      </div>
-    </div>
+    <PeoplePopup title={title} labelledBy={labelledBy} onClose={onClose} busy={busy} footer={footer} width={560} dismissPolicy={dismissPolicy}>
+      {children}
+    </PeoplePopup>
   );
 }
 
@@ -136,13 +129,32 @@ export function ArchiveUserModal({ user, onClose, onArchived }: { user: any; onC
   const hasWork = work.length > 0;
 
   return (
-    <ModalShell title="Archive user?" onClose={onClose} labelledBy="archive-user-title">
+    <ModalShell
+      title="Archive user?"
+      dismissPolicy="confirmation"
+      onClose={onClose}
+      labelledBy="archive-user-title"
+      busy={archive.isPending}
+      footer={<>
+        <button type="button" onClick={onClose} disabled={archive.isPending} className={peopleBtn.outline}>
+          {blockers.length > 0 ? 'Close' : 'Cancel'}
+        </button>
+        <button
+          type="button"
+          onClick={() => archive.mutate()}
+          disabled={!p?.canArchive || archive.isPending}
+          className={peopleBtn.danger}
+        >
+          {archive.isPending ? 'Archiving…' : hasWork ? 'Close active work and archive user' : 'Archive user'}
+        </button>
+      </>}
+    >
       {preflight.isLoading && (
         <p className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-secondary)' }}>
           <Loader2 size={16} className="animate-spin" /> Checking active work and history…
         </p>
       )}
-      {preflight.isError && <p className="text-sm text-red-600">{(preflight.error as any)?.message ?? 'Could not check this user.'}</p>}
+      {preflight.isError && <p className="text-sm text-red-600 dark:text-red-300">{(preflight.error as any)?.message ?? 'Could not check this user.'}</p>}
       {p && (
         <div className="space-y-4 text-sm" style={{ color: 'var(--text-secondary)' }}>
           <ul className="list-disc space-y-1 pl-5">
@@ -153,7 +165,7 @@ export function ArchiveUserModal({ user, onClose, onArchived }: { user: any; onC
             <li>Every change appears in the lifecycle audit trail.</li>
           </ul>
           {p.archiveCleanupPending && (
-            <p className="rounded-lg p-3 text-amber-800 bg-amber-50">An earlier archive attempt is still being cleaned up. Try again shortly.</p>
+            <p className="ui-tone-yellow rounded-[12px] border p-3">An earlier archive attempt is still being cleaned up. Try again shortly.</p>
           )}
           {blockers.length > 0 && (
             <div>
@@ -178,20 +190,6 @@ export function ArchiveUserModal({ user, onClose, onArchived }: { user: any; onC
           )}
         </div>
       )}
-      <div className="flex gap-3 mt-5">
-        <button
-          type="button"
-          onClick={() => archive.mutate()}
-          disabled={!p?.canArchive || archive.isPending}
-          className="apex-btn flex-1 justify-center py-2.5 text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2"
-          style={{ background: '#d97706' }}
-        >
-          {archive.isPending ? 'Archiving…' : hasWork ? 'Close active work and archive user' : 'Archive user'}
-        </button>
-        <button type="button" onClick={onClose} className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5">
-          {blockers.length > 0 ? 'Close' : 'Cancel'}
-        </button>
-      </div>
       <RemediationDialog {...remediation.dialogProps} runAction={runner} />
     </ModalShell>
   );
@@ -267,31 +265,36 @@ export function ReactivateUserModal({ user, roles, departments, onClose, onReact
     CONTINUE_WITHOUT_DEPARTMENT: () => { setForm((f) => ({ ...f, departmentId: '' })); reactivate.mutate({ departmentId: '' }); },
   }), [runner, qc, reactivate]);
   return (
-    <ModalShell title={`Reactivate ${user.name}`} onClose={onClose} labelledBy="reactivate-user-title">
-      <p className="mb-4 text-sm" style={{ color: 'var(--text-secondary)' }} data-testid="reactivate-explainer">
+    <ModalShell
+      title={`Reactivate ${user.name}`}
+      onClose={onClose}
+      labelledBy="reactivate-user-title"
+      busy={reactivate.isPending}
+      footer={<>
+        <button type="button" onClick={onClose} disabled={reactivate.isPending} className={peopleBtn.outline}>Cancel</button>
+        <button type="button" onClick={() => reactivate.mutate(undefined)} disabled={!form.roleId || reactivate.isPending} className={peopleBtn.primary}>
+          {reactivate.isPending ? 'Reactivating…' : 'Reactivate user'}
+        </button>
+      </>}
+    >
+      <p className="text-sm" style={{ color: 'var(--text-secondary)' }} data-testid="reactivate-explainer">
         This brings back the same account and the same employment: their joining date, employee ID and history stay as they were. Sessions and password reset codes issued before now stop working.
       </p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label className="apex-label" htmlFor="reactivate-role">Role *</label>
-          <select id="reactivate-role" value={form.roleId} onChange={(e) => setForm((f) => ({ ...f, roleId: e.target.value }))} className="apex-select w-full">
+          <Select id="reactivate-role" value={form.roleId} onChange={(e) => setForm((f) => ({ ...f, roleId: e.target.value }))} className="w-full" triggerClassName="apex-select w-full">
             <option value="">Select role</option>
-            {roles.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
-          </select>
+            {roles.map((r: any) => <option key={r.id} value={r.id}>{roleWords(r.name)}</option>)}
+          </Select>
         </div>
         <div>
           <label className="apex-label" htmlFor="reactivate-department">Department</label>
-          <select id="reactivate-department" value={form.departmentId} onChange={(e) => setForm((f) => ({ ...f, departmentId: e.target.value }))} className="apex-select w-full">
+          <SearchableSelect id="reactivate-department" value={form.departmentId} onChange={(e) => setForm((f) => ({ ...f, departmentId: e.target.value }))} className="w-full" triggerClassName="apex-select w-full" searchPlaceholder="Type a department…">
             <option value="">No department</option>
             {departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
+          </SearchableSelect>
         </div>
-      </div>
-      <div className="flex gap-3 mt-5">
-        <button type="button" onClick={() => reactivate.mutate(undefined)} disabled={!form.roleId || reactivate.isPending} className="apex-btn apex-btn-primary flex-1 justify-center py-2.5 disabled:opacity-50">
-          {reactivate.isPending ? 'Reactivating…' : 'Reactivate user'}
-        </button>
-        <button type="button" onClick={onClose} className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5">Cancel</button>
       </div>
       <RemediationDialog {...remediation.dialogProps} runAction={runAction} />
     </ModalShell>
@@ -340,19 +343,30 @@ export function RehireUserModal({ user, roles, departments, onClose, onRehired }
   }), [runner, qc, rehire]);
   const ready = form.name.trim() && form.email.trim() && form.password.length >= 8 && form.password.length <= 128 && form.roleId && form.joiningDate;
   return (
-    <ModalShell title={`Rehire ${user.name}`} onClose={onClose} labelledBy="rehire-user-title">
-      <p className="mb-4 text-sm" style={{ color: 'var(--text-secondary)' }}>
+    <ModalShell
+      title={`Rehire ${user.name}`}
+      onClose={onClose}
+      labelledBy="rehire-user-title"
+      busy={rehire.isPending}
+      footer={<>
+        <button type="button" onClick={onClose} disabled={rehire.isPending} className={peopleBtn.outline}>Cancel</button>
+        <button type="button" onClick={() => rehire.mutate(undefined)} disabled={!ready || rehire.isPending} className={peopleBtn.primary}>
+          {rehire.isPending ? 'Rehiring…' : 'Rehire user'}
+        </button>
+      </>}
+    >
+      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
         This brings back the same account. Their earlier history stays with them; old active work is not reopened.
       </p>
       <div className="space-y-3">
         <div>
-          <label className="apex-label" htmlFor="rehire-name">Full Name *</label>
+          <label className="apex-label" htmlFor="rehire-name">Full name *</label>
           <input id="rehire-name" type="text" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="apex-input" />
         </div>
         <div>
           <label className="apex-label" htmlFor="rehire-email">Email *</label>
           <input id="rehire-email" type="email" value={form.email} aria-invalid={!!emailTaken} aria-describedby={emailTaken ? 'rehire-email-error' : undefined} onChange={(e) => { setEmailTaken(null); setForm((f) => ({ ...f, email: e.target.value })); }} className="apex-input" />
-          {emailTaken && <p id="rehire-email-error" role="alert" className="mt-1 text-xs text-red-700">{emailTaken}</p>}
+          {emailTaken && <p id="rehire-email-error" role="alert" className="mt-1 text-xs text-red-700 dark:text-red-300">{emailTaken}</p>}
         </div>
         <div>
           <label className="apex-label" htmlFor="rehire-password">New password *</label>
@@ -361,17 +375,17 @@ export function RehireUserModal({ user, roles, departments, onClose, onRehired }
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="apex-label" htmlFor="rehire-role">Role *</label>
-            <select id="rehire-role" value={form.roleId} onChange={(e) => setForm((f) => ({ ...f, roleId: e.target.value }))} className="apex-select w-full">
+            <Select id="rehire-role" value={form.roleId} onChange={(e) => setForm((f) => ({ ...f, roleId: e.target.value }))} className="w-full" triggerClassName="apex-select w-full">
               <option value="">Select role</option>
-              {roles.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
+              {roles.map((r: any) => <option key={r.id} value={r.id}>{roleWords(r.name)}</option>)}
+            </Select>
           </div>
           <div>
             <label className="apex-label" htmlFor="rehire-department">Department</label>
-            <select id="rehire-department" value={form.departmentId} onChange={(e) => setForm((f) => ({ ...f, departmentId: e.target.value }))} className="apex-select w-full">
+            <SearchableSelect id="rehire-department" value={form.departmentId} onChange={(e) => setForm((f) => ({ ...f, departmentId: e.target.value }))} className="w-full" triggerClassName="apex-select w-full" searchPlaceholder="Type a department…">
               <option value="">No department</option>
               {departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
+            </SearchableSelect>
           </div>
         </div>
         <div>
@@ -379,12 +393,6 @@ export function RehireUserModal({ user, roles, departments, onClose, onRehired }
           <input id="rehire-joining" type="date" min="2020-12-01" value={form.joiningDate} onChange={(e) => setForm((f) => ({ ...f, joiningDate: e.target.value }))} className="apex-input" />
           <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>Keep the original joining date to restore them as they were (their attendance continues). Use the return date for a new period of employment.</p>
         </div>
-      </div>
-      <div className="flex gap-3 mt-5">
-        <button type="button" onClick={() => rehire.mutate(undefined)} disabled={!ready || rehire.isPending} className="apex-btn apex-btn-primary flex-1 justify-center py-2.5 disabled:opacity-50">
-          {rehire.isPending ? 'Rehiring…' : 'Rehire user'}
-        </button>
-        <button type="button" onClick={onClose} className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5">Cancel</button>
       </div>
       <RemediationDialog {...remediation.dialogProps} runAction={runAction} />
     </ModalShell>
@@ -414,28 +422,37 @@ export function VerifiedArchiveModal({ user, onClose, onPrepared }: { user: any;
     },
   });
   const p = preflight.data;
-  const action = p?.action === 'REBUILD' ? 'Rebuild Verified Archive' : p?.action === 'REUSE' ? 'Verify Existing Archive' : 'Prepare Verified Archive';
+  const action = p?.action === 'REBUILD' ? 'Rebuild verified archive' : p?.action === 'REUSE' ? 'Verify existing archive' : 'Prepare verified archive';
+  // The real next snapshot number when the preflight reports the current one.
+  const currentVersion = Number(p?.snapshot?.version);
+  const nextVersion = Number.isFinite(currentVersion) && currentVersion > 0 ? String(currentVersion + 1) : 'N+1';
 
   return (
-    <ModalShell title={action} onClose={onClose} labelledBy="verified-archive-title">
-      <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
-        Apex OS will scan this archived user&apos;s current records and files. A replacement is stored only after the complete archive is uploaded, downloaded and verified. The user stays archived and no work is reopened.
-      </p>
-      {preflight.isLoading && <p className="flex items-center gap-2 text-sm"><Loader2 size={16} className="animate-spin" /> Checking the current snapshot…</p>}
-      {preflight.isError && <p className="text-sm text-red-600">{(preflight.error as any)?.message ?? 'Could not check the current archive.'}</p>}
-      {p && (
-        <div className="rounded-lg p-3 text-sm" style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}>
-          {p.action === 'REUSE' && 'The database snapshot still matches. Apex OS will read the stored archive back and reuse it only if every verification passes.'}
-          {p.action === 'PREPARE' && 'No verified snapshot exists yet. Apex OS will prepare the first verified snapshot.'}
-          {p.action === 'REBUILD' && 'The stored snapshot no longer matches the current archived records. Apex OS will create immutable snapshot version N+1.'}
-        </div>
-      )}
-      <div className="flex gap-3 mt-5">
-        <button type="button" onClick={() => prepare.mutate()} disabled={!p?.canPrepare || prepare.isPending} className="apex-btn flex-1 justify-center py-2.5 text-white disabled:opacity-50" style={{ background: 'var(--accent)' }}>
+    <ModalShell
+      title={action}
+      dismissPolicy="confirmation"
+      onClose={onClose}
+      labelledBy="verified-archive-title"
+      busy={prepare.isPending}
+      footer={<>
+        <button type="button" onClick={onClose} disabled={prepare.isPending} className={peopleBtn.outline}>Cancel</button>
+        <button type="button" onClick={() => prepare.mutate()} disabled={!p?.canPrepare || prepare.isPending} className={peopleBtn.primary}>
           {prepare.isPending ? 'Verifying…' : action}
         </button>
-        <button type="button" onClick={onClose} className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5">Cancel</button>
-      </div>
+      </>}
+    >
+      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+        Apex OS will scan this archived user&apos;s current records and files. A replacement is stored only after the complete archive is uploaded, downloaded and verified. The user stays archived and no work is reopened.
+      </p>
+      {preflight.isLoading && <p className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-secondary)' }}><Loader2 size={16} className="animate-spin" /> Checking the current snapshot…</p>}
+      {preflight.isError && <p className="text-sm text-red-600 dark:text-red-300">{(preflight.error as any)?.message ?? 'Could not check the current archive.'}</p>}
+      {p && (
+        <div className="rounded-[12px] border border-[var(--accent-border)] bg-[var(--accent-subtle)] p-3 text-sm text-[var(--text-primary)]">
+          {p.action === 'REUSE' && 'The database snapshot still matches. Apex OS will read the stored archive back and reuse it only if every verification passes.'}
+          {p.action === 'PREPARE' && 'No verified snapshot exists yet. Apex OS will prepare the first verified snapshot.'}
+          {p.action === 'REBUILD' && `The stored snapshot no longer matches the current archived records. Apex OS will create immutable snapshot version ${nextVersion}.`}
+        </div>
+      )}
       <RemediationDialog {...remediation.dialogProps} runAction={runner} />
     </ModalShell>
   );
@@ -504,8 +521,24 @@ export function PermanentDeleteModal({ user, onClose, onDeleted }: { user: any; 
   const archiveRepairNeeded = p?.reasons?.some((r: any) => ['SNAPSHOT_MISSING', 'SNAPSHOT_STALE', 'NO_HISTORY_NO_LONGER_EMPTY', 'ARCHIVE_MISSING_OR_CHANGED'].includes(r.code));
 
   return (
-    <ModalShell title="Permanently delete user?" onClose={onClose} labelledBy="permanent-delete-title">
-      <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
+    <ModalShell
+      title="Permanently delete user?"
+      onClose={onClose}
+      labelledBy="permanent-delete-title"
+      busy={del.isPending || rebuild.isPending}
+      footer={<>
+        <button type="button" onClick={onClose} disabled={del.isPending} className={peopleBtn.outline}>Cancel</button>
+        <button
+          type="button"
+          onClick={() => del.mutate()}
+          disabled={!p?.allowed || !typedOk || del.isPending}
+          className={peopleBtn.danger}
+        >
+          {del.isPending ? 'Deleting…' : 'Permanently delete'}
+        </button>
+      </>}
+    >
+      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
         This archived user will be permanently removed from Apex OS. This cannot be undone. The existing archive backup will be verified; another backup will not be created.
       </p>
       {preflight.isLoading && (
@@ -513,9 +546,9 @@ export function PermanentDeleteModal({ user, onClose, onDeleted }: { user: any; 
           <Loader2 size={16} className="animate-spin" /> Verifying the existing archive…
         </p>
       )}
-      {preflight.isError && <p className="text-sm text-red-600">{(preflight.error as any)?.message ?? 'Could not verify this user.'}</p>}
+      {preflight.isError && <p className="text-sm text-red-600 dark:text-red-300">{(preflight.error as any)?.message ?? 'Could not verify this user.'}</p>}
       {p && !p.allowed && (
-        <div className="mb-4 rounded-lg p-3 text-sm bg-red-50 text-red-800" role="alert">
+        <div className="ui-tone-red rounded-[12px] border p-3 text-sm" role="alert">
           <ul className="list-disc space-y-1 pl-5">
             {p.reasons.map((r: any) => <li key={r.code}>{r.message}</li>)}
           </ul>
@@ -525,7 +558,7 @@ export function PermanentDeleteModal({ user, onClose, onDeleted }: { user: any; 
         </div>
       )}
       {unconfiguredCats.length > 0 && (
-        <p className="mb-4 rounded-lg p-3 text-xs bg-amber-50 text-amber-900" role="note" data-testid="retention-warning">
+        <p className="ui-tone-yellow rounded-[12px] border p-3 text-xs" role="note" data-testid="retention-warning">
           No retention rule is configured for {unconfiguredCats.join(', ')}. This is a warning only and does not block deletion: the verified archive keeps these records.
         </p>
       )}
@@ -534,10 +567,9 @@ export function PermanentDeleteModal({ user, onClose, onDeleted }: { user: any; 
           type="button"
           onClick={() => rebuild.mutate()}
           disabled={rebuild.isPending}
-          className="apex-btn mb-4 w-full justify-center py-2.5 text-white disabled:opacity-50"
-          style={{ background: 'var(--accent)' }}
+          className={`${peopleBtn.primary} w-full`}
         >
-          {rebuild.isPending ? 'Preparing verified archive…' : p.snapshot?.verificationAvailable ? 'Rebuild Verified Archive' : 'Prepare Verified Archive'}
+          {rebuild.isPending ? 'Preparing verified archive…' : p.snapshot?.verificationAvailable ? 'Rebuild verified archive' : 'Prepare verified archive'}
         </button>
       )}
       {p?.allowed && (
@@ -546,18 +578,6 @@ export function PermanentDeleteModal({ user, onClose, onDeleted }: { user: any; 
           <input id="permanent-delete-confirm" type="text" autoComplete="off" value={confirmation} onChange={(e) => setConfirmation(e.target.value)} className="apex-input" />
         </div>
       )}
-      <div className="flex gap-3 mt-5">
-        <button
-          type="button"
-          onClick={() => del.mutate()}
-          disabled={!p?.allowed || !typedOk || del.isPending}
-          className="apex-btn flex-1 justify-center py-2.5 text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2"
-          style={{ background: '#dc2626' }}
-        >
-          {del.isPending ? 'Deleting…' : 'Permanently Delete'}
-        </button>
-        <button type="button" onClick={onClose} className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5">Cancel</button>
-      </div>
       <RemediationDialog
         {...remediation.dialogProps}
         runAction={runner}

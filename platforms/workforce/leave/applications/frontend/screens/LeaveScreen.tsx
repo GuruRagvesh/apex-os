@@ -1,15 +1,17 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { leaveApi, compOffApi } from '../api';
 import { useAuthStore } from '@apex/core-identity';
-import { LEAVE_STATUS_COLORS } from '../lib/leave-status';
+import { LEAVE_STATUS_LABELS } from '../lib/leave-status';
 import { knownNumber, metricText, presentLeaveError } from '../lib/leave-presentation';
 import { CompOffGrantPanel } from '../components/CompOffGrantPanel';
 import { cn, formatDate, getInitials } from '@apex/shared-utilities';
-import { Plus, CheckCircle, XCircle, Clock, AlertTriangle, Info, ChevronDown } from 'lucide-react';
-import { EmptyState } from '@apex/shared-ui/components/empty-state';
+import {
+  Plus, CheckCircle, XCircle, AlertTriangle, Info, ChevronDown, Check, X, Send, Plane,
+} from 'lucide-react';
+import { PeoplePopup, Pill, RoleBadge, Select, TicketsHero, peopleBtn, roleWords, type HeroTone, type PillTone } from '@apex/shared-ui';
 import toast from 'react-hot-toast';
 import { useSearchParams } from 'next/navigation';
 import { RemediationDialog, displayLeaveSetupStatus, useRemediation } from '@apex/shared-remediation';
@@ -35,90 +37,36 @@ const SEPARATELY_FUNDED_TYPES = ['ANNUAL', 'COMP_OFF', 'UNPAID'];
 const retryLeaveRead = (failureCount: number, error: unknown) =>
   failureCount < 2 && shouldRetryTransientQuery(failureCount, error);
 
-function LeaveModal({
-  labelledBy,
-  onClose,
-  maxWidth = 'max-w-md',
-  children,
-}: {
-  labelledBy: string;
-  onClose: () => void;
-  maxWidth?: string;
-  children: ReactNode;
-}) {
-  const panelRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
+/** Longest rejection reason the server keeps (RejectLeaveRequestDto). */
+const REJECTION_REASON_MAX = 500;
 
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
+/** Hero tiles (board 6): Total, Pending, Approved, Rejected. */
+const LEAVE_TONE: Record<string, HeroTone> = {
+  ALL: { label: 'Total', text: '#0A1B42', fill: '#FFFFFF', border: '#E3E7EE', dot: '#0A1B42', hint: 'Every leave request you can see.' },
+  PENDING: { label: 'Pending', text: '#977428', fill: '#FFFCEB', border: '#F3E6B3', dot: '#E6C35C', hint: 'Waiting for a decision.' },
+  APPROVED: { label: 'Approved', text: '#2E7D4F', fill: 'rgba(108,192,139,.12)', border: 'rgba(108,192,139,.5)', dot: '#6CC08B', hint: 'Approved requests.' },
+  REJECTED: { label: 'Rejected', text: '#B54848', fill: '#FEF6F6', border: '#F8DCDC', dot: '#B91C1C', hint: 'Rejected requests.' },
+};
 
-  useEffect(() => {
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const panel = panelRef.current;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+const STATUS_TONE: Record<string, PillTone> = { PENDING: 'yellow', APPROVED: 'green', REJECTED: 'red', CANCELLED: 'grey' };
 
-    const focusable = () => Array.from(panel?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ) ?? []);
+/** ANNUAL → "Annual", COMP_OFF → "Comp off". */
+const typeWords = (type?: string | null) => {
+  if (!type) return 'Leave';
+  const words = type.toLowerCase().replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
 
-    (focusable()[0] ?? panel)?.focus();
+/** "02 Oct 2026" for one day, "08 Dec 2026 – 10 Dec 2026" for a range. */
+const dateRange = (start: string, end: string) => {
+  const a = formatDate(start);
+  const b = formatDate(end);
+  return a === b ? a : `${a} – ${b}`;
+};
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-
-      const items = focusable();
-      if (items.length === 0) {
-        event.preventDefault();
-        panel?.focus();
-        return;
-      }
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = originalOverflow;
-      previousFocus?.focus();
-    };
-  }, []);
-
-  return (
-    <div
-      className="apex-backdrop flex items-center justify-center p-4"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className={`apex-modal max-h-[90vh] w-full ${maxWidth} overflow-y-auto p-6 modal-enter`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={labelledBy}
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
+const labelCls = 'mb-1.5 block text-[12px] font-semibold text-[var(--text-secondary)]';
+const sectionCls = 'rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] shadow-[0_1px_2px_rgba(0,11,43,.04),0_8px_24px_rgba(0,11,43,.05)]';
+const detailLabel = 'text-[12px] font-bold uppercase tracking-wide text-[var(--text-secondary)]';
 
 export default function LeavePage() {
   const { user } = useAuthStore();
@@ -126,8 +74,12 @@ export default function LeavePage() {
 
   const _roleName = (user?.role as any)?.name || (user?.role as any) || '';
   const _isAdmin  = _roleName === 'ADMIN' || _roleName === 'SUPER_ADMIN';
-  const isManager = _roleName === 'MANAGER' || _roleName === 'TEAM_LEAD' || _isAdmin;
+  // HR has Admin access on Leave (owner, 5 Dec): the server already lets HR see every request and act at the HR stage,
+  // so HR gets the same three tabs as Admin. Approve / Reject still shows only where the server says viewerCanApprove.
+  const isManager = _roleName === 'MANAGER' || _roleName === 'TEAM_LEAD' || _isAdmin || (user as any)?.isHR === true;
   const isSuperAdmin = _roleName === 'SUPER_ADMIN';
+  // HR / Admin / Super Admin grant comp off (Super Admin is inside _isAdmin).
+  const canGrantCompOff = _isAdmin || isSuperAdmin || (user as any)?.isHR === true;
 
   // Managers land on "Needs Action" tab first; employees see their own requests
   const [showNew, setShowNew] = useState(false);
@@ -191,14 +143,25 @@ export default function LeavePage() {
   const availableCompOff = Array.isArray(compOffCredits)
     ? compOffCredits.reduce((sum, credit) => sum + Number(credit.remainingMinutes ?? credit.creditMinutes ?? 540), 0) / 540
     : null;
+  // Comp off is offered only once overtime has earned one full day (9 h of
+  // credit, e.g. three 12-hour days). While the balance is unknown the server decides.
+  const compOffEligible = availableCompOff == null || availableCompOff >= 1;
+  const leaveTypeOptions = compOffEligible ? LEAVE_TYPES : LEAVE_TYPES.filter((t) => t !== 'COMP_OFF');
+  useEffect(() => {
+    if (!compOffEligible) setForm((f) => (f.type === 'COMP_OFF' ? { ...f, type: 'ANNUAL' } : f));
+  }, [compOffEligible]);
 
   // Apply leave form extras
   const [isHalfDay, setIsHalfDay] = useState(false);
   const [halfDayType, setHalfDayType] = useState<'FIRST_HALF' | 'SECOND_HALF'>('FIRST_HALF');
 
-  // Reject confirmation state
+  // Reject confirmation state (the row is kept so the pop-up can name the person and dates)
   const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectingLeave, setRejectingLeave] = useState<any | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+
+  // Cancel-your-own-request confirmation
+  const [cancellingLeave, setCancellingLeave] = useState<any | null>(null);
 
   const loadBalance = async (userId: string) => {
     if (loadingBalances[userId]) return;
@@ -273,6 +236,9 @@ export default function LeavePage() {
     return { allowed: leave.viewerCanApprove === true, reason: 'Not in your approval queue' };
   };
 
+  // The server lets only the requester cancel, and only while the request is Pending.
+  const canCancelOwn = (leave: any) => !!user && leave.userId === user.id && leave.status === 'PENDING';
+
   const queryParams = tab === 'mine' ? { userId: user?.id } : tab === 'pending' ? { status: 'PENDING', actionable: 'true' } : {};
 
   const { data: leaveData, isLoading, isError, error: leaveError, refetch, isFetching } = useQuery({
@@ -318,13 +284,17 @@ export default function LeavePage() {
   const remediation = useRemediation();
   const remediationRunner = useMemo(createRemediationActionRunner, []);
 
+  const refreshLeaveViews = () => {
+    qc.invalidateQueries({ queryKey: ['leave', 'requests'] });
+    qc.invalidateQueries({ queryKey: ['leave', 'stats'] });
+    qc.invalidateQueries({ queryKey: ['my-leave-balance'] });
+  };
+
   const createMutation = useMutation({
     mutationFn: (data: any) => leaveApi.create(data),
     onSuccess: () => {
       toast.success('Leave request submitted!');
-      qc.invalidateQueries({ queryKey: ['leave', 'requests'] });
-      qc.invalidateQueries({ queryKey: ['leave', 'stats'] });
-      qc.invalidateQueries({ queryKey: ['my-leave-balance'] });
+      refreshLeaveViews();
       setShowNew(false);
       setForm({ type: 'ANNUAL', startDate: '', endDate: '', reason: '', submissionMode: 'STANDARD' });
     },
@@ -338,9 +308,7 @@ export default function LeavePage() {
     mutationFn: (id: string) => leaveApi.approve(id),
     onSuccess: () => {
       toast.success('Approved!');
-      qc.invalidateQueries({ queryKey: ['leave', 'requests'] });
-      qc.invalidateQueries({ queryKey: ['leave', 'stats'] });
-      qc.invalidateQueries({ queryKey: ['my-leave-balance'] });
+      refreshLeaveViews();
     },
     onError: (err: any) => {
       if (remediation.openFrom(err)) return;
@@ -348,20 +316,38 @@ export default function LeavePage() {
     },
   });
 
+  const closeReject = () => {
+    setRejectingId(null);
+    setRejectingLeave(null);
+    setRejectReason('');
+  };
+
   const rejectMutation = useMutation({
-    mutationFn: (id: string) => leaveApi.reject(id),
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) => leaveApi.reject(id, reason),
     onSuccess: () => {
       toast.success('Rejected');
-      setRejectingId(null);
-      setRejectReason('');
-      qc.invalidateQueries({ queryKey: ['leave', 'requests'] });
-      qc.invalidateQueries({ queryKey: ['leave', 'stats'] });
-      qc.invalidateQueries({ queryKey: ['my-leave-balance'] });
+      closeReject();
+      refreshLeaveViews();
     },
     onError: (err: any) => {
       if (remediation.openFrom(err)) return;
-      setRejectingId(null);
+      closeReject();
       toast.error(err?.message || 'You do not have permission to perform this action.');
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: (id: string) => leaveApi.cancel(id),
+    onSuccess: () => {
+      toast.success('Leave request cancelled');
+      setCancellingLeave(null);
+      refreshLeaveViews();
+      qc.invalidateQueries({ queryKey: ['comp-off-mine'] });
+    },
+    onError: (err: any) => {
+      if (remediation.openFrom(err)) return;
+      setCancellingLeave(null);
+      toast.error(err?.message || 'The request could not be cancelled.');
     },
   });
 
@@ -377,18 +363,26 @@ export default function LeavePage() {
     },
   });
 
-  const handleRejectClick = (id: string) => {
-    setRejectingId(id);
+  const handleRejectClick = (leave: any) => {
+    setRejectingId(leave.id);
+    setRejectingLeave(leave);
     setRejectReason('');
   };
 
   const handleRejectConfirm = () => {
     if (!rejectingId) return;
-    rejectMutation.mutate(rejectingId);
+    rejectMutation.mutate({ id: rejectingId, reason: rejectReason.trim() || undefined });
+  };
+
+  const closeApply = () => {
+    setShowNew(false);
+    setIsHalfDay(false);
+    setHalfDayType('FIRST_HALF');
   };
 
   // Form: computed duration + balance check. Unknown values never become zero.
   const knownBalance = knownNumber(myBalance?.balance);
+  const lowBalance = knownBalance != null && knownBalance <= 2;
   const compOffShortfall =
     form.type === 'COMP_OFF' && formDuration != null && availableCompOff != null && formDuration > 0 && formDuration > availableCompOff;
 
@@ -400,589 +394,641 @@ export default function LeavePage() {
     formDuration > knownBalance;
 
   const leaveErrorView = presentLeaveError(leaveError);
+  const statCount = (value: unknown) => (loadingStats || statsFailed ? null : knownNumber(value));
+  const rejectFirstName = (rejectingLeave?.user?.name ?? '').trim().split(/\s+/)[0] || 'the employee';
+
+  const tabs = isManager
+    ? [
+        { key: 'pending', label: 'Needs action', badge: knownNumber(stats?.pending) },
+        { key: 'all',     label: 'All requests' },
+        { key: 'mine',    label: 'My requests'  },
+      ]
+    : [
+        { key: 'mine', label: 'My requests' },
+      ];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Leave Management</h2>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {(_isAdmin || (user as any)?.isHR === true) && (
-            <button onClick={() => setShowCompOff(true)} className="apex-btn apex-btn-secondary">
-              Grant Comp Off
+    <div className="apex-tickets apex-green-section apex-leave-page min-w-0 space-y-4">
+      <TicketsHero
+        title="Leave"
+        kpiLabel="Leave requests by status"
+        tones={LEAVE_TONE}
+        kpiColumns={4}
+        actions={<>
+          {canGrantCompOff && (
+            <button type="button" onClick={() => setShowCompOff(true)} className="apex-btn-new-ticket">
+              <Plus size={16} strokeWidth={1.8} />Grant comp off
             </button>
           )}
-          <button onClick={() => setShowNew(true)} className="apex-btn-new-ticket">
-            <Plus size={16} />Apply Leave
+          <button type="button" onClick={() => setShowNew(true)} className="apex-btn-new-ticket">
+            <Plus size={16} strokeWidth={1.8} />Apply leave
           </button>
-        </div>
-      </div>
-
-      {/* Stats & Personal Leave Balance */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-        <div className="md:col-span-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {[
-            { label: 'Total',    value: metricText(stats?.total),    color: 'var(--text-primary)' },
-            { label: 'Pending',  value: metricText(stats?.pending),  color: 'var(--color-warning)' },
-            { label: 'Approved', value: metricText(stats?.approved), color: 'var(--color-success)' },
-            { label: 'Rejected', value: metricText(stats?.rejected), color: 'var(--color-danger)' },
-          ].map((s) => (
-            <div key={s.label} className="apex-card min-h-[92px] p-4">
-              <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>{s.label}</p>
-              {loadingStats ? (
-                <div className="mt-3 h-7 w-12 animate-pulse rounded bg-slate-200" aria-label={`Loading ${s.label.toLowerCase()}`} />
-              ) : (
-                <p className="mt-2 text-2xl font-bold tabular-nums" style={{ color: statsFailed ? 'var(--text-tertiary)' : s.color }}>{s.value}</p>
-              )}
-            </div>
-          ))}
-        </div>
-        <div className="md:col-span-1 apex-card p-4 flex flex-col gap-2">
-          <p className="text-xs uppercase tracking-wider font-semibold" style={{ color: 'var(--text-secondary)' }}>My Leave Balance</p>
-          {loadingMyBalance ? (
-            <div className="space-y-1.5 mt-1">
-              {[1,2,3,4].map(i => <div key={i} className="h-3 rounded animate-pulse" style={{ backgroundColor: 'var(--bg-tertiary)' }} />)}
-            </div>
-          ) : myBalanceFailed ? (
-            <div className="mt-1 space-y-2">
-              <p className="text-xs font-semibold" style={{ color: 'var(--color-danger)' }}>Balance unavailable</p>
-              <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>Your balance has not been treated as zero.</p>
-              <button onClick={() => refetchMyBalance()} className="apex-btn apex-btn-secondary w-fit text-xs" disabled={fetchingMyBalance}>
-                {fetchingMyBalance ? 'Retrying…' : 'Retry'}
-              </button>
-            </div>
-          ) : myBalance ? (
-            <div className="space-y-1">
-              {/* Remaining — prominent */}
-              <div className="flex items-end gap-1">
-                <span className={cn("text-3xl font-extrabold leading-none tabular-nums", knownBalance != null && knownBalance <= 2 ? 'text-red-500' : 'text-indigo-500')}>
-                  {metricText(myBalance.balance)}
-                </span>
-                <span className="text-xs text-slate-500 mb-1">days remaining</span>
-              </div>
-              {/* Detail grid */}
-              <div className="grid grid-cols-3 gap-x-2 mt-1.5">
-                <div>
-                  <p className="text-[9px] font-bold uppercase tracking-wide" style={{ color: 'var(--text-tertiary)' }}>Alloc</p>
-                  <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>{metricText(myBalance.allocation)}d</p>
-                </div>
-                <div>
-                  <p className="text-[9px] font-bold uppercase tracking-wide" style={{ color: 'var(--text-tertiary)' }}>Used</p>
-                  <p className="text-xs font-semibold text-emerald-600">{metricText(myBalance.approved)}d</p>
-                </div>
-                <div>
-                  <p className="text-[9px] font-bold uppercase tracking-wide" style={{ color: 'var(--text-tertiary)' }}>Pend</p>
-                  <p className="text-xs font-semibold text-amber-500">{metricText(myBalance.pending)}d</p>
-                </div>
-              </div>
-              {knownBalance != null && knownBalance <= 2 && (
-                <p className="text-[10px] text-red-500 font-semibold flex items-center gap-1 mt-0.5">
-                  <AlertTriangle size={9} /> Low balance
-                </p>
-              )}
-            </div>
-          ) : (
-            <p className="text-xs text-slate-500 mt-2">Balance unavailable</p>
-          )}
-        </div>
-      </div>
+        </>}
+        kpis={[
+          { key: 'ALL', count: statCount(stats?.total) },
+          { key: 'PENDING', count: statCount(stats?.pending) },
+          { key: 'APPROVED', count: statCount(stats?.approved) },
+          { key: 'REJECTED', count: statCount(stats?.rejected) },
+        ]}
+      />
 
       {statsFailed && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+        <div role="status" className="ui-tone-yellow flex flex-wrap items-center justify-between gap-3 rounded-[14px] border px-4 py-3">
           <div>
-            <p className="text-sm font-semibold text-amber-900">Request summary unavailable</p>
-            <p className="text-xs text-amber-800">The dashes above mean the summary could not be loaded; they are not zero counts.</p>
+            <p className="text-[14px] font-semibold">Request summary unavailable</p>
+            <p className="text-[12px]">The dashes above mean the summary could not be loaded; they are not zero counts.</p>
           </div>
-          <button onClick={() => refetchStats()} className="apex-btn apex-btn-secondary text-xs" disabled={fetchingStats}>
+          <button onClick={() => refetchStats()} className={cn(peopleBtn.outline, peopleBtn.small)} disabled={fetchingStats}>
             {fetchingStats ? 'Retrying…' : 'Retry summary'}
           </button>
         </div>
       )}
 
-      {/* Tabs — managers see "Needs Action" first */}
-      <div className="flex items-center gap-1 rounded-lg p-1 w-fit" style={{ backgroundColor: 'var(--bg-tertiary)' }}>
-        {(isManager
-          ? [
-              { key: 'pending', label: 'Needs Action', badge: knownNumber(stats?.pending) },
-              { key: 'all',     label: 'All Requests' },
-              { key: 'mine',    label: 'My Requests'  },
-            ]
-          : [
-              { key: 'mine', label: 'My Requests'  },
-            ]
-        ).map(({ key, label, badge }) => (
-          <button
-            key={key}
-            onClick={() => setTab(key as any)}
-            className={cn('flex items-center gap-1.5 text-xs font-medium px-4 py-1.5 rounded-md transition-colors', tab === key && 'shadow-sm')}
-            style={{
-              backgroundColor: tab === key ? 'var(--surface-card)' : 'transparent',
-              color: tab === key ? 'var(--text-primary)' : 'var(--text-secondary)',
-            }}
-            onMouseEnter={(e) => { if (tab !== key) e.currentTarget.style.color = 'var(--text-primary)'; }}
-            onMouseLeave={(e) => { if (tab !== key) e.currentTarget.style.color = 'var(--text-secondary)'; }}
-          >
-            {label}
-            {badge != null && badge > 0 && (
-              <span
-                className="text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none"
-                style={tab === key
-                  ? { backgroundColor: 'var(--color-warning-bg)', color: 'var(--color-warning)' }
-                  : { backgroundColor: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}
-              >
-                {badge}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      {/* Leave List */}
-      <div className="apex-card overflow-hidden">
-        {isLoading ? (
-          <div className="flex items-center justify-center h-40"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600" /></div>
-        ) : isError ? (
-          <div className="flex min-h-48 flex-col items-center justify-center gap-2 px-6 py-8 text-center" role="alert">
-            <AlertTriangle size={22} style={{ color: 'var(--color-danger)' }} />
-            <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{leaveErrorView.title}</p>
-            <p className="max-w-md text-xs" style={{ color: 'var(--text-secondary)' }}>{leaveErrorView.message}</p>
-            {leaveErrorView.canRetry && (
-              <button onClick={() => refetch()} disabled={isFetching} className="apex-btn apex-btn-secondary mt-2 text-xs disabled:opacity-60">
-                {isFetching ? 'Retrying…' : 'Retry'}
+      {/* My leave balance — one strip under the hero (board 6) */}
+      <section className={cn(sectionCls, 'flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4')} aria-label="My leave balance">
+        <div className="flex min-w-[180px] flex-col gap-0.5">
+          <span className="text-[12px] font-bold text-[var(--text-secondary)]">My leave balance</span>
+          {loadingMyBalance ? (
+            <span className="mt-1 block h-8 w-32 animate-pulse rounded-[8px] bg-[var(--bg-tertiary)]" aria-label="Loading balance" />
+          ) : myBalanceFailed ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[14px] font-semibold text-[var(--color-danger)]">Balance unavailable</span>
+              <span className="text-[12px] text-[var(--text-secondary)]">Your balance has not been treated as zero.</span>
+              <button onClick={() => refetchMyBalance()} className={cn(peopleBtn.outline, peopleBtn.small)} disabled={fetchingMyBalance}>
+                {fetchingMyBalance ? 'Retrying…' : 'Retry'}
               </button>
-            )}
-          </div>
-        ) : Array.isArray(leaves) && leaves.length > 0 ? (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {leaves.map((leave: any) => {
-              const conflicts = getConflicts(leave);
-              const duration: number | null = typeof leave.duration === 'number' ? leave.duration : null;
-              const balanceData = balances[leave.userId];
-              const isLoadingBalance = loadingBalances[leave.userId];
-              const approvalState = checkApprovalAllowed(leave);
-
-              return (
-                <div key={leave.id} className="border-b last:border-0 hover:bg-slate-50/45 dark:hover:bg-slate-800/10 transition-colors">
-                  <div
-                    onClick={() => toggleExpand(leave.id, leave.userId)}
-                    className="flex items-center gap-4 px-5 py-4 cursor-pointer"
-                  >
-                    <div className="w-9 h-9 bg-blue-600 rounded-full flex items-center justify-center flex-shrink-0">
-                      <span className="text-white text-xs font-semibold">{getInitials(leave.user?.name || '')}</span>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{leave.user?.name}</p>
-                        <span className="text-xs text-slate-400">({leave.user?.role?.name || 'Employee'})</span>
-                      </div>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-xs font-semibold text-indigo-650 bg-indigo-50 dark:bg-indigo-950/30 dark:text-indigo-400 px-2 py-0.5 rounded">{leave.type}</span>
-                        {leave.submissionMode === 'EMERGENCY' && <span className="text-xs font-semibold rounded bg-red-50 px-2 py-0.5 text-red-700 dark:bg-red-900/20 dark:text-red-300">Emergency · Annual leave</span>}
-                        {leave.isLateSubmission === true && <span className="text-xs font-semibold rounded bg-amber-50 px-2 py-0.5 text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">Late submission · review required</span>}
-                        {leave.setupStatus === 'POLICY_SETUP_PENDING' && <span className="text-xs font-semibold rounded bg-amber-50 px-2 py-0.5 text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">Policy setup pending</span>}
-                        <span style={{ color: 'var(--border-primary)' }}>·</span>
-                        <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{formatDate(leave.startDate)} – {formatDate(leave.endDate)}</span>
-                        {leave.user?.department && (
-                          <><span style={{ color: 'var(--border-primary)' }}>·</span><span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{leave.user.department.name}</span></>
-                        )}
-                      </div>
-                      {leave.reason && <p className="text-xs mt-1 truncate" style={{ color: 'var(--text-tertiary)' }}>{leave.reason}</p>}
-                    </div>
-                    <div className="flex items-center gap-2 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <span className={cn('text-xs px-2.5 py-1 rounded-full font-medium', LEAVE_STATUS_COLORS[leave.status])}>
-                        {leave.status}
-                      </span>
-                      {approvalState.allowed && (
-                        <div className="flex gap-1.5">
-                          <button
-                            onClick={() => approveMutation.mutate(leave.id)}
-                            disabled={approveMutation.isPending}
-                            className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-green-700 bg-green-50 hover:bg-green-100 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/40 rounded-lg transition-colors disabled:opacity-50"
-                          >
-                            <CheckCircle size={13} /> Approve
-                          </button>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handleRejectClick(leave.id); }}
-                            disabled={rejectMutation.isPending}
-                            className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 rounded-lg transition-colors disabled:opacity-50"
-                          >
-                            <XCircle size={13} /> Reject
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Expandable Details Drawer */}
-                  {expandedId === leave.id && (
-                    <div className="px-14 pb-4 pt-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/10 space-y-3">
-                      {/* 2-column info */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                        <div className="space-y-1.5">
-                          <p className="text-slate-400 font-semibold uppercase tracking-wider text-[10px]">Employment Context</p>
-                          <p><span className="text-slate-500 font-medium">Role:</span> <span className="text-slate-800 dark:text-gray-200 font-semibold">{leave.user?.role?.name ?? 'Employee'}</span></p>
-                          <p><span className="text-slate-500 font-medium">Department:</span> <span className="text-slate-800 dark:text-gray-200 font-semibold">{leave.user?.department?.name ?? 'None'}</span></p>
-                          <p><span className="text-slate-500 font-medium">Reporting TL/Manager:</span> <span className="text-slate-800 dark:text-gray-200 font-semibold">{leave.user?.teamLeadName || leave.user?.reportingManager || 'N/A'}</span></p>
-                        </div>
-                        <div className="space-y-1.5">
-                          <p className="text-slate-400 font-semibold uppercase tracking-wider text-[10px]">Request Details</p>
-                          <p><span className="text-slate-500 font-medium">Duration:</span> <span className="text-slate-800 dark:text-gray-200 font-semibold">{duration === null ? 'Unavailable — calendar setup required' : `${duration} working days`}{duration !== null && leave.isHalfDay && ` (Half-day: ${leave.halfDayType || 'First Half'})`}</span></p>
-                          <p><span className="text-slate-500 font-medium">Reason:</span> <span className="text-slate-800 dark:text-gray-200">{leave.reason}</span></p>
-                          <p data-testid="leave-setup-status" data-setup-status={leave.setupStatus ?? 'LEGACY_UNASSESSED'}><span className="text-slate-500 font-medium">Policy check:</span> <span className="text-slate-800 dark:text-gray-200">{displayLeaveSetupStatus(leave.setupStatus).label}</span></p>
-                          {leave.workflow?.currentApprover && leave.status === 'PENDING' && (
-                            <p data-testid="leave-current-approver"><span className="text-slate-500 font-medium">Current approver:</span> <span className="text-slate-800 dark:text-gray-200 font-semibold">{leave.workflow.currentApprover.name}</span></p>
-                          )}
-                          {leave.workflow?.fallbackReason && (
-                            <p data-testid="leave-fallback-reason"><span className="text-slate-500 font-medium">Routing:</span> <span className="text-slate-800 dark:text-gray-200">{leave.workflow.fallbackReason}</span></p>
-                          )}
-                          {leave.workflow?.reviewStatus === 'LATE_SUBMISSION_REVIEW_REQUIRED' && (
-                            <p><span className="text-slate-500 font-medium">Review:</span> <span className="text-slate-800 dark:text-gray-200">Late submission. Your approver reviews it; no salary deduction or extra workdays apply.</span></p>
-                          )}
-                          {leave.setupStatus === 'POLICY_SETUP_PENDING' && (
-                            <p><span className="text-slate-500 font-medium">Status:</span> <span className="text-slate-800 dark:text-gray-200">Received. Awaiting leave setup by HR/Admin; nothing is deducted until it is settled.</span></p>
-                          )}
-                          {leave.submissionMode === 'EMERGENCY' && leave.reviewDueOn && leave.status === 'PENDING' && (
-                            <p data-testid="leave-review-due"><span className="text-slate-500 font-medium">Review due:</span> <span className="text-slate-800 dark:text-gray-200">{formatDate(leave.reviewDueOn)}</span></p>
-                          )}
-                          {leave.submissionMode === 'EMERGENCY' && <p><span className="text-slate-500 font-medium">Emergency evidence:</span> <span className="text-slate-800 dark:text-gray-200">{leave.evidenceSubmittedAt ? `Submitted ${formatDate(leave.evidenceSubmittedAt)}` : `Due ${leave.evidenceDueOn ? formatDate(leave.evidenceDueOn) : 'after submission'}`}</span></p>}
-                          {leave.status !== 'PENDING' && (
-                            <p><span className="text-slate-500 font-medium">Processed by:</span> <span className="text-slate-800 dark:text-gray-200 font-semibold">{leave.approvedBy || leave.rejectedBy || 'System'}</span></p>
-                          )}
-                        </div>
-                      </div>
-
-                      {leave.submissionMode === 'EMERGENCY' && leave.userId === user?.id && !leave.evidenceSubmittedAt && (
-                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs dark:border-amber-800 dark:bg-amber-900/20">
-                          <label htmlFor={`leave-evidence-${leave.id}`} className="font-semibold text-amber-800 dark:text-amber-300">Upload Emergency Leave evidence</label>
-                          <p className="mt-1 text-amber-700 dark:text-amber-400">PDF, JPG, PNG or WebP, up to 10 MB. Your leave remains protected while review is pending.</p>
-                          <input id={`leave-evidence-${leave.id}`} name="leaveEvidence" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={evidenceMutation.isPending} onChange={(e) => { const file = e.target.files?.[0]; if (file) evidenceMutation.mutate({ id: leave.id, file }); }} className="mt-2 block w-full text-xs" />
-                        </div>
-                      )}
-
-                      {/* Leave Balance Section */}
-                      <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
-                        <p className="text-slate-400 font-semibold uppercase tracking-wider text-[10px] mb-1.5">Leave Balance Decision Support</p>
-                        {isLoadingBalance ? (
-                          <p className="text-xs text-slate-500 animate-pulse">Loading leave balance details...</p>
-                        ) : balanceErrors[leave.userId] ? (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="text-xs text-slate-500">Leave balance unavailable. No zero balance has been assumed.</p>
-                            <button
-                              onClick={() => loadBalance(leave.userId)}
-                              className="apex-btn apex-btn-secondary text-xs"
-                            >
-                              Retry
-                            </button>
-                          </div>
-                        ) : balanceData ? (
-                          <div className="flex items-center gap-6 text-xs bg-white dark:bg-slate-800/40 p-2.5 rounded-lg border border-slate-150 dark:border-slate-800 w-fit">
-                            <div>
-                              <p className="text-slate-405" style={{ color: 'var(--text-secondary)' }}>Quota</p>
-                              <p className="font-bold" style={{ color: 'var(--text-primary)' }}>{balanceData.allocation} days</p>
-                            </div>
-                            <div className="w-px h-6 bg-slate-200 dark:bg-slate-700" />
-                            <div>
-                              <p className="text-slate-405" style={{ color: 'var(--text-secondary)' }}>Approved</p>
-                              <p className="font-bold text-slate-700 dark:text-slate-350">{balanceData.approved} days</p>
-                            </div>
-                            <div className="w-px h-6 bg-slate-200 dark:bg-slate-700" />
-                            <div>
-                              <p className="text-slate-405" style={{ color: 'var(--text-secondary)' }}>Pending</p>
-                              <p className="font-bold text-slate-700 dark:text-slate-350">{balanceData.pending} days</p>
-                            </div>
-                            <div className="w-px h-6 bg-slate-200 dark:bg-slate-700" />
-                            <div>
-                              <p className="text-slate-405" style={{ color: 'var(--text-secondary)' }}>Balance Before</p>
-                              <p className="font-bold" style={{ color: 'var(--text-primary)' }}>{balanceData.balance} days</p>
-                            </div>
-                            <div className="w-px h-6 bg-slate-200 dark:bg-slate-700" />
-                            <div>
-                              <p className="text-slate-405" style={{ color: 'var(--text-secondary)' }}>Balance After Approval</p>
-                              <p className={cn('font-extrabold', duration !== null && balanceData.balance - duration < 0 ? 'text-red-500' : 'text-emerald-500')}>
-                                {duration === null ? 'Unavailable' : `${Math.max(0, balanceData.balance - duration)} days`}
-                              </p>
-                            </div>
-                          </div>
-                        ) : (
-                          <p className="text-xs text-slate-500">Failed to load leave balance.</p>
-                        )}
-                      </div>
-
-                      {/* Conflict / Overlap warning */}
-                      {conflicts.length > 0 && (
-                        <div className="flex items-start gap-1.5 p-2 bg-amber-50 dark:bg-amber-955/20 text-amber-800 dark:text-amber-300 rounded-lg text-xs border border-amber-250/50">
-                          <span className="font-bold">⚠️ Overlap Conflict:</span>
-                          <span>
-                            {conflicts.map((c: any) => c.user?.name).join(', ')} {conflicts.length === 1 ? 'is' : 'are'} also on leave during this period.
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Read-only Explanations */}
-                      {!approvalState.allowed && leave.status === 'PENDING' && (
-                        <div className="flex items-center gap-1.5 text-xs text-slate-450 dark:text-gray-400 font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                          <span>Approval disabled: {approvalState.reason}</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <EmptyState
-            icon="📅"
-            title={tab === 'pending' ? 'No requests need action' : tab === 'mine' ? 'No leave requests found' : 'No requests found'}
-            description={tab === 'pending' ? 'Pending approvals assigned to you will appear here.' : 'Leave requests matching this view will appear here.'}
-            actionLabel={tab === 'mine' ? 'Apply Leave' : undefined}
-            onAction={tab === 'mine' ? () => setShowNew(true) : undefined}
-          />
-        )}
-      </div>
-
-      {/* Authorized comp-off grant is contextual, keeping the request list immediately visible. */}
-      {showCompOff && (_isAdmin || (user as any)?.isHR === true) && (
-        <LeaveModal labelledBy="grant-comp-off-title" onClose={() => setShowCompOff(false)} maxWidth="max-w-lg">
-          <div className="mb-4">
-            <h3 id="grant-comp-off-title" className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>Grant Comp Off</h3>
-            <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>Create a verified manual credit for an eligible employee and source date.</p>
-          </div>
-          <CompOffGrantPanel onClose={() => setShowCompOff(false)} />
-        </LeaveModal>
-      )}
-
-      {/* New Leave Modal */}
-      {showNew && (
-        <LeaveModal labelledBy="apply-leave-title" onClose={() => setShowNew(false)}>
-            <h3 id="apply-leave-title" className="font-bold text-lg mb-1" style={{ color: 'var(--text-primary)' }}>Apply for Leave</h3>
-
-            {/* Balance context */}
-            {myBalance && (
-              <div className="flex items-center gap-2 mb-4 px-3 py-2 rounded-lg text-xs" style={{ backgroundColor: 'var(--bg-tertiary)' }}>
-                <Info size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                <span style={{ color: 'var(--text-secondary)' }}>
-                  You have <strong style={{ color: knownBalance != null && knownBalance <= 2 ? 'var(--color-danger)' : 'var(--accent-text)' }}>{metricText(myBalance.balance)} days</strong> remaining
-                  {knownNumber(myBalance.pending) != null && myBalance.pending > 0 && ` (${myBalance.pending}d pending)`}
-                  {' '}· Allocation: {metricText(myBalance.allocation)}d · Used: {metricText(myBalance.approved)}d
+            </div>
+          ) : myBalance ? (
+            <span className="flex flex-wrap items-baseline gap-1.5">
+              <b className="text-[28px] font-bold leading-9 tabular-nums" style={{ color: lowBalance ? 'var(--color-danger)' : 'var(--accent-text)' }}>
+                {metricText(myBalance.balance)}
+              </b>
+              <span className="text-[14px] text-[var(--text-secondary)]">days remaining</span>
+              {lowBalance && (
+                <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--color-danger)]">
+                  <AlertTriangle size={12} /> Low balance
                 </span>
-              </div>
-            )}
-            {myBalanceFailed && (
-              <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                Leave balance is unavailable. You may still submit; the server will validate your entitlement.
-              </div>
-            )}
-
-            <div className="space-y-4">
-              <div>
-                <label className="apex-label">Leave Type</label>
-                <select value={form.type} onChange={(e) => setForm(f => ({ ...f, type: e.target.value }))} className="apex-select w-full">
-                  {LEAVE_TYPES.map(t => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
-                </select>
-
-                <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--border-secondary)] p-3">
-                  <input type="checkbox" name="emergencySubmission" checked={form.submissionMode === 'EMERGENCY'} onChange={(e) => setForm((f) => ({ ...f, submissionMode: e.target.checked ? 'EMERGENCY' : 'STANDARD', type: e.target.checked ? 'ANNUAL' : f.type }))} className="mt-0.5 rounded" />
-                  <span><strong className="block text-sm" style={{ color: 'var(--text-primary)' }}>Emergency submission</strong><span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Same-day submission is allowed and provisionally protected. TL/Manager approval and HR visibility are still recorded.</span></span>
-                </label>
-
-                {form.type === 'COMP_OFF' && (
-                  <div
-                    className={cn(
-                      'mt-2 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs font-medium',
-                      compOffShortfall
-                        ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400'
-                        : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-400',
-                    )}
-                  >
-                    {compOffShortfall
-                      ? <AlertTriangle size={12} className="mt-0.5 flex-shrink-0" />
-                      : <Info size={12} className="mt-0.5 flex-shrink-0" />}
-                    <span>
-                      {loadingCompOff || fetchingCompOff
-                        ? 'Checking available comp off credits…'
-                        : compOffFailed || availableCompOff == null
-                          ? 'Comp off balance is unavailable. The server will validate your entitlement when you submit.'
-                          : `${availableCompOff} comp off credit${availableCompOff === 1 ? '' : 's'} available.`}
-                      {compOffShortfall
-                        ? ` This request needs ${formDuration}. Comp off is all-or-nothing, so it cannot be part-funded.`
-                        : availableCompOff != null ? ' The soonest-to-expire credits are used first.' : ''}
-                    </span>
-                    {compOffFailed && (
-                      <button type="button" onClick={() => refetchCompOff()} className="ml-auto underline" disabled={fetchingCompOff}>
-                        {fetchingCompOff ? 'Retrying…' : 'Retry'}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="apex-label">Start Date</label>
-                  <input type="date" value={form.startDate} onChange={(e) => setForm(f => ({ ...f, startDate: e.target.value }))} className="apex-input" />
-                </div>
-                <div>
-                  <label className="apex-label">End Date</label>
-                  <input type="date"
-                    value={form.endDate}
-                    min={form.startDate || undefined}
-                    onChange={(e) => setForm(f => ({ ...f, endDate: e.target.value }))}
-                    className="apex-input"
-                  />
-                </div>
-              </div>
-
-              {/* Half-day toggle */}
-              <div className="flex items-center gap-3">
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={isHalfDay}
-                    onChange={(e) => setIsHalfDay(e.target.checked)}
-                    className="rounded"
-                  />
-                  <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Half-day</span>
-                </label>
-                {isHalfDay && (
-                  <div className="relative flex-1">
-                    <select
-                      value={halfDayType}
-                      onChange={(e) => setHalfDayType(e.target.value as 'FIRST_HALF' | 'SECOND_HALF')}
-                      className="apex-select w-full text-sm"
-                    >
-                      <option value="FIRST_HALF">First Half (Morning)</option>
-                      <option value="SECOND_HALF">Second Half (Afternoon)</option>
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              {/* Duration preview */}
-              {durationState === 'loading' && (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                  Calculating working-day duration…
-                </div>
               )}
-
-              {durationState === 'error' && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  Duration is unavailable. It has not been treated as zero; the server will validate the dates on submission.
-                </div>
+            </span>
+          ) : (
+            <span className="text-[14px] text-[var(--text-secondary)]">Balance unavailable</span>
+          )}
+        </div>
+        {[
+          { label: 'Allocated', value: myBalance && !myBalanceFailed ? `${metricText(myBalance.allocation)}d` : '—' },
+          { label: 'Used', value: myBalance && !myBalanceFailed ? `${metricText(myBalance.approved)}d` : '—' },
+          { label: 'Pending', value: myBalance && !myBalanceFailed ? `${metricText(myBalance.pending)}d` : '—' },
+        ].map((item) => (
+          <div key={item.label} className="flex flex-col gap-0.5 border-l border-[var(--border-primary)] pl-6">
+            {loadingMyBalance
+              ? <span className="block h-7 w-12 animate-pulse rounded-[8px] bg-[var(--bg-tertiary)]" />
+              : <b className="text-[20px] font-bold leading-7 tabular-nums text-[var(--accent-text)]">{item.value}</b>}
+            <span className="text-[12px] text-[var(--text-secondary)]">{item.label}</span>
+          </div>
+        ))}
+        <div className="flex flex-col gap-0.5 border-l border-[var(--border-primary)] pl-6">
+          {loadingCompOff ? (
+            <span className="block h-7 w-12 animate-pulse rounded-[8px] bg-[var(--bg-tertiary)]" />
+          ) : compOffFailed || availableCompOff == null ? (
+            <span className="flex items-center gap-2">
+              <b className="text-[20px] font-bold leading-7 text-[var(--text-secondary)]" title="Comp off credits could not be loaded; not treated as zero">—</b>
+              {compOffFailed && (
+                <button type="button" onClick={() => refetchCompOff()} className="text-[12px] font-semibold text-[var(--accent-text)] underline" disabled={fetchingCompOff}>
+                  {fetchingCompOff ? 'Retrying…' : 'Retry'}
+                </button>
               )}
+            </span>
+          ) : (
+            <b className="text-[20px] font-bold leading-7 tabular-nums text-[var(--accent-text)]">{Number(availableCompOff.toFixed(2))}</b>
+          )}
+          <span className="text-[12px] text-[var(--text-secondary)]">Comp off credits</span>
+        </div>
+      </section>
 
-              {formDuration != null && formDuration > 0 && (
-                <div className={cn(
-                  "flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold border",
-                  exceedsBalance
-                    ? "bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-700 dark:text-red-400"
-                    : "bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400"
-                )}>
-                  {exceedsBalance
-                    ? <AlertTriangle size={12} className="flex-shrink-0" />
-                    : <CheckCircle size={12} className="flex-shrink-0" />
-                  }
-                  <span>
-                    This request = <strong>{formDuration} working day{formDuration !== 1 ? 's' : ''}</strong>
-                    {isHalfDay && ' (half-day)'}
-                    {exceedsBalance && ` — exceeds your remaining balance of ${myBalance?.balance ?? 0} days`}
-                    {!exceedsBalance && knownBalance != null && ` · ${knownBalance - formDuration} days remaining after`}
+      {/* Requests — full width (board 6) */}
+      <section className={cn(sectionCls, 'p-5')}>
+        <div role="tablist" aria-label="Leave requests" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[var(--border-primary)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {tabs.map(({ key, label, badge }) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => setTab(key as any)}
+              className={cn(
+                '-mb-px inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-3 text-[14px] font-semibold transition-colors',
+                tab === key
+                  ? 'border-[var(--accent)] text-[var(--accent-text)]'
+                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+              )}
+            >
+              {label}
+              {badge != null && badge > 0 && (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-[var(--border-primary)] bg-[var(--surface-card)] px-1.5 text-[12px] font-bold text-[var(--accent-text)]">
+                  {badge}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-4">
+          {isLoading ? (
+            <div className="space-y-2" aria-label="Loading leave requests">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="flex items-center gap-3 rounded-[14px] border border-[var(--border-primary)] p-3.5">
+                  <span className="h-8 w-8 animate-pulse rounded-full bg-[var(--bg-tertiary)]" />
+                  <span className="flex-1 space-y-2">
+                    <span className="block h-3.5 w-1/3 animate-pulse rounded-[8px] bg-[var(--bg-tertiary)]" />
+                    <span className="block h-3 w-2/3 animate-pulse rounded-[8px] bg-[var(--bg-tertiary)]" />
                   </span>
                 </div>
+              ))}
+            </div>
+          ) : isError ? (
+            <div className="flex min-h-48 flex-col items-center justify-center gap-2 px-6 py-8 text-center" role="alert">
+              <AlertTriangle size={24} style={{ color: 'var(--color-danger)' }} />
+              <p className="text-[16px] font-bold text-[var(--text-primary)]">{leaveErrorView.title}</p>
+              <p className="max-w-md text-[14px] text-[var(--text-secondary)]">{leaveErrorView.message}</p>
+              {leaveErrorView.canRetry && (
+                <button onClick={() => refetch()} disabled={isFetching} className={cn(peopleBtn.outline, 'mt-2')}>
+                  {isFetching ? 'Retrying…' : 'Retry'}
+                </button>
               )}
-
-              <div>
-                <label className="apex-label">Reason</label>
-                <textarea value={form.reason} onChange={(e) => setForm(f => ({ ...f, reason: e.target.value }))} className="apex-textarea" rows={3} placeholder="Brief reason for leave..." />
-              </div>
             </div>
+          ) : Array.isArray(leaves) && leaves.length > 0 ? (
+            <div className="space-y-2">
+              {leaves.map((leave: any) => {
+                const conflicts = getConflicts(leave);
+                const duration: number | null = typeof leave.duration === 'number' ? leave.duration : null;
+                const balanceData = balances[leave.userId];
+                const isLoadingBalance = loadingBalances[leave.userId];
+                const approvalState = checkApprovalAllowed(leave);
+                const open = expandedId === leave.id;
+                const roleName = leave.user?.role?.name ?? null;
 
-            {/* What happens after submission */}
-            <div className="mt-3 px-3 py-2 rounded-lg flex items-start gap-2 text-xs" style={{ backgroundColor: 'var(--bg-tertiary)' }}>
-              <Info size={11} style={{ color: 'var(--text-tertiary)', flexShrink: 0, marginTop: 1 }} />
-              <span style={{ color: 'var(--text-secondary)' }}>
-                {form.submissionMode === 'EMERGENCY' ? <>Emergency Leave is provisionally protected immediately, but your Team Lead or Manager must still decide it and HR can review the evidence.</> : <>The request is routed automatically to your assigned Team Lead, department Team Lead, Manager, another active Manager, or Admin fallback. A late submission is recorded for review without an automatic salary deduction.</>}
-              </span>
-            </div>
+                return (
+                  <div key={leave.id} className={cn('rounded-[14px] border bg-[var(--surface-card)] transition-colors', open ? 'border-[var(--accent-border,#C9D6EA)]' : 'border-[var(--border-primary)]')}>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={open}
+                      onClick={() => toggleExpand(leave.id, leave.userId)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpand(leave.id, leave.userId); }
+                      }}
+                      className="flex cursor-pointer flex-wrap items-center gap-3 px-3.5 py-3 sm:flex-nowrap"
+                    >
+                      <span className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[var(--apex-brand,#18468B)] text-[12px] font-bold text-white">
+                        {getInitials(leave.user?.name || '')}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <b className="text-[14px] text-[var(--text-primary)]">{leave.user?.name}</b>
+                          <RoleBadge role={roleName ?? 'EMPLOYEE'} />
+                          <span className="inline-flex h-6 items-center rounded-full bg-[var(--accent-subtle)] px-2.5 text-[12px] font-semibold text-[var(--text-primary)]">{typeWords(leave.type)}</span>
+                          {leave.submissionMode === 'EMERGENCY' && <Pill tone="red">Emergency · Annual leave</Pill>}
+                          {leave.isLateSubmission === true && <Pill tone="yellow">Late submission · review required</Pill>}
+                          {leave.setupStatus === 'POLICY_SETUP_PENDING' && <Pill tone="yellow">Policy setup pending</Pill>}
+                        </div>
+                        <p className="mt-0.5 truncate text-[12px] text-[var(--text-secondary)]">
+                          {formatDate(leave.startDate)} – {formatDate(leave.endDate)}
+                          {leave.user?.department && <> · {leave.user.department.name}</>}
+                          {leave.reason && <> · {leave.reason}</>}
+                        </p>
+                        {leave.status === 'REJECTED' && leave.rejectionReason && (
+                          <p className="mt-0.5 text-[12px] text-[var(--color-danger)]" data-testid="leave-rejection-reason">
+                            Reason: “{leave.rejectionReason}”{leave.rejectedByName ? ` — ${leave.rejectedByName}` : ''}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-none items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                        <Pill tone={STATUS_TONE[leave.status] ?? 'grey'}>{LEAVE_STATUS_LABELS[leave.status] ?? leave.status}</Pill>
+                        {canCancelOwn(leave) && (
+                          <button
+                            type="button"
+                            onClick={() => setCancellingLeave(leave)}
+                            disabled={cancelMutation.isPending}
+                            className={cn(peopleBtn.danger, peopleBtn.small)}
+                            aria-label="Cancel request"
+                            title="Cancel request"
+                          >
+                            <X size={14} /> Cancel
+                          </button>
+                        )}
+                        {approvalState.allowed && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => approveMutation.mutate(leave.id)}
+                              disabled={approveMutation.isPending}
+                              className={cn(peopleBtn.primary, peopleBtn.small)}
+                            >
+                              <Check size={14} /> Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); handleRejectClick(leave); }}
+                              disabled={rejectMutation.isPending}
+                              className={cn(peopleBtn.danger, peopleBtn.small)}
+                            >
+                              <X size={14} /> Reject
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={open ? 'Hide details' : 'Show details'}
+                          onClick={() => toggleExpand(leave.id, leave.userId)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
+                        >
+                          <ChevronDown size={16} className={cn('transition-transform', open && 'rotate-180')} />
+                        </button>
+                      </div>
+                    </div>
 
-            <div className="flex gap-3 mt-4">
-              <button
-                onClick={() => {
-                  if (form.startDate && form.endDate && form.reason) {
-                    createMutation.mutate({ ...form, isHalfDay, halfDayType: isHalfDay ? halfDayType : undefined });
-                  }
-                }}
-                disabled={createMutation.isPending || !form.startDate || !form.endDate || !form.reason || exceedsBalance || compOffShortfall}
-                className="apex-btn apex-btn-primary flex-1 justify-center py-2.5 disabled:opacity-50"
-              >
-                {createMutation.isPending ? 'Submitting...' : exceedsBalance ? 'Balance Exceeded' : compOffShortfall ? 'Not Enough Comp Off' : 'Submit Request'}
-              </button>
-              <button
-                onClick={() => {
-                  setShowNew(false);
-                  setIsHalfDay(false);
-                  setHalfDayType('FIRST_HALF');
-                }}
-                className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5"
-              >
-                Cancel
-              </button>
+                    {/* Expandable details */}
+                    {open && (
+                      <div className="space-y-3 border-t border-[var(--border-primary)] px-3.5 py-3 text-[12px] text-[var(--text-primary)]">
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                          <div className="space-y-1.5">
+                            <p className={detailLabel}>Employment context</p>
+                            <p><span className="text-[var(--text-secondary)]">Role:</span> <span className="font-semibold">{roleWords(roleName ?? 'EMPLOYEE')}</span></p>
+                            <p><span className="text-[var(--text-secondary)]">Department:</span> <span className="font-semibold">{leave.user?.department?.name ?? 'None'}</span></p>
+                            <p><span className="text-[var(--text-secondary)]">Reporting TL/Manager:</span> <span className="font-semibold">{leave.user?.teamLeadName || leave.user?.reportingManager || 'N/A'}</span></p>
+                          </div>
+                          <div className="space-y-1.5">
+                            <p className={detailLabel}>Request details</p>
+                            <p><span className="text-[var(--text-secondary)]">Duration:</span> <span className="font-semibold">{duration === null ? 'Unavailable — calendar setup required' : `${duration} working days`}{duration !== null && leave.isHalfDay && ` (Half-day: ${leave.halfDayType || 'First Half'})`}</span></p>
+                            <p><span className="text-[var(--text-secondary)]">Reason:</span> <span>{leave.reason}</span></p>
+                            <p data-testid="leave-setup-status" data-setup-status={leave.setupStatus ?? 'LEGACY_UNASSESSED'}><span className="text-[var(--text-secondary)]">Policy check:</span> <span>{displayLeaveSetupStatus(leave.setupStatus).label}</span></p>
+                            {leave.workflow?.currentApprover && leave.status === 'PENDING' && (
+                              <p data-testid="leave-current-approver"><span className="text-[var(--text-secondary)]">Current approver:</span> <span className="font-semibold">{leave.workflow.currentApprover.name}</span></p>
+                            )}
+                            {leave.workflow?.fallbackReason && (
+                              <p data-testid="leave-fallback-reason"><span className="text-[var(--text-secondary)]">Routing:</span> <span>{leave.workflow.fallbackReason}</span></p>
+                            )}
+                            {leave.workflow?.reviewStatus === 'LATE_SUBMISSION_REVIEW_REQUIRED' && (
+                              <p><span className="text-[var(--text-secondary)]">Review:</span> <span>Late submission. Your approver reviews it; no salary deduction or extra workdays apply.</span></p>
+                            )}
+                            {leave.setupStatus === 'POLICY_SETUP_PENDING' && (
+                              <p><span className="text-[var(--text-secondary)]">Status:</span> <span>Received. Awaiting leave setup by HR/Admin; nothing is deducted until it is settled.</span></p>
+                            )}
+                            {leave.submissionMode === 'EMERGENCY' && leave.reviewDueOn && leave.status === 'PENDING' && (
+                              <p data-testid="leave-review-due"><span className="text-[var(--text-secondary)]">Review due:</span> <span>{formatDate(leave.reviewDueOn)}</span></p>
+                            )}
+                            {leave.submissionMode === 'EMERGENCY' && <p><span className="text-[var(--text-secondary)]">Emergency evidence:</span> <span>{leave.evidenceSubmittedAt ? `Submitted ${formatDate(leave.evidenceSubmittedAt)}` : `Due ${leave.evidenceDueOn ? formatDate(leave.evidenceDueOn) : 'after submission'}`}</span></p>}
+                            {leave.status !== 'PENDING' && (
+                              <p><span className="text-[var(--text-secondary)]">Processed by:</span> <span className="font-semibold">{leave.approvedBy || leave.rejectedByName || leave.rejectedBy || 'System'}</span></p>
+                            )}
+                          </div>
+                        </div>
+
+                        {leave.submissionMode === 'EMERGENCY' && leave.userId === user?.id && !leave.evidenceSubmittedAt && (
+                          <div className="ui-tone-yellow rounded-[12px] border p-3">
+                            <label htmlFor={`leave-evidence-${leave.id}`} className="font-semibold">Upload Emergency Leave evidence</label>
+                            <p className="mt-1">PDF, JPG, PNG or WebP, up to 10 MB. Your leave remains protected while review is pending.</p>
+                            <input id={`leave-evidence-${leave.id}`} name="leaveEvidence" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={evidenceMutation.isPending} onChange={(e) => { const file = e.target.files?.[0]; if (file) evidenceMutation.mutate({ id: leave.id, file }); }} className="mt-2 block w-full text-[12px]" />
+                          </div>
+                        )}
+
+                        {/* Leave balance decision support */}
+                        <div className="border-t border-[var(--border-primary)] pt-3">
+                          <p className={cn(detailLabel, 'mb-1.5')}>Leave balance decision support</p>
+                          {isLoadingBalance ? (
+                            <p className="animate-pulse text-[var(--text-secondary)]">Loading leave balance details...</p>
+                          ) : balanceErrors[leave.userId] ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-[var(--text-secondary)]">Leave balance unavailable. No zero balance has been assumed.</p>
+                              <button onClick={() => loadBalance(leave.userId)} className={cn(peopleBtn.outline, peopleBtn.small)}>
+                                Retry
+                              </button>
+                            </div>
+                          ) : balanceData ? (
+                            <div className="flex w-fit flex-wrap items-center gap-x-6 gap-y-2 rounded-[12px] border border-[var(--border-primary)] p-2.5">
+                              {[
+                                ['Quota', `${balanceData.allocation} days`],
+                                ['Approved', `${balanceData.approved} days`],
+                                ['Pending', `${balanceData.pending} days`],
+                                ['Balance Before', `${balanceData.balance} days`],
+                              ].map(([label, value]) => (
+                                <div key={label}>
+                                  <p className="text-[var(--text-secondary)]">{label}</p>
+                                  <p className="font-bold">{value}</p>
+                                </div>
+                              ))}
+                              <div>
+                                <p className="text-[var(--text-secondary)]">Balance After Approval</p>
+                                <p className="font-bold" style={{ color: duration !== null && balanceData.balance - duration < 0 ? 'var(--color-danger)' : 'var(--color-success)' }}>
+                                  {duration === null ? 'Unavailable' : `${Math.max(0, balanceData.balance - duration)} days`}
+                                </p>
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-[var(--text-secondary)]">Failed to load leave balance.</p>
+                          )}
+                        </div>
+
+                        {/* Conflict / Overlap warning */}
+                        {conflicts.length > 0 && (
+                          <div className="ui-tone-yellow flex items-start gap-1.5 rounded-[12px] border p-2">
+                            <AlertTriangle size={14} className="mt-px flex-none" />
+                            <span><b>Overlap conflict:</b> {conflicts.map((c: any) => c.user?.name).join(', ')} {conflicts.length === 1 ? 'is' : 'are'} also on leave during this period.</span>
+                          </div>
+                        )}
+
+                        {/* Read-only explanations */}
+                        {!approvalState.allowed && leave.status === 'PENDING' && (
+                          <div className="flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[var(--text-secondary)]" />
+                            <span>Approval disabled: {approvalState.reason}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-        </LeaveModal>
+          ) : (
+            <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 px-6 py-8 text-center">
+              {tab === 'pending' ? (
+                <>
+                  <CheckCircle size={24} style={{ color: '#2E7D4F' }} aria-hidden="true" />
+                  <b className="text-[16px] text-[var(--text-primary)]">No requests need action</b>
+                </>
+              ) : tab === 'mine' ? (
+                <>
+                  <Plane size={24} className="text-[var(--text-secondary)]" aria-hidden="true" />
+                  <b className="text-[16px] text-[var(--text-primary)]">No leave requests yet</b>
+                  <button type="button" onClick={() => setShowNew(true)} className={peopleBtn.primary}>
+                    <Plus size={16} /> Apply leave
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Plane size={24} className="text-[var(--text-secondary)]" aria-hidden="true" />
+                  <b className="text-[16px] text-[var(--text-primary)]">No requests found</b>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Grant comp off (HR / Admin / Super Admin) — a form: closes only with × or Cancel. */}
+      {showCompOff && canGrantCompOff && (
+        <PeoplePopup
+          title="Grant comp off"
+          icon={<Plus size={18} />}
+          width={480}
+          labelledBy="grant-comp-off-title"
+          dismissPolicy="data-entry"
+          onClose={() => setShowCompOff(false)}
+        >
+          <CompOffGrantPanel onClose={() => setShowCompOff(false)} />
+        </PeoplePopup>
       )}
 
-      {/* Reject Confirmation Modal */}
-      {rejectingId && (
-        <LeaveModal labelledBy="reject-leave-title" onClose={() => { setRejectingId(null); setRejectReason(''); }} maxWidth="max-w-sm">
-            <div className="flex items-center gap-2.5 mb-1">
-              <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: 'var(--color-danger-bg)' }}>
-                <XCircle size={16} style={{ color: 'var(--color-danger)' }} />
-              </div>
-              <h3 id="reject-leave-title" className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>Reject Leave Request</h3>
-            </div>
-            <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>
-              You are about to reject this leave request. This action cannot be undone.
-            </p>
-
-            <div>
-              <label className="apex-label">Rejection Reason <span className="font-normal" style={{ color: 'var(--text-tertiary)' }}>(optional, for your reference)</span></label>
-              <textarea
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                className="apex-textarea"
-                rows={3}
-                placeholder="e.g. Team coverage conflict, insufficient notice..."
-              />
-            </div>
-
-            {/* Backend gap note */}
-            <div className="mt-2 px-3 py-2 rounded-lg flex items-start gap-2 text-xs" style={{ backgroundColor: 'var(--bg-tertiary)' }}>
-              <Info size={11} style={{ color: 'var(--text-tertiary)', flexShrink: 0, marginTop: 1 }} />
-              <span style={{ color: 'var(--text-tertiary)' }}>
-                Rejection reason is for your reference only and is <strong>not currently stored by the system</strong>. Only the rejection status and your name are recorded.
+      {/* Apply for leave — a form: closes only with × or Cancel. */}
+      {showNew && (
+        <PeoplePopup
+          title="Apply for leave"
+          icon={<Plane size={18} />}
+          width={560}
+          labelledBy="apply-leave-title"
+          dismissPolicy="data-entry"
+          busy={createMutation.isPending}
+          onClose={closeApply}
+          footer={<>
+            <button type="button" onClick={closeApply} className={peopleBtn.outline}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (form.startDate && form.endDate && form.reason) {
+                  createMutation.mutate({ ...form, isHalfDay, halfDayType: isHalfDay ? halfDayType : undefined });
+                }
+              }}
+              disabled={createMutation.isPending || !form.startDate || !form.endDate || !form.reason || exceedsBalance || compOffShortfall}
+              className={peopleBtn.primary}
+            >
+              <Send size={16} />
+              {createMutation.isPending ? 'Submitting...' : exceedsBalance ? 'Balance exceeded' : compOffShortfall ? 'Not enough comp off' : 'Submit request'}
+            </button>
+          </>}
+        >
+          {/* Balance context */}
+          {myBalance && (
+            <div className="flex items-center gap-2 rounded-[12px] bg-[var(--bg-tertiary)] px-3 py-2 text-[12px]">
+              <Info size={14} className="flex-none text-[var(--accent-text)]" />
+              <span className="text-[var(--text-secondary)]">
+                You have <strong style={{ color: lowBalance ? 'var(--color-danger)' : 'var(--accent-text)' }}>{metricText(myBalance.balance)} days</strong> remaining
+                {knownNumber(myBalance.pending) != null && myBalance.pending > 0 && ` (${myBalance.pending}d pending)`}
+                {' '}· Allocation: {metricText(myBalance.allocation)}d · Used: {metricText(myBalance.approved)}d
               </span>
             </div>
-
-            <div className="flex gap-3 mt-4">
-              <button
-                onClick={handleRejectConfirm}
-                disabled={rejectMutation.isPending}
-                className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg text-sm font-semibold text-white transition-colors disabled:opacity-50"
-                style={{ backgroundColor: 'var(--color-danger)' }}
-              >
-                {rejectMutation.isPending ? 'Rejecting...' : <><XCircle size={14} /> Confirm Rejection</>}
-              </button>
-              <button
-                onClick={() => { setRejectingId(null); setRejectReason(''); }}
-                disabled={rejectMutation.isPending}
-                className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5"
-              >
-                Cancel
-              </button>
+          )}
+          {myBalanceFailed && (
+            <div className="ui-tone-yellow rounded-[12px] border px-3 py-2 text-[12px]">
+              Leave balance is unavailable. You may still submit; the server will validate your entitlement.
             </div>
-        </LeaveModal>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="leave-type" className={labelCls}>Leave type</label>
+              <Select id="leave-type" value={form.type} onChange={(e) => setForm(f => ({ ...f, type: e.target.value }))} className="w-full" triggerClassName="apex-select w-full">
+                {leaveTypeOptions.map(t =><option key={t} value={t}>{t.replace('_', ' ')}</option>)}
+              </Select>
+            </div>
+            <div className="flex flex-col">
+              <span className={cn(labelCls, 'max-sm:hidden')} aria-hidden="true">&nbsp;</span>
+              <label className="flex min-h-10 cursor-pointer items-center gap-2 text-[14px] text-[var(--text-primary)]">
+                <input type="checkbox" name="emergencySubmission" checked={form.submissionMode === 'EMERGENCY'} onChange={(e) => setForm((f) => ({ ...f, submissionMode: e.target.checked ? 'EMERGENCY' : 'STANDARD', type: e.target.checked ? 'ANNUAL' : f.type }))} className="rounded" />
+                Emergency submission
+              </label>
+            </div>
+          </div>
+          {form.submissionMode === 'EMERGENCY' && (
+            <p className="text-[12px] text-[var(--text-secondary)]">Same-day submission is allowed and provisionally protected. TL/Manager approval and HR visibility are still recorded.</p>
+          )}
+
+          {form.type === 'COMP_OFF' && (
+            <div
+              className={cn(
+                'flex items-start gap-2 rounded-[12px] border px-3 py-2 text-[12px] font-medium',
+                compOffShortfall ? 'ui-tone-red' : 'ui-tone-green',
+              )}
+            >
+              {compOffShortfall
+                ? <AlertTriangle size={12} className="mt-0.5 flex-shrink-0" />
+                : <Info size={12} className="mt-0.5 flex-shrink-0" />}
+              <span>
+                {loadingCompOff || fetchingCompOff
+                  ? 'Checking available comp off credits…'
+                  : compOffFailed || availableCompOff == null
+                    ? 'Comp off balance is unavailable. The server will validate your entitlement when you submit.'
+                    : `${availableCompOff} comp off credit${availableCompOff === 1 ? '' : 's'} available.`}
+                {compOffShortfall
+                  ? ` This request needs ${formDuration}. Comp off is all-or-nothing, so it cannot be part-funded.`
+                  : availableCompOff != null ? ' The soonest-to-expire credits are used first.' : ''}
+              </span>
+              {compOffFailed && (
+                <button type="button" onClick={() => refetchCompOff()} className="ml-auto underline" disabled={fetchingCompOff}>
+                  {fetchingCompOff ? 'Retrying…' : 'Retry'}
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="leave-start" className={labelCls}>Start date *</label>
+              <input id="leave-start" type="date" value={form.startDate} onChange={(e) => setForm(f => ({ ...f, startDate: e.target.value }))} className="apex-input" />
+            </div>
+            <div>
+              <label htmlFor="leave-end" className={labelCls}>End date *</label>
+              <input id="leave-end" type="date"
+                value={form.endDate}
+                min={form.startDate || undefined}
+                onChange={(e) => setForm(f => ({ ...f, endDate: e.target.value }))}
+                className="apex-input"
+              />
+            </div>
+          </div>
+
+          {/* Half-day toggle */}
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex cursor-pointer select-none items-center gap-2">
+              <input
+                type="checkbox"
+                checked={isHalfDay}
+                onChange={(e) => setIsHalfDay(e.target.checked)}
+                className="rounded"
+              />
+              <span className="text-[14px] text-[var(--text-primary)]">Half day</span>
+            </label>
+            {isHalfDay && (
+              <div className="relative min-w-[200px] flex-1">
+                <Select
+                  aria-label="Which half"
+                  value={halfDayType}
+                  onChange={(e) => setHalfDayType(e.target.value as 'FIRST_HALF' | 'SECOND_HALF')}
+                  className="w-full"
+                  triggerClassName="apex-select w-full text-[14px]"
+                >
+                  <option value="FIRST_HALF">First Half (Morning)</option>
+                  <option value="SECOND_HALF">Second Half (Afternoon)</option>
+                </Select>
+              </div>
+            )}
+          </div>
+
+          {/* Duration preview */}
+          {durationState === 'loading' && (
+            <div className="rounded-[12px] border border-[var(--border-primary)] bg-[var(--bg-tertiary)] px-3 py-2 text-[12px] text-[var(--text-secondary)]">
+              Calculating working-day duration…
+            </div>
+          )}
+
+          {durationState === 'error' && (
+            <div className="ui-tone-yellow rounded-[12px] border px-3 py-2 text-[12px]">
+              Duration is unavailable. It has not been treated as zero; the server will validate the dates on submission.
+            </div>
+          )}
+
+          {formDuration != null && formDuration > 0 && (
+            <div className={cn('flex items-center gap-2 rounded-[12px] border px-3 py-2 text-[12px] font-semibold', exceedsBalance ? 'ui-tone-red' : 'ui-tone-green')}>
+              {exceedsBalance
+                ? <AlertTriangle size={12} className="flex-shrink-0" />
+                : <CheckCircle size={12} className="flex-shrink-0" />
+              }
+              <span>
+                This request = <strong>{formDuration} working day{formDuration !== 1 ? 's' : ''}</strong>
+                {isHalfDay && ' (half-day)'}
+                {exceedsBalance && ` — exceeds your remaining balance of ${myBalance?.balance ?? 0} days`}
+                {!exceedsBalance && knownBalance != null && ` · ${knownBalance - formDuration} days remaining after`}
+              </span>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="leave-reason" className={labelCls}>Reason *</label>
+            <textarea id="leave-reason" value={form.reason} onChange={(e) => setForm(f => ({ ...f, reason: e.target.value }))} className="apex-textarea" rows={3} placeholder="Brief reason for leave..." />
+          </div>
+
+          {/* What happens after submission */}
+          <p className="text-[12px] text-[var(--text-secondary)]">
+            {form.submissionMode === 'EMERGENCY' ? <>Emergency Leave is provisionally protected immediately, but your Team Lead or Manager must still decide it and HR can review the evidence.</> : form.type === 'COMP_OFF' ? <>Goes to your Team Lead, then your Manager (straight to the Manager if there is no Team Lead). HR gets a record once approved.</> : <>The request is routed automatically to your assigned Team Lead, department Team Lead, Manager, another active Manager, or Admin fallback. A late submission is recorded for review without an automatic salary deduction.</>}
+          </p>
+        </PeoplePopup>
+      )}
+
+      {/* Reject — a form with an optional reason: closes only with × or Cancel. */}
+      {rejectingId && (
+        <PeoplePopup
+          title="Reject leave request?"
+          icon={<XCircle size={18} style={{ color: 'var(--color-danger)' }} />}
+          width={440}
+          labelledBy="reject-leave-title"
+          dismissPolicy="data-entry"
+          busy={rejectMutation.isPending}
+          onClose={closeReject}
+          footer={<>
+            <button type="button" onClick={closeReject} disabled={rejectMutation.isPending} className={peopleBtn.outline}>
+              Cancel
+            </button>
+            <button type="button" onClick={handleRejectConfirm} disabled={rejectMutation.isPending} className={peopleBtn.danger}>
+              <X size={16} /> {rejectMutation.isPending ? 'Rejecting...' : 'Reject'}
+            </button>
+          </>}
+        >
+          <p className="text-[14px] text-[var(--text-primary)]">
+            {rejectingLeave
+              ? <>Reject <b>{rejectingLeave.user?.name ?? 'this employee'}</b>’s {typeWords(rejectingLeave.type).toLowerCase()} leave {formatDate(rejectingLeave.startDate) === formatDate(rejectingLeave.endDate) ? 'on' : 'for'} {dateRange(rejectingLeave.startDate, rejectingLeave.endDate)}? This cannot be undone.</>
+              : <>You are about to reject this leave request. This cannot be undone.</>}
+          </p>
+          <div>
+            <label htmlFor="leave-reject-reason" className={labelCls}>Reason (optional, shown to {rejectFirstName})</label>
+            <textarea
+              id="leave-reject-reason"
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              maxLength={REJECTION_REASON_MAX}
+              className="apex-textarea"
+              rows={3}
+              placeholder="Why it is rejected"
+            />
+          </div>
+        </PeoplePopup>
+      )}
+
+      {/* Cancel your own Pending request — a confirmation: Escape keeps the request. */}
+      {cancellingLeave && (
+        <PeoplePopup
+          title="Cancel this leave request?"
+          icon={<X size={18} style={{ color: 'var(--color-danger)' }} />}
+          width={420}
+          labelledBy="cancel-leave-title"
+          dismissPolicy="confirmation"
+          busy={cancelMutation.isPending}
+          onClose={() => setCancellingLeave(null)}
+          footer={<>
+            <button type="button" onClick={() => setCancellingLeave(null)} disabled={cancelMutation.isPending} className={peopleBtn.outline}>
+              Keep request
+            </button>
+            <button type="button" onClick={() => cancelMutation.mutate(cancellingLeave.id)} disabled={cancelMutation.isPending} className={peopleBtn.danger}>
+              <X size={16} /> {cancelMutation.isPending ? 'Cancelling...' : 'Cancel request'}
+            </button>
+          </>}
+        >
+          <p className="text-[14px] text-[var(--text-primary)]">
+            Cancel your {typeWords(cancellingLeave.type).toLowerCase()} leave request for <b>{dateRange(cancellingLeave.startDate, cancellingLeave.endDate)}</b>? It is taken off your manager’s list and your pending days go back.
+          </p>
+        </PeoplePopup>
       )}
       <RemediationDialog {...remediation.dialogProps} runAction={remediationRunner} />
     </div>

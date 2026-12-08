@@ -2,7 +2,6 @@ import { TVAService } from '../../src/common/services/tva.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { OverdueAlertsService } from '../../src/modules/platform/automation/overdue-alerts.service';
 import { AiCronService } from '../../src/modules/ai/ai.cron.service';
-import { AnalyticsService } from '../../src/modules/platform/analytics/analytics.service';
 import { LeaveAccessService } from '../../src/common/services/leave-access.service';
 import { TicketTimingService } from '../../src/common/services/ticket-timing.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -15,9 +14,7 @@ import { CompanyDateService } from '../../src/common/services/company-date.servi
 describe('TVA-005, 006, 007: SLA Authority Consolidation', () => {
   let overdueAlerts: OverdueAlertsService;
   const mockNotifications = { sendNotification: jest.fn().mockResolvedValue({}) };
-  let aiCronService: AiCronService;
-  let analyticsService: AnalyticsService;
-
+  let aiCronService: AiCronService;
   const mockPrisma = {
     ticket: {
       findMany: jest.fn(),
@@ -59,9 +56,7 @@ describe('TVA-005, 006, 007: SLA Authority Consolidation', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         { provide: TVAService, useValue: { now: () => new Date(), companyTimezone: () => 'Asia/Kolkata', companyNow: () => new Date(), companyDayStart: () => new Date(), formatZoned: () => 'mock', companyDayEnd: () => new Date(), elapsedSeconds: () => 0 } },
-        AiCronService,
-        AnalyticsService,
-        { provide: PrismaService, useValue: mockPrisma },
+        AiCronService,        { provide: PrismaService, useValue: mockPrisma },
         { provide: EmailService, useValue: mockEmail },
         { provide: TicketTimingService, useValue: mockTicketTiming },
         { provide: ConfigService, useValue: { get: jest.fn() } },
@@ -81,15 +76,13 @@ describe('TVA-005, 006, 007: SLA Authority Consolidation', () => {
       {} as any,
       {} as any,
     );
-    aiCronService = module.get<AiCronService>(AiCronService);
-    analyticsService = module.get<AnalyticsService>(AnalyticsService);
-  });
+    aiCronService = module.get<AiCronService>(AiCronService);  });
 
   afterEach(() => {
     jest.clearAllMocks();
   });
 
-  it('proves dashboard/tickets = automation = digest = analytics SLA logic', async () => {
+  it('proves dashboard/tickets = automation = digest SLA logic', async () => {
     const tickets = [
       { id: 't1', status: 'OPEN', priority: 'HIGH', assignedToId: 'u1' },
       { id: 't2', status: 'IN_PROGRESS', priority: 'LOW', assignedToId: 'u1' },
@@ -100,25 +93,19 @@ describe('TVA-005, 006, 007: SLA Authority Consolidation', () => {
     // Mock TicketTimingService to say t1 is overdue and t2 is not
     mockTicketTiming.getTimingState.mockImplementation((ticket: any) => {
       return { isOverdue: ticket.id === 't1', dueAt: new Date() };
-    });
-
-    // 1. Analytics
-    const analyticsRes = await analyticsService.getManagerMetrics({ id: 'u1' });
-    expect(analyticsRes.overdueTickets).toBe(1);
-
-    // 2. AI Digest — email send is disabled (in-app only), so the digest's
+    });    // 1. AI Digest — email send is disabled (in-app only), so the digest's
     // overdue count is observable only through its summary log line.
     const digestLog = jest.spyOn((aiCronService as any).logger, 'log');
     await aiCronService.sendDailyDigest();
     expect(digestLog).toHaveBeenCalledWith(expect.stringContaining('Overdue: 1,'));
     expect(mockEmail.sendEmail).not.toHaveBeenCalled();
 
-    // 3. Overdue alerts
+    // 2. Overdue alerts
     await overdueAlerts.checkOverdueTickets();
     // One alert for t1, none for t2
     expect(mockNotifications.sendNotification).toHaveBeenCalledTimes(1);
 
-    // All three services used the same `getTimingState` output!
+    // Both services used the same `getTimingState` output!
     expect(mockTicketTiming.getTimingState).toHaveBeenCalled();
   });
 });

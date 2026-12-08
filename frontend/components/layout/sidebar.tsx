@@ -9,19 +9,16 @@ import { cn } from '@apex/shared-utilities';
 import { useQuery } from '@tanstack/react-query';
 import { workdayApi } from '@/lib/api';
 import {
-  LayoutDashboard, Ticket, Kanban, FolderKanban, CalendarOff,
-  Users, Building2, BarChart3, LogOut, Settings,
-  Activity, ArrowRight, ChevronDown, Handshake,
+  LayoutDashboard, Ticket, Kanban, FolderKanban,
+  Users, Building2, LogOut, Settings,
+  Activity, ChevronDown, Handshake,
   CalendarCheck,
   PanelLeftClose, PanelLeftOpen, X,
   Package,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { UserAvatar } from '@apex/shared-ui/components/user-avatar';
-import { motion } from 'motion/react';
 import { markDeliberateSignOut } from '@/lib/return-path';
-import { useInsightsAccess } from '@/components/insights/use-insights-access';
-import { insightsNavItem } from '@/components/insights/insights-nav';
 import { useHrAccess } from '@/components/hr-management/use-hr-access';
 import { HR_BASE, hrManagementNavItem, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
 
@@ -33,7 +30,7 @@ function SidebarSkeleton() {
       <div className="p-5" style={{ borderBottom: '1px solid rgba(30,41,59,0.5)' }}>
         <div className="flex items-center gap-3">
           <div
-            className="w-9 h-9 rounded-xl flex-shrink-0"
+            className="w-9 h-9 rounded-[12px] flex-shrink-0"
             style={{ background: 'linear-gradient(135deg, #1e40af 0%, #4f46e5 100%)' }}
           />
           <div className="space-y-1.5">
@@ -46,12 +43,12 @@ function SidebarSkeleton() {
       <nav className="flex-1 p-3 space-y-2">
         <div className="h-2.5 w-10 bg-slate-800 rounded mx-3 mb-3 animate-pulse" />
         {[1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="h-9 rounded-xl bg-slate-800 animate-pulse" style={{ animationDelay: `${i * 60}ms` }} />
+          <div key={i} className="h-9 rounded-[12px] bg-slate-800 animate-pulse" style={{ animationDelay: `${i * 60}ms` }} />
         ))}
       </nav>
       {/* Bottom user area */}
       <div className="p-3" style={{ borderTop: '1px solid rgba(30,41,59,0.5)' }}>
-        <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-slate-800/60">
+        <div className="flex items-center gap-3 px-3 py-2.5 rounded-[12px] bg-slate-800/60">
           <div className="w-8 h-8 rounded-full bg-slate-700 animate-pulse flex-shrink-0" />
           <div className="flex-1 space-y-1.5">
             <div className="h-3 w-24 bg-slate-700 rounded animate-pulse" />
@@ -74,24 +71,18 @@ const BASE_NAV = [
   // departments here; admins have Departments in the Admin section.
   { href: '/departments', label: 'Departments', icon: Building2       },
   { href: '/attendance', label: 'My Attendance', icon: CalendarCheck  },
-  { href: '/leave',     label: 'Leave',          icon: CalendarOff     },
 ];
 
-const TEAMLEAD_NAV  = [
-  { href: '/team', label: 'My Team', icon: Users },
-];
-const MANAGER_NAV   = [
-  { href: '/analytics',        label: 'Analytics',         icon: BarChart3    },
-  { href: '/attendance/admin', label: 'Attendance Console', icon: CalendarCheck },
-];
+// My Team is removed from the menu (owner, 7 Dec 2026).
+// Departments is its own item right below Users & Roles for admins (owner, 7 Dec 2026), no
+// longer a branch under it. Managers and HR keep it in the main group.
 const ADMIN_NAV     = [
   { href: '/users',       label: 'Users & Roles',  icon: Users     },
-  { href: '/departments', label: 'Departments',     icon: Building2 },
+  { href: '/departments', label: 'Departments',    icon: Building2 },
   { href: '/assets',      label: 'Inventory Management', icon: Package  },
 ];
 
 const SETTINGS_NAV  = [{ href: '/settings', label: 'Settings',      icon: Settings  }];
-const ACTIVITY_NAV  = [{ href: '/admin/activity', label: 'Activity Log', icon: Activity }];
 
 // Below Tailwind's md breakpoint (768px). False on the server and first render.
 function useIsPhone(): boolean {
@@ -142,16 +133,12 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
     enabled: !!user,
   });
   const workStatus = (workdayData as any)?.session?.status ?? 'OFFLINE';
-  // Insights: one Main-section item for anyone whose role may open at least one tab.
-  const insightsItem = insightsNavItem(useInsightsAccess().data);
+  // The footer profile card opens your own profile in Settings (owner, 7 Dec), not the Users & Roles record.
+  const profileHref = '/settings?tab=profile';
   // HR Management and My assets: shown only when their feature switches are on
   // (GET /hr-analytics/access). Off, unknown or failed: the sidebar is as before.
   const hrAccess = useHrAccess().data;
   const hrItem = hrManagementNavItem(hrAccess);
-  // The footer identity is a shortcut to the signed-in person's complete
-  // Users & Roles record. Keep the personal dashboard as a safe hydration
-  // fallback only until the user id is available.
-  const profileHref = user?.id ? `/users/${user.id}/profile` : '/profile';
 
   const handleLogout = () => {
     if (['WORKING', 'ON_BREAK', 'IDLE'].includes(workStatus)) {
@@ -228,7 +215,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   const isSuperAdmin = role === 'SUPER_ADMIN';
   const isAdmin      = role === 'ADMIN' || isSuperAdmin;
   const isManager    = role === 'MANAGER' || isAdmin;
-  const isTeamLead   = role === 'TEAM_LEAD' || isManager;
   // isHR is a separate boolean flag on the user, not a role — same pattern already
   // used on the team/leave/users pages ((user as any)?.isHR).
   const isHR         = Boolean((user as any)?.isHR);
@@ -242,14 +228,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   const scopedMainNav = BASE_NAV.filter((item) => item.href !== '/departments' || showScopedDepartments);
   // My assets switched on: My attendance moves from Main to Self-service. Off: Main is unchanged.
   const { main: mainNav, selfService: selfServiceNav } = splitSelfService(scopedMainNav, hrAccess);
-  // analytics.hrManagement on: My Team, Analytics, Attendance Console, Inventory
-  // Management and Insights leave the sidebar (their URLs redirect). Off: unchanged.
-  const teamNav       = withoutRetired(TEAMLEAD_NAV, hrAccess);
-  const managerNav    = withoutRetired(MANAGER_NAV, hrAccess);
+  // analytics.hrManagement on: Inventory Management leaves the Admin section (its URL redirects). Off: unchanged.
   const adminNav      = withoutRetired(ADMIN_NAV, hrAccess);
-  const mainExtra     = insightsItem ? withoutRetired([insightsItem], hrAccess) : [];
-  const showTeam      = isTeamLead && teamNav.length > 0;
-  const showReports   = isTeamLead && managerNav.length > 0;
   const showAdminSect = isAdmin;
 
   // Workspace module switcher (HRMS / Sales CRM) — separate "rooms" from the main
@@ -273,17 +253,19 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // ── Intern-style animated nav button ──────────────────────────────────────
   function NavItem({ href, label, icon: Icon }: { href: string; label: string; icon: any }) {
     // HR Management lives under /analytics/hr; there the ticket "Analytics" item is not the current page.
-    const active = pathname === href || (pathname.startsWith(href + '/') && !(href === '/analytics' && pathname.startsWith(HR_BASE)));
+    const active = pathname === href
+      || (pathname.startsWith(href + '/') && !(href === '/analytics' && pathname.startsWith(HR_BASE)))
+      || (href === '/attendance' && pathname.startsWith('/leave'));
 
+    // Blue & white design: the selected page is a white rounded strip with navy
+    // text; other items are light text on the navy rail.
     if (collapsed) {
       return (
-        <Link href={href} title={label}>
+        <Link href={href} title={label} aria-current={active ? 'page' : undefined}>
           <div
             className={cn(
-              'flex items-center justify-center py-2.5 rounded-xl transition-colors cursor-pointer border',
-              active
-                ? 'bg-blue-600/15 text-blue-400 border-blue-900/40 shadow-inner'
-                : 'text-slate-500 hover:bg-slate-900 hover:text-slate-100 border-transparent',
+              'flex items-center justify-center py-2.5 rounded-[12px] transition-colors cursor-pointer',
+              active ? 'bg-[var(--apex-nav-active-bg,#FFFFFF)] text-[var(--apex-nav-active-text,#0A1B42)]' : 'text-white/70 hover:bg-white/10 hover:text-white',
             )}
           >
             <Icon size={18} className="flex-shrink-0" />
@@ -293,63 +275,25 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
     }
 
     return (
-      <Link href={href}>
-        <motion.div
-          whileHover="hover"
-          initial="initial"
+      <Link href={href} aria-current={active ? 'page' : undefined}>
+        <div
           className={cn(
-            'group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer overflow-hidden',
-            active
-              ? 'bg-blue-600/15 text-blue-400 border border-blue-900/40 shadow-inner'
-              : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100 border border-transparent',
+            'flex items-center gap-3 h-10 px-3 rounded-[12px] text-[14px] transition-colors cursor-pointer',
+            active ? 'bg-[var(--apex-nav-active-bg,#FFFFFF)] text-[var(--apex-nav-active-text,#0A1B42)] font-bold' : 'text-white/85 font-medium hover:bg-white/10 hover:text-white',
           )}
         >
-          {/* Sliding ArrowRight on hover */}
-          <motion.span
-            variants={{
-              initial: { x: -12, opacity: 0, width: 0 },
-              hover: { x: 0, opacity: 1, width: 'auto' },
-            }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="flex-shrink-0 overflow-hidden"
-          >
-            <ArrowRight
-              size={14}
-              className={active ? 'text-blue-400' : 'text-slate-400'}
-            />
-          </motion.span>
-
-          <Icon
-            size={18}
-            className={cn(
-              'flex-shrink-0 transition-colors',
-              active ? 'text-blue-400' : 'text-slate-500 group-hover:text-slate-300',
-            )}
-          />
-
-          {/* Label with skew on hover */}
-          <motion.span
-            variants={{
-              initial: { skewX: 0, color: active ? '#60a5fa' : '#94a3b8' },
-              hover: { skewX: -6, color: '#307cf6' },
-            }}
-            transition={{ duration: 0.18 }}
-            className="flex-1 leading-none"
-          >
-            {label}
-          </motion.span>
-        </motion.div>
+          <Icon size={18} strokeWidth={1.8} className="flex-shrink-0" />
+          <span className="flex-1 leading-none">{label}</span>
+        </div>
       </Link>
     );
   }
 
+  // Groups are separated by a thin divider line instead of a text label. The
+  // first group ("Main") needs no divider above it.
   function SectionLabel({ children }: { children: React.ReactNode }) {
-    if (collapsed) return null;
-    return (
-      <p className="font-mono text-[10px] uppercase tracking-widest text-slate-500 px-3 mb-1 mt-4">
-        {children}
-      </p>
-    );
+    if (children === 'Main') return null;
+    return <div role="separator" aria-label={String(children)} className="my-2.5 mx-1.5 h-px" style={{ background: 'rgba(255,255,255,0.16)' }} />;
   }
 
   return (
@@ -374,7 +318,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
           : 'max-md:-translate-x-full max-md:invisible max-md:[transition:transform_300ms_ease-in,visibility_0s_300ms]',
         collapsed ? 'md:w-20' : 'md:w-64',
       )}
-      style={{ backgroundColor: '#0B1220', borderRight: '1px solid rgba(30,41,59,0.5)' }}
+      style={{ backgroundColor: 'var(--apex-sidebar, #0A1B42)' }}
     >
       {/* Logo / workspace switcher / tuck-expand control — everything here stays
           inside the sidebar's own bounds, no absolute edge positioning. */}
@@ -385,21 +329,18 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
             type="button"
             onClick={onMobileClose}
             aria-label="Close navigation menu"
-            className="w-9 h-9 rounded-xl flex items-center justify-center border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300"
+            className="w-9 h-9 rounded-[12px] flex items-center justify-center border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300"
           >
             <X size={16} />
           </button>
         </div>
       )}
-      <div className="p-5 relative" style={{ borderBottom: '1px solid rgba(30,41,59,0.5)' }} ref={moduleMenuRef}>
+      <div className={cn('relative', collapsed ? 'p-4' : 'px-3.5 pt-4 pb-2.5')} ref={moduleMenuRef}>
         {collapsed ? (
           <div className="flex flex-col items-center gap-3">
             <Link href="/dashboard" title="Apex OS Home">
-              <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center"
-                style={{ background: 'linear-gradient(135deg, #1e40af 0%, #4f46e5 100%)' }}
-              >
-                <span className="text-white font-bold text-lg">A</span>
+              <div className="w-10 h-10 rounded-[12px] flex items-center justify-center bg-[#FFFFFF]">
+                <span className="text-[var(--apex-ink,#0A1B42)] font-extrabold text-xl">A</span>
               </div>
             </Link>
             <button
@@ -407,24 +348,21 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
               onClick={() => setCollapsed(false)}
               aria-label="Expand sidebar"
               title="Expand sidebar"
-              className="w-8 h-8 rounded-xl flex items-center justify-center border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300 transition-colors"
+              className="w-8 h-8 rounded-[12px] flex items-center justify-center border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300 transition-colors"
             >
               <PanelLeftOpen size={16} />
             </button>
           </div>
         ) : (
           <>
-            <div className="flex items-center gap-2">
-              <Link href="/dashboard" className="flex items-center gap-3 flex-1 min-w-0">
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-                  style={{ background: 'linear-gradient(135deg, #1e40af 0%, #4f46e5 100%)' }}
-                >
-                  <span className="text-white font-bold text-lg">A</span>
+            <div className="flex items-center gap-2 rounded-[14px] p-2" style={{ background: 'rgba(255,255,255,0.06)' }}>
+              <Link href="/dashboard" className="flex items-center gap-2.5 flex-1 min-w-0">
+                <div className="w-10 h-10 rounded-[12px] flex items-center justify-center flex-shrink-0 bg-[#FFFFFF]">
+                  <span className="text-[var(--apex-ink,#0A1B42)] font-extrabold text-xl">A</span>
                 </div>
                 <div className="min-w-0">
-                  <p className="font-bold text-white text-base leading-none truncate">APEX OS</p>
-                  <p className="text-[10px] text-slate-500 mt-0.5 font-mono uppercase tracking-widest truncate">Enterprise Execution OS</p>
+                  <p className="font-bold text-white text-[14px] leading-tight truncate">Apex OS</p>
+                  <p className="text-xs text-white/70 leading-tight truncate">Enterprise Execution OS</p>
                 </div>
               </Link>
 
@@ -434,10 +372,10 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
               {showModuleSwitcher && (
                 <button
                   onClick={() => setShowModuleMenu((v) => !v)}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-slate-800/60 transition-colors flex-shrink-0"
+                  className="w-8 h-8 flex items-center justify-center rounded-[12px] text-white/70 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0"
                   title="Switch workspace"
                 >
-                  <ChevronDown size={14} className={cn('transition-transform', showModuleMenu && 'rotate-180')} />
+                  <ChevronDown size={16} className={cn('transition-transform', showModuleMenu && 'rotate-180')} />
                 </button>
               )}
 
@@ -446,7 +384,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
                 onClick={() => setCollapsed(true)}
                 aria-label="Tuck sidebar"
                 title="Tuck sidebar"
-                className="w-8 h-8 rounded-xl flex items-center justify-center border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300 transition-colors flex-shrink-0"
+                className="w-8 h-8 rounded-[12px] flex items-center justify-center text-white/70 hover:bg-white/10 hover:text-white transition-colors flex-shrink-0"
               >
                 <PanelLeftClose size={16} />
               </button>
@@ -454,10 +392,10 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
 
             {showModuleSwitcher && showModuleMenu && (
               <div
-                className="absolute left-5 right-5 top-[68px] z-50 rounded-xl overflow-hidden"
-                style={{ backgroundColor: '#141C2E', border: '1px solid rgba(30,41,59,0.9)', boxShadow: '0 16px 32px rgba(0,0,0,0.5)' }}
+                className="absolute left-3.5 right-3.5 top-[76px] z-50 rounded-[14px] overflow-hidden"
+                style={{ backgroundColor: 'var(--apex-sidebar, #0A1B42)', border: '1px solid rgba(255,255,255,0.16)', boxShadow: '0 16px 32px rgba(0,11,43,0.5)' }}
               >
-                <p className="px-3 pt-2.5 pb-1.5 text-[10px] font-mono uppercase tracking-widest text-slate-500">Workspaces</p>
+                <p className="px-3 pt-2.5 pb-1.5 text-[12px] font-bold uppercase tracking-[0.06em] text-white/70">Workspaces</p>
                 <div className="p-1.5 pt-0 space-y-0.5">
                   {moduleItems.map((item) => {
                     const active = pathname === item.href || pathname.startsWith(item.href + '/');
@@ -465,7 +403,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
                       <button
                         key={item.href}
                         onClick={() => { setShowModuleMenu(false); router.push(item.href); }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-sm transition-colors hover:bg-slate-800/70"
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[12px] text-left text-[14px] transition-colors hover:bg-white/10"
                         style={{ color: active ? '#60a5fa' : '#cbd5e1' }}
                       >
                         <item.icon size={15} className="flex-shrink-0" style={{ color: active ? '#60a5fa' : '#64748b' }} />
@@ -481,25 +419,16 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
+      <nav className="flex-1 px-3.5 py-1.5 space-y-0.5 overflow-y-auto">
         <SectionLabel>Main</SectionLabel>
 
-        {[...mainNav, ...mainExtra].map((item) => <NavItem key={item.href} {...item} />)}
+        {mainNav.map((item) => <NavItem key={item.href} {...item} />)}
 
-        {/* Team — team leads and above */}
-        {showTeam && (
-          <>
-            <SectionLabel>Team</SectionLabel>
-            {teamNav.map((item) => <NavItem key={item.href} {...item} />)}
-          </>
-        )}
-
-        {/* Analytics — team leads and above; HR Management also for the HR flag, when switched on */}
-        {(showReports || hrItem) && (
+        {/* HR Management — only when its feature switch is on */}
+        {hrItem && (
           <>
             <SectionLabel>Analytics</SectionLabel>
-            {hrItem && <NavItem key={hrItem.href} {...hrItem} />}
-            {showReports && managerNav.map((item) => <NavItem key={item.href} {...item} />)}
+            <NavItem key={hrItem.href} {...hrItem} />
           </>
         )}
 
@@ -528,30 +457,24 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
           </>
         )}
 
-        {/* Activity Log — team leads and above */}
-        {isTeamLead && (
-          <>
-            <SectionLabel>Workday</SectionLabel>
-            {ACTIVITY_NAV.map((item) => <NavItem key={item.href} {...item} />)}
-          </>
-        )}
+        {/* Activity Log moved into Settings (owner, 2026-11-26): Organization › Activity log
+            for Admin / Super Admin / Manager, Team › Activity log for Team Lead. */}
 
         {/* Settings — everyone */}
-        <div className="mt-3 pt-2" style={{ borderTop: '1px solid rgba(30,41,59,0.5)' }}>
-          {SETTINGS_NAV.map((item) => <NavItem key={item.href} {...item} />)}
-        </div>
+        <div className="my-2.5 mx-1.5 h-px" style={{ background: 'rgba(255,255,255,0.16)' }} />
+        {SETTINGS_NAV.map((item) => <NavItem key={item.href} {...item} />)}
       </nav>
 
       {/* Footer area */}
-      <div className="p-3 space-y-2.5" style={{ borderTop: '1px solid rgba(30,41,59,0.5)' }}>
+      <div className="px-3.5 pt-3 pb-4">
         {/* User profile card */}
         {collapsed ? (
           <div className="flex flex-col items-center gap-2">
             <button
               type="button"
               onClick={() => router.push(profileHref)}
-              title="Open my Users & Roles profile"
-              aria-label="Open my Users & Roles profile"
+              title="Open my profile settings"
+              aria-label="Open my profile settings"
               className="rounded-full transition-opacity hover:opacity-80"
             >
               <UserAvatar name={user?.name ?? 'U'} avatar={user?.avatar} photoUrl={(user as any)?.photoUrl} size="sm" />
@@ -567,17 +490,18 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
             </button>
           </div>
         ) : (
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={() => router.push(profileHref)} title="Open my Users & Roles profile"
-              className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-slate-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
+          <div className="flex items-center gap-1 rounded-[14px] p-1.5" style={{ background: 'rgba(255,255,255,0.06)' }}>
+            <button type="button" onClick={() => router.push(profileHref)} title="Open my profile settings"
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[12px] px-2 py-1.5 text-left transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
               <UserAvatar name={user?.name ?? 'U'} avatar={user?.avatar} photoUrl={(user as any)?.photoUrl} size="sm" />
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold text-white truncate">{user?.name}</p>
+                <p className="text-[14px] font-semibold text-white truncate leading-tight">{user?.name}</p>
+                {role && <p className="text-xs text-white/70 truncate leading-tight">{role.split('_').map((w: string) => w.charAt(0) + w.slice(1).toLowerCase()).join(' ')}</p>}
               </div>
             </button>
             <button
               onClick={handleLogout}
-              className="text-slate-500 hover:text-red-400 transition-colors flex-shrink-0"
+              className="w-8 h-8 rounded-[12px] flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0"
               title="Logout"
             >
               <LogOut size={16} />

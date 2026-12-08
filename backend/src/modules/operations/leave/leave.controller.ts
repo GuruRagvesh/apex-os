@@ -13,6 +13,7 @@ import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { LeaveType } from '@prisma/client';
 import { CreateLeaveRequestDto } from './dto/create-leave-request.dto';
+import { RejectLeaveRequestDto } from './dto/reject-leave-request.dto';
 
 @ApiTags('Leave')
 @ApiBearerAuth()
@@ -73,8 +74,8 @@ export class LeaveController {
   }
 
   @Patch(':id/reject')
-  reject(@Param('id') id: string, @CurrentUser() user: any) {
-    return this.leaveService.reject(id, user.id, user);
+  reject(@Param('id') id: string, @Body() body: RejectLeaveRequestDto, @CurrentUser() user: any) {
+    return this.leaveService.reject(id, user.id, user, body?.reason);
   }
 
   /** Emergency Leave evidence (Phase 3): append-only, private, never replaced. */

@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { classifyCrmError, type RequirementDocument, type RequirementNote, type RequirementActivity, type RequirementTrainerMapping } from "@apex/sales-crm-shared";
@@ -84,9 +85,9 @@ export function RequirementActivityDialog({ requirementId, onClose, onSaved }: {
       {errorNotice(serverError)}
       <RequirementField id="requirement-activity-type" label="Type" required>
         {(field) => (
-          <select {...field} data-autofocus className={ui["ui-select"]} value={activityType} onChange={(e) => setActivityType(e.target.value)} disabled={saving}>
+          <Select id={field.id} aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} data-autofocus className="w-full" triggerClassName={ui["ui-select"]} value={activityType} onChange={(e) => setActivityType(e.target.value)} disabled={saving}>
             {MANUAL_ACTIVITY_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
+          </Select>
         )}
       </RequirementField>
       <RequirementField id="requirement-activity-comment" label="What happened" required error={error}>
@@ -119,9 +120,9 @@ export function RequirementDocumentLinkDialog({ requirementId, onClose, onSaved 
       {errorNotice(serverError)}
       <RequirementField id="requirement-doc-category" label="Category" required>
         {(field) => (
-          <select {...field} data-autofocus className={ui["ui-select"]} value={category} onChange={(e) => setCategory(e.target.value)} disabled={saving}>
+          <Select id={field.id} aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} data-autofocus className="w-full" triggerClassName={ui["ui-select"]} value={category} onChange={(e) => setCategory(e.target.value)} disabled={saving}>
             {DOCUMENT_CATEGORIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
+          </Select>
         )}
       </RequirementField>
       <RequirementField id="requirement-doc-name" label="Document name" required error={errors.fileName}>

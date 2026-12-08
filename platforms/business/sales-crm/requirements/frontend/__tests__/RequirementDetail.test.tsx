@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import RequirementDetail from "../screens/RequirementDetail";
 import { MANAGER_ACTIONS, SOURCER_ACTIONS, T0, makeDetail, makeMatch, renderWithQuery, requirementsApi, serverError } from "./test-utils";
+import { chooseOption } from "@/__tests__/helpers/select-helpers";
 
 const mockApi = requirementsApi();
 const mockTrainersApi = { options: jest.fn(async () => []) };
@@ -103,7 +104,7 @@ describe("RequirementDetail: stale edits (D12-12)", () => {
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     const dialog = screen.getByRole("dialog", { name: "Edit requirement" });
     expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeDisabled();
-    await user.selectOptions(within(dialog).getByLabelText(/^Priority/), "Low");
+    chooseOption(within(dialog).getByLabelText(/^Priority/), "Low");
     await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(mockApi.update).toHaveBeenCalledTimes(1));
     expect(mockApi.update).toHaveBeenCalledWith("r1", { priority: "Low", expectedUpdatedAt: T0 });

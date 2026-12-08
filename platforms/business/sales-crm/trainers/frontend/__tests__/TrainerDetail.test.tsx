@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import TrainerDetail from "../screens/TrainerDetail";
 import { SOURCING_ACTIONS, VIEWER_ACTIONS, makeDetail, renderWithQuery, serverError, trainerApi } from "./test-utils";
+import { chooseOption } from "@/__tests__/helpers/select-helpers";
 
 const mockApi = trainerApi();
 let mockActions: string[] = SOURCING_ACTIONS;
@@ -243,7 +244,7 @@ describe("TrainerDetail: activity, feedback and document links", () => {
     await user.click(screen.getByRole("tab", { name: /Documents/ }));
     await user.click(screen.getByRole("button", { name: /Add document link/ }));
     const dialog = screen.getByRole("dialog", { name: "Add document link" });
-    await user.selectOptions(within(dialog).getByLabelText(/Category/), "CERTIFICATE");
+    chooseOption(within(dialog).getByLabelText(/Category/), "Certificate"); // CERTIFICATE
     await user.type(within(dialog).getByLabelText(/Document name/), "AWS cert");
     await user.type(within(dialog).getByLabelText(/Web address/), "ftp://files.test/aws");
     await user.click(within(dialog).getByRole("button", { name: "Add link" }));
@@ -280,7 +281,7 @@ describe("TrainerDetail: stale edits (D13-16)", () => {
     await user.click(await screen.findByRole("button", { name: /Edit/ }));
     const dialog = screen.getByRole("dialog", { name: "Edit trainer" });
     expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeDisabled();
-    await user.selectOptions(within(dialog).getByLabelText(/Availability/), "ON_LEAVE");
+    chooseOption(within(dialog).getByLabelText(/Availability/), "On leave"); // ON_LEAVE
     await user.clear(within(dialog).getByLabelText(/^Technologies/));
     await user.type(within(dialog).getByLabelText(/^Technologies/), "Java, Go");
     await user.click(within(dialog).getByRole("button", { name: "Save changes" }));

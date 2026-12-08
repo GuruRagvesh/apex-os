@@ -44,6 +44,7 @@ import {
   type Tone,
 } from './import-presentation';
 import { pollWhileHealthy } from '@apex/shared-auth';
+import { BackButton } from '@apex/shared-ui';
 import { ManualRecoveryForm } from './ManualRecoveryForm';
 import { getConsoleAccess, getRoster, type RosterRow } from './console-api';
 import { formatTime, presentStatus } from './attendance-status';
@@ -250,16 +251,13 @@ export function ImportWorkspace({
             </p>
           </div>
           {section !== 'HOME' && (
-            <button
-              type="button"
+            <BackButton
+              to="all options"
               onClick={() => {
                 setSection('HOME');
                 setError(null);
               }}
-              className="apex-text-muted text-sm underline underline-offset-2"
-            >
-              ← All options
-            </button>
+            />
           )}
         </header>
       )}

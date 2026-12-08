@@ -38,6 +38,19 @@ import {
   deriveLeaveSubmissionMode,
 } from '../../../common/lifecycle-domain';
 import { UserSetupIssuesService } from '../../core/users/user-setup-issues.service';
+import { LEAVE_REJECTION_REASON_MAX } from './dto/reject-leave-request.dto';
+
+/** Trimmed rejection reason, or null when none was given. Capped again behind the DTO. */
+export function normalizeRejectionReason(reason: unknown): string | null {
+  if (reason == null) return null;
+  if (typeof reason !== 'string') throw new BadRequestException('reason must be text');
+  const trimmed = reason.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > LEAVE_REJECTION_REASON_MAX) {
+    throw new BadRequestException(`reason must be ${LEAVE_REJECTION_REASON_MAX} characters or fewer`);
+  }
+  return trimmed;
+}
 import { ROLES } from '../../../shared/constants/roles';
 
 /** Emergency evidence and TL/Manager review are both due on this scheduled working day. */
@@ -162,8 +175,14 @@ export class LeaveService {
       if (!(error instanceof LeaveCalendarUnresolvedError)) throw error;
       duration = null;
     }
+    // Who rejected it, by name, so the employee sees "Reason: … — <name>".
+    const rejectedByName = item.rejectedBy
+      ? (await this.prisma.user.findUnique({ where: { id: item.rejectedBy }, select: { name: true } }).catch(() => null))?.name ?? null
+      : null;
     return {
       ...item,
+      rejectionReason: item.rejectionReason ?? null,
+      rejectedByName,
       duration,
       durationUnavailable: duration === null,
       viewerCanApprove: await this.viewerCanApprove(user, item),
@@ -279,6 +298,21 @@ export class LeaveService {
       // fundingBucket is a legacy CASUAL/SICK database enum. New annual-pool
       // requests deliberately leave it null; bucketOf() derives ANNUAL from
       // the request type while old rows remain readable.
+    }
+
+    // Comp off needs a full day (540 min) of unexpired overtime credit.
+    if (leaveType === LeaveType.COMP_OFF) {
+      const today = this.tva.companyDateOnly(this.tva.now());
+      const credit = await this.prisma.compOffCredit.aggregate({
+        where: { employeeId: userId, status: 'AVAILABLE', expiresAt: { gte: today } },
+        _sum: { remainingMinutes: true },
+      });
+      if ((credit._sum.remainingMinutes ?? 0) < 540) {
+        throw new BadRequestException({
+          message: 'Comp off is available once your overtime adds up to one full day (9 hours).',
+          code: 'COMP_OFF_NOT_EARNED',
+        });
+      }
     }
 
     let halfDaySession: HalfDaySession | null = null;
@@ -488,6 +522,20 @@ export class LeaveService {
     // ── Phase 3 routed request: exactly one approver acts ─────────────────
     if (raw.routingSnapshotId) {
       await this.assertRoutedApprover(raw, approverId);
+      // Comp off, Team Lead step: the request moves on to the Manager.
+      if (raw.type === LeaveType.COMP_OFF && this.routing) {
+        const fresh = await this.prisma.leaveRequest.findUnique({ where: { id }, select: { routingSnapshotId: true } });
+        const snapshot = fresh?.routingSnapshotId
+          ? await this.prisma.routingSnapshot.findUnique({ where: { id: fresh.routingSnapshotId } })
+          : null;
+        if (this.routing.isTeamLeadStep(raw.type, snapshot)) {
+          const moved = await this.routing.advanceToManager(id, approverId);
+          if (moved) {
+            await this.notifyCompOffTeamLeadStep(raw, moved);
+            return this.prisma.leaveRequest.findUnique({ where: { id } });
+          }
+        }
+      }
       const { leave: updated, settlement } = await this.leaveSettlement.settleAndApprove({
         leaveId: id,
         approverId,
@@ -503,6 +551,7 @@ export class LeaveService {
       }).catch(() => {});
       this.gateway.emitLeaveStatusChanged(id, 'APPROVED', raw.userId);
       await this.notifyDecision(raw, 'APPROVED', settlement);
+      if (raw.type === LeaveType.COMP_OFF) await this.notifyHrOfCompOff(raw, approverId);
       return updated;
     }
 
@@ -527,6 +576,58 @@ export class LeaveService {
     return updated;
   }
 
+  /** Comp off: the Team Lead approved; the Manager now decides. */
+  private async notifyCompOffTeamLeadStep(leave: any, moved: { route: { approverId: string | null }; employeeName: string; teamLeadName: string }) {
+    const startStr = new Date(leave.startDate).toISOString().split('T')[0];
+    try {
+      if (moved.route.approverId) {
+        await this.notificationEventService.sendNotification(moved.route.approverId, 'teamLeaveApply', {
+          title: `Comp off to approve: ${moved.employeeName}`,
+          message: `${moved.teamLeadName} approved ${moved.employeeName}'s comp off (${startStr}). It now needs your approval.`,
+          type: NotificationType.INFO,
+          link: '/leave',
+          entityId: leave.id,
+          entityType: 'LEAVE',
+        });
+      }
+      await this.notificationEventService.sendNotification(leave.userId, 'leaveApproved', {
+        title: 'Comp off approved by your Team Lead',
+        message: `${moved.teamLeadName} approved your comp off (${startStr}). It now goes to your Manager.`,
+        type: NotificationType.INFO,
+        link: '/leave',
+        entityId: leave.id,
+        entityType: 'LEAVE',
+      });
+    } catch (_e) { /* never blocks the approval */ }
+  }
+
+  /**
+   * Comp off: once the final approver (the Manager) approves, HR is told for
+   * its records. HR does not approve again; the employee is notified too.
+   */
+  private async notifyHrOfCompOff(leave: any, approverId: string) {
+    try {
+      const startStr = new Date(leave.startDate).toISOString().split('T')[0];
+      const endStr = new Date(leave.endDate).toISOString().split('T')[0];
+      const approver = await this.prisma.user.findUnique({ where: { id: approverId }, select: { name: true } });
+      const hr = await this.prisma.user.findMany({
+        where: { isActive: true, isHR: true, isSystemAccount: false, id: { notIn: [leave.userId, approverId] } },
+        select: { id: true },
+      });
+      for (const h of hr) {
+        await this.notificationEventService.sendNotification(h.id, 'leaveApproved', {
+          title: `Comp off approved: ${leave.user?.name ?? 'Employee'}`,
+          message: `${approver?.name ?? 'Their Manager'} approved ${leave.user?.name ?? 'an employee'}'s comp off (${startStr === endStr ? startStr : `${startStr} to ${endStr}`}).`,
+          type: NotificationType.INFO,
+          link: '/leave',
+          entityId: leave.id,
+          entityType: 'LEAVE',
+          dedupeKey: `comp-off-hr-record:${leave.id}:${h.id}`,
+        });
+      }
+    } catch (_e) { /* a record notice never blocks the approval */ }
+  }
+
   private async notifyDecision(leave: any, outcome: 'APPROVED' | 'REJECTED', settlement: any | null) {
     const startStr = new Date(leave.startDate).toISOString().split('T')[0];
     const endStr = new Date(leave.endDate).toISOString().split('T')[0];
@@ -547,7 +648,7 @@ export class LeaveService {
         outcome === 'APPROVED' ? 'leaveApproved' : 'leaveRejected',
         {
           title: outcome === 'APPROVED' ? 'Leave request approved' : 'Leave request rejected',
-          message: `Your ${leave.type} leave (${startStr} to ${endStr}) has been ${outcome === 'APPROVED' ? 'approved' : 'rejected'}.${funding}`,
+          message: `Your ${leave.type} leave (${startStr} to ${endStr}) has been ${outcome === 'APPROVED' ? 'approved' : 'rejected'}.${funding}${outcome === 'REJECTED' && leave.rejectionReason ? ` Reason: “${leave.rejectionReason}”` : ''}`,
           type: outcome === 'APPROVED' ? NotificationType.SUCCESS : NotificationType.WARNING,
           link: '/leave',
           entityId: leave.id,
@@ -627,7 +728,8 @@ export class LeaveService {
     throw new ForbiddenException('This leave request has already completed its approval chain');
   }
 
-  async reject(id: string, rejectorId: string, user?: any) {
+  async reject(id: string, rejectorId: string, user?: any, reason?: unknown) {
+    const rejectionReason = normalizeRejectionReason(reason);
     const include = { user: { select: { id: true, name: true, email: true, role: true, departmentId: true } } };
     const raw = await this.prisma.leaveRequest.findUnique({ where: { id }, include });
     if (!raw) throw new NotFoundException();
@@ -648,14 +750,14 @@ export class LeaveService {
     // committed while this request was being read.
     const changed = await this.prisma.leaveRequest.updateMany({
       where: { id, status: LeaveStatus.PENDING },
-      data: { status: LeaveStatus.REJECTED, rejectedBy: rejectorId, rejectedAt: this.tva.now() },
+      data: { status: LeaveStatus.REJECTED, rejectedBy: rejectorId, rejectedAt: this.tva.now(), rejectionReason },
     });
     if (changed.count !== 1) throw new ForbiddenException('Only pending leave requests can be processed');
     const updated = await this.prisma.leaveRequest.findUnique({ where: { id } });
 
     this.eventLogger.log({ actorId: rejectorId, entityType: 'LeaveRequest', entityId: id, action: OperationalAction.LEAVE_REJECTED, fromState: 'PENDING', toState: 'REJECTED' }).catch(() => {});
     this.gateway.emitLeaveStatusChanged(id, 'REJECTED', raw.userId);
-    await this.notifyDecision(raw, 'REJECTED', null);
+    await this.notifyDecision({ ...raw, rejectionReason }, 'REJECTED', null);
     return updated;
   }
 

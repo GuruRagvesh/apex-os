@@ -400,11 +400,22 @@ export class AssetsService {
     return this.personAllocations(requester, userId, true);
   }
 
+  /**
+   * Who may read a person's assets on their profile: the person, Admin, Super Admin,
+   * or HR (decision 9, 27 Nov). HR is the isHR flag on the account, not a role, so it
+   * is read from the database like assertCanRegister does.
+   */
+  async assertCanReadPersonAssets(requester: any, userId: string, message: string) {
+    if (requester?.id && requester.id === userId) return;
+    if (['ADMIN', 'SUPER_ADMIN'].includes(requester?.role?.name ?? requester?.role)) return;
+    const row = requester?.id
+      ? await this.prisma.user.findUnique({ where: { id: requester.id }, select: { isActive: true, isHR: true } })
+      : null;
+    if (!row?.isActive || !row.isHR) throw new ForbiddenException(message);
+  }
+
   private async personAllocations(requester: any, userId: string, returned: boolean) {
-    const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(requester?.role?.name ?? requester?.role);
-    if (!isAdmin && requester?.id !== userId) {
-      throw new ForbiddenException('You can only view assets assigned to your own profile.');
-    }
+    await this.assertCanReadPersonAssets(requester, userId, 'You can only view assets assigned to your own profile.');
     const employee = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, employeeId: true, name: true, email: true } });
     if (!employee) throw new NotFoundException('Employee not found.');
     const [users, allocations] = await Promise.all([

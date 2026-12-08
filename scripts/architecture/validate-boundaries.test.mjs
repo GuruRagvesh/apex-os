@@ -2398,7 +2398,6 @@ assertContract('the legacy auth-store consumer set only shrinks by compartmental
   const DEPARTED = {
     'frontend/app/(dashboard)/profile/page.tsx': '@apex/core-users-profiles/screens/',
     'frontend/app/(dashboard)/(platform)/users/[id]/profile/page.tsx': '@apex/core-users-profiles/screens/',
-    'frontend/app/(dashboard)/analytics/page.tsx': '@apex/intelligence-analytics',
     'frontend/app/(dashboard)/(platform)/departments/page.tsx': '@apex/core-organization-departments/screens/',
     'frontend/app/(dashboard)/(platform)/departments/[id]/page.tsx': '@apex/core-organization-departments/screens/',
     'frontend/app/(dashboard)/calendar/page.tsx': '@apex/workforce-calendar',
@@ -3171,15 +3170,15 @@ export default AnalyticsScreen;
 
 // 169. External code cannot reach Analytics internals.
 testCase(
-  'rejects external code importing Intelligence Analytics internals',
+  'rejects external code importing Intelligence Dashboard internals',
   (root) => {
-    write(root, 'platforms/intelligence/analytics/overview/index.ts', `export const X = 1;
+    write(root, 'platforms/intelligence/dashboard/overview/index.ts', `export const X = 1;
 `);
     write(
       root,
       'platforms/core/users/profiles/frontend/screens/UserProfileScreen.tsx',
-      `import { CategoryChart } from '@apex/intelligence-analytics/frontend/components/category-chart';
-export default CategoryChart;
+      `import { HeroKpis } from '@apex/intelligence-dashboard/frontend/components/HeroKpis';
+export default HeroKpis;
 `,
     );
   },
@@ -3188,14 +3187,14 @@ export default CategoryChart;
 
 // 170. ...by dynamic import() too.
 testCase(
-  'detects dynamic import() of Intelligence Analytics internals',
+  'detects dynamic import() of Intelligence Dashboard internals',
   (root) => {
-    write(root, 'platforms/intelligence/analytics/overview/index.ts', `export const X = 1;
+    write(root, 'platforms/intelligence/dashboard/overview/index.ts', `export const X = 1;
 `);
     write(
       root,
-      'platforms/intelligence/dashboard/overview/frontend/screens/DashboardScreen.tsx',
-      `export const load = () => import('@apex/intelligence-analytics/frontend/index');
+      'platforms/core/users/profiles/frontend/screens/ProfileScreen.tsx',
+      `export const load = () => import('@apex/intelligence-dashboard/frontend/index');
 `,
     );
   },
@@ -3204,14 +3203,14 @@ testCase(
 
 // 171. ...and by require().
 testCase(
-  'detects require() of Intelligence Analytics internals',
+  'detects require() of Intelligence Dashboard internals',
   (root) => {
-    write(root, 'platforms/intelligence/analytics/overview/index.ts', `export const X = 1;
+    write(root, 'platforms/intelligence/dashboard/overview/index.ts', `export const X = 1;
 `);
     write(
       root,
       'platforms/core/users/change-requests/frontend/screens/ApprovalsScreen.tsx',
-      `const S = require('@apex/intelligence-analytics/frontend/screens/AnalyticsScreen');
+      `const S = require('@apex/intelligence-dashboard/frontend/screens/DashboardScreen');
 export default S;
 `,
     );
@@ -3324,14 +3323,14 @@ export default function S() { return [cn, Skeleton]; }
 
 // 178. shared/ must not import Analytics.
 testCase(
-  'rejects a shared module importing Intelligence Analytics',
+  'rejects a shared module importing Intelligence Dashboard',
   (root) => {
-    write(root, 'platforms/intelligence/analytics/overview/index.ts', `export const X = 1;
+    write(root, 'platforms/intelligence/dashboard/overview/index.ts', `export const X = 1;
 `);
     write(
       root,
       'shared/ui/frontend/components/kpi-capsule.tsx',
-      `import { X } from '@apex/intelligence-analytics';
+      `import { X } from '@apex/intelligence-dashboard';
 export const A = X;
 `,
     );
@@ -3528,13 +3527,13 @@ export default DepartmentsService;
 testCase(
   'rejects Core Organization Departments importing another platform internals',
   (root) => {
-    write(root, 'platforms/intelligence/analytics/overview/index.ts', `export const X = 1;
+    write(root, 'platforms/intelligence/dashboard/overview/index.ts', `export const X = 1;
 `);
     write(
       root,
       'platforms/core/organization/departments/frontend/screens/DepartmentDetailScreen.tsx',
-      `import { AnalyticsScreen } from '@apex/intelligence-analytics/frontend/screens/AnalyticsScreen';
-export default AnalyticsScreen;
+      `import { DashboardScreen } from '@apex/intelligence-dashboard/frontend/screens/DashboardScreen';
+export default DashboardScreen;
 `,
     );
   },
@@ -5262,109 +5261,7 @@ assertContract('all three core/users components stay separately bounded', () => 
   return problems;
 });
 
-const ANALYTICS = 'platforms/intelligence/analytics/overview/frontend/screens/AnalyticsScreen.tsx';
-
-assertContract('the analytics screen reads auth through the Core Identity boundary', () => {
-  const raw = readRepo(ANALYTICS);
-  if (raw === null) return [`${ANALYTICS} is missing`];
-  const src = codeOf(raw);
-  const problems = [];
-  if (!src.includes("from '@apex/core-identity'")) {
-    problems.push('does not consume @apex/core-identity');
-  }
-  if (src.includes('@/store/auth.store')) problems.push('still imports the legacy auth store');
-  // Import-path change only: the destructure must be untouched, and hasHydrated
-  // in particular - reading it before hydration is what logged users out once.
-  if (!src.includes('const { user, hasHydrated } = useAuthStore();')) {
-    problems.push('the useAuthStore destructure changed - it must remain { user, hasHydrated }');
-  }
-  return problems;
-});
-
-assertContract('the analytics charts moved with their only consumer', () => {
-  const problems = [];
-  const CHARTS = [
-    'platforms/intelligence/analytics/overview/frontend/components/category-chart.tsx',
-    'platforms/intelligence/analytics/overview/frontend/components/ticket-trend-chart.tsx',
-  ];
-  for (const chart of CHARTS) {
-    const raw = readRepo(chart);
-    if (raw === null) {
-      problems.push(`${chart} is missing`);
-      continue;
-    }
-    const src = codeOf(raw);
-    // They were pure presentational charts and must stay that way: no API, no
-    // store, no legacy path. That is why this component's debt is 1, not 3.
-    for (const forbidden of ['@/lib/', '@/store/', '@/components/', '@apex/core-identity']) {
-      if (src.includes(forbidden)) problems.push(`${chart} must not import ${forbidden}`);
-    }
-  }
-  // Nothing outside this component may still reference the old chart location.
-  for (const f of repoSources()) {
-    if (f === 'scripts/architecture/validate-boundaries.test.mjs') continue;
-    const src = codeOf(readRepo(f) ?? '');
-    for (const stale of ['@/components/dashboard/category-chart', '@/components/dashboard/ticket-trend-chart']) {
-      if (src.includes(stale)) problems.push(`${f} imports ${stale} from its old legacy path`);
-    }
-  }
-  return problems;
-});
-
-assertContract('the analytics screen stays read-only', () => {
-  // Its role checks gate which tabs and panels render. Because the screen
-  // declares no mutation, none of them can authorize an action - a property
-  // worth keeping true, since a future mutation here would need its own review.
-  const raw = readRepo(ANALYTICS);
-  if (raw === null) return [`${ANALYTICS} is missing`];
-  const src = codeOf(raw);
-  const problems = [];
-  for (const forbidden of ['useMutation', 'mutationFn', 'invalidateQueries']) {
-    if (src.includes(forbidden)) problems.push(`analytics is read-only; found ${forbidden}`);
-  }
-  // The three access expressions must survive the move verbatim.
-  const GATES = [
-    "const isManagerPlus = ['MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(roleName);",
-    "const isAdminPlus   = ['ADMIN', 'SUPER_ADMIN'].includes(roleName);",
-    "const canAccess     = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(roleName);",
-  ];
-  for (const g of GATES) {
-    if (!src.includes(g)) problems.push(`view gate changed - missing: ${g}`);
-  }
-  return problems;
-});
-
-assertContract('the Analytics barrel publishes exactly one screen', () => {
-  const raw = readRepo('platforms/intelligence/analytics/overview/frontend/index.ts');
-  if (raw === null) return ['platforms/intelligence/analytics/overview/frontend/index.ts is missing'];
-  const src = codeOf(raw);
-  const problems = [];
-  if (!src.includes('AnalyticsScreen')) problems.push('the frontend barrel does not export AnalyticsScreen');
-  for (const internal of ['CategoryChart', 'TicketTrendChart', 'category-chart', 'ticket-trend-chart']) {
-    if (src.includes(internal)) problems.push(`the barrel must not publish ${internal}`);
-  }
-  const exportCount = (src.match(/^export /gm) ?? []).length;
-  if (exportCount !== 1) problems.push(`expected 1 export, found ${exportCount}`);
-  return problems;
-});
-
-assertContract('the /analytics route is a thin adapter', () => {
-  const ROUTE = 'frontend/app/(dashboard)/analytics/page.tsx';
-  const raw = readRepo(ROUTE);
-  if (raw === null) return [`${ROUTE} is missing - the route must survive as an adapter`];
-  const src = codeOf(raw);
-  const problems = [];
-  if (!src.includes("from '@apex/intelligence-analytics'")) {
-    problems.push('the route does not consume the Analytics public entry');
-  }
-  if (src.includes('@apex/intelligence-analytics/frontend')) {
-    problems.push('the route reaches into Analytics internals');
-  }
-  for (const forbidden of ['@/lib/api', 'useQuery', 'useAuthStore', 'recharts', 'useState']) {
-    if (src.includes(forbidden)) problems.push(`the adapter must not contain: ${forbidden}`);
-  }
-  return problems;
-});
+// The company Analytics page and its five contracts were removed on 2026-12-05.
 
 // stat-card's "must stay in place" assertion was retired with the file itself.
 // Its purpose — stopping an unconsumed file being absorbed into analytics on
@@ -5405,27 +5302,33 @@ assertContract('the department authorization gate is unchanged', () => {
   // HR may open Departments for their OWN departments (the API scopes the
   // list) to manage teams. Every department setting -- create, rename, delete,
   // members, Department Head -- stays behind `isAdmin`, pinned below.
+  //
+  // Departments redesign (canvas page 20, 2026-11-30): the gates are the same
+  // expressions, written as one-line early returns. The unused users query on
+  // the list and the admin-only managers query on the detail are gone (the
+  // detail now reads its Manager from GET /departments/:id); admins also read
+  // the company-wide department list for the counts and the move request.
   const problems = [];
   const COMMON = [
     "const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];",
     "const isAdmin = ADMIN_ROLES.includes(user?.role?.name ?? '');",
-    'if (!hasHydrated) {',
+    'if (!hasHydrated) return <Spinner',
   ];
   const PER_SCREEN = {
     [DEPT_LIST]: [
       "const canView = isAdmin || roleName === 'MANAGER' || Boolean((user as any)?.isHR);",
-      'if (!canView) {',
+      'if (!canView) return <NoAccessCard',
       'enabled: hasHydrated && canView',
-      'enabled: hasHydrated && isAdmin && showNew',
       '{isAdmin && (',
     ],
     [DEPT_DETAIL]: [
       "const canViewScoped = roleName === 'MANAGER' || Boolean((user as any)?.isHR);",
       'const inScope = isAdmin || (canViewScoped && departmentList.some((d: any) => d.id === id));',
-      'if (!inScope) {',
+      'if (!inScope) return <NoAccessCard',
       'enabled: hasHydrated && inScope',
-      'enabled: hasHydrated && isAdmin && (showAddMember || showAddManager)',
-      'enabled: hasHydrated && isAdmin && !!id',
+      'enabled: hasHydrated && isAdmin,',
+      '{showAddMember && (',
+      '{showAddManager && (',
     ],
   };
   for (const screen of [DEPT_LIST, DEPT_DETAIL]) {
@@ -5439,11 +5342,11 @@ assertContract('the department authorization gate is unchanged', () => {
       if (!src.includes(r)) problems.push(`${screen}: authorization gate changed - missing: ${r}`);
     }
   }
-  // The detail screen's manager candidate filter must keep matching the
-  // backend's MANAGER_ASSIGNABLE_ROLES, as its own comment requires.
+  // The detail screen's manager candidates must keep matching the backend:
+  // since 2026-11-30 only an active MANAGER can lead a department.
   const detail = codeOf(readRepo(DEPT_DETAIL) ?? '');
-  if (!detail.includes("['MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(u.role?.name)")) {
-    problems.push('the manager candidate filter changed - it must match backend MANAGER_ASSIGNABLE_ROLES');
+  if (!detail.includes("u.role?.name === 'MANAGER'")) {
+    problems.push('the manager candidate filter changed - only a MANAGER can lead a department (backend POST /departments/:id/managers)');
   }
   return problems;
 });
@@ -5451,52 +5354,78 @@ assertContract('the department authorization gate is unchanged', () => {
 assertContract('every department mutation survived the move', () => {
   // Eight mutations across the two screens. Endpoints, payloads and the query
   // keys they invalidate are all pinned: a relocation must not touch any.
+  //
+  // Departments redesign (canvas page 20, 2026-11-30): New / Edit / Delete
+  // department moved into one shared pop-up file both screens use
+  // (components/department-ui.tsx), with the profile photo calls; removing a
+  // person from a team lives with the other team calls (DepartmentTeams). The
+  // instant "Set as Team Lead" (PUT /users/:id { roleId }) is gone: a team
+  // lead change and a move from another department are now requests approved
+  // in Pending approvals. Toasts name the list that changed.
   const problems = [];
+  const DEPT_UI = 'platforms/core/organization/departments/frontend/components/department-ui.tsx';
+  const DEPT_TEAMS = 'platforms/workforce/teams/team-management/frontend/components/DepartmentTeams.tsx';
   const list = codeOf(readRepo(DEPT_LIST) ?? '');
   const detail = codeOf(readRepo(DEPT_DETAIL) ?? '');
+  const ui = codeOf(readRepo(DEPT_UI) ?? '');
+  const teams = codeOf(readRepo(DEPT_TEAMS) ?? '');
 
-  const LIST_REQUIRED = [
-    'departmentsApi.create(data)',
-    'departmentsApi.remove(id)',
+  const UI_REQUIRED = [
+    'departmentsApi.create(body)',
+    'departmentsApi.patch(id, body)',
+    'departmentsApi.uploadPhoto(id, file)',
+    'departmentsApi.removePhoto(id)',
+    'departmentsApi.remove(department.id)',
     "queryKey: ['departments']",
-    "toast.success('Department created!')",
+    "toast.success(editing ? 'Department updated' : 'Department created')",
     "toast.success('Department deleted')",
-    "toast.error(err?.message || 'Failed to create department')",
   ];
-  for (const r of LIST_REQUIRED) {
+  for (const r of UI_REQUIRED) {
+    if (!ui.includes(r)) problems.push(`department-ui: missing ${r}`);
+  }
+  for (const r of ['<DepartmentFormDialog', '<DeleteDepartmentDialog']) {
     if (!list.includes(r)) problems.push(`DepartmentsScreen: missing ${r}`);
   }
 
   const DETAIL_REQUIRED = [
-    'departmentsApi.patch(id, data)',
-    'usersApi.update(userId, { departmentId: id })',
+    '<DepartmentFormDialog',
+    'usersApi.update(userId, { departmentId: department.id })',
     'usersApi.update(userId, { departmentId: null })',
-    'usersApi.update(userId, { roleId: tlRole.id })',
-    'departmentsApi.addManager(id, userId)',
+    'departmentsApi.requestMove(department.id,',
+    'departmentsApi.getPendingRequests(id)',
+    'departmentsApi.addManager(department.id, userId)',
     'departmentsApi.removeManager(id, userId)',
-    'departmentsApi.getManagers(id)',
     "queryKey: ['department', id]",
     "queryKey: ['department-managers', id]",
-    "toast.success('Department Head updated')",
-    "toast.success('Department Head removed')",
-    "toast.success('Member added')",
-    "toast.success('Member removed')",
-    "toast.success('Team lead set')",
-    "toast.success('Department updated')",
-    // Team members are removed from a team on the department page itself.
-    'teamsApi.removeMember(teamId, userId)',
-    "toast.success('Removed from team')",
+    "toast.success('Manager updated')",
+    "toast.success('Manager removed')",
+    'toast.success(`Added to ${department.name}`)',
+    "toast.success('Request sent for approval')",
+    '<RequestTeamLeadDialog',
   ];
   for (const r of DETAIL_REQUIRED) {
     if (!detail.includes(r)) problems.push(`DepartmentDetailScreen: missing ${r}`);
   }
+  if (detail.includes('roleId: tlRole.id')) problems.push('DepartmentDetailScreen: the instant company-role change is back');
 
-  // Mutation count must not drift: 2 on the list screen, 7 on the detail screen
-  // (the seventh removes a person from a team, added with the department tree).
+  const TEAMS_REQUIRED = [
+    'teamsApi.removeMember(team.id, userId)',
+    'toast.success(`Removed from ${vars.team.name}`)',
+    'teamsApi.requestLead(team.id,',
+  ];
+  for (const r of TEAMS_REQUIRED) {
+    if (!teams.includes(r)) problems.push(`DepartmentTeams: missing ${r}`);
+  }
+
+  // Mutation count must not drift: none on the list screen, 2 in the shared
+  // department pop-ups (save, delete), 5 on the detail screen (remove from
+  // department, remove manager, add member, move request, set manager).
   const listCount = (list.match(/useMutation\(/g) ?? []).length;
+  const uiCount = (ui.match(/useMutation\(/g) ?? []).length;
   const detailCount = (detail.match(/useMutation\(/g) ?? []).length;
-  if (listCount !== 2) problems.push(`DepartmentsScreen: expected 2 mutations, found ${listCount}`);
-  if (detailCount !== 7) problems.push(`DepartmentDetailScreen: expected 7 mutations, found ${detailCount}`);
+  if (listCount !== 0) problems.push(`DepartmentsScreen: expected 0 mutations, found ${listCount}`);
+  if (uiCount !== 2) problems.push(`department-ui: expected 2 mutations, found ${uiCount}`);
+  if (detailCount !== 5) problems.push(`DepartmentDetailScreen: expected 5 mutations, found ${detailCount}`);
   return problems;
 });
 

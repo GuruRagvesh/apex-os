@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import TrainerList from "../screens/TrainerList";
 import { SOURCING_ACTIONS, VIEWER_ACTIONS, makeListItem, makeListPage, renderWithQuery, serverError, trainerApi } from "./test-utils";
+import { chooseOption } from "@/__tests__/helpers/select-helpers";
 
 const mockApi = trainerApi();
 let mockActions: string[] = SOURCING_ACTIONS;
@@ -57,11 +58,11 @@ describe("TrainerList: data, redaction and states", () => {
     expect(within(toolbar).getByLabelText("Availability")).toBeInTheDocument();
     expect(within(toolbar).getByLabelText("Sort by")).toBeInTheDocument();
     expect(within(toolbar).getByRole("group", { name: "Trainer directory view" })).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Availability"), "ON_LEAVE");
+    chooseOption(screen.getByLabelText("Availability"), "On leave"); // ON_LEAVE
     await waitFor(() => expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ availability: "ON_LEAVE", page: 1 }), expect.anything()));
     await user.type(screen.getByLabelText("Search"), "meera");
     await waitFor(() => expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ search: "meera" }), expect.anything()));
-    await user.selectOptions(screen.getByLabelText("Sort by"), "experienceYears:desc");
+    chooseOption(screen.getByLabelText("Sort by"), "Most experienced"); // experienceYears:desc
     await waitFor(() => expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ sortBy: "experienceYears", sortDirection: "desc" }), expect.anything()));
   });
 
@@ -73,7 +74,7 @@ describe("TrainerList: data, redaction and states", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByRole("link", { name: "Page2 Trainer" })).toBeInTheDocument();
     expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }), expect.anything());
-    await user.selectOptions(screen.getByLabelText("Availability"), "AVAILABLE");
+    chooseOption(screen.getByLabelText("Availability"), "Available"); // AVAILABLE
     await waitFor(() => expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, availability: "AVAILABLE" }), expect.anything()));
   });
 
@@ -100,7 +101,7 @@ describe("TrainerList: data, redaction and states", () => {
     expect(screen.getByRole("table")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Trainer" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Action" })).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Availability"), "ON_LEAVE");
+    chooseOption(screen.getByLabelText("Availability"), "On leave"); // ON_LEAVE
     expect(await screen.findByText("No trainers match these filters.")).toBeInTheDocument();
     first.unmount();
 

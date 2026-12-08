@@ -23,18 +23,12 @@ const ACTIONS_BY_ROLE: Record<string, Array<{ label: string; url: string; primar
   MANAGER: [
     { label: 'Approve Leave', url: '/leave', primary: true },
     { label: 'Team Status', url: '/team' },
-    { label: '+ New Ticket', url: '/tickets/new' },
-    { label: 'Analytics', url: '/analytics' },
-  ],
+    { label: '+ New Ticket', url: '/tickets/new' },  ],
   ADMIN: [
     { label: 'Add User', url: '/users', primary: true },
-    { label: '+ New Ticket', url: '/tickets/new' },
-    { label: 'Analytics', url: '/analytics' },
-    { label: 'Settings', url: '/settings' },
+    { label: '+ New Ticket', url: '/tickets/new' },    { label: 'Settings', url: '/settings' },
   ],
-  SUPER_ADMIN: [
-    { label: 'Analytics', url: '/analytics', primary: true },
-    { label: 'Add User', url: '/users' },
+  SUPER_ADMIN: [    { label: 'Add User', url: '/users', primary: true },
     { label: 'Settings', url: '/settings' },
     { label: 'Activity Log', url: '/admin/activity' },
   ],

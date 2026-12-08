@@ -201,7 +201,8 @@
   color: var(--nb-hero-eyebrow);
 }
 .filters select,
-.filters input {
+.filters input,
+.filters .teamSelect {
   min-width: 0;
   width: 100%;
   min-height: 34px;
@@ -218,6 +219,17 @@
 }
 .filters select option {
   color: #0C0F0E;
+}
+/* TeamFilterBar's drop-downs (shared Select / SearchableSelect): the type-to-search row in an open list is not a hero field. */
+.filters :global(.apex-dropdown-panel) input {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  font-size: 14px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
 }
 .filterField {
   flex: 1 1 0;
@@ -612,7 +624,8 @@ a.kpi:hover {
 }
 @media (max-width: 1023px) {
   .tab, .heroButton, .segment button { min-height: 44px; }
-  .filters select, .filters input, .dateTrigger { min-height: 44px; }
+  .filters select, .filters input, .filters .teamSelect, .dateTrigger { min-height: 44px; }
+  .filters :global(.apex-dropdown-panel) input { min-height: 0; }
 }
 @media (max-width: 560px) {
   .kpiValue { font-size: var(--crm-fs-20, 21px); }
@@ -2273,6 +2286,7 @@ button.achButton {
 }
 :global(html[data-palette="green"]) .workspace .filters select:not([multiple]):not([size]):not([hidden]),
 :global(html[data-palette="green"]) .workspace .filters input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+:global(html[data-palette="green"]) .workspace .filters .teamSelect,
 :global(html[data-palette="green"]) .workspace .filters .dateTrigger {
   color: #FFFFFF !important;
   background: rgba(255, 255, 255, 0.08) !important;
@@ -2287,12 +2301,14 @@ button.achButton {
 }
 :global(html[data-palette="green"]) .workspace .filters select:not([multiple]):not([size]):not([hidden]):hover,
 :global(html[data-palette="green"]) .workspace .filters input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):hover,
+:global(html[data-palette="green"]) .workspace .filters .teamSelect:hover:not(:disabled),
 :global(html[data-palette="green"]) .filters .dateTrigger:hover {
   background: rgba(255, 255, 255, 0.14) !important;
   border-color: rgba(255, 255, 255, 0.28) !important;
 }
 :global(html[data-palette="green"]) .workspace .filters select:not([multiple]):not([size]):not([hidden]):focus-visible,
 :global(html[data-palette="green"]) .workspace .filters input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible,
+:global(html[data-palette="green"]) .workspace .filters .teamSelect:focus-visible,
 :global(html[data-palette="green"]) .filters .dateTrigger:focus-visible {
   background: rgba(255, 255, 255, 0.16) !important;
   border-color: rgba(255, 255, 255, 0.35) !important;
@@ -2311,6 +2327,16 @@ button.achButton {
   color: #0C0F0E !important;
   background: #FFFFFF !important;
   border-color: #E4EAE6 !important;
+  color-scheme: light;
+}
+/* The open list of a TeamFilterBar drop-down is a white pop-up too: its search row stays dark text on white. */
+:global(html[data-palette="green"]) .workspace .filters :global(.apex-dropdown-panel) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+:global(html[data-palette="green"]) .workspace .filters :global(.apex-dropdown-panel) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):hover,
+:global(html[data-palette="green"]) .workspace .filters :global(.apex-dropdown-panel) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible {
+  color: #0C0F0E !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none;
   color-scheme: light;
 }
 :global(html[data-palette="green"]) .datePopover {

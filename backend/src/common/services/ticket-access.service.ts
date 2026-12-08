@@ -8,6 +8,12 @@ import { HierarchyApprovalService } from './hierarchy-approval.service';
 import { fromZonedTime } from 'date-fns-tz';
 import { COMPANY_CRON_TIMEZONE } from '../constants/company-time.constants';
 
+/** Hierarchy order used by the block / unblock rule. Unknown roles sit with Employee. */
+const ROLE_RANK: Record<string, number> = {
+  [ROLES.INTERN]: 0, [ROLES.EMPLOYEE]: 1, [ROLES.TEAM_LEAD]: 2, [ROLES.MANAGER]: 3, [ROLES.ADMIN]: 4, [ROLES.SUPER_ADMIN]: 5,
+};
+const roleRank = (name?: string | null) => (name && name in ROLE_RANK ? ROLE_RANK[name] : 1);
+
 function isUUID(str: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str ?? '');
 }
@@ -54,6 +60,33 @@ export function createdFilterBound(value: unknown, edge: 'start' | 'end'): Date 
   return DATE_ONLY.test(v)
     ? fromZonedTime(`${v}T${edge === 'start' ? '00:00:00.000' : '23:59:59.999'}`, COMPANY_CRON_TIMEZONE)
     : parseFilterDate(v);
+}
+
+/** Most separate created-date ranges one request may ask for. */
+export const MAX_CREATED_RANGES = 20;
+
+/**
+ * Several created-date ranges ("Created in any of these"), as sent by the
+ * multi-range date picker: 'yyyy-MM-dd..yyyy-MM-dd' pieces joined by ';'
+ * (a single day may be just 'yyyy-MM-dd'). Each end is a whole company day,
+ * like dateFrom / dateTo. Pieces that are not real dates, or end before they
+ * start, are ignored; nothing valid means no range filter.
+ */
+export function createdFilterRanges(value: unknown): { gte: Date; lte: Date }[] {
+  if (typeof value !== 'string' || !value.trim()) return [];
+  const ranges: { gte: Date; lte: Date }[] = [];
+  for (const piece of value.split(';')) {
+    const [fromRaw, toRaw = fromRaw] = piece.trim().split('..');
+    const from = fromRaw?.trim() ?? '';
+    const to = toRaw?.trim() ?? '';
+    if (!DATE_ONLY.test(from) || !DATE_ONLY.test(to)) continue;
+    const gte = createdFilterBound(from, 'start');
+    const lte = createdFilterBound(to, 'end');
+    if (!gte || !lte || gte > lte) continue;
+    ranges.push({ gte, lte });
+    if (ranges.length >= MAX_CREATED_RANGES) break;
+  }
+  return ranges;
 }
 
 /**
@@ -452,21 +485,43 @@ export class TicketAccessService {
     throw new ForbiddenException('You do not have permission to change this ticket status');
   }
 
+  /**
+   * Who may block / unblock (product owner, 2026-11-25, canvas board 12):
+   * - everyone, interns included, on their own tickets (creator or assignee);
+   * - Team Lead: also any ticket in their team (their scope);
+   * - Manager: tickets in their scope whose owner is below Manager;
+   * - Admin (HR uses the Admin login): any ticket whose owner is below Admin;
+   * - Super Admin: any ticket.
+   * The owner is the primary assignee, or the creator when nobody is assigned.
+   */
   async assertCanBlockTicket(user: any, ticket: any): Promise<void> {
     const roleName = this.access.roleName(user);
-    if (roleName === ROLES.INTERN) {
-      throw new ForbiddenException('Interns cannot block or unblock tickets');
-    }
-    if (this.access.isAdmin(user)) return;
-    if ([ROLES.MANAGER, ROLES.TEAM_LEAD].includes(roleName as any)) {
-      if (!(await this.isTicketInUserScope(user, ticket))) {
-        throw new ForbiddenException('Ticket is outside your scope');
-      }
-      return;
-    }
-    // EMPLOYEE: must be assignee, creator, or listed in assignees
+    if (roleName === ROLES.SUPER_ADMIN) return;
     if (this.isTicketParticipant(user.id, ticket)) return;
-    throw new ForbiddenException('Only participants (assignee/creator) or scoped leads/managers can block this ticket');
+    if (roleName === ROLES.INTERN || roleName === ROLES.EMPLOYEE) {
+      throw new ForbiddenException('You can block or unblock only your own tickets');
+    }
+    if (roleName === ROLES.TEAM_LEAD) {
+      if (await this.isTicketInUserScope(user, ticket)) return;
+      throw new ForbiddenException('Ticket is outside your team');
+    }
+    if (roleName === ROLES.MANAGER && !(await this.isTicketInUserScope(user, ticket))) {
+      throw new ForbiddenException('Ticket is outside your scope');
+    }
+    if ([ROLES.MANAGER, ROLES.ADMIN].includes(roleName as any)) {
+      const ownerRank = await this.ticketOwnerRank(ticket);
+      if (ownerRank < roleRank(roleName)) return;
+      throw new ForbiddenException('You can block or unblock only tickets of people below you');
+    }
+    throw new ForbiddenException('You do not have permission to block this ticket');
+  }
+
+  /** Hierarchy rank of the ticket's owner: primary assignee, else creator. */
+  private async ticketOwnerRank(ticket: any): Promise<number> {
+    const ownerId = ticket?.assignedToId ?? ticket?.createdById;
+    if (!ownerId) return -1;
+    const owner = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: { select: { name: true } } } });
+    return roleRank(owner?.role?.name);
   }
 
   async assertCanDeleteTicket(user: any, ticket: any): Promise<void> {
@@ -553,6 +608,11 @@ export class TicketAccessService {
       where.createdAt = {};
       if (createdFrom) where.createdAt.gte = createdFrom;
       if (createdTo) where.createdAt.lte = createdTo;
+    }
+    // Several created-date ranges (e.g. 1–10 and 15–20 Nov, leaving 11–14 out).
+    const createdRanges = createdFilterRanges(filters.dateRanges);
+    if (createdRanges.length) {
+      where.AND = [...(where.AND ?? []), { OR: createdRanges.map((range) => ({ createdAt: range })) }];
     }
     const dueBefore = ticketDueBound('dueBefore', filters.dueBefore);
     const dueAfter = ticketDueBound('dueAfter', filters.dueAfter);

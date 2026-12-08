@@ -77,6 +77,15 @@ export class RegularizationController {
   }
 
   /**
+   * How many of your monthly correction allowances are used, counted for
+   * corrected dates in `month` (yyyy-MM, default: this month). Read-only.
+   */
+  @Get('me/usage')
+  async myUsage(@CurrentUser() user: any, @Query('month') month?: string) {
+    return this.regularization.usageForMonth(user?.id ?? user?.sub, month);
+  }
+
+  /**
    * Unresolved requests (Phase 3). scope=team: your valid TL/Manager hierarchy.
    * scope=company: every unresolved request, HR/Admin/Super Admin only. Both
    * filter in the database before paging.

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import DealsPage from "../screens/DealsPage";
+import { chooseOption, selectedLabel } from "@/__tests__/helpers/select-helpers";
 import { amountError, dateInputValue, formatDealAmount, stageTone } from "../lib/deal-vocab";
 
 const mockList = jest.fn();
@@ -76,8 +77,8 @@ describe("Deals page (the real package, not the planned pane)", () => {
     await screen.findByText("Acme Corp");
     expect(mockList).toHaveBeenLastCalledWith({ search: "", stage: "", paymentStatus: "", status: "", page: 1, pageSize: 25 }, expect.any(AbortSignal));
     mockList.mockResolvedValue(page([]));
-    await user.selectOptions(screen.getByLabelText("Stage"), "Won");
-    await user.selectOptions(screen.getByLabelText("Payment"), "Paid");
+    chooseOption(screen.getByLabelText("Stage"), "Won");
+    chooseOption(screen.getByLabelText("Payment"), "Paid");
     await user.type(screen.getByLabelText("Search"), "acme");
     expect(await screen.findByText("No deals match these filters.")).toBeInTheDocument();
     expect(mockList).toHaveBeenLastCalledWith(expect.objectContaining({ stage: "Won", paymentStatus: "Paid", search: "acme", page: 1 }), expect.any(AbortSignal));
@@ -133,7 +134,7 @@ describe("Edit deal", () => {
   it("sends only what changed, with the version it loaded, then closes with a notice and reloads the list", async () => {
     mockUpdate.mockResolvedValue(makeDeal({ stage: "Won" }));
     const { user, dialog } = await open();
-    await user.selectOptions(within(dialog).getByLabelText("Stage"), "Won");
+    chooseOption(within(dialog).getByLabelText("Stage"), "Won");
     expect(within(dialog).getByText(/recorded as the person who won this deal/)).toBeInTheDocument();
     await user.clear(within(dialog).getByLabelText("Value (INR)"));
     await user.type(within(dialog).getByLabelText("Value (INR)"), "175000.50");
@@ -161,7 +162,7 @@ describe("Edit deal", () => {
     const { user, dialog } = await open();
     expect(within(dialog).queryByLabelText("Value (INR)")).not.toBeInTheDocument();
     expect(within(dialog).getByText(/amount is hidden for your access/)).toBeInTheDocument();
-    await user.selectOptions(within(dialog).getByLabelText("Payment status"), "Paid");
+    chooseOption(within(dialog).getByLabelText("Payment status"), "Paid");
     await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith("d1", { paymentStatus: "Paid", expectedUpdatedAt: "2026-11-12T10:00:00.000Z" }));
   });
@@ -169,11 +170,11 @@ describe("Edit deal", () => {
   it("a stale version (409) keeps the dialog and the typed values, explains, and reloads the list; the retry carries the new version", async () => {
     mockUpdate.mockRejectedValueOnce(serverError(409, "stale", { code: "SALES_CRM_STALE_RECORD" }));
     const { user, dialog } = await open();
-    await user.selectOptions(within(dialog).getByLabelText("Payment status"), "Partial");
+    chooseOption(within(dialog).getByLabelText("Payment status"), "Partial");
     mockList.mockResolvedValue(page([makeDeal({ updatedAt: "2026-11-13T09:00:00.000Z", paymentStatus: "Pending", expectedCloseAt: "2027-02-01T00:00:00.000Z", value: 99999 })])); // someone else also moved the close date and the amount
     await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Someone else changed this deal");
-    expect((within(dialog).getByLabelText("Payment status") as HTMLSelectElement).value).toBe("Partial");
+    expect(selectedLabel(within(dialog).getByLabelText("Payment status"))).toBe("Partial");
     await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2));
     mockUpdate.mockResolvedValueOnce(makeDeal({ paymentStatus: "Partial" }));
     await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
@@ -185,7 +186,7 @@ describe("Edit deal", () => {
     let release: (value: unknown) => void = () => undefined;
     mockUpdate.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
     const { user, dialog } = await open();
-    await user.selectOptions(within(dialog).getByLabelText("Status"), "Closed");
+    chooseOption(within(dialog).getByLabelText("Status"), "Closed");
     const save = within(dialog).getByRole("button", { name: "Save changes" });
     await user.dblClick(save);
     expect(mockUpdate).toHaveBeenCalledTimes(1);
@@ -197,7 +198,7 @@ describe("Edit deal", () => {
   it("a 403 from the server is shown and the dialog stays", async () => {
     mockUpdate.mockRejectedValueOnce(serverError(403, "Only the lead owner or an admin can change this deal"));
     const { user, dialog } = await open();
-    await user.selectOptions(within(dialog).getByLabelText("Stage"), "Lost");
+    chooseOption(within(dialog).getByLabelText("Stage"), "Lost");
     await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Only the lead owner or an admin can change this deal");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -214,7 +215,7 @@ describe("Edit deal", () => {
   it("closes itself when deals.work is revoked while it is open, leaving only the access notice", async () => {
     const { user, dialog } = await open();
     mockActions = [];
-    await user.selectOptions(within(dialog).getByLabelText("Stage"), "Lost"); // any re-render sees the new entitlement
+    chooseOption(within(dialog).getByLabelText("Stage"), "Lost"); // any re-render sees the new entitlement
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText(/Deals are not part of your Sales CRM access/)).toBeInTheDocument();
     expect(mockUpdate).not.toHaveBeenCalled();
@@ -263,16 +264,16 @@ describe("Deals table: the schema is always there", () => {
     renderWithQuery(<DealsPage />);
     await screen.findByText("Acme Corp");
     mockList.mockResolvedValue(page([]));
-    await user.selectOptions(screen.getByLabelText("Stage"), "Won");
-    await user.selectOptions(screen.getByLabelText("Payment"), "Paid");
-    await user.selectOptions(screen.getByLabelText("Status"), "Closed");
+    chooseOption(screen.getByLabelText("Stage"), "Won");
+    chooseOption(screen.getByLabelText("Payment"), "Paid");
+    chooseOption(screen.getByLabelText("Status"), "Closed");
     await user.type(screen.getByLabelText("Search"), "zzz");
     const message = await screen.findByText("No deals match these filters.");
     expect(message).toHaveAttribute("colspan", "7");
     expect(headers()).toEqual(COLUMNS);
-    expect(screen.getByLabelText("Stage")).toHaveValue("Won");
-    expect(screen.getByLabelText("Payment")).toHaveValue("Paid");
-    expect(screen.getByLabelText("Status")).toHaveValue("Closed");
+    expect(selectedLabel(screen.getByLabelText("Stage"))).toBe("Won");
+    expect(selectedLabel(screen.getByLabelText("Payment"))).toBe("Paid");
+    expect(selectedLabel(screen.getByLabelText("Status"))).toBe("Closed");
     expect(screen.getByLabelText("Search")).toHaveValue("zzz");
   });
 
