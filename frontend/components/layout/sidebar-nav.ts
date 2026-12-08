@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import type { HrAccess } from '@/components/hr-management/hr-api';
 import { HR_BASE, MY_ASSETS_HREF, MY_ATTENDANCE_HREF, allowedTabs, hrManagementNavItem, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
+import type { WorkAccess } from '@/components/work-analytics/work-api';
+import { TEAM_HREF, WP_BASE, allowedWpTabs, workNavItems } from '@/components/work-analytics/work-nav';
 
 export interface SidebarItem {
   href: string;
@@ -54,6 +56,8 @@ export interface SidebarNavInput {
   role: string;
   isHR: boolean;
   hrAccess?: HrAccess | null;
+  /** GET /work-analytics/access: Work and Productivity and Team (switches off or unknown: nothing new). */
+  workAccess?: WorkAccess | null;
   /** The Insights item (insightsNavItem), or null when the person may open no tab. */
   insightsItem?: SidebarItem | null;
 }
@@ -130,6 +134,8 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
   const insights = nav.main.filter((item) => item.href === INSIGHTS_HREF);
   const analytics: SidebarEntry[] = [
     ...nav.analytics.filter((item) => item.href === HR_BASE).map((item) => ({ ...item, children: allowedTabs(input.hrAccess).map((tab) => ({ href: tab.href, label: tab.label, icon: item.icon })) })),
+    // Work and Productivity (with its tabs) and Team, right under HR Management, only while switched on.
+    ...workNavItems(input.workAccess).map((item) => (item.href === WP_BASE ? { ...item, children: allowedWpTabs(input.workAccess).map((tab) => ({ href: tab.href, label: tab.label, icon: item.icon })) } : item)),
     ...insights,
     ...nav.analytics.filter((item) => item.href !== HR_BASE),
   ];
@@ -148,13 +154,13 @@ const under = (pathname: string, href: string) => pathname === href || pathname.
 /**
  * The one href to highlight for this page: the longest visible href the path is on or under,
  * so /attendance/admin lights Attendance Console, not My Attendance. The ticket Analytics
- * item is never the current page inside HR Management (/analytics/hr).
+ * item is never the current page inside HR Management, Work and Productivity or Team.
  */
 export function activeHref(pathname: string, hrefs: string[]): string | null {
   let best: string | null = null;
   for (const href of hrefs) {
     if (!under(pathname, href)) continue;
-    if (href === '/analytics' && under(pathname, HR_BASE)) continue;
+    if (href === '/analytics' && (under(pathname, HR_BASE) || under(pathname, WP_BASE) || under(pathname, TEAM_HREF))) continue;
     if (!best || href.length > best.length) best = href;
   }
   return best;
