@@ -9,56 +9,86 @@ import { useQuery } from '@tanstack/react-query';
 import { httpMessage } from '../http-error';
 import { assetsApi, assetsKeys, type AssetFields } from './assets-api';
 import type { AssetRequestRow, AssetsRegisterData, RegisterAssetRow } from './assets-types';
-import { DASH, Dialog, Field, Foot, StatePill, cx, day, inr, todayIso } from './assets-ui';
+import { CONDITION_LABEL, DASH, Dialog, ENTITIES, Field, Foot, StatePill, cx, day, inr, specsLine, todayIso } from './assets-ui';
 
 const err = (e: unknown, fallback = 'Could not save. Try again.') => httpMessage(e) ?? fallback;
 const NEW_TYPE = '__new__';
 
 /** Add asset (empty) or Edit (pre-filled from a register row). New type: name and ID prefix, as Inventory. */
+type Specs = { cpu: string; ramGb: string; storageGb: string; other: string };
+const NO_SPECS: Specs = { cpu: '', ramGb: '', storageGb: '', other: '' };
+const specsOf = (row?: RegisterAssetRow): Specs => ({
+  cpu: row?.specs?.cpu ?? '',
+  ramGb: row?.specs?.ramGb != null ? String(row.specs.ramGb) : '',
+  storageGb: row?.specs?.storageGb != null ? String(row.specs.storageGb) : '',
+  other: row?.specs?.other ?? '',
+});
+const specsBody = (x: Specs) => (Object.values(x).some((v) => v.trim()) ? x : null);
+
 export function AssetFormDialog({ row, types, onClose, onDone }: { row?: RegisterAssetRow; types: AssetsRegisterData['types']; onClose: () => void; onDone: (msg: string) => void }) {
   const edit = !!row;
-  const [f, setF] = useState<AssetFields>({
-    assetCode: '',
+  // Items registered before brand and model existed keep their Brand / model text until a brand is filled.
+  const legacy = edit && !row!.brand;
+  const start = {
     assetTypeId: row?.typeId ?? '',
-    brandModel: row?.brandModel ?? '',
-    ownership: (row?.ownership?.toUpperCase() === 'RENTED' ? 'RENTED' : 'OWNED'),
+    brand: row?.brand ?? '',
+    model: row?.model ?? '',
+    serialNumber: row?.serial ?? '',
+    ownership: (row?.ownership?.toUpperCase() === 'RENTED' ? 'RENTED' : 'OWNED') as AssetFields['ownership'],
+    entityName: row?.entity ?? (edit ? '' : 'Company'),
     specification: row?.specification ?? '',
-    modelNumber: row?.serial ?? '',
     vendorName: row?.vendor ?? '',
     acquisitionDate: row?.acquiredOn ?? '',
     purchaseCost: row?.cost != null ? String(row.cost) : '',
     monthlyRent: row?.rent != null ? String(row.rent) : '',
-    chargerIncluded: row?.chargerIncluded ? 'true' : 'false',
+    warrantyEndsOn: row?.warrantyEndsOn ?? '',
+    condition: (row?.condition ?? '') as NonNullable<AssetFields['condition']>,
+    chargerIncluded: (row?.chargerIncluded ? 'true' : 'false') as 'true' | 'false',
     notes: row?.notes ?? '',
-  });
+  };
+  const [f, setF] = useState({ ...start, assetCode: '' });
+  const [specs, setSpecs] = useState<Specs>(edit ? specsOf(row) : NO_SPECS);
   const [typeName, setTypeName] = useState('');
   const [prefix, setPrefix] = useState('');
   const [busy, setBusy] = useState(false);
   const [e, setE] = useState('');
   const isNew = f.assetTypeId === NEW_TYPE;
+  const hasSpecs = !isNew && !!types.find((t) => t.id === f.assetTypeId)?.specs;
   const next = useQuery({ queryKey: ['asset-next-code', f.assetTypeId], queryFn: () => assetsApi.nextCode(f.assetTypeId!), enabled: !edit && !!f.assetTypeId && !isNew, retry: false, meta: { persist: false } });
-  const set = (k: keyof AssetFields) => (ev: { target: { value: string } }) => setF({ ...f, [k]: ev.target.value });
+  const set = (k: keyof typeof f) => (ev: { target: { value: string } }) => setF({ ...f, [k]: ev.target.value });
+  const setSpec = (k: keyof Specs) => (ev: { target: { value: string } }) => setSpecs({ ...specs, [k]: ev.target.value });
 
   const go = async () => {
-    if (!f.brandModel.trim()) return setE('Add the brand / model.');
+    if (!legacy && !f.brand.trim()) return setE('Add the brand.');
     if (!edit && !f.assetTypeId) return setE('Choose the type.');
     if (isNew && !typeName.trim()) return setE('Name the new type.');
     if (isNew && prefix && !/^[A-Za-z]{1,6}$/.test(prefix)) return setE('The ID prefix is 1 to 6 letters, like L or TAB.');
+    for (const [k, label, max] of [['ramGb', 'RAM', 1024], ['storageGb', 'Storage', 100000]] as const) {
+      const v = specs[k].trim();
+      if (hasSpecs && v && !(/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= max)) return setE(`${label} is a whole number of GB, 1 to ${max}.`);
+    }
+    if (f.warrantyEndsOn && f.acquisitionDate && f.warrantyEndsOn < f.acquisitionDate) return setE('The warranty can’t end before the item was bought.');
     setBusy(true);
     setE('');
     try {
       if (edit) {
-        const before: Record<string, string> = {
-          brandModel: row!.brandModel, ownership: row!.ownership.toUpperCase(), specification: row!.specification ?? '', modelNumber: row!.serial ?? '', vendorName: row!.vendor ?? '',
-          acquisitionDate: row!.acquiredOn ?? '', purchaseCost: row!.cost != null ? String(row!.cost) : '', monthlyRent: row!.rent != null ? String(row!.rent) : '',
-          chargerIncluded: row!.chargerIncluded ? 'true' : 'false', notes: row!.notes ?? '', assetTypeId: row!.typeId ?? '',
-        };
-        const changed = Object.fromEntries(Object.entries(f).filter(([k, v]) => k !== 'assetCode' && k in before && String(v ?? '') !== before[k]).map(([k, v]) => [k, v === '' ? null : v]));
+        const changed: Record<string, unknown> = Object.fromEntries(
+          (Object.keys(start) as Array<keyof typeof start>)
+            .filter((k) => k !== 'specification' || !hasSpecs)
+            .filter((k) => String(f[k] ?? '') !== String(start[k] ?? ''))
+            .map((k) => [k, f[k] === '' ? null : f[k]]),
+        );
+        if (hasSpecs && JSON.stringify(specsBody(specs)) !== JSON.stringify(specsBody(specsOf(row)))) changed.specs = specsBody(specs);
         if (!Object.keys(changed).length) return onClose();
         await assetsApi.editAsset(row!.id, changed);
         onDone(`${row!.code} saved.`);
       } else {
-        const body: AssetFields = { ...f, ...(isNew ? { assetTypeId: undefined, assetTypeName: typeName.trim(), codePrefix: prefix.trim() || undefined } : {}) };
+        const { specification, ...rest } = f;
+        const body: AssetFields = {
+          ...rest,
+          ...(hasSpecs ? { specs: specsBody(specs) } : { specification }),
+          ...(isNew ? { assetTypeId: undefined, assetTypeName: typeName.trim(), codePrefix: prefix.trim() || undefined } : {}),
+        };
         const out = await assetsApi.addAsset(body);
         onDone(out?.assetCode ? `Registered ${out.assetCode}. Write it on the sticker.` : 'Registered.');
       }
@@ -90,13 +120,34 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
               <input value={f.assetCode} maxLength={40} onChange={set('assetCode')} placeholder={next.data?.assetCode ?? 'Given automatically'} />
             </Field>
           )}
-          <Field label="Brand / model" required><input value={f.brandModel} maxLength={120} onChange={set('brandModel')} /></Field>
-          <Field label="Specification" hint="Processor, RAM, storage, OS. Structured specs come with the schema change."><input value={f.specification} maxLength={300} onChange={set('specification')} /></Field>
-          <Field label="Serial no."><input value={f.modelNumber} maxLength={120} onChange={set('modelNumber')} /></Field>
+          <Field label="Brand" required={!legacy} hint={legacy ? `Saved as “${row!.brandModel}”. Fill Brand and Model to replace it.` : undefined}>
+            <input value={f.brand} maxLength={60} onChange={set('brand')} placeholder="e.g. Lenovo" />
+          </Field>
+          <Field label="Model"><input value={f.model} maxLength={120} onChange={set('model')} placeholder="e.g. ThinkPad E14" /></Field>
+          <Field label="Serial no."><input value={f.serialNumber} maxLength={120} onChange={set('serialNumber')} /></Field>
+          {hasSpecs ? (
+            <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+              <legend style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>Specs</legend>
+              <div className={cx('g2')} style={{ gap: 8 }}>
+                <Field label="Processor"><input value={specs.cpu} maxLength={60} onChange={setSpec('cpu')} placeholder="e.g. i5-1335U" /></Field>
+                <Field label="RAM (GB)"><input inputMode="numeric" value={specs.ramGb} maxLength={4} onChange={setSpec('ramGb')} /></Field>
+                <Field label="Storage (GB)"><input inputMode="numeric" value={specs.storageGb} maxLength={6} onChange={setSpec('storageGb')} /></Field>
+                <Field label="Other"><input value={specs.other} maxLength={200} onChange={setSpec('other')} placeholder="OS, screen" /></Field>
+              </div>
+            </fieldset>
+          ) : (
+            <Field label="Specification"><input value={f.specification} maxLength={300} onChange={set('specification')} /></Field>
+          )}
         </div>
         <div>
           <Field label="Owned or rented" required>
             <select value={f.ownership} onChange={set('ownership')}><option value="OWNED">Owned</option><option value="RENTED">Rented</option></select>
+          </Field>
+          <Field label="Company">
+            <select value={f.entityName} onChange={set('entityName')}>
+              {!f.entityName && <option value="">Not recorded</option>}
+              {ENTITIES.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
           </Field>
           <Field label="Vendor"><input value={f.vendorName} maxLength={120} onChange={set('vendorName')} /></Field>
           <Field label={rented ? 'Date rented' : 'Date bought'}><input type="date" value={f.acquisitionDate} max={todayIso()} onChange={set('acquisitionDate')} /></Field>
@@ -105,13 +156,19 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
           ) : (
             <Field label="Price (₹)"><input type="number" min={0} step="0.01" value={f.purchaseCost} onChange={set('purchaseCost')} /></Field>
           )}
+          <Field label="Warranty ends"><input type="date" value={f.warrantyEndsOn} onChange={set('warrantyEndsOn')} /></Field>
+          <Field label="Condition">
+            <select value={f.condition} onChange={set('condition')}>
+              <option value="">Not recorded</option><option value="WORKING">Working</option><option value="DAMAGED">Damaged</option>
+            </select>
+          </Field>
           <Field label="Charger included">
             <select value={f.chargerIncluded} onChange={set('chargerIncluded')}><option value="false">No</option><option value="true">Yes</option></select>
           </Field>
           <Field label="Notes"><textarea rows={2} maxLength={500} value={f.notes} onChange={set('notes')} /></Field>
         </div>
       </div>
-      {!edit && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Many at once, structured specs and “Give to” come with the next approvals.</p>}
+      {!edit && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Many at once and “Give to” come with the next steps.</p>}
     </Dialog>
   );
 }
@@ -283,15 +340,21 @@ export function DecideDialog({ row, action, onClose, onDone }: { row: AssetReque
 export function StoryPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useQuery({ queryKey: assetsKeys.story(id), queryFn: () => assetsApi.story(id), retry: false, meta: { persist: false } });
   const s = q.data;
+  const spec = s ? specsLine(s.asset.specs) ?? s.asset.specification : null;
   return (
     <Dialog title={s ? `${s.asset.code} · ${s.asset.type}` : "One item's story"} id="as-story-title" onClose={onClose} wide foot={<span style={{ marginLeft: 'auto' }}><button type="button" className={cx('btn')} onClick={onClose}>Close</button></span>}>
       {q.isLoading && <p>Loading…</p>}
       {q.isError && <p role="alert">{err(q.error, 'Could not load this item.')}</p>}
       {s && (
         <>
-          <p style={{ margin: '0 0 6px' }}>{s.asset.brandModel}{s.asset.specification ? ` · ${s.asset.specification}` : ''} · <StatePill state={s.asset.state} unclear={s.asset.unclear} /></p>
+          <p style={{ margin: '0 0 6px' }}>
+            {s.asset.brandModel}{spec ? ` · ${spec}` : ''} · <StatePill state={s.asset.state} unclear={s.asset.unclear} />
+            {s.asset.condition === 'DAMAGED' && <> <span className={cx('why', 'r')}>Damaged</span></>}
+          </p>
           <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--muted)' }}>
             Serial {s.asset.serial ?? DASH} · {s.asset.ownership.toUpperCase() === 'RENTED' ? `Rented, ${inr(s.asset.rent)} a month` : `Owned, ${inr(s.asset.cost)}`} · {s.asset.vendor ?? 'No vendor'}
+            {' · '}{s.asset.entity ?? 'Company not recorded'} · Warranty {s.asset.warrantyEndsOn ? `to ${day(s.asset.warrantyEndsOn)}` : DASH}
+            {' · '}Condition {s.asset.condition ? CONDITION_LABEL[s.asset.condition] ?? s.asset.condition : DASH}
           </p>
           <ol style={{ listStyle: 'none', margin: 0, padding: 0, borderLeft: '2px solid var(--line)' }}>
             {s.events.map((ev, i) => (

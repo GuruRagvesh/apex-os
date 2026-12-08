@@ -7,6 +7,8 @@
  * HR flag, MGR manager, E1 employee, E2 employee who left on 2026-11-30.
  * Items: L-1 held by E1, L-2 still held by E2 (a leaver), L-3 in repair,
  * M-1 spare (returned by E1 in August), M-2 scrapped. One open asset ticket.
+ * The last test registers and edits one item (Block 7 item 1 register fields); it
+ * runs after every read-only test.
  */
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { formatInTimeZone } from 'date-fns-tz';
@@ -16,6 +18,7 @@ import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope
 import { HrAccessService } from '../../src/modules/platform/hr-analytics/hr-access.service';
 import { HrAssetsService } from '../../src/modules/platform/hr-analytics/assets/hr-assets.service';
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
+import { AssetsService } from '../../src/modules/operations/assets/assets.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const TODAY = '2026-12-05';
@@ -161,5 +164,33 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     const s = await svc.story(viewer(P('adm')), 'a-hr4-m1');
     expect(s.events.map((e) => e.kind)).toEqual(['REGISTERED', 'GIVEN', 'RETURNED']);
     await expect(svc.story(viewer(P('adm')), 'missing-id')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('register fields: Add and Edit store them in PostgreSQL, and the register and story show them (writes; last)', async () => {
+    const inventory = new AssetsService(prisma);
+    const hr = { id: P('hr'), name: 'Person Hr' };
+    const made: any = await inventory.createAsset(hr, {
+      assetTypeId: 't-hr4-l', ownership: 'OWNED', brand: 'Lenovo', model: 'ThinkPad E14', serialNumber: 'PF-HR4-1',
+      specs: { cpu: 'i5', ramGb: '16', storageGb: '512' }, warrantyEndsOn: '2028-03-31', condition: 'WORKING', entityName: 'VRN',
+    });
+    expect(made.assetCode).toBe('L-04');
+    await inventory.updateAsset(hr, made.id, { condition: 'DAMAGED', specs: null, model: 'ThinkPad E16' });
+
+    const stored = await prisma.companyAsset.findUniqueOrThrow({ where: { id: made.id } });
+    expect(stored).toMatchObject({
+      brand: 'Lenovo', model: 'ThinkPad E16', serialNumber: 'PF-HR4-1', condition: 'DAMAGED', entityName: 'VRN',
+      brandModel: 'Lenovo ThinkPad E16', modelNumber: 'ThinkPad E16', specification: 'i5 · 16 GB RAM · 512 GB', specs: null,
+    });
+    expect(stored.warrantyEndsOn?.toISOString().slice(0, 10)).toBe('2028-03-31');
+
+    const reg = await svc.register(viewer(P('hr')), { search: 'PF-HR4-1' });
+    expect(reg.assets.map((r) => [r.code, r.brand, r.model, r.serial, r.condition, r.warrantyEndsOn, r.entity])).toEqual([
+      ['L-04', 'Lenovo', 'ThinkPad E16', 'PF-HR4-1', 'DAMAGED', '2028-03-31', 'VRN'],
+    ]);
+    expect(reg.types.find((t) => t.id === 't-hr4-l')?.specs).toBe(true);
+    expect((await svc.story(viewer(P('adm')), made.id)).asset.serial).toBe('PF-HR4-1');
+    // Items registered before these fields: company derived, model from the old Model No.
+    const old = (await svc.register(viewer(P('hr')), { search: 'L-3' })).assets[0];
+    expect([old.brand, old.entity]).toEqual([null, null]);
   });
 });

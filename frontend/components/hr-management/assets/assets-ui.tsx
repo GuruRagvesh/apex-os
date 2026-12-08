@@ -40,6 +40,17 @@ export const day = (d: string | null | undefined) => (d ? `${d.slice(8, 10)} ${M
 export const monthOf = (d: string | null | undefined) => (d ? `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : DASH);
 export const todayIso = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 
+/** "i5 · 16 GB RAM · 512 GB · Win 11"; null when nothing is recorded. */
+export function specsLine(specs: { cpu: string | null; ramGb: number | null; storageGb: number | null; other: string | null } | null | undefined): string | null {
+  if (!specs) return null;
+  const parts = [specs.cpu, specs.ramGb ? `${specs.ramGb} GB RAM` : null, specs.storageGb ? `${specs.storageGb} GB` : null, specs.other].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+/** Company / entity names asset forms accept (server: ASSET_ENTITIES). */
+export const ENTITIES = ['Company', 'VRN', 'Dot & Dash'] as const;
+export const CONDITION_LABEL: Record<string, string> = { WORKING: 'Working', DAMAGED: 'Damaged' };
+
 /** Item states with the design's names and colours (With people, Spare, In repair, With leavers). */
 export const STATE: Record<AssetState, [string, string]> = {
   IN_USE: ['With people', 'var(--s2)'],

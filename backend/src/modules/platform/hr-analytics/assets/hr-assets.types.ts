@@ -150,7 +150,17 @@ export interface RegisterAssetRow {
   type: string;
   brandModel: string;
   specification: string | null;
+  /** Register fields (Block 7 item 1). Empty on items registered before them. */
+  brand: string | null;
+  /** model, else the older Model No. */
+  model: string | null;
   serial: string | null;
+  specs: { cpu: string | null; ramGb: number | null; storageGb: number | null; other: string | null } | null;
+  warrantyEndsOn: string | null;
+  /** WORKING | DAMAGED, or null when never recorded. */
+  condition: string | null;
+  /** Company / entity: as saved, else Company for owned items and the vendor's entity for rented ones. */
+  entity: string | null;
   ownership: string;
   vendor: string | null;
   acquiredOn: string | null;
@@ -183,7 +193,8 @@ export interface AssetsRegisterData {
   attentionCount: number;
   total: number;
   can: AssetsCan;
-  types: Array<{ id: string; label: string; codePrefix: string | null }>;
+  /** specs: the Add form asks CPU / RAM / storage for this type. */
+  types: Array<{ id: string; label: string; codePrefix: string | null; specs: boolean }>;
 }
 
 export interface AssetRequestRow {

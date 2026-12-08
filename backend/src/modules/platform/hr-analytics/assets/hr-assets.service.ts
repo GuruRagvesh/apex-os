@@ -3,6 +3,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { matchAllocationUser } from '../../../operations/assets/asset-allocation-user-match';
+import { entityOf } from '../../../operations/assets/asset-register-fields';
 import { HrAccessService } from '../hr-access.service';
 import { HrScopeService, type HrScope } from '../hr-scope.service';
 import { addMonths } from '../people/hr-people.compute';
@@ -163,6 +164,7 @@ export class HrAssetsService {
       this.prisma.companyAsset.findMany({
         select: {
           id: true, assetCode: true, assetTypeId: true, brandModel: true, specification: true, modelNumber: true, ownership: true, vendorName: true,
+          brand: true, model: true, serialNumber: true, specs: true, warrantyEndsOn: true, condition: true, entityName: true,
           acquisitionDate: true, vendorReturnDate: true, purchaseCost: true, monthlyRent: true, status: true, chargerIncluded: true, notes: true, createdAt: true, updatedAt: true,
           assetType: { select: { name: true } },
         },
@@ -174,7 +176,7 @@ export class HrAssetsService {
         where: this.scopes.userWhere(scope),
         select: { id: true, name: true, employeeId: true, isActive: true, joiningDate: true, lastWorkingDate: true, department: { select: { id: true, name: true } } },
       }),
-      this.prisma.assetType.findMany({ select: { id: true, name: true, codePrefix: true } }),
+      this.prisma.assetType.findMany({ select: { id: true, name: true, codePrefix: true, hasSpecs: true } }),
       this.prisma.department.findMany({ select: { id: true, name: true } }),
       this.prisma.assetRepair.findMany({ where: { completedDate: null, status: { notIn: ['COMPLETED', 'CANCELLED'] }, assetId: { not: null } }, select: { id: true, assetId: true }, orderBy: { reportedDate: 'desc' } }),
     ]);
@@ -213,7 +215,13 @@ export class HrAssetsService {
       typeName: a.assetType?.name ?? null,
       brandModel: a.brandModel,
       specification: a.specification,
-      serial: a.modelNumber,
+      brand: a.brand ?? null,
+      model: a.model ?? a.modelNumber ?? null,
+      serial: a.serialNumber ?? null,
+      specs: (a.specs as AssetIn['specs']) ?? null,
+      warrantyEndsOn: day(a.warrantyEndsOn),
+      condition: a.condition ?? null,
+      entity: entityOf(a),
       ownership: a.ownership,
       vendor: a.vendorName,
       acquiredOn: day(a.acquisitionDate),

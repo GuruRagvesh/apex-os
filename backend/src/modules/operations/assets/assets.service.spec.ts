@@ -229,6 +229,33 @@ describe('AssetsService registering new stock', () => {
     expect(row.assetCode).toBe('L-58');
     expect(prisma.companyAsset.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ assetCode: 'L-58', status: 'AVAILABLE' }) }));
   });
+
+  it('registers brand, model, serial, specs, warranty, condition and company, and keeps the old text fields filled', async () => {
+    const { prisma, service } = setup(null);
+    prisma.assetType.findUnique.mockResolvedValue({ codePrefix: 'L', name: 'LAPTOP', hasSpecs: false });
+    await service.createAsset({ id: 'hr-1', name: 'HR' }, {
+      assetTypeId: 'type-laptop', ownership: 'OWNED', brand: 'Lenovo', model: 'ThinkPad E14', serialNumber: 'PF-0001',
+      specs: { cpu: 'i5', ramGb: 16, storageGb: 512 }, warrantyEndsOn: '2028-03-31', condition: 'working', entityName: 'Company',
+    });
+    const data = prisma.companyAsset.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      brand: 'Lenovo', model: 'ThinkPad E14', serialNumber: 'PF-0001', condition: 'WORKING', entityName: 'Company',
+      brandModel: 'Lenovo ThinkPad E14', modelNumber: 'ThinkPad E14', specification: 'i5 · 16 GB RAM · 512 GB',
+      specs: { cpu: 'i5', ramGb: 16, storageGb: 512, other: null }, warrantyEndsOn: new Date('2028-03-31T00:00:00.000Z'),
+    });
+  });
+
+  it('still needs a brand or a brand / model', async () => {
+    const { service } = setup(null);
+    await expect(service.createAsset({ id: 'hr-1', name: 'HR' }, { assetTypeId: 'type-laptop', ownership: 'OWNED', serialNumber: 'X' })).rejects.toThrow('Brand');
+  });
+
+  it('refuses specs on a type without them', async () => {
+    const { prisma, service } = setup(null);
+    prisma.assetType.findUnique.mockResolvedValue({ codePrefix: 'M', name: 'MOUSE', hasSpecs: false });
+    await expect(service.createAsset({ id: 'hr-1', name: 'HR' }, { assetTypeId: 't', brand: 'Logi', ownership: 'OWNED', specs: { ramGb: 8 } })).rejects.toThrow('no specs');
+    expect(prisma.companyAsset.create).not.toHaveBeenCalled();
+  });
 });
 
 describe('AssetsService editing a record from its row', () => {
@@ -252,6 +279,21 @@ describe('AssetsService editing a record from its row', () => {
     prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'AVAILABLE' });
     await service.updateAsset(admin, 'a1', { assetCode: ' l-58 ', vendorName: '', purchaseCost: '1200' });
     expect(prisma.companyAsset.update.mock.calls[0][0].data).toEqual({ assetCode: 'L-58', vendorName: null, purchaseCost: 1200 });
+  });
+
+  it('edits the register fields; a new model updates brand / model from the saved brand', async () => {
+    prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'AVAILABLE', brand: 'Dell', model: 'Old', assetTypeId: null });
+    await service.updateAsset(admin, 'a1', { model: 'Latitude 5440', condition: 'DAMAGED', warrantyEndsOn: '' });
+    expect(prisma.companyAsset.update.mock.calls[0][0].data).toEqual({
+      model: 'Latitude 5440', modelNumber: 'Latitude 5440', brandModel: 'Dell Latitude 5440', condition: 'DAMAGED', warrantyEndsOn: null,
+    });
+  });
+
+  it('refuses an unknown condition or company', async () => {
+    prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'AVAILABLE', assetTypeId: null });
+    await expect(service.updateAsset(admin, 'a1', { condition: 'Broken' })).rejects.toThrow('Working or Damaged');
+    await expect(service.updateAsset(admin, 'a1', { entityName: 'Elsewhere' })).rejects.toThrow('Company is one of');
+    expect(prisma.companyAsset.update).not.toHaveBeenCalled();
   });
 
   it('refuses a typed status on an asset somebody holds', async () => {

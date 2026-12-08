@@ -38,7 +38,7 @@ const PEOPLE: PersonIn[] = [
   person('p5', 'Ela', D1, { leavesOn: '2026-12-15' }),
 ];
 const asset = (id: string, code: string, typeId: string, over: Partial<AssetIn> = {}): AssetIn => ({
-  id, code, typeId, typeName: typeId === 'tl' ? 'Laptop' : 'Monitor', brandModel: typeId === 'tl' ? 'Dell Latitude' : 'LG 24', specification: null, serial: null,
+  id, code, typeId, typeName: typeId === 'tl' ? 'Laptop' : 'Monitor', brandModel: typeId === 'tl' ? 'Dell Latitude' : 'LG 24', specification: null, brand: null, model: null, serial: null, specs: null, warrantyEndsOn: null, condition: null, entity: 'Company',
   ownership: 'OWNED', vendor: null, acquiredOn: null, vendorReturnOn: null, cost: null, rent: null, status: 'AVAILABLE', chargerIncluded: false, notes: null,
   createdOn: '2026-01-01', updatedOn: '2026-01-01', ...over,
 });
@@ -254,5 +254,30 @@ describe('one item\'s story', () => {
   });
   it('unknown id gives null', () => {
     expect(computeStory(WORLD, 'nope', [], [])).toBeNull();
+  });
+});
+
+describe('Assets register fields (Block 7 item 1)', () => {
+  const item = asset('n', 'L-9', 'tl', {
+    brand: 'Lenovo', model: 'ThinkPad E14', serial: 'PF-0001', condition: 'DAMAGED', warrantyEndsOn: '2028-03-31', entity: 'VRN',
+    specs: { cpu: 'i5', ramGb: 16, storageGb: 512, other: null },
+  });
+  const world = { ...WORLD, assets: [item], allocations: [] };
+
+  it('the register row carries brand, model, serial, specs, warranty, condition and company', () => {
+    expect(registerRows(world, {})[0]).toMatchObject({
+      brand: 'Lenovo', model: 'ThinkPad E14', serial: 'PF-0001', condition: 'DAMAGED', warrantyEndsOn: '2028-03-31', entity: 'VRN',
+      specs: { cpu: 'i5', ramGb: 16, storageGb: 512, other: null },
+    });
+  });
+
+  it('search finds an item by model and by serial', () => {
+    expect(registerRows(world, { search: 'e14' }).map((r) => r.code)).toEqual(['L-9']);
+    expect(registerRows(world, { search: 'pf-0001' }).map((r) => r.code)).toEqual(['L-9']);
+  });
+
+  it('each type says whether the Add form asks for specs', () => {
+    const types = computeRegister({ ...world, types: [...WORLD.types, { id: 'tp', name: 'Projector', codePrefix: 'P', hasSpecs: true }] }, {}, 'asset', false, CAN).types;
+    expect(Object.fromEntries(types.map((t) => [t.label, t.specs]))).toEqual({ Laptop: true, Monitor: false, Projector: true });
   });
 });

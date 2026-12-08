@@ -11,6 +11,7 @@
  *   RESERVED    status RESERVED (on an open asset form)
  *   SPARE       anything else (AVAILABLE, nobody holds it)
  */
+import { specsApply } from '../../../operations/assets/asset-register-fields';
 import type {
   AssetRequestRow,
   AssetsCan,
@@ -49,7 +50,13 @@ export interface AssetIn {
   typeName: string | null;
   brandModel: string;
   specification: string | null;
+  brand: string | null;
+  model: string | null;
   serial: string | null;
+  specs: RegisterAssetRow['specs'];
+  warrantyEndsOn: string | null;
+  condition: string | null;
+  entity: string | null;
   ownership: string;
   vendor: string | null;
   acquiredOn: string | null;
@@ -125,7 +132,7 @@ export interface AssetWorld {
   assets: AssetIn[];
   allocations: AllocIn[];
   people: PersonIn[];
-  types: Array<{ id: string; name: string; codePrefix: string | null }>;
+  types: Array<{ id: string; name: string; codePrefix: string | null; hasSpecs?: boolean }>;
   departments: Array<{ id: string; name: string }>;
   /** Asset id -> its open repair id (for Back from repair). */
   openRepairs?: Map<string, string>;
@@ -209,7 +216,7 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
       const dep = holderPerson ? holderPerson.departmentId ?? 'none' : null;
       if (dep !== filters.departmentId) continue;
     }
-    if (q && ![a.code, a.brandModel, a.serial ?? '', holder?.name ?? '', typeLabel(a)].some((s) => s.toLowerCase().includes(q))) continue;
+    if (q && ![a.code, a.brandModel, a.model ?? '', a.serial ?? '', holder?.name ?? '', typeLabel(a)].some((s) => s.toLowerCase().includes(q))) continue;
     const unclear = o?.workflowStatus === CHECK_WITH_HR;
     rows.push({
       id: a.id,
@@ -218,7 +225,13 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
       type: typeLabel(a),
       brandModel: a.brandModel,
       specification: a.specification,
+      brand: a.brand,
+      model: a.model,
       serial: a.serial,
+      specs: a.specs,
+      warrantyEndsOn: a.warrantyEndsOn,
+      condition: a.condition,
+      entity: a.entity,
       ownership: a.ownership,
       vendor: a.vendor,
       acquiredOn: a.acquiredOn,
@@ -601,7 +614,7 @@ export function computeRegister(world: AssetWorld, filters: Filters, view: 'asse
     attentionCount,
     total: all.length,
     can,
-    types: world.types.map((t) => ({ id: t.id, label: t.name, codePrefix: t.codePrefix })).sort((a, b) => a.label.localeCompare(b.label)),
+    types: world.types.map((t) => ({ id: t.id, label: t.name, codePrefix: t.codePrefix, specs: specsApply({ name: t.name, hasSpecs: !!t.hasSpecs }) })).sort((a, b) => a.label.localeCompare(b.label)),
   };
 }
 

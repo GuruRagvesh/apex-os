@@ -8,6 +8,7 @@ import { assetIssuers, saveAssetIssuers } from './asset-issuers';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { matchAllocationUser } from './asset-allocation-user-match';
 import { loadStock } from './asset-stock';
+import { readRegisterFields, specsApply, type RegisterFields } from './asset-register-fields';
 import { viewDepartmentOf } from '../../../common/services/view-scope';
 
 /** Off: Inventory shows the whole company whatever top-bar department is chosen (as on staging). */
@@ -255,9 +256,7 @@ export class AssetsService {
    */
   async createAsset(user: any, body: any) {
     const typedCode = String(body.assetCode ?? '').trim().toUpperCase();
-    const brandModel = String(body.brandModel ?? '').trim();
     const ownership = String(body.ownership ?? '').toUpperCase();
-    if (!brandModel || !['OWNED', 'RENTED'].includes(ownership)) throw new BadRequestException('Brand/model and owned/rented are required.');
     let assetTypeId = clean(body.assetTypeId) as string | null;
     const customTypeName = String(body.assetTypeName ?? '').trim().toUpperCase();
     if (customTypeName) {
@@ -271,6 +270,10 @@ export class AssetsService {
       assetTypeId = assetType.id;
       if (!existingType) await this.audit(user, 'ASSET_TYPE', assetType.id, 'CREATED', undefined, assetType);
     }
+    const type = assetTypeId ? await this.prisma.assetType.findUnique({ where: { id: assetTypeId }, select: { name: true, hasSpecs: true } }) : null;
+    const fields = readRegisterFields(body, { specsApply: specsApply(type) });
+    const brandModel = String(body.brandModel ?? '').trim() || fields.brandModel || '';
+    if (!brandModel || !['OWNED', 'RENTED'].includes(ownership)) throw new BadRequestException('Brand (or brand / model) and owned/rented are required.');
     const prefix = assetTypeId ? await typePrefix(this.prisma, { id: assetTypeId }) : null;
     if (!typedCode && !prefix) throw new BadRequestException('This asset type has no Asset ID prefix yet. Type the Asset ID, like L-58; Apex will use its letters for the next ones.');
     if (typedCode && !prefix && assetTypeId) {
@@ -281,7 +284,7 @@ export class AssetsService {
     for (let attempt = 0; ; attempt += 1) {
       const assetCode = typedCode || await nextAssetCode(this.prisma, prefix as string);
       try {
-        return await this.registerAsset(user, body, { assetCode, brandModel, ownership, assetTypeId });
+        return await this.registerAsset(user, body, { assetCode, brandModel, ownership, assetTypeId, fields });
       } catch (error) {
         const taken = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
         if (taken && typedCode) throw new ConflictException(`${typedCode} is already in Apex. Leave the Asset ID empty to get the next free one.`);
@@ -290,10 +293,16 @@ export class AssetsService {
     }
   }
 
-  private async registerAsset(user: any, body: any, { assetCode, brandModel, ownership, assetTypeId }: { assetCode: string; brandModel: string; ownership: string; assetTypeId: string | null }) {
+  private async registerAsset(user: any, body: any, { assetCode, brandModel, ownership, assetTypeId, fields }: { assetCode: string; brandModel: string; ownership: string; assetTypeId: string | null; fields: RegisterFields }) {
+    // brandModel is already settled by createAsset (typed, else brand + model).
+    const { specs, ...extra } = fields;
+    delete extra.brandModel;
     const row = await this.prisma.companyAsset.create({ data: {
+      ...extra,
+      ...(specs !== undefined && { specs: specs ? (specs as unknown as Prisma.InputJsonValue) : Prisma.DbNull }),
       assetCode, brandModel, ownership, assetTypeId,
-      specification: clean(body.specification) as string | null, modelNumber: clean(body.modelNumber) as string | null,
+      specification: (body.specification !== undefined ? clean(body.specification) : extra.specification ?? null) as string | null,
+      modelNumber: (body.modelNumber !== undefined ? clean(body.modelNumber) : extra.modelNumber ?? null) as string | null,
       vendorName: clean(body.vendorName) as string | null, acquisitionDate: date(body.acquisitionDate),
       vendorReturnDate: date(body.vendorReturnDate), purchaseCost: clean(body.purchaseCost) as any,
       monthlyRent: clean(body.monthlyRent) as any, status: String(body.status ?? 'AVAILABLE').toUpperCase(),
@@ -315,7 +324,12 @@ export class AssetsService {
       if (HELD_STATUSES.includes(before.status) || HELD_STATUSES.includes(next)) throw new BadRequestException('This status follows the asset’s assignment. Use Assign, Return or an asset form to change it.');
       if (!MANUAL_ASSET_STATUSES.includes(next)) throw new BadRequestException('Choose a valid status.');
     }
+    const typeId = body.assetTypeId !== undefined ? (clean(body.assetTypeId) as string | null) : before.assetTypeId;
+    const type = typeId ? await this.prisma.assetType.findUnique({ where: { id: typeId }, select: { name: true, hasSpecs: true } }) : null;
+    const { specs, ...fields } = readRegisterFields(body, { specsApply: specsApply(type), current: { brand: before.brand, model: before.model } });
     const row = await this.prisma.companyAsset.update({ where: { id }, data: {
+      ...fields,
+      ...(specs !== undefined && { specs: specs ? (specs as unknown as Prisma.InputJsonValue) : Prisma.DbNull }),
       ...(body.assetCode !== undefined && { assetCode: String(body.assetCode).trim().toUpperCase() }),
       ...(body.brandModel !== undefined && { brandModel: String(body.brandModel).trim() }),
       ...(body.assetTypeId !== undefined && { assetTypeId: clean(body.assetTypeId) as string | null }),

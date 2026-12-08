@@ -144,6 +144,13 @@ export interface AssetsTabData {
   assumptions: { waitingAlertDays: number; unassignedDays: number; longRepairDays: number };
 }
 
+export interface AssetSpecs {
+  cpu: string | null;
+  ramGb: number | null;
+  storageGb: number | null;
+  other: string | null;
+}
+
 export interface RegisterAssetRow {
   id: string;
   code: string;
@@ -151,7 +158,16 @@ export interface RegisterAssetRow {
   type: string;
   brandModel: string;
   specification: string | null;
+  /** Register fields (Block 7 item 1). Empty on items registered before them. */
+  brand: string | null;
+  model: string | null;
   serial: string | null;
+  specs: AssetSpecs | null;
+  warrantyEndsOn: string | null;
+  /** WORKING | DAMAGED, or null when never recorded. */
+  condition: string | null;
+  /** Company / entity, as saved or derived from ownership and vendor. */
+  entity: string | null;
   ownership: string;
   vendor: string | null;
   acquiredOn: string | null;
@@ -184,7 +200,8 @@ export interface AssetsRegisterData {
   attentionCount: number;
   total: number;
   can: AssetsCan;
-  types: Array<{ id: string; label: string; codePrefix: string | null }>;
+  /** specs: the Add form asks CPU / RAM / storage for this type. */
+  types: Array<{ id: string; label: string; codePrefix: string | null; specs: boolean }>;
 }
 
 export interface AssetRequestRow {

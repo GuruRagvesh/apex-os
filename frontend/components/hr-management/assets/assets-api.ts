@@ -43,10 +43,18 @@ export interface AssetFields {
   assetTypeId?: string;
   assetTypeName?: string;
   codePrefix?: string;
-  brandModel: string;
+  /** Sent only for old items with no brand yet; otherwise the server makes it from brand + model. */
+  brandModel?: string;
+  brand?: string;
+  model?: string;
+  serialNumber?: string;
+  /** Only for types that have specs. Numbers are sent as typed; the server checks them. */
+  specs?: { cpu?: string; ramGb?: string; storageGb?: string; other?: string } | null;
+  warrantyEndsOn?: string;
+  condition?: '' | 'WORKING' | 'DAMAGED';
+  entityName?: string;
   ownership: 'OWNED' | 'RENTED';
   specification?: string;
-  modelNumber?: string;
   vendorName?: string;
   acquisitionDate?: string;
   purchaseCost?: string;
