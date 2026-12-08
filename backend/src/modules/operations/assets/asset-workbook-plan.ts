@@ -65,9 +65,9 @@ const distance = (a: string, b: string) => {
   return d[b.length];
 };
 /**
- * The same person spelt two ways inside the workbook ("Komal Wable" /
- * "Komal Wabale"): same first name and a surname one letter apart, or one
- * name the full form of the other ("Sonali" / "Sonali Karveer" is NOT merged:
+ * The same person spelt two ways inside the workbook ("Kiran Mocker" /
+ * "Kiran Mockker"): same first name and a surname one letter apart, or one
+ * name the full form of the other ("Sneha" / "Sneha Fictional" is NOT merged:
  * a first name alone is too weak).
  */
 export const sameSheetPerson = (a: string, b: string) => {

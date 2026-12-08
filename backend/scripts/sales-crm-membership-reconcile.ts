@@ -5,7 +5,7 @@
  *
  *   npx ts-node --transpile-only scripts/sales-crm-membership-reconcile.ts             # plan only
  *   npx ts-node --transpile-only scripts/sales-crm-membership-reconcile.ts --apply     # write
- *   ... --actor-email=guru.thanumoorthy@technoedgels.com                                # who the audit rows name (default)
+ *   ... --actor-email=<admin email>                                               # who the audit rows name (default: APPROVED_CRM_ADMINISTRATOR_EMAIL)
  *
  * Safety:
  * - A non-loopback DATABASE_URL (dry run included) is refused unless SALES_CRM_RECONCILE_REMOTE_WRITE_APPROVAL=approved-write:<that

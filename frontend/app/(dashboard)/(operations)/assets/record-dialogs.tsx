@@ -114,7 +114,7 @@ export function ResolveRecordDialog({ row, onClose, onDone }: { row: RecordRow; 
       </Field>}
     </div>}
     <Field label="Note" required hint="Saved with the record, so anyone can see why it changed.">
-      <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={500} placeholder="Confirmed with Guru on 18 Nov; laptop is at his desk" className="apex-input rounded-control px-3 py-2 text-sm" />
+      <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={500} placeholder="Confirmed with Ravi Testname on 18 Nov; laptop is at his desk" className="apex-input rounded-control px-3 py-2 text-sm" />
     </Field>
     {error && <p role="alert" className="flex items-start gap-2 text-sm text-[var(--danger-text)]"><AlertCircle size={16} className="mt-0.5 shrink-0" />{error}</p>}
   </Shell>;

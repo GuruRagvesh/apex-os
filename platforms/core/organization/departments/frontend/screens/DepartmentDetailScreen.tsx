@@ -361,7 +361,7 @@ export default function DepartmentDetailScreen() {
 
       {/* Members (teams live inside this one list): the department as a structure */}
       <div className="apex-card p-5 sm:p-6">
-        {/* Two or more teams: one line per team with its add, edit and delete (QC: Sonali 3 / 7). */}
+        {/* Two or more teams: one line per team with its add, edit and delete (QC items 3 / 7). */}
         <div className="mb-4 empty:mb-0">
           <DepartmentTeamsPanel
             department={{ id: dept.id, name: dept.name }}

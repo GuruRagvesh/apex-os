@@ -116,7 +116,7 @@ export default function DepartmentsScreen() {
             {Array.isArray(departments) ? departments.length : 0} departments
           </p>
         </div>
-        {/* New Department, then New Team right after it (QC: Sonali 3). */}
+        {/* New Department, then New Team right after it (QC item 3). */}
         <div className="flex items-center gap-3 flex-wrap justify-end">
           {isAdmin && (
             <button onClick={() => setShowNew(true)} className="apex-btn-new-ticket">
