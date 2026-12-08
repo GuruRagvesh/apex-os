@@ -234,6 +234,11 @@ describe('requests and movements', () => {
   it('open first, waiting days, decide route', () => {
     expect(data.requests.map((r) => [r.code, r.open, r.waitingDays, r.via, r.person.department])).toEqual([['AR-1', true, 7, 'ticket', 'Dept One'], ['AR-2', false, 0, 'legacy', 'Dept Two']]);
   });
+  it('photo count per request (Block 7 item 3b): 0 when none or not given', () => {
+    expect(data.requests.map((r) => r.photos)).toEqual([0, 0]);
+    const d = computeRequests(WORLD, { can: CAN, filters: {}, requests: [{ id: 'q9', code: 'AR-9', kind: 'NEW', employeeId: 'p1', employeeName: 'Asha', department: null, items: 'Laptop', reason: 'x', raisedOn: '2026-12-01', status: 'SUBMITTED', decision: null, ticketId: 't9', photos: 2 }], forms: [] });
+    expect(d.requests[0].photos).toBe(2);
+  });
   it('movements of the last 4 months', () => {
     expect(data.movements.map((m) => [m.code, m.kind, m.on])).toEqual([['M-3', 'GIVEN', '2026-12-01']]);
   });

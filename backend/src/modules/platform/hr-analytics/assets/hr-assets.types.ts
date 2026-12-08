@@ -251,6 +251,8 @@ export interface AssetRequestRow {
   handedOverOn: string | null;
   cancelledOn: string | null;
   cancelReason: string | null;
+  /** How many photos the request has; the table shows a "Photo" tag when any. Never the files. */
+  photos: number;
 }
 
 export interface AssetsRequestsData {

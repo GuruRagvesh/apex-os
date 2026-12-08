@@ -4,7 +4,7 @@ jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__d
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn() }, unwrap: (p: unknown) => p }));
 jest.mock('@apex/core-identity', () => ({ useAuthStore: () => ({ user: null, hasHydrated: false }) }));
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MyAssetsView, SCHEMA_NOTE, ticketBody, toMyReqs, typeName, type MyAssetsData } from '../assets/my-assets';
 
 const DATA: MyAssetsData = {
@@ -87,6 +87,69 @@ describe('My assets page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
     await screen.findByText('Request TKT-1 sent to HR');
     expect(onSend).toHaveBeenCalledWith({ title: 'New asset request', description: 'Why: Work needs it', priority: 'URGENT', kind: 'NEW', items: [{ assetType: 'LAPTOP', quantity: 2 }] });
+  });
+  describe('photos (Block 7 item 3b)', () => {
+    const img = (name: string, type = 'image/jpeg', size = 10) => new File([new Uint8Array(size)], name, { type });
+    const toDetails = () => {
+      fireEvent.click(screen.getByRole('button', { name: /Lost or stolen/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      fireEvent.click(screen.getByRole('checkbox'));
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stolen' }));
+      fireEvent.change(screen.getByLabelText('When did you last see it?'), { target: { value: '2026-12-01' } });
+    };
+
+    it('no picker when photos cannot be uploaded (dev fixture)', () => {
+      render(<MyAssetsView data={DATA} onSend={jest.fn()} />);
+      toDetails();
+      expect(screen.queryByLabelText('Photo (optional)')).not.toBeInTheDocument();
+    });
+
+    it('refuses a wrong type, an oversize file and a sixth photo, with a line each', () => {
+      render(<MyAssetsView data={DATA} onSend={jest.fn()} onPhotos={jest.fn()} />);
+      toDetails();
+      const input = screen.getByLabelText('Photo (optional)');
+      expect(input).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+      fireEvent.change(input, { target: { files: [img('a.jpg'), img('doc.pdf', 'application/pdf'), img('big.png', 'image/png', 5 * 1024 * 1024 + 1)] } });
+      expect(screen.getByText('a.jpg')).toBeInTheDocument();
+      expect(screen.getByText(/doc\.pdf: Photos must be JPEG, PNG or WebP/)).toBeInTheDocument();
+      expect(screen.getByText(/big\.png: .*5 MB/)).toBeInTheDocument();
+      fireEvent.change(input, { target: { files: [img('b.jpg'), img('c.jpg'), img('d.jpg'), img('e.jpg'), img('f.jpg')] } });
+      expect(screen.getByText(/f\.jpg: At most 5 photos/)).toBeInTheDocument();
+      expect(screen.queryByText('f.jpg')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Remove a.jpg' }));
+      expect(screen.queryByText('a.jpg')).not.toBeInTheDocument();
+    });
+
+    it('uploads after the ticket is created; a failed photo is shown per file and the ticket is kept', async () => {
+      const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-7', requestId: 'rq-7' });
+      const onPhotos = jest.fn().mockResolvedValue(['b.jpg: This photo is already on the request.']);
+      render(<MyAssetsView data={DATA} onSend={onSend} onPhotos={onPhotos} />);
+      toDetails();
+      const a = img('a.jpg');
+      const b = img('b.jpg');
+      fireEvent.change(screen.getByLabelText('Photo (optional)'), { target: { files: [a, b] } });
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      expect(screen.getByText('2 photos')).toBeInTheDocument();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send request' })); });
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(onPhotos).toHaveBeenCalledWith('rq-7', [a, b]);
+      expect(onSend.mock.invocationCallOrder[0]).toBeLessThan(onPhotos.mock.invocationCallOrder[0]);
+      expect(await screen.findByText('Request TKT-7 sent to HR')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('Request TKT-7 was sent, but some photos were not added');
+      expect(screen.getByRole('alert')).toHaveTextContent('b.jpg: This photo is already on the request.');
+    });
+
+    it('a request without photos never calls the photo upload', async () => {
+      const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-8', requestId: 'rq-8' });
+      const onPhotos = jest.fn();
+      render(<MyAssetsView data={DATA} onSend={onSend} onPhotos={onPhotos} />);
+      toDetails();
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send request' })); });
+      expect(await screen.findByText('Request TKT-8 sent to HR')).toBeInTheDocument();
+      expect(onPhotos).not.toHaveBeenCalled();
+    });
   });
   it('What I have: Report problem is greyed out, Return opens the details step', () => {
     render(<MyAssetsView data={DATA} onSend={jest.fn()} />);
