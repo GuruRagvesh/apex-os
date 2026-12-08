@@ -2,7 +2,7 @@ import { COMPANY_ID_PATTERN, EmployeeIdService, normaliseCompanyId } from './emp
 
 describe('EmployeeIdService (company Employee ID)', () => {
   let prisma: any; let tx: any; let service: EmployeeIdService;
-  const hr = { id: 'hr', name: 'Shubham Suryawanshi', isActive: true, isHR: true, role: { name: 'ADMIN' } };
+  const hr = { id: 'hr', name: 'Hema Testname', isActive: true, isHR: true, role: { name: 'ADMIN' } };
 
   beforeEach(() => {
     tx = { user: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() }, operationalEvent: { create: jest.fn() } };

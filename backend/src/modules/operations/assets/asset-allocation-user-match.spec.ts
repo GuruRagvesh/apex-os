@@ -32,10 +32,10 @@ describe('matchAllocationUser', () => {
 
   it('uses a matching company email to resolve duplicate full names', () => {
     const duplicateUsers = [
-      { id: 'u-hr', employeeId: 'EMP-5', name: 'Shubham Suryawanshi', email: 'hr@example.com' },
-      { id: 'u-shubham', employeeId: 'EMP-6', name: 'Shubham Suryawanshi', email: 'shubham.suryawanshi@example.com' },
+      { id: 'u-hr', employeeId: 'EMP-5', name: 'Hema Testname', email: 'hr@example.com' },
+      { id: 'u-hema', employeeId: 'EMP-6', name: 'Hema Testname', email: 'hema.testname@example.com' },
     ];
-    expect(matchAllocationUser({ employeeName: 'Shubham Suryawanshi' }, duplicateUsers)?.id).toBe('u-shubham');
+    expect(matchAllocationUser({ employeeName: 'Hema Testname' }, duplicateUsers)?.id).toBe('u-hema');
   });
 
   it('does not treat availability labels as employees', () => {

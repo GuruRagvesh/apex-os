@@ -9,44 +9,75 @@ name: CI
 #
 # Every step runs the same npm script a developer runs locally.
 
-# Docs-only changes (docs/** and Markdown) do not run CI, except the two
-# documents unit tests read. There are no required status checks on this
-# repository, so a skipped workflow never blocks a merge.
+# Docs-only changes (docs/** and Markdown, except the two documents unit tests
+# read) start this workflow but skip the expensive jobs: the `changes` job
+# decides, and the required jobs are skipped by their `if:`. Skipped jobs report
+# success, so the required status checks on staging and main are met without
+# running the suite. (A path filter on the trigger would leave no check at all,
+# and a required check that never reports blocks the merge forever.)
 #
 # Draft PRs run only the typechecks; the full suites run when the PR is marked
 # ready for review (ready_for_review re-triggers this workflow).
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - '**'
-      - '!docs/**'
-      - '!**/*.md'
-      # Read by unit tests, so a change to them still runs CI.
-      - 'docs/sales-crm-migration/**'
-      - 'backend/scripts/sales-crm-migration/README.md'
   push:
     branches:
       - main
       - staging
-    paths:
-      - '**'
-      - '!docs/**'
-      - '!**/*.md'
-      # Read by unit tests, so a change to them still runs CI.
-      - 'docs/sales-crm-migration/**'
-      - 'backend/scripts/sales-crm-migration/README.md'
 
 permissions:
   contents: read
+  # The `changes` job lists a PR's files through the API.
+  pull-requests: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Runs on every change. The required jobs below need it and are skipped by
+  # their `if:` when only documentation changed; a job skipped that way reports
+  # success, so a docs-only PR is not left waiting for required checks.
+  # If this job fails, `code` is empty and the full suite runs (never skipped).
+  changes:
+    name: Detect docs-only change
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Classifier self-tests
+        run: node scripts/ci/docs-only.test.mjs
+
+      - name: Classify the changed paths
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -uo pipefail
+          files="$RUNNER_TEMP/changed-files.txt"
+          ok=false
+          if [ "$EVENT" = pull_request ]; then
+            gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$files" && ok=true
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            if git fetch --no-tags --depth=1 origin "$BEFORE"; then
+              git diff --name-only "$BEFORE" "$GITHUB_SHA" > "$files" && ok=true
+            fi
+          fi
+          if [ "$ok" = true ]; then result=$(node scripts/ci/docs-only.mjs < "$files"); else result=code=true; fi
+          echo "$result" | tee -a "$GITHUB_OUTPUT"
+
   checks:
     name: Typecheck, unit tests and builds
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     env:
       NEXT_TELEMETRY_DISABLED: '1'
@@ -108,8 +139,9 @@ jobs:
 
   database:
     name: PostgreSQL integration tests
+    needs: changes
     # Not on draft PRs; it runs once the PR is marked ready for review.
-    if: github.event.pull_request.draft != true
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     env:
       DATABASE_URL: postgresql://apex_test@127.0.0.1:55432/apex_os_attendance_integration?schema=public
