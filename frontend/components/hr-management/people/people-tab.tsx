@@ -6,6 +6,7 @@
 // the green header (through HrHero), the rest of the tab below it.
 import { useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { SearchableSelect, Select } from '@apex/shared-ui';
 import { httpStatus } from '../http-error';
 import s from './people.module.css';
 import { peopleApi, peopleKeys, type PeopleFilters } from './people-api';
@@ -219,16 +220,16 @@ export function PeopleTab({ fixture }: { fixture?: PeopleTabData } = {}) {
         <div className={s.fr} role="search" aria-label="People filters">
           <DatePicker data={data} value={range} preset={shownPreset} onApply={(r, p) => { setFilters({ ...filters, ...r }); setPreset(p); }} />
           <div className={s.sel}>
-            <select aria-label="Department" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
+            <SearchableSelect aria-label="Department" searchPlaceholder="Type a department…" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
               <option value="">All departments</option>
               {data.filters.departments.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-            </select>
+            </SearchableSelect>
           </div>
           <div className={s.sel}>
-            <select aria-label="Employment type" value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value as EmploymentBucket | '' })}>
+            <Select aria-label="Employment type" value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value as EmploymentBucket | '' })}>
               <option value="">All employment types</option>
               {data.filters.types.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-            </select>
+            </Select>
           </div>
           <div className={s.search}>
             <IconSearch />

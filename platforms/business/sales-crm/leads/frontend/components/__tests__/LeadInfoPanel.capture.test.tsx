@@ -1,5 +1,9 @@
 import { screen, fireEvent, waitFor } from "@testing-library/react";
 import LeadInfoPanel from "../LeadInfoPanel";
+import { STAGE_FORMS } from "../../../shared/types/stage-forms";
+import { chooseOption } from "@apex/shared-ui/testing/select-helpers";
+// The New Stage drop-down shows each stage's title and reports the stage itself.
+const pickStage = (stage: string) => chooseOption(screen.getByLabelText("New Stage"), STAGE_FORMS[stage as keyof typeof STAGE_FORMS].title);
 import { OWNER_ACTIONS, api, makeLead, renderWithQuery as render, serverError } from "../../__tests__/test-utils";
 
 const mockApi = api();
@@ -22,10 +26,10 @@ const openStageDialog = () => {
   fireEvent.click(screen.getByRole("button", { name: /Change Stage/ }));
 };
 const fillCapture = (stage: string, title: string) => {
-  fireEvent.change(screen.getByLabelText("New Stage"), { target: { value: stage } });
+  pickStage(stage);
   fireEvent.change(document.getElementById("requirementTitle")!, { target: { value: title } });
   fireEvent.change(document.getElementById("requirementDetails")!, { target: { value: "15 people" } });
-  fireEvent.change(document.getElementById("requirementPriority")!, { target: { value: "High" } });
+  chooseOption(document.getElementById("requirementPriority")!, "High");
   fireEvent.change(screen.getByLabelText(/Stage Comment/), { target: { value: "Requirement received" } });
 };
 const save = () => fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
@@ -93,7 +97,7 @@ describe("Lead stage change with requirement capture (activated)", () => {
     const onUpdate = jest.fn();
     render(<LeadInfoPanel lead={makeLead()} onUpdate={onUpdate} />);
     openStageDialog();
-    fireEvent.change(screen.getByLabelText("New Stage"), { target: { value: "Level 3(A)" } });
+    pickStage("Level 3(A)");
     fireEvent.change(screen.getByLabelText(/Stage Comment/), { target: { value: "Moving on" } });
     save();
     await waitFor(() => expect(onUpdate).toHaveBeenCalled());

@@ -15,7 +15,9 @@ export function readWorkStatus(todayData: any): { kind: WorkStatusKind; label: s
   if (session?.status === 'WORKING') return { kind: 'working', label: 'Working' };
   if (session?.status === 'ON_BREAK') {
     const openBreak = session.breakLogs?.find((row: any) => !row.endAt);
-    return openBreak?.breakType === 'MEETING' ? { kind: 'meeting', label: 'In meeting' } : { kind: 'break', label: 'On break' };
+    if (openBreak?.breakType === 'MEETING') return { kind: 'meeting', label: 'In meeting' };
+    // A call is a break type (owner, 8 Dec 2026), shown by its own name.
+    return { kind: 'break', label: openBreak?.breakType === 'CALL' ? 'On a call' : 'On break' };
   }
   return { kind: 'neutral', label: NEUTRAL_LABELS[session?.status] ?? 'Not started' };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import type { CreateTrainerInput, TrainerAvailabilityValue, TrainerRecord } from "@apex/sales-crm-shared";
 import { blankToUndefined, isEmail, listText, parseList } from "@apex/sales-crm-shared/lib/crm-format";
 import TrainerField from "./TrainerField";
@@ -116,9 +117,9 @@ export default function TrainerFields({ idPrefix, form, errors, disabled, set }:
         </TrainerField>
         <TrainerField id={id("availability")} label="Availability" required>
           {(props) => (
-            <select {...props} className={ui["ui-select"]} value={form.availability} onChange={(e) => set("availability", e.target.value)} disabled={disabled}>
+            <Select id={props.id} aria-invalid={props["aria-invalid"]} aria-describedby={props["aria-describedby"]} className="w-full" triggerClassName={ui["ui-select"]} value={form.availability} onChange={(e) => set("availability", e.target.value)} disabled={disabled}>
               {AVAILABILITY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
+            </Select>
           )}
         </TrainerField>
         <TrainerField id={id("available-from")} label="Available from" error={errors.availableFrom}>

@@ -16,7 +16,11 @@ const ticketAccess: any = {
   visibleUserIdsForWorkload: jest.fn(),
   buildTicketWhereForUser: jest.fn(),
 };
-const tva: any = { now: () => new Date('2026-10-15T05:00:00Z'), companyToday: () => '2026-10-15' };
+const tva: any = {
+  now: () => new Date('2026-10-15T05:00:00Z'),
+  companyToday: () => '2026-10-15',
+  companyInstantAt: (date: string, hhmm: string) => new Date(`${date}T${hhmm}:00.000Z`),
+};
 const notifications: any = { sendNotification: jest.fn() };
 const make = () => new HomeCarouselService(prisma, access, ticketAccess, tva, notifications);
 const employee = { id: 'u1', role: { name: 'EMPLOYEE' }, departmentId: 'd1' };
@@ -46,7 +50,9 @@ describe('HomeCarouselService', () => {
     const result = await make().getCarousel(employee);
     expect(result.announcement?.audience).toBe('COMPANY');
     expect(result.criticalAnnouncements.map((item) => item.audience)).toEqual(['DEPARTMENT']);
-    expect(prisma.dailyAttendance.findMany.mock.calls[0][0].where.user.id.in).toEqual(['u1']);
+    const spotlightQuery = prisma.dailyAttendance.findMany.mock.calls
+      .find(([query]: any[]) => query.where.evaluationState === 'FINALIZED')?.[0];
+    expect(spotlightQuery.where.user.id.in).toEqual(['u1']);
   });
 
   it('uses finalized scheduled days and excludes leave, off-days and unresolved evidence', async () => {
@@ -59,7 +65,31 @@ describe('HomeCarouselService', () => {
     ]);
     const result = await make().getCarousel(employee);
     expect(result.spotlight.leaders).toEqual([{ id: 'u1', name: 'One', onTime: 1, eligible: 2, rate: 50 }]);
-    expect(prisma.dailyAttendance.findMany.mock.calls[0][0].where.evaluationState).toBe('FINALIZED');
+    expect(prisma.dailyAttendance.findMany.mock.calls.some(([query]: any[]) => query.where.evaluationState === 'FINALIZED')).toBe(true);
+  });
+
+  it('returns company-wide weekly achievements and people reminders instead of raw ticket events', async () => {
+    prisma.ticket.findMany.mockResolvedValue([
+      { id: 't1', assignedToId: 'u1', assignedTo: { name: 'One' } },
+      { id: 't2', assignedToId: 'u1', assignedTo: { name: 'One' } },
+    ]);
+    prisma.dailyAttendance.findMany.mockImplementation(({ where }: any) => where.evaluationState
+      ? Promise.resolve([])
+      : Promise.resolve([{ userId: 'u2', workedMinutes: 525, user: { name: 'Two' } }]));
+    prisma.user.findMany.mockResolvedValue([
+      { id: 'u3', name: 'Three', dateOfBirth: new Date('1994-10-15T00:00:00Z'), joiningDate: new Date('2021-10-15T00:00:00Z') },
+    ]);
+
+    const result = await make().getCarousel(employee);
+
+    expect(result.recognition).toEqual([]);
+    expect(result.companyUpdates).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'TICKET_LEADER', title: expect.stringContaining('One') }),
+      expect.objectContaining({ kind: 'HOURS_LEADER', title: expect.stringContaining('Two') }),
+      expect.objectContaining({ kind: 'BIRTHDAY', title: expect.stringContaining('Three') }),
+      expect.objectContaining({ kind: 'WORK_ANNIVERSARY', title: expect.stringContaining('Three') }),
+    ]));
+    expect(result.companyUpdates.some((item) => item.title.includes('t1') || item.title.includes('t2'))).toBe(false);
   });
 
   it('allows only announcement-author roles and rejects malformed target and dates', async () => {

@@ -7,8 +7,9 @@
 export { Breadcrumb } from './components/breadcrumb';
 export { PageHeader } from './components/page-header';
 export { PageCrumbProvider, usePageCrumbs } from './components/page-breadcrumb';
+export { BackButton } from './components/back-button';
 export { EmptyState } from './components/empty-state';
-export { UserAvatar } from './components/user-avatar';
+export { UserAvatar, avatarBackground, isDefaultAvatarColor, DEFAULT_AVATAR_COLOR } from './components/user-avatar';
 export { StagingBanner } from './components/staging-banner';
 
 export { AnnouncementBroadcast } from './components/AnnouncementBroadcast';
@@ -29,4 +30,20 @@ export {
   TableRowSkeleton, TableRowSkeletons,
 } from './components/skeleton';
 export { MultiSelect } from './components/multi-select';
+export { SearchableSelect, Select, type SearchableSelectProps, type SearchableSelectChange } from './components/searchable-select';
 export { StatusBadge, PriorityBadge } from './components/status-badge';
+export {
+  TicketStatus, TicketPriority, TicketTag, ConfirmDialog, useConfirmDialog, ticketStatusLabel, ticketTypeLabel,
+  TicketStatusBadge, TicketsHero, TICKET_STATUS_TONE, type HeroKpi, type HeroTone,
+} from './components/ticket-ui';
+export {
+  CreatedRangeFilter, normalizeRanges, parseDateRanges, serializeDateRanges, rangesFromFilter,
+  type DateRange as PickedDateRange, type DatePreset,
+} from './components/date-ranges-picker';
+export {
+  ROLE_WORDS, roleWords, RoleBadge, Pill, peopleBtn, IconAction, PeoplePopup, type PillTone,
+} from './components/people-ui';
+export {
+  ModalPortal, canDismissModal, useModalDismissPolicy, useModalFocusTrap,
+  type ModalDismissPolicy, type ModalDismissSource,
+} from './components/modal-policy';

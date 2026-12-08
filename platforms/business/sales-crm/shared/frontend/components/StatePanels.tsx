@@ -1,5 +1,6 @@
 "use client";
 
+import { BackButton } from "@apex/shared-ui";
 import type { ReactNode } from "react";
 import { AlertTriangle, Lock, SearchX } from "lucide-react";
 
@@ -60,7 +61,7 @@ export function ErrorPanel({ title = "Something went wrong", message, onRetry }:
 export function ForbiddenPanel({ title = "You don't have access to this", message, onBack }: { title?: string; message?: string; onBack?: () => void }) {
   return (
     <Panel role="alert" icon={<Lock size={22} aria-hidden="true" />} title={title} message={message ?? "Your Sales CRM permissions don't include this."}>
-      {onBack && <button type="button" style={actionButton} onClick={onBack}>Back to leads</button>}
+      {onBack && <BackButton to="leads" onClick={onBack} />}
     </Panel>
   );
 }
@@ -68,7 +69,7 @@ export function ForbiddenPanel({ title = "You don't have access to this", messag
 export function NotFoundPanel({ title = "Lead not found", message = "This lead doesn't exist or you can't see it.", onBack }: { title?: string; message?: string; onBack?: () => void }) {
   return (
     <Panel role="status" icon={<SearchX size={22} aria-hidden="true" />} title={title} message={message}>
-      {onBack && <button type="button" style={actionButton} onClick={onBack}>Back to leads</button>}
+      {onBack && <BackButton to="leads" onClick={onBack} />}
     </Panel>
   );
 }

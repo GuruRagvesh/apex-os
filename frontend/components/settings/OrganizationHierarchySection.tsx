@@ -5,6 +5,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@apex/shared-auth';
 import { UserAvatar } from '@apex/shared-ui/components/user-avatar';
 import toast from 'react-hot-toast';
+import { SearchableSelect, Select } from '@apex/shared-ui';
+import { InfoTip, btnPrimary, btnOutline, btnSmall } from './settings-ui';
 import {
   AlertTriangle, Building2, Check, ChevronDown, ChevronRight, GitBranch, LayoutList, Link2, Network,
   PencilLine, RotateCcw, Save, Search, ShieldCheck, UsersRound, X,
@@ -65,7 +67,8 @@ const ROLE_LABEL: Record<string, string> = {
   SUPER_ADMIN: 'Super Admin', ADMIN: 'Admin', MANAGER: 'Manager', TEAM_LEAD: 'Team Lead', EMPLOYEE: 'Employee', INTERN: 'Intern',
 };
 const ROLE_TINT: Record<string, string> = {
-  SUPER_ADMIN: '#7c3aed', ADMIN: '#4f46e5', MANAGER: '#2563eb', TEAM_LEAD: '#0891b2', EMPLOYEE: '#059669', INTERN: '#d97706',
+  // Purple and indigo replaced with blue (owner, 2026-11-26); Team Lead, Employee, Intern unchanged.
+  SUPER_ADMIN: '#0A1B42', ADMIN: '#18468B', MANAGER: '#2E7FC4', TEAM_LEAD: '#0891b2', EMPLOYEE: '#059669', INTERN: '#d97706',
 };
 
 function organizationStage(node: HierarchyNode) {
@@ -199,43 +202,43 @@ export function OrganizationHierarchySection() {
   return <section className="space-y-5">
     <header className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
       <div>
-        <div className="flex items-center gap-2"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><Network size={21} /></span><div><h2 className="text-xl font-semibold text-[var(--text-primary)]">Organization hierarchy</h2><p className="text-sm text-[var(--text-secondary)]">See how departments, roles and reporting authority connect across the company.</p></div></div>
+        <div className="flex items-center gap-2"><h1 className="text-[28px] font-bold leading-tight text-[var(--text-primary)]">Hierarchy</h1><InfoTip align="left" text="See how departments, roles and reporting authority connect across the company." /></div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {editing ? <>
-          <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700">{draft.length} unpublished</span>
-          <button type="button" onClick={cancelEditing} disabled={publish.isPending} className="apex-btn apex-btn-secondary inline-flex items-center gap-2 text-sm"><X size={15} /> Cancel</button>
-          <button type="button" onClick={() => publish.mutate()} disabled={!draft.length || publish.isPending} className="apex-btn-primary inline-flex items-center gap-2 px-4 py-2 text-sm disabled:opacity-50"><Save size={15} />{publish.isPending ? 'Publishing…' : 'Review & publish'}</button>
-        </> : <button type="button" onClick={() => setEditing(true)} className="apex-btn-primary inline-flex items-center gap-2 px-4 py-2 text-sm"><PencilLine size={15} /> Edit structure</button>}
+          <span className="rounded-full border border-[#F3E6B3] bg-[#FFFCEB] px-3 py-1.5 text-xs font-semibold text-[#977428]">{draft.length} unpublished</span>
+          <button type="button" onClick={cancelEditing} disabled={publish.isPending} className={`${btnOutline} ${btnSmall}`}><X size={15} /> Cancel</button>
+          <button type="button" onClick={() => publish.mutate()} disabled={!draft.length || publish.isPending} className={`${btnPrimary} ${btnSmall}`}><Save size={15} />{publish.isPending ? 'Publishing…' : 'Review & publish'}</button>
+        </> : <button type="button" onClick={() => setEditing(true)} className={`${btnPrimary} ${btnSmall}`}><PencilLine size={15} /> Edit structure</button>}
       </div>
     </header>
 
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Stat icon={<UsersRound size={17} />} label="Active people" value={data.stats.people} tint="#2563eb" />
-      <Stat icon={<Building2 size={17} />} label="Departments" value={data.stats.departments} tint="#7c3aed" />
+      <Stat icon={<Building2 size={17} />} label="Departments" value={data.stats.departments} tint="var(--apex-brand, #18468B)" />
       <Stat icon={<GitBranch size={17} />} label="Reporting lines" value={previewEdges.length} tint="#059669" />
       <Stat icon={data.stats.setupIssues ? <AlertTriangle size={17} /> : <ShieldCheck size={17} />} label="Setup issues" value={data.stats.setupIssues} tint={data.stats.setupIssues ? '#d97706' : '#0891b2'} />
     </div>
 
     {editing && <div className="apex-card border-amber-200 p-4">
       <div className="flex flex-col gap-4 xl:flex-row xl:items-end">
-        <div className="min-w-0 flex-1"><label className="apex-label">Person</label><input value={personSearch} onChange={(event) => setPersonSearch(event.target.value)} placeholder="Search name, designation or ID" className="apex-input mt-1 w-full" /><select className="apex-input mt-2 w-full" value={subjectId} onChange={(event) => { setSubjectId(event.target.value); setSelectedId(event.target.value || null); setAssigneeId(''); }}><option value="">{subjectDirectory.isFetching ? 'Searching people…' : `Select a person (${subjectDirectory.data?.page.total ?? 0} matches)`}</option>{subject && !selectablePeople.some((node) => node.id === subject.id) && <option value={subject.id}>{subject.name} · {personTitle(subject)}</option>}{selectablePeople.map((node) => <option key={node.id} value={node.id}>{node.name} · {personTitle(node)}</option>)}</select></div>
+        <div className="min-w-0 flex-1"><label className="apex-label">Person</label><input value={personSearch} onChange={(event) => setPersonSearch(event.target.value)} placeholder="Search name, designation or ID" className="apex-input mt-1 w-full" /><SearchableSelect className="w-full" triggerClassName="apex-input mt-2 w-full" value={subjectId} onChange={(event) => { setSubjectId(event.target.value); setSelectedId(event.target.value || null); setAssigneeId(''); }}><option value="">{subjectDirectory.isFetching ? 'Searching people…' : `Select a person (${subjectDirectory.data?.page.total ?? 0} matches)`}</option>{subject && !selectablePeople.some((node) => node.id === subject.id) && <option value={subject.id}>{subject.name} · {personTitle(subject)}</option>}{selectablePeople.map((node) => <option key={node.id} value={node.id}>{node.name} · {personTitle(node)}</option>)}</SearchableSelect></div>
         <div className="xl:w-44"><label className="apex-label">Connection</label><div className="apex-input mt-1 flex h-10 items-center text-sm text-[var(--text-secondary)]">Business reporting</div></div>
-        <div className="min-w-0 flex-1"><label className="apex-label">Reports to</label><input value={supervisorSearch} disabled={!subject} onChange={(event) => setSupervisorSearch(event.target.value)} placeholder="Search an eligible supervisor" className="apex-input mt-1 w-full disabled:opacity-50" /><select className="apex-input mt-2 w-full" value={assigneeId} disabled={!subject} onChange={(event) => setAssigneeId(event.target.value)}><option value="">{supervisorDirectory.isFetching ? 'Searching supervisors…' : `Select supervisor (${supervisorDirectory.data?.page.total ?? 0} matches)`}</option>{candidates.map((node) => <option key={node.id} value={node.id}>{node.name} · {personTitle(node)} · {node.department?.name ?? 'No department'}</option>)}</select></div>
+        <div className="min-w-0 flex-1"><label className="apex-label">Reports to</label><input value={supervisorSearch} disabled={!subject} onChange={(event) => setSupervisorSearch(event.target.value)} placeholder="Search an eligible supervisor" className="apex-input mt-1 w-full disabled:opacity-50" /><SearchableSelect className="w-full" triggerClassName="apex-input mt-2 w-full" value={assigneeId} disabled={!subject} onChange={(event) => setAssigneeId(event.target.value)}><option value="">{supervisorDirectory.isFetching ? 'Searching supervisors…' : `Select supervisor (${supervisorDirectory.data?.page.total ?? 0} matches)`}</option>{candidates.map((node) => <option key={node.id} value={node.id}>{node.name} · {personTitle(node)} · {node.department?.name ?? 'No department'}</option>)}</SearchableSelect></div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={!subjectId || !assigneeId} onClick={() => { stage({ type: 'UPSERT', subjectUserId: subjectId, assigneeUserId: assigneeId, role: relation }); setAssigneeId(''); }} className="apex-btn-primary inline-flex h-10 items-center justify-center gap-2 px-4 text-sm disabled:opacity-50"><Link2 size={15} /> Stage connection</button>
-          {subjectPrimaryEdge && <button type="button" onClick={() => stage({ type: 'END', subjectUserId: subjectId, role: relation })} className="apex-btn apex-btn-secondary inline-flex h-10 items-center justify-center px-4 text-sm text-rose-600">Remove line</button>}
+          <button type="button" disabled={!subjectId || !assigneeId} onClick={() => { stage({ type: 'UPSERT', subjectUserId: subjectId, assigneeUserId: assigneeId, role: relation }); setAssigneeId(''); }} className={btnPrimary}><Link2 size={15} /> Stage connection</button>
+          {subjectPrimaryEdge && <button type="button" onClick={() => stage({ type: 'END', subjectUserId: subjectId, role: relation })} className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-[12px] bg-[#B91C1C] px-4 text-[14px] font-semibold text-white hover:bg-[#991818]">Remove line</button>}
         </div>
       </div>
       <p className="mt-3 flex items-start gap-2 text-xs text-[var(--text-secondary)]"><ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-600" />Business reporting lines are separate from approval routes and access roles. A person’s RBAC role, designation and department are never changed here. All published changes are validated and audited.</p>
     </div>}
 
-    <div className="apex-card overflow-visible">
+    <div className="overflow-visible rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)]">
       <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] p-3 lg:flex-row lg:items-center">
         <div className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-[var(--border-primary)] bg-[var(--bg-secondary)] px-3 py-2 text-xs font-semibold text-[var(--accent)]"><Network size={14} /> Full people network</div>
         <label className="relative min-w-0 flex-1"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" /><input aria-label="Search organization" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a person, designation or employee ID…" className="apex-input w-full pl-9" /></label>
-        <select aria-label="Filter department" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)} className="apex-input lg:w-52"><option value="">All departments</option>{data.departments.map((department) => <option key={department.id} value={department.id}>{department.name} ({department.peopleCount})</option>)}</select>
-        <select aria-label="Filter role" value={roleName} onChange={(event) => setRoleName(event.target.value)} className="apex-input lg:w-44"><option value="">All roles</option>{Array.from(new Set(data.nodes.map((node) => node.role.name))).map((role) => <option key={role} value={role}>{ROLE_LABEL[role] ?? role}</option>)}</select>
+        <SearchableSelect aria-label="Filter department" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)} className="lg:w-52" triggerClassName="apex-input lg:w-52" searchPlaceholder="Type a department…"><option value="">All departments</option>{data.departments.map((department) => <option key={department.id} value={department.id}>{department.name} ({department.peopleCount})</option>)}</SearchableSelect>
+        <Select aria-label="Filter role" value={roleName} onChange={(event) => setRoleName(event.target.value)} className="lg:w-44" triggerClassName="apex-input lg:w-44"><option value="">All roles</option>{Array.from(new Set(data.nodes.map((node) => node.role.name))).map((role) => <option key={role} value={role}>{ROLE_LABEL[role] ?? role}</option>)}</Select>
       </div>
 
       <OfficeMindMap nodes={visibleNodes} directory={data.nodes} edges={previewEdges} selectedId={selectedId} onSelect={startFor} onClearFilters={() => { setSearch(''); setDepartmentId(''); setRoleName(''); }} />
@@ -301,7 +304,7 @@ function OfficeMindMap({ nodes, directory, edges, selectedId, onSelect, onClearF
   if (!nodes.length) return <div className="flex min-h-[420px] flex-col items-center justify-center bg-[var(--bg-secondary)] p-8 text-center"><Search className="mb-3 text-[var(--text-tertiary)]" /><p className="font-semibold">No people match these filters</p><button type="button" onClick={onClearFilters} className="mt-2 text-sm font-medium text-blue-600">Clear filters</button></div>;
 
   return <div className="bg-[var(--bg-secondary)] p-4 sm:p-5">
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-blue-600">Office mind map</p><h3 className="text-lg font-semibold text-[var(--text-primary)]">One view of the whole company</h3><p className="text-xs text-[var(--text-secondary)]">Pavan leads four business branches. Open a department to follow its reporting path.</p></div><span className="rounded-full bg-[var(--surface-card)] px-3 py-1 text-xs text-[var(--text-secondary)]">{nodes.length} of {directory.length} people</span></div>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-blue-600">Office mind map</p><h3 className="flex items-center gap-1.5 text-[20px] font-bold text-[var(--text-primary)]">One view of the whole company<InfoTip align="left" text="Pavan leads four business branches. Open a department to follow its reporting path." /></h3></div><span className="rounded-full bg-[var(--surface-card)] px-3 py-1 text-xs text-[var(--text-secondary)]">{nodes.length} of {directory.length} people</span></div>
     <div aria-label="Access role colors" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--text-secondary)]"><span className="font-semibold text-[var(--text-primary)]">Card accent = access role</span>{(['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'TEAM_LEAD', 'EMPLOYEE', 'INTERN'] as const).map((role) => <span key={role} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: ROLE_TINT[role] }} />{ROLE_LABEL[role]}</span>)}</div>
     <div ref={viewportRef} className="overflow-x-auto rounded-2xl border border-[var(--border-primary)] bg-[var(--surface-card)]" aria-label="Company reporting tree" tabIndex={0}>
       <div className="min-w-[1120px] bg-[radial-gradient(circle_at_50%_0%,rgba(59,130,246,0.09),transparent_45%)] px-5 pb-40 pt-7">
@@ -345,7 +348,7 @@ function OfficeMindMap({ nodes, directory, edges, selectedId, onSelect, onClearF
       </div>
     </div>
     <p className="mt-2 text-xs text-[var(--text-tertiary)]">The CEO’s four reporting branches stay together. Expand a department to explore its team; scroll sideways on narrower screens.</p>
-    {accessOnly.length > 0 && <section className="mt-4 rounded-xl border border-violet-200 bg-violet-50/60 p-3"><h4 className="text-sm font-semibold">Platform administrators</h4><p className="mb-2 text-xs text-[var(--text-secondary)]">Technical access accounts</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{accessOnly.map((node) => <NetworkPersonCard key={node.id} node={node} selected={selectedId === node.id} onSelect={() => onSelect(node)} compact />)}</div></section>}
+    {accessOnly.length > 0 && <section className="mt-4 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-subtle)] p-3"><h4 className="text-sm font-semibold">Platform administrators</h4><p className="mb-2 text-xs text-[var(--text-secondary)]">Technical access accounts</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{accessOnly.map((node) => <NetworkPersonCard key={node.id} node={node} selected={selectedId === node.id} onSelect={() => onSelect(node)} compact />)}</div></section>}
     {unassigned.length > 0 && <section className="mt-4 rounded-xl border border-amber-200 bg-amber-50/60 p-3"><h4 className="text-sm font-semibold">Reporting setup required · {unassigned.length}</h4><div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{unassigned.map((node) => <NetworkPersonCard key={node.id} node={node} selected={selectedId === node.id} onSelect={() => onSelect(node)} compact />)}</div></section>}
   </div>;
 }
@@ -463,7 +466,7 @@ function FullPeopleNetwork({ nodes, directory, edges, selectedId, onSelect, onCl
         </section>}
       </>}
 
-      {accessOnly.length > 0 && <section className="mt-6 rounded-2xl border border-violet-200 bg-violet-50/50 p-4"><div className="mb-3"><h4 className="text-sm font-semibold text-[var(--text-primary)]">Platform administrators</h4><p className="text-xs text-[var(--text-secondary)]">Technical access is separate from company leadership. These accounts do not affect the reporting structure.</p></div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{accessOnly.map((node) => <NetworkPersonCard key={node.id} node={node} selected={selectedId === node.id} onSelect={() => onSelect(node)} compact />)}</div></section>}
+      {accessOnly.length > 0 && <section className="mt-6 rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-subtle)] p-4"><div className="mb-3"><h4 className="text-sm font-semibold text-[var(--text-primary)]">Platform administrators</h4><p className="text-xs text-[var(--text-secondary)]">Technical access is separate from company leadership. These accounts do not affect the reporting structure.</p></div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{accessOnly.map((node) => <NetworkPersonCard key={node.id} node={node} selected={selectedId === node.id} onSelect={() => onSelect(node)} compact />)}</div></section>}
       {unassignedRoots.length > 0 && <section className="mt-6 rounded-2xl border border-dashed border-amber-300 bg-amber-50/40 p-4"><div className="mb-3 flex items-center justify-between"><div><h4 className="text-sm font-semibold text-[var(--text-primary)]">Workforce setup required</h4><p className="text-xs text-[var(--text-secondary)]">These people need a business reporting line.</p></div><span className="text-xs font-semibold text-[var(--text-tertiary)]">{unassigned.length} people</span></div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{unassignedRoots.map((node) => <NetworkPersonCard key={node.id} node={node} selected={selectedId === node.id} onSelect={() => onSelect(node)} compact />)}</div>
       </section>}
     </div>
@@ -494,7 +497,7 @@ function FullNetworkBranch({ entry, childrenByParent, visibleIds, selectedId, on
       {children.length > 0 && <div className={`relative ${hideSelf ? '' : 'ml-4 mt-2 border-l-2 pl-3'} space-y-2 ${hideSelf ? '' : 'border-[var(--border-primary)]'}`}>{children.map((child) => <FullNetworkBranch key={child.edge.id} entry={child} childrenByParent={childrenByParent} visibleIds={visibleIds} selectedId={selectedId} onSelect={onSelect} hasVisibleSubtree={hasVisibleSubtree} depth={depth + 1} compact />)}</div>}
       {additionalDepartments.map((membership) => {
         const crossTeam = (childrenByParent.get(node.id) ?? []).filter((child) => (child.edge.departmentId ?? child.node.departmentId) === membership.departmentId && hasVisibleSubtree(child.node.id));
-        return <div key={membership.departmentId} className="mt-2 border-l-2 border-violet-300 pl-3"><p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-violet-700">Also leads · {membership.department.name}</p><div className="space-y-2">{crossTeam.map((child) => <FullNetworkBranch key={child.edge.id} entry={child} childrenByParent={childrenByParent} visibleIds={visibleIds} selectedId={selectedId} onSelect={onSelect} hasVisibleSubtree={hasVisibleSubtree} depth={depth + 1} compact />)}</div></div>;
+        return <div key={membership.departmentId} className="mt-2 border-l-2 border-[var(--apex-brand-border,#9DB7DD)] pl-3"><p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-[var(--apex-brand,#18468B)]">Also leads · {membership.department.name}</p><div className="space-y-2">{crossTeam.map((child) => <FullNetworkBranch key={child.edge.id} entry={child} childrenByParent={childrenByParent} visibleIds={visibleIds} selectedId={selectedId} onSelect={onSelect} hasVisibleSubtree={hasVisibleSubtree} depth={depth + 1} compact />)}</div></div>;
       })}
     </div>
   </div>;
@@ -605,7 +608,7 @@ function LadderPersonCard({ node, selected, reportsTo, onSelect }: { node: Hiera
 }
 
 function Stat({ icon, label, value, tint }: { icon: React.ReactNode; label: string; value: number; tint: string }) {
-  return <div className="apex-card flex items-center gap-3 p-4"><span className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ color: tint, background: `${tint}14` }}>{icon}</span><div><p className="text-xl font-bold text-[var(--text-primary)]">{value}</p><p className="text-xs text-[var(--text-secondary)]">{label}</p></div></div>;
+  return <div className="flex items-center gap-3 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-4"><span className="flex h-10 w-10 items-center justify-center rounded-[12px]" style={{ color: tint, background: `color-mix(in srgb, ${tint} 8%, transparent)` }}>{icon}</span><div><p className="text-[20px] font-bold text-[var(--text-primary)]">{value}</p><p className="text-xs text-[var(--text-secondary)]">{label}</p></div></div>;
 }
 
 function HierarchySkeleton() {

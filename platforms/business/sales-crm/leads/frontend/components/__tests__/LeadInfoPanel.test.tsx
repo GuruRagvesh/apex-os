@@ -1,6 +1,18 @@
 import { screen, fireEvent, waitFor } from "@testing-library/react";
 import LeadInfoPanel from "../LeadInfoPanel";
+import { STAGE_FORMS } from "../../../shared/types/stage-forms";
+import { chooseOption, getSelect } from "@apex/shared-ui/testing/select-helpers";
+// The New Stage drop-down shows each stage's title and reports the stage itself.
+const pickStage = (stage: string) => chooseOption(screen.getByLabelText("New Stage"), STAGE_FORMS[stage as keyof typeof STAGE_FORMS].title);
 import { ADMIN_ACTIONS, OWNER_ACTIONS, api, makeLead, renderWithQuery as render, serverError } from "../../__tests__/test-utils";
+// The type-to-search picker (SearchableSelect) takes the same <option> children and onChange(e.target.value) as a native select;
+// it is rendered as one here so these tests keep asserting the options, values and change behaviour they always did.
+jest.mock("@apex/shared-ui", () => {
+  const { createElement } = jest.requireActual("react");
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const SearchableSelect = ({ className, triggerClassName, searchPlaceholder, value, ...props }: Record<string, unknown>) => createElement("select", { ...props, value: value ?? "" });
+  return { ...jest.requireActual("@apex/shared-ui"), SearchableSelect };
+});
 
 const mockApi = api();
 let mockActions: string[] = OWNER_ACTIONS;
@@ -21,7 +33,7 @@ const openStageDialog = () => {
   fireEvent.click(screen.getByRole("button", { name: /Change Stage/ }));
 };
 const stageDialog = (stage: string, comment: string) => {
-  fireEvent.change(screen.getByLabelText("New Stage"), { target: { value: stage } });
+  pickStage(stage);
   fireEvent.change(screen.getByLabelText(/Stage Comment/), { target: { value: comment } });
 };
 const saveDialog = () => fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
@@ -39,7 +51,7 @@ describe("LeadInfoPanel: what the server says the person may do", () => {
     const lead = makeLead({ access: { canViewContact: true, canEdit: false, isFormerOwner: true, isReadOnly: true } });
     render(<LeadInfoPanel lead={lead} onUpdate={jest.fn()} />);
     expect(screen.getByRole("status")).toHaveTextContent("former owner");
-    expect((screen.getByDisplayValue("Cold") as HTMLSelectElement).disabled).toBe(true);
+    expect(getSelect("Cold").disabled).toBe(true); // the Stage drop-down shows Cold
     expect(screen.queryByRole("button", { name: /More/ })).not.toBeInTheDocument();
     expect(screen.getByText("asha@acme.test")).toBeInTheDocument(); // the grant carries contact visibility
   });
@@ -80,7 +92,7 @@ describe("LeadInfoPanel: stage change", () => {
   it("converts a scheduled follow-up to a zoned instant", async () => {
     render(<LeadInfoPanel lead={makeLead()} onUpdate={jest.fn()} />);
     openStageDialog();
-    fireEvent.change(screen.getByLabelText("New Stage"), { target: { value: "Hold" } });
+    pickStage("Hold");
     fireEvent.change(document.getElementById("holdReason")!, { target: { value: "Budget" } });
     fireEvent.change(document.getElementById("revisitDate")!, { target: { value: "2099-02-03" } });
     fireEvent.change(document.getElementById("revisitTime")!, { target: { value: "11:15" } });

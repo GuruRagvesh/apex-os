@@ -4,6 +4,7 @@ import { WorkdayService } from './workday.service';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { ClassifyMeetingInput, MeetingService } from './meeting.service';
 import { ProductivityTimelineService } from './productivity-timeline.service';
+import { ProductivityTimelineV2Service } from './productivity-timeline-v2.service';
 import { viewDepartmentOf } from '../../../common/services/view-scope';
 
 function requestAuditContext(req: any, actorContext: string) {
@@ -25,11 +26,18 @@ export class WorkdayController {
     private readonly workdayService: WorkdayService,
     private readonly meetingService: MeetingService,
     private readonly productivityTimeline: ProductivityTimelineService,
+    private readonly productivityTimelineV2: ProductivityTimelineV2Service,
   ) {}
 
   @Get('productivity-timeline/people')
   productivityTimelinePeople(@Request() req: any) {
     return this.productivityTimeline.people(req.user.id ?? req.user.sub, viewDepartmentOf(req.user));
+  }
+
+  // Home timeline (v2): the picked month plus the two months before it.
+  @Get('productivity-timeline/v2')
+  productivityTimelineV2Data(@Request() req: any, @Query('userId') userId: string, @Query('month') month: string) {
+    return this.productivityTimelineV2.get(req.user.id ?? req.user.sub, userId, month, viewDepartmentOf(req.user));
   }
 
   @Get('productivity-timeline')

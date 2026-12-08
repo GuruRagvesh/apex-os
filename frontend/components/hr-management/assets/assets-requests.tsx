@@ -44,6 +44,7 @@ const TRANSFER_KINDS = new Set(['GIVE_TO_COLLEAGUE', 'TRANSFER']);
 /** Where a request is, in words. Exported for the tests. */
 export function stageLabel(r: AssetRequestRow): string {
   if (r.cancelledOn || r.status.toUpperCase() === 'CANCELLED') return 'Cancelled';
+  if (r.waitingForManager) return 'Waiting for manager';
   if (r.open) return 'Waiting for a decision';
   if (r.decision === 'REJECTED' || r.status.toUpperCase() === 'REJECTED') return 'Not approved';
   if (r.handedOverOn) return 'Handed over';
@@ -115,7 +116,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
                     </td>
                     <td><span className={cx('pill')} style={{ ['--c' as string]: r.open || handing ? '#C98A00' : 'var(--s2)' }}>{stageLabel(r)}</span></td>
                     <td className={cx('n')} title={`Raised ${day(r.raisedOn)}`}>
-                      {r.open && r.waitingDays > data.alertDays ? <b style={{ color: 'var(--alert)' }}>{r.waitingDays} days</b> : r.open ? `${r.waitingDays} day${r.waitingDays === 1 ? '' : 's'}` : DASH}
+                      {r.open && !r.waitingForManager && r.waitingDays > data.alertDays ? <b style={{ color: 'var(--alert)' }}>{r.waitingDays} days</b> : r.open ? `${r.waitingDays} day${r.waitingDays === 1 ? '' : 's'}` : DASH}
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       {next === 'ready' && (
@@ -123,6 +124,9 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
                       )}
                       {next === 'handover' && (
                         <button type="button" className={cx('afb')} disabled={busy === r.id} onClick={() => void step(r, 'handover')} aria-label={`Handed over ${r.code}`}>Handed over</button>
+                      )}
+                      {r.waitingForManager && !next && (
+                        <><Locked label="Approve" why={`Waiting for the manager (${r.waitingForManager}) first`} /> <Locked label="Reject" why={`Waiting for the manager (${r.waitingForManager}) first`} del /></>
                       )}
                       {next === 'decide' ? (
                         lock ? (

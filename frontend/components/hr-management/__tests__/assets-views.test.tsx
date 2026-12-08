@@ -94,6 +94,18 @@ describe('requests', () => {
     expect(screen.getByRole('button', { name: 'Approve AR-1' })).toBeEnabled();
     expect(screen.getAllByRole('button', { name: `Approve (${ADMIN_ONLY})` })[0]).toBeDisabled();
   });
+  it('waiting for the manager (Block 7 item 8): Approve and Reject wait, with who in the reason; never red', () => {
+    const data: AssetsRequestsData = {
+      requests: [req({ id: 'rq-m', code: 'AR-M', next: null, waitingForManager: 'Mira Testname', waitingDays: 9 })],
+      counts: { waiting: 0, toHandOver: 0 }, forms: [], movements: [], can: HR, alertDays: 3,
+    };
+    render(<AssetsRequests data={data} onDone={jest.fn()} />);
+    const why = 'Waiting for the manager (Mira Testname) first';
+    expect(screen.getByRole('button', { name: `Approve (${why})` })).toBeDisabled();
+    expect(screen.getByRole('button', { name: `Reject (${why})` })).toBeDisabled();
+    expect(screen.getByText('Waiting for manager')).toBeInTheDocument();
+    expect(screen.getByText('9 days').tagName).not.toBe('B');
+  });
   it('a request with photos shows a "Photo" tag; one without does not (Block 7 item 3b)', () => {
     const data: AssetsRequestsData = {
       requests: [req({ id: 'rq-p', code: 'AR-P', photos: 2 }), req({ id: 'rq-n', code: 'AR-N', photos: 0 })],

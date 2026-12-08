@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { Award, List, Loader2, Megaphone, PenLine, Plus, Trophy, X, type LucideIcon } from 'lucide-react';
-import { useReducedMotion } from 'motion/react';
+import { Cake, Clock3, List, Loader2, Megaphone, PenLine, Plus, TicketCheck, Trophy, X, type LucideIcon } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { dashboardApi, type AnnouncementInput } from '../api';
+import { Select } from '@apex/shared-ui';
 
 export type HomeAnnouncement = {
   id: string;
@@ -33,11 +33,19 @@ export type HomeCarouselData = {
     leaders: { id: string; name: string; onTime: number; eligible: number; rate: number }[];
   };
   recognition: TeamAchievement[];
+  companyUpdates?: CompanyUpdate[];
 };
 
 export type TeamAchievement = { id: string; person: string; title: string; ticketId: string; date: string; url: string };
+export type CompanyUpdate = {
+  id: string;
+  kind: 'TICKET_LEADER' | 'HOURS_LEADER' | 'BIRTHDAY' | 'WORK_ANNIVERSARY';
+  category: string;
+  title: string;
+  summary: string;
+};
 
-export const SMART_CAROUSEL_SAMPLE: { data: HomeCarouselData; recognition: TeamAchievement[] } = {
+export const SMART_CAROUSEL_SAMPLE: { data: HomeCarouselData } = {
   data: {
     announcement: { id: 'sample-notice', title: 'Important company updates', body: 'Policies, notices and upcoming company events',
       priority: 'IMPORTANT', audience: 'COMPANY', targetIds: [], startsAt: '2026-10-12T00:00:00.000Z', endsAt: null, active: true },
@@ -45,14 +53,12 @@ export const SMART_CAROUSEL_SAMPLE: { data: HomeCarouselData; recognition: TeamA
     spotlight: { weekStart: '2026-10-12', basis: 'FINALIZED_ATTENDANCE',
       leaders: [{ id: 'sample-person', name: 'Sample Employee', onTime: 4, eligible: 4, rate: 100 }] },
     recognition: [],
+    companyUpdates: [],
   },
-  recognition: [{ id: 'sample-ticket', person: 'Sample Employee', title: 'Completed project milestone',
-    ticketId: 'TKT-SAMPLE', date: '2026-10-12T00:00:00.000Z', url: '/tickets/sample-ticket' }],
 };
 
 type Props = {
   data?: HomeCarouselData;
-  recognition?: TeamAchievement[];
   announcementsOnly?: boolean;
   loading?: boolean;
   error?: boolean;
@@ -66,17 +72,12 @@ type TickerItem = {
   title: string;
   summary: string;
   icon: LucideIcon;
-  kind: 'announcement' | 'spotlight' | 'achievement';
-  achievement?: TeamAchievement;
+  kind: 'announcement' | 'spotlight' | 'company-update';
   announcement?: HomeAnnouncement;
 };
 
-const EMPTY_RECOGNITION: TeamAchievement[] = [];
-
 /** Retains the existing Home integration contract; visually this is now a continuous news ticker. */
-export function SmartAnnouncementsCarousel({ data, recognition = EMPTY_RECOGNITION, announcementsOnly = false, loading = false, error = false, onRetry, canManageAnnouncements = false }: Props) {
-  const reduceMotion = useReducedMotion();
-  const [interactionPaused, setInteractionPaused] = useState(false);
+export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, loading = false, error = false, onRetry, canManageAnnouncements = false }: Props) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [selectedCritical, setSelectedCritical] = useState<HomeAnnouncement | null>(null);
@@ -107,14 +108,17 @@ export function SmartAnnouncementsCarousel({ data, recognition = EMPTY_RECOGNITI
       });
     }
     if (!announcementsOnly) {
-      for (const achievement of recognition.slice(0, 5)) result.push({
-        key: `achievement-${achievement.id}`, category: 'Team recognition',
-        title: `${achievement.person} completed ${achievement.ticketId}`,
-        summary: achievement.title, icon: Award, kind: 'achievement', achievement,
+      for (const update of data?.companyUpdates ?? []) result.push({
+        key: `company-update-${update.id}`, category: update.category,
+        title: update.title, summary: update.summary,
+        icon: update.kind === 'TICKET_LEADER' ? TicketCheck
+          : update.kind === 'HOURS_LEADER' ? Clock3
+            : update.kind === 'BIRTHDAY' ? Cake : Trophy,
+        kind: 'company-update',
       });
     }
     return result;
-  }, [announcementsOnly, data, recognition]);
+  }, [announcementsOnly, data]);
 
   useEffect(() => {
     const group = firstGroupRef.current;
@@ -133,15 +137,13 @@ export function SmartAnnouncementsCarousel({ data, recognition = EMPTY_RECOGNITI
     return () => observer.disconnect();
   }, [items]);
 
-  const paused = interactionPaused || detailsOpen;
-  const canAnimate = Boolean(items.length && measurements.groupWidth && !reduceMotion);
+  const canAnimate = Boolean(items.length && measurements.groupWidth);
   const repeatCount = canAnimate
     ? Math.max(2, Math.ceil(measurements.viewportWidth / measurements.groupWidth) + 2)
     : 1;
   const tickerStyle = {
     '--apex-ticker-distance': `-${measurements.groupWidth}px`,
     '--apex-ticker-duration': `${Math.max(12, measurements.groupWidth / 72)}s`,
-    animationPlayState: paused ? 'paused' : 'running',
   } as CSSProperties;
   const selectedItem = items.find((item) => item.key === selectedKey) ?? null;
   const newestAnnouncement = useMemo(() => [...(data?.announcements ?? [])]
@@ -190,26 +192,20 @@ export function SmartAnnouncementsCarousel({ data, recognition = EMPTY_RECOGNITI
             <Megaphone size={14} aria-hidden="true" /> Critical announcement: {item.title}
           </button>
         ))}
-        {(!announcementsOnly || items.length > 0) && <section aria-label={announcementsOnly ? 'Breaking news' : 'Announcements and recognition ticker'}
-          onMouseEnter={() => setInteractionPaused(true)}
-          onMouseLeave={() => setInteractionPaused(false)}
-          onFocusCapture={() => setInteractionPaused(true)}
-          onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setInteractionPaused(false); }}
-          onTouchStart={() => setInteractionPaused(true)}
-          onTouchEnd={() => setInteractionPaused(false)}
-          className="apex-news-ticker relative flex min-h-[86px] w-full items-center overflow-hidden rounded-[9px] border border-[#dbe5f3] bg-white shadow-none dark:border-slate-700 dark:bg-slate-900"
+        {(!announcementsOnly || items.length > 0) && <section aria-label={announcementsOnly ? 'Breaking news' : 'Announcements, achievements and reminders ticker'}
+          className="apex-news-ticker relative flex min-h-[64px] w-full items-center overflow-hidden rounded-[20px] border border-[var(--apex-line,#E3E7EE)] bg-white/90 shadow-[inset_0_1px_0_#fff,0_1px_2px_rgba(0,11,43,0.04),0_8px_24px_rgba(0,11,43,0.05)] dark:border-slate-700 dark:bg-slate-900"
         >
-          <div className="relative z-10 flex h-[86px] shrink-0 items-center gap-2 border-r border-slate-200 bg-white px-3 dark:border-slate-700 dark:bg-slate-900 sm:px-5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[#eef4ff] text-[#2563eb] dark:bg-blue-950 dark:text-blue-300">
-              <Megaphone size={17} strokeWidth={1.8} aria-hidden="true" />
+          <div className="relative z-10 flex h-[64px] shrink-0 items-center gap-3 bg-white px-3 dark:bg-slate-900 sm:px-4">
+            <span className="flex shrink-0 items-center justify-center text-[var(--apex-brand,#18468B)] dark:text-blue-300">
+              <Megaphone size={20} strokeWidth={1.8} aria-hidden="true" />
             </span>
             <span className="hidden sm:block">
-              <span className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#4477bf] dark:text-blue-300">APEX OS</span>
-              <span className="block text-[13px] font-semibold text-[#172b50] dark:text-slate-100">{announcementsOnly ? 'Breaking news' : 'Live updates'}</span>
+              <span className="block text-xs font-bold uppercase tracking-[0.06em] text-[#646C7C] dark:text-blue-300">APEX OS</span>
+              <span className="block text-sm font-bold text-[var(--apex-ink,#0A1B42)] dark:text-slate-100">{announcementsOnly ? 'Breaking news' : 'Live updates'}</span>
             </span>
           </div>
 
-          <div ref={viewportRef} className={`apex-news-ticker-viewport min-w-0 flex-1 ${reduceMotion ? 'overflow-x-auto' : 'overflow-hidden'}`}>
+          <div ref={viewportRef} className="apex-news-ticker-viewport min-w-0 flex-1 overflow-hidden">
             {items.length ? (
               <div className={`flex w-max items-center ${canAnimate ? 'apex-news-ticker-track' : ''}`}
                 style={tickerStyle} aria-label="Latest updates">
@@ -219,42 +215,42 @@ export function SmartAnnouncementsCarousel({ data, recognition = EMPTY_RECOGNITI
                     className="flex w-max shrink-0 items-center pr-8">
                     {items.map((item) => {
                       const Icon = item.icon;
-                      return <div key={`${copyIndex}-${item.key}`} className="flex shrink-0 items-center gap-8">
+                      return <div key={`${copyIndex}-${item.key}`} className="flex shrink-0 items-center gap-3 pr-3">
                         <button type="button" tabIndex={copyIndex === 0 ? 0 : -1}
                           onClick={() => openItem(item.key)}
-                          className="group flex min-h-[64px] shrink-0 items-center gap-2.5 whitespace-nowrap px-2 text-left focus-visible:rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">
-                          <Icon size={15} className="shrink-0 text-blue-600 dark:text-blue-300" aria-hidden="true" />
-                          <span className="text-[10px] font-medium text-[#4477bf] dark:text-blue-300">{item.category}</span>
-                          <span className="max-w-[280px] truncate text-[13px] font-semibold text-[#172b50] group-hover:text-blue-600 dark:text-slate-100">{item.title}</span>
-                          <span className="max-w-[260px] truncate text-[11px] text-[#6b82a6] dark:text-slate-400">{item.summary}</span>
+                          className="group flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-[var(--apex-line,#E3E7EE)] bg-[var(--apex-wash,#F0F7FF)] px-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-slate-700 dark:bg-slate-800">
+                          <Icon size={14} className="shrink-0 text-[var(--apex-brand,#18468B)] dark:text-blue-300" aria-hidden="true" />
+                          <span className="text-xs font-bold text-[var(--apex-brand,#18468B)] dark:text-blue-300">{item.category}</span>
+                          <span className="max-w-[280px] truncate text-sm font-bold text-[var(--apex-ink,#0A1B42)] group-hover:text-[var(--apex-brand,#18468B)] dark:text-slate-100">{item.title}</span>
+                          <span className="max-w-[260px] truncate text-sm text-[#646C7C] dark:text-slate-400">{item.summary}</span>
                         </button>
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-300" aria-hidden="true" />
+
                       </div>;
                     })}
                   </div>
                 ))}
               </div>
             ) : <p className="px-4 text-xs text-slate-500 dark:text-slate-400">
-              {loading ? 'Loading updates…' : error ? 'Updates are unavailable right now.' : 'No announcements or recognition in your scope right now.'}
+              {loading ? 'Loading updates…' : error ? 'Updates are unavailable right now.' : 'No announcements, achievements or reminders right now.'}
             </p>}
           </div>
 
-          <div className="relative z-10 flex h-[86px] shrink-0 items-center gap-1 border-l border-slate-200 bg-white px-2 dark:border-slate-700 dark:bg-slate-900 sm:px-3">
+          <div className="relative z-10 flex h-[64px] shrink-0 items-center gap-2 bg-white px-2 dark:bg-slate-900 sm:px-3">
             {error && onRetry && <button type="button" onClick={onRetry} className="mr-1 text-xs font-medium text-blue-600 underline">Retry</button>}
             {canManageAnnouncements && <>
               <button type="button" onClick={() => openEditor(null)} aria-label="Create announcement" title="New announcement"
-                className="rounded-full p-2 text-blue-600 transition-colors hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:text-blue-300 dark:hover:bg-slate-800">
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--apex-line,#E3E7EE)] bg-white text-[var(--apex-brand,#18468B)] transition-colors hover:bg-[var(--apex-wash,#F0F7FF)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-slate-800">
                 <Plus size={18} aria-hidden="true" />
               </button>
               <button type="button" onClick={() => newestAnnouncement && openEditor(newestAnnouncement)} disabled={!newestAnnouncement}
                 aria-label="Edit latest announcement" title="Edit latest announcement"
-                className="rounded-full p-2 text-slate-500 transition-colors hover:bg-blue-50 hover:text-blue-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-800">
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--apex-line,#E3E7EE)] bg-white text-[var(--apex-brand,#18468B)] transition-colors hover:bg-[var(--apex-wash,#F0F7FF)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-35">
                 <PenLine size={17} aria-hidden="true" />
               </button>
             </>}
             <button type="button" onClick={() => { setSelectedCritical(null); setSelectedKey(null); setDetailsOpen(true); }}
               aria-label="Browse all updates" disabled={!items.length}
-              className="rounded-full p-2 text-slate-500 transition-colors hover:bg-blue-50 hover:text-blue-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800">
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--apex-line,#E3E7EE)] bg-white text-[var(--apex-brand,#18468B)] transition-colors hover:bg-[var(--apex-wash,#F0F7FF)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-slate-800 disabled:opacity-40">
               <List size={18} aria-hidden="true" />
             </button>
           </div>
@@ -291,8 +287,6 @@ export function SmartAnnouncementsCarousel({ data, recognition = EMPTY_RECOGNITI
                 <span className="text-slate-600 dark:text-slate-300">{person.onTime}/{person.eligible} on time · {person.rate}%</span>
               </div>)}
             </div>}
-            {selectedItem?.achievement && <a href={selectedItem.achievement.url}
-              className="mt-4 inline-block text-sm font-medium text-blue-600 hover:underline dark:text-blue-300">Open {selectedItem.achievement.ticketId} ↗</a>}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
@@ -315,10 +309,10 @@ export function SmartAnnouncementsCarousel({ data, recognition = EMPTY_RECOGNITI
                 <textarea value={draft.body} maxLength={2000} required rows={5} onChange={(e) => setDraft((d) => ({ ...d, body: e.target.value }))}
                   className="mt-1.5 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-950" /></label>
               <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">Priority
-                <select value={draft.priority} onChange={(e) => setDraft((d) => ({ ...d, priority: e.target.value as AnnouncementInput['priority'] }))}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal dark:border-slate-700 dark:bg-slate-950">
+                <Select className="mt-1.5 w-full" value={draft.priority} onChange={(e) => setDraft((d) => ({ ...d, priority: e.target.value as AnnouncementInput['priority'] }))}
+                  triggerClassName="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal dark:border-slate-700 dark:bg-slate-950">
                   <option value="GENERAL">General</option><option value="IMPORTANT">Important</option><option value="CRITICAL">Critical</option>
-                </select></label>
+                </Select></label>
               {saveAnnouncement.isError && <p role="alert" className="text-sm font-medium text-rose-600">The announcement could not be saved. Please try again.</p>}
               <div className="flex justify-end gap-2 pt-1"><Dialog.Close type="button" className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100">Cancel</Dialog.Close>
                 <button type="submit" disabled={saveAnnouncement.isPending} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60">

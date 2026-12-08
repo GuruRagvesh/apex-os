@@ -2,6 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import MessageComposer from "../MessageComposer";
+import { chooseOption, optionLabels, optionStates, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
 
 // The composer talks only to salesCrmCommunicationsApi; everything else in the API surface is the real module.
 const mockComms = {
@@ -76,8 +77,8 @@ const open = (props: Partial<React.ComponentProps<typeof MessageComposer>> = {})
   return { onClose, onLogged };
 };
 const chooseTemplate = async (name: string) => {
-  await waitFor(() => expect(within(screen.getByLabelText("Template")).getByRole("option", { name })).toBeInTheDocument());
-  fireEvent.change(screen.getByLabelText("Template"), { target: { value: TEMPLATES.find((t) => t.name === name)!.id } });
+  await waitFor(() => expect(optionLabels(screen.getByLabelText("Template"))).toContain(name));
+  chooseOption(screen.getByLabelText("Template"), name);
 };
 const review = async () => {
   await waitFor(() => expect(screen.getByRole("button", { name: "Review message" })).toBeEnabled());
@@ -90,7 +91,7 @@ describe("MessageComposer: log-only wording and destinations", () => {
     expect(screen.getByRole("dialog", { name: "Message Acme" })).toBeInTheDocument();
     expect(screen.getAllByText(/Logged only — not sent/).length).toBeGreaterThan(0);
     expect(screen.getByText(/nothing is delivered by email, WhatsApp or Teams/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("option", { name: /a\*\*\*@a\*\*\*\.test/ })).toBeInTheDocument());
+    await waitFor(() => expect(optionLabels(screen.getByLabelText("Lead email"))).toContainEqual(expect.stringMatching(/a\*\*\*@a\*\*\*\.test/)));
     expect(screen.queryByText(/asha@acme/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /send/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
@@ -121,8 +122,8 @@ describe("MessageComposer: email with a template", () => {
   it("filters templates by category", async () => {
     open();
     await chooseTemplate("Intro");
-    fireEvent.change(screen.getByLabelText("Template category"), { target: { value: "proposal" } });
-    const options = within(screen.getByLabelText("Template")).getAllByRole("option").map((o) => o.textContent);
+    chooseOption(screen.getByLabelText("Template category"), "Proposal");
+    const options = optionLabels(screen.getByLabelText("Template"));
     expect(options).toEqual(["No template (write a message)", "Proposal"]);
   });
 
@@ -189,7 +190,7 @@ describe("MessageComposer: stale and inactive templates", () => {
     mockComms.templates.mockResolvedValue({ templates: [TEMPLATES[1]] });
     fireEvent.click(screen.getByRole("button", { name: "Log message" }));
     expect(await screen.findByText(/This template is no longer active/)).toBeInTheDocument();
-    expect((screen.getByLabelText("Template") as HTMLSelectElement).value).toBe("");
+    expect(selectedLabel(screen.getByLabelText("Template"))).toBe("No template (write a message)");
   });
 });
 
@@ -253,8 +254,8 @@ describe("MessageComposer: channels", () => {
     open();
     fireEvent.click(screen.getByRole("tab", { name: "WhatsApp" }));
     expect(screen.queryByLabelText(/Subject/)).not.toBeInTheDocument();
-    expect(await screen.findByRole("option", { name: /Lead phone — \*{6}0001/ })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: /Alternate phone \(not valid\)/ })).toBeDisabled();
+    await waitFor(() => expect(optionLabels(screen.getByLabelText("WhatsApp number"))).toContainEqual(expect.stringMatching(/Lead phone — \*{6}0001/)));
+    expect(optionStates(screen.getByLabelText("WhatsApp number")).find((o) => /Alternate phone \(not valid\)/.test(o.label))).toMatchObject({ disabled: true });
     fireEvent.change(screen.getByLabelText("Message *"), { target: { value: "Reminder" } });
     await review();
     fireEvent.click(screen.getByRole("button", { name: "Log message" }));
@@ -269,7 +270,7 @@ describe("MessageComposer: channels", () => {
     expect(screen.getByText(/Apex user, team or department ids only/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Recipient 1 Apex id"), { target: { value: "u2" } });
     fireEvent.click(screen.getByRole("button", { name: "Add recipient" }));
-    fireEvent.change(screen.getByLabelText("Recipient 2 type"), { target: { value: "team" } });
+    chooseOption(screen.getByLabelText("Recipient 2 type"), "Team");
     fireEvent.change(screen.getByLabelText("Recipient 2 Apex id"), { target: { value: "t1" } });
     fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Handoff" } });
     fireEvent.change(screen.getByLabelText("Message *"), { target: { value: "Take this lead" } });

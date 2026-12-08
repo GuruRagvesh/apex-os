@@ -19,8 +19,8 @@
 // routing an HTTP module through it would drag the authenticated client into
 // every consumer that only wants presentation.
 //
-// cancel() has no consumer at the time of the move. It is preserved verbatim
-// under R100 rather than dropped; retiring it is a separate decision.
+// cancel() backs "Cancel request" on the employee's own Pending request (Leave
+// page redesign, 3 Dec). reject() now carries the approver's optional reason.
 
 import { api, unwrap as r } from '@apex/shared-auth';
 
@@ -29,7 +29,8 @@ export const leaveApi = {
   getOne: (id: string) => r(api.get(`/leave/${id}`)),
   create: (data: any) => r(api.post('/leave', data)),
   approve: (id: string) => r(api.patch(`/leave/${id}/approve`)),
-  reject: (id: string) => r(api.patch(`/leave/${id}/reject`)),
+  // The reason is optional; with none the body is empty, exactly as before.
+  reject: (id: string, reason?: string) => r(api.patch(`/leave/${id}/reject`, reason?.trim() ? { reason: reason.trim() } : undefined)),
   cancel: (id: string) => r(api.patch(`/leave/${id}/cancel`)),
   getStats: () => r(api.get('/leave/stats')),
   getBalance: (userId?: string, type?: string) => r(api.get(userId ? `/leave/balance/${userId}` : '/leave/balance', { params: type ? { type } : undefined })),

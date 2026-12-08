@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { animate, splitText, stagger } from 'animejs';
-import { ArrowLeft, Coffee, Play } from 'lucide-react';
+import { ArrowLeft, Coffee, Phone, Play } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/ModalPortal';
 import styles from './WorkPauseOverlay.module.css';
 
 type WorkPauseOverlayProps = {
-  kind: 'break' | 'meeting';
+  /** 'call' (owner, 8 Dec 2026) is a break that only records its time; it reads CALL with a phone icon. */
+  kind: 'break' | 'meeting' | 'call';
   elapsedMinutes: number;
   plannedMinutes?: number | null;
   resuming: boolean;
@@ -98,12 +99,12 @@ export function WorkPauseOverlay({ kind, elapsedMinutes, plannedMinutes, resumin
       >
         <div className={styles.content}>
           {/* No icon above the word for meetings (owner, 2026-11-26); the break keeps its cup. */}
-          {!isMeeting && <span className={styles.icon} aria-hidden="true"><Coffee size={25} /></span>}
+          {!isMeeting && <span className={styles.icon} aria-hidden="true">{kind === 'call' ? <Phone size={25} /> : <Coffee size={25} />}</span>}
           <h2 ref={wordRef} id="work-pause-title" className={`${styles.word} ${isMeeting ? styles.meetingWord : ''}`}>
-            {isMeeting ? 'MEETING' : 'BREAK'}
+            {isMeeting ? 'MEETING' : kind === 'call' ? 'CALL' : 'BREAK'}
           </h2>
           <p id="work-pause-status" className={styles.status}>
-            {isMeeting ? 'Meeting in progress' : 'Workday paused'}
+            {isMeeting ? 'Meeting in progress' : kind === 'call' ? 'Call in progress' : 'Workday paused'}
           </p>
           <p className={styles.timer}>
             {elapsedLabel(elapsedMinutes)}

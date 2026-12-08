@@ -1,5 +1,5 @@
 import { viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
-import { Injectable, Inject, forwardRef, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Injectable, Inject, forwardRef, NotFoundException, ConflictException, ForbiddenException, BadRequestException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
@@ -8,6 +8,7 @@ import { NotificationType } from '@prisma/client';
 import { TVAService } from '../../../common/services/tva.service';
 import * as bcrypt from 'bcryptjs';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { DepartmentChangeRequestsService, HIERARCHY_REQUEST_PENDING, HIERARCHY_REQUEST_TYPES } from './department-change-requests.service';
 
 const PERSONAL_INFORMATION_REQUEST = 'PERSONAL_INFORMATION';
 const PERSONAL_INFORMATION_FIELDS = new Set([
@@ -53,6 +54,8 @@ export class ChangeRequestsService {
     @Inject(forwardRef(() => NotificationEventService))
     private notificationService: NotificationEventService,
     private tva: TVAService,
+    /** Team-lead and department-move requests raised from the Departments page. */
+    @Optional() private hierarchyRequests?: DepartmentChangeRequestsService,
   ) {}
 
   private roleName(user: any): string {
@@ -467,10 +470,18 @@ export class ChangeRequestsService {
       conditions.push({ status: 'PENDING_HR_REVIEW', requestType: PERSONAL_INFORMATION_REQUEST, requestedById: { not: requesterId } });
     }
 
-    return (this.prisma as any).employeeProfileChangeRequest.findMany({
+    // Team-lead and department-move requests have several possible approvers;
+    // they are fetched here and narrowed to this approver below.
+    const statuses = ['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL', 'PENDING_ADMIN_APPROVAL', 'PENDING_HR_REVIEW'];
+    if (this.hierarchyRequests) {
+      conditions.push({ status: HIERARCHY_REQUEST_PENDING, requestType: { in: Object.values(HIERARCHY_REQUEST_TYPES) } });
+      statuses.push(HIERARCHY_REQUEST_PENDING);
+    }
+
+    const rows = await (this.prisma as any).employeeProfileChangeRequest.findMany({
       where: {
         OR: conditions,
-        status: { in: ['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL', 'PENDING_ADMIN_APPROVAL', 'PENDING_HR_REVIEW'] },
+        status: { in: statuses },
         ...(viewDepartmentId ? { targetUser: viewDepartmentPeopleWhere(viewDepartmentId, requesterId) } : {}),
       },
       orderBy: { createdAt: 'asc' },
@@ -479,6 +490,7 @@ export class ChangeRequestsService {
         requestedBy: { select: { name: true } },
       },
     });
+    return this.hierarchyRequests ? this.hierarchyRequests.filterForApprover(requesterId, rows ?? []) : rows;
   }
 
   async approveChangeRequest(requestId: string, requester: any, note?: string) {
@@ -487,6 +499,9 @@ export class ChangeRequestsService {
 
     if (req.requestType === PERSONAL_INFORMATION_REQUEST) {
       return this.approvePersonalInformationRequest(req, requester, note);
+    }
+    if (this.hierarchyRequests?.handles(req)) {
+      return this.hierarchyRequests.approve(req, requester, note);
     }
 
     // A request raised before the allow-list existed is refused here, before
@@ -574,6 +589,9 @@ export class ChangeRequestsService {
     if (req.requestType === PERSONAL_INFORMATION_REQUEST) {
       return this.rejectPersonalInformationRequest(req, requester, reason);
     }
+    if (this.hierarchyRequests?.handles(req)) {
+      return this.hierarchyRequests.reject(req, requester, reason);
+    }
 
     const roleName = this.accessPolicy.roleName(requester);
     if (req.currentApproverId && req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
@@ -632,7 +650,7 @@ export class ChangeRequestsService {
       throw new ForbiddenException('Only the requester can cancel the request');
     }
 
-    if (!['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL', 'PENDING_ADMIN_APPROVAL'].includes(req.status)) {
+    if (!['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL', 'PENDING_ADMIN_APPROVAL', HIERARCHY_REQUEST_PENDING].includes(req.status)) {
       throw new BadRequestException('Request is no longer pending');
     }
 

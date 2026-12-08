@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMeetingConfirm } from './meeting-confirm';
+import { useConfirmDialog } from '@apex/shared-ui';
 import toast from 'react-hot-toast';
 import { CalendarClock, X, Zap } from 'lucide-react';
 import { workdayApi } from '@/lib/api';
@@ -18,7 +18,7 @@ export function MeetingChooser({ onClose, onStarted }: { onClose: () => void; on
   const [planned, setPlanned] = useState(false);
   const [starting, setStarting] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
-  const { confirm, dialog } = useMeetingConfirm();
+  const { confirm, dialog } = useConfirmDialog();
   // Meetings you planned for later today that have not started (owner, 2026-11-26):
   // listed here so you can cancel one; everyone invited is told in the bell.
   const { data: plannedToday = [] } = useQuery<any[]>({

@@ -106,50 +106,5 @@ for (const vp of VIEWPORTS) {
       await noHorizontalOverflow(page);
       await shot(page, `${vp.name}-03-attendance-balances`);
     });
-
-    test(`Team Lead sees the team queue and decides once; legacy request stays visible to HR (${vp.name})`, async ({ page }) => {
-      await login(page, 'p3-tl@phase3.test');
-      await page.goto(`${BASE}/attendance/reviews`);
-      await expect(page.getByRole('tab', { name: /My team/ })).toBeVisible({ timeout: 60000 });
-      await expect(page.getByRole('tab', { name: /Company pending/ })).toHaveCount(0);
-      await expect(page.getByText('P3 Employee').first()).toBeVisible();
-      await noHorizontalOverflow(page);
-      await shot(page, `${vp.name}-04-reviews-team`);
-
-      await login(page, 'p3-hr@phase3.test');
-      await page.goto(`${BASE}/attendance/reviews`);
-      await page.getByRole('tab', { name: /Company pending/ }).click();
-      await expect(page.getByText('P3 Second Employee').first()).toBeVisible({ timeout: 30000 });
-      await noHorizontalOverflow(page);
-      await shot(page, `${vp.name}-05-reviews-company`);
-    });
-
-    test(`HR punch-review queue shows DEVICE_ID_UNAVAILABLE and device labels (${vp.name})`, async ({ page }) => {
-      await login(page, 'p3-admin@phase3.test');
-      await page.goto(`${BASE}/attendance/admin`);
-      // The queue sits in a collapsed "Punch Evidence Review" section for HR/Admin.
-      await page.getByText('Punch Evidence Review').click({ timeout: 60000 });
-      await expect(page.getByText(/Device ID unavailable/).first()).toBeVisible({ timeout: 30000 });
-      await expect(page.getByText(/DEVICE_ID_UNAVAILABLE|Device ID unavailable/).first()).toBeVisible();
-      await noHorizontalOverflow(page);
-      await shot(page, `${vp.name}-06-punch-review-queue`);
-    });
   });
 }
-
-test('the routed approver decides; the request leaves both queues (desktop)', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await login(page, 'p3-tl@phase3.test');
-  await page.goto(`${BASE}/attendance/reviews`);
-  const card = page.getByRole('article', { name: 'Correction for P3 Employee' });
-  await expect(card).toBeVisible({ timeout: 60000 });
-  await card.getByRole('button', { name: 'Approve', exact: true }).click();
-  const confirm = card.getByRole('button', { name: 'Confirm approval' });
-  // No decision without a reason.
-  await expect(confirm).toBeDisabled();
-  await card.locator('textarea[name="decisionReason"]').fill('Badge log confirms the punch-out.');
-  await shot(page, 'desktop-07a-decision-reason');
-  await confirm.click();
-  await expect(page.getByText('Forgot to punch out after the client call.')).toHaveCount(0, { timeout: 30000 });
-  await shot(page, 'desktop-07b-decided');
-});

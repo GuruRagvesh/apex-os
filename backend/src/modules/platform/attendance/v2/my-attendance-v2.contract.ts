@@ -499,6 +499,9 @@ export function mapDay(input: MapDayInput): MyAttendanceDayV2 {
 
   // Precedence rule 7: an open day is IN_PROGRESS regardless of what the
   // closed-day classification would have been.
+  // HALF_DAY is canonical both for approved half-day leave and for the policy
+  // half day (5 hours or less, punch-in at/after 1:00 PM, or punch-out at/before
+  // 4:00 PM).
   const mappedOutcome = OUTCOME_BY_STATUS[result.status] ?? 'UNRESOLVED';
   const outcome: AttendanceOutcome = isInProgress ? 'IN_PROGRESS' : mappedOutcome;
 
@@ -538,6 +541,19 @@ export function mapDay(input: MapDayInput): MyAttendanceDayV2 {
   if (input.anySessionAutoClosed) modifiers.add('AUTO_CLOSED');
   if (input.hasWorkEvidence && outcome === 'HOLIDAY') modifiers.add('WORKED_ON_HOLIDAY');
   if (input.hasWorkEvidence && outcome === 'WEEKLY_OFF') modifiers.add('WORKED_ON_WEEKLY_OFF');
+
+  // Classification precedence: short hours is a PRESENT-day outcome detail,
+  // never a second bucket for leave, half day or absence. A regularized day is
+  // judged on its corrected times by the evaluator; its shortfall flags stay in
+  // sourceFlags and consumers read the corrected presence against the requirement.
+  // Keep the raw evaluator flags in sourceFlags for auditability, but suppress
+  // their short-hours presentation once a stronger canonical classification
+  // owns the day. This prevents every downstream KPI/filter from counting the
+  // same day as both half-day/leave/regularized and short hours.
+  if (outcome !== 'PRESENT' || modifiers.has('REGULARIZED')) {
+    modifiers.delete('INSUFFICIENT_PRESENCE');
+    modifiers.delete('INSUFFICIENT_EFFECTIVE_WORK');
+  }
 
   return {
     date,

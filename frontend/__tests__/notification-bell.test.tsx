@@ -173,13 +173,16 @@ describe('F-U2 NotificationBell behaves as the inline bell did', () => {
   });
 });
 
-describe('F-U2 the TopBar renders the shared bell and holds no second one', () => {
+// Since the notification-cards redesign (4 Dec 2026) the TopBar draws the one bell itself (with the
+// Notifications / Approvals / Achievements tabs) and only reuses the shared socket handler.
+describe('F-U2 the TopBar holds exactly one bell', () => {
   const read = (...parts: string[]) => readFileSync(join(__dirname, '..', ...parts), 'utf8');
 
-  it('TopBar mounts exactly one NotificationBell and no inline bell, queries or panel', () => {
+  it('TopBar draws exactly one bell, reuses the shared socket handler, and mounts no second NotificationBell', () => {
     const source = read('components', 'layout', 'topbar.tsx');
-    expect(source.match(/<NotificationBell/g)).toHaveLength(1);
-    expect(source).not.toMatch(/notifications-count|notificationsApi|Mark all read|You&apos;re all caught up|<Bell\b|CheckCheck|formatRelativeTime/);
+    expect(source.match(/<Bell\b/g)).toHaveLength(1);
+    expect(source).toMatch(/handleApexNotificationNew/);
+    expect(source).not.toMatch(/<NotificationBell/);
   });
 
   it('NotificationBell has exactly one implementation in the frontend', () => {

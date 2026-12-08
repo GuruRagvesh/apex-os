@@ -1,5 +1,7 @@
 /**
- * WP-20 S4 F-U2: the TopBar renders the one shared bell, and the socket it opens feeds the bell's handler unchanged.
+ * WP-20 S4 F-U2: the TopBar renders one bell, and the socket it opens feeds the shared bell handler unchanged.
+ * Since the notification-cards redesign (4 Dec 2026) the TopBar draws that one bell itself, with the
+ * Notifications / Approvals / Achievements tabs, so this checks for one "Notifications and achievements" button.
  * The leave toast stays in the TopBar, and S4 adds no Sales CRM handling there.
  */
 
@@ -18,9 +20,14 @@ jest.mock('next/image', () => ({ __esModule: true, default: () => null }));
 jest.mock('next/link', () => ({ __esModule: true, default: ({ children }: any) => <a>{children}</a> }));
 jest.mock('react-hot-toast', () => ({ __esModule: true, default: (...args: any[]) => toast(...args) }));
 jest.mock('@apex/shared-auth', () => ({ pollWhileHealthy: (ms: number) => ms, onSocketReconnect: jest.fn() }));
-jest.mock('../lib/api', () => ({ workdayApi: { getToday: jest.fn(async () => ({ session: { status: 'WORKING' } })) } }));
+jest.mock('../lib/api', () => ({
+  workdayApi: { getToday: jest.fn(async () => ({ session: { status: 'WORKING' } })) },
+  notificationsApi: { getUnreadCount: jest.fn(async () => ({ count: 0 })), getAll: jest.fn(async () => []), markRead: jest.fn(async () => ({})), markAllRead: jest.fn(async () => ({})) },
+}));
+jest.mock('../components/layout/DefaultDepartment', () => ({ DepartmentFilter: () => null }));
+jest.mock('../components/workday/MeetingInviteCenter', () => ({ MeetingApprovalsList: () => null, useMeetingApprovals: () => ({ data: [] }) }));
 jest.mock('../../apps/web/components/command-palette', () => ({ CommandPalette: () => null }));
-jest.mock('@apex/intelligence-dashboard', () => ({ PersonalHighlightsTopbar: () => null }));
+jest.mock('@apex/intelligence-dashboard', () => ({ PersonalHighlightsTopbar: () => null, QuickAccessTopbar: () => null, AchievementsList: () => null }));
 jest.mock('../hooks/useSocket', () => ({ useSocket: (events: any) => { captured.events = events; return null; } }));
 jest.mock('../components/notifications/NotificationBell', () => ({
   NotificationBell: jest.fn(() => <div data-testid="shared-bell" />),
@@ -28,16 +35,17 @@ jest.mock('../components/notifications/NotificationBell', () => ({
 }));
 
 import { TopBar } from '../components/layout/topbar';
-import { NotificationBell, handleApexNotificationNew } from '../components/notifications/NotificationBell';
+import { handleApexNotificationNew } from '../components/notifications/NotificationBell';
 import { useAuthStore } from '@apex/core-identity';
 
-describe('F-U2 TopBar with the shared bell', () => {
-  it('mounts exactly one shared bell, and nothing else that looks like one', () => {
+describe('F-U2 TopBar with one bell', () => {
+  it('shows exactly one bell button, and nothing else that looks like one', () => {
     const client = new QueryClient();
     useAuthStore.setState({ user: { id: 'u1', role: { id: 'r', name: 'EMPLOYEE', level: 4 } } as any, token: 't' });
     render(<QueryClientProvider client={client}><TopBar /></QueryClientProvider>);
-    expect(screen.getAllByTestId('shared-bell')).toHaveLength(1);
-    expect(NotificationBell).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('button', { name: /notifications/i })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Notifications and achievements' })).toBeInTheDocument();
+    // The panel stays closed until the bell is clicked.
     expect(screen.queryByText('Notifications')).not.toBeInTheDocument();
   });
 

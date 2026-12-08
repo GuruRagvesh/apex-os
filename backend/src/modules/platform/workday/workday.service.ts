@@ -777,7 +777,9 @@ export class WorkdayService {
     }
     // A manual break without an estimate uses the agreed 60-minute fallback.
     // Meetings are represented as breaks internally but are not break alarms.
-    const plannedEndAt = dto.breakType === 'MEETING'
+    // A call (owner, 8 Dec 2026) is a break type that only records its start and end time:
+    // no planned end, so no break alarm, like a meeting.
+    const plannedEndAt = dto.breakType === 'MEETING' || dto.breakType === 'CALL'
       ? null
       : new Date(now.getTime() + (estimatedMinutes ?? 60) * 60_000);
 
@@ -821,6 +823,8 @@ export class WorkdayService {
           reason: dto.breakType,
           source: dto.breakType === 'MEETING'
             ? 'MEETING_UNCLASSIFIED'
+            : dto.breakType === 'CALL'
+            ? 'CALL'
             : (fromIdle ? BREAK_FROM_IDLE_SOURCE : 'MANUAL_BREAK'),
         },
       });

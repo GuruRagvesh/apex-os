@@ -62,7 +62,7 @@ export function HrShellView({ tabs, current, children }: { tabs: ReturnType<type
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const title = HR_TABS.find((t) => t.key === current)?.label ?? 'HR Management';
   return (
-    <div className={cn(styles.root, hrFont.variable)} data-hr="root">
+    <div className={cn(styles.root, hrFont.variable, "apex-green-section")} data-hr="root">
       <section className={styles.hero}>
         <div className={styles.top}>
           <div>

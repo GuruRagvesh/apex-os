@@ -6,6 +6,7 @@
 // checks who may decide. Removed by the owner: "Looks like a test entry" and
 // work from home.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Select } from '@apex/shared-ui';
 import { GRANTED_STATUS_OPTIONS, type GrantedAttendanceStatus } from '../../attendance/review-queue-api';
 import { isNotOfficialRefusal, notOfficialText } from '../../attendance/review-queue-presentation';
 import { TransferDialog, type TransferApi } from './attendance-transfer';
@@ -192,25 +193,25 @@ export function AttendanceRequests({
           Employee requests <Info tip="Every leave and attendance correction request, with how long it has waited. Decide here; every decision is recorded with who and when." />
         </h3>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <label className={cx('dsel')}>
+          <div className={cx('dsel')}>
             <IconCalendar />
-            <select aria-label="Raised" value={q.within} onChange={(e) => setQ({ ...q, within: e.target.value as RequestFilters['within'] })}>
+            <Select aria-label="Raised" align="right" value={q.within} onChange={(e) => setQ({ ...q, within: e.target.value as RequestFilters['within'] })}>
               <option value="all">All dates</option>
               <option value="7">Last 7 days</option>
               <option value="30">Last 30 days</option>
               <option value="90">Last 90 days</option>
-            </select>
-          </label>
+            </Select>
+          </div>
           <label className={cx('dsel')} title="Only requests that cover this day">
             <IconCalendar />
             <input type="date" aria-label="Request for" value={forDay} onChange={(e) => setForDay(e.target.value)} style={{ border: 0, background: 'transparent', font: 'inherit', color: 'inherit' }} />
           </label>
-          <label className={cx('dsel')}>
-            <select aria-label="Sort" value={order} onChange={(e) => setOrder(e.target.value as 'old' | 'new')}>
+          <div className={cx('dsel')}>
+            <Select aria-label="Sort" align="right" value={order} onChange={(e) => setOrder(e.target.value as 'old' | 'new')}>
               <option value="old">Oldest first</option>
               <option value="new">Newest first</option>
-            </select>
-          </label>
+            </Select>
+          </div>
         </div>
       </div>
       <div className={cx('tiles')} style={{ gridTemplateColumns: 'repeat(4,minmax(0,1fr))' }}>

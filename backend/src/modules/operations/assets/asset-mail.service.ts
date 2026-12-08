@@ -61,6 +61,22 @@ export class AssetMailService {
     return this.prisma.user.findMany({ where: { id: { in: [...ids] }, isActive: true }, select: { id: true, name: true, email: true } });
   }
 
+  /**
+   * Who approves first on New item, Replacement and Give to a colleague (Block 7 item 8):
+   * the MANAGER tier of the reporting hierarchy (HierarchyApprovalService, the chain the
+   * leave Manager-review stage and regularisation use: User.reportingManager by employee ID),
+   * else the same fallback teamLeadAndManager uses (reportingManager by ID, email or name,
+   * then whoever manages the person's department). Never a team lead, never the person,
+   * never an inactive account: null then, and the request goes straight to HR.
+   */
+  async managerFor(userId: string): Promise<{ id: string; name: string } | null> {
+    const chain = await this.hierarchy.resolveApproverChainFor(userId).catch(() => []);
+    const managerId = chain.find((person) => person.tier === 'MANAGER' && person.id !== userId)?.id ?? (await this.managerOf(userId));
+    if (!managerId || managerId === userId) return null;
+    const manager = await this.prisma.user.findFirst({ where: { id: managerId, isActive: true }, select: { id: true, name: true } });
+    return manager ? { id: manager.id, name: String(manager.name ?? '').trim() } : null;
+  }
+
   private async managerOf(userId: string): Promise<string | null> {
     const person = await this.prisma.user.findUnique({ where: { id: userId }, select: { reportingManager: true, departmentId: true } });
     const ref = person?.reportingManager?.trim();

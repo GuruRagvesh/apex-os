@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SearchableSelect, Select } from "@apex/shared-ui";
 import type { SalesCrmAuditFilterOptions, SalesCrmAuditFilters } from "@apex/sales-crm-shared/api";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import styles from "../../styles/settings.module.css";
@@ -59,30 +60,30 @@ export default function AuditFilters({ options, value, onApply }: { options: Sal
       </div>
       <div className={ui["ui-form-group"]}>
         <label className={ui["ui-label"]} htmlFor="audit-actor">Person</label>
-        <select id="audit-actor" className={ui["ui-select"]} value={draft.actorId} onChange={(e) => set({ actorId: e.target.value })}>
+        <SearchableSelect id="audit-actor" className="w-full" triggerClassName={ui["ui-select"]} value={draft.actorId} onChange={(e) => set({ actorId: e.target.value })}>
           <option value="">Everyone you can see</option>
           {(options?.actors ?? []).filter((a): a is { kind: "apex"; id: string; name: string } => a.kind === "apex").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
+        </SearchableSelect>
       </div>
       <div className={ui["ui-form-group"]}>
         <label className={ui["ui-label"]} htmlFor="audit-source">Source</label>
-        <select id="audit-source" className={ui["ui-select"]} value={draft.source} onChange={(e) => set({ source: e.target.value as AuditFilterDraft["source"], action: "" })}>
+        <Select id="audit-source" className="w-full" triggerClassName={ui["ui-select"]} value={draft.source} onChange={(e) => set({ source: e.target.value as AuditFilterDraft["source"], action: "" })}>
           {(options?.sources ?? [{ key: "all", label: "All" }]).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-        </select>
+        </Select>
       </div>
       <div className={ui["ui-form-group"]}>
         <label className={ui["ui-label"]} htmlFor="audit-action">Action</label>
-        <select id="audit-action" className={ui["ui-select"]} value={draft.action} onChange={(e) => set({ action: e.target.value })}>
+        <SearchableSelect id="audit-action" className="w-full" triggerClassName={ui["ui-select"]} searchPlaceholder="Type an action…" value={draft.action} onChange={(e) => set({ action: e.target.value })}>
           <option value="">All actions</option>
           {actions.map((a) => <option key={`${a.source}:${a.action}`} value={a.action}>{a.label}{a.source === "legacy" ? " (former CRM)" : ""}</option>)}
-        </select>
+        </SearchableSelect>
       </div>
       <div className={ui["ui-form-group"]}>
         <label className={ui["ui-label"]} htmlFor="audit-entity">Record type</label>
-        <select id="audit-entity" className={ui["ui-select"]} value={draft.entityType} onChange={(e) => set({ entityType: e.target.value })}>
+        <Select id="audit-entity" className="w-full" triggerClassName={ui["ui-select"]} value={draft.entityType} onChange={(e) => set({ entityType: e.target.value })}>
           <option value="">All record types</option>
           {(options?.entityTypes ?? []).map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-        </select>
+        </Select>
       </div>
       <div className={styles["wp18-filter-actions"]}>
         <button type="submit" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]} ${styles["wp18-touch"]}`} disabled={Boolean(problem)}>Apply filters</button>

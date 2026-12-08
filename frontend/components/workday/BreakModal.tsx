@@ -75,33 +75,32 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
     <div
       className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
       style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
-        className="apex-scale-in w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden"
+        className="apex-scale-in w-full max-w-sm rounded-[20px] shadow-2xl overflow-hidden"
         style={{ backgroundColor: 'white' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Dark navy header */}
         <div
-          className="px-6 py-5 flex items-center gap-3"
-          style={{ backgroundColor: '#0B1220' }}
+          className="px-6 py-5 flex items-center gap-3 border-b border-[#E3E7EE]"
+          style={{ backgroundColor: '#ffffff' }}
         >
           <span
             className="apex-pulse-dot w-2.5 h-2.5 rounded-full flex-shrink-0"
-            style={{ backgroundColor: '#FF6A13' }}
+            style={{ backgroundColor: '#18468B' }}
           />
-          <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
-            style={{ backgroundColor: 'rgba(255,106,19,0.15)', color: '#FF6A13' }}>
-            <Coffee size={16} />
+          <div className="flex items-center justify-center flex-shrink-0"
+            style={{ color: '#18468B' }}>
+            <Coffee size={20} strokeWidth={1.8} />
           </div>
           <div className="flex-1">
-            <h2 className="text-base font-semibold text-white">Start a Break</h2>
-            <p className="text-xs text-slate-400 mt-0.5">Choose break type and duration</p>
+            <h2 className="text-xl font-bold text-[#0A1B42]">Start a Break</h2>
+            <p className="text-xs text-[#646C7C] mt-0.5">Choose break type and duration</p>
           </div>
           <button
             onClick={onClose}
-            className="text-slate-400 hover:text-white transition-colors"
+            className="w-10 h-10 rounded-xl border border-[#E3E7EE] flex items-center justify-center text-[#646C7C] hover:text-[#0A1B42] transition-colors"
             aria-label="Close"
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -120,9 +119,9 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
                 onClick={() => setBreakType(bt.type)}
                 className="px-3 py-2.5 rounded-xl text-sm text-left transition-all border font-medium"
                 style={breakType === bt.type ? {
-                  backgroundColor: 'rgba(255,106,19,0.08)',
-                  borderColor: '#FF6A13',
-                  color: '#EA580C',
+                  backgroundColor: 'rgba(24,70,139,0.08)',
+                  borderColor: '#18468B',
+                  color: '#18468B',
                 } : {
                   backgroundColor: '#F8FAFC',
                   borderColor: '#E2E8F0',
@@ -145,9 +144,9 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
                     onClick={() => { setDuration(duration === d.value ? null : d.value); setShowCustomDuration(false); }}
                     className="px-3 py-1.5 rounded-lg text-xs border transition-all font-semibold"
                     style={!showCustomDuration && duration === d.value ? {
-                      backgroundColor: 'rgba(255,106,19,0.08)',
-                      borderColor: '#FF6A13',
-                      color: '#EA580C',
+                      backgroundColor: 'rgba(24,70,139,0.08)',
+                      borderColor: '#18468B',
+                      color: '#18468B',
                     } : {
                       backgroundColor: '#F8FAFC',
                       borderColor: '#E2E8F0',
@@ -161,9 +160,9 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
                   onClick={() => { setShowCustomDuration(!showCustomDuration); setDuration(null); }}
                   className="px-3 py-1.5 rounded-lg text-xs border transition-all font-semibold"
                   style={showCustomDuration ? {
-                    backgroundColor: 'rgba(255,106,19,0.08)',
-                    borderColor: '#FF6A13',
-                    color: '#EA580C',
+                    backgroundColor: 'rgba(24,70,139,0.08)',
+                    borderColor: '#18468B',
+                    color: '#18468B',
                   } : {
                     backgroundColor: '#F8FAFC',
                     borderColor: '#E2E8F0',
@@ -183,7 +182,7 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
                     onChange={(e) => setCustomDuration(e.target.value)}
                     placeholder="Minutes..."
                     autoFocus
-                    className="w-28 px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-400/30 focus:border-orange-400"
+                    className="w-28 px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400/30 focus:border-[#18468B]"
                   />
                   <span className="text-xs text-slate-400">min</span>
                 </div>
@@ -200,7 +199,7 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
                       <button
                         type="button"
                         onClick={enableReminder}
-                        className="flex-shrink-0 rounded-lg border border-orange-300 bg-white px-3 py-1.5 text-xs font-semibold text-orange-600 hover:bg-orange-50"
+                        className="flex-shrink-0 rounded-lg border border-[#E3E7EE] bg-white px-3 py-1.5 text-xs font-semibold text-[#18468B] hover:bg-[#F0F7FF]"
                       >
                         Enable reminder
                       </button>
@@ -230,9 +229,9 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
             onClick={handleStart}
             disabled={loading || !breakType}
             className="px-5 py-2 text-sm font-semibold text-white rounded-xl transition-colors disabled:opacity-50"
-            style={{ backgroundColor: '#FF6A13' }}
-            onMouseEnter={(e) => { if (!loading && breakType) (e.currentTarget.style.backgroundColor = '#EA580C'); }}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#FF6A13')}
+            style={{ backgroundColor: '#18468B' }}
+            onMouseEnter={(e) => { if (!loading && breakType) (e.currentTarget.style.backgroundColor = '#000B2B'); }}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#18468B')}
           >
             {loading ? 'Starting...' : 'Start Break'}
           </button>

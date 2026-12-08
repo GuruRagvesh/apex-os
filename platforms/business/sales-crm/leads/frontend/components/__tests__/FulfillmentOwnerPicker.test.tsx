@@ -1,6 +1,8 @@
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import ActivityModal from "../ActivityModal";
 import FulfillmentOwnerPicker from "../FulfillmentOwnerPicker";
+import { STAGE_FORMS } from "../../../shared/types/stage-forms";
+import { chooseOption, openOptionLabels, optionLabels, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
 
 let mockActions: string[] = ["requirements.manage"];
 const mockOwners = jest.fn();
@@ -13,25 +15,30 @@ const UMA = { id: "u9", name: "Uma Sourcing", department: "Sourcing" };
 const SAM = { id: "u8", name: "Sam Sourcer", department: null };
 beforeEach(() => { jest.clearAllMocks(); mockActions = ["requirements.manage"]; mockOwners.mockResolvedValue([UMA, SAM]); });
 
-const select = () => screen.getByLabelText("Fulfillment Owner") as HTMLSelectElement;
-const optionTexts = () => [...select().options].map((option) => option.textContent);
+const select = () => screen.getByLabelText("Fulfillment Owner") as HTMLButtonElement;
+const NO_OWNER = "No fulfilment owner (open to anyone doing sourcing work)";
+const optionTexts = () => optionLabels(select());
+// Inside waitFor: opens the list once and reads it (opening and closing on every retry would keep waitFor re-running).
+const openOptionTexts = () => openOptionLabels(select());
 
 describe("Fulfillment Owner picker", () => {
   it("loads the eligible people from the server (bounded to 25) and lists them with their team when there is one", async () => {
     render(<FulfillmentOwnerPicker id="fulfillmentOwner" label="Fulfillment Owner" value="" onChange={jest.fn()} />);
     expect(screen.getByText(/Loading people who can do sourcing work/)).toBeInTheDocument();
-    await waitFor(() => expect(optionTexts()).toContain("Uma Sourcing · Sourcing"));
+    await waitFor(() => expect(openOptionTexts()).toContain("Uma Sourcing · Sourcing"));
     expect(optionTexts()).toEqual(["No fulfilment owner (open to anyone doing sourcing work)", "Uma Sourcing · Sourcing", "Sam Sourcer"]);
     expect(mockOwners).toHaveBeenCalledWith({ search: undefined, limit: 25 }, expect.any(AbortSignal));
   });
 
   it("reports the chosen user id, and 'no owner' as an empty value", async () => {
     const onChange = jest.fn();
-    render(<FulfillmentOwnerPicker id="fulfillmentOwner" label="Fulfillment Owner" value="" onChange={onChange} />);
-    await waitFor(() => expect(optionTexts()).toContain("Sam Sourcer"));
-    fireEvent.change(select(), { target: { value: "u8" } });
+    const { rerender } = render(<FulfillmentOwnerPicker id="fulfillmentOwner" label="Fulfillment Owner" value="" onChange={onChange} />);
+    await waitFor(() => expect(openOptionTexts()).toContain("Sam Sourcer"));
+    chooseOption(select(), "Sam Sourcer");
     expect(onChange).toHaveBeenLastCalledWith("u8");
-    fireEvent.change(select(), { target: { value: "" } });
+    // The drop-down reports only a change, so hold u8 as the value before choosing "no owner".
+    rerender(<FulfillmentOwnerPicker id="fulfillmentOwner" label="Fulfillment Owner" value="u8" onChange={onChange} />);
+    chooseOption(select(), NO_OWNER);
     expect(onChange).toHaveBeenLastCalledWith("");
   });
 
@@ -60,7 +67,7 @@ describe("Fulfillment Owner picker", () => {
     render(<FulfillmentOwnerPicker id="fulfillmentOwner" label="Fulfillment Owner" value="" onChange={jest.fn()} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("could not be loaded");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(optionTexts()).toContain("Sam Sourcer"));
+    await waitFor(() => expect(openOptionTexts()).toContain("Sam Sourcer"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -70,18 +77,18 @@ describe("Fulfillment Owner picker", () => {
       return <FulfillmentOwnerPicker id="fulfillmentOwner" label="Fulfillment Owner" value={value} onChange={setValue} />;
     };
     render(<Harness />);
-    await waitFor(() => expect(optionTexts()).toContain("Uma Sourcing · Sourcing"));
-    fireEvent.change(select(), { target: { value: "u9" } });
+    await waitFor(() => expect(openOptionTexts()).toContain("Uma Sourcing · Sourcing"));
+    chooseOption(select(), "Uma Sourcing · Sourcing");
     mockOwners.mockResolvedValue([SAM]);
     fireEvent.change(screen.getByLabelText("Search Fulfillment Owner"), { target: { value: "sam" } });
-    await waitFor(() => expect(optionTexts()).not.toContain("Uma Sourcing · Sourcing"));
-    expect(select().value).toBe("u9");
+    await waitFor(() => expect(openOptionTexts()).not.toContain("Uma Sourcing · Sourcing"));
+    expect(selectedLabel(select())).toBe("Uma Sourcing"); // u9, kept as the chosen person
     expect(optionTexts()).toContain("Uma Sourcing");
   });
 });
 
 describe("Fulfillment Owner in the Level 4(A) stage form", () => {
-  const pickStage = (stage: string) => fireEvent.change(screen.getByLabelText("New Stage"), { target: { value: stage } });
+  const pickStage = (stage: string) => chooseOption(screen.getByLabelText("New Stage"), STAGE_FORMS[stage as keyof typeof STAGE_FORMS].title);
   const comment = (text: string) => fireEvent.change(screen.getByLabelText(/Stage Comment/), { target: { value: text } });
   const save = () => fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
 
@@ -105,8 +112,8 @@ describe("Fulfillment Owner in the Level 4(A) stage form", () => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
     pickStage("Level 4(A)");
-    await waitFor(() => expect(optionTexts()).toContain("Sam Sourcer"));
-    fireEvent.change(select(), { target: { value: "u8" } });
+    await waitFor(() => expect(openOptionTexts()).toContain("Sam Sourcer"));
+    chooseOption(select(), "Sam Sourcer");
     comment("Requirement received");
     save();
     expect(screen.getByText(/Add a title to create the requirement/)).toBeInTheDocument();

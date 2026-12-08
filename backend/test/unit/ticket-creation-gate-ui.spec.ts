@@ -130,8 +130,15 @@ describe('every creation control goes through the gate', () => {
     expect(read(file)).toMatch(pattern);
   });
 
-  it('the header has no ticket creation control', () => {
-    expect(read('frontend/components/layout/topbar.tsx')).not.toMatch(/\/tickets\/new|CreateTicketLink/);
+  it('the header creates tickets only through the gate', () => {
+    // The top bar no longer has a "New ticket" button (removed 2026-11-24,
+    // DESIGN.md 7). If one comes back it must be the gated CreateTicketLink,
+    // never a plain link or router push.
+    const topbar = read('frontend/components/layout/topbar.tsx');
+    const mentions = topbar.match(/\/tickets\/new/g) ?? [];
+    const gated = topbar.match(/<CreateTicketLink\s+href="\/tickets\/new"/g) ?? [];
+    expect(mentions.length).toBe(gated.length);
+    expect(topbar).not.toMatch(/router\.push\([^)]*\/tickets\/new/);
   });
 
   it('no ungated link or navigation to /tickets/new remains', () => {
@@ -237,8 +244,11 @@ describe('ticket timing labels (3D)', () => {
   it('the ticket page calls lifecycle time "Ticket age", and its timer status uses activeClock only', () => {
     const page = read('frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx');
     expect(page).not.toMatch(/Total Ticket Time/);
-    expect(page).toMatch(/Ticket age: \{Math\.floor\(ticket\.timers\.totalTicketSeconds/);
-    const status = page.slice(page.indexOf('function workTimerStatus'), page.indexOf('function TimingHeaderSummary'));
+    // Redesign 2026-11-24: Ticket age is a Details cell fed by totalTicketSeconds.
+    expect(page).toMatch(/label: 'Ticket age'/);
+    expect(page).toMatch(/ticket\.timers\.totalTicketSeconds/);
+    const statusStart = page.indexOf('function workTimerStatus');
+    const status = page.slice(statusStart, page.indexOf('\nfunction ', statusStart + 1));
     expect(status).toMatch(/ticket\?\.timers\?\.activeClock === 'EMPLOYEE_WORK'/);
     expect(status).not.toMatch(/workBudget\?\.running/);
   });
