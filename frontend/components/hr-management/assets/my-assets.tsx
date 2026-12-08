@@ -11,9 +11,11 @@
 //   Cancel          POST /asset-tickets/:id/cancel {reason} (own request, while waiting)
 //   Photos          POST /asset-tickets/:requestId/attachments, after the ticket is created
 //                   (optional; images only, up to 5, 5 MB each; a failed photo never loses the ticket)
-// Repair, "Needed by", signing in Apex, downloading the form, uploading a signed
-// copy and the manager step are not built yet: they stay visible, greyed out,
-// with a short note.
+//   Forms           GET  /asset-forms/mine: the form HR sent for a request (by assetRequestId)
+//   Download form   opens /asset-forms/:id?print=1 (the printable form on letterhead)
+//   Upload signed   POST /asset-forms/:id/documents (PDF or image, 10 MB; own form only)
+// Repair, "Needed by" and the manager step are not built yet: they stay visible,
+// greyed out, with a short note. Download / Upload need a form HR has sent.
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
@@ -21,10 +23,12 @@ import { useAuthStore } from '@apex/core-identity';
 import { httpMessage } from '../http-error';
 import { PHOTO_MAX_COUNT, PHOTO_TYPES, photoProblem, photoSize, uploadPhotos } from './assets-api';
 import type { AssetForm } from '@/app/(dashboard)/(operations)/assets/asset-form-shared';
+import { SIGNED_COPY_ACCEPT, uploadSignedCopy } from '@/app/(dashboard)/(operations)/assets/asset-form-signature';
 import s from './my-assets.module.css';
 
 const c = (...n: Array<string | false | null | undefined>) => n.filter(Boolean).map((k) => s[k as string] ?? k).join(' ');
 export const SCHEMA_NOTE = 'Needs the approved schema change';
+export const NO_FORM_NOTE = 'HR has not sent a form for this request yet';
 
 interface MyAllocation { id: string; fromDate: string; asset?: { id?: string; assetCode?: string; brandModel?: string | null; specification?: string | null; status?: string; assetType?: { name?: string } | null } | null }
 interface MyRequestRow {
@@ -58,6 +62,9 @@ export interface MyReq {
   to?: string | null;
   /** Lost date and place, or the cancel reason. */
   detail?: string | null;
+  /** The form HR sent for this request (latest, not cancelled), and whether it is signed. */
+  formId?: string | null;
+  signed?: 'online' | 'copy' | null;
 }
 export interface MyAssetsData { me: MeInfo; items: MyItem[]; types: string[]; handler: string | null; requests: MyReq[]; colleagues?: Colleague[] }
 type Kind = 'new' | 'replace' | 'repair' | 'return' | 'transfer' | 'lost';
@@ -133,13 +140,17 @@ function Locked({ children, className }: { children: ReactNode; className?: stri
 }
 
 /** The page itself. `top` (dev fixture only) adds the design's own top bar, for the pixel check. */
-export function MyAssetsView({ data, onSend, onCancel, onPhotos, top }: {
+export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onUploadSigned, top }: {
   data: MyAssetsData;
   onSend: (body: Record<string, unknown>) => Promise<{ ticketCode: string; requestId?: string }>;
   /** Upload photos to the new request (after it is created); returns one line per photo that failed. No picker without it. */
   onPhotos?: (requestId: string, files: File[]) => Promise<string[]>;
   /** Cancel one of my waiting requests (the stored row id) with a reason. */
   onCancel?: (rowId: string, reason: string) => Promise<unknown>;
+  /** Open the printable form HR sent for a request (Download form). */
+  onOpenForm?: (formId: string) => void;
+  /** Upload a signed copy of my own form (PDF or image, 10 MB). Throws the server's message. */
+  onUploadSigned?: (formId: string, file: File) => Promise<unknown>;
   top?: boolean;
 }) {
   const [tab, setTab] = useState<'raise' | 'mine' | 'reqs'>('raise');
@@ -155,6 +166,19 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, top }: {
   const [photos, setPhotos] = useState<File[]>([]);
   const [photoErrs, setPhotoErrs] = useState<string[]>([]);
   const [photoNotice, setPhotoNotice] = useState<{ code: string; lines: string[] } | null>(null);
+  const [uploading, setUploading] = useState('');
+  const uploadSigned = async (formId: string, file?: File) => {
+    if (!file || !onUploadSigned) return;
+    setUploading(formId);
+    try {
+      await onUploadSigned(formId, file);
+      setToast('Signed form uploaded');
+    } catch (e) {
+      setToast(httpMessage(e) || (e instanceof Error && e.message) || 'The signed form could not be uploaded. Try again.');
+    } finally {
+      setUploading('');
+    }
+  };
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(''), 2800);
@@ -476,7 +500,17 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, top }: {
                         </div>
                       )}
                       <div className={c('era')}>
-                        <Locked>Download form</Locked>
+                        {q.formId && onOpenForm
+                          ? <button type="button" onClick={() => onOpenForm(q.formId!)}>Download form</button>
+                          : <button type="button" className={c('off')} disabled title={NO_FORM_NOTE} aria-disabled="true">Download form</button>}
+                        {q.formId && onUploadSigned && !q.signed && !stopped && (
+                          <label className={c('eup')} aria-busy={uploading === q.formId}>
+                            {uploading === q.formId ? 'Uploading…' : 'Upload signed form'}
+                            <input type="file" accept={SIGNED_COPY_ACCEPT} hidden disabled={uploading === q.formId} onChange={(e) => { void uploadSigned(q.formId!, e.target.files?.[0]); e.target.value = ''; }} />
+                          </label>
+                        )}
+                        {q.signed === 'copy' && <span className={c('eok')}>Signed form uploaded</span>}
+                        {q.signed === 'online' && <span className={c('eok')}>Signed in Apex</span>}
                         {q.state === 'p' && q.canCancel && onCancel && q.rowId && !open && (
                           <button type="button" className={c('ecx')} aria-label={`Cancel ${q.id}`} onClick={() => setCancelling({ rowId: q.rowId!, reason: '', busy: false, err: '' })}>Cancel</button>
                         )}
@@ -484,7 +518,7 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, top }: {
                     </div>
                   );
                 })}
-                <p className={c('enote')}>Download form needs the approved schema change. You can cancel a request until HR decides it.</p>
+                <p className={c('enote')}>Download form and Upload signed form appear once HR sends the form for a request. You can cancel a request until HR decides it.</p>
               </>
             ) : <div className={c('eempty')}>No requests yet.</div>}
           </section>
@@ -511,8 +545,10 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 /** Maps the stored request rows to what the page shows. `colleagues` names who a transfer goes to. Exported for the tests. */
-export function toMyReqs(rows: MyRequestRow[], now = Date.now(), colleagues: Colleague[] = []): MyReq[] {
+export function toMyReqs(rows: MyRequestRow[], now = Date.now(), colleagues: Colleague[] = [], forms: AssetForm[] = []): MyReq[] {
   return rows.map((q) => {
+    // The newest form HR sent for this request that is still live (forms come newest first).
+    const form = forms.find((f) => f.assetRequestId === q.id && f.status !== 'CANCELLED') ?? null;
     const list = Array.isArray(q.requestedItems) ? (q.requestedItems as Array<{ assetType?: string; quantity?: number; assetCode?: string }>) : [];
     const items = list.length
       ? list.map((i) => (i.assetType ? `${(i.quantity ?? 1) > 1 ? `${i.quantity} × ` : ''}${typeName(i.assetType)}` : i.assetCode ?? 'Item'))
@@ -534,6 +570,8 @@ export function toMyReqs(rows: MyRequestRow[], now = Date.now(), colleagues: Col
       canCancel: state === 'p' && !!q.ticketId && !q.decision,
       to: transfer && q.transferToUserId ? colleagues.find((p) => p.id === q.transferToUserId)?.name ?? 'Not recorded' : null,
       detail,
+      formId: form?.id ?? null,
+      signed: !form?.signedAt ? null : form.signatureMethod === 'UPLOADED_COPY' ? 'copy' : 'online',
     };
   });
 }
@@ -549,6 +587,8 @@ export function MyAssets() {
   const opts = useQuery({ ...base, queryKey: ['my-assets', 'options'], queryFn: myAssetsApi.options, enabled: hasHydrated });
   // Who an item can be given to; the page still works without it (the list is just empty).
   const mates = useQuery({ ...base, staleTime: 300_000, queryKey: ['my-assets', 'colleagues'], queryFn: myAssetsApi.colleagues, enabled: hasHydrated });
+  // The forms HR sent me (Download form / Upload signed form); the page still works without them.
+  const myForms = useQuery({ ...base, queryKey: ['my-assets', 'forms'], queryFn: myAssetsApi.forms, enabled: hasHydrated });
 
   if (alloc.isLoading || reqs.isLoading || opts.isLoading || !hasHydrated) return <div className={c('emp')}><div className={c('emain')}><p className={c('ehint')}>Loading your assets…</p></div></div>;
   if (alloc.isError || reqs.isError) return <div className={c('emp')}><div className={c('emain')}><div className={c('eempty')}>Your assets could not load. Try again later.</div></div></div>;
@@ -561,7 +601,7 @@ export function MyAssets() {
     })),
     types: opts.data?.types ?? [],
     handler: opts.data?.handlerName ?? null,
-    requests: toMyReqs(reqs.data ?? [], Date.now(), mates.data ?? []),
+    requests: toMyReqs(reqs.data ?? [], Date.now(), mates.data ?? [], myForms.data ?? []),
     colleagues: mates.data ?? [],
   };
   return (
@@ -579,6 +619,11 @@ export function MyAssets() {
       }}
       onCancel={async (rowId, reason) => {
         await myAssetsApi.cancel(rowId, reason);
+        await client.invalidateQueries({ queryKey: ['my-assets'] });
+      }}
+      onOpenForm={(formId) => { window.open(`/asset-forms/${encodeURIComponent(formId)}?print=1`, '_blank', 'noopener'); }}
+      onUploadSigned={async (formId, file) => {
+        await uploadSignedCopy(formId, file);
         await client.invalidateQueries({ queryKey: ['my-assets'] });
       }}
     />
