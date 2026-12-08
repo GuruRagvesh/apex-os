@@ -146,6 +146,25 @@ changed, and these values are candidates, not verified configuration.
 which is what `prisma generate`, `prisma migrate deploy` and `node dist/main.js`
 all depend on. This was verified (§7).
 
+**What `start:prod` runs (checked 8 Dec 2026 on `staging` and `main`).**
+In `backend/package.json`:
+
+| Branch | `start:prod` |
+| --- | --- |
+| `staging` | `node --max-old-space-size=256 --max-semi-space-size=8 dist/main.js` (since #235) |
+| `main` | `node dist/main.js` |
+
+Neither runs `prisma migrate deploy`. The script ran migrations only from
+19 May 2026 (7dc83157) until 21 Aug 2026 (44bdd0a0, "Make database migrations
+explicit deployment steps"), which removed it. `backend/test/unit/prisma-memory-defaults.spec.ts`
+pins the staging value exactly, so a change to the script fails the unit tests.
+
+**Rule:** a start command must never run a migration. If `prisma migrate deploy`
+is ever added back to `start:prod`, `start:prod` must not be used as a start
+command until it is removed again. Today nothing needs to change: there is no
+migration in `start:prod` to remove, so no separate start script is needed.
+Migrations stay a manual release step (§9).
+
 Adding the verifiers to the build command is recommended once the transition
 itself is proven:
 
@@ -155,31 +174,21 @@ npm ci --include=dev && npm run backend:verify-deployment-layout -- --prebuild &
 
 ## 6. Node version
 
-**Update, 7 Dec 2026 (owner decision):** Node is pinned to 26.14.0, the version
-Render resolved in the staging deploy log of 7 Dec 2026 (Node 26 is the current
-LTS since 28 Oct 2026). `.nvmrc` holds it, CI reads it through
-`node-version-file`, and `backend/package.json` `engines` names the same version,
-so Render keeps building with it. CI previously ran Node 20 (20.20.2). The
-original note follows.
+Node is pinned to **26.14.0** by #276 (owner decision, 7 Dec 2026). That is the
+version Render resolved in the staging deploy log of 7 Dec 2026. Node 26 has been
+the current LTS since 28 Oct 2026.
 
+| Where | Value |
+| --- | --- |
+| `.nvmrc` (repository root) | `26.14.0` |
+| CI (`ci.yml`, `architecture-boundaries.yml`) | `node-version-file: .nvmrc` |
+| `backend/package.json` `engines.node` | `26.14.0`, which Render reads at build time |
 
-**No Node version is pinned anywhere in this repository.** There is no
-`engines` field, no `.nvmrc`, and no `NODE_VERSION` environment variable in
-`render.yaml`.
+To change the version, change all three in one PR. CI ran Node 20 (20.20.2)
+before #276.
 
-None was invented as part of this preparation, because choosing one blind could
-change the runtime under production on the next deploy.
-
-This is a **prerequisite to resolve before the staging transition**, not a
-finding to act on now:
-
-1. Read the Node version the current production service actually runs.
-2. Pin that exact version for the staging service.
-3. Only then consider committing it to the repository.
-
-Local validation ran on Node v24.16.0 / npm 11.13.0. **That is not evidence of
-Render's version** — it is recorded only to describe the environment the
-results below came from.
+Local validation in §7 ran on Node v24.16.0 / npm 11.13.0, before the pin. That
+describes the machine the results came from, not Render.
 
 ## 7. Validation performed
 
@@ -244,9 +253,14 @@ transition.
 If a staging service is switched to a repository-root deployment and fails:
 
 1. Restore the staging service's Root Directory to `backend`.
-2. Restore Install/Build/Start to the `render.yaml` values:
-   `npm install --include=dev && npm run build` and
-   `npx prisma migrate deploy && node dist/main.js`.
+2. Restore Install/Build to `npm install --include=dev && npm run build`, and the
+   Start Command to what Render runs today (as of 8 Dec 2026):
+   - production: `node dist/main.js`
+   - staging: `node --max-old-space-size=256 --max-semi-space-size=8 dist/main.js`
+
+   A start command never includes `npx prisma migrate deploy`. Migrations are a
+   separate manual step, run from the Render Shell, `npx prisma migrate status`
+   first. See `docs/operations/deployment/MIGRATION_RELEASE_PROCEDURE.md`.
 3. Clear the build cache and redeploy.
 4. Confirm the service boots and `/api/health` responds.
 5. Leave production untouched throughout — it was never part of the change.
@@ -273,7 +287,7 @@ No migration, no schema change, no data implication.
 
 ## 11. Next step
 
-Resolve the Node version prerequisite (§6), then attempt the transition on a
+With Node pinned (§6, #276), attempt the transition on a
 **staging service only**, using §5 as the starting configuration and §9 as the
 rollback path.
 
