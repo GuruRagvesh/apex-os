@@ -49,7 +49,7 @@ export interface AssetsCan {
   register: boolean;
   /** Issue, return, repair, back from repair: HR flag or admin (owner's decision, question 7). */
   stockActions: boolean;
-  /** New type and deciding old-style requests (/assets/*: still admins only). */
+  /** New type, deciding old-style requests (/assets/*: still admins only), and deciding a manager step on the manager's behalf with a reason. */
   adminActions: boolean;
 }
 
@@ -304,7 +304,15 @@ export interface AssetRequestRow {
   photos: number;
   /** Manager step: waiting for this manager before HR ("Not recorded" when unnamed); null otherwise. */
   waitingForManager: string | null;
+  /** The Form button: open the form sent for it, send one (these purposes), or why not. */
+  form: RequestForm;
 }
+
+export type FormPurpose = 'ASSIGN' | 'HANDOVER';
+export type RequestForm =
+  | { kind: 'open'; id: string; code: string; status: string }
+  | { kind: 'send'; purposes: FormPurpose[] }
+  | { kind: 'none'; why: string };
 
 export interface AssetsRequestsData {
   requests: AssetRequestRow[];

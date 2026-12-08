@@ -6,13 +6,18 @@
 // ticket decision (admins or an HR ticket handler); old-style rows through
 // Inventory's status (admins only). After approval a ticket that hands
 // something over gets "Mark ready", then "Handed over" (the server's `next`).
+// While a request waits for the manager, HR cannot skip that step; admins may
+// decide on the manager's behalf with a reason (owner's default rule, 8 Dec 2026).
+// Form opens the form sent for the request, sends one when it fits, or says why
+// not (the server's `form`); + New asset forms opens the forms builder.
 import Link from 'next/link';
 import { useState } from 'react';
 import { httpMessage } from '../http-error';
 import { assetsApi } from './assets-api';
 import type { AssetRequestRow, AssetsRequestsData } from './assets-types';
-import { DecideDialog } from './assets-dialogs';
-import { ADMIN_ONLY, FORMS_LATER } from './assets-register';
+import { DecideDialog, OnBehalfDialog, managerLabel } from './assets-dialogs';
+import { ADMIN_ONLY } from './assets-register';
+import { SendAssetFormDialog, type SendFormPreset } from '@/app/(dashboard)/(operations)/assets/send-asset-form-dialog';
 import { DASH, Locked, cx, day, monthOf } from './assets-ui';
 
 /** Asset form statuses as stored (asset-form-statuses.ts on the server). Exported for the tests. */
@@ -33,6 +38,23 @@ export function decideLock(row: AssetRequestRow, can: AssetsRequestsData['can'])
   if (row.via === 'legacy' && !can.adminActions) return ADMIN_ONLY;
   return undefined;
 }
+
+/** Why HR cannot decide a request that waits for the manager (shown on hover and under the buttons). Exported for the tests. */
+export const waitingForManagerWhy = (name: string) => `Waiting for ${name === 'Not recorded' ? 'the manager (name not recorded)' : name}`;
+
+/** The Form button: open the linked form, send one, or greyed with the server's reason (greyed too when the row has no form state, as in the dev fixture). */
+function FormAction({ r, onSend }: { r: AssetRequestRow; onSend: (r: AssetRequestRow) => void }) {
+  const f = r.form;
+  if (!f) return <Locked label="Form" why="Refresh to see this request's form" />;
+  if (f.kind === 'open') return <Link href={`/asset-forms/${encodeURIComponent(f.id)}`} className={cx('afb')} title={`Open ${f.code}`} aria-label={`Form ${f.code} for ${r.code}`}>Form</Link>;
+  if (f.kind === 'send') return <button type="button" className={cx('afb')} onClick={() => onSend(r)} title="Send the asset form for this request" aria-label={`Send a form for ${r.code}`}>Form</button>;
+  return <Locked label="Form" why={f.why} />;
+}
+
+/** What Handed over does: a transfer moves the item now; new and replacement items go on the person's record through their asset form. Exported for the tests. */
+export const handoverHint = (r: AssetRequestRow) => (TRANSFER_KINDS.has(r.kind.toUpperCase())
+  ? `Moves the item to ${r.transferTo ?? 'the colleague'} now`
+  : "Records the handover. The item goes on the person's record when their asset form is done (Form)");
 
 const sub = (t: string | null | undefined) => <div style={{ fontSize: 11, color: 'var(--muted)' }}>{t ?? DASH}</div>;
 const note = (t: string) => <div style={{ fontSize: 11, color: 'var(--muted)' }}>{t}</div>;
@@ -55,6 +77,9 @@ export function stageLabel(r: AssetRequestRow): string {
 
 export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onDone: (msg: string) => void }) {
   const [act, setAct] = useState<{ row: AssetRequestRow; action: 'ok' | 'no' } | null>(null);
+  const [behalf, setBehalf] = useState<{ row: AssetRequestRow; action: 'ok' | 'no' } | null>(null);
+  // The forms builder: a preset when sent from a request row, {} from + New asset forms.
+  const [sending, setSending] = useState<{ preset?: SendFormPreset } | null>(null);
   const [busy, setBusy] = useState('');
   const [stepErr, setStepErr] = useState('');
   // Rows with a button first: decisions, then hand-overs, then the rest (server order kept within each).
@@ -123,10 +148,17 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
                         <button type="button" className={cx('afb')} disabled={busy === r.id} onClick={() => void step(r, 'ready')} aria-label={`Mark ready ${r.code}`}>Mark ready</button>
                       )}
                       {next === 'handover' && (
-                        <button type="button" className={cx('afb')} disabled={busy === r.id} onClick={() => void step(r, 'handover')} aria-label={`Handed over ${r.code}`}>Handed over</button>
+                        <button type="button" className={cx('afb')} disabled={busy === r.id} onClick={() => void step(r, 'handover')} title={handoverHint(r)} aria-label={`Handed over ${r.code}`}>Handed over</button>
                       )}
                       {r.waitingForManager && !next && (
-                        <><Locked label="Approve" why={`Waiting for the manager (${r.waitingForManager}) first`} /> <Locked label="Reject" why={`Waiting for the manager (${r.waitingForManager}) first`} del /></>
+                        data.can.adminActions ? (
+                          <>
+                            <button type="button" className={cx('afb')} onClick={() => setBehalf({ row: r, action: 'ok' })} title={`Admins may decide for ${managerLabel(r.waitingForManager)}, with a reason`} aria-label={`Approve ${r.code} on behalf of ${managerLabel(r.waitingForManager)}`}>Approve on behalf</button>{' '}
+                            <button type="button" className={cx('afb', 'del')} onClick={() => setBehalf({ row: r, action: 'no' })} title={`Admins may decide for ${managerLabel(r.waitingForManager)}, with a reason`} aria-label={`Reject ${r.code} on behalf of ${managerLabel(r.waitingForManager)}`}>Reject on behalf</button>
+                          </>
+                        ) : (
+                          <><Locked label="Approve" why={waitingForManagerWhy(r.waitingForManager)} /> <Locked label="Reject" why={waitingForManagerWhy(r.waitingForManager)} del /></>
+                        )
                       )}
                       {next === 'decide' ? (
                         lock ? (
@@ -138,7 +170,8 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
                           </>
                         )
                       ) : null}{' '}
-                      <Locked label="Form" why={FORMS_LATER} />
+                      <FormAction r={r} onSend={(x) => x.form?.kind === 'send' && x.person.id && setSending({ preset: { recipientId: x.person.id, recipientName: x.person.name, purposes: x.form.purposes, scope: 'SINGLE', assetRequestId: x.id } })} />
+                      {r.waitingForManager && !next && !data.can.adminActions && note(waitingForManagerWhy(r.waitingForManager))}
                     </td>
                   </tr>
                 );
@@ -153,7 +186,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
           <h3>Asset forms</h3>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <span className={cx('sub')}><b>{waitingForms}</b> still open</span>
-            <button type="button" className={cx('btn', 'p', 'afnew', 'locked')} disabled title={FORMS_LATER} aria-label={`New asset forms (${FORMS_LATER})`}>+ New asset forms</button>
+            <button type="button" className={cx('btn', 'p', 'afnew')} onClick={() => setSending({})} title="Send an asset form to one person or several at once">+ New asset forms</button>
           </div>
         </div>
         <div className={cx('tw')}>
@@ -166,7 +199,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
                 const [label, c] = FORM_STATUS[f.status] ?? [f.status, 'var(--s4)'];
                 return (
                   <tr key={f.id}>
-                    <td><b>{f.code}</b></td>
+                    <td><b><Link href={`/asset-forms/${encodeURIComponent(f.id)}`} title={`Open ${f.code}`}>{f.code}</Link></b></td>
                     <td>{f.recipient}{sub(null)}</td>
                     <td>{f.purpose}</td>
                     <td className={cx('n')}>{f.items}</td>
@@ -204,6 +237,8 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
         </div>
       </section>
 
+      {behalf && <OnBehalfDialog row={behalf.row} action={behalf.action} onClose={() => setBehalf(null)} onDone={(m) => { setBehalf(null); onDone(m); }} />}
+      {sending && <SendAssetFormDialog preset={sending.preset} onClose={() => setSending(null)} onSent={(form) => { setSending(null); onDone(`Form ${form.formCode} sent to ${form.recipientName}`); }} />}
       {act && <DecideDialog row={act.row} action={act.action} onClose={() => setAct(null)} onDone={(m) => { setAct(null); onDone(m); }} />}
     </>
   );

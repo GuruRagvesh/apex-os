@@ -18,6 +18,7 @@
 //   Decide an old row  PATCH /assets/requests/:id {status} (admins)
 //   Mark ready         POST  /asset-tickets/:id/ready       (the same people who decide; after approval)
 //   Handed over        POST  /asset-tickets/:id/handed-over (after Mark ready; a transfer moves the item)
+//   On behalf of mgr   POST  /asset-tickets/:id/manager-decision {decision, reason} (admins only, while it waits for the manager)
 //   Request photos     GET/POST /asset-tickets/:id/attachments, GET/DELETE .../attachments/:photoId
 //                      (the requester and HR; downloads are fetched as a blob, never a URL)
 import { api, unwrap as r } from '@apex/shared-auth';
@@ -233,6 +234,8 @@ export const assetsApi = {
   decideLegacy: (requestId: string, status: 'APPROVED' | 'REJECTED', adminRemark?: string) => r(api.patch(`/assets/requests/${encodeURIComponent(requestId)}`, blank({ status, adminRemark }))),
   markReady: (requestId: string) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/ready`, {})),
   handedOver: (requestId: string) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/handed-over`, {})),
+  /** Admins only, while it waits for the manager: decide on the manager's behalf; the reason is required (the server says 400 without it). */
+  managerOnBehalf: (requestId: string, body: { decision: 'APPROVED' | 'REJECTED'; reason: string; note?: string }) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/manager-decision`, blank(body))),
 };
 
 /* ── Photos on asset requests (Block 7 item 3b). The server checks the bytes again; these mirror its limits. ── */
