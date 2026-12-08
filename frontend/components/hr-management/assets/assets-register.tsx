@@ -71,7 +71,14 @@ function Toggle<T extends string>({ label, value, options, onChange }: { label: 
 const sub = (t: string | null | undefined) => <div style={{ fontSize: 11, color: 'var(--muted)' }}>{t ?? DASH}</div>;
 const COMPUTER = /laptop|desktop/i;
 /** The person matrix drops the company prefix, as the design does (the full code is in the item's story). */
-const short = (code: string) => code.replace(/^TE-/, '');
+const short = (code: string) => (!code || code === DASH ? 'No tag' : code.replace(/^TE-/, ''));
+/** A computer's chip line, as the design writes it: "Dell · i5 12G · 16GB" (null without a brand and processor). */
+export function chipSpec(row: RegisterAssetRow | undefined): string | null {
+  if (!row?.brand || !row.specs?.cpu) return null;
+  const cpu = row.specs.cpu.replace(/\b(\d+)(st|nd|rd|th) gen\b/i, '$1G');
+  const ram = row.specs.ramGb ? `${row.specs.ramGb}${/^\d+(\.\d+)?$/.test(row.specs.ramGb) ? 'GB' : ''}` : null;
+  return [row.brand, cpu, ram].filter(Boolean).join(' · ');
+}
 
 /** Age in years from the date bought or rented. */
 function ageOf(acquiredOn: string | null, today: string): string {
@@ -138,8 +145,8 @@ export function AssetsRegister({
                         <td key={c}>
                           {mine.length ? mine.map((i) => {
                             const row = byId.get(i.assetId);
-                            const cls = cx('ac', row?.state === 'IN_REPAIR' && 'rp');
-                            const body = <>{short(i.code)}{COMPUTER.test(c) ? <small>{i.brandModel}</small> : null}</>;
+                            const cls = cx('ac', row?.state === 'IN_REPAIR' ? 'rp' : row?.condition === 'DAMAGED' && 'dm');
+                            const body = <>{short(i.code)}{COMPUTER.test(c) ? <small>{chipSpec(row) ?? i.brandModel}</small> : null}</>;
                             return row
                               ? <button key={i.allocationId} type="button" className={cls} onClick={() => setAct({ kind: 'story', row })} aria-label={`Story ${i.code}`}>{body}</button>
                               : <span key={i.allocationId} className={cls}>{body}</span>;
