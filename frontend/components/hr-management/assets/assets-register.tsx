@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { ResolveRecordDialog } from '@/app/(dashboard)/(operations)/assets/record-dialogs';
 import type { AssetsRegisterData, RegisterAssetRow } from './assets-types';
 import { AssetFormDialog, BackFromRepairDialog, IssueDialog, RepairDialog, ReturnDialog, StoryPanel } from './assets-dialogs';
-import { DASH, Locked, StatePill, conditionLabel, cx, day, inr, specsLine, todayIso } from './assets-ui';
+import { DASH, Locked, StatePill, conditionLabel, cx, day, entityLabel, inr, specsLine, todayIso } from './assets-ui';
 
 export const ADMIN_ONLY = 'Admins only';
 const REGISTER_ONLY = 'HR or admins only';
@@ -145,31 +145,30 @@ export function AssetsRegister({
             <table className={cx('rg')}>
               <thead>
                 <tr>
-                  <th>Asset tag</th><th>Type</th><th>Brand / model</th><th>Spec</th><th>Serial no.</th><th>Holder</th><th>Department</th><th>Since</th><th>Status</th><th>Condition</th><th>Owned or rented</th><th>Entity</th><th>From</th><th className={cx('n')}>Age</th><th>Warranty</th>{attention && <th>Why</th>}<th />
+                  <th>Asset tag</th><th>Type</th><th>Brand / model</th><th>Spec</th><th>Holder</th><th>Department</th><th>Since</th><th>Status</th><th>Condition</th><th>Owned or rented</th><th>Entity</th><th>From</th><th className={cx('n')}>Age</th><th>Warranty</th>{attention && <th>Why</th>}<th />
                 </tr>
               </thead>
               <tbody>
                 {data.assets.length === 0 ? (
-                  <tr><td colSpan={attention ? 18 : 17} style={{ textAlign: 'center', color: 'var(--muted)', padding: 18 }}>{attention ? 'Nothing needs attention' : 'No items match'}</td></tr>
+                  <tr><td colSpan={attention ? 17 : 16} style={{ textAlign: 'center', color: 'var(--muted)', padding: 18 }}>{attention ? 'Nothing needs attention' : 'No items match'}</td></tr>
                 ) : data.assets.map((r) => {
                   const rented = r.ownership.toUpperCase() === 'RENTED';
                   return (
                     <tr key={r.id}>
                       <td><b>{r.code}</b></td>
                       <td>{r.type}</td>
-                      <td>{r.brandModel || DASH}</td>
+                      <td>{r.brandModel || DASH}{r.serial ? sub(`S/N ${r.serial}`) : null}</td>
                       <td>{specsLine(r.specs) ?? r.specification ?? DASH}</td>
-                      <td>{r.serial || DASH}</td>
                       <td>{r.holder ? <>{r.holder.name}{r.unclear ? <> <span className={cx('tc')}>unclear</span></> : null}</> : DASH}</td>
                       <td>{r.holder?.department ?? DASH}</td>
                       <td className={cx('num')}>{day(r.since)}</td>
-                      <td><StatePill state={r.state} /></td>
+                      <td><StatePill state={r.state} />{r.condition === 'DAMAGED' && <> <span className={cx('why', 'r')}>Damaged</span></>}</td>
                       <td>{conditionLabel(r.condition) ?? DASH}</td>
                       <td>{rented ? 'Rented' : 'Owned'}{rented ? (r.rent ? sub(`${inr(r.rent)} a month`) : null) : (r.cost ? sub(inr(r.cost)) : null)}</td>
-                      <td>{r.entityName || DASH}</td>
+                      <td>{entityLabel(r.entityName) ?? DASH}</td>
                       <td>{r.vendor ?? DASH}</td>
                       <td className={cx('n')}>{ageOf(r.acquiredOn, today)}</td>
-                      <td className={cx('num')}>{day(r.warrantyEndsOn)}</td>
+                      <td className={cx('num')}>{day(r.warrantyEndsOn)}{r.warrantyEndsOn && r.warrantyEndsOn < today ? sub('ended') : null}</td>
                       {attention && <td style={{ whiteSpace: 'normal' }}>{whyTags(r).map(([t, red], k) => <span key={t}>{k > 0 && ' '}<span className={cx('why', red && 'r')}>{t}</span></span>)}</td>}
                       <td style={{ whiteSpace: 'nowrap' }}>
                         {rowActions(r, data.can).map((a, k) => (

@@ -3,7 +3,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { matchAllocationUser } from '../../../operations/assets/asset-allocation-user-match';
-import { ASSET_CONDITIONS, cleanSpecs } from '../../../operations/assets/asset-register-fields';
+import { ASSET_CONDITIONS, ASSET_ENTITIES, cleanSpecs } from '../../../operations/assets/asset-register-fields';
 import { HrAccessService } from '../hr-access.service';
 import { HrScopeService, type HrScope } from '../hr-scope.service';
 import { addMonths } from '../people/hr-people.compute';
@@ -40,6 +40,8 @@ const readCondition = (v: unknown): AssetCondition | null => {
   const s = typeof v === 'string' ? v.trim().toUpperCase() : '';
   return (ASSET_CONDITIONS as readonly string[]).includes(s) ? (s as AssetCondition) : null;
 };
+/** Likewise an entity outside the Company list reads as not recorded. */
+const readEntity = (v: unknown): string | null => (typeof v === 'string' && (ASSET_ENTITIES as readonly string[]).includes(v.trim()) ? v.trim() : null);
 
 /**
  * HR Management -> Assets. Reads only, through the HR gate: the switch must be
@@ -229,7 +231,7 @@ export class HrAssetsService {
       specs: readSpecs(a.specs),
       warrantyEndsOn: day(a.warrantyEndsOn),
       condition: readCondition(a.condition),
-      entityName: a.entityName ?? null,
+      entityName: readEntity(a.entityName),
       ownership: a.ownership,
       vendor: a.vendorName,
       acquiredOn: day(a.acquisitionDate),

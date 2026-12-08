@@ -7,6 +7,9 @@
  * HR flag, MGR manager, E1 employee, E2 employee who left on 2026-11-30.
  * Items: L-1 held by E1, L-2 still held by E2 (a leaver), L-3 in repair,
  * M-1 spare (returned by E1 in August), M-2 scrapped. One open asset ticket.
+ *
+ * The last test registers and edits one item through Inventory's service (the
+ * register fields, Block 7 item 1); it runs after every read-only test.
  */
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { formatInTimeZone } from 'date-fns-tz';
@@ -15,6 +18,7 @@ import { OperationalHierarchyScopeService } from '../../src/common/services/oper
 import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope.service';
 import { HrAccessService } from '../../src/modules/platform/hr-analytics/hr-access.service';
 import { HrAssetsService } from '../../src/modules/platform/hr-analytics/assets/hr-assets.service';
+import { AssetsService } from '../../src/modules/operations/assets/assets.service';
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
@@ -73,7 +77,7 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     await asset('a-hr4-l1', 'L-1', 't-hr4-l', 'ALLOCATED', {
       brand: 'Acme', model: 'Book 14', serialNumber: 'SN-HR4-1', specs: { cpu: 'Core X5', ramGb: '16', gpu: 9 }, warrantyEndsOn: d('2027-03-31'), condition: 'GOOD', entityName: 'Company',
     });
-    await asset('a-hr4-l2', 'L-2', 't-hr4-l', 'ALLOCATED', { modelNumber: 'MN-HR4-2', condition: 'typed elsewhere' });
+    await asset('a-hr4-l2', 'L-2', 't-hr4-l', 'ALLOCATED', { modelNumber: 'MN-HR4-2', condition: 'typed elsewhere', entityName: 'Some Other Co' });
     await asset('a-hr4-l3', 'L-3', 't-hr4-l', 'IN_REPAIR', { ownership: 'RENTED', purchaseCost: null, monthlyRent: 500 });
     await asset('a-hr4-m1', 'M-1', 't-hr4-m', 'AVAILABLE');
     await asset('a-hr4-m2', 'M-2', 't-hr4-m', 'SCRAPPED');
@@ -178,5 +182,31 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     const s = await svc.story(viewer(P('adm')), 'a-hr4-m1');
     expect(s.events.map((e) => e.kind)).toEqual(['REGISTERED', 'GIVEN', 'RETURNED']);
     await expect(svc.story(viewer(P('adm')), 'missing-id')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  // Ported from #284: Add and Edit write through to PostgreSQL and the HR reads show it. Writes, so it runs last.
+  it('register fields: Add and Edit store them, keep the older columns filled, and the register and story show them (writes; last)', async () => {
+    const inventory = new AssetsService(prisma);
+    const hr = { id: P('hr'), name: 'Person Hr' };
+    const made: any = await inventory.createAsset(hr, {
+      assetTypeId: 't-hr4-l', ownership: 'OWNED', brand: 'Acme', model: 'Book 14', serialNumber: 'SN-HR4-9',
+      specs: { cpu: 'Core X5', ramGb: '16', storageGb: '512' }, warrantyEndsOn: '2028-03-31', condition: 'GOOD', entityName: 'VRN',
+    });
+    await inventory.updateAsset(hr, made.id, { condition: 'DAMAGED', model: 'Book 16', entityName: 'Dot & Dash' });
+    await expect(inventory.updateAsset(hr, made.id, { entityName: 'Some Other Co' })).rejects.toThrow('entityName must be one of');
+
+    const stored = await prisma.companyAsset.findUniqueOrThrow({ where: { id: made.id } });
+    expect(stored).toMatchObject({
+      brand: 'Acme', model: 'Book 16', serialNumber: 'SN-HR4-9', condition: 'DAMAGED', entityName: 'Dot & Dash',
+      specs: { cpu: 'Core X5', ramGb: '16', storageGb: '512' },
+      brandModel: 'Acme Book 16', modelNumber: 'SN-HR4-9', specification: 'Core X5 · 16 GB RAM · 512 GB',
+    });
+    expect(stored.warrantyEndsOn?.toISOString().slice(0, 10)).toBe('2028-03-31');
+
+    const reg = await svc.register(viewer(P('hr')), { search: 'SN-HR4-9' });
+    expect(reg.assets.map((r) => [r.brandModel, r.brand, r.model, r.serial, r.condition, r.warrantyEndsOn, r.entityName])).toEqual([
+      ['Acme Book 16', 'Acme', 'Book 16', 'SN-HR4-9', 'DAMAGED', '2028-03-31', 'Dot & Dash'],
+    ]);
+    expect((await svc.story(viewer(P('adm')), made.id)).asset.serial).toBe('SN-HR4-9');
   });
 });

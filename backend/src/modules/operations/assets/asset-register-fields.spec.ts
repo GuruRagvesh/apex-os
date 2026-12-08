@@ -17,7 +17,6 @@ describe('register fields (brand, model, serial, specs, warranty, condition, ent
     expect(() => readRegisterFields({ brand: 'b'.repeat(81) })).toThrow('brand must be shorter than or equal to 80 characters');
     expect(() => readRegisterFields({ model: 'm'.repeat(121) })).toThrow('model must be shorter');
     expect(() => readRegisterFields({ serialNumber: 's'.repeat(121) })).toThrow('serialNumber must be shorter');
-    expect(() => readRegisterFields({ entityName: 'e'.repeat(121) })).toThrow('entityName must be shorter');
     expect(readRegisterFields({ brand: `  ${'b'.repeat(80)}  ` }).brand).toHaveLength(80);
   });
 
@@ -31,6 +30,14 @@ describe('register fields (brand, model, serial, specs, warranty, condition, ent
     expect(() => readRegisterFields({ warrantyEndsOn: '2027-02-30' })).toThrow('not a real date');
     expect(() => readRegisterFields({ warrantyEndsOn: '28/02/2027' })).toThrow('yyyy-MM-dd');
     expect(() => readRegisterFields({ warrantyEndsOn: '2027-02-28T10:00:00Z' })).toThrow('yyyy-MM-dd');
+  });
+
+  it('takes the entity from the fixed Company list, exactly as labelled', () => {
+    for (const e of ['Company', 'VRN', 'Dot & Dash']) expect(readRegisterFields({ entityName: e }).entityName).toBe(e);
+    expect(readRegisterFields({ entityName: ' VRN ' }).entityName).toBe('VRN');
+    expect(readRegisterFields({ entityName: '' }).entityName).toBeNull();
+    expect(readRegisterFields({ entityName: null }).entityName).toBeNull();
+    for (const bad of ['company', 'DAD', 'Dot and Dash', 'Other Co', 42]) expect(() => readRegisterFields({ entityName: bad })).toThrow('entityName must be one of Company, VRN, Dot & Dash');
   });
 
   it('takes the condition from the fixed list, in any case', () => {

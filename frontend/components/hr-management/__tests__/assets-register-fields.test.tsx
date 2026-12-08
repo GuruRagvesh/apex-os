@@ -43,22 +43,45 @@ describe('register columns for the register fields', () => {
   it('shows serial, specs, condition, entity and warranty, and "—" (never 0 or blank) when not recorded', () => {
     render(<AssetsRegister data={REG} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
     const head = screen.getAllByRole('columnheader').map((h) => h.textContent);
-    expect(head).toEqual(expect.arrayContaining(['Serial no.', 'Spec', 'Condition', 'Entity', 'Warranty']));
+    expect(head).toEqual(expect.arrayContaining(['Brand / model', 'Spec', 'Condition', 'Entity', 'Warranty']));
+    expect(head).not.toContain('Serial no.');
     const cells = (code: string) => {
       const tr = screen.getByText(code).closest('tr')!;
       const at = (label: string) => within(tr).getAllByRole('cell')[head.indexOf(label)].textContent;
       return at;
     };
     const full = cells('TST-1');
-    expect(full('Brand / model')).toBe('Acme Book 14');
-    expect(full('Serial no.')).toBe('SN-TEST-001');
+    // The serial sits under brand / model (as #284 drew it).
+    expect(full('Brand / model')).toBe('Acme Book 14S/N SN-TEST-001');
     expect(full('Spec')).toBe('Core X5 · 16 GB RAM · 512 GB');
     expect(full('Condition')).toBe('Good');
     expect(full('Entity')).toBe('Company');
     expect(full('Warranty')).toBe('31 Mar 2027');
     const old = cells('TST-2');
-    for (const label of ['Serial no.', 'Spec', 'Condition', 'Entity', 'Warranty']) expect(old(label)).toBe('—');
+    for (const label of ['Spec', 'Condition', 'Entity', 'Warranty']) expect(old(label)).toBe('—');
     expect(old('Brand / model')).toBe('Old Typed Name');
+  });
+});
+
+describe('register status and warranty flags', () => {
+  const tr = (code: string) => screen.getByText(code).closest('tr')!;
+  it('a damaged item gets a red "Damaged" tag next to its status; others do not', () => {
+    const data = { ...REG, assets: [row({ condition: 'DAMAGED' }), row({ id: 'a-3', code: 'TST-3', condition: 'FAIR' }), legacy] };
+    render(<AssetsRegister data={data} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    const tag = within(tr('TST-1')).getByText('Damaged', { selector: 'span' });
+    expect(tag.tagName).toBe('SPAN');
+    expect(tag.className).toMatch(/\br\b/);
+    expect(within(tr('TST-3')).queryByText('Damaged')).not.toBeInTheDocument();
+    expect(within(tr('TST-2')).queryByText('Damaged')).not.toBeInTheDocument();
+  });
+  it('a warranty in the past reads "ended"; a future one and a missing one do not', () => {
+    const data = { ...REG, assets: [row({ warrantyEndsOn: '2020-01-31' }), row({ id: 'a-3', code: 'TST-3', warrantyEndsOn: '2999-12-31' }), legacy] };
+    render(<AssetsRegister data={data} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    expect(within(tr('TST-1')).getByText('31 Jan 2020')).toBeInTheDocument();
+    expect(within(tr('TST-1')).getByText('ended')).toBeInTheDocument();
+    expect(within(tr('TST-3')).getByText('31 Dec 2999')).toBeInTheDocument();
+    expect(within(tr('TST-3')).queryByText('ended')).not.toBeInTheDocument();
+    expect(within(tr('TST-2')).queryByText('ended')).not.toBeInTheDocument();
   });
 });
 
@@ -74,6 +97,15 @@ describe('item story details', () => {
     render(<ItemDetails row={legacy} />);
     expect(within(screen.getByLabelText('Item details')).getAllByText('Not recorded')).toHaveLength(7);
   });
+  it('an entity outside the Company list reads "Not recorded" in the story and "—" in the register', () => {
+    const odd = row({ entityName: 'Some Other Co' });
+    const { unmount } = render(<ItemDetails row={odd} />);
+    expect(within(screen.getByLabelText('Item details')).getAllByText('Not recorded')).toHaveLength(1);
+    unmount();
+    render(<AssetsRegister data={{ ...REG, assets: [odd] }} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    expect(screen.queryByText('Some Other Co')).not.toBeInTheDocument();
+  });
+
   it('falls back to the older specification text when no specs are recorded', () => {
     render(<ItemDetails row={row({ specs: null, specification: '24 inch, HDMI' })} />);
     expect(screen.getByText('24 inch, HDMI')).toBeInTheDocument();
@@ -110,17 +142,26 @@ describe('Add asset dialog', () => {
     fireEvent.change(field(/^RAM/), { target: { value: '16' } });
     fireEvent.change(field(/^Warranty ends/), { target: { value: '2028-01-31' } });
     fireEvent.change(field(/^Condition/), { target: { value: 'NEW' } });
-    fireEvent.change(field(/^Entity/), { target: { value: 'Company' } });
+    fireEvent.change(field(/^Entity/), { target: { value: 'Dot & Dash' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     const [url, body] = post.mock.calls[0];
     expect(url).toBe('/asset-registry');
     expect(body).toMatchObject({
       assetTypeId: 't-lap', brand: ' Acme ', model: 'Book 14', serialNumber: 'SN-TEST-002', specs: { cpu: 'Core X5', ramGb: '16' },
-      warrantyEndsOn: '2028-01-31', condition: 'NEW', entityName: 'Company', ownership: 'OWNED',
+      warrantyEndsOn: '2028-01-31', condition: 'NEW', entityName: 'Dot & Dash', ownership: 'OWNED',
     });
     expect(body).not.toHaveProperty('brandModel');
     await waitFor(() => expect(done).toHaveBeenCalledWith('Registered L-7. Write it on the sticker.'));
+  });
+
+  it('entity is a select with exactly the three Company labels and "Not recorded"', () => {
+    open();
+    const entity = field(/^Entity/);
+    expect(entity.tagName).toBe('SELECT');
+    expect(within(entity).getAllByRole('option').map((o) => [(o as HTMLOptionElement).value, o.textContent])).toEqual([
+      ['', 'Not recorded'], ['Company', 'Company'], ['VRN', 'VRN'], ['Dot & Dash', 'Dot & Dash'],
+    ]);
   });
 
   it('needs a brand or a model', () => {

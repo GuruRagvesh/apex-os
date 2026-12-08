@@ -45,6 +45,9 @@ export const NOT_RECORDED = 'Not recorded';
 
 /** The item's condition, in the design's words. */
 export const CONDITIONS: Array<[AssetCondition, string]> = [['NEW', 'New'], ['GOOD', 'Good'], ['FAIR', 'Fair'], ['DAMAGED', 'Damaged']];
+/** The company / entity on an item: the same three labels asset forms use. The label is stored. */
+export const ENTITIES = ['Company', 'VRN', 'Dot & Dash'] as const;
+export const entityLabel = (e: string | null | undefined) => ENTITIES.find((x) => x === e) ?? null;
 export const conditionLabel = (c: AssetCondition | null | undefined) => CONDITIONS.find(([k]) => k === c)?.[1] ?? null;
 
 /** The specs on one line, "Intel i5 · 16 GB RAM · 512 GB"; null when none is recorded. */

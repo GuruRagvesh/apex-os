@@ -172,7 +172,7 @@ export interface RegisterAssetRow {
   serial: string | null;
   warrantyEndsOn: string | null;
   condition: AssetCondition | null;
-  /** The company / entity that owns or rents it. */
+  /** The company / entity that owns or rents it: Company, VRN or Dot & Dash. */
   entityName: string | null;
   ownership: string;
   vendor: string | null;

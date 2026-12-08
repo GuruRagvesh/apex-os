@@ -9,13 +9,11 @@ import { useQuery } from '@tanstack/react-query';
 import { httpMessage } from '../http-error';
 import { assetsApi, assetsKeys, type AssetFields } from './assets-api';
 import type { AssetCondition, AssetRequestRow, AssetSpecs, AssetsRegisterData, RegisterAssetRow } from './assets-types';
-import { CONDITIONS, DASH, Dialog, Field, Foot, NOT_RECORDED, StatePill, conditionLabel, cx, day, inr, specsLine, todayIso } from './assets-ui';
+import { CONDITIONS, DASH, Dialog, ENTITIES, Field, Foot, NOT_RECORDED, StatePill, conditionLabel, cx, day, entityLabel, inr, specsLine, todayIso } from './assets-ui';
 
 const err = (e: unknown, fallback = 'Could not save. Try again.') => httpMessage(e) ?? fallback;
 const NEW_TYPE = '__new__';
 
-/** The entities asset forms already use; any other name can be typed. */
-const ENTITY_SUGGESTIONS = ['Company', 'VRN', 'Dot & Dash'];
 const SPEC_FIELDS: Array<[keyof AssetSpecs, string, string]> = [['cpu', 'Processor', 'e.g. Intel i5 12th gen'], ['ramGb', 'RAM (GB)', 'e.g. 16'], ['storageGb', 'Storage (GB)', 'e.g. 512'], ['other', 'Other', 'e.g. Windows 11']];
 
 type FormState = Required<Pick<AssetFields, 'brand' | 'model' | 'serialNumber' | 'warrantyEndsOn' | 'entityName' | 'specification' | 'vendorName' | 'acquisitionDate' | 'purchaseCost' | 'monthlyRent' | 'notes'>> & {
@@ -36,7 +34,7 @@ function formOf(row?: RegisterAssetRow): FormState {
     serialNumber: row?.serial ?? '',
     warrantyEndsOn: row?.warrantyEndsOn ?? '',
     condition: row?.condition ?? '',
-    entityName: row?.entityName ?? '',
+    entityName: entityLabel(row?.entityName) ?? '',
     ownership: row?.ownership?.toUpperCase() === 'RENTED' ? 'RENTED' : 'OWNED',
     specification: row?.specification ?? '',
     vendorName: row?.vendor ?? '',
@@ -153,8 +151,10 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
             <select value={f.ownership} onChange={set('ownership')}><option value="OWNED">Owned</option><option value="RENTED">Rented</option></select>
           </Field>
           <Field label="Entity" hint="The company that owns or rents it.">
-            <input value={f.entityName} maxLength={120} onChange={set('entityName')} list="as-entity-names" />
-            <datalist id="as-entity-names">{ENTITY_SUGGESTIONS.map((n) => <option key={n} value={n} />)}</datalist>
+            <select value={f.entityName} onChange={set('entityName')}>
+              <option value="">{NOT_RECORDED}</option>
+              {ENTITIES.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
           </Field>
           <Field label="Vendor"><input value={f.vendorName} maxLength={120} onChange={set('vendorName')} /></Field>
           <Field label={rented ? 'Date rented' : 'Date bought'}><input type="date" value={f.acquisitionDate} max={todayIso()} onChange={set('acquisitionDate')} /></Field>
@@ -354,7 +354,7 @@ export function ItemDetails({ row }: { row: RegisterAssetRow }) {
     ['Specs', spec],
     ['Warranty ends', row.warrantyEndsOn ? day(row.warrantyEndsOn) : null],
     ['Condition', conditionLabel(row.condition)],
-    ['Entity', row.entityName],
+    ['Entity', entityLabel(row.entityName)],
   ];
   return (
     <dl aria-label="Item details" style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '3px 14px', margin: '0 0 12px', fontSize: 12.5 }}>

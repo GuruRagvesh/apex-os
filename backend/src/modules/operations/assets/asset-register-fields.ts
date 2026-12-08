@@ -31,7 +31,11 @@ export const SPEC_KEYS = ['cpu', 'ramGb', 'storageGb', 'other'] as const;
 export type AssetSpecs = Partial<Record<(typeof SPEC_KEYS)[number], string>>;
 const SPEC_VALUE_MAX = 80;
 
-export const REGISTER_FIELD_LIMITS = { brand: 80, model: 120, serialNumber: 120, entityName: 120 } as const;
+/** The company / entity that owns or rents an item: the same three labels asset forms use (ENTITIES in asset-forms.service). The label is stored. */
+export const ASSET_ENTITIES = ['Company', 'VRN', 'Dot & Dash'] as const;
+export type AssetEntity = (typeof ASSET_ENTITIES)[number];
+
+export const REGISTER_FIELD_LIMITS = { brand: 80, model: 120, serialNumber: 120 } as const;
 export const REGISTER_FIELDS = ['brand', 'model', 'serialNumber', 'specs', 'warrantyEndsOn', 'condition', 'entityName'] as const;
 type RegisterField = (typeof REGISTER_FIELDS)[number];
 
@@ -72,8 +76,8 @@ export class AssetRegisterFieldsDto {
   @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() || null : value)) @IsIn([...ASSET_CONDITIONS], { message: `condition must be one of ${ASSET_CONDITIONS.join(', ')}.` })
   condition?: AssetCondition | null;
 
-  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(REGISTER_FIELD_LIMITS.entityName)
-  entityName?: string | null;
+  @IsOptional() @Transform(trimmed) @IsIn([...ASSET_ENTITIES], { message: `entityName must be one of ${ASSET_ENTITIES.join(', ')}.` })
+  entityName?: AssetEntity | null;
 }
 
 /** The register fields as the database columns take them. Only the fields the request sent are present. */
@@ -84,7 +88,7 @@ export interface RegisterFieldValues {
   specs?: AssetSpecs | null;
   warrantyEndsOn?: Date | null;
   condition?: AssetCondition | null;
-  entityName?: string | null;
+  entityName?: AssetEntity | null;
 }
 
 /** Trimmed specs with empty values dropped; null when nothing is left. */
