@@ -110,7 +110,7 @@ describe('server projections that build names themselves', () => {
   it('analytics filter options: owners are ACTIVE members only, shown by CRM name', async () => {
     const owners = [
       { owner: { id: 'u-smita', name: 'Smita M', salesCrmMember: member('Smita Mockwell'), department: { id: 'd1', name: 'Sales & Delivery' } } },
-      { owner: { id: 'u-komal', name: 'Komal', salesCrmMember: null, department: { id: 'd2', name: 'Accounts' } } },
+      { owner: { id: 'u-kavita', name: 'Kavita', salesCrmMember: null, department: { id: 'd2', name: 'Accounts' } } },
       { owner: null },
     ];
     const prisma: any = {

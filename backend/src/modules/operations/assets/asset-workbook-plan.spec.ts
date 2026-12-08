@@ -86,11 +86,11 @@ describe('asset workbook plan', () => {
   });
 
   it('uses the Employee ID to decide who is who, whatever the spelling', () => {
-    expect(samePerson({ person: 'Ajaysing Chavhan', employeeCode: 'OWN0019' }, { person: 'Anil Sampleson', employeeCode: 'own0019' })).toBe(true);
+    expect(samePerson({ person: 'Anilkumar Samplekar', employeeCode: 'OWN0019' }, { person: 'Anil Sampleson', employeeCode: 'own0019' })).toBe(true);
     expect(samePerson({ person: 'Asha Rix', employeeCode: 'OWN0001' }, { person: 'Asha Rix', employeeCode: 'OWN0002' })).toBe(false);
     const [plan] = planAssets(
       [m({ person: 'Anil Sampleson', employeeCode: 'OWN0019' })],
-      [row({ person: 'Ajaysing Sanjaysing Chavhan', employeeCode: 'OWN0019' })],
+      [row({ person: 'Anilkumar Rajkumar Samplekar', employeeCode: 'OWN0019' })],
     );
     expect(plan.rows).toHaveLength(1);
     expect(plan.rows[0]).toMatchObject({ returned: false, checkWithHr: null, employeeCode: 'OWN0019' });

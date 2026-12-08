@@ -13,7 +13,7 @@ const TWELVE = ['Anil Sampleson', 'Gauri Rangename', 'Hemant Exemplar', 'Kunal D
 const idOf = (name: string) => `u-${name.split(' ')[0].toLowerCase()}`;
 const directory = (): Person[] => [
   ...TWELVE.map((name): Person => ({ id: idOf(name), name: name === 'Sudhir Admin' ? 'Sudhir SuperAdmin' : name, display: name === 'Sudhir Admin' ? 'Sudhir Admin' : null, member: 'ACTIVE' })),
-  { id: 'u-komal', name: 'Komal', member: null }, // an Apex user who is not a CRM member
+  { id: 'u-kavita', name: 'Kavita', member: null }, // an Apex user who is not a CRM member
   { id: 'u-removed', name: 'Rita Removed', member: 'REMOVED' },
   { id: 'u-inactive', name: 'Ian Inactive', member: 'ACTIVE', active: false },
   { id: 'u-system', name: 'Sys Account', member: 'ACTIVE', system: true },
@@ -77,12 +77,12 @@ describe('who gets a row', () => {
     expect(rows.find((r) => r.ownerName === 'Anil Sampleson')).toMatchObject({ leads: 1 });
   });
 
-  it('never includes Komal, a removed member, an inactive account, a system account or any nonmember', async () => {
-    world.leads = [lead('l1', 'u-komal'), lead('l2', 'u-removed'), lead('l3', 'u-inactive'), lead('l4', 'u-system'), lead('l5', 'u-ghost')];
+  it('never includes Kavita, a removed member, an inactive account, a system account or any nonmember', async () => {
+    world.leads = [lead('l1', 'u-kavita'), lead('l2', 'u-removed'), lead('l3', 'u-inactive'), lead('l4', 'u-system'), lead('l5', 'u-ghost')];
     const { rows } = await run();
     const shown = names(rows);
-    for (const hidden of ['Komal', 'Rita Removed', 'Ian Inactive', 'Sys Account']) expect(shown).not.toContain(hidden);
-    expect(rows.some((r) => ['u-komal', 'u-removed', 'u-inactive', 'u-system', 'u-ghost'].includes(r.ownerId))).toBe(false);
+    for (const hidden of ['Kavita', 'Rita Removed', 'Ian Inactive', 'Sys Account']) expect(shown).not.toContain(hidden);
+    expect(rows.some((r) => ['u-kavita', 'u-removed', 'u-inactive', 'u-system', 'u-ghost'].includes(r.ownerId))).toBe(false);
     expect(rows).toHaveLength(12);
   });
 
@@ -108,7 +108,7 @@ describe('who gets a row', () => {
 
 describe('scope', () => {
   it('DEPARTMENT and TEAM show only the members the scope covers (ACTIVE ones), and OWN only the caller', async () => {
-    scope = { level: 'DEPARTMENT', departmentIds: ['d1'], userIds: [idOf('Anil Sampleson'), idOf('Mina Sampleton'), 'u-komal', 'u-removed', 'u-sudhir'] };
+    scope = { level: 'DEPARTMENT', departmentIds: ['d1'], userIds: [idOf('Anil Sampleson'), idOf('Mina Sampleton'), 'u-kavita', 'u-removed', 'u-sudhir'] };
     expect([...names((await run('team', 'u-sudhir')).rows)].sort()).toEqual(['Anil Sampleson', 'Mina Sampleton', 'Sudhir Admin']);
     scope = { level: 'TEAM', departmentIds: [], userIds: [idOf('Suresh Demophal'), idOf('Sushil Testwell')] };
     expect([...names((await run('team', idOf('Suresh Demophal'))).rows)].sort()).toEqual(['Suresh Demophal', 'Sushil Testwell']);
@@ -130,7 +130,7 @@ describe('scope', () => {
     const { rows } = await run('personal', 'u-sudhir');
     expect(rows.map((r) => r.ownerId)).toEqual(['u-sudhir']);
     expect(rows[0]).toMatchObject({ leads: 1 });
-    expect((await run('personal', 'u-komal')).rows).toEqual([]);
+    expect((await run('personal', 'u-kavita')).rows).toEqual([]);
   });
 
   it('an unresolved scope (the call did not pass the guard) is an empty list, never the directory; an empty scope asks nothing', async () => {
