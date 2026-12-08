@@ -5,7 +5,7 @@ import { RETIRE_STATUSES, type RetireStatus } from './asset-states';
 
 /**
  * Bodies of the HR status actions on one asset (Block 7 item 2): mark missing,
- * and retire with a reason. Validated here, in code; the columns come from
+ * found again (with an optional note) and retire with a reason. Validated here, in code; the columns come from
  * migration 20261205133846_hr_assets_additive (no CHECK constraint).
  */
 export const STATUS_TEXT_MAX = 500;
@@ -24,6 +24,14 @@ export class MarkMissingDto {
   @IsString()
   @MaxLength(STATUS_TEXT_MAX, { message: `The last-seen note can be at most ${STATUS_TEXT_MAX} characters.` })
   lastSeenNote?: string | null;
+}
+
+export class MarkFoundDto {
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value))
+  @IsString()
+  @MaxLength(STATUS_TEXT_MAX, { message: `The note can be at most ${STATUS_TEXT_MAX} characters.` })
+  note?: string | null;
 }
 
 export class RetireAssetDto {

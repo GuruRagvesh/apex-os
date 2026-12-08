@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import { cleanPrefix, nextAssetCode, prefixOf, typePrefix } from './asset-codes';
 import { currentAllocationsWhere, historyAllocationsWhere, historyReason } from './asset-history';
 import { CHECK_WITH_HR, checkStatusChange, hasLeftCompany, leftCompanyMessage, statusWords } from './asset-states';
-import { dateColumn, MarkMissingDto, readStatusBody, RetireAssetDto } from './asset-status-actions';
+import { dateColumn, MarkFoundDto, MarkMissingDto, readStatusBody, RetireAssetDto } from './asset-status-actions';
 import { assetIssuers, saveAssetIssuers } from './asset-issuers';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TVAService } from '../../../common/services/tva.service';
@@ -373,13 +373,18 @@ export class AssetsService {
     return row;
   }
 
-  /** Found again: clears the missing date and the last-seen note (the audit trail keeps them). */
-  async markFound(actor: { id: string; name: string }, id: string) {
+  /**
+   * Found again: clears the missing date and the last-seen note (the audit trail
+   * keeps them). An optional note (where it turned up) goes into the item's story.
+   */
+  async markFound(actor: { id: string; name: string }, id: string, body?: unknown) {
+    const dto = readStatusBody(MarkFoundDto, body);
+    const note = dto.note ?? null;
     const before = await this.prisma.companyAsset.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Asset not found.');
     if (!before.missingSince) throw new ConflictException(`${before.assetCode} is not marked missing.`);
     const row = await this.prisma.companyAsset.update({ where: { id }, data: { missingSince: null, lastSeenNote: null }, include: { assetType: true } });
-    await this.audit(actor, 'ASSET', id, 'FOUND', { missingSince: dayOf(before.missingSince), lastSeenNote: before.lastSeenNote }, { missingSince: null, lastSeenNote: null });
+    await this.audit(actor, 'ASSET', id, 'FOUND', { missingSince: dayOf(before.missingSince), lastSeenNote: before.lastSeenNote }, { missingSince: null, lastSeenNote: null, note });
     return row;
   }
 

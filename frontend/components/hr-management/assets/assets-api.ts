@@ -90,6 +90,11 @@ export interface MissingFields {
   lastSeenNote?: string;
 }
 
+/** Found again: an optional note (where it turned up). */
+export interface FoundFields {
+  note?: string;
+}
+
 /** Why an item leaves the active register. */
 export type RetireStatus = 'SCRAPPED' | 'SOLD' | 'LOST' | 'RETURNED_TO_VENDOR';
 
@@ -137,7 +142,7 @@ export const assetsApi = {
   addAsset: (body: AssetFields) => r<{ assetCode?: string }>(api.post('/asset-registry', blank(body))),
   editAsset: (id: string, body: Partial<AssetFields>) => r(api.patch(`/asset-registry/${encodeURIComponent(id)}`, body)),
   markMissing: (id: string, body: MissingFields) => r(api.post(`/asset-registry/${encodeURIComponent(id)}/missing`, blank(body))),
-  markFound: (id: string) => r(api.post(`/asset-registry/${encodeURIComponent(id)}/found`, {})),
+  markFound: (id: string, body: FoundFields = {}) => r(api.post(`/asset-registry/${encodeURIComponent(id)}/found`, blank(body))),
   retire: (id: string, body: RetireFields) => r(api.post(`/asset-registry/${encodeURIComponent(id)}/retire`, body)),
   issue: (body: IssueFields) => r(api.post('/assets/allocations', blank(body))),
   returnItem: (allocationId: string, body: ReturnFields) => r(api.post(`/assets/allocations/${encodeURIComponent(allocationId)}/return`, blank(body))),

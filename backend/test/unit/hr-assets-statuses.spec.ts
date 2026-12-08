@@ -239,6 +239,23 @@ describe('Mark missing and found', () => {
     prisma.companyAsset.findUnique.mockResolvedValue(spare());
     await expect(svc.markFound(HR, 'a-1')).rejects.toThrow('TST-1 is not marked missing.');
   });
+
+  it('found takes an optional note: trimmed into the FOUND event with who did it; empty is null', async () => {
+    const { svc, prisma } = service();
+    prisma.companyAsset.findUnique.mockResolvedValue(spare({ missingSince: new Date('2026-12-01T00:00:00Z'), lastSeenNote: 'Desk' }));
+    await svc.markFound(HR, 'a-1', { note: '  Back in the store room  ' });
+    expect(prisma.assetAuditEvent.create.mock.calls[0][0].data).toMatchObject({ actorId: 'u-hr', action: 'FOUND', after: { missingSince: null, lastSeenNote: null, note: 'Back in the store room' } });
+    await svc.markFound(HR, 'a-1', { note: '   ' });
+    expect(prisma.assetAuditEvent.create.mock.calls[1][0].data.after.note).toBeNull();
+  });
+
+  it('found: the note at most 500 characters; nothing else (400)', async () => {
+    const { svc, prisma } = service();
+    prisma.companyAsset.findUnique.mockResolvedValue(spare({ missingSince: new Date('2026-12-01T00:00:00Z') }));
+    await expect(svc.markFound(HR, 'a-1', { note: 'x'.repeat(501) })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.markFound(HR, 'a-1', { note: 'ok', missingSince: '2026-12-02' })).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.companyAsset.update).not.toHaveBeenCalled();
+  });
 });
 
 describe('Edit and Add keep to the whitelist', () => {
@@ -276,7 +293,7 @@ describe('who may mark missing, found and retire', () => {
     const { c, assets } = controller();
     for (const u of [person('EMPLOYEE'), person('INTERN'), person('MANAGER'), person('TEAM_LEAD')]) {
       await expect(c.markMissing(u, 'a-1', { missingSince: '2026-12-01' })).rejects.toBeInstanceOf(ForbiddenException);
-      await expect(c.markFound(u, 'a-1')).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(c.markFound(u, 'a-1', {})).rejects.toBeInstanceOf(ForbiddenException);
       await expect(c.retire(u, 'a-1', { status: 'SOLD', reason: 'x' })).rejects.toBeInstanceOf(ForbiddenException);
     }
     expect(assets.markMissing).not.toHaveBeenCalled();
@@ -288,9 +305,10 @@ describe('who may mark missing, found and retire', () => {
     const { c, assets } = controller();
     for (const u of [person('EMPLOYEE', true), person('ADMIN'), person('SUPER_ADMIN')]) {
       await c.markMissing(u, 'a-1', { missingSince: '2026-12-01' });
-      await c.markFound(u, 'a-1');
+      await c.markFound(u, 'a-1', { note: 'At reception' });
       await c.retire(u, 'a-1', { status: 'SOLD', reason: 'x' });
     }
+    expect(assets.markFound).toHaveBeenCalledWith({ id: 'EMPLOYEE-true', name: 'Test Person' }, 'a-1', { note: 'At reception' });
     expect(assets.retireAsset).toHaveBeenCalledWith({ id: 'EMPLOYEE-true', name: 'Test Person' }, 'a-1', { status: 'SOLD', reason: 'x' });
     expect(assets.assertCanRegister.mock.calls.map((x: any[]) => x[1])).toEqual(expect.arrayContaining(['mark assets missing', 'mark assets found', 'retire assets']));
   });
@@ -377,13 +395,15 @@ describe('register and story with the new statuses', () => {
   it('the story shows missing, found and retired from the audit trail, with who and why', () => {
     const audit = [
       { actor: 'Test Hr', action: 'MARKED_MISSING', entityType: 'ASSET', entityId: 'a5', on: '2026-11-10', after: { missingSince: '2026-11-09', lastSeenNote: 'Front desk' } },
-      { actor: 'Test Hr', action: 'FOUND', entityType: 'ASSET', entityId: 'a5', on: '2026-11-12', after: { missingSince: null } },
+      { actor: 'Test Hr', action: 'FOUND', entityType: 'ASSET', entityId: 'a5', on: '2026-11-12', after: { missingSince: null, note: 'Under the reception desk' } },
+      { actor: 'Test Admin', action: 'FOUND', entityType: 'ASSET', entityId: 'a5', on: '2026-11-20', after: { missingSince: null } },
       { actor: 'Test Admin', action: 'RETIRED', entityType: 'ASSET', entityId: 'a5', on: '2026-12-02', after: { status: 'SOLD', retiredReason: 'Sold to staff' } },
     ];
     const s = computeStory(WORLD, 'a5', [], audit)!;
     expect(s.events.slice(1).map((e) => [e.on, e.kind, e.text, e.by])).toEqual([
       ['2026-11-09', 'MISSING', 'Missing · last seen: Front desk', 'Test Hr'],
-      ['2026-11-12', 'FOUND', 'Found', 'Test Hr'],
+      ['2026-11-12', 'FOUND', 'Found · Under the reception desk', 'Test Hr'],
+      ['2026-11-20', 'FOUND', 'Found', 'Test Admin'],
       ['2026-12-02', 'RETIRED', 'Retired: Sold · Sold to staff', 'Test Admin'],
     ]);
   });

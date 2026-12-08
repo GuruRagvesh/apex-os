@@ -795,7 +795,8 @@ export function computeStory(world: AssetWorld, assetId: string, repairs: Repair
       const note = text(e.after?.lastSeenNote);
       events.push({ on: text(e.after?.missingSince) ?? e.on, kind: 'MISSING', text: `Missing${note ? ` · last seen: ${note}` : ''}`, by: e.actor });
     } else if (action === 'FOUND') {
-      events.push({ on: e.on, kind: 'FOUND', text: 'Found', by: e.actor });
+      const note = text(e.after?.note);
+      events.push({ on: e.on, kind: 'FOUND', text: `Found${note ? ` · ${note}` : ''}`, by: e.actor });
     } else if (action === 'RETIRED') {
       retiredLogged = true;
       const why = text(e.after?.retiredReason);

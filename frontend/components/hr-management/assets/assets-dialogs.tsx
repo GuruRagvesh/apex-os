@@ -338,13 +338,14 @@ export function MissingDialog({ row, onClose, onDone }: { row: RegisterAssetRow;
 
 /** Found again: clears the missing date and note. */
 export function FoundDialog({ row, onClose, onDone }: { row: RegisterAssetRow; onClose: () => void; onDone: (msg: string) => void }) {
+  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [e, setE] = useState('');
   const go = async () => {
     setBusy(true);
     setE('');
     try {
-      await assetsApi.markFound(row.id);
+      await assetsApi.markFound(row.id, { note: note.trim() || undefined });
       onDone(`${row.code} found.`);
     } catch (x) {
       setE(err(x));
@@ -354,7 +355,8 @@ export function FoundDialog({ row, onClose, onDone }: { row: RegisterAssetRow; o
   return (
     <Dialog title={`${row.code} found`} id="as-found-title" busy={busy} onClose={onClose} foot={<Foot err={e} busy={busy} onClose={onClose} label="Mark found" onGo={go} />}>
       <p style={{ margin: '0 0 10px' }}><b>{row.type}</b> · {row.brandModel} · missing since <b>{day(row.missingSince)}</b></p>
-      {row.lastSeenNote ? <p style={{ margin: 0, fontSize: 12.5, color: 'var(--muted)' }}>Last seen: {row.lastSeenNote}</p> : null}
+      {row.lastSeenNote ? <p style={{ margin: '0 0 10px', fontSize: 12.5, color: 'var(--muted)' }}>Last seen: {row.lastSeenNote}</p> : null}
+      <Field label="Note (optional)" hint="Where it turned up. It goes into the item's story."><textarea rows={2} maxLength={STATUS_TEXT_MAX} value={note} onChange={(x) => setNote(x.target.value)} /></Field>
     </Dialog>
   );
 }

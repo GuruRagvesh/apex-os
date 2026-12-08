@@ -102,6 +102,15 @@ describe('Missing dialog', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('TST-1 found.'));
     expect(post).toHaveBeenCalledWith('/asset-registry/a-1/found', {});
   });
+
+  it('Found sends the optional note (trimmed) for the story', async () => {
+    const onDone = jest.fn();
+    render(<FoundDialog row={row({ missingSince: '2026-12-01' })} onClose={noop} onDone={onDone} />);
+    fireEvent.change(screen.getByLabelText(/Note \(optional\)/), { target: { value: '  Under the reception desk ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Mark found' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('TST-1 found.'));
+    expect(post).toHaveBeenCalledWith('/asset-registry/a-1/found', { note: 'Under the reception desk' });
+  });
 });
 
 describe('Retire dialog', () => {

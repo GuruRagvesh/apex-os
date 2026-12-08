@@ -47,10 +47,10 @@ export class AssetRegistryController {
     return this.assets.markMissing(actor, id, body);
   }
 
-  /** Found again: clears the missing date and note. */
-  @Post(':id/found') async markFound(@CurrentUser() user: any, @Param('id') id: string) {
+  /** Found again: { note? }. Clears the missing date and last-seen note; the story keeps who, when and the note. */
+  @Post(':id/found') async markFound(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
     const actor = await this.assets.assertCanRegister(user, 'mark assets found');
-    return this.assets.markFound(actor, id);
+    return this.assets.markFound(actor, id, body);
   }
 
   /** Retire with a reason: { status: SCRAPPED | SOLD | LOST | RETURNED_TO_VENDOR, reason }. 409 while someone holds it. */
