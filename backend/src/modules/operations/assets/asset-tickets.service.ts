@@ -272,7 +272,27 @@ export class AssetTicketsService {
     });
     if (!claimed.count) throw new ConflictException('HR has just decided this request. Refresh to see it.');
     await this.moveTicket(request.ticketId, 'CLOSED', user, true);
+    await this.notifyHrOfCancel(request, user, reason);
     return { id: request.id, status: 'CANCELLED', cancelledAt, cancelReason: reason };
+  }
+
+  /**
+   * In-app notice to HR that the employee cancelled (owner, 8 Dec: HR may already be preparing
+   * the item). Goes to the ticket's assignee and every asset-ticket handler, once each, never to
+   * the employee who cancelled. A failed notice never undoes the cancel.
+   */
+  private async notifyHrOfCancel(request: { id: string; ticketId: string | null; requestCode: string; employeeName?: string | null }, user: any, reason: string) {
+    const ticket = await this.prisma.ticket.findUnique({ where: { id: request.ticketId! }, select: { assignedToId: true } }).catch(() => null);
+    const handlers = await this.mail.handlers().catch(() => [] as Array<{ id: string }>);
+    const people = new Set([ticket?.assignedToId, ...handlers.map((handler) => handler.id)].filter((id): id is string => Boolean(id) && id !== user.id));
+    const who = String(request.employeeName ?? user?.name ?? '').trim() || 'The employee';
+    for (const personId of people) {
+      await this.notifications.sendNotification(personId, 'assetForm', {
+        title: `${who} cancelled asset ticket ${request.requestCode}`, message: `Reason: ${reason}`,
+        type: NotificationType.WARNING, link: `/tickets/${request.ticketId}`, entityId: request.ticketId!, entityType: 'Ticket',
+        dedupeKey: `asset-ticket-cancelled:${request.id}:${personId}`,
+      }).catch(() => undefined);
+    }
   }
 
   /** HR, after approving a kind that hands something over: the item is ready to collect. */

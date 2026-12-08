@@ -280,6 +280,19 @@ describe('AssetTicketsService.cancel', () => {
     expect(out).toMatchObject({ id: 'req-1', status: 'CANCELLED' });
   });
 
+  it('tells HR in-app: the assignee and each handler once, never the employee; a failed notice keeps the cancel', async () => {
+    const { service, prisma, notifications, mail } = setup() as any;
+    prisma.assetRequest.findUnique.mockResolvedValue({ ...waiting, employeeName: 'Person One' });
+    prisma.ticket.findUnique.mockResolvedValue({ status: 'OPEN', createdById: 'emp-1', assignedToId: 'hr-2' });
+    mail.handlers.mockResolvedValue([{ id: 'hr-2' }, { id: 'hr-3' }, { id: 'emp-1' }]);
+    notifications.sendNotification.mockRejectedValueOnce(new Error('down'));
+    const out = await service.cancel(EMPLOYEE, 'req-1', { reason: 'Got one from my team' });
+    expect(out).toMatchObject({ status: 'CANCELLED' });
+    const sent = notifications.sendNotification.mock.calls.filter((c: any[]) => String(c[2]?.dedupeKey).startsWith('asset-ticket-cancelled:'));
+    expect(sent.map((c: any[]) => c[0]).sort()).toEqual(['hr-2', 'hr-3']);
+    expect(sent[0][2]).toMatchObject({ title: 'Person One cancelled asset ticket TKT-101', message: 'Reason: Got one from my team', link: '/tickets/t-1' });
+  });
+
   it('loses the race to an HR decision with a 409, not a double write', async () => {
     const { service, prisma } = setup();
     prisma.assetRequest.findUnique.mockResolvedValue(waiting);
