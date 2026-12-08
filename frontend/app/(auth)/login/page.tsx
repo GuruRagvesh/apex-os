@@ -3,6 +3,7 @@
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { BackButton } from '@apex/shared-ui';
 import { useAuthStore } from '@apex/core-identity';
 import { authApi } from '@apex/core-identity/api';
 import toast from 'react-hot-toast';
@@ -81,10 +82,8 @@ function LoginForm() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 flex items-center justify-center p-4">
-      {/* Home link */}
-      <Link href="/" className="absolute top-5 left-5 flex items-center gap-2 text-slate-400 hover:text-white text-sm transition-colors">
-        ← Home
-      </Link>
+      {/* Back to the public website (sits on the dark background → white outline) */}
+      <BackButton to="website" href="/" className="on-dark absolute top-5 left-5" />
       <div className="w-full max-w-md">
         {/* Logo */}
         <div className="text-center mb-8">

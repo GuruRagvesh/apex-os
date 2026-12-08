@@ -53,6 +53,43 @@ export class TeamsService {
     if (!secondaryMembership) throw new BadRequestException(`${label} must belong to the team's department`);
   }
 
+  /**
+   * The rules a team-lead request must meet, checked when it is raised and
+   * again when it is approved: an active team, and an active person who
+   * belongs to the team's department and is not already its lead.
+   */
+  async checkTeamLeadCandidate(teamId: string, userId: string) {
+    const team = await this.prisma.team.findUnique({
+      where: { id: teamId },
+      select: {
+        id: true, name: true, isActive: true, departmentId: true, teamLeadId: true,
+        department: { select: { id: true, name: true } },
+        teamLead: { select: { id: true, name: true } },
+      },
+    });
+    if (!team || team.isActive === false) throw new NotFoundException('Team not found');
+    if (team.teamLeadId === userId) throw new BadRequestException('This person already leads this team');
+    await this.assertActiveDepartmentUser(userId, team.departmentId, 'Team lead');
+    return team;
+  }
+
+  /**
+   * Applies an approved team-lead request: the team's lead becomes this
+   * person. The person's company role is not changed. Who may approve was
+   * already checked by the change-request service.
+   */
+  async applyApprovedTeamLead(teamId: string, userId: string) {
+    await this.checkTeamLeadCandidate(teamId, userId);
+    return this.prisma.team.update({
+      where: { id: teamId },
+      data: { teamLeadId: userId },
+      include: {
+        department: { select: { id: true, name: true } },
+        teamLead: { select: { id: true, name: true, avatar: true } },
+      },
+    });
+  }
+
   async findAll(user: any, departmentId?: string) {
     const where: any = { isActive: true };
     const roleName = this.access.roleName(user);

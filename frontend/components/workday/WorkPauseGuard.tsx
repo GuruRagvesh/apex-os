@@ -85,7 +85,7 @@ export function WorkPauseGuard() {
           await queryClient.invalidateQueries({ queryKey: PENDING_QUICK_MEETINGS_KEY });
           openQuickMeetingDetails();
         } else {
-          toast.success(`Break ended — ${result?.durationMinutes ?? 0} min`);
+          toast.success(`${openBreak?.breakType === 'CALL' ? 'Call' : 'Break'} ended — ${result?.durationMinutes ?? 0} min`);
         }
       }
       showMeetingOverlay();
@@ -119,7 +119,7 @@ export function WorkPauseGuard() {
 
   return (
     <WorkPauseOverlay
-      kind={isMeeting ? 'meeting' : 'break'}
+      kind={isMeeting ? 'meeting' : openBreak?.breakType === 'CALL' ? 'call' : 'break'}
       elapsedMinutes={elapsedMinutes}
       plannedMinutes={openBreak?.estimatedMinutes}
       resuming={resuming}

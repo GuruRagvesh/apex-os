@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { authApi } from '@apex/core-identity/api';
 import toast from 'react-hot-toast';
-import { Mail, KeyRound, Eye, EyeOff, ArrowLeft } from 'lucide-react';
+import { Mail, KeyRound, Eye, EyeOff } from 'lucide-react';
+import { BackButton } from '@apex/shared-ui';
 
 type Step = 'email' | 'reset';
 
@@ -208,13 +208,7 @@ export default function ForgotPasswordPage() {
                   {mismatch && <p className="text-xs text-red-500 mt-1">Passwords do not match</p>}
                 </div>
                 <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setStep('email')}
-                    className="flex items-center gap-1.5 px-4 py-2.5 border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 text-sm"
-                  >
-                    <ArrowLeft size={14} /> Back
-                  </button>
+                  <BackButton to="email" onClick={() => setStep('email')} className="self-center" />
                   <button
                     type="submit"
                     disabled={loading || !otp || !newPassword || mismatch}
@@ -228,9 +222,7 @@ export default function ForgotPasswordPage() {
           )}
 
           <div className="mt-5 text-center">
-            <Link href="/login" className="text-xs text-slate-500 hover:text-blue-600 transition-colors flex items-center justify-center gap-1">
-              <ArrowLeft size={12} /> Back to Login
-            </Link>
+            <BackButton to="sign in" href="/login" />
           </div>
         </div>
       </div>

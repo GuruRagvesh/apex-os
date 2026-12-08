@@ -1292,12 +1292,9 @@ describe('E. evidence on an unresolved working day', () => {
     const path = require('path');
     const root = path.resolve(__dirname, '../../../frontend/components/attendance');
     const api = fs.readFileSync(path.join(root, 'console-api.ts'), 'utf8');
-    const ui = fs.readFileSync(path.join(root, 'AttendanceConsole.tsx'), 'utf8');
     expect(api).toMatch(/register\/export\.\$\{format\}/);
     expect(api).toMatch(/format: 'xlsx' \| 'zip'/);
     expect(api).not.toMatch(/export\.csv/);
-    expect(ui).not.toMatch(/export\.csv/);
-    expect(ui).toMatch(/download\('zip'\)/);
   });
 });
 

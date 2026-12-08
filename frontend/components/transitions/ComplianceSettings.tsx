@@ -6,7 +6,10 @@ import toast from 'react-hot-toast';
 import { RemediationDialog, useRemediation } from '@apex/shared-remediation';
 import { createRemediationActionRunner } from '@apex/shared-remediation/api';
 import { api, unwrap as r } from '@apex/shared-auth';
+import { SearchableSelect, Select } from '@apex/shared-ui/components/searchable-select';
 import { HoldView, messageFor, newKey, transitionsApi } from './transitions-api';
+import { InfoTip, ReasonDialog, btnPrimary, btnOutline, btnDanger, btnSmall } from '@/components/settings/settings-ui';
+import { SHOW_TRANSFERS_AND_EXIT } from './feature';
 
 /**
  * Settings → Compliance (Admin / Super Admin). Retention rules change only by
@@ -19,7 +22,11 @@ const CATEGORY_LABEL: Record<string, string> = { ATTENDANCE: 'Attendance records
 const HEALTH_LABEL: Record<string, string> = { OK: 'Approved', MISSING: 'No rule', INACTIVE: 'Inactive', INVALID: 'Invalid', LEGACY_UNAPPROVED: 'Legacy, not approved' };
 const HOLD_REASONS = ['LITIGATION', 'REGULATORY_INQUIRY', 'INTERNAL_INVESTIGATION', 'AUDIT', 'EMPLOYMENT_DISPUTE', 'OTHER'];
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
-const card = 'apex-card space-y-3 p-4 sm:p-5';
+const card = 'space-y-3 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-5';
+const title = 'flex items-center gap-1.5 text-[20px] font-bold leading-7';
+const primary = `${btnPrimary} ${btnSmall}`;
+const outline = `${btnOutline} ${btnSmall}`;
+const danger = `${btnDanger} ${btnSmall}`;
 
 function RetentionBlock({ meId }: { meId?: string }) {
   const qc = useQueryClient();
@@ -28,6 +35,8 @@ function RetentionBlock({ meId }: { meId?: string }) {
   const q = useQuery({ queryKey: ['retention'], queryFn: transitionsApi.retention, retry: false });
   const key = useRef(newKey());
   const [form, setForm] = useState({ category: 'ATTENDANCE', action: 'CREATE', retentionMonths: '', noExpiry: false, policyReference: '', reason: '' });
+  // Apex pop-up instead of window.prompt (owner, 2026-11-26); the reason is still required.
+  const [rejecting, setRejecting] = useState<string | null>(null);
   const fail = (err: any) => { if (!remediation.openFrom(err)) toast.error(messageFor(err)); };
   const refresh = () => qc.invalidateQueries({ queryKey: ['retention'] });
   const propose = useMutation({
@@ -46,11 +55,7 @@ function RetentionBlock({ meId }: { meId?: string }) {
   const data = q.data!;
   return (
     <section className={card} aria-label="Retention rules">
-      <h2 className="text-lg font-semibold">Record retention</h2>
-      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-        An approved rule decides how long attendance, leave and payroll records are kept before Permanent Delete is allowed. No period is assumed: a missing rule is shown below.
-        {data.readiness.defaultDenyOn ? ' This server blocks deletion when a rule is missing, inactive or invalid.' : ' This server currently only warns when a rule is missing.'}
-      </p>
+      <h2 className={title}>Record retention<InfoTip align="left" text={`An approved rule decides how long attendance, leave and payroll records are kept before Permanent Delete is allowed. No period is assumed: a missing rule is shown below.${data.readiness.defaultDenyOn ? ' This server blocks deletion when a rule is missing, inactive or invalid.' : ' This server currently only warns when a rule is missing.'}`} /></h2>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[480px] text-sm">
           <caption className="sr-only">Current retention rules</caption>
@@ -79,11 +84,11 @@ function RetentionBlock({ meId }: { meId?: string }) {
               <span>{CATEGORY_LABEL[p.category]}: {p.action.toLowerCase()} {p.action !== 'DEACTIVATE' && (p.noExpiry ? '(retain indefinitely)' : `(${p.retentionMonths} months)`)}. {p.reason}</span>
               <span className="flex gap-2">
                 {p.proposedById !== meId ? <>
-                  <button className="apex-btn apex-btn-primary" disabled={decide.isPending} onClick={() => decide.mutate({ id: p.id, decision: 'APPROVE' })}>Approve</button>
-                  <button className="apex-btn apex-btn-secondary" disabled={decide.isPending} onClick={() => { const reason = window.prompt('Why are you rejecting this?'); if (reason?.trim()) decide.mutate({ id: p.id, decision: 'REJECT', reason: reason.trim() }); }}>Reject</button>
+                  <button className={danger} disabled={decide.isPending} onClick={() => setRejecting(p.id)}>Reject</button>
+                  <button className={primary} disabled={decide.isPending} onClick={() => decide.mutate({ id: p.id, decision: 'APPROVE' })}>Approve</button>
                 </> : <>
                   <em className="text-xs">Waiting for a different Admin</em>
-                  <button className="apex-btn apex-btn-secondary" disabled={cancel.isPending} onClick={() => cancel.mutate(p.id)}>Cancel</button>
+                  <button className={outline} disabled={cancel.isPending} onClick={() => cancel.mutate(p.id)}>Cancel</button>
                 </>}
               </span>
             </div>
@@ -93,15 +98,15 @@ function RetentionBlock({ meId }: { meId?: string }) {
 
       <form className="grid gap-2 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); propose.mutate(); }} aria-label="Propose a retention change">
         <h3 className="text-sm font-semibold sm:col-span-2">Propose a change</h3>
-        <label className="text-sm"><span className="block font-medium">Records</span><select className="apex-input w-full" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <label className="text-sm"><span className="block font-medium">Change</span><select className="apex-input w-full" value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value })}><option value="CREATE">New rule</option><option value="UPDATE">Update rule</option><option value="DEACTIVATE">Deactivate rule</option></select></label>
+        <label className="text-sm"><span className="block font-medium">Records</span><Select className="w-full" triggerClassName="apex-input w-full" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></label>
+        <label className="text-sm"><span className="block font-medium">Change</span><Select className="w-full" triggerClassName="apex-input w-full" value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value })}><option value="CREATE">New rule</option><option value="UPDATE">Update rule</option><option value="DEACTIVATE">Deactivate rule</option></Select></label>
         {form.action !== 'DEACTIVATE' && <>
           <label className="text-sm"><span className="block font-medium">Keep for (months)</span><input type="number" min={1} max={1200} disabled={form.noExpiry} className="apex-input w-full" value={form.retentionMonths} onChange={(e) => setForm({ ...form, retentionMonths: e.target.value })} /></label>
           <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" checked={form.noExpiry} onChange={(e) => setForm({ ...form, noExpiry: e.target.checked })} />Retain indefinitely</label>
           <label className="text-sm sm:col-span-2"><span className="block font-medium">Policy reference</span><input className="apex-input w-full" maxLength={200} value={form.policyReference} onChange={(e) => setForm({ ...form, policyReference: e.target.value })} /></label>
         </>}
         <label className="text-sm sm:col-span-2"><span className="block font-medium">Reason</span><input className="apex-input w-full" maxLength={500} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></label>
-        <div className="sm:col-span-2"><button type="submit" className="apex-btn apex-btn-primary" disabled={propose.isPending || !form.reason.trim() || (form.action !== 'DEACTIVATE' && !form.policyReference.trim()) || (form.action !== 'DEACTIVATE' && !form.noExpiry && !(Number(form.retentionMonths) > 0))}>{propose.isPending ? 'Sending…' : 'Send for approval'}</button></div>
+        <div className="sm:col-span-2 flex justify-end"><button type="submit" className={primary} disabled={propose.isPending || !form.reason.trim() || (form.action !== 'DEACTIVATE' && !form.policyReference.trim()) || (form.action !== 'DEACTIVATE' && !form.noExpiry && !(Number(form.retentionMonths) > 0))}>{propose.isPending ? 'Sending…' : 'Send for approval'}</button></div>
       </form>
 
       {data.versions.length > 0 && (
@@ -110,6 +115,9 @@ function RetentionBlock({ meId }: { meId?: string }) {
           <ul className="mt-2 space-y-1 text-sm">{data.versions.map((v) => <li key={v.id}>{CATEGORY_LABEL[v.category]} v{v.version}: {v.status === 'ACTIVE' ? (v.noExpiry ? 'indefinitely' : `${v.retentionMonths} months`) : 'deactivated'} · approved {when(v.approvedAt)}</li>)}</ul>
         </details>
       )}
+      <ReasonDialog open={rejecting !== null} title="Reject this proposal?" label="Why are you rejecting this?" confirmLabel="Reject" busy={decide.isPending}
+        onCancel={() => setRejecting(null)}
+        onConfirm={(reason) => { if (rejecting) decide.mutate({ id: rejecting, decision: 'REJECT', reason }); setRejecting(null); }} />
       <RemediationDialog {...remediation.dialogProps} runAction={runner} />
     </section>
   );
@@ -131,11 +139,12 @@ function HoldsBlock({ meId, isAdmin }: { meId?: string; isAdmin: boolean }) {
     onError: fail,
   });
   const act = useMutation({ mutationFn: (v: { id: string; action: any; reason?: string }) => transitionsApi.holdAction(v.id, v.action, { reason: v.reason }), onSuccess: refresh, onError: fail });
-  const ask = (h: HoldView, action: 'reject' | 'release') => { const reason = window.prompt(action === 'reject' ? 'Why is this hold being rejected?' : 'Why is this hold being released?'); if (reason?.trim()) act.mutate({ id: h.id, action, reason: reason.trim() }); };
+  // Apex pop-up instead of window.prompt (owner, 2026-11-26); same questions, reason still required.
+  const [asking, setAsking] = useState<{ hold: HoldView; action: 'reject' | 'release' } | null>(null);
+  const ask = (h: HoldView, action: 'reject' | 'release') => setAsking({ hold: h, action });
   return (
     <section className={card} aria-label="Legal holds">
-      <h2 className="text-lg font-semibold">Legal holds</h2>
-      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>A requested or active hold blocks Permanent Delete. A different Admin must confirm a request; there is no one-person shortcut. Notes and references are visible to Admins and the requester only.</p>
+      <h2 className={title}>Legal holds<InfoTip align="left" text="A requested or active hold blocks Permanent Delete. A different Admin must confirm a request; there is no one-person shortcut. Notes and references are visible to Admins and the requester only." /></h2>
       <ul className="space-y-2">
         {(holds.data ?? []).map((h) => (
           <li key={h.id} className="space-y-1 rounded-lg border p-2 text-sm" style={{ borderColor: 'var(--border-subtle)' }}>
@@ -143,12 +152,12 @@ function HoldsBlock({ meId, isAdmin }: { meId?: string; isAdmin: boolean }) {
               <span><strong>{h.employee?.name ?? 'Employee'}</strong>: {h.reasonCode.replace(/_/g, ' ').toLowerCase()} · {h.status.toLowerCase()}{h.blocksDeletion ? ' · blocks deletion' : ''}</span>
               <span className="flex flex-wrap gap-2">
                 {h.status === 'REQUESTED' && isAdmin && h.requestedById !== meId && <>
-                  <button className="apex-btn apex-btn-primary" disabled={act.isPending} onClick={() => act.mutate({ id: h.id, action: 'confirm' })}>Confirm</button>
-                  <button className="apex-btn apex-btn-secondary" disabled={act.isPending} onClick={() => ask(h, 'reject')}>Reject</button>
+                  <button className={danger} disabled={act.isPending} onClick={() => ask(h, 'reject')}>Reject</button>
+                  <button className={primary} disabled={act.isPending} onClick={() => act.mutate({ id: h.id, action: 'confirm' })}>Confirm</button>
                 </>}
-                {h.status === 'REQUESTED' && (h.requestedById === meId || isAdmin) && <button className="apex-btn apex-btn-secondary" disabled={act.isPending} onClick={() => act.mutate({ id: h.id, action: 'withdraw' })}>Withdraw</button>}
-                {h.status === 'ACTIVE' && isAdmin && <button className="apex-btn apex-btn-secondary" disabled={act.isPending} onClick={() => ask(h, 'release')}>Release</button>}
-                {h.status === 'LEGACY' && isAdmin && <button className="apex-btn apex-btn-secondary" disabled={act.isPending} onClick={() => act.mutate({ id: h.id, action: 'adopt' })}>Adopt legacy hold</button>}
+                {h.status === 'REQUESTED' && (h.requestedById === meId || isAdmin) && <button className={outline} disabled={act.isPending} onClick={() => act.mutate({ id: h.id, action: 'withdraw' })}>Withdraw</button>}
+                {h.status === 'ACTIVE' && isAdmin && <button className={danger} disabled={act.isPending} onClick={() => ask(h, 'release')}>Release</button>}
+                {h.status === 'LEGACY' && isAdmin && <button className={outline} disabled={act.isPending} onClick={() => act.mutate({ id: h.id, action: 'adopt' })}>Adopt legacy hold</button>}
               </span>
             </div>
             {h.status === 'REQUESTED' && h.requestedById === meId && <p className="text-xs">Waiting for a different Admin to confirm.</p>}
@@ -159,16 +168,23 @@ function HoldsBlock({ meId, isAdmin }: { meId?: string; isAdmin: boolean }) {
       </ul>
       <form className="grid gap-2 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); request.mutate(); }} aria-label="Request a legal hold">
         <h3 className="text-sm font-semibold sm:col-span-2">Request a hold</h3>
-        <label className="text-sm"><span className="block font-medium">Person</span>
-          <select className="apex-input w-full" value={form.userId} onChange={(e) => setForm({ ...form, userId: e.target.value })}>
+        {/* Not inside a wrapping <label>: a click on a list row would re-open the list. */}
+        <div className="text-sm"><label htmlFor="legal-hold-person" className="block font-medium">Person</label>
+          <SearchableSelect id="legal-hold-person" className="w-full" triggerClassName="apex-input w-full" value={form.userId} onChange={(e) => setForm({ ...form, userId: e.target.value })}>
             <option value="">Choose…</option>{(people.data ?? []).map((u: any) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` (${u.employeeId})` : ''}</option>)}
-          </select>
-        </label>
-        <label className="text-sm"><span className="block font-medium">Reason</span><select className="apex-input w-full" value={form.reasonCode} onChange={(e) => setForm({ ...form, reasonCode: e.target.value })}>{HOLD_REASONS.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ').toLowerCase()}</option>)}</select></label>
+          </SearchableSelect>
+        </div>
+        <label className="text-sm"><span className="block font-medium">Reason</span><Select className="w-full" triggerClassName="apex-input w-full" value={form.reasonCode} onChange={(e) => setForm({ ...form, reasonCode: e.target.value })}>{HOLD_REASONS.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ').toLowerCase()}</option>)}</Select></label>
         <label className="text-sm"><span className="block font-medium">Reference (confidential)</span><input className="apex-input w-full" maxLength={200} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></label>
         <label className="text-sm"><span className="block font-medium">Notes (confidential)</span><input className="apex-input w-full" maxLength={2000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
-        <div className="sm:col-span-2"><button type="submit" className="apex-btn apex-btn-primary" disabled={request.isPending || !form.userId}>{request.isPending ? 'Sending…' : 'Request hold'}</button></div>
+        <div className="sm:col-span-2 flex justify-end"><button type="submit" className={primary} disabled={request.isPending || !form.userId}>{request.isPending ? 'Sending…' : 'Request hold'}</button></div>
       </form>
+      <ReasonDialog open={asking !== null}
+        title={asking?.action === 'release' ? 'Release legal hold?' : 'Reject this hold?'}
+        label={asking?.action === 'release' ? 'Why is this hold being released?' : 'Why is this hold being rejected?'}
+        confirmLabel={asking?.action === 'release' ? 'Release' : 'Reject'} busy={act.isPending}
+        onCancel={() => setAsking(null)}
+        onConfirm={(reason) => { if (asking) act.mutate({ id: asking.hold.id, action: asking.action, reason }); setAsking(null); }} />
       <RemediationDialog {...remediation.dialogProps} runAction={runner} />
     </section>
   );
@@ -189,14 +205,13 @@ function SwitchesBlock({ isSuper }: { isSuper: boolean }) {
   if (!q.data) return null;
   return (
     <section className={card} aria-label="Rollout switches">
-      <h2 className="text-lg font-semibold">Rollout</h2>
-      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Each feature is off until its database migration is applied and a Super Admin turns it on. Changes are audited.</p>
+      <h2 className={title}>Rollout<InfoTip align="left" text="Each feature is off until its database migration is applied and a Super Admin turns it on. Changes are audited." /></h2>
       <ul className="space-y-2">
-        {(Object.keys(SWITCH_LABEL) as Array<keyof typeof SWITCH_LABEL>).map((c) => {
+        {(Object.keys(SWITCH_LABEL) as Array<keyof typeof SWITCH_LABEL>).filter((c) => SHOW_TRANSFERS_AND_EXIT || (c !== 'transfer' && c !== 'exit')).map((c) => {
           const cap = (q.data as any)[c];
           return (
-            <li key={c} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span><strong>{SWITCH_LABEL[c].label}</strong><br /><span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{SWITCH_LABEL[c].help}{!cap.schemaReady ? ' Database migration not applied.' : ''}</span></span>
+            <li key={c} className="flex items-center justify-between gap-3 border-t py-3 text-sm" style={{ borderColor: 'var(--border-subtle)' }}>
+              <span className="min-w-0 flex-1"><span className="inline-flex items-center gap-1.5"><strong>{SWITCH_LABEL[c].label}</strong><InfoTip text={SWITCH_LABEL[c].help} /></span>{!cap.schemaReady && <span className="block text-xs" style={{ color: 'var(--text-secondary)' }}>Database migration not applied.</span>}</span>
               <label className="flex items-center gap-2">
                 <input type="checkbox" role="switch" aria-label={SWITCH_LABEL[c].label} checked={cap.switchOn} disabled={!isSuper || set.isPending || (!cap.schemaReady && !cap.switchOn)} onChange={(e) => set.mutate({ c, on: e.target.checked })} />
                 {cap.switchOn ? 'On' : 'Off'}
@@ -212,9 +227,11 @@ function SwitchesBlock({ isSuper }: { isSuper: boolean }) {
 
 export function ComplianceSettings({ me, isSuperAdmin }: { me?: { id: string }; isSuperAdmin: boolean }) {
   return (
-    <div className="space-y-6">
-      <RetentionBlock meId={me?.id} />
-      <HoldsBlock meId={me?.id} isAdmin />
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(360px,1fr)]">
+      <div className="min-w-0 space-y-4">
+        <RetentionBlock meId={me?.id} />
+        <HoldsBlock meId={me?.id} isAdmin />
+      </div>
       <SwitchesBlock isSuper={isSuperAdmin} />
     </div>
   );

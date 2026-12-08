@@ -154,6 +154,60 @@ describe('exception and modifier translation', () => {
     expect(d.exceptions).toHaveLength(0);
   });
 
+  it.each([
+    ['LEAVE', ['INSUFFICIENT_PRESENCE_SPAN', 'INSUFFICIENT_EFFECTIVE_WORK']],
+    ['LWP', ['INSUFFICIENT_EFFECTIVE_WORK']],
+  ] as const)('does not also classify a %s outcome as short hours', (status, exceptionFlags) => {
+    const d = day({
+      status: status as any,
+      exceptionFlags: [...exceptionFlags] as AttendanceExceptionFlag[],
+      calculationReason: 'REFINED_SHORT_DAY' as AttendanceCalculationReason,
+    });
+
+    expect(d.modifiers).not.toContain('INSUFFICIENT_PRESENCE');
+    expect(d.modifiers).not.toContain('INSUFFICIENT_EFFECTIVE_WORK');
+  });
+
+  it('keeps HALF_DAY for an approved half-day leave without short-hours modifiers', () => {
+    const base = result();
+    const d = day({
+      status: 'HALF_DAY' as any,
+      calculationReason: 'APPROVED_HALF_DAY_LEAVE' as AttendanceCalculationReason,
+      provenance: { ...base.provenance, leaveRequestId: 'leave-half-1' },
+      exceptionFlags: ['INSUFFICIENT_EFFECTIVE_WORK'],
+    });
+
+    expect(d.outcome).toBe('HALF_DAY');
+    expect(d.modifiers).not.toContain('INSUFFICIENT_EFFECTIVE_WORK');
+  });
+
+  it('keeps the policy half day (REFINED_HALF_DAY) as HALF_DAY, not short hours', () => {
+    const d = day({
+      status: 'HALF_DAY' as any,
+      calculationReason: 'REFINED_HALF_DAY' as AttendanceCalculationReason,
+      exceptionFlags: [],
+    });
+
+    expect(d.outcome).toBe('HALF_DAY');
+    expect(d.modifiers).not.toContain('INSUFFICIENT_PRESENCE');
+  });
+
+  it('gives regularization precedence over stale short-hours flags', () => {
+    const d = day({
+      status: 'PRESENT' as any,
+      exceptionFlags: [
+        'CORRECTED_BY_REGULARIZATION',
+        'INSUFFICIENT_PRESENCE_SPAN',
+        'INSUFFICIENT_EFFECTIVE_WORK',
+      ],
+      calculationReason: 'REFINED_SHORT_DAY' as AttendanceCalculationReason,
+    });
+
+    expect(d.modifiers).toContain('REGULARIZED');
+    expect(d.modifiers).not.toContain('INSUFFICIENT_PRESENCE');
+    expect(d.modifiers).not.toContain('INSUFFICIENT_EFFECTIVE_WORK');
+  });
+
   it('collapses three location flags into one exception', () => {
     const d = day({
       exceptionFlags: [

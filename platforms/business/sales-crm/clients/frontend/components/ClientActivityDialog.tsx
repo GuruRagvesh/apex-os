@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useRef, useState } from "react";
 import { classifyCrmError, type ClientActivity } from "@apex/sales-crm-shared";
 import { salesCrmClientsApi } from "@apex/sales-crm-shared/api";
@@ -62,9 +63,9 @@ export default function ClientActivityDialog({ clientId, onClose, onSaved }: Cli
       {serverError && <div role="alert" className={`${ui["ui-notice"]} ${ui["ui-notice-error"]}`}>{serverError}</div>}
       <ClientField id="client-activity-type" label="Type" required>
         {(props) => (
-          <select {...props} data-autofocus className={ui["ui-select"]} value={activityType} onChange={(e) => setActivityType(e.target.value as typeof activityType)} disabled={saving}>
+          <Select id={props.id} aria-invalid={props["aria-invalid"]} aria-describedby={props["aria-describedby"]} data-autofocus className="w-full" triggerClassName={ui["ui-select"]} value={activityType} onChange={(e) => setActivityType(e.target.value as typeof activityType)} disabled={saving}>
             {TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
-          </select>
+          </Select>
         )}
       </ClientField>
       <ClientField id="client-activity-comment" label="What happened" required error={error}>

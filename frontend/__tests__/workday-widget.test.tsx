@@ -20,7 +20,7 @@ jest.mock('../components/attendance-v2/my-attendance-v2-api', () => ({ getMyAtte
 jest.mock('@apex/shared-utilities', () => ({ useIsPhone: () => false }));
 jest.mock('@apex/core-users/api', () => ({ usersApi: { getPreferences: jest.fn(), updatePreferences: jest.fn() } }));
 jest.mock('react-hot-toast', () => ({ __esModule: true, default: jest.fn() }));
-jest.mock('../lib/api', () => ({ workdayApi: { getToday: jest.fn() } }));
+jest.mock('../lib/api', () => ({ workdayApi: { getToday: jest.fn(), startBreak: jest.fn(async () => ({})) } }));
 
 import { WorkdayWidget } from '@/components/workday/widget/WorkdayWidget';
 import { WidgetAppearanceSetting } from '@/components/workday/widget/WidgetAppearanceSetting';
@@ -160,15 +160,16 @@ describe('the widget', () => {
     expect((screen.getByRole('radio', { name: /Blue Mist/ }) as HTMLInputElement).checked).toBe(true);
   });
 
-  it('opens the existing dialogs, punches out where punching is on, and never pretends to call', async () => {
+  it('opens the existing dialogs, punches out where punching is on, and starts a call as a CALL break', async () => {
     mockPunch.punchEnabled = true;
     mount(<WorkdayWidget />);
     await waitFor(() => expect(screen.getByRole('timer')).toBeTruthy());
+    // Call works since 8 Dec 2026 (owner): no dialog, just a CALL break that records its time.
     const call = screen.getByRole('button', { name: /^Call/ });
-    expect(call.getAttribute('aria-disabled')).toBe('true');
-    expect(call.textContent).toContain('Available in Phase 2');
+    expect(call.getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(call);
     expect(screen.queryByText(/dialog$/)).toBeNull();
+    await waitFor(() => expect((workdayApi as any).startBreak).toHaveBeenCalledWith({ breakType: 'CALL' }));
     for (const [name, dialog] of [['Break', 'break dialog'], ['Meeting', 'meeting dialog'], ['End Day', 'punch out dialog']]) {
       fireEvent.click(screen.getByRole('button', { name }));
       expect(screen.getByText(dialog)).toBeTruthy();

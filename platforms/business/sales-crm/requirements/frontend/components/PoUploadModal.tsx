@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useRef, useState, type ChangeEvent } from "react";
 import { classifyCrmError, type RequirementDocument, type RequirementDocumentCategory } from "@apex/sales-crm-shared";
 import { salesCrmRequirementsApi } from "@apex/sales-crm-shared/api";
@@ -79,9 +80,9 @@ export default function PoUploadModal({ requirementId, onClose, onSaved }: PoUpl
       {serverError && <div role="alert" className={`${ui["ui-notice"]} ${ui["ui-notice-error"]}`}>{serverError}</div>}
       <RequirementField id="requirement-upload-category" label="Category" required>
         {(field) => (
-          <select {...field} data-autofocus className={ui["ui-select"]} value={category} onChange={(e) => { setCategory(e.target.value as RequirementDocumentCategory); rekey(); }} disabled={saving}>
+          <Select id={field.id} aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} data-autofocus className="w-full" triggerClassName={ui["ui-select"]} value={category} onChange={(e) => { setCategory(e.target.value as RequirementDocumentCategory); rekey(); }} disabled={saving}>
             {DOCUMENT_CATEGORIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
+          </Select>
         )}
       </RequirementField>
       <RequirementField id="requirement-upload-file" label="File" required error={problem} hint={file && !problem ? `${file.name} · ${formatFileSize(file.size)}` : FILE_RULE_TEXT}>

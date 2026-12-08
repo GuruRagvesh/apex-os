@@ -1,4 +1,4 @@
-﻿import { Controller, Get, Patch, Delete, Param, Query, UseGuards, ForbiddenException, NotFoundException, ParseUUIDPipe } from '@nestjs/common';
+﻿import { Controller, Get, Patch, Delete, Param, Query, UseGuards, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { Body, Post, Req } from '@nestjs/common';
 import { NotificationsService } from './notifications.service';
@@ -43,13 +43,15 @@ export class NotificationsController {
     return this.notificationsService.markAllRead(user.id);
   }
 
+  // Notification ids are cuids (schema: @default(cuid())), so no UUID check here: it refused every
+  // real notification. Ownership is still enforced: read filters by userId, delete checks the owner.
   @Patch(':id/read')
-  markRead(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: any) {
+  markRead(@Param('id') id: string, @CurrentUser() user: any) {
     return this.notificationsService.markRead(id, user.id);
   }
 
   @Delete(':id')
-  async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: any) {
+  async remove(@Param('id') id: string, @CurrentUser() user: any) {
     const notification = await this.notificationsService.findById(id);
     if (!notification) throw new NotFoundException('Notification not found');
     if (notification.userId !== user.id) throw new ForbiddenException('Cannot delete another user\'s notification');

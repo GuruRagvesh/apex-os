@@ -1,7 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { ModalPortal as SharedModalPortal } from '@apex/shared-ui';
 
 /**
  * Renders a modal into document.body instead of where it is written.
@@ -26,21 +25,5 @@ import { createPortal } from 'react-dom';
  * cannot drift under the dialog.
  */
 export function ModalPortal({ children }: { children: React.ReactNode }) {
-  // document does not exist during the server render, so the portal can only
-  // be created after mount.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      // Restore whatever was there before rather than assuming '', so nesting
-      // or a page that sets its own overflow is not clobbered.
-      document.body.style.overflow = previous;
-    };
-  }, []);
-
-  if (!mounted) return null;
-  return createPortal(children, document.body);
+  return <SharedModalPortal>{children}</SharedModalPortal>;
 }

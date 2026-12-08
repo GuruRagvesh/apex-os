@@ -131,6 +131,9 @@
       "@apex/shared-ui": [
         "../shared/ui/index.ts"
       ],
+      "@apex/shared-ui/testing/select-helpers": [
+        "../shared/ui/frontend/testing/select-helpers.ts"
+      ],
       "@apex/shared-ui/components/*": [
         "../shared/ui/frontend/components/*"
       ],

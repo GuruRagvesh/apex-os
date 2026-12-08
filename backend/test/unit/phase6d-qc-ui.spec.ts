@@ -43,11 +43,12 @@ describe('Sneha 3 / Shalini 2: the Manage Teams tab is gone', () => {
 });
 
 describe('Sneha 3 / 7: New Team inside Departments, teams shown per department', () => {
-  it('New Team sits right after New Department, in the same button group', () => {
-    const group = deptList.slice(deptList.indexOf('{/* New Department, then New Team'), deptList.indexOf('{/* Cards */}'));
-    expect(group.indexOf('New Department')).toBeGreaterThan(-1);
-    expect(group.indexOf('New Team')).toBeGreaterThan(group.indexOf('New Department'));
-    expect(group).toContain('className="flex items-center gap-3 flex-wrap justify-end"');
+  it('New team sits right after New department, in the same button group', () => {
+    // Departments redesign (canvas page 20, 2026-11-30): both are white buttons in the page hero's actions.
+    const group = deptList.slice(deptList.indexOf('<TicketsHero'), deptList.indexOf('{isLoading ? ('));
+    expect(group.indexOf('New department')).toBeGreaterThan(-1);
+    expect(group.indexOf('New team')).toBeGreaterThan(group.indexOf('New department'));
+    expect(group).toContain('actions={');
     expect(deptList).toContain('<NewTeamDialog');
   });
 
@@ -68,21 +69,28 @@ describe('Sneha 3 / 7: New Team inside Departments, teams shown per department',
     }
   });
 
-  it('each department page shows its people as one structure (head, team lead, members) with the team lines inside it', () => {
-    const box = deptDetail.indexOf('{/* Members (teams live inside this one list): the department as a structure */}');
-    const teams = deptDetail.indexOf('<DepartmentTeamsPanel');
+  it('each department page has the team buttons in its header, then its people as one structure (manager, team lead, members)', () => {
+    // Departments redesign (canvas page 20): no separate Teams box (owner, 2 Dec); the header's
+    // "Teams" menu holds each team's buttons, then a "People" box with the hierarchy.
+    const teams = deptDetail.indexOf('<DepartmentTeamActions');
+    expect(deptDetail).not.toContain('<DepartmentTeamsPanel');
+    const box = deptDetail.indexOf('{/* People: the department as a structure');
     const members = deptDetail.indexOf('// Members List:');
-    expect(box).toBeGreaterThan(-1);
-    expect(teams).toBeGreaterThan(box);
-    expect(members).toBeGreaterThan(teams);
+    expect(teams).toBeGreaterThan(-1);
+    expect(box).toBeGreaterThan(teams);
+    expect(members).toBeGreaterThan(-1);
     expect(deptDetail).not.toContain('role="tablist"');
     expect(deptDetail).not.toContain('Active Tickets');
     // Clicking a person opens the Users and Roles profile page.
     expect(deptDetail).toContain('/users/${personId}/profile?from=department');
-    // Every action stays: name, head, people, teams.
-    for (const title of ['Edit department name', 'Change department head', 'Remove Department Head', 'Set as Team Lead', 'Remove from department', 'Add Member', 'New Team']) {
+    // Every action stays: department, manager, people, teams. "Set as Team Lead" (which changed the
+    // company role) became a team-lead request, approved in Pending approvals; browser confirms became app checks.
+    for (const title of ['Edit department', 'Change manager', 'Remove manager', 'Request: make team lead of', 'Remove from department', 'Add member', 'New team']) {
       expect(deptDetail).toContain(title);
     }
+    expect(deptDetail).not.toContain('Set as Team Lead');
+    expect(deptDetail).not.toContain('roleId: tlRole.id');
+    expect(deptDetail).not.toMatch(/\bconfirm\(`/);
     expect(deptDetail).not.toContain('router.push(`/teams/');
   });
 
@@ -91,8 +99,15 @@ describe('Sneha 3 / 7: New Team inside Departments, teams shown per department',
       expect(deptTeams).toContain(call);
     }
     expect(deptTeams).toContain("queryKey: ['teams', department.id]");
-    expect(deptTeams).toContain("{canManage ? 'No teams in this department yet.' : 'You are not in any team in this department.'}");
-    expect(deptTeams).toContain('Could not load teams.');
+    // The Teams box is gone (owner, 2 Dec): the header's Teams menu keeps every team's buttons.
+    expect(deptTeams).toContain('aria-label={`Teams in ${department.name}`}');
+    // A failed load keeps the Teams button, greyed out, with "Couldn't load teams." and Retry.
+    expect(deptTeams).toContain('const failed = isError && teams.length === 0;');
+    expect(deptTeams).toContain("Couldn&apos;t load teams.");
+    expect(deptTeams).toContain('onClick={() => refetch()}');
+    for (const label of ['label={`Add a person to ${t.name}`}', 'label={`Edit ${t.name}`}', 'label={`Delete ${t.name}`} danger']) {
+      expect(deptTeams).toContain(label);
+    }
   });
 
   it('team actions are offered only to the roles the teams API accepts', () => {
@@ -102,8 +117,9 @@ describe('Sneha 3 / 7: New Team inside Departments, teams shown per department',
   });
 
   it('department settings stay admin-only for Managers and HR', () => {
-    expect(deptList).toContain('{isAdmin && (\n            <button onClick={() => setShowNew(true)}');
-    expect(deptDetail).toContain('enabled: hasHydrated && isAdmin && (showAddMember || showAddManager)');
+    expect(deptList).toContain('{isAdmin && (\n            <button type="button" onClick={() => setShowNew(true)}');
+    expect(deptDetail).toContain('{isAdmin && (\n                <button type="button" onClick={() => setShowAddMember(true)}');
+    expect(deptDetail).toContain('{isAdmin && (\n                <span className="flex items-center gap-1">\n                  <IconAction label="Change manager"');
   });
 });
 
@@ -117,18 +133,21 @@ describe('Sneha 5: Users & Roles dialogs are centred on the screen', () => {
     expect(css).toMatch(/\.apex-backdrop \{[^}]*margin: 0 !important;/);
   });
 
-  it('every Users & Roles dialog is a fixed full-screen overlay with blur, no margin, and fits short screens', () => {
-    const overlays = users.match(/fixed inset-0 !m-0 z-\[?\d+\]? flex items-center justify-center p-4 bg-black\/\d+ backdrop-blur-sm/g) ?? [];
-    // UsersScreen: Edit, Deactivate, New User. The lifecycle module has one shared
-    // shell used by Archive, Rehire and Permanently delete.
-    expect(overlays.length).toBe(3);
-    expect(users.split('modal-enter max-h-[calc(100vh-2rem)] overflow-y-auto').length - 1).toBe(3);
-    expect((lifecycleModals.match(/fixed inset-0 !m-0 z-\[?\d+\]? flex items-center justify-center p-4 bg-black\/\d+ backdrop-blur-sm/g) ?? []).length).toBe(1);
-    expect(lifecycleModals.split('modal-enter max-h-[calc(100vh-2rem)] overflow-y-auto').length - 1).toBe(1);
+  it('every Users & Roles dialog uses the one people pop-up (fixed full-screen overlay, ×, Esc, click outside)', () => {
+    // Users & Roles redesign (canvas page 19, 2026-11-27): Edit, Deactivate and Add user
+    // in UsersScreen, and the lifecycle shell (Archive, Reactivate, Rehire, Verified archive,
+    // Permanently delete) all render PeoplePopup from @apex/shared-ui.
+    expect(users.match(/<PeoplePopup\b/g) ?? []).toHaveLength(2); // pick mode (canvas page 31): Edit lives on the profile
+    expect(lifecycleModals.match(/<PeoplePopup\b/g) ?? []).toHaveLength(1);
+    const popup = read('shared/ui/frontend/components/people-ui.tsx');
+    expect(popup).toContain('fixed inset-0 z-[60] flex items-end justify-center');
+    // Closing follows the shared pop-up rules (modal-policy): forms close by × / Cancel, info pop-ups also on an outside click.
+    expect(popup).toContain('useModalDismissPolicy({ policy, onClose, busy })');
+    expect(popup).toContain('max-h-[100dvh]');
   });
 
   it('no dialog logic changed: the same mutations the screen always used', () => {
-    expect(users).toContain('usersApi.deactivate(id)');
+    expect(users).toContain('usersApi.deactivate(t.id)');
     // Phase 2: reactivation is its own audited operation, not a field toggle.
     expect(users).not.toContain('usersApi.update(id, { isActive })');
     expect(lifecycleModals).toContain('usersApi.reactivate(user.id, {');
@@ -140,47 +159,42 @@ describe('Sneha 5: Users & Roles dialogs are centred on the screen', () => {
   });
 });
 
-describe('Sneha 6: user cards keep the approved responsive directory layout', () => {
-  const card = users.slice(users.indexOf('{filteredUsers.map((u: any) => {'), users.indexOf('{filteredUsers.length === 0'));
+describe('Sneha 6: user cards keep a responsive directory layout (redesigned 2026-11-27)', () => {
+  const rules = users.slice(users.indexOf('const rulesFor = (u: any) => {'), users.indexOf('const renderActions = '));
+  const actions = users.slice(users.indexOf('const renderActions = '), users.indexOf('const renderActions = ') + 4000);
 
-  it('uses equal fixed-height cards in a responsive 1 / 2 / 3-column grid', () => {
-    expect(users).toContain('grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3');
-    expect(card).toContain('flex h-[288px] min-w-0 flex-col');
-    expect(card).toContain('grid h-14 flex-shrink-0 grid-cols-3 gap-2');
+  it('uses a responsive 1 / 2 / 3-column card grid', () => {
+    expect(users).toContain('grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3');
   });
 
-  it('uses one fixed profile circle containing either the photo or name initials', () => {
-    expect(card).toContain('{u.photoUrl ? (');
-    expect(card).toContain('className="h-20 w-20 rounded-full object-cover"');
-    expect(card).toContain('{getInitials(u.name)}');
-    expect(card).toContain('className="apex-user-initials text-2xl font-bold tracking-wide"');
-    expect(css).toMatch(/\.apex-user-initials \{ color: #2563eb; \}/);
-    expect(css).toMatch(/html\[data-theme="john-wick-dark"\] \.apex-user-initials \{ color: #ffffff !important; \}/);
+  it('shows either the photo or the name initials', () => {
+    // The shared UserAvatar (in ArchivedUsersPanel) is used by the list, the cards and the archived view.
+    const panel = read('platforms/core/users/administration/frontend/screens/ArchivedUsersPanel.tsx');
+    expect(users).toContain('<UserAvatar user={u}');
+    expect(panel).toContain('{user?.photoUrl ? (');
+    expect(panel).toContain('{initials}');
   });
 
   it('renders only the actions allowed by the server-backed activation status', () => {
-    expect(card).toContain('const isActive = u.isActive !== false;');
-    expect(card).toContain('{isActive ? (');
-    expect(card).toContain('title="Edit user"');
-    expect(card).toContain('title="Download user backup (.xlsx)"');
-    expect(card).toContain('title="Deactivate user"');
-    expect(card).toContain('title="Reactivate user"');
-    // Active: Edit/Download/Deactivate; inactive: Reactivate/Archive; archived:
-    // Rehire/Verified archive/Permanent delete. Every action stays compact.
-    expect(card.match(/flex h-9 w-9 items-center justify-center/g)).toHaveLength(8);
-    expect(card).not.toContain('flex h-11 w-11 items-center justify-center');
+    expect(rules).toContain('const isActive = u.isActive !== false;');
     // Archive is offered only after deactivation; active users cannot enter the
-    // archive flow directly. Archived cards instead offer Rehire and Permanently delete.
-    expect(card).toContain('const canArchiveUser = canManageUser && !isActive;');
-    expect(card.match(/title="Archive user"/g)).toHaveLength(1);
-    expect(card).toContain('{canArchiveUser && (');
-    expect(card).toContain('title="Archive user"');
-    expect(card).toContain("title={lifecycleBusy ? 'Another archive, rehire or deletion is running' : 'Rehire user'}");
-    expect(card).toContain("title={deleteDisabledReason ?? 'Permanently delete user'}");
+    // archive flow directly. Archived people instead get Rehire, Verify archive and Permanently delete.
+    expect(rules).toContain('const canArchiveUser = canManageUser && !isActive;');
+    expect(rules).toContain("? 'Another archive, rehire or deletion is running'");
+    expect(rules).toContain("? 'Backup verification unavailable'");
+    expect(actions).toContain('label="Reactivate user"');
+    expect(actions).toContain('label="Archive user"');
+    expect(actions.match(/label="Archive user"/g)).toHaveLength(1);
+    expect(actions).toContain('{r.canArchiveUser && <IconAction label="Archive user"');
+    expect(actions).toContain("label={r.lifecycleBusy ? 'Another archive, rehire or deletion is running' : 'Rehire user'}");
+    expect(actions).toContain("label={r.deleteDisabledReason ?? 'Permanently delete user'}");
+    // Download backup and Deactivate live in the row's More menu.
+    expect(users).toContain('Download backup');
+    expect(users).toContain("startPick('deactivate')"); // Deactivate picks people from the More menu
     expect(users).toContain('updateCachedUserActiveStatus(u.id, !!u.isActive);');
     // Someone scheduled to join is never offered Reactivate.
-    expect(card).toContain('{!scheduled && <button');
-    expect(users).toContain('updateCachedUserActiveStatus(id, false);');
+    expect(actions).toContain('{!r.scheduled && (');
+    expect(users).toContain('updateCachedUserActiveStatus(t.id, false);');
   });
 });
 

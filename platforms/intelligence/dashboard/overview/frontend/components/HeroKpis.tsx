@@ -17,15 +17,17 @@ function Tile({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="apex-hero-kpi group" role="group" aria-label={label}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="apex-hero-kpi-label">{label}</span>
-        <span className="apex-hero-kpi-icon" aria-hidden="true"><Icon size={15} /></span>
-      </div>
-      <button type="button" onClick={onClick} className="mt-1.5 block text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-md">
+    // The short explanation (e.g. "assigned to you") shows as a hover/focus
+    // tooltip instead of a second line, so each tile is just label + number.
+    // The icon stays in the markup for assistive context but is visually hidden.
+    <div className="apex-hero-kpi apex-tip-host group" role="group" aria-label={`${label}: ${sub}`}>
+      <span className="apex-hero-kpi-label">{label}</span>
+      <span className="sr-only"><Icon size={15} /></span>
+      <button type="button" onClick={onClick} className="mt-1 block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-md">
         <span className="apex-hero-kpi-value">{value}</span>
-        <span className="apex-hero-kpi-sub">{sub}</span>
+        <span className="sr-only">{sub}</span>
       </button>
+      <span className="apex-tip" aria-hidden="true">{sub}</span>
       {children}
     </div>
   );

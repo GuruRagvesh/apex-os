@@ -1200,6 +1200,8 @@ export class UsersService {
   }
 
   async resetPassword(id: string, newPassword: string) {
+    // Same 8–128 rule as creating a user; a missing body is a 400, not a 500.
+    this.assertPassword(newPassword);
     await this.assertNotSystemAccount(id);
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     // A password reset by an administrator signs the person out everywhere.

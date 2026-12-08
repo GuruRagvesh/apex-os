@@ -3,5 +3,6 @@
 import DepartmentsScreen from '@apex/core-organization-departments/screens/DepartmentsScreen';
 
 export default function DepartmentsPage() {
-  return <DepartmentsScreen />;
+  // apex-green-section: the green theme (canvas page 32) covers every state of this page.
+  return <div className="apex-green-section"><DepartmentsScreen /></div>;
 }

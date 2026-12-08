@@ -5,6 +5,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
 import toast from 'react-hot-toast';
 import { AlertCircle, Send, X } from 'lucide-react';
+import { SearchableSelect } from '@apex/shared-ui/components/searchable-select';
 import { AssetForm, AssetFormPurpose, AssetFormScope } from './asset-form-shared';
 
 type Recipient = { id: string; name: string; employeeCode: string | null; email: string; designation: string | null; departmentId: string | null; departmentName: string | null };
@@ -82,7 +83,7 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6">
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="send-asset-form-title" className="apex-modal flex max-h-[100dvh] w-full max-w-[560px] flex-col overflow-hidden rounded-panel sm:max-h-[calc(100dvh-3rem)]">
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
           <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
@@ -173,13 +174,14 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
                   {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
                 </select>
               </label>
-              <label className="grid gap-1.5">
-                <span className="apex-label">Employee <span className="text-[var(--danger-text)]">*</span></span>
-                <select value={recipientId} onChange={(event) => setRecipientId(event.target.value)} className="apex-input h-9 rounded-control px-3 text-sm" disabled={!departmentId}>
+              {/* Not inside a wrapping <label>: a click on a list row would re-open the list. */}
+              <div className="grid gap-1.5">
+                <label htmlFor="send-asset-form-employee" className="apex-label">Employee <span className="text-[var(--danger-text)]">*</span></label>
+                <SearchableSelect id="send-asset-form-employee" value={recipientId} onChange={(event) => setRecipientId(event.target.value)} triggerClassName="apex-input h-9 rounded-control px-3 text-sm" disabled={!departmentId}>
                   <option value="">{departmentId ? 'Choose an employee' : 'Choose a department first'}</option>
                   {people.map((person) => <option key={person.id} value={person.id}>{person.name}{person.employeeCode ? ` · ${person.employeeCode}` : ''}</option>)}
-                </select>
-              </label>
+                </SearchableSelect>
+              </div>
               {recipient && (
                 <p className="text-xs text-[var(--text-secondary)] sm:col-span-2">
                   Sends to <span className="font-medium text-[var(--text-primary)]">{recipient.email}</span>{recipient.designation ? ` · ${recipient.designation}` : ''}

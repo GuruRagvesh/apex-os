@@ -156,8 +156,8 @@ describe('TeamInsightsService analytics rules', () => {
       ['u1'], ['2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15'], eligible, 0,
     );
 
-    // Present days include the half day (the person attended); the attendance
-    // rate still weights half days separately.
+    // Present days include the half day (the person attended); a half day is
+    // its own category, not also short hours.
     expect(metrics).toMatchObject({
       expectedEmployeeDays: 4,
       presentDays: 2,
@@ -168,6 +168,32 @@ describe('TeamInsightsService analytics rules', () => {
       missingDays: 1,
       attendanceRate: null,
       coverageRate: 50,
+    });
+  });
+
+  it('counts leave and policy half days as half days; short hours follow each kind of day', async () => {
+    const prisma = prismaDouble();
+    prisma.dailyAttendance.findMany.mockResolvedValue([
+      { userId: 'u1', date: new Date('2026-10-10T00:00:00Z'), status: 'PRESENT', evaluationState: 'FINALIZED', exceptionFlags: ['INSUFFICIENT_EFFECTIVE_WORK'], lastRegularizationId: null },
+      { userId: 'u1', date: new Date('2026-10-11T00:00:00Z'), status: 'HALF_DAY', evaluationState: 'FINALIZED', calculationReason: 'APPROVED_HALF_DAY_LEAVE', leaveRequestId: 'leave-half-1', exceptionFlags: ['INSUFFICIENT_EFFECTIVE_WORK'], lastRegularizationId: null },
+      { userId: 'u1', date: new Date('2026-10-12T00:00:00Z'), status: 'LEAVE', evaluationState: 'FINALIZED', exceptionFlags: ['INSUFFICIENT_PRESENCE_SPAN'], lastRegularizationId: null },
+      { userId: 'u1', date: new Date('2026-10-13T00:00:00Z'), status: 'LWP', evaluationState: 'FINALIZED', exceptionFlags: ['INSUFFICIENT_EFFECTIVE_WORK'], lastRegularizationId: null },
+      { userId: 'u1', date: new Date('2026-10-14T00:00:00Z'), status: 'PRESENT', evaluationState: 'FINALIZED', exceptionFlags: ['CORRECTED_BY_REGULARIZATION', 'INSUFFICIENT_EFFECTIVE_WORK'], lastRegularizationId: 'reg-1' },
+      { userId: 'u1', date: new Date('2026-10-15T00:00:00Z'), status: 'HALF_DAY', evaluationState: 'FINALIZED', calculationReason: 'REFINED_HALF_DAY', leaveRequestId: null, exceptionFlags: [], lastRegularizationId: null },
+    ]);
+    const service = new TeamInsightsService(prisma, access, timing, tva);
+    const dates = ['2026-10-10', '2026-10-11', '2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15'];
+    const eligible = new Set(dates.map((date) => `u1:${date}`));
+
+    const metrics = await (service as any).attendanceMetrics(['u1'], dates, eligible, 0);
+
+    // 10-11 (half-day leave) and 10-15 (policy half day) are half days and
+    // meet the half-day rule; 10-10 and the regularized 10-14 (judged on its
+    // corrected times) are short full days; leave and LWP have no hours.
+    expect(metrics).toMatchObject({
+      halfDays: 2,
+      leaveDays: 2,
+      lessWorkingHoursDays: 2,
     });
   });
 

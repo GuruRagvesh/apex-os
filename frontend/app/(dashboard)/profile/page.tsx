@@ -9,6 +9,10 @@ import ProfileScreen from '@apex/core-users-profiles/screens/ProfileScreen';
 import { AttendanceLeaveSummary } from '@/components/attendance/AttendanceLeaveSummary';
 import Link from 'next/link';
 
+// "My resignation" is left out for now (owner, 27 Nov 2026): the route
+// /profile/resignation stays, but it is not linked. Flip this to show the link again.
+const SHOW_MY_RESIGNATION_LINK = false;
+
 export default function ProfilePage() {
   return (
     <>
@@ -16,9 +20,11 @@ export default function ProfilePage() {
       <div className="mt-4">
         <AttendanceLeaveSummary />
       </div>
-      <div className="mt-4">
-        <Link href="/profile/resignation" className="text-sm underline">My resignation and clearance</Link>
-      </div>
+      {SHOW_MY_RESIGNATION_LINK && (
+        <div className="mt-4">
+          <Link href="/profile/resignation" className="text-[14px] font-semibold text-[var(--accent-text)] hover:underline">My resignation and clearance</Link>
+        </div>
+      )}
     </>
   );
 }

@@ -4,6 +4,8 @@ import { DepartmentMembershipSyncService } from '../hierarchy/department-members
 import { UsersController } from './users.controller';
 import { ChangeRequestsService } from './change-requests.service';
 import { ChangeRequestsController } from './change-requests.controller';
+import { DepartmentChangeRequestsService } from './department-change-requests.service';
+import { DepartmentChangeRequestsController } from './department-change-requests.controller';
 import { NotificationsModule } from '../../operations/notifications/notifications.module';
 import { EmailModule } from '../../platform/email/email.module';
 import { BackupVaultModule } from '../../platform/backup-vault/backup-vault.module';
@@ -19,8 +21,8 @@ import { EmployeeIdService } from './employee-id.service';
 
 @Module({
   imports: [forwardRef(() => NotificationsModule), EmailModule, BackupVaultModule, GatewayModule, forwardRef(() => SalesCrmAccessModule)],
-  providers: [DepartmentMembershipSyncService, UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService, UserOnboardingService, EmployeeIdService],
-  controllers: [UsersController, ChangeRequestsController, UserInvitationsPublicController, UserInvitationsAdminController],
+  providers: [DepartmentMembershipSyncService, UsersService, ChangeRequestsService, DepartmentChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService, UserOnboardingService, EmployeeIdService],
+  controllers: [UsersController, ChangeRequestsController, DepartmentChangeRequestsController, UserInvitationsPublicController, UserInvitationsAdminController],
   exports: [DepartmentMembershipSyncService, UsersService, ChangeRequestsService, ScheduledUserActivationService, UserSetupIssuesService, TransitionCapabilitiesService, UserInvitationsService, EmployeeIdService],
 })
 export class UsersModule {}

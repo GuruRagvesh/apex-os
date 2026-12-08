@@ -1,10 +1,11 @@
 'use client';
 
-import { FormEvent, ReactNode, useMemo, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
 import toast from 'react-hot-toast';
 import { AlertCircle, Check, Pencil, X } from 'lucide-react';
+import { SearchableSelect } from '@apex/shared-ui/components/searchable-select';
 
 /**
  * HR's tools for fixing assignment records (HR, admins and super admin):
@@ -27,18 +28,28 @@ const shown = (v?: string | null) => (v ? new Intl.DateTimeFormat('en-IN', { dat
 const problem = (remarks?: string | null) => (remarks ?? '').replace(/^Unclear record:\s*/i, '').replace(/\s*Check with HR\.?$/i, '') || 'The workbook doesn’t agree with itself about this asset.';
 const errorText = (e: any) => e?.response?.data?.message ?? e?.message ?? 'Could not save. Try again.';
 
-export function Shell({ title, subtitle, onClose, onSubmit, busy, submitLabel, children }: { title: string; subtitle: ReactNode; onClose: () => void; onSubmit: (e: FormEvent) => void; busy: boolean; submitLabel: string; children: ReactNode }) {
-  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <div role="dialog" aria-modal="true" aria-labelledby="record-dialog-title" className="apex-modal flex max-h-[100dvh] w-full max-w-[600px] flex-col overflow-hidden rounded-panel sm:max-h-[calc(100dvh-3rem)]">
+/**
+ * The one Inventory pop-up style (canvas page 18, agreed 2026-11-26): title + subtitle, ×,
+ * Cancel (outline) + one blue action. Esc closes it; a click outside does not (it holds fields).
+ */
+export function Shell({ title, subtitle, onClose, onSubmit, busy, submitLabel, children, footerStart, submitDisabled, busyLabel = 'Saving…', width = 600 }: { title: string; subtitle?: ReactNode; onClose: () => void; onSubmit: (e: FormEvent) => void; busy: boolean; submitLabel: string; children: ReactNode; footerStart?: ReactNode; submitDisabled?: boolean; busyLabel?: string; width?: number }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('[role="alertdialog"]')) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6">
+    <div role="dialog" aria-modal="true" aria-labelledby="record-dialog-title" style={{ maxWidth: width }} className="apex-modal inventory-modal flex max-h-[100dvh] w-full flex-col overflow-hidden rounded-panel sm:max-h-[calc(100dvh-3rem)]">
       <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
-          <div><h2 id="record-dialog-title" className="text-base font-semibold text-[var(--text-primary)]">{title}</h2><p className="mt-0.5 text-sm text-[var(--text-secondary)]">{subtitle}</p></div>
+          <div><h2 id="record-dialog-title" className="text-base font-semibold text-[var(--text-primary)]">{title}</h2>{subtitle ? <p className="mt-0.5 text-sm text-[var(--text-secondary)]">{subtitle}</p> : null}</div>
           <button type="button" aria-label="Close" onClick={onClose} className="apex-btn apex-btn-ghost apex-btn-icon rounded-control"><X size={16} /></button>
         </div>
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">{children}</div>
         <div className="flex flex-col-reverse gap-2 border-t border-[var(--border-subtle)] px-6 py-4 sm:flex-row sm:items-center sm:justify-end">
+          {footerStart && <div className="sm:mr-auto">{footerStart}</div>}
           <button type="button" onClick={onClose} className="apex-btn apex-btn-secondary rounded-control">Cancel</button>
-          <button type="submit" disabled={busy} className="apex-btn apex-btn-primary inline-flex items-center justify-center gap-2 rounded-control disabled:opacity-50"><Check size={14} /> {busy ? 'Saving…' : submitLabel}</button>
+          <button type="submit" disabled={busy || submitDisabled} className="apex-btn apex-btn-primary inline-flex items-center justify-center gap-2 rounded-control disabled:cursor-not-allowed disabled:opacity-50"><Check size={14} /> {busy ? busyLabel : submitLabel}</button>
         </div>
       </form>
     </div>
@@ -106,12 +117,14 @@ export function ResolveRecordDialog({ row, onClose, onDone }: { row: RecordRow; 
         <select value={decision === 'SCRAPPED' && condition === 'Good' ? 'Damaged' : condition} onChange={(e) => setCondition(e.target.value)} className="apex-input h-9 rounded-control px-3 text-sm">{decision !== 'SCRAPPED' && <option>Good</option>}<option>Bad</option><option>Damaged</option></select>
       </Field>}
       {decision === 'RETURNED' && <label className="flex items-center gap-2 text-sm text-[var(--text-primary)] sm:col-span-2"><input type="checkbox" checked={needsRepair} onChange={(e) => setNeedsRepair(e.target.checked)} className="accent-[var(--accent)]" /> Needs repair (adds it to Repairs)</label>}
-      {decision === 'REASSIGN' && <Field label="Who has it now" required>
-        <select value={newHolderId} onChange={(e) => setNewHolderId(e.target.value)} className="apex-input h-9 rounded-control px-3 text-sm" disabled={people.isLoading}>
+      {/* Not inside a wrapping <label>: a click on a list row would re-open the list. */}
+      {decision === 'REASSIGN' && <div className="grid gap-1.5">
+        <label htmlFor="resolve-new-holder" className="apex-label">Who has it now<span className="text-[var(--danger-text)]"> *</span></label>
+        <SearchableSelect id="resolve-new-holder" value={newHolderId} onChange={(e) => setNewHolderId(e.target.value)} triggerClassName="apex-input h-9 rounded-control px-3 text-sm" disabled={people.isLoading}>
           <option value="">{people.isLoading ? 'Loading…' : 'Choose a person'}</option>
           {(people.data ?? []).filter((p) => p.id !== row.employeeId).map((p) => <option key={p.id} value={p.id}>{p.name}{p.departmentName ? ` · ${p.departmentName}` : ''}</option>)}
-        </select>
-      </Field>}
+        </SearchableSelect>
+      </div>}
     </div>}
     <Field label="Note" required hint="Saved with the record, so anyone can see why it changed.">
       <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={500} placeholder="Confirmed with Ravi Testname on 18 Nov; laptop is at his desk" className="apex-input rounded-control px-3 py-2 text-sm" />

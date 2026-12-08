@@ -14,11 +14,11 @@ export default function MyAssetsPage() {
   const on = access.data?.selfService?.myAssets === true;
   if (access.isLoading) return null;
   return on ? (
-    <div className={hrFont.variable} data-hr="my-assets">
+    <div className={`${hrFont.variable} apex-green-section`} data-hr="my-assets">
       <MyAssets />
     </div>
   ) : (
-    <div className={styles.root} data-hr="my-assets">
+    <div className={`${styles.root} apex-green-section`} data-hr="my-assets">
       <HrNotAvailable />
     </div>
   );
