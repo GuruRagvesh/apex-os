@@ -207,6 +207,7 @@ export class HrAssetsService {
       year: q.year || undefined,
       warranty: q.warranty || undefined,
       age: q.age || undefined,
+      rent: q.rent || undefined,
     };
   }
 

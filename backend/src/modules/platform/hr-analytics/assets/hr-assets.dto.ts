@@ -65,6 +65,11 @@ export class AssetsFilterDto {
   @IsOptional()
   @IsIn([...AGE_FILTERS])
   age?: (typeof AGE_FILTERS)[number];
+
+  /** "missing" = rented items with no monthly rent written down (from the Monthly rent card). */
+  @IsOptional()
+  @IsIn(['missing'])
+  rent?: 'missing';
 }
 
 /** GET /hr-analytics/assets. Missing dates = this financial year so far. */

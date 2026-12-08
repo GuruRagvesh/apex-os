@@ -224,7 +224,13 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
             {HEADER_FILTERS.slice(1).map(headerSelect)}
             <button type="button" className={cx('reset')} onClick={reset}>Reset</button>
           </div>
-          {empty ? emptyBox : <AssetsKpis data={data} />}
+          {filters.rent === 'missing' && (
+            <p className={cx('sub')} style={{ margin: '8px 0 0' }}>
+              Showing rented items with no monthly rent recorded.{' '}
+              <button type="button" className={cx('lnk')} onClick={() => setFilters({ ...filters, rent: '' })}>Show every item</button>
+            </p>
+          )}
+          {empty ? emptyBox : <AssetsKpis data={data} onRentMissing={() => { setFilters({ ...filters, rent: 'missing' }); setAttention(false); setRegView('asset'); show('register'); }} />}
         </div>
       </HrHero>
 

@@ -39,12 +39,14 @@ export interface AssetsFilters {
   year: string;
   warranty: string;
   age: string;
+  /** "missing": rented items with no monthly rent (opened from the Monthly rent card). */
+  rent: string;
 }
 
-export const EMPTY_FILTERS: AssetsFilters = { from: '', to: '', departmentId: '', typeId: '', search: '', category: '', entity: '', model: '', status: '', ownership: '', year: '', warranty: '', age: '' };
+export const EMPTY_FILTERS: AssetsFilters = { from: '', to: '', departmentId: '', typeId: '', search: '', category: '', entity: '', model: '', status: '', ownership: '', year: '', warranty: '', age: '', rent: '' };
 
 /** The filters that narrow the items (everything but the dates). */
-export const NARROWING = ['departmentId', 'typeId', 'search', 'category', 'entity', 'model', 'status', 'ownership', 'year', 'warranty', 'age'] as const;
+export const NARROWING = ['departmentId', 'typeId', 'search', 'category', 'entity', 'model', 'status', 'ownership', 'year', 'warranty', 'age', 'rent'] as const;
 
 /** What each key may hold when read back from the address bar; anything else is dropped (the server would refuse it). */
 const URL_RULES: Record<keyof AssetsFilters, RegExp> = {
@@ -61,6 +63,7 @@ const URL_RULES: Record<keyof AssetsFilters, RegExp> = {
   year: /^fy\d{4}$/,
   warranty: /^(active|soon|ended|unknown)$/,
   age: /^([0-4]|unk)$/,
+  rent: /^missing$/,
 };
 const FILTER_KEYS = Object.keys(EMPTY_FILTERS) as Array<keyof AssetsFilters>;
 

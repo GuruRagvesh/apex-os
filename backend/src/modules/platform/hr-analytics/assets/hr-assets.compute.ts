@@ -165,6 +165,8 @@ export interface Filters {
   year?: string;
   warranty?: (typeof WARRANTY_FILTERS)[number];
   age?: (typeof AGE_FILTERS)[number];
+  /** "missing": rented items with no monthly rent written down. */
+  rent?: 'missing';
 }
 
 export interface AssetWorld {
@@ -264,6 +266,7 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
     if (filters.year && `fy${fyOf(addedOn(a), fyStart)}` !== filters.year) continue;
     if (filters.warranty && warrantyOf(a.warrantyEndsOn ?? null, world.today) !== filters.warranty) continue;
     if (filters.age && AGE_FILTERS[ageBucket(a.acquiredOn, world.today)] !== filters.age) continue;
+    if (filters.rent === 'missing' && !(ownershipOf(a) === 'RENTED' && a.rent === null)) continue;
     const holder = personRef(o, people);
     const holderPerson = o?.holderId ? people.get(o.holderId) : undefined;
     if (filters.departmentId) {
@@ -441,14 +444,36 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
   const openRepairs = repairs.filter((r) => !r.completedOn && !['COMPLETED', 'CANCELLED'].includes(r.status.toUpperCase()));
   const longRepairs = openRepairs.filter((r) => daysBetween(r.reportedOn, today) > LONG_REPAIR_DAYS).length;
   const spareRows = rows.filter((r) => r.state === 'SPARE');
-  const unassigned90 = spareRows.filter((r) => daysBetween(idleSince(assetById.get(r.id)!, input.allocations), today) > UNASSIGNED_DAYS).length;
+  const unassignedRows = spareRows.filter((r) => daysBetween(idleSince(assetById.get(r.id)!, input.allocations), today) > UNASSIGNED_DAYS);
+  const unassigned90 = unassignedRows.length;
 
   const rentMonths = monthsFromTo(addMonths(thisMonth, -5), thisMonth);
   const rents = input.rents.filter((r) => ids.has(r.assetId));
   const rentOf = (m: string) => round2(sum(rents.filter((r) => r.month === m).map((r) => r.amount)));
   const repairCostOf = (r: RepairIn) => r.cost ?? 0;
+  // Money the cards add up: null when nothing is written down, so a missing figure never reads as 0.
+  const sumKnown = (vs: Array<number | null>) => (vs.some((v) => v !== null) ? round2(sum(vs.map((v) => v ?? 0))) : null);
+  const isRented = (r: RegisterAssetRow) => r.ownership.toUpperCase() === 'RENTED';
+  const worthOf = (set: RegisterAssetRow[]) => {
+    const owned = set.filter((r) => !isRented(r));
+    return { amount: sumKnown(owned.map((r) => r.cost)), missing: owned.filter((r) => r.cost === null).length, rented: set.length - owned.length };
+  };
+  const rentedRows = rows.filter(isRented);
+  // Distinct holders of items in use: the person, else the name as written (trimmed, spaces squeezed, any case).
+  const inUseHolders = new Set(rows.filter((r) => r.state === 'IN_USE' && r.holder).map((r) => r.holder!.id ?? `name:${r.holder!.name.trim().replace(/\s+/g, ' ').toLowerCase()}`)).size;
   const rangeMonths = monthsFromTo(input.fromMonth, input.toMonth);
   const rangeRepairs = repairs.filter((r) => inRange(r.reportedOn));
+  // Days out: back date, or today while still open; cancelled repairs left out.
+  const timed = rangeRepairs.filter((r) => r.status.toUpperCase() !== 'CANCELLED');
+  const daysOut = timed.map((r) => Math.max(0, daysBetween(r.reportedOn, r.completedOn ?? today)));
+  const repairCost = {
+    amount: rangeRepairs.length ? sumKnown(rangeRepairs.map((r) => r.cost)) : 0,
+    count: rangeRepairs.length,
+    missingCost: rangeRepairs.filter((r) => r.cost === null).length,
+    avgDaysOut: daysOut.length ? Math.round((sum(daysOut) / daysOut.length) * 10) / 10 : null,
+    completed: timed.filter((r) => r.completedOn).length,
+    open: timed.filter((r) => !r.completedOn).length,
+  };
 
   // Next 30 days
   const horizon = addDaysTo(today, 30);
@@ -688,9 +713,17 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
       joinersNext30: joiners.length,
       needsAttention: { count: needs, inRepair, withLeavers, unclear, longRepairs, damaged, missing, alert: longRepairs > 0 || missing > 0 },
       healthRate: { pct: rows.length ? round2(((rows.length - needs) / rows.length) * 100) : null, healthy: rows.length - needs, total: rows.length },
+      inUseHolders,
       unassigned90,
-      monthlyRent: { amount: rents.some((r) => r.month === thisMonth) ? rentOf(thisMonth) : null, bars: rentMonths.map((m) => ({ month: m, label: monthLabel(m), amount: rentOf(m) })) },
-      repairCost: { amount: round2(sum(rangeRepairs.map(repairCostOf))), bars: repairsByMonth.map((r) => ({ month: r.month, label: r.label, amount: r.cost })) },
+      unassignedValue: worthOf(unassignedRows),
+      spareValue: worthOf(spareRows),
+      monthlyRent: {
+        amount: sumKnown(rentedRows.map((r) => r.rent)),
+        items: rentedRows.length,
+        missing: rentedRows.filter((r) => r.rent === null).length,
+        bars: rentMonths.map((m) => ({ month: m, label: monthLabel(m), amount: rentOf(m) })),
+      },
+      repairCost: { ...repairCost, bars: repairsByMonth.map((r) => ({ month: r.month, label: r.label, amount: r.cost })) },
     },
     next30: { joiners, leavers },
     byType,

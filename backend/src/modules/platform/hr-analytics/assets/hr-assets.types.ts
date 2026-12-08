@@ -81,10 +81,32 @@ export interface AssetsKpis {
   };
   /** Items needing nothing ÷ all items: in repair, with a leaver, unclear, damaged and missing are not healthy. */
   healthRate: { pct: number | null; healthy: number; total: number };
+  /** Distinct current holders of the items in use: by person, else by the holder's name (trimmed, any case) when it matches no one. */
+  inUseHolders: number;
   unassigned90: number;
-  /** null when no rent is recorded for this month yet. */
-  monthlyRent: { amount: number | null; bars: MonthAmount[] };
-  repairCost: { amount: number; bars: MonthAmount[] };
+  /** Purchase price of the unassigned 90+ days items (owned ones; rented have no price). null when none has a price. */
+  unassignedValue: ItemsWorth;
+  /** Purchase price of the spare items, as above. */
+  spareValue: ItemsWorth;
+  /**
+   * Sum of the monthly rent of the rented items in stock (null when none has a rent written down);
+   * items = rented items, missing = rented items with no rent. Bars = rent payments of the last 6 months.
+   */
+  monthlyRent: { amount: number | null; items: number; missing: number; bars: MonthAmount[] };
+  /**
+   * Repairs reported in the dates picked on the items shown: sum of the final cost, else the estimate
+   * (null when repairs exist but none has a cost; 0 when there are none). avgDaysOut: back date
+   * (or today while open) minus the reported date, cancelled left out; null when none counts.
+   */
+  repairCost: { amount: number | null; bars: MonthAmount[]; count: number; missingCost: number; avgDaysOut: number | null; completed: number; open: number };
+}
+
+export interface ItemsWorth {
+  amount: number | null;
+  /** Owned items with no purchase price. */
+  missing: number;
+  /** Rented items (no purchase price to add). */
+  rented: number;
 }
 
 export interface PersonRef {

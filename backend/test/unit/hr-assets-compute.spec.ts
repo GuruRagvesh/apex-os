@@ -126,11 +126,12 @@ describe('the cards', () => {
     expect(k.monthlyRent.bars.map((b) => [b.month, b.amount])).toEqual([['2026-07', 0], ['2026-08', 0], ['2026-09', 0], ['2026-10', 0], ['2026-11', 2000], ['2026-12', 2000]]);
     expect(k.repairCost.amount).toBe(3000); // the March repair is before April
   });
-  it('no rent rows at all: monthly rent is "—", not 0', () => {
-    expect(tab({ rents: [] }).kpis.monthlyRent.amount).toBeNull();
+  it('monthly rent is the rent written on the rented items, whatever the payments (the bars follow the payments)', () => {
+    expect(tab({ rents: [] }).kpis.monthlyRent.amount).toBe(2000);
+    expect(tab({ rents: [] }).kpis.monthlyRent.bars.every((b) => b.amount === 0)).toBe(true);
   });
-  it('rent rows exist but none for this month: "—" (not recorded yet), not 0', () => {
-    expect(tab({ rents: [{ assetId: 'a3', month: '2026-11', amount: 2000 }] }).kpis.monthlyRent.amount).toBeNull();
+  it('no rent written on any rented item: "—", not 0', () => {
+    expect(tab({ assets: ASSETS.map((a) => (a.id === 'a3' ? { ...a, rent: null } : a)) }).kpis.monthlyRent).toMatchObject({ amount: null, items: 1, missing: 1 });
   });
   it('rented items with no rent written down: rent a year is "—", not 0', () => {
     const t = tab({ assets: ASSETS.map((a) => (a.id === 'a3' ? { ...a, rent: null } : a)) });
