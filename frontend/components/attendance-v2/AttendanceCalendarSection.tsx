@@ -1,57 +1,24 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  AlertCircle,
-  CalendarDays,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Plane,
-} from 'lucide-react';
-import type {
-  AttendanceSummaryV2,
-  MyAttendanceOverviewV2,
-} from './my-attendance-v2-api';
+import { AlertCircle, ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import type { MyAttendanceOverviewV2 } from './my-attendance-v2-api';
 import { getMyAttendanceFiscalYear } from './my-attendance-v2-api';
-import {
-  getMyCompOffCredits,
-  getMyLeaveBalance,
-} from '../attendance/leave-balance-api';
 import { monthLabel } from './status-presentation';
-import { usableFinancialYear } from './financial-year';
-import { adjacentFinancialYearMonth, financialYearTitle } from './insights-presentation';
+import { usableFinancialYear, type FinancialYearShape } from './financial-year';
+import { financialYearTitle } from './insights-presentation';
 import { MonthCalendar } from './MonthCalendar';
 import s from './my-attendance.module.css';
 
 export type CalendarScope = 'month' | 'year';
 
-export function AttendanceCalendarSection({
-  overview,
-  month,
-  scope,
-  selectedDate,
-  canGoNext,
-  onScopeChange,
-  onMonthChange,
-  onSelect,
-  onPrevMonth,
-  onNextMonth,
-}: {
-  overview: MyAttendanceOverviewV2;
-  month: string;
-  scope: CalendarScope;
-  selectedDate: string | null;
-  canGoNext: boolean;
-  onScopeChange: (scope: CalendarScope) => void;
-  onMonthChange: (month: string) => void;
-  onSelect: (date: string) => void;
-  onPrevMonth: () => void;
-  onNextMonth: () => void;
-}) {
-  const [filter, setFilter] = useState<string | null>(null);
-  const financialYear = usableFinancialYear(overview.financialYear);
+/**
+ * The financial-year view's data. Used by the calendar box and the page hero (year totals);
+ * both share one cached request.
+ */
+export function useAnnualAttendance(overview: MyAttendanceOverviewV2 | undefined, scope: CalendarScope) {
+  const financialYear = usableFinancialYear(overview?.financialYear);
   const effectiveScope: CalendarScope = financialYear ? scope : 'month';
   const annual = useQuery({
     queryKey: ['my-attendance-v2-fiscal-year', financialYear?.label ?? 'unavailable'],
@@ -60,99 +27,47 @@ export function AttendanceCalendarSection({
     staleTime: 60_000,
     retry: false,
   });
-  const annualBalance = useQuery({
-    queryKey: ['my-leave-balance', 'ANNUAL'],
-    queryFn: () => getMyLeaveBalance('ANNUAL'),
-    staleTime: 300_000,
-    retry: false,
-  });
-  const compOff = useQuery({
-    queryKey: ['my-comp-off'],
-    queryFn: getMyCompOffCredits,
-    staleTime: 300_000,
-    retry: false,
-  });
-  const summary = effectiveScope === 'month' ? overview.month.summary : annual.data?.summary;
+  return { financialYear, effectiveScope, annual };
+}
+
+export function AttendanceCalendarSection({
+  overview,
+  month,
+  scope,
+  selectedDate,
+  filter,
+  onFilterChange,
+  onScopeChange,
+  onMonthChange,
+  onSelect,
+}: {
+  overview: MyAttendanceOverviewV2;
+  month: string;
+  scope: CalendarScope;
+  selectedDate: string | null;
+  filter: string | null;
+  onFilterChange: (filter: string | null) => void;
+  onScopeChange: (scope: CalendarScope) => void;
+  onMonthChange: (month: string) => void;
+  onSelect: (date: string) => void;
+}) {
+  const { financialYear, effectiveScope, annual } = useAnnualAttendance(overview, scope);
   const currentMonth = overview.today.date.slice(0, 7);
 
   return (
-    <section className={s.calendarSection} aria-labelledby="attendance-calendar-title">
-      <header className={s.calendarSectionHeader}>
-        <div>
-          <span className={s.sectionKicker}>Your recorded days</span>
-          <h2 id="attendance-calendar-title">Attendance Calendar</h2>
-        </div>
-        <div className={s.scopeTabs} aria-label="Attendance period">
-          <button aria-pressed={effectiveScope === 'month'} onClick={() => onScopeChange('month')}>Month</button>
-          <button aria-pressed={effectiveScope === 'year'} disabled={!financialYear} onClick={() => onScopeChange('year')}>Year</button>
-        </div>
-      </header>
-
-      <div className={s.leaveBalanceKpis} aria-label="Leave balances">
-        <div className={s.leaveBalanceLabel}>
-          <span><Plane aria-hidden="true" /></span>
-          <div><strong>Leave balance</strong><small>Available now</small></div>
-        </div>
-        <LeaveBalanceKpi
-          label="Annual leave"
-          value={annualBalance.data?.balance}
-          loading={annualBalance.isPending}
-          unavailable={annualBalance.isError}
-        />
-        <LeaveBalanceKpi
-          label="Comp off"
-          value={compOff.data?.length}
-          loading={compOff.isPending}
-          unavailable={compOff.isError}
-        />
-      </div>
-
-      <div className={s.calendarToolbar}>
+    <section className={`${s.box} ${s.calendarBox}`} aria-labelledby="attendance-calendar-title">
+      <h2 id="attendance-calendar-title" className={s.boxTitle}>Attendance calendar</h2>
+      <div className={s.calendarControls}>
         {effectiveScope === 'month' ? (
-          <>
-            <h3>{monthLabel(overview.month.year, overview.month.month)}</h3>
-            <div className={s.monthControls}>
-              <button type="button" onClick={onPrevMonth} aria-label="Previous month"><ChevronLeft /></button>
-              <label className={s.monthPicker}>
-                <CalendarDays aria-hidden="true" />
-                <span>{monthLabel(overview.month.year, overview.month.month)}</span>
-                <ChevronDown aria-hidden="true" />
-                <input
-                  type="month"
-                  aria-label="Select attendance month"
-                  value={month}
-                  max={currentMonth}
-                  onChange={event => event.target.value && onMonthChange(event.target.value)}
-                />
-              </label>
-              <button type="button" onClick={onNextMonth} disabled={!canGoNext} aria-label="Next month"><ChevronRight /></button>
-            </div>
-          </>
+          <MonthPicker selected={month} maxMonth={currentMonth} onSelect={onMonthChange} />
         ) : (
-          <>
-            <h3>{financialYearTitle(financialYear!)}</h3>
-            <div className={s.monthControls} aria-label="Financial year navigation">
-              <button type="button" aria-label="Previous financial year" onClick={() => {
-                const target = adjacentFinancialYearMonth(financialYear!, -1, overview.today.date);
-                if (target) onMonthChange(target);
-              }}><ChevronLeft /></button>
-              <span className={s.yearPicker}>{financialYearTitle(financialYear!)}</span>
-              <button type="button" aria-label="Next financial year" disabled={adjacentFinancialYearMonth(financialYear!, 1, overview.today.date) === null} onClick={() => {
-                const target = adjacentFinancialYearMonth(financialYear!, 1, overview.today.date);
-                if (target) onMonthChange(target);
-              }}><ChevronRight /></button>
-            </div>
-          </>
+          <FinancialYearPicker financialYear={financialYear!} today={overview.today.date} onSelect={onMonthChange} />
         )}
+        <div className={s.segmented} role="group" aria-label="Attendance period">
+          <button type="button" aria-pressed={effectiveScope === 'month'} onClick={() => onScopeChange('month')}>Month</button>
+          <button type="button" aria-pressed={effectiveScope === 'year'} disabled={!financialYear} onClick={() => onScopeChange('year')}>Year</button>
+        </div>
       </div>
-
-      <CompactSummary
-        summary={summary}
-        loading={effectiveScope === 'year' && annual.isPending}
-        activeFilter={filter}
-        interactive={effectiveScope === 'month'}
-        onFilter={value => setFilter(filter === value ? null : value)}
-      />
 
       {effectiveScope === 'month' ? (
         <MonthCalendar
@@ -161,50 +76,53 @@ export function AttendanceCalendarSection({
           days={overview.month.days}
           selectedDate={selectedDate}
           filter={filter}
-          onFilterChange={setFilter}
+          onFilterChange={onFilterChange}
           onSelect={onSelect}
         />
       ) : annual.isPending ? (
-        <div className={s.yearLoading}>Loading the financial year…</div>
+        <div className={s.yearGrid} aria-label="Loading the financial year" aria-busy="true">
+          {Array.from({ length: 12 }, (_, index) => <div key={index} className={`${s.skeleton} ${s.yearSkeleton}`} aria-hidden="true" />)}
+        </div>
       ) : annual.isError ? (
-        <div className={s.yearError} role="alert">
+        <div className={s.inlineError} role="alert">
           <AlertCircle aria-hidden="true" />
           <span>The financial-year view could not be loaded.</span>
-          <button onClick={() => annual.refetch()}>Try again</button>
+          <button type="button" className={s.outlineButton} onClick={() => annual.refetch()}><RefreshCw aria-hidden="true" />Try again</button>
         </div>
       ) : annual.data ? (
         <div className={s.yearGrid} aria-label={`Financial year ${annual.data.financialYear.label}`}>
           {annual.data.months.map(period => {
             const key = `${period.year}-${String(period.month).padStart(2, '0')}`;
             const upcoming = key > currentMonth;
+            const { summary } = period;
             return (
               <button
                 key={key}
                 type="button"
                 className={s.yearCard}
+                data-upcoming={upcoming || undefined}
                 onClick={() => {
                   onMonthChange(key);
                   onScopeChange('month');
                 }}
               >
                 <span className={s.yearCardHeading}>
-                  <strong>{monthLabel(period.year, period.month).split(' ')[0]}</strong>
-                  <small>{upcoming ? 'Upcoming' : `${period.summary.recordedDays} recorded`}</small>
+                  <strong>{monthLabel(period.year, period.month).replace(/^(\w{3})\w*/, '$1')}</strong>
+                  <small>{upcoming ? 'Upcoming' : `${summary.recordedDays} recorded`}</small>
                 </span>
                 {upcoming ? (
                   <span className={s.upcomingMonth}>Attendance not evaluated</span>
                 ) : (
                   <>
                     <span className={s.yearCardNumbers}>
-                      <span><b>{period.summary.present}</b> Present</span>
-                      <span><b>{period.summary.leave}</b> Leave</span>
-                      <span><b>{period.summary.needsReview}</b> Review</span>
+                      <span><b data-tone="present">{summary.present}</b> Present</span>
+                      <span><b data-tone="leave">{summary.leave}</b> Leave</span>
+                      <span><b data-tone="review">{summary.needsReview}</b> Review</span>
                     </span>
                     <span className={s.yearDistribution} aria-hidden="true">
-                      <i style={{ flex: period.summary.present, background: '#16A34A' }} />
-                      <i style={{ flex: period.summary.halfDay, background: '#9333EA' }} />
-                      <i style={{ flex: period.summary.leave + period.summary.lwp, background: '#0284C7' }} />
-                      <i style={{ flex: period.summary.absent, background: '#DC2626' }} />
+                      <i data-tone="present" style={{ flex: summary.present }} />
+                      <i data-tone="leave" style={{ flex: summary.leave }} />
+                      <i data-tone="review" style={{ flex: summary.needsReview }} />
                     </span>
                   </>
                 )}
@@ -217,75 +135,131 @@ export function AttendanceCalendarSection({
   );
 }
 
-const SUMMARY_ITEMS = [
-  { key: 'present', label: 'Present', tone: 'present', filter: 'Present' },
-  { key: 'late', label: 'Late flags', tone: 'late', filter: 'Late / Short' },
-  { key: 'halfDay', label: 'Half day', tone: 'half', filter: 'Half day' },
-  { key: 'leave', label: 'Paid leave taken', tone: 'leave', filter: 'Approved leave' },
-  { key: 'lwp', label: 'Unpaid leave', tone: 'unpaid', filter: 'Unpaid leave' },
-  { key: 'absent', label: 'Absent', tone: 'absent', filter: 'Absent' },
-  { key: 'holiday', label: 'Holidays', tone: 'holiday', filter: 'Holiday' },
-  { key: 'needsReview', label: 'Needs review', tone: 'review', filter: 'Needs review' },
-] as const;
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function CompactSummary({
-  summary,
-  loading,
-  activeFilter,
-  interactive,
-  onFilter,
-}: {
-  summary?: AttendanceSummaryV2;
-  loading: boolean;
-  activeFilter: string | null;
-  interactive: boolean;
-  onFilter: (filter: string) => void;
-}) {
+/** Closes the picker on Escape or a click outside it. */
+function usePopover() {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    const onDown = (event: MouseEvent) => {
+      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onDown);
+    };
+  }, [open]);
+  return { ref, open, setOpen };
+}
+
+/** Home's "MONTH November 2026 ⌄" picker, a size up. Months after the current one are off. */
+function MonthPicker({ selected, maxMonth, onSelect }: { selected: string; maxMonth: string; onSelect: (month: string) => void }) {
+  const { ref, open, setOpen } = usePopover();
+  const [visibleYear, setVisibleYear] = useState(() => Number(selected.slice(0, 4)));
+  const maxYear = Number(maxMonth.slice(0, 4));
+  useEffect(() => { if (open) setVisibleYear(Number(selected.slice(0, 4))); }, [open, selected]);
+
   return (
-    <div className={s.compactSummary} aria-label="Attendance summary" aria-busy={loading}>
-      {SUMMARY_ITEMS.map(item => {
-        const value = summary?.[item.key];
-        const content = (
-          <>
-            <span className={s.summaryDot} data-tone={item.tone} aria-hidden="true" />
-            <span><small>{item.label}</small><strong>{loading || value === undefined ? '—' : value}</strong></span>
-          </>
-        );
-        return interactive ? (
-          <button
-            key={item.key}
-            type="button"
-            className={s.summaryItem}
-            data-tone={item.tone}
-            data-zero={value === 0}
-            aria-pressed={activeFilter === item.filter}
-            onClick={() => onFilter(item.filter)}
-          >{content}</button>
-        ) : (
-          <div key={item.key} className={s.summaryItem} data-tone={item.tone} data-zero={value === 0}>{content}</div>
-        );
-      })}
+    <div ref={ref} className={s.pickerWrap}>
+      <button
+        type="button"
+        className={s.picker}
+        onClick={() => setOpen(value => !value)}
+        aria-label="Select attendance month"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+      >
+        <span className={s.pickerLabel}>Month</span>
+        <span className={s.pickerValue}>{monthLabel(Number(selected.slice(0, 4)), Number(selected.slice(5, 7)))}</span>
+        <ChevronDown aria-hidden="true" />
+      </button>
+      {open && (
+        <div className={s.pickerPopover} role="dialog" aria-label="Choose month">
+          <div className={s.pickerHead}>
+            <button type="button" onClick={() => setVisibleYear(year => year - 1)} aria-label="Previous year"><ChevronLeft aria-hidden="true" /></button>
+            <strong>{visibleYear}</strong>
+            <button type="button" onClick={() => setVisibleYear(year => year + 1)} disabled={visibleYear >= maxYear} aria-label="Next year"><ChevronRight aria-hidden="true" /></button>
+          </div>
+          <div className={s.pickerGrid}>
+            {MONTH_NAMES.map((name, index) => {
+              const value = `${visibleYear}-${String(index + 1).padStart(2, '0')}`;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  disabled={value > maxMonth}
+                  aria-pressed={value === selected}
+                  data-current={value === maxMonth || undefined}
+                  onClick={() => { onSelect(value); setOpen(false); }}
+                >{name}</button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function LeaveBalanceKpi({
-  label,
-  value,
-  loading,
-  unavailable,
-}: {
-  label: string;
-  value?: number;
-  loading: boolean;
-  unavailable: boolean;
+/**
+ * Year mode: the same picker shows the financial year. It lists six years at a time (the
+ * arrows page back); a year that has not started yet is off, as the old › arrow was.
+ */
+function FinancialYearPicker({ financialYear, today, onSelect }: {
+  financialYear: FinancialYearShape;
+  today: string;
+  onSelect: (month: string) => void;
 }) {
-  const known = Number.isFinite(value);
+  const { ref, open, setOpen } = usePopover();
+  const startMonth = financialYear.startMonth;
+  const currentStart = Number(today.slice(5, 7)) >= startMonth ? Number(today.slice(0, 4)) : Number(today.slice(0, 4)) - 1;
+  const [pageEnd, setPageEnd] = useState(currentStart);
+  useEffect(() => {
+    if (open) setPageEnd(financialYear.startYear > currentStart - 6 ? currentStart : financialYear.startYear);
+  }, [open, financialYear.startYear, currentStart]);
+  const years = Array.from({ length: 6 }, (_, index) => pageEnd - 5 + index);
+  const span = financialYear.endYear - financialYear.startYear;
+
   return (
-    <div className={s.leaveBalanceKpi} data-unavailable={unavailable || undefined}>
-      <small>{label}</small>
-      <strong>{loading || unavailable || !known ? '—' : value}</strong>
-      <span>{unavailable ? 'Unavailable' : loading ? 'Loading' : known ? 'days' : 'Not recorded'}</span>
+    <div ref={ref} className={s.pickerWrap}>
+      <button
+        type="button"
+        className={s.picker}
+        onClick={() => setOpen(value => !value)}
+        aria-label="Select financial year"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+      >
+        <span className={s.pickerLabel}>Year</span>
+        <span className={s.pickerValue}>{financialYearTitle(financialYear)}</span>
+        <ChevronDown aria-hidden="true" />
+      </button>
+      {open && (
+        <div className={s.pickerPopover} role="dialog" aria-label="Choose financial year">
+          <div className={s.pickerHead}>
+            <button type="button" onClick={() => setPageEnd(year => year - 6)} aria-label="Earlier financial years"><ChevronLeft aria-hidden="true" /></button>
+            <strong>{`${years[0]}–${years[5] + span}`}</strong>
+            <button type="button" onClick={() => setPageEnd(year => year + 6)} disabled={pageEnd >= currentStart} aria-label="Later financial years"><ChevronRight aria-hidden="true" /></button>
+          </div>
+          <div className={`${s.pickerGrid} ${s.pickerGridWide}`}>
+            {years.map(year => (
+              <button
+                key={year}
+                type="button"
+                disabled={year > currentStart}
+                aria-pressed={year === financialYear.startYear}
+                data-current={year === currentStart || undefined}
+                onClick={() => { onSelect(`${year}-${String(startMonth).padStart(2, '0')}`); setOpen(false); }}
+              >{financialYearTitle({ startYear: year, endYear: year + span })}</button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

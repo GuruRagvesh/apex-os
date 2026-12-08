@@ -279,6 +279,24 @@ describe('requests and movements', () => {
     // The rows with a button first.
     expect(d.requests.slice(0, 3).map((r) => r.code).sort()).toEqual(['AR-T1', 'AR-T2', 'AR-W']);
   });
+  it('waiting for the manager (Block 7 item 8): no HR button yet, not counted as waiting for HR, says who', () => {
+    const base = { employeeId: 'p1', employeeName: 'Asha', department: null, items: 'Laptop', reason: 'x', raisedOn: '2026-12-01', ticketId: 't', status: 'SUBMITTED', decision: null };
+    const d = computeRequests(WORLD, {
+      can: CAN,
+      filters: {},
+      requests: [
+        { ...base, id: 'm1', code: 'AR-M1', kind: 'ASSET_REQUEST', waitingForManager: 'Mira Testname' },
+        { ...base, id: 'm2', code: 'AR-M2', kind: 'ASSET_REPLACEMENT', waitingForManager: null },
+        { ...base, id: 'r1', code: 'AR-R1', kind: 'ASSET_REPAIR' },
+      ],
+      forms: [],
+    });
+    const by = new Map(d.requests.map((r) => [r.code, r]));
+    expect(by.get('AR-M1')).toMatchObject({ next: null, open: true, waitingForManager: 'Mira Testname' });
+    expect(by.get('AR-M2')).toMatchObject({ next: 'decide', waitingForManager: null });
+    expect(by.get('AR-R1')).toMatchObject({ kindLabel: 'Repair or damage', next: 'decide' });
+    expect(d.counts.waiting).toBe(2);
+  });
   it('department filter on requests', () => {
     const d2 = computeRequests(WORLD, { can: CAN, filters: { departmentId: 'd2' }, requests: [{ id: 'q1', code: 'AR-1', kind: 'NEW', employeeId: 'p1', employeeName: 'Asha', department: null, items: 'Laptop', reason: 'x', raisedOn: '2026-11-28', status: 'SUBMITTED', decision: null, ticketId: 't1' }], forms: [] });
     expect(d2.requests).toHaveLength(0);

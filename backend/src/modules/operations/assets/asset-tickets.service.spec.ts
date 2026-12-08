@@ -1,4 +1,13 @@
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import 'reflect-metadata';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
+import { AssetTicketsController } from './asset-tickets.controller';
+import { AssetMailService } from './asset-mail.service';
+import { ManagerDecisionDto } from './dto/asset-manager-decision.dto';
+import { NO_MANAGER_REMARK } from './asset-ticket-rules';
 import { AssetTicketsService } from './asset-tickets.service';
 
 const HR = { id: 'hr-1', name: 'Hema Testname', email: 'hr@example.test', departmentId: 'dept-hr', role: { name: 'ADMIN' } };
@@ -28,8 +37,9 @@ function setup() {
   const assets: any = {
     listUserAllocations: jest.fn().mockResolvedValue([{ id: 'al-1', returned: false, remarks: null, conditionAtIssue: 'Good', accessories: null, asset: { id: 'a1', assetCode: 'L-36', status: 'ALLOCATED', brandModel: 'Lenovo', assetType: { name: 'Laptop' } } }]),
     companyToday: jest.fn().mockReturnValue('2026-12-08'),
+    assertCanReadPersonAssets: jest.fn().mockResolvedValue(undefined), // the read check (HR, admins or the person) is tested in profile-assets-hr-read.spec
   };
-  const mail: any = { handlers: jest.fn().mockResolvedValue([HR]), ticketRaised: jest.fn().mockResolvedValue(undefined) };
+  const mail: any = { handlers: jest.fn().mockResolvedValue([HR]), ticketRaised: jest.fn().mockResolvedValue(undefined), managerFor: jest.fn().mockResolvedValue(null) };
   const notifications: any = { sendNotification: jest.fn().mockResolvedValue({}) };
   prisma.user.findUnique.mockImplementation(({ where }: any) => Promise.resolve(where.id === 'hr-1' ? HR : { id: 'emp-1', name: 'Shama ', departmentId: 'dept-ai', department: { name: 'AI and R&D' }, workLocation: 'Pune HQ', reportingManager: null, isActive: true }));
   return { prisma, tickets, assets, mail, notifications, service: new AssetTicketsService(prisma, tickets, assets, mail, notifications) };
@@ -40,7 +50,7 @@ describe('AssetTicketsService.create', () => {
     const { service, tickets, prisma, mail } = setup();
     const result = await service.create(EMPLOYEE, { kind: 'NEW', title: 'Joining kit', items: [{ assetType: 'Laptop' }, { assetType: 'Mouse', quantity: 2 }] });
 
-    expect(result).toEqual({ ticketId: 't-1', ticketCode: 'TKT-101', requestId: 'req-1' });
+    expect(result).toEqual({ ticketId: 't-1', ticketCode: 'TKT-101', requestId: 'req-1', nextStep: 'HR' });
     const [ticketData, creatorId] = tickets.create.mock.calls[0];
     expect(creatorId).toBe('emp-1');
     expect(ticketData).toMatchObject({ type: 'HELP', category: 'HR', title: 'Joining kit', departmentId: 'dept-ai', targetDepartmentId: 'dept-hr', assignedToId: 'hr-1', assigneeIds: ['hr-1'] });
@@ -86,7 +96,7 @@ describe('AssetTicketsService.decide', () => {
     await service.decide(HR, 'req-1', { decision: 'PARTIAL', given: [true, false], reason: 'NOT_IN_STOCK', note: 'Monitor' });
 
     const data = prisma.assetRequest.updateMany.mock.calls[0][0].data;
-    expect(prisma.assetRequest.updateMany.mock.calls[0][0].where).toEqual({ id: 'req-1', decision: null, cancelledAt: null });
+    expect(prisma.assetRequest.updateMany.mock.calls[0][0].where).toEqual({ id: 'req-1', decision: null, cancelledAt: null, OR: [{ managerId: null }, { managerDecision: 'APPROVED' }] });
     expect(data).toMatchObject({ decision: 'PARTIAL', status: 'PARTIALLY_ACCEPTED', decisionNote: 'Not in stock: Monitor', decidedById: 'hr-1' });
     expect(data.requestedItems.map((item: any) => item.given)).toEqual([true, false]);
     expect(tickets.update).not.toHaveBeenCalled();
@@ -271,7 +281,7 @@ describe('AssetTicketsService.cancel', () => {
     prisma.ticket.findUnique.mockResolvedValue({ status: 'OPEN', createdById: 'emp-1', assignedToId: 'hr-1' });
     const out = await service.cancel(EMPLOYEE, 'req-1', { reason: ' Got one from my team ' });
     const call = prisma.assetRequest.updateMany.mock.calls[0][0];
-    expect(call.where).toEqual({ id: 'req-1', decision: null, cancelledAt: null });
+    expect(call.where).toEqual({ id: 'req-1', decision: null, cancelledAt: null, OR: [{ managerDecision: null }, { managerDecision: 'APPROVED' }] });
     expect(call.data).toMatchObject({ cancelledById: 'emp-1', cancelReason: 'Got one from my team', status: 'CANCELLED' });
     expect(call.data.cancelledAt).toBeInstanceOf(Date);
     expect(prisma.ticket.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 't-1' }, data: expect.objectContaining({ status: 'CLOSED' }) }));
@@ -502,5 +512,208 @@ describe('AssetTicketsService: repair or damage and needed by (Block 7 item 5)',
     expect(prisma.assetRequest.updateMany).toHaveBeenCalledWith({ where: { id: 'req-1', status: { not: 'COMPLETED' } }, data: { status: 'COMPLETED' } });
     expect(prisma.ticket.update.mock.calls[0][0].data.status).toBe('DONE');
     expect(notifications.sendNotification).toHaveBeenCalledWith('emp-1', 'assetForm', expect.objectContaining({ message: 'Approved. HR will arrange the repair.' }));
+  });
+});
+
+describe('manager step (Block 7 item 8)', () => {
+  const MANAGER = { id: 'mgr-1', name: 'Mira Testname', role: { name: 'MANAGER' } };
+  const waiting = {
+    id: 'req-1', ticketId: 't-1', requestCode: 'TKT-101', requestType: 'ASSET_REQUEST', employeeId: 'emp-1', employeeName: 'Asha Testname',
+    decision: null, cancelledAt: null, status: 'SUBMITTED', adminRemark: null, createdAt: new Date('2026-12-08T05:00:00Z'), decidedAt: null,
+    managerId: 'mgr-1', managerName: 'Mira Testname', managerDecision: null, managerDecidedAt: null, managerNote: null,
+    requestedItems: [{ assetType: 'Laptop', quantity: 1 }],
+  };
+  const withManager = () => {
+    const s = setup();
+    s.prisma.ticket.findUnique.mockResolvedValue({ status: 'OPEN', createdById: 'emp-1', assignedToId: 'hr-1' });
+    const people = s.prisma.user.findUnique.getMockImplementation();
+    s.prisma.user.findUnique.mockImplementation((args: any) => (args.where.id === 'mgr-1' ? Promise.resolve({ id: 'mgr-1', name: 'Mira Testname' }) : people(args)));
+    return s;
+  };
+
+  describe('at submit', () => {
+    it('manager-step kinds store the manager (id and name) and tell the manager', async () => {
+      const { service, prisma, mail, notifications } = withManager();
+      mail.managerFor.mockResolvedValue({ id: 'mgr-1', name: 'Mira Testname' });
+      expect(await service.create(EMPLOYEE, { kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }] })).toMatchObject({ nextStep: 'MANAGER' });
+      expect(mail.managerFor).toHaveBeenCalledWith('emp-1');
+      expect(prisma.assetRequest.create.mock.calls[0][0].data).toMatchObject({ managerId: 'mgr-1', managerName: 'Mira Testname', managerRemark: null });
+      expect(notifications.sendNotification).toHaveBeenCalledWith('mgr-1', 'assetForm', expect.objectContaining({ dedupeKey: 'asset-ticket-manager:req-1', link: '/my-assets?tab=waiting' }));
+    });
+
+    it('no usable manager (none, the requester, or inactive: managerFor gives null): straight to HR, recorded on the request', async () => {
+      const { service, prisma, notifications } = withManager();
+      prisma.user.findFirst.mockResolvedValue({ id: 'u-9', name: 'Person One' });
+      await service.create(EMPLOYEE, { kind: 'TRANSFER', title: 'Give', items: [{ assetId: 'a1' }], transferToUserId: 'u-9' });
+      expect(prisma.assetRequest.create.mock.calls[0][0].data).toMatchObject({ managerId: null, managerRemark: NO_MANAGER_REMARK });
+      expect(notifications.sendNotification).not.toHaveBeenCalled();
+    });
+
+    it('HR-only kinds (return, repair, lost) never look up a manager', async () => {
+      const { service, prisma, mail } = withManager();
+      await service.create(EMPLOYEE, { kind: 'REPAIR', title: 'Fix', items: [{ assetId: 'a1', problem: 'Screen' }] });
+      expect(mail.managerFor).not.toHaveBeenCalled();
+      expect(prisma.assetRequest.create.mock.calls[0][0].data).toMatchObject({ managerId: null, managerRemark: null });
+    });
+  });
+
+  describe('POST /asset-tickets/:id/manager-decision', () => {
+    it('404 when the request does not exist', async () => {
+      const { service, prisma } = withManager();
+      prisma.assetRequest.findUnique.mockResolvedValue(null);
+      await expect(service.managerDecision(MANAGER, 'nope', { decision: 'APPROVED' })).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('403 for anyone but the stored manager: the requester, HR and admins included; nothing written', async () => {
+      const { service, prisma } = withManager();
+      prisma.assetRequest.findUnique.mockResolvedValue(waiting);
+      for (const who of [EMPLOYEE, HR, { id: 'mgr-2', role: { name: 'MANAGER' } }, {}]) {
+        await expect(service.managerDecision(who, 'req-1', { decision: 'APPROVED' })).rejects.toBeInstanceOf(ForbiddenException);
+      }
+      expect(prisma.assetRequest.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('409 for a second decision, a cancelled request, an HR-decided one, or a kind without the manager step', async () => {
+      const { service, prisma } = withManager();
+      for (const over of [{ managerDecision: 'APPROVED' }, { cancelledAt: new Date() }, { decision: 'ACCEPTED' }, { status: 'REJECTED' }, { requestType: 'ASSET_RETURN' }]) {
+        prisma.assetRequest.findUnique.mockResolvedValue({ ...waiting, ...over });
+        await expect(service.managerDecision(MANAGER, 'req-1', { decision: 'APPROVED' })).rejects.toBeInstanceOf(ConflictException);
+      }
+      expect(prisma.assetRequest.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('409 when another decision or a cancel wins the race (the claim matches nothing)', async () => {
+      const { service, prisma } = withManager();
+      prisma.assetRequest.findUnique.mockResolvedValue(waiting);
+      prisma.assetRequest.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.managerDecision(MANAGER, 'req-1', { decision: 'APPROVED' })).rejects.toBeInstanceOf(ConflictException);
+      expect(prisma.ticketHistory.create).not.toHaveBeenCalled();
+    });
+
+    it('approve: claimed once, logged, the employee and HR told; it is with HR now', async () => {
+      const { service, prisma, notifications } = withManager();
+      prisma.assetRequest.findUnique.mockResolvedValue(waiting);
+      await service.managerDecision(MANAGER, 'req-1', { decision: 'APPROVED', note: 'Fine by me' });
+      const claim = prisma.assetRequest.updateMany.mock.calls[0][0];
+      expect(claim.where).toEqual({ id: 'req-1', managerId: 'mgr-1', managerDecision: null, decision: null, cancelledAt: null, status: 'SUBMITTED' });
+      expect(claim.data).toMatchObject({ managerDecision: 'APPROVED', managerNote: 'Fine by me', managerName: 'Mira Testname' });
+      expect(claim.data.managerDecidedAt).toBeInstanceOf(Date);
+      expect(claim.data.status).toBeUndefined();
+      expect(prisma.ticketHistory.create).toHaveBeenCalledWith({ data: { ticketId: 't-1', field: 'managerDecision', oldValue: null, newValue: 'APPROVED', changedById: 'mgr-1' } });
+      expect(prisma.assetAuditEvent.create.mock.calls[0][0].data).toMatchObject({ actorId: 'mgr-1', entityType: 'REQUEST', entityId: 'req-1', action: 'MANAGER_APPROVED', after: { managerDecision: 'APPROVED', managerNote: 'Fine by me' } });
+      expect(prisma.ticket.update).not.toHaveBeenCalled();
+      expect(notifications.sendNotification).toHaveBeenCalledWith('emp-1', 'assetForm', expect.objectContaining({ dedupeKey: 'asset-ticket-manager-decided:req-1' }));
+      expect(notifications.sendNotification).toHaveBeenCalledWith('hr-1', 'assetForm', expect.objectContaining({ dedupeKey: 'asset-ticket-manager-approved:req-1:hr-1' }));
+      expect(notifications.sendNotification.mock.calls.map((c: any[]) => c[0])).not.toContain('mgr-1');
+    });
+
+    it('reject: the request ends as Not approved with the note, the ticket closes, the employee is told', async () => {
+      const { service, prisma, notifications } = withManager();
+      prisma.assetRequest.findUnique.mockResolvedValue(waiting);
+      await service.managerDecision(MANAGER, 'req-1', { decision: 'REJECTED', note: 'Use the spare one' });
+      expect(prisma.assetRequest.updateMany.mock.calls[0][0].data).toMatchObject({ managerDecision: 'REJECTED', managerNote: 'Use the spare one', status: 'REJECTED' });
+      expect(prisma.ticket.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 't-1' }, data: expect.objectContaining({ status: 'CLOSED' }) }));
+      expect(notifications.sendNotification).toHaveBeenCalledWith('emp-1', 'assetForm', expect.objectContaining({ message: expect.stringContaining('Use the spare one') }));
+    });
+  });
+
+  describe('HR and the employee around the manager step', () => {
+    it('HR deciding before the manager gets 409 and writes nothing; also after the manager said no', async () => {
+      const { service, prisma } = withManager();
+      prisma.assetRequest.findUnique.mockResolvedValue(waiting);
+      await expect(service.decide(HR, 'req-1', { decision: 'ACCEPTED' })).rejects.toThrow(/manager/);
+      await expect(service.decide(HR, 'req-1', { decision: 'ACCEPTED' })).rejects.toBeInstanceOf(ConflictException);
+      prisma.assetRequest.findUnique.mockResolvedValue({ ...waiting, managerDecision: 'REJECTED', status: 'REJECTED' });
+      await expect(service.decide(HR, 'req-1', { decision: 'ACCEPTED' })).rejects.toBeInstanceOf(ConflictException);
+      expect(prisma.assetRequest.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('HR decides once the manager approved; the claim refuses a request the manager has not approved', async () => {
+      const { service, prisma } = withManager();
+      prisma.assetRequest.findUnique.mockResolvedValue({ ...waiting, managerDecision: 'APPROVED' });
+      await service.decide(HR, 'req-1', { decision: 'ACCEPTED' });
+      expect(prisma.assetRequest.updateMany.mock.calls[0][0].where).toEqual({ id: 'req-1', decision: null, cancelledAt: null, OR: [{ managerId: null }, { managerDecision: 'APPROVED' }] });
+    });
+
+    it('the employee can still cancel while it waits for the manager, and the manager is told too', async () => {
+      const { service, prisma, notifications } = withManager();
+      prisma.assetRequest.findUnique.mockResolvedValue(waiting);
+      await service.cancel(EMPLOYEE, 'req-1', { reason: 'Got one' });
+      expect(prisma.assetRequest.updateMany.mock.calls[0][0].where).toEqual({ id: 'req-1', decision: null, cancelledAt: null, OR: [{ managerDecision: null }, { managerDecision: 'APPROVED' }] });
+      expect(notifications.sendNotification.mock.calls.map((c: any[]) => c[0])).toEqual(expect.arrayContaining(['hr-1', 'mgr-1']));
+    });
+
+    it('a request the manager did not approve cannot be cancelled (409)', async () => {
+      const { service, prisma } = withManager();
+      prisma.assetRequest.findUnique.mockResolvedValue({ ...waiting, managerDecision: 'REJECTED', status: 'REJECTED' });
+      await expect(service.cancel(EMPLOYEE, 'req-1', { reason: 'x' })).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('forTicket: only the stored manager may decide; HR may not while it waits', async () => {
+      const { service, prisma, mail } = withManager();
+      prisma.assetRequest.findUnique.mockResolvedValue(waiting);
+      mail.handlers.mockResolvedValue([HR]);
+      expect(await service.forTicket(MANAGER, 't-1')).toMatchObject({ canManagerDecide: true, canDecide: false, canCancel: false, manager: { name: 'Mira Testname', decision: null, skipped: false } });
+      expect(await service.forTicket(HR, 't-1')).toMatchObject({ canManagerDecide: false, canDecide: false });
+      expect(await service.forTicket(EMPLOYEE, 't-1')).toMatchObject({ canManagerDecide: false, canCancel: true });
+    });
+
+    it('GET manager-pending: only requests waiting for me (the id comes from the token, never the client)', async () => {
+      const { service, prisma } = withManager();
+      prisma.assetRequest.findMany = jest.fn().mockResolvedValue([{ ...waiting, requiredByDate: null, transferToUserId: null, reason: 'Why: Work needs it' }]);
+      const rows = await service.managerPending(MANAGER);
+      expect(prisma.assetRequest.findMany.mock.calls[0][0].where).toEqual({ managerId: 'mgr-1', managerDecision: null, decision: null, cancelledAt: null, status: 'SUBMITTED', ticketId: { not: null } });
+      expect(rows).toEqual([expect.objectContaining({ id: 'req-1', ticketId: 't-1', code: 'TKT-101', kindLabel: 'New asset', requester: 'Asha Testname', items: ['Laptop'] })]);
+      await expect(service.managerPending({})).resolves.toEqual([]);
+    });
+
+    it('HR reminders skip requests still waiting for the manager', async () => {
+      const { service, prisma, mail } = withManager();
+      mail.canSend = true;
+      mail.hrReminder = jest.fn().mockResolvedValue(true);
+      prisma.assetRequest.findMany = jest.fn().mockResolvedValue([{ ...waiting, createdAt: new Date('2026-11-18T05:00:00Z'), hrReminderCount: 0, hrLastReminderAt: null }]);
+      prisma.ticket.findMany = jest.fn().mockResolvedValue([]);
+      expect(await service.sendHrReminders(new Date('2026-11-20T04:30:00Z'))).toEqual({ emails: 0, tickets: 0 });
+      expect(prisma.assetRequest.findMany.mock.calls[0][0].where.OR).toEqual([{ managerId: null }, { managerDecision: 'APPROVED' }]);
+    });
+  });
+
+  describe('who the manager is (AssetMailService.managerFor)', () => {
+    const mailWith = (chain: any[], users: Record<string, any>) => {
+      const prisma: any = {
+        user: {
+          findUnique: jest.fn().mockResolvedValue({ reportingManager: null, departmentId: null }),
+          findFirst: jest.fn(({ where }: any) => Promise.resolve(where.id && users[where.id] && users[where.id].isActive === where.isActive ? users[where.id] : null)),
+        },
+        managerDeptAccess: { findFirst: jest.fn().mockResolvedValue(null) },
+      };
+      const hierarchy: any = { resolveApproverChainFor: jest.fn().mockResolvedValue(chain) };
+      return new AssetMailService(prisma, {} as any, hierarchy, { get: () => undefined } as any);
+    };
+    it('the MANAGER tier of the reporting hierarchy (the chain leave approval uses), never the team lead', async () => {
+      const mail = mailWith([{ id: 'tl-1', name: 'Tara', tier: 'TEAM_LEAD' }, { id: 'mgr-1', name: 'Mira', tier: 'MANAGER' }], { 'mgr-1': { id: 'mgr-1', name: ' Mira Testname ', isActive: true } });
+      expect(await mail.managerFor('emp-1')).toEqual({ id: 'mgr-1', name: 'Mira Testname' });
+    });
+    it('null when there is none, it is the requester, or the person is inactive', async () => {
+      expect(await mailWith([], {}).managerFor('emp-1')).toBeNull();
+      expect(await mailWith([{ id: 'emp-1', name: 'Me', tier: 'MANAGER' }], { 'emp-1': { id: 'emp-1', name: 'Me', isActive: true } }).managerFor('emp-1')).toBeNull();
+      expect(await mailWith([{ id: 'mgr-1', name: 'Mira', tier: 'MANAGER' }], { 'mgr-1': { id: 'mgr-1', name: 'Mira', isActive: false } }).managerFor('emp-1')).toBeNull();
+    });
+  });
+
+  describe('controller and DTO', () => {
+    it('no token gets 401: every route sits behind the class-level JwtAuthGuard', () => {
+      expect(Reflect.getMetadata(GUARDS_METADATA, AssetTicketsController)).toEqual([JwtAuthGuard]);
+      expect(typeof (AssetTicketsController.prototype as any).managerDecision).toBe('function');
+      expect(typeof (AssetTicketsController.prototype as any).managerPending).toBe('function');
+    });
+    it('the body allows only APPROVED or REJECTED and a short note; nothing else', () => {
+      const errors = (body: any) => validateSync(plainToInstance(ManagerDecisionDto, body), { whitelist: true, forbidNonWhitelisted: true });
+      expect(errors({ decision: 'APPROVED' })).toHaveLength(0);
+      expect(errors({ decision: 'REJECTED', note: 'Use the spare one' })).toHaveLength(0);
+      expect(errors({ decision: 'ACCEPTED' })).not.toHaveLength(0);
+      expect(errors({ decision: 'APPROVED', note: 'x'.repeat(1001) })).not.toHaveLength(0);
+      expect(errors({ decision: 'APPROVED', managerId: 'mgr-9' })).not.toHaveLength(0);
+    });
   });
 });

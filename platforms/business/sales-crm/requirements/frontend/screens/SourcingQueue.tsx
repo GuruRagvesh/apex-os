@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -75,9 +76,9 @@ function SourcingQueueContent({ userId, headerActions }: { userId: string; heade
           </div>
           <div className={styles["req-filter-status"]}>
             <label className={ui["ui-label"]} htmlFor="requirement-status-filter">Status</label>
-            <select id="requirement-status-filter" className={ui["ui-select"]} value={view} onChange={(event) => setView(event.target.value as RequirementQueueView)}>
+            <Select id="requirement-status-filter" className="w-full" triggerClassName={`${ui["ui-select"]} !h-[var(--req-control-height)] !min-h-[var(--req-control-height)] !rounded-[var(--radius-md)]`} value={view} onChange={(event) => setView(event.target.value as RequirementQueueView)}>
               {QUEUE_VIEWS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-            </select>
+            </Select>
           </div>
         </div>
         {headerActions && <div className={styles["req-queue-navigation"]}>{headerActions}</div>}

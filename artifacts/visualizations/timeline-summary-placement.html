@@ -1,0 +1,285 @@
+<div id="timeline-summary-placement" class="viz-carousel viz-dotted-background" aria-label="Timeline summary placement comparison">
+  <style>
+    #timeline-summary-placement {
+      --apex-blue: #18468B;
+      --apex-navy: #0A1B42;
+      --apex-wash: #F0F7FF;
+      --apex-white: #FFFFFF;
+      --apex-line: #E3E7EE;
+      --apex-grey: #646C7C;
+      --open: #9AAAC0;
+      --ticket: #1677C8;
+      --review: #F1B62B;
+      --rework: #D45AA6;
+      --complete: #22A06B;
+      --meeting: #7857D8;
+      --break: #F28C28;
+      --untracked: #98A2B3;
+      font-family: "Atkinson Hyperlegible", Arial, sans-serif;
+      color: var(--apex-navy);
+    }
+    #timeline-summary-placement * { box-sizing: border-box; }
+    #timeline-summary-placement > section { min-height: 690px; padding: 12px; }
+    #timeline-summary-placement .tsp-panel {
+      overflow: hidden;
+      border: 1px solid var(--apex-line);
+      border-radius: 20px;
+      background: var(--apex-white);
+      box-shadow: 0 1px 2px rgba(0,11,43,.04), 0 8px 24px rgba(0,11,43,.05);
+    }
+    #timeline-summary-placement .tsp-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 20px 12px;
+    }
+    #timeline-summary-placement .tsp-title { font-size: 20px; line-height: 28px; font-weight: 700; }
+    #timeline-summary-placement .tsp-controls { display: flex; gap: 8px; }
+    #timeline-summary-placement .tsp-control {
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 12px;
+      border: 1px solid var(--apex-line);
+      border-radius: 12px;
+      background: var(--apex-white);
+      color: var(--apex-navy);
+      font: inherit;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    #timeline-summary-placement .tsp-days {
+      display: grid;
+      grid-template-columns: repeat(15, minmax(30px, 1fr));
+      gap: 4px;
+      padding: 0 20px 12px;
+    }
+    #timeline-summary-placement .tsp-day {
+      height: 40px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--apex-line);
+      border-radius: 14px;
+      background: var(--apex-white);
+      color: var(--apex-navy);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    #timeline-summary-placement .tsp-day.selected {
+      border-color: var(--apex-blue);
+      background: rgba(24,70,139,.08);
+      color: var(--apex-blue);
+    }
+    #timeline-summary-placement .tsp-summary {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr)) 2fr;
+      gap: 0;
+      margin: 0 20px 12px;
+      border: 1px solid var(--apex-line);
+      border-radius: 14px;
+      background: var(--apex-wash);
+    }
+    #timeline-summary-placement .tsp-metric,
+    #timeline-summary-placement .tsp-insight { padding: 10px 12px; }
+    #timeline-summary-placement .tsp-metric + .tsp-metric,
+    #timeline-summary-placement .tsp-insight { border-left: 1px solid var(--apex-line); }
+    #timeline-summary-placement .tsp-metric span,
+    #timeline-summary-placement .tsp-insight span {
+      display: block;
+      color: var(--apex-grey);
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 700;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+    #timeline-summary-placement .tsp-metric strong {
+      display: block;
+      margin-top: 2px;
+      color: var(--apex-navy);
+      font-size: 16px;
+      line-height: 24px;
+      font-weight: 700;
+    }
+    #timeline-summary-placement .tsp-insight strong {
+      display: block;
+      margin-top: 2px;
+      color: var(--apex-navy);
+      font-size: 14px;
+      line-height: 20px;
+      font-weight: 700;
+    }
+    #timeline-summary-placement .tsp-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 0 20px 12px;
+    }
+    #timeline-summary-placement .tsp-filter {
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 10px;
+      border: 1px solid var(--apex-line);
+      border-radius: 9999px;
+      background: var(--apex-white);
+      color: var(--apex-navy);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    #timeline-summary-placement .tsp-filter i {
+      width: 8px;
+      height: 8px;
+      border-radius: 9999px;
+      background: var(--dot);
+    }
+    #timeline-summary-placement .tsp-chart {
+      margin: 0 20px 16px;
+      overflow: hidden;
+      border: 1px solid var(--apex-line);
+      border-radius: 14px;
+    }
+    #timeline-summary-placement .tsp-axis,
+    #timeline-summary-placement .tsp-row {
+      display: grid;
+      grid-template-columns: 80px 1fr 76px;
+    }
+    #timeline-summary-placement .tsp-axis {
+      min-height: 38px;
+      align-items: center;
+      background: var(--apex-wash);
+      color: var(--apex-grey);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    #timeline-summary-placement .tsp-axis > span:first-child { padding-left: 12px; }
+    #timeline-summary-placement .tsp-time-axis {
+      display: flex;
+      justify-content: space-between;
+      padding: 0 8px;
+    }
+    #timeline-summary-placement .tsp-row {
+      min-height: 58px;
+      border-top: 1px solid var(--apex-line);
+    }
+    #timeline-summary-placement .tsp-date,
+    #timeline-summary-placement .tsp-total {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 8px 12px;
+    }
+    #timeline-summary-placement .tsp-date { border-right: 1px solid var(--apex-line); }
+    #timeline-summary-placement .tsp-total { border-left: 1px solid var(--apex-line); text-align: right; }
+    #timeline-summary-placement .tsp-date strong,
+    #timeline-summary-placement .tsp-total strong { font-size: 14px; line-height: 20px; font-weight: 700; }
+    #timeline-summary-placement .tsp-date span,
+    #timeline-summary-placement .tsp-total span { color: var(--apex-grey); font-size: 12px; line-height: 16px; }
+    #timeline-summary-placement .tsp-track {
+      position: relative;
+      min-width: 0;
+      background: repeating-linear-gradient(to right, transparent 0 calc(20% - 1px), var(--apex-line) calc(20% - 1px) 20%);
+    }
+    #timeline-summary-placement .tsp-bar {
+      position: absolute;
+      top: var(--top, 10px);
+      left: var(--left);
+      width: var(--width);
+      height: 16px;
+      overflow: hidden;
+      padding: 0 5px;
+      border-radius: 6px;
+      background: var(--bar);
+      color: var(--apex-white);
+      font-size: 9px;
+      line-height: 16px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    #timeline-summary-placement .tsp-off {
+      background: color-mix(in srgb, #2767B0 6%, var(--apex-white));
+    }
+    #timeline-summary-placement .tsp-off .tsp-track {
+      display: grid;
+      place-items: center;
+      background: transparent;
+      color: #2767B0;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .06em;
+    }
+    #timeline-summary-placement .tsp-summary-below { margin-top: 0; margin-bottom: 16px; }
+    @media (max-width: 760px) {
+      #timeline-summary-placement > section { min-height: 820px; padding: 8px; }
+      #timeline-summary-placement .tsp-header { align-items: flex-start; flex-direction: column; }
+      #timeline-summary-placement .tsp-days { grid-template-columns: repeat(8, 1fr); }
+      #timeline-summary-placement .tsp-summary { grid-template-columns: repeat(2, 1fr); }
+      #timeline-summary-placement .tsp-insight { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--apex-line); }
+      #timeline-summary-placement .tsp-chart { overflow-x: auto; }
+      #timeline-summary-placement .tsp-axis,
+      #timeline-summary-placement .tsp-row { min-width: 700px; }
+    }
+  </style>
+
+  <section data-variant="Summary above" aria-label="Smart summary between date strip and chart">
+    <div class="tsp-panel">
+      <div class="tsp-header">
+        <div class="tsp-title">Productivity Timeline</div>
+        <div class="tsp-controls"><button class="tsp-control" type="button">Aarav Sharma ▾</button><button class="tsp-control" type="button">November 2026 ▾</button></div>
+      </div>
+      <div class="tsp-days" aria-label="Days 1 to 15">
+        <span class="tsp-day selected">1</span><span class="tsp-day selected">2</span><span class="tsp-day selected">3</span><span class="tsp-day selected">4</span><span class="tsp-day selected">5</span><span class="tsp-day selected">6</span><span class="tsp-day selected">7</span><span class="tsp-day selected">8</span><span class="tsp-day selected">9</span><span class="tsp-day selected">10</span><span class="tsp-day selected">11</span><span class="tsp-day selected">12</span><span class="tsp-day selected">13</span><span class="tsp-day selected">14</span><span class="tsp-day selected">15</span>
+      </div>
+      <div class="tsp-summary" aria-label="Smart summary">
+        <div class="tsp-metric"><span>Completed</span><strong>18 tickets</strong></div>
+        <div class="tsp-metric"><span>Rework rate</span><strong>11%</strong></div>
+        <div class="tsp-metric"><span>Overlap</span><strong>2h 10m</strong></div>
+        <div class="tsp-metric"><span>Untracked</span><strong>4h 16m</strong></div>
+        <div class="tsp-insight"><span>Strongest task type</span><strong>Attendance logic · 22% faster than its benchmark</strong></div>
+      </div>
+      <div class="tsp-legend" aria-label="Timeline filters">
+        <button class="tsp-filter" type="button"><i style="--dot:var(--open)"></i>Open</button><button class="tsp-filter" type="button"><i style="--dot:var(--ticket)"></i>In progress</button><button class="tsp-filter" type="button"><i style="--dot:var(--review)"></i>Review</button><button class="tsp-filter" type="button"><i style="--dot:var(--rework)"></i>Rework</button><button class="tsp-filter" type="button"><i style="--dot:var(--complete)"></i>Completed</button><button class="tsp-filter" type="button"><i style="--dot:var(--meeting)"></i>Meeting</button><button class="tsp-filter" type="button"><i style="--dot:var(--break)"></i>Break</button><button class="tsp-filter" type="button"><i style="--dot:var(--untracked)"></i>Untracked</button>
+      </div>
+      <div class="tsp-chart">
+        <div class="tsp-axis"><span>Date</span><div class="tsp-time-axis"><span>8:30 AM</span><span>11 AM</span><span>1:30 PM</span><span>4 PM</span><span>7:30 PM</span></div><span>Total</span></div>
+        <div class="tsp-row"><div class="tsp-date"><strong>1 Mon</strong><span>Present</span></div><div class="tsp-track"><span class="tsp-bar" style="--left:8%;--width:28%;--bar:var(--ticket)">APX-410 · Attendance logic</span><span class="tsp-bar" style="--left:41%;--width:18%;--bar:var(--meeting)">Meeting</span><span class="tsp-bar" style="--left:64%;--width:25%;--bar:var(--complete)">APX-418 · Payroll export</span></div><div class="tsp-total"><strong>7h 42m</strong><span>3 tickets</span></div></div>
+        <div class="tsp-row"><div class="tsp-date"><strong>2 Tue</strong><span>Present</span></div><div class="tsp-track"><span class="tsp-bar" style="--left:5%;--width:34%;--bar:var(--ticket)">APX-427 · Policy check</span><span class="tsp-bar" style="--left:44%;--width:11%;--bar:var(--break)">Break</span><span class="tsp-bar" style="--left:59%;--width:29%;--bar:var(--review)">APX-427 · Review</span></div><div class="tsp-total"><strong>8h 05m</strong><span>2 tickets</span></div></div>
+        <div class="tsp-row tsp-off"><div class="tsp-date"><strong>3 Wed</strong><span>Weekly off</span></div><div class="tsp-track">WEEKLY OFF</div><div class="tsp-total"><strong>—</strong><span>No work expected</span></div></div>
+        <div class="tsp-row"><div class="tsp-date"><strong>4 Thu</strong><span>Present</span></div><div class="tsp-track"><span class="tsp-bar" style="--left:9%;--width:21%;--bar:var(--ticket)">APX-439 · Import</span><span class="tsp-bar" style="--left:30%;--width:15%;--top:32px;--bar:var(--rework)">APX-441 · Rework</span><span class="tsp-bar" style="--left:50%;--width:34%;--bar:var(--ticket)">APX-445 · Validation</span></div><div class="tsp-total"><strong>7h 20m</strong><span>3 tickets</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section data-variant="Summary below" aria-label="Smart summary under the chart" hidden>
+    <div class="tsp-panel">
+      <div class="tsp-header">
+        <div class="tsp-title">Productivity Timeline</div>
+        <div class="tsp-controls"><button class="tsp-control" type="button">Aarav Sharma ▾</button><button class="tsp-control" type="button">November 2026 ▾</button></div>
+      </div>
+      <div class="tsp-days" aria-label="Days 1 to 15">
+        <span class="tsp-day selected">1</span><span class="tsp-day selected">2</span><span class="tsp-day selected">3</span><span class="tsp-day selected">4</span><span class="tsp-day selected">5</span><span class="tsp-day selected">6</span><span class="tsp-day selected">7</span><span class="tsp-day selected">8</span><span class="tsp-day selected">9</span><span class="tsp-day selected">10</span><span class="tsp-day selected">11</span><span class="tsp-day selected">12</span><span class="tsp-day selected">13</span><span class="tsp-day selected">14</span><span class="tsp-day selected">15</span>
+      </div>
+      <div class="tsp-legend" aria-label="Timeline filters">
+        <button class="tsp-filter" type="button"><i style="--dot:var(--open)"></i>Open</button><button class="tsp-filter" type="button"><i style="--dot:var(--ticket)"></i>In progress</button><button class="tsp-filter" type="button"><i style="--dot:var(--review)"></i>Review</button><button class="tsp-filter" type="button"><i style="--dot:var(--rework)"></i>Rework</button><button class="tsp-filter" type="button"><i style="--dot:var(--complete)"></i>Completed</button><button class="tsp-filter" type="button"><i style="--dot:var(--meeting)"></i>Meeting</button><button class="tsp-filter" type="button"><i style="--dot:var(--break)"></i>Break</button><button class="tsp-filter" type="button"><i style="--dot:var(--untracked)"></i>Untracked</button>
+      </div>
+      <div class="tsp-chart">
+        <div class="tsp-axis"><span>Date</span><div class="tsp-time-axis"><span>8:30 AM</span><span>11 AM</span><span>1:30 PM</span><span>4 PM</span><span>7:30 PM</span></div><span>Total</span></div>
+        <div class="tsp-row"><div class="tsp-date"><strong>1 Mon</strong><span>Present</span></div><div class="tsp-track"><span class="tsp-bar" style="--left:8%;--width:28%;--bar:var(--ticket)">APX-410 · Attendance logic</span><span class="tsp-bar" style="--left:41%;--width:18%;--bar:var(--meeting)">Meeting</span><span class="tsp-bar" style="--left:64%;--width:25%;--bar:var(--complete)">APX-418 · Payroll export</span></div><div class="tsp-total"><strong>7h 42m</strong><span>3 tickets</span></div></div>
+        <div class="tsp-row"><div class="tsp-date"><strong>2 Tue</strong><span>Present</span></div><div class="tsp-track"><span class="tsp-bar" style="--left:5%;--width:34%;--bar:var(--ticket)">APX-427 · Policy check</span><span class="tsp-bar" style="--left:44%;--width:11%;--bar:var(--break)">Break</span><span class="tsp-bar" style="--left:59%;--width:29%;--bar:var(--review)">APX-427 · Review</span></div><div class="tsp-total"><strong>8h 05m</strong><span>2 tickets</span></div></div>
+        <div class="tsp-row tsp-off"><div class="tsp-date"><strong>3 Wed</strong><span>Weekly off</span></div><div class="tsp-track">WEEKLY OFF</div><div class="tsp-total"><strong>—</strong><span>No work expected</span></div></div>
+        <div class="tsp-row"><div class="tsp-date"><strong>4 Thu</strong><span>Present</span></div><div class="tsp-track"><span class="tsp-bar" style="--left:9%;--width:21%;--bar:var(--ticket)">APX-439 · Import</span><span class="tsp-bar" style="--left:30%;--width:15%;--top:32px;--bar:var(--rework)">APX-441 · Rework</span><span class="tsp-bar" style="--left:50%;--width:34%;--bar:var(--ticket)">APX-445 · Validation</span></div><div class="tsp-total"><strong>7h 20m</strong><span>3 tickets</span></div></div>
+      </div>
+      <div class="tsp-summary tsp-summary-below" aria-label="Smart summary">
+        <div class="tsp-metric"><span>Completed</span><strong>18 tickets</strong></div>
+        <div class="tsp-metric"><span>Rework rate</span><strong>11%</strong></div>
+        <div class="tsp-metric"><span>Overlap</span><strong>2h 10m</strong></div>
+        <div class="tsp-metric"><span>Untracked</span><strong>4h 16m</strong></div>
+        <div class="tsp-insight"><span>Strongest task type</span><strong>Attendance logic · 22% faster than its benchmark</strong></div>
+      </div>
+    </div>
+  </section>
+</div>

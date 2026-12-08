@@ -9,7 +9,11 @@ import { DashboardScreen } from '@apex/intelligence-dashboard';
 import { HomeCalendarPanel } from '@/components/attendance-v2/home/HomeCalendarPanel';
 
 export default function DashboardPage() {
-  return <DashboardScreen
-    personalPanel={<HomeCalendarPanel />}
-  />;
+  // apex-green-section: the green theme (canvas page 35, option A, owner 7 Dec 2026). The hero keeps
+  // its time-of-day sky; the menu, buttons, calendar and Productivity Timeline turn green.
+  return <div className="apex-green-section">
+    <DashboardScreen
+      personalPanel={<HomeCalendarPanel />}
+    />
+  </div>;
 }

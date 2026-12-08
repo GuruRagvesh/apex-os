@@ -7,6 +7,7 @@ import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { AssetTicketsService } from './asset-tickets.service';
 import { AssetRequestPhotosService } from './asset-request-photos.service';
 import { ASSET_PHOTO_MAX_BYTES } from './asset-request-photo-rules';
+import { ManagerDecisionDto } from './dto/asset-manager-decision.dto';
 
 /** A Content-Disposition with a safe name: ASCII fallback in quotes, the real name RFC 5987-encoded. */
 export function photoDisposition(fileName: string) {
@@ -35,6 +36,13 @@ export class AssetTicketsController {
   @Post(':id/handed-over') handedOver(@CurrentUser() user: any, @Param('id') id: string) { return this.assetTickets.handedOver(user, id); }
   @Post() create(@CurrentUser() user: any, @Body() body: any) { return this.assetTickets.create(user, body); }
   @Get('by-ticket/:ticketId') forTicket(@CurrentUser() user: any, @Param('ticketId') ticketId: string) { return this.assetTickets.forTicket(user, ticketId); }
+  /**
+   * Manager step (New item, Replacement, Give to a colleague). The service checks the caller is
+   * the manager stored on the request (403 otherwise) and that it still waits for them (409).
+   */
+  @Post(':id/manager-decision') managerDecision(@CurrentUser() user: any, @Param('id') id: string, @Body() body: ManagerDecisionDto) { return this.assetTickets.managerDecision(user, id, body); }
+  /** "Waiting for you": requests waiting for my decision as the manager (managerId = me). */
+  @Get('manager-pending') managerPending(@CurrentUser() user: any) { return this.assetTickets.managerPending(user); }
   @Post(':id/decide') decide(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) { return this.assetTickets.decide(user, id, body); }
   @Get('users/:userId') forUser(@CurrentUser() user: any, @Param('userId') userId: string) { return this.assetTickets.forUser(user, userId); }
   @Get(':id/free-assets') freeAssets(@CurrentUser() user: any, @Param('id') id: string) { return this.assetTickets.freeAssets(user, id); }

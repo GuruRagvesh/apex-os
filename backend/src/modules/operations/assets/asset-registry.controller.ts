@@ -86,6 +86,15 @@ export class AssetRegistryController {
     return this.assets.overview(section === 'allocation-history' ? 'allocation-history' : 'allocations', actor);
   }
 
+  /**
+   * Requests tab for HR (owner, 2026-11-26): read-only. HR opens the linked ticket to decide;
+   * the older Approve / Reject (PATCH /assets/requests/:id) stays admin-only.
+   */
+  @Get('requests') async requests(@CurrentUser() user: any) {
+    const actor = await this.assets.assertCanRegister(user, 'view asset requests');
+    return this.assets.overview('requests', actor);
+  }
+
   /** Record what really happened to an asset marked "Check with HR". */
   @Post('allocations/:id/resolve') async resolve(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
     const actor = await this.assets.assertCanRegister(user, 'resolve asset records');

@@ -9,6 +9,7 @@ import { AssetsRegister, RETURN_FIRST, rowActions, statusTags } from '../assets/
 import { FoundDialog, ItemDetails, MissingDialog, RetireDialog } from '../assets/assets-dialogs';
 import { AssetsKpis } from '../assets/assets-kpis';
 import { leftLabel } from '../assets/assets-ui';
+import { chooseOption, selectedLabel } from '@/__tests__/helpers/select-helpers';
 import type { AssetsCan, AssetsRegisterData, AssetsTabData, RegisterAssetRow } from '../assets/assets-types';
 
 // Synthetic rows only: invented codes, names and notes (Block 7 item 2: Damaged, Missing, Sold, Lost, Retire).
@@ -119,7 +120,7 @@ describe('Retire dialog', () => {
     render(<RetireDialog row={row()} onClose={noop} onDone={onDone} />);
     fireEvent.click(screen.getByRole('button', { name: 'Retire' }));
     expect(await screen.findByText('Choose why it leaves.')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Why it leaves/), { target: { value: 'SOLD' } });
+    chooseOption('Why it leaves', 'Sold');
     fireEvent.click(screen.getByRole('button', { name: 'Retire' }));
     expect(await screen.findByText('Add the reason.')).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
@@ -133,7 +134,7 @@ describe('Retire dialog', () => {
     // The shared client rejects with an Error carrying the server's status and message.
     post.mockRejectedValue(Object.assign(new Error('TST-1 is still with Test Holder. Return it first, then retire it.'), { status: 409 }));
     render(<RetireDialog row={row({ missingSince: '2026-12-01' })} onClose={noop} onDone={noop} />);
-    expect((screen.getByLabelText(/Why it leaves/) as HTMLSelectElement).value).toBe('LOST');
+    expect(selectedLabel('Why it leaves')).toBe('Lost');
     fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: 'Not found after a month' } });
     fireEvent.click(screen.getByRole('button', { name: 'Retire' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('TST-1 is still with Test Holder. Return it first, then retire it.');

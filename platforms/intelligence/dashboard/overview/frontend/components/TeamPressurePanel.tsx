@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { workdayApi } from '@/lib/api';
 import { dashboardApi } from '../api';
@@ -29,6 +30,8 @@ const STATUS_LABEL: Record<string, string> = {
 
 export function TeamPressurePanel() {
   const router = useRouter();
+  // The Analytics page that showed the full workload was removed (2026-12-05): the rest of the list opens here instead.
+  const [showAll, setShowAll] = useState(false);
 
   // Workload by member — existing endpoint, RBAC-scoped server-side
   const { data: workloadRaw, isLoading: workloadLoading } = useQuery({
@@ -61,7 +64,7 @@ export function TeamPressurePanel() {
       };
     })
     .sort((a: any, b: any) => b.totalAssigned - a.totalAssigned)
-    .slice(0, 7);
+    .slice(0, showAll ? undefined : 7);
 
   // Workday breakdown (from team data only)
   const working    = team.filter((t: any) => t.workStatus === 'WORKING').length;
@@ -209,13 +212,14 @@ export function TeamPressurePanel() {
                 </div>
               ))}
 
-              {workload.length > 7 && (
+              {workload.length > 7 && !showAll && (
                 <button
-                  onClick={() => router.push('/analytics')}
+                  type="button"
+                  onClick={() => setShowAll(true)}
                   className="text-xs font-semibold pl-3 mt-2 transition-colors hover:opacity-70"
                   style={{ color: 'var(--accent-text)' }}
                 >
-                  +{workload.length - 7} more — view full workload →
+                  +{workload.length - 7} more — show all
                 </button>
               )}
             </div>
@@ -303,13 +307,6 @@ export function TeamPressurePanel() {
             <span className="w-2 h-2 rounded inline-block bg-orange-100 text-orange-600 font-bold text-[9px] flex items-center justify-center">H</span>
             = High
           </span>
-          <button
-            onClick={() => router.push('/analytics')}
-            className="text-[10px] font-semibold transition-colors hover:opacity-70"
-            style={{ color: 'var(--accent-text)' }}
-          >
-            Full analytics →
-          </button>
         </div>
       </div>
     </div>

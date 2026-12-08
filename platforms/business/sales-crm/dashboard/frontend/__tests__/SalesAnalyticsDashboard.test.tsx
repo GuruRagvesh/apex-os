@@ -10,6 +10,15 @@ import { FILTER_KEYS, legacyAnalyticsTarget, parseFilters, parseVisualGroupings,
 import { defaultCalendarRange } from "../components/DateRangePicker";
 import { bucketLabels, defaultConversionPeople, shadeOf, visibleSlots } from "../components/LeadsFollowupCharts";
 import { StageRateDialog, formatShare, participationShares } from "../components/ActivityCharts";
+import { chooseOption, getSelect, optionLabels, querySelect, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
+// The type-to-search picker (SearchableSelect) takes the same <option> children and onChange(e.target.value) as a native select;
+// it is rendered as one here so these tests keep asserting the options, values and change behaviour they always did.
+jest.mock("@apex/shared-ui", () => {
+  const { createElement } = jest.requireActual("react");
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const SearchableSelect = ({ className, triggerClassName, searchPlaceholder, value, ...props }: Record<string, unknown>) => createElement("select", { ...props, value: value ?? "" });
+  return { ...jest.requireActual("@apex/shared-ui"), SearchableSelect };
+});
 
 const mockSection = jest.fn();
 const mockOptions = jest.fn();
@@ -275,15 +284,18 @@ describe("URL-backed sections and filters", () => {
     // Exact order of the controls in the bar: the Date range trigger first, then the five selects. No Reset by default.
     expect(Array.from(bar.querySelectorAll("label")).map((label) => label.firstChild?.textContent))
       .toEqual(["Date range", "Company / Lead", "Department", "Owner", "Stage", "Source"]);
-    expect(within(bar).getAllByRole("button").map((button) => button.textContent)).toEqual([expect.stringMatching(/\d{4}/)]);
-    const selects = within(bar).getAllByRole("combobox");
-    expect(selects.map((select) => select.closest("label")?.firstChild?.textContent)).toEqual(["Company / Lead", "Department", "Owner", "Stage", "Source"]);
+    // Drop-down triggers are buttons too (aria-haspopup="listbox"); the only other button is the Date range trigger.
+    expect(within(bar).getAllByRole("button").filter((button) => button.getAttribute("aria-haspopup") !== "listbox").map((button) => button.textContent)).toEqual([expect.stringMatching(/\d{4}/)]);
+    // The five selects in order: shared drop-down triggers plus the (mocked, native) searchable ones.
+    const selects = Array.from(bar.querySelectorAll<HTMLSelectElement | HTMLButtonElement>('select, button[aria-haspopup="listbox"]'));
+    expect(selects.map((select) => select.labels?.[0]?.firstChild?.textContent)).toEqual(["Company / Lead", "Department", "Owner", "Stage", "Source"]);
     expect(within(bar).getByRole("combobox", { name: "Owner" })).toBeInTheDocument();
     expect(within(bar).queryByRole("combobox", { name: "Person" })).toBeNull();
+    expect(querySelect(/^Person/, bar)).toBeNull();
     expect(within(bar).queryByText(/Person/)).toBeNull();
     expect(within(bar).queryByRole("button", { name: "Reset" })).toBeNull();
-    await waitFor(() => expect(within(bar).getByRole("combobox", { name: "Department" })).not.toBeDisabled());
-    await userEvent.selectOptions(within(bar).getByRole("combobox", { name: "Department" }), "d1");
+    await waitFor(() => expect(getSelect("Department", bar)).not.toBeDisabled());
+    chooseOption(getSelect("Department", bar), "Sales");
     expect(push.mock.calls.at(-1)?.[0]).toContain("departmentId=d1");
   });
 
@@ -302,9 +314,9 @@ describe("URL-backed sections and filters", () => {
     cleanup();
     mockParams = new URLSearchParams("section=follow-up&personId=u2");
     renderPage();
-    const department = await screen.findByRole("combobox", { name: "Department" });
+    const department = await waitFor(() => getSelect("Department"));
     await waitFor(() => expect(department).not.toBeDisabled());
-    await userEvent.selectOptions(department, "d2");
+    chooseOption(department, "Training");
     const next = new URLSearchParams(String(push.mock.calls.at(-1)?.[0]).split("?")[1]);
     expect(next.get("departmentId")).toBe("d2");
     expect(next.get("personId")).toBeNull();
@@ -387,8 +399,8 @@ describe("URL-backed sections and filters", () => {
     expect(mockSection).toHaveBeenCalledWith("leads-followup", { personId: "u2", period: "week" }, expect.anything());
     await userEvent.click(screen.getByRole("button", { name: "Activity" }));
     expect(push).toHaveBeenLastCalledWith("/sales-crm/analytics/activity?personId=u2&period=week", { scroll: false });
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Source" })).not.toBeDisabled());
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Source" }), "Web");
+    await waitFor(() => expect(getSelect("Source")).not.toBeDisabled());
+    chooseOption(getSelect("Source"), "Web");
     expect(push.mock.calls.at(-1)?.[0]).toContain("source=Web");
   });
 
@@ -1511,7 +1523,7 @@ describe("drilldowns", () => {
     await screen.findByText("Company Analytics");
     const toggle = screen.getByRole("switch", { name: /Include companies with zero activity\/value/ });
     expect(toggle).not.toBeChecked();
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Measure" }), "requirements");
+    chooseOption(getSelect("Measure"), "Requirements");
     expect(push.mock.calls.at(-1)?.[0]).toContain("companyMetric=requirements");
     unmount();
     mockParams = new URLSearchParams("section=requirements-clients&companyMetric=requirements");
@@ -1531,9 +1543,9 @@ describe("drilldowns", () => {
     mockSection.mockResolvedValue(envelope("requirements-clients", reqData()));
     renderPage();
     await screen.findByText("Company Analytics");
-    const measure = screen.getByRole("combobox", { name: "Measure" });
-    expect(within(measure).getAllByRole("option").map((o) => o.textContent)).toEqual(["Leads", "Requirements"]);
-    expect(measure).toHaveValue("leads");
+    const measure = getSelect("Measure");
+    expect(optionLabels(measure)).toEqual(["Leads", "Requirements"]);
+    expect(selectedLabel(measure)).toBe("Leads");
     expect(document.body.innerHTML).not.toMatch(/₹|Open pipeline|Won revenue/);
   });
 
@@ -1543,7 +1555,7 @@ describe("drilldowns", () => {
     mockSection.mockResolvedValue(envelope("requirements-clients", reqData({ moneyIncluded: true, companies: [{ companyKey: "acme", companyName: "Acme", leadCount: 3, requirementsCount: 2, informationCompleteness: 50, pipelineValue: 900, revenueAdded: null }] })));
     renderPage();
     await screen.findByText("Company Analytics");
-    expect(screen.getByRole("combobox", { name: "Measure" })).toHaveValue("revenue");
+    expect(selectedLabel(getSelect("Measure"))).toBe("Won revenue");
     expect(screen.getByRole("button", { name: /Show only Acme: Won revenue Hidden/ })).toBeInTheDocument();
   });
 

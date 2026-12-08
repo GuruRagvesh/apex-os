@@ -86,6 +86,9 @@ export async function createRegularization(
   return r(api.post('/attendance/regularization', payload, { headers: { 'Content-Type': 'multipart/form-data' } }));
 }
 export async function getMyRegularizations(): Promise<Regularization[]> { return r(api.get('/attendance/regularization/me')); }
+/** Monthly allowance used for corrected dates in `month` (yyyy-MM). Same count the server's limit check uses. */
+export interface CorrectionUsage { month: string; punch: { used: number; limit: number }; status: { used: number; limit: number }; }
+export async function getMyCorrectionUsage(month: string): Promise<CorrectionUsage> { return r(api.get('/attendance/regularization/me/usage', { params: { month } })); }
 export async function getPendingRegularizations(scope: 'team' | 'company', page = 1, limit = 50): Promise<RegularizationQueuePage> { return r(api.get('/attendance/regularization/pending', { params: { scope, page, limit } })); }
 export async function getRegularizationCounts(): Promise<RegularizationQueuePage['counts']> { return r(api.get('/attendance/regularization/pending/counts')); }
 export async function getHeldRegularizations(): Promise<{ items: Regularization[] }> { return r(api.get('/attendance/regularization/held')); }

@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import FulfilledRequirements from "../screens/FulfilledRequirements";
 import { MANAGER_ACTIONS, makeQueueItem, renderWithQuery, requirementsApi, serverError } from "./test-utils";
+import { chooseOption, getSelect, openOptionLabels, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi = requirementsApi();
 const mockClientsApi = { options: jest.fn(), contacts: jest.fn() };
@@ -42,9 +43,9 @@ const open = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(await screen.findByRole("button", { name: /New requirement/ }));
   return screen.getByRole("dialog", { name: "New requirement" });
 };
-const clientSelect = (dialog: HTMLElement) => within(dialog).getByRole("combobox", { name: /^Client \(required\)/ }) as HTMLSelectElement;
+const clientSelect = (dialog: HTMLElement) => getSelect(/^Client \(required\)/, dialog);
 const search = (dialog: HTMLElement) => within(dialog).getByRole("searchbox", { name: "Search clients" }) as HTMLInputElement;
-const optionNames = (dialog: HTMLElement) => [...clientSelect(dialog).options].map((o) => o.textContent);
+const optionNames = (dialog: HTMLElement) => openOptionLabels(clientSelect(dialog));
 
 describe("New requirement: the client picker", () => {
   it("opens without a limit error and loads the permitted clients, choosing none", async () => {
@@ -52,7 +53,7 @@ describe("New requirement: the client picker", () => {
     renderWithQuery(<FulfilledRequirements />);
     const dialog = await open(user);
     await waitFor(() => expect(optionNames(dialog)).toEqual(["Choose a client", "Acme Corp", "Zenith Ltd"]));
-    expect(clientSelect(dialog)).toHaveValue(""); // never auto-selected
+    expect(selectedLabel(clientSelect(dialog))).toBe("Choose a client"); // never auto-selected (the empty choice)
     expect(within(dialog).queryByText(/limit must not be greater/i)).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -127,11 +128,11 @@ describe("New requirement: the client picker", () => {
     renderWithQuery(<FulfilledRequirements />);
     const dialog = await open(user);
     await waitFor(() => expect(optionNames(dialog)).toContain("Acme Corp"));
-    await user.selectOptions(clientSelect(dialog), "c1");
+    chooseOption(clientSelect(dialog), "Acme Corp");
     await waitFor(() => expect(mockClientsApi.contacts).toHaveBeenCalledWith("c1", expect.anything()));
     await user.type(search(dialog), "zen");
     await waitFor(() => expect(optionNames(dialog)).toContain("Zenith Ltd"));
-    expect(clientSelect(dialog)).toHaveValue("c1");
+    expect(selectedLabel(clientSelect(dialog))).toBe("Acme Corp");
     expect(optionNames(dialog)).toContain("Acme Corp");
   });
 
@@ -163,8 +164,8 @@ describe("New requirement: the client picker", () => {
     renderWithQuery(<FulfilledRequirements />);
     const dialog = await open(user);
     await waitFor(() => expect(optionNames(dialog)).toContain("Acme Corp"));
-    await user.selectOptions(clientSelect(dialog), "c1");
-    await waitFor(() => expect((within(dialog).getByRole("combobox", { name: /Client contact/ }) as HTMLSelectElement).value).toBe("k1"));
+    chooseOption(clientSelect(dialog), "Acme Corp");
+    await waitFor(() => expect(selectedLabel(getSelect(/Client contact/, dialog))).toBe("Asha Rao"));
     await user.type(within(dialog).getByLabelText(/^Title/), "Kafka basics");
     await user.type(within(dialog).getByLabelText(/^Training category/), "Technical");
     await user.type(within(dialog).getByLabelText(/^Technologies \/ tools/), "Kafka");

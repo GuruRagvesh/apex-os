@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
 import toast from 'react-hot-toast';
@@ -24,9 +24,15 @@ export function IssuersDialog({ onClose }: { onClose: () => void }) {
     onSuccess: () => { toast.success('Saved who issues assets'); onClose(); },
     onError: (e: any) => setError(e?.response?.data?.message ?? 'Could not save. Try again.'),
   });
+  // Esc closes it, like every Inventory pop-up (agreed 2026-11-26).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const submit = (e: FormEvent) => { e.preventDefault(); if (!chosen.size) return setError('Choose at least one person.'); setError(''); save.mutate(); };
 
-  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6">
     <div role="dialog" aria-modal="true" aria-labelledby="issuers-title" className="apex-modal flex max-h-[100dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-panel sm:max-h-[calc(100dvh-3rem)]">
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">

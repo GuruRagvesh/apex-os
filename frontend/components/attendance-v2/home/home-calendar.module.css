@@ -4,7 +4,7 @@
 
 .panel {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 230px;
+  grid-template-columns: minmax(0, 3.6fr) minmax(220px, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -252,7 +252,7 @@ button.title { cursor: pointer; }
   min-height: 23px;
   background: transparent;
   font-size: 10px; line-height: 1; font-weight: 700; text-transform: uppercase; letter-spacing: .065em;
-  color: #4477bf;
+  color: #646C7C;
 }
 
 .day {
@@ -260,8 +260,8 @@ button.title { cursor: pointer; }
   min-height: 63px;
   padding: 8px 11px;
   border-radius: 11px;
-  border: 1px solid #e8eef8;
-  background: #fdfefe;
+  border: 1px solid #E3E7EE;
+  background: #FFFFFF;
   text-align: left;
   color: var(--text-primary);
   display: flex;
@@ -275,7 +275,7 @@ button.day:focus-visible { outline: 2px solid #0072ff; outline-offset: 2px; }
 .day[data-status] {
   background: var(--day-tint);
   border-width: 1px;
-  border-color: color-mix(in srgb, var(--day-status) 28%, #dce7f4);
+  border-color: color-mix(in srgb, var(--day-status) 28%, #E3E7EE);
   box-shadow: none;
 }
 .day[data-status="Needs review"] {
@@ -305,8 +305,8 @@ button.day:focus-visible { outline: 2px solid #0072ff; outline-offset: 2px; }
 }
 .muted {
   opacity: 1;
-  color: #8393b4;
-  background: linear-gradient(130deg, #f8faff, #fcfdff);
+  color: var(--apex-muted-text, #8393b4);
+  background: linear-gradient(130deg, var(--apex-wash, #f8faff), #fcfdff);
 }
 .today { border: 1.5px solid #0072ff; box-shadow: 0 0 0 2px #e4f1ff; }
 .selected { border: 2px solid #01266a; box-shadow: 0 0 0 2px #b8d9ff; }
@@ -438,7 +438,7 @@ button.dimmedDay:hover, button.dimmedDay:focus-visible { opacity: 1; }
 .personalLeaveAnalysis { padding: 18px 20px; }
 .personalLeaveTotals { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .personalLeaveKpi { position: relative; min-width: 0; padding: 14px 17px; border: 1px solid #d8e7f7; border-radius: 13px; background: rgba(255,255,255,.9); box-shadow: 0 4px 12px rgba(18,61,115,.05); text-align: left; }
-.personalLeaveKpi::after { content: attr(data-tooltip); position: absolute; z-index: 12; left: 12px; bottom: calc(100% + 8px); width: max-content; max-width: 260px; padding: 8px 10px; border-radius: 8px; background: #102d52; color: #fff; box-shadow: 0 8px 22px rgba(15,42,77,.22); font-size: 11px; font-weight: 600; line-height: 1.35; opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity .15s, transform .15s; }
+.personalLeaveKpi::after { content: attr(data-tooltip); position: absolute; z-index: 12; left: 12px; bottom: calc(100% + 8px); width: max-content; max-width: 260px; padding: 8px 10px; border-radius: 8px; background: #0C0F0E; color: #fff; box-shadow: 0 8px 22px rgba(12,15,14,.22); font-size: 11px; font-weight: 600; line-height: 1.35; opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity .15s, transform .15s; }
 .personalLeaveKpi:hover::after, .personalLeaveKpi:focus-visible::after { opacity: 1; transform: translateY(0); }
 .personalLeaveTotals span { display: block; color: #7189a8; font-size: 8px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
 .personalLeaveTotals strong { display: block; margin-top: 4px; color: #173f70; font-size: 22px; line-height: 1; }
@@ -775,3 +775,197 @@ button.dimmedDay:hover, button.dimmedDay:focus-visible { opacity: 1; }
   .punchPair { grid-template-columns: 1fr; }
   .actions > * { flex: 1 1 auto; }
 }
+
+/* ═══ Blue & white redesign (Home, 2026-11) ═══════════════════════════════
+   Rounded 20px boxes, 12px controls, chips for the day-colour filters, the
+   calendar the same height as The Trailer. Theme tokens keep dark mode legible. */
+.panel { grid-template-columns: minmax(0, 3.6fr) minmax(220px, 1fr); align-items: stretch; } /* both columns stretch together (DESIGN.md 7) */
+.card { border-radius: 20px; border-color: var(--border-primary); box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 1px 2px rgba(0,11,43,.04), 0 8px 24px rgba(0,11,43,.05); }
+.calendar { display: flex; flex-direction: column; padding: 20px; border-radius: 20px; border-color: var(--border-primary); }
+.header { flex-wrap: nowrap; gap: 10px; margin-bottom: 12px; }
+.title { padding: 0; background: none; color: var(--text-primary); font-size: 20px; line-height: 28px; font-weight: 700; letter-spacing: 0; margin-right: 0; }
+.headerSpacer { flex: 1; }
+.leaveAnalysisHeaderButton { height: 40px; padding: 0 16px; border-color: var(--apex-brand, #18468B); border-radius: 12px; background: var(--apex-brand, #18468B); font-size: 14px; font-weight: 600; box-shadow: none; }
+.leaveAnalysisHeaderButton:hover { filter: none; background: var(--apex-hero-action, #000B2B); transform: none; box-shadow: none; }
+.monthPicker { height: 40px; gap: 8px; padding: 0 12px; border-radius: 12px; border-color: var(--border-primary); background: var(--surface-card); color: var(--text-primary); font-size: 14px; font-weight: 500; }
+.monthPicker:hover, .monthPicker[aria-expanded="true"] { border-color: var(--apex-brand, #18468B); background: var(--surface-card); box-shadow: 0 0 0 3px var(--apex-brand-soft, rgba(24,70,139,.12)); }
+.monthPickerLabel { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
+.monthPickerPopover { width: 260px; padding: 12px; border-color: var(--border-primary); border-radius: 16px; box-shadow: 0 16px 40px rgba(0,11,43,.16); }
+.monthPickerPopoverHead { grid-template-columns: 32px 1fr 32px; }
+.monthPickerPopoverHead strong { font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.monthPickerPopoverHead button { width: 32px; height: 32px; border-radius: 10px; border-color: var(--border-primary); background: var(--surface-card); color: #18468B; }
+.monthPickerGrid button { min-height: 36px; border-radius: 10px; border-color: var(--border-subtle); background: var(--surface-card); color: var(--text-primary); font-size: 14px; font-weight: 500; }
+.monthPickerGrid button[aria-pressed="true"] { border-color: #18468B; background: #18468B; color: #fff; font-weight: 700; box-shadow: none; }
+
+/* Day-colour filters: rounded chips with a border, centred on one line. */
+.attendanceLegend { justify-content: center; flex-wrap: nowrap; gap: 6px; padding: 6px 0 4px; border: 0; background: none; box-shadow: none; overflow-x: auto; }
+.attendanceLegend button { min-height: 0; gap: 8px; padding: 6px 10px; border: 1px solid var(--border-primary); border-radius: 9999px; background: var(--surface-card); color: var(--text-secondary); font-size: 12px; font-weight: 500; }
+.attendanceLegend button:hover { background: var(--surface-card); border-color: #E3E7EE; color: var(--text-primary); }
+.attendanceLegend button[aria-pressed="true"] { border-color: #18468B; background: rgba(24,70,139,.08); color: var(--text-primary); box-shadow: 0 0 0 1px #18468B; }
+.attendanceLegend i { width: 8px; height: 8px; }
+.attendanceLegend .clearFilter { margin-left: 4px; color: #18468B; }
+
+/* Calendar: rounded 14px day boxes that stretch to fill the panel height. */
+.calendarMain { flex: 1; display: flex; flex-direction: column; }
+.attendanceCalendarLayout { flex: 1; display: flex; flex-direction: column; }
+.scroll { flex: 1; display: flex; flex-direction: column; }
+.weekdays, .grid { color: var(--text-secondary); }
+.weekdays span { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.grid { flex: 1; gap: 8px; grid-auto-rows: minmax(72px, 1fr); }
+.day { min-height: 72px; padding: 8px 10px; border-radius: 14px; gap: 4px; }
+.day[data-status] { border-color: color-mix(in srgb, var(--day-status) 22%, #ffffff); }
+.dayNumber { font-size: 14px; color: var(--text-primary); }
+.statusDot { width: 8px; height: 8px; box-shadow: none; }
+/* Today: a lighter blue outline (owner, 7 Dec) so it no longer competes with the birthday ring. */
+.today { border: 2px solid var(--apex-brand-border, #8FAAD3); box-shadow: none; }
+.plannedDayLabel { margin-top: 0; font-family: inherit; font-style: normal; font-size: 12px; font-weight: 600; letter-spacing: 0; text-align: left; text-shadow: none; }
+.day[data-status="Holiday"] .plannedDayLabel { color: #8A6608; }
+.day[data-status="Weekly off"] .plannedDayLabel { color: var(--text-secondary); }
+.punchTimes { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; border-left: 2px solid var(--punch-rail); font-size: 12px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.punchIn { color: var(--text-primary); }
+.punchOut { color: var(--text-secondary); }
+.punchWorking { color: var(--apex-brand, #18468B); }
+
+/* The Trailer: same height as the calendar; tiles show label then number. */
+.kpiScore { padding: 16px; border-radius: 20px; border-color: var(--border-primary); }
+.kpiScoreHead { margin-bottom: 8px; }
+.kpiScoreHead h2 { padding: 2px 4px; background: none; color: var(--text-primary); font-size: 20px; line-height: 28px; letter-spacing: 0; }
+.kpiScoreGrid { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.kpiScoreMetric { flex: 1; align-items: center; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--surface-sunken); }
+.kpiScoreMetricButton:hover { border-color: #E3E7EE; box-shadow: none; transform: none; }
+.kpiScoreMetricButton[aria-pressed="true"] { border-color: #18468B; background: rgba(24,70,139,.08); box-shadow: 0 0 0 1px #18468B; }
+.kpiScoreMetricCopy > span { font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--text-secondary); }
+.kpiScoreMetricCopy strong { margin-top: 2px; font-size: 20px; line-height: 28px; color: var(--text-primary); }
+.attendanceLegend { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
+.attendanceLegend button { padding: 5px 9px; }
+/* Home only: lighter day tints than My Attendance (same status colours, ~6% fill). */
+.day[data-status] { background: color-mix(in srgb, var(--day-status) 6%, var(--surface-card)); }
+/* Person filter: one shared look with the Productivity Timeline (40px box, normal-weight name). */
+.personFilterButton { min-width: 0; height: 40px; gap: 8px; padding: 0 12px 0 8px; border-color: var(--border-primary); border-radius: 12px; background: var(--surface-card); }
+.personFilterButton:hover, .personFilterButton[aria-expanded="true"] { border-color: #18468B; background: var(--surface-card); box-shadow: 0 0 0 3px rgba(24,70,139,.12); }
+.personFilterButton strong { margin-top: 0; color: var(--text-primary); font-size: 14px; font-weight: 500; }
+.personFilterAvatar { width: 24px; height: 24px; border: 0; background: #18468B; color: #fff; font-size: 12px; font-weight: 700; }
+.personFilterPopover { width: 300px; padding: 12px; border-color: var(--border-primary); border-radius: 16px; box-shadow: 0 16px 40px rgba(0,11,43,.16); }
+.personFilterSearch { height: 40px; border-color: var(--border-primary); border-radius: 12px; }
+.personFilterSearch input { font-size: 14px; font-weight: 400; }
+.personFilterList > button { border-radius: 10px; }
+.personFilterList > button[aria-selected="true"] { background: rgba(24,70,139,.08); color: #18468B; }
+.personFilterList strong { font-size: 14px; font-weight: 500; }
+.personFilterList small { font-size: 12px; }
+.attendanceLegend { gap: 5px; }
+.attendanceLegend button { padding: 5px 8px; gap: 6px; }
+/* Leave Analysis: rounded 20px modal, calm tiles (label + number), "More ⌄" chip top-right. */
+.leaveAnalysisModal { border-color: var(--border-primary); border-radius: 20px; background: var(--surface-card); box-shadow: 0 24px 60px rgba(0,11,43,.22); }
+.leaveAnalysisModalHeader { border-bottom-color: var(--border-subtle); }
+.leaveAnalysisModalHeader h2 { font-size: 20px; line-height: 28px; font-weight: 700; letter-spacing: 0; color: var(--text-primary); }
+.leaveAnalysisModalClose { border-color: var(--border-primary); border-radius: 12px; color: var(--text-secondary); }
+.leaveAnalysisModalKpis > article, .leaveAnalysisModalKpis > button { min-height: 0; padding: 16px; border-color: var(--border-subtle); border-radius: 16px; background: var(--surface-sunken); box-shadow: none; }
+.leaveAnalysisModalKpis > button:hover { border-color: #E3E7EE; box-shadow: none; transform: none; }
+.leaveAnalysisModalKpis > [aria-expanded="true"] { border-color: #18468B; background: rgba(24,70,139,.06); box-shadow: 0 0 0 1px #18468B; }
+.leaveAnalysisModalKpis span { font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--text-secondary); }
+.leaveAnalysisModalKpis strong, .leaveAnalysisModalKpis > [data-tone] strong { margin-top: 4px; font-size: 28px; line-height: 36px; color: var(--text-primary); }
+.leaveAnalysisModalKpis strong small { font-size: 14px; font-weight: 500; color: var(--text-secondary); }
+.leaveAnalysisModalKpis em.leaveMoreChip { top: 12px; right: 12px; bottom: auto; gap: 4px; padding: 4px 10px; border: 1px solid var(--border-primary); border-radius: 9999px; background: var(--surface-card); color: #18468B; font-size: 12px; font-weight: 700; }
+.leaveAnalysisModalKpis .apex-tip { color: #fff; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.leaveAnalysisRequestSummary > button { border-color: var(--border-primary); border-radius: 16px; box-shadow: none; }
+.leaveAnalysisRequestSummary > button:hover, .leaveAnalysisRequestSummary > button[aria-expanded="true"] { border-color: #18468B; background: rgba(24,70,139,.05); }
+.leaveAnalysisRequestSummary strong { font-size: 14px; font-weight: 700; color: var(--text-primary); }
+.leaveAnalysisRequestSummary small { font-size: 12px; font-weight: 500; }
+.leaveAnalysisRequestSummary em { color: #18468B; font-size: 12px; font-weight: 700; }
+/* Narrow / zoomed-in screens: the header controls wrap under the title instead of
+   running into The Trailer. */
+.header { flex-wrap: wrap; row-gap: 10px; }
+.header > * { min-width: 0; }
+/* Keep the original stacking: under 1100px the calendar and The Trailer go one
+   above the other (the redesign's column rule above must not override this). */
+@media (max-width: 1100px) {
+  .panel { grid-template-columns: minmax(0, 1fr); }
+  .kpiScoreGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+}
+/* At 125%+ browser zoom on a laptop (under ~1280px of width) the calendar needs the
+   full row so all seven days fit; The Trailer moves underneath as a row of tiles. */
+@media (max-width: 1279px) {
+  .panel { grid-template-columns: minmax(0, 1fr); }
+  .kpiScoreGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+}
+
+/* ═══ Calendar sizes by available width (container queries on the calendar area) ═══
+   Full   (≥ 650px): day boxes with punch times and holiday names — unchanged.
+   Tighter (540–649px, e.g. laptop at 125–150% zoom): same content, less padding,
+          so all seven days fit without sideways scrolling.
+   Compact (< 540px, phones): date + status dot only; times, holiday names and photos
+          are in the day pop-up (tap the day). */
+.calendarMain { container-type: inline-size; container-name: apexcal; }
+@container apexcal (max-width: 649px) {
+  .weekdays, .grid { min-width: 0; gap: 6px; }
+  .day { padding: 6px; gap: 3px; }
+  .punchTimes { padding-left: 6px; }
+  .plannedDayLabel { overflow: hidden; text-overflow: ellipsis; }
+}
+@container apexcal (max-width: 539px) {
+  .weekdays, .grid { gap: 4px; }
+  .grid { grid-auto-rows: auto; }
+  .day { min-height: 44px; padding: 6px 4px; border-radius: 10px; align-items: center; justify-content: center; }
+  .dayTop { flex-direction: column; gap: 3px; }
+  .punchTimes, .plannedDayLabel { display: none; }
+  .weekdays span { letter-spacing: 0; }
+}
+/* Higher specificity so the size rules win even if the CSS build merges/reorders
+   the base `.weekdays, .grid` rule after them. */
+@container apexcal (max-width: 649px) {
+  .scroll > .weekdays, .scroll > .grid { min-width: 0; gap: 6px; }
+}
+@container apexcal (max-width: 539px) {
+  .scroll > .weekdays, .scroll > .grid { gap: 4px; }
+}
+/* The old 630px minimum is no longer needed: the full / tighter / compact sizes above
+   keep each day box readable at every width, so the calendar never scrolls sideways. */
+.scroll > .weekdays, .scroll > .grid { min-width: 0; }
+/* Phones: the "More ⌄" chip sits under the number instead of on top of the label. */
+@media (max-width: 640px) {
+  .leaveAnalysisModalKpis em.leaveMoreChip { position: static; display: inline-flex; margin-top: 8px; }
+  .leaveAnalysisModalHeader { grid-template-columns: 40px minmax(0, 1fr) 40px; row-gap: 8px; }
+  .leaveAnalysisModalHeader > span:not(:first-child) { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+}
+/* Phones: the month box wraps to the left edge, so its pop-up opens from the left. */
+@media (max-width: 640px) { .monthPickerPopover { left: 0; right: auto; max-width: calc(100vw - 40px); } }
+
+/* DESIGN.md pass (light Home): lines, corners, chips. */
+:global(html[data-theme="technoedge-light"]) .title { border-radius: 0; }
+:global(html[data-theme="technoedge-light"]) .legend { border-radius: 12px; }
+:global(html[data-theme="technoedge-light"]) .header h2, :global(html[data-theme="technoedge-light"]) .kpiScoreHead h2 { border-radius: 0; }
+:global(html[data-theme="technoedge-light"]) .attendanceLegend button { height: 32px; }
+
+/* Size roles (DESIGN.md 2.1): header filters and Leave Analysis are the
+   compact 32px size; every KPI number inside a box or pop-up is 16px bold. */
+:global(html[data-theme="technoedge-light"]) .personFilterButton, :global(html[data-theme="technoedge-light"]) .monthPickerWrap .monthPicker, :global(html[data-theme="technoedge-light"]) .monthPicker { height: 32px; min-height: 32px; }
+:global(html[data-theme="technoedge-light"]) .personFilterButton { padding: 0 10px 0 4px; gap: 6px; }
+:global(html[data-theme="technoedge-light"]) .personFilterAvatar { width: 24px; height: 24px; }
+:global(html[data-theme="technoedge-light"]) .leaveAnalysisHeaderButton { height: 32px; min-height: 32px; padding: 0 12px; font-size: 14px; }
+:global(html[data-theme="technoedge-light"]) .kpiScoreMetric strong { font-size: 16px; line-height: 24px; }
+:global(html[data-theme="technoedge-light"]) .leaveAnalysisModalKpis strong, :global(html[data-theme="technoedge-light"]) .leaveAnalysisModalKpis > [data-tone] strong { font-size: 16px; line-height: 24px; }
+:global(html[data-theme="technoedge-light"]) .leaveAnalysisModalKpis strong small { font-size: 12px; }
+/* Box header rule (DESIGN.md 7): the title sits alone on its row; person, month and
+   Leave Analysis sit left-aligned on the row under it, in source order at every width. */
+.calendar > .header { flex-wrap: wrap; justify-content: flex-start; gap: 8px; row-gap: 12px; }
+.calendar > .header > .title { flex: 0 0 100%; }
+.calendar > .header > .personFilter, .calendar > .header > .monthControls, .calendar > .header > .leaveAnalysisHeaderButton { order: 0; }
+@media (max-width: 760px) {
+  .calendar > .header > .personFilter { flex: 1 1 100%; }
+}
+/* Home card filters start from the left beneath the title. */
+.calendar > .header > .personFilter { margin-left:0; }
+.calendar > .header > .leaveAnalysisHeaderButton { margin-left:auto; }
+.calendar > .header .personFilterPopover { left:0; right:auto; }
+@media (max-width: 760px) {
+  .calendar > .header > .personFilter { margin-left: 0; }
+  .calendar > .header > .leaveAnalysisHeaderButton { margin-left:0; }
+  .calendar > .header .personFilterPopover { left: 0; right: auto; }
+}
+
+/* Day-type chips stay on ONE line (owner, 2026-11-25): smaller text and tighter chips so all eight fit;
+   no side scroller. Very narrow boxes (tablet / phone) may wrap rather than scroll. */
+.attendanceLegend { flex-wrap: nowrap !important; justify-content: center; gap: 4px; overflow: visible !important; }
+.attendanceLegend button { flex: 0 0 auto; white-space: nowrap; padding: 0 7px; gap: 5px; font-size: 11px; }
+:global(html[data-theme="technoedge-light"]) .attendanceLegend button { height: 26px; }
+@media (max-width: 1100px) { .attendanceLegend { flex-wrap: wrap !important; } }

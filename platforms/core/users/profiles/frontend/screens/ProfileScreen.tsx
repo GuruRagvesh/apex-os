@@ -8,23 +8,22 @@ import { changeRequestsApi } from '@apex/core-users-change-requests/api';
 import { usersApi } from '@apex/core-users/api';
 import { departmentsApi } from '@apex/core-organization-departments/api';
 import Link from 'next/link';
-import { Settings, Network, Edit3, X, Plus, ArrowRight } from 'lucide-react';
+import { Settings, Network, Edit3, X, Plus, ArrowRight, Send, AlertTriangle } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { ActivityItem } from '../components/activity-item';
 import { Skeleton } from '@apex/shared-ui/components/skeleton';
+import { Pill, PeoplePopup, RoleBadge, SearchableSelect, Select, peopleBtn, roleWords, useConfirmDialog, type PillTone } from '@apex/shared-ui';
 import { useState } from 'react';
+
+/*
+ * My profile (/profile) — board 11, agreed 27 Nov 2026: hero header with the light
+ * initials circle, roles in words, status pills in words, the standard pop-up for
+ * "Request hierarchy change", toasts instead of browser alerts, theme colours only.
+ */
 
 function getInitials(name: string) {
   return name?.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2) ?? 'U';
 }
-
-const ROLE_COLORS: Record<string, string> = {
-  SUPER_ADMIN: 'bg-purple-100 text-purple-700',
-  ADMIN: 'bg-red-100 text-red-700',
-  MANAGER: 'bg-amber-100 text-amber-700',
-  TEAM_LEAD: 'bg-blue-100 text-blue-700',
-  EMPLOYEE: 'bg-green-100 text-green-700',
-  INTERN: 'bg-teal-100 text-teal-700',
-};
 
 const REQUEST_TYPES = [
   { label: 'Designation', value: 'DESIGNATION_CHANGE', field: 'designation' },
@@ -52,17 +51,28 @@ const LEADERSHIP_OPTIONS = [
 ];
 
 const STATUS_LABELS: Record<string, string> = {
-  PENDING_TL_APPROVAL: 'Pending Team Lead Approval',
-  PENDING_MANAGER_APPROVAL: 'Pending Manager Approval',
-  PENDING_ADMIN_APPROVAL: 'Pending Admin Approval',
+  PENDING_TL_APPROVAL: 'Pending Team Lead approval',
+  PENDING_MANAGER_APPROVAL: 'Pending Manager approval',
+  PENDING_ADMIN_APPROVAL: 'Pending Admin approval',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
   CANCELLED: 'Cancelled'
 };
+/** Pending blue, Approved green, Rejected red, Cancelled grey. */
+const statusTone = (status: string): PillTone =>
+  status === 'APPROVED' ? 'green' : status === 'REJECTED' ? 'red' : status === 'CANCELLED' ? 'grey' : 'blue';
+
+const box = 'rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] text-[var(--text-primary)]';
+const control = 'apex-input w-full';
+/** Fields whose new value is a person, picked with type-to-search. */
+const PERSON_FIELDS = ['teamLeadName', 'reportingManager'];
+// Fields drawn with the shared drop-down: not wrapped in a <label>, which would re-click the trigger when an item is picked.
+const PICKER_FIELDS = [...PERSON_FIELDS, 'departmentId', 'roleId', 'leadershipResponsibility'];
 
 export default function ProfileScreen() {
   const { user } = useAuthStore();
   const queryClient = useQueryClient();
+  const ask = useConfirmDialog();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState({ requestType: '', newValue: '', reason: '' });
   const [multiChanges, setMultiChanges] = useState<{field: string, newValue: string}[]>([]);
@@ -119,17 +129,27 @@ export default function ProfileScreen() {
       setIsModalOpen(false);
       setFormData({ requestType: '', newValue: '', reason: '' });
       setMultiChanges([]);
-      alert('Change request submitted for approval.');
+      toast.success('Change request submitted for approval.');
     },
     onError: (err: any) => {
-      alert(err.message || 'Failed to submit request');
+      toast.error(err.message || 'Failed to submit request');
     }
   });
 
   const cancelRequest = useMutation({
     mutationFn: (id: string) => changeRequestsApi.cancel(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['my-change-requests'] })
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['my-change-requests'] });
+      toast.success('Change request cancelled.');
+    },
+    onError: (err: any) => toast.error(err?.message || 'Failed to cancel request'),
   });
+
+  const askCancel = async (id: string) => {
+    if (await ask.confirm({ title: 'Cancel this change request?', message: 'Your approver will no longer see it.', confirmLabel: 'Cancel request', cancelLabel: 'Keep request', tone: 'danger' })) {
+      cancelRequest.mutate(id);
+    }
+  };
 
   const roleName = (user?.role as any)?.name ?? user?.role ?? '';
   const deptName = (user?.department as any)?.name ?? '';
@@ -172,28 +192,28 @@ export default function ProfileScreen() {
   const renderFieldInput = (field: string, val: string, onChange: (v: string) => void) => {
     if (field === 'departmentId') {
       return (
-        <select className="w-full border border-slate-300 rounded p-2 text-sm" value={val} onChange={(e) => onChange(e.target.value)}>
+        <SearchableSelect className="w-full" triggerClassName={control} aria-label="New Department" searchPlaceholder="Type a department…" value={val} onChange={(e) => onChange(e.target.value)}>
           <option value="" disabled>Select Department</option>
           {departments?.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
+        </SearchableSelect>
       );
     }
     if (field === 'teamLeadName') {
       const tls = (allUsers?.users || []).filter((u: any) => u.role?.name === 'TEAM_LEAD');
       return (
-        <select className="w-full border border-slate-300 rounded p-2 text-sm" value={val} onChange={(e) => onChange(e.target.value)}>
+        <SearchableSelect className="w-full" triggerClassName="apex-input" aria-label="New Team Lead" value={val} onChange={(e) => onChange(e.target.value)}>
           <option value="" disabled>Select Team Lead</option>
           {tls.map((u: any) => <option key={u.id} value={u.employeeId}>{u.name} ({u.employeeId})</option>)}
-        </select>
+        </SearchableSelect>
       );
     }
     if (field === 'reportingManager') {
       const mgrs = (allUsers?.users || []).filter((u: any) => ['MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(u.role?.name));
       return (
-        <select className="w-full border border-slate-300 rounded p-2 text-sm" value={val} onChange={(e) => onChange(e.target.value)}>
+        <SearchableSelect className="w-full" triggerClassName="apex-input" aria-label="New Department Manager" value={val} onChange={(e) => onChange(e.target.value)}>
           <option value="" disabled>Select Department Manager</option>
           {mgrs.map((u: any) => <option key={u.id} value={u.employeeId}>{u.name} ({u.employeeId})</option>)}
-        </select>
+        </SearchableSelect>
       );
     }
     if (field === 'roleId') {
@@ -201,22 +221,22 @@ export default function ProfileScreen() {
         ['EMPLOYEE', 'INTERN'].includes(roleName) ? !['ADMIN', 'SUPER_ADMIN'].includes(r.name) : true
       );
       return (
-        <select className="w-full border border-slate-300 rounded p-2 text-sm" value={val} onChange={(e) => onChange(e.target.value)}>
+        <Select className="w-full" triggerClassName={control} aria-label="New Role" value={val} onChange={(e) => onChange(e.target.value)}>
           <option value="" disabled>Select Role</option>
-          {filteredRoles?.map((r: any) => <option key={r.id} value={r.id}>{r.name.replace(/_/g, ' ')}</option>)}
-        </select>
+          {filteredRoles?.map((r: any) => <option key={r.id} value={r.id}>{roleWords(r.name)}</option>)}
+        </Select>
       );
     }
     if (field === 'leadershipResponsibility') {
       return (
-        <select className="w-full border border-slate-300 rounded p-2 text-sm" value={val} onChange={(e) => onChange(e.target.value)}>
+        <Select className="w-full" triggerClassName={control} aria-label="New Leadership Responsibility" value={val} onChange={(e) => onChange(e.target.value)}>
           <option value="" disabled>Select Responsibility</option>
           {LEADERSHIP_OPTIONS.map((o: any) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
+        </Select>
       );
     }
     return (
-      <input className="w-full border border-slate-300 rounded p-2 text-sm" value={val} onChange={(e) => onChange(e.target.value)} placeholder="Enter new value" />
+      <input className={control} value={val} onChange={(e) => onChange(e.target.value)} placeholder="Enter new value" />
     );
   };
 
@@ -230,275 +250,268 @@ export default function ProfileScreen() {
     return path.join(' → ');
   };
 
+  const closeModal = () => setIsModalOpen(false);
+  /** Roles in words on screen (the "same value" check above still compares the stored values). */
+  const shown = (field: string, label: string) => (field === 'roleId' && /^[A-Z_]+$/.test(label) ? roleWords(label) : label);
+
+  const previewRow = (key: string | number, label: string | undefined, from: string, to: string) => (
+    <div key={key} className="flex flex-wrap items-center gap-2 text-[14px]">
+      <span className="w-40 font-semibold text-[var(--text-primary)]">{label}:</span>
+      <span className="rounded-[8px] bg-[var(--bg-tertiary)] px-2 py-0.5 text-[12px] text-[var(--text-secondary)] line-through">{from}</span>
+      <ArrowRight size={14} className="text-[var(--text-secondary)]" aria-hidden="true" />
+      <span className="rounded-[8px] bg-[var(--accent-subtle)] px-2 py-0.5 text-[12px] font-semibold text-[var(--accent-text)]">{to}</span>
+    </div>
+  );
+
+  const details: Array<[string, string]> = hierarchy ? [
+    ['Role', roleWords(hierarchy.role)],
+    ['Designation', hierarchy.designation || 'N/A'],
+    ['Reports to', hierarchy.reportsTo?.name || 'None'],
+    ['Primary manager', hierarchy.primaryManager?.name || 'None'],
+    ['Departments', hierarchy.departmentsTiedTo?.map((d: any) => d.name).join(', ') || 'None'],
+    ['Reporting to me', `${hierarchy.peopleReportingToMe?.length || 0} person(s)`],
+  ] : [];
+
   return (
-    <div className="max-w-5xl space-y-6">
-      {/* Top profile card */}
-      <div className="apex-section-border bg-white rounded-xl border p-6">
-        <div className="flex items-start justify-between mb-6">
-          <div className="flex items-center gap-5">
-            <div
-              className="w-20 h-20 rounded-full flex items-center justify-center text-white text-2xl font-bold flex-shrink-0"
-              style={{ background: 'linear-gradient(135deg, #1e40af 0%, #4f46e5 100%)' }}
-            >
-              {getInitials(user?.name ?? 'U')}
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-slate-800">{user?.name}</h1>
-              <div className="flex items-center gap-2 mt-2 flex-wrap">
-                <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${ROLE_COLORS[roleName] ?? 'bg-gray-100 text-gray-700'}`}>
-                  {roleName.replace('_', ' ')}
-                </span>
-                <span className="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">{deptName}</span>
-              </div>
-              <p className="text-sm text-slate-400 mt-2">{user?.email}</p>
+    <div className="apex-green-section max-w-5xl space-y-4">
+      {/* Hero header */}
+      <section className="apex-page-hero rounded-[20px] p-4 text-white shadow-[0_1px_2px_rgba(0,11,43,.04),0_8px_24px_rgba(0,11,43,.05)] sm:p-6"
+        style={{ background: 'var(--apex-hero, linear-gradient(100deg, #142A73 0%, #2A4DB0 38%, #2E7FC4 70%, #A9E5E3 100%))' }}>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="ui-initials-light flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-full text-[20px] font-bold" aria-hidden="true">
+            {getInitials(user?.name ?? 'U')}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h1 className="m-0 text-[28px] font-bold leading-9 text-white max-sm:text-[24px]">{user?.name}</h1>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <RoleBadge role={roleName} isHR={Boolean((user as any)?.isHR)} />
+              {deptName && <span className="inline-flex h-6 items-center rounded-full px-2.5 text-[12px] font-bold" style={{ background: '#FFFFFF', color: 'var(--apex-ink, #0A1B42)' }}>{deptName}</span>}
+              <span className="break-all text-[14px] text-[var(--apex-hero-sub,#DCE7F7)]">{user?.email}</span>
             </div>
           </div>
           <Link
             href="/settings"
-            className="flex items-center gap-2 text-sm px-4 py-2 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors text-slate-600"
+            className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-[12px] border border-[var(--apex-line,#E3E7EE)] px-4 text-[14px] font-semibold transition-colors hover:opacity-90"
+            style={{ background: '#FFFFFF', color: 'var(--apex-hero-action, #0A1B42)' }}
           >
-            <Settings size={14} />
-            Edit Profile
+            <Settings size={16} aria-hidden="true" />
+            Edit profile
           </Link>
         </div>
-      </div>
+      </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Current Approved Hierarchy */}
-        <div className="apex-section-border bg-white rounded-xl border p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-slate-800 flex items-center gap-2">
-              <Network size={18} />
-              Current Approved Details
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* Current approved details */}
+        <section className={`${box} p-4 sm:p-5`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-[20px] font-bold">
+              <Network size={18} className="text-[var(--accent-text)]" aria-hidden="true" />
+              Current approved details
             </h2>
-            <button className="px-3 py-1.5 text-sm font-medium bg-white border border-slate-300 rounded hover:bg-slate-50 flex items-center shadow-sm" onClick={() => setIsModalOpen(true)}>
-              <Edit3 size={14} className="mr-2" /> Request Change
+            <button type="button" className={`${peopleBtn.outline} ${peopleBtn.small}`} onClick={() => setIsModalOpen(true)}>
+              <Edit3 size={14} aria-hidden="true" /> Request change
             </button>
           </div>
           {hierarchyLoading ? (
              <div className="space-y-2">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-6 w-full rounded" />)}</div>
           ) : hierarchy ? (
-            <div className="space-y-3 text-sm">
-              <div className="flex justify-between border-b pb-2"><span className="text-slate-500">Role:</span> <span className="font-medium">{hierarchy.role}</span></div>
-              <div className="flex justify-between border-b pb-2"><span className="text-slate-500">Designation:</span> <span className="font-medium">{hierarchy.designation || 'N/A'}</span></div>
-              <div className="flex justify-between border-b pb-2"><span className="text-slate-500">Reports To:</span> <span className="font-medium">{hierarchy.reportsTo?.name || 'None'}</span></div>
-              <div className="flex justify-between border-b pb-2"><span className="text-slate-500">Primary Manager:</span> <span className="font-medium">{hierarchy.primaryManager?.name || 'None'}</span></div>
-              <div className="flex justify-between border-b pb-2"><span className="text-slate-500">Departments:</span> <span className="font-medium">{hierarchy.departmentsTiedTo?.map((d: any) => d.name).join(', ') || 'None'}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Reporting To Me:</span> <span className="font-medium">{hierarchy.peopleReportingToMe?.length || 0} person(s)</span></div>
-            </div>
+            <dl className="text-[14px]">
+              {details.map(([label, value], i) => (
+                <div key={label} className={`flex justify-between gap-3 py-2 ${i < details.length - 1 ? 'border-b border-[var(--border-subtle)]' : ''}`}>
+                  <dt className="text-[var(--text-secondary)]">{label}:</dt>
+                  <dd className="text-right font-semibold">{value}</dd>
+                </div>
+              ))}
+            </dl>
           ) : (
-            <div className="text-slate-400 text-sm">Unavailable</div>
+            <div className="text-[14px] text-[var(--text-secondary)]">Unavailable</div>
           )}
-        </div>
+        </section>
 
-        {/* Pending Change Requests */}
-        <div className="apex-section-border bg-white rounded-xl border p-5">
-          <h2 className="font-semibold text-slate-800 mb-4">My Change Requests</h2>
-          <div className="divide-y divide-slate-50 max-h-64 overflow-y-auto">
+        {/* My change requests */}
+        <section className={`${box} p-4 sm:p-5`}>
+          <h2 className="mb-3 text-[20px] font-bold">My change requests</h2>
+          <div className="max-h-72 space-y-2 overflow-y-auto">
             {requestsLoading ? (
               <div className="space-y-2">{[1, 2].map((i) => <Skeleton key={i} className="h-10 w-full rounded" />)}</div>
             ) : changeRequests && changeRequests.length > 0 ? (
               changeRequests.map((req: any) => (
-                <div key={req.id} className="py-3 text-sm">
-                  <div className="flex justify-between items-start mb-1">
-                    <span className="font-semibold text-slate-700">{REQUEST_TYPES.find(r => r.value === req.requestType)?.label || req.requestType}</span>
-                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${req.status === 'APPROVED' ? 'bg-green-100 text-green-700' : req.status === 'REJECTED' ? 'bg-red-100 text-red-700' : req.status === 'CANCELLED' ? 'bg-slate-100 text-slate-700' : 'bg-blue-100 text-blue-700'}`}>
-                      {STATUS_LABELS[req.status] || req.status}
-                    </span>
+                <div key={req.id} className="space-y-1 rounded-[12px] border border-[var(--border-subtle)] p-3 text-[14px]">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <span className="font-semibold">{REQUEST_TYPES.find(r => r.value === req.requestType)?.label || req.requestType}</span>
+                    <Pill tone={statusTone(req.status)}>{STATUS_LABELS[req.status] || req.status}</Pill>
                   </div>
-                  <div className="text-slate-500 text-xs mb-1">
+                  <div className="text-[12px] text-[var(--text-secondary)]">
                     {req.changes.map((ch: any, idx: number) => (
                       <div key={idx}>
-                        <span className="font-medium">{MULTI_FIELDS.find(f => f.value === ch.field)?.label || ch.field}:</span> {String(ch.oldValue || 'N/A')} &rarr; {String(ch.newValue)}
+                        <span className="font-semibold text-[var(--text-primary)]">{MULTI_FIELDS.find(f => f.value === ch.field)?.label || ch.field}:</span> {String(ch.oldValue || 'N/A')} &rarr; {String(ch.newValue)}
                       </div>
                     ))}
                   </div>
                   {req.status.startsWith('PENDING') && (
-                    <div className="flex justify-between items-center mt-2">
-                      <span className="text-xs text-slate-400">Approver: {req.currentApprover?.name || 'Admin'}</span>
-                      <button onClick={() => cancelRequest.mutate(req.id)} className="text-red-500 text-xs font-medium hover:underline">Cancel</button>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[12px] text-[var(--text-secondary)]">Approver: {req.currentApprover?.name || 'Admin'}</span>
+                      <button type="button" disabled={cancelRequest.isPending && cancelRequest.variables === req.id} onClick={() => askCancel(req.id)} className={`${peopleBtn.danger} ${peopleBtn.small}`}>Cancel</button>
                     </div>
                   )}
                 </div>
               ))
             ) : (
-              <div className="text-center text-slate-400 text-sm py-4">No requests found</div>
+              <div className="py-4 text-center text-[14px] text-[var(--text-secondary)]">No requests found</div>
             )}
           </div>
-        </div>
+        </section>
       </div>
 
-      <div className="grid grid-cols-1 gap-4">
-        {/* Recent Activity */}
-        <div className="apex-section-border bg-white rounded-xl border">
-          <div className="px-5 py-4 border-b border-slate-100">
-            <h2 className="font-semibold text-slate-800">Recent Activity</h2>
-          </div>
-          <div className="divide-y divide-slate-50 max-h-64 overflow-y-auto">
-            {activityLoading ? (
-              <div className="p-4 space-y-2">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-10 w-full rounded-lg" />)}</div>
-            ) : Array.isArray(activity) && activity.length > 0 ? (
-              activity.map((item) => <ActivityItem key={item.id} item={item} />)
-            ) : (
-              <div className="p-6 text-center text-slate-400 text-sm">No recent activity</div>
-            )}
-          </div>
+      {/* Recent activity */}
+      <section className={box}>
+        <div className="border-b border-[var(--border-subtle)] px-4 py-3 sm:px-5">
+          <h2 className="text-[20px] font-bold">Recent activity</h2>
         </div>
-      </div>
+        <div className="max-h-64 divide-y divide-[var(--border-subtle)] overflow-y-auto">
+          {activityLoading ? (
+            <div className="space-y-2 p-4">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-10 w-full rounded-lg" />)}</div>
+          ) : Array.isArray(activity) && activity.length > 0 ? (
+            activity.map((item) => <ActivityItem key={item.id} item={item} />)
+          ) : (
+            <div className="p-6 text-center text-[14px] text-[var(--text-secondary)]">No recent activity</div>
+          )}
+        </div>
+      </section>
 
       {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
-              <div>
-                <h3 className="text-lg font-bold text-slate-800">Request Hierarchy Change</h3>
-                <p className="text-xs text-slate-500 mt-0.5">Changes apply only after approval from your Team Lead, Manager, or Admin.</p>
-              </div>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 p-1.5 rounded-full transition-colors">
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="p-6 overflow-y-auto flex-1 space-y-6">
-              {/* Type Selector */}
-              <div>
-                <label className="text-sm font-semibold text-slate-700 mb-3 block">What would you like to change?</label>
-                <div className="flex flex-wrap gap-2">
-                  {REQUEST_TYPES.map(rt => (
-                    <button
-                      key={rt.value}
-                      onClick={() => {
-                        setFormData({ requestType: rt.value, newValue: '', reason: '' });
-                        setMultiChanges([]);
-                      }}
-                      className={`px-4 py-2 rounded-lg text-sm font-medium border transition-all ${formData.requestType === rt.value ? 'bg-indigo-50 border-indigo-200 text-indigo-700 ring-1 ring-indigo-500' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50'}`}
-                    >
-                      {rt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {formData.requestType === 'ROLE_CHANGE' && (
-                <div className="bg-amber-50 text-amber-800 p-3 rounded-lg text-sm flex items-start gap-2 border border-amber-200">
-                  <div className="font-medium mt-0.5">Warning:</div>
-                  <div>Role changes directly affect your system permissions and require Admin approval.</div>
-                </div>
-              )}
-
-              {formData.requestType && !isMulti && (
-                <div className="space-y-4 bg-slate-50 p-5 rounded-xl border border-slate-100">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1">Current {currentTypeInfo?.label}</label>
-                      <div className="p-2.5 bg-slate-100 border border-slate-200 rounded text-sm text-slate-500 cursor-not-allowed">
-                        {getCurrentValueLabel(currentTypeInfo!.field)}
-                      </div>
-                    </div>
-                    <div>
-                      <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1">New {currentTypeInfo?.label}</label>
-                      {renderFieldInput(currentTypeInfo!.field, formData.newValue, (val) => setFormData({ ...formData, newValue: val }))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {isMulti && (
-                <div className="space-y-3 bg-slate-50 p-5 rounded-xl border border-slate-100">
-                  <label className="text-sm font-semibold text-slate-700 block mb-2">Multiple Changes</label>
-                  {multiChanges.map((mc, idx) => (
-                    <div key={idx} className="flex gap-2 items-start">
-                      <select className="w-1/3 border border-slate-300 rounded p-2 text-sm" value={mc.field} onChange={(e) => {
-                        const newArr = [...multiChanges];
-                        newArr[idx].field = e.target.value;
-                        newArr[idx].newValue = '';
-                        setMultiChanges(newArr);
-                      }}>
-                        <option value="" disabled>Select Field</option>
-                        {MULTI_FIELDS.map(mf => <option key={mf.value} value={mf.value}>{mf.label}</option>)}
-                      </select>
-                      <div className="w-1/2">
-                        {mc.field ? renderFieldInput(mc.field, mc.newValue, (val) => {
-                          const newArr = [...multiChanges];
-                          newArr[idx].newValue = val;
-                          setMultiChanges(newArr);
-                        }) : <input disabled className="w-full border border-slate-200 bg-slate-100 rounded p-2 text-sm" placeholder="..." />}
-                      </div>
-                      <button onClick={() => setMultiChanges(multiChanges.filter((_, i) => i !== idx))} className="text-red-500 hover:bg-red-50 p-2 rounded">
-                        <X size={16} />
-                      </button>
-                    </div>
-                  ))}
-                  <button onClick={() => setMultiChanges([...multiChanges, {field: '', newValue: ''}])} className="text-sm text-indigo-600 font-medium flex items-center hover:underline mt-2">
-                    <Plus size={14} className="mr-1" /> Add Change Row
+        <PeoplePopup
+          title="Request hierarchy change"
+          subtitle="Changes apply only after approval from your Team Lead, Manager, or Admin."
+          icon={<Network size={18} aria-hidden="true" />}
+          width={640}
+          labelledBy="request-change-title"
+          busy={submitRequest.isPending}
+          onClose={closeModal}
+          footer={<>
+            <button type="button" className={peopleBtn.outline} onClick={closeModal}>Cancel</button>
+            <button
+              type="button"
+              className={peopleBtn.primary}
+              onClick={() => submitRequest.mutate(formData)}
+              disabled={submitRequest.isPending || !isFormValid()}
+            >
+              <Send size={16} aria-hidden="true" />{submitRequest.isPending ? 'Submitting...' : 'Submit request'}
+            </button>
+          </>}
+        >
+          {/* Type selector */}
+          <div>
+            <p className="mb-2 text-[14px] font-semibold text-[var(--text-primary)]">What would you like to change?</p>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="What would you like to change?">
+              {REQUEST_TYPES.map(rt => {
+                const on = formData.requestType === rt.value;
+                return (
+                  <button
+                    key={rt.value}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => {
+                      setFormData({ requestType: rt.value, newValue: '', reason: '' });
+                      setMultiChanges([]);
+                    }}
+                    className={`h-8 rounded-[10px] border px-3 text-[14px] font-semibold transition-colors ${on ? 'border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--accent-text)]' : 'border-[var(--border-primary)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
+                  >
+                    {rt.label}
                   </button>
-                </div>
-              )}
-
-              {formData.requestType && (
-                <div>
-                  <label className="text-sm font-semibold text-slate-700 block mb-2">Reason for Request</label>
-                  <textarea
-                    className="w-full border border-slate-300 rounded-lg p-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-shadow min-h-[80px]"
-                    value={formData.reason}
-                    onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
-                    placeholder="Provide a clear reason for the approvers..."
-                  />
-                </div>
-              )}
-
-              {formData.requestType && (isMulti ? multiChanges.length > 0 && multiChanges[0].newValue : formData.newValue) && (
-                <div className="border border-indigo-100 bg-indigo-50/50 rounded-xl p-4">
-                  <h4 className="text-xs font-semibold text-indigo-800 uppercase tracking-wider mb-3">Preview & Routing</h4>
-
-                  <div className="space-y-2 mb-4">
-                    {!isMulti && (
-                      <div className="flex items-center gap-3 text-sm">
-                        <span className="font-medium text-slate-700 w-32">{currentTypeInfo?.label}:</span>
-                        <span className="px-2.5 py-1 bg-slate-200 text-slate-600 rounded text-xs line-through">{getCurrentValueLabel(currentTypeInfo!.field)}</span>
-                        <ArrowRight size={14} className="text-slate-400" />
-                        <span className="px-2.5 py-1 bg-indigo-100 text-indigo-700 font-medium rounded text-xs">{getNewValueLabel(currentTypeInfo!.field, formData.newValue)}</span>
-                      </div>
-                    )}
-                    {isMulti && multiChanges.map((mc, idx) => mc.field && mc.newValue && (
-                      <div key={idx} className="flex items-center gap-3 text-sm">
-                        <span className="font-medium text-slate-700 w-32">{MULTI_FIELDS.find(f => f.value === mc.field)?.label}:</span>
-                        <span className="px-2.5 py-1 bg-slate-200 text-slate-600 rounded text-xs line-through">{getCurrentValueLabel(mc.field)}</span>
-                        <ArrowRight size={14} className="text-slate-400" />
-                        <span className="px-2.5 py-1 bg-indigo-100 text-indigo-700 font-medium rounded text-xs">{getNewValueLabel(mc.field, mc.newValue)}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="pt-3 border-t border-indigo-100/50 flex items-center justify-between">
-                    <span className="text-xs text-slate-500">Approval Route:</span>
-                    <span className="text-xs font-medium text-indigo-600 bg-white px-2 py-1 rounded shadow-sm border border-indigo-100">
-                      {getApprovalPath()}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-            </div>
-
-            <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
-              <button
-                className="px-5 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-200 transition-colors"
-                onClick={() => setIsModalOpen(false)}
-              >
-                Cancel
-              </button>
-              <button
-                className="px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
-                onClick={() => submitRequest.mutate(formData)}
-                disabled={submitRequest.isPending || !isFormValid()}
-              >
-                {submitRequest.isPending ? 'Submitting...' : 'Submit Request'}
-              </button>
+                );
+              })}
             </div>
           </div>
-        </div>
+
+          {formData.requestType === 'ROLE_CHANGE' && (
+            <div className="ui-tone-yellow flex items-start gap-2 rounded-[12px] border p-3 text-[14px]">
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <div><span className="font-semibold">Warning:</span> Role changes directly affect your system permissions and require Admin approval.</div>
+            </div>
+          )}
+
+          {formData.requestType && !isMulti && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <span className="mb-1 block text-[14px] font-semibold text-[var(--text-secondary)]">Current {currentTypeInfo?.label}</span>
+                <div className="flex min-h-10 items-center rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-tertiary)] px-3 text-[14px] text-[var(--text-secondary)]">
+                  {shown(currentTypeInfo!.field, getCurrentValueLabel(currentTypeInfo!.field))}
+                </div>
+              </div>
+              {/* Person pickers sit in a <div>: a wrapping <label> would re-click the trigger when a name in the open list is picked. */}
+              {(() => { const Wrap = PICKER_FIELDS.includes(currentTypeInfo!.field) ? 'div' : 'label'; return (
+              <Wrap className="block">
+                <span className="mb-1 block text-[14px] font-semibold text-[var(--text-primary)]">New {currentTypeInfo?.label}</span>
+                {renderFieldInput(currentTypeInfo!.field, formData.newValue, (val) => setFormData({ ...formData, newValue: val }))}
+              </Wrap>
+              ); })()}
+            </div>
+          )}
+
+          {isMulti && (
+            <div className="space-y-2 rounded-[14px] border border-[var(--border-subtle)] p-3">
+              <p className="text-[14px] font-semibold text-[var(--text-primary)]">Multiple Changes</p>
+              {multiChanges.map((mc, idx) => (
+                <div key={idx} className="flex items-start gap-2">
+                  <Select aria-label="Field" className="w-1/3" triggerClassName="apex-input" value={mc.field} onChange={(e) => {
+                    const newArr = [...multiChanges];
+                    newArr[idx].field = e.target.value;
+                    newArr[idx].newValue = '';
+                    setMultiChanges(newArr);
+                  }}>
+                    <option value="" disabled>Select Field</option>
+                    {MULTI_FIELDS.map(mf => <option key={mf.value} value={mf.value}>{mf.label}</option>)}
+                  </Select>
+                  <div className="min-w-0 flex-1">
+                    {mc.field ? renderFieldInput(mc.field, mc.newValue, (val) => {
+                      const newArr = [...multiChanges];
+                      newArr[idx].newValue = val;
+                      setMultiChanges(newArr);
+                    }) : <input disabled className="apex-input w-full opacity-60" placeholder="..." />}
+                  </div>
+                  <button type="button" aria-label="Remove change row" title="Remove change row" onClick={() => setMultiChanges(multiChanges.filter((_, i) => i !== idx))}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] text-[#B91C1C] hover:bg-[rgba(185,28,28,0.08)] dark:text-[#FCA5A5]">
+                    <X size={16} />
+                  </button>
+                </div>
+              ))}
+              <button type="button" onClick={() => setMultiChanges([...multiChanges, {field: '', newValue: ''}])} className="inline-flex items-center text-[14px] font-semibold text-[var(--accent-text)] hover:underline">
+                <Plus size={14} className="mr-1" aria-hidden="true" /> Add Change Row
+              </button>
+            </div>
+          )}
+
+          {formData.requestType && (
+            <label className="block">
+              <span className="mb-1 block text-[14px] font-semibold text-[var(--text-primary)]">Reason for request *</span>
+              <textarea
+                className="apex-input min-h-[80px] w-full"
+                value={formData.reason}
+                onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
+                placeholder="Provide a clear reason for the approvers..."
+              />
+            </label>
+          )}
+
+          {formData.requestType && (isMulti ? multiChanges.length > 0 && multiChanges[0].newValue : formData.newValue) && (
+            <div className="rounded-[14px] border border-[var(--border-primary)] bg-[var(--bg-secondary)] p-3 sm:p-4">
+              <h4 className="mb-2 text-[12px] font-bold uppercase tracking-wide text-[var(--accent-text)]">Preview &amp; routing</h4>
+              <div className="mb-3 space-y-2">
+                {!isMulti && previewRow('single', currentTypeInfo?.label, shown(currentTypeInfo!.field, getCurrentValueLabel(currentTypeInfo!.field)), shown(currentTypeInfo!.field, getNewValueLabel(currentTypeInfo!.field, formData.newValue)))}
+                {isMulti && multiChanges.map((mc, idx) => mc.field && mc.newValue && previewRow(idx, MULTI_FIELDS.find(f => f.value === mc.field)?.label, shown(mc.field, getCurrentValueLabel(mc.field)), shown(mc.field, getNewValueLabel(mc.field, mc.newValue))))}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+                <span className="text-[12px] text-[var(--text-secondary)]">Approval Route:</span>
+                <span className="rounded-[8px] border border-[var(--border-primary)] bg-[var(--surface-card)] px-2 py-1 text-[12px] font-semibold text-[var(--accent-text)]">
+                  {getApprovalPath()}
+                </span>
+              </div>
+            </div>
+          )}
+        </PeoplePopup>
       )}
+      {ask.dialog}
     </div>
   );
 }

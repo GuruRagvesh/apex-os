@@ -83,8 +83,9 @@ export function BreakSoundPicker({
             </div>
             <p className="mt-3 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{sound.name}</p>
             <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>{sound.description}</p>
-            <div className="mt-4 flex gap-2">
-              <button type="button" className="apex-btn apex-btn-secondary min-w-0 flex-1 px-2 text-xs" onClick={() => preview(sound)}>
+            {/* Stacked, full width (owner, 2026-11-26): side by side they clashed in narrow cards. */}
+            <div className="mt-4 grid gap-2">
+              <button type="button" className="inline-flex h-8 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[12px] border border-[var(--accent)] bg-[var(--surface-card)] px-3 text-[12px] font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-subtle)]" onClick={() => preview(sound)}>
                 {isPlaying ? <Pause size={14} /> : <Play size={14} />}
                 {isPlaying ? 'Stop' : 'Preview'}
               </button>
@@ -92,7 +93,7 @@ export function BreakSoundPicker({
                 type="button"
                 role="radio"
                 aria-checked={selected}
-                className="apex-btn apex-btn-primary min-w-0 flex-1 px-2 text-xs"
+                className="inline-flex h-8 w-full items-center justify-center whitespace-nowrap rounded-[12px] bg-[var(--accent)] px-3 text-[12px] font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
                 onClick={() => onChange(sound.id)}
               >
                 {selected ? 'Selected' : 'Choose'}

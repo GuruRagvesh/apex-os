@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import { salesCrmImportExportApi, type SalesCrmMasterCollectionPath } from "@apex/sales-crm-shared/api";
 import ImportWorkflowDialog from "@apex/sales-crm-shared/components/ImportWorkflowDialog";
@@ -23,9 +24,9 @@ export default function ImportDataModal({ onClose, initialCollection, onApplied 
       header={
         <div className={ui["ui-form-group"]}>
           <label className={ui["ui-label"]} htmlFor="master-import-dataset">Dataset</label>
-          <select id="master-import-dataset" className={ui["ui-select"]} style={{ minHeight: 44 }} value={collection} onChange={(event) => setCollection(event.target.value as CollectionType)}>
+          <Select id="master-import-dataset" className="w-full" triggerClassName={`${ui["ui-select"]} min-h-[44px]`} value={collection} onChange={(event) => setCollection(event.target.value as CollectionType)}>
             {CHOICES.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
-          </select>
+          </Select>
         </div>
       }
       run={(file, dryRun) => salesCrmImportExportApi.masterImport(PATHS[collection], file, dryRun)}

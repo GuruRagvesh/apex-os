@@ -702,6 +702,8 @@ export class TicketsService {
     /** Created from / to: 'yyyy-MM-dd' is a whole company day (inclusive). */
     dateFrom?: string;
     dateTo?: string;
+    /** Several created ranges: 'yyyy-MM-dd..yyyy-MM-dd' joined by ';' (any of them). */
+    dateRanges?: string;
     page?: number;
     limit?: number;
   }, user?: any, opts?: { orderBy?: Prisma.TicketOrderByWithRelationInput[]; maxLimit?: number }) {

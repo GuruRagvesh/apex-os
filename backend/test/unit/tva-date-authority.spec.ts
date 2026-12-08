@@ -3,7 +3,6 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { CompanyDateService } from '../../src/common/services/company-date.service';
 import { AuthService } from '../../src/modules/core/auth/auth.service';
 import { SchedulerService } from '../../src/modules/platform/scheduler/scheduler.service';
-import { AnalyticsService } from '../../src/modules/platform/analytics/analytics.service';
 import { LeaveBalanceService } from '../../src/modules/operations/leave/leave-balance.service';
 import { ConfigService } from '@nestjs/config';
 

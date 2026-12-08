@@ -1,9 +1,9 @@
 # platforms/intelligence/
 
-Dashboard, analytics, reports and AI — the read-and-interpret layer.
+Dashboard, reports and AI — the read-and-interpret layer.
 
 **Status: Phase 0 — empty scaffold.** Live code remains in
-`backend/src/modules/platform/{dashboard,analytics}/`,
+`backend/src/modules/platform/dashboard/`,
 `backend/src/modules/ai/` and `frontend/components/{home,dashboard}/`.
 Migrates in **Phase 2**.
 
@@ -12,12 +12,10 @@ Migrates in **Phase 2**.
 | Module | Scope |
 | --- | --- |
 | `dashboard/` | Role-scoped landing dashboard, KPI capsules, critical alerts. Includes the unlinked `home-v2` preview route. |
-| `analytics/` | Manager and company analytics. |
 | `reports/` | Report generation and export. |
 | `ai/` | AI-assisted summaries and suggestions. |
 
-Deliberately absent: `performance/` has no dedicated code today — it is part of
-analytics. Not scaffolded until it has content.
+The company Analytics page was removed on 2026-12-05.
 
 ## This platform mostly reads
 

@@ -3,18 +3,24 @@
 import Link from 'next/link';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ClipboardCheck, Pause } from 'lucide-react';
 import { api, unwrap as r, pollWhileHealthy } from '@apex/shared-auth';
 import { ACTIVE_TIMER_QUERY_KEY, formatElapsed, type ActiveTimer } from '../../shared/review-workspace';
 
 // Inline styles, not Tailwind classes: Tailwind does not scan platforms/.
+// DESIGN.md: navy bar, yellow (Under review) icon, white text, 32px buttons.
 const BAR: CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
-  padding: '8px 24px', borderBottom: '1px solid #d8b4fe',
-  backgroundColor: '#f3e8ff', color: '#581c87', fontSize: 13,
+  minHeight: 48, padding: '8px 24px',
+  backgroundColor: 'var(--apex-sidebar, #0A1B42)', color: '#FFFFFF', fontSize: 14, lineHeight: '20px',
 };
 const BUTTON: CSSProperties = {
-  fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 8,
-  border: '1px solid #c084fc', backgroundColor: '#ffffff', color: '#6b21a8', cursor: 'pointer',
+  display: 'inline-flex', alignItems: 'center', gap: 6, height: 32,
+  fontSize: 14, fontWeight: 600, padding: '0 12px', borderRadius: 12, whiteSpace: 'nowrap',
+  border: '1px solid #FFFFFF', backgroundColor: '#FFFFFF', color: 'var(--apex-brand, #18468B)', cursor: 'pointer',
+};
+const GHOST: CSSProperties = {
+  ...BUTTON, backgroundColor: 'transparent', color: '#FFFFFF', border: '1px solid rgba(255,255,255,.5)',
 };
 
 /** The caller's running clock, from the ledger. Shared with the ticket page. */
@@ -68,23 +74,28 @@ export function ActiveReviewBanner() {
 
   return (
     <div role="status" aria-live="polite" style={BAR}>
-      <span style={{ fontWeight: 600 }}>
-        Reviewing {ticket.ticketId} — {formatElapsed(elapsed)}
+      <ClipboardCheck size={20} strokeWidth={1.8} color="#E6C35C" aria-hidden="true" style={{ flex: 'none' }} />
+      <span style={{ fontWeight: 700, minWidth: 0, overflowWrap: 'anywhere' }}>
+        Reviewing {ticket.ticketId}
+        <span style={{ fontWeight: 400, opacity: 0.7 }}> · {formatElapsed(elapsed)}</span>
       </span>
-      <Link href={`/tickets/${ticket.id}`} style={{ ...BUTTON, textDecoration: 'none' }}>
-        Return to Review
-      </Link>
-      <button
-        type="button"
-        style={{ ...BUTTON, opacity: pause.isPending ? 0.6 : 1 }}
-        disabled={pause.isPending}
-        aria-busy={pause.isPending}
-        onClick={() => pause.mutate(ticket.id)}
-      >
-        {pause.isPending ? 'Pausing…' : 'Pause Review'}
-      </button>
+      <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <Link href={`/tickets/${ticket.id}`} style={{ ...BUTTON, textDecoration: 'none' }}>
+          Return to review
+        </Link>
+        <button
+          type="button"
+          style={{ ...GHOST, opacity: pause.isPending ? 0.5 : 1 }}
+          disabled={pause.isPending}
+          aria-busy={pause.isPending}
+          onClick={() => pause.mutate(ticket.id)}
+        >
+          <Pause size={16} strokeWidth={1.8} aria-hidden="true" />
+          {pause.isPending ? 'Pausing…' : 'Pause review'}
+        </button>
+      </span>
       {pause.isError && (
-        <span style={{ color: '#b91c1c' }}>{(pause.error as any)?.message || 'Could not pause the review.'}</span>
+        <span style={{ color: '#FFFFFF', fontWeight: 600, flexBasis: '100%' }} role="alert">{(pause.error as any)?.message || 'Could not pause the review.'}</span>
       )}
     </div>
   );

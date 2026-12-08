@@ -16,6 +16,7 @@ import { formatTime } from '@/components/attendance-v2/status-presentation';
 import { BreakModal } from '../BreakModal';
 import { EndDayModal } from '../EndDayModal';
 import { MeetingChooser } from '../MeetingChooser';
+import { useStartCall } from '../start-call';
 import { showMeetingOverlay } from '../meeting-overlay-store';
 import { readWorkdayView } from '../workday-offer';
 import { readWorkStatus } from '../work-status';
@@ -271,6 +272,7 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
   const status = readWorkStatus(today);
   const working = status.kind === 'working' && !isStaleSession;
   const look = startWorkAt ? attendanceLook(day) : null;
+  const { startCall, starting: startingCall } = useStartCall(() => { void client.invalidateQueries({ queryKey: ['my-attendance-today'] }); });
 
   const done = () => {
     setDialog(null);
@@ -332,10 +334,11 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
       </div>
 
       <div className={styles.actions}>
-        <Action icon={<Coffee />} label="Break" tone="#FF6A13" disabled={!working} onClick={() => show('break')} />
-        <Action icon={<UsersRound />} label="Meeting" tone="#2563EB" disabled={!working && status.kind !== 'meeting'}
+        {/* Same colours as the Home header buttons (owner, 8 Dec 2026): green Break, orange Meeting, red Call. */}
+        <Action icon={<Coffee />} label="Break" tone="#168763" disabled={!working} onClick={() => show('break')} />
+        <Action icon={<UsersRound />} label="Meeting" tone="#D98A00" disabled={!working && status.kind !== 'meeting'}
           onClick={() => (status.kind === 'meeting' ? showMeetingOverlay() : show('meeting'))} />
-        <Action icon={<Phone />} label="Call" disabled note="Available in Phase 2" />
+        <Action icon={<Phone />} label="Call" tone="#B54848" disabled={!working || startingCall} onClick={() => void startCall()} />
         <Action icon={<LogOut />} label="End Day" disabled={!working && !isStaleSession} onClick={endDay} />
       </div>
 

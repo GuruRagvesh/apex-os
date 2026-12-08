@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useRef, useState } from "react";
 import { classifyCrmError, type TrainerActivity, type TrainerDocument, type TrainerDocumentCategory, type TrainerFeedback } from "@apex/sales-crm-shared";
 import { salesCrmTrainersApi } from "@apex/sales-crm-shared/api";
@@ -213,9 +214,9 @@ export function TrainerDocumentLinkDialog({ trainerId, onClose, onSaved }: Train
       {serverError && <div role="alert" className={`${ui["ui-notice"]} ${ui["ui-notice-error"]}`}>{serverError}</div>}
       <TrainerField id="trainer-doc-category" label="Category" required>
         {(props) => (
-          <select {...props} data-autofocus className={ui["ui-select"]} value={category} onChange={(e) => setCategory(e.target.value as TrainerDocumentCategory)} disabled={saving}>
+          <Select id={props.id} aria-invalid={props["aria-invalid"]} aria-describedby={props["aria-describedby"]} data-autofocus className="w-full" triggerClassName={ui["ui-select"]} value={category} onChange={(e) => setCategory(e.target.value as TrainerDocumentCategory)} disabled={saving}>
             {CATEGORIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
+          </Select>
         )}
       </TrainerField>
       <TrainerField id="trainer-doc-name" label="Document name" required error={errors.fileName}>

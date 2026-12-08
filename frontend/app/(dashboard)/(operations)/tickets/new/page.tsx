@@ -10,11 +10,12 @@ import { departmentsApi } from '@apex/core-organization-departments/api';
 import { projectsApi } from '@apex/operations-projects/api';
 import { useAuthStore } from '@apex/core-identity';
 import toast from 'react-hot-toast';
-import { ArrowLeft, Sparkles, Loader2, Clock, Plus, Copy, Trash2, Download, Upload, X, Settings2 } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Clock, Copy, Download, FileSpreadsheet, Info, Layers, Loader2, Plus, SlidersHorizontal, Sparkles, Trash2, Upload, User, X } from 'lucide-react';
 import { TicketDefaultsPanel, DEFAULT_TICKET_DEFAULTS, readTicketDefaults, type TicketDefaults } from '@/components/settings/TicketDefaultsPanel';
 import { formatRole } from '@apex/operations-tickets-lifecycle/shared/ticket-vocabulary';
-import { cn } from '@apex/shared-utilities';
+import { cn, getInitials } from '@apex/shared-utilities';
 import { MultiSelect } from '@apex/shared-ui/components/multi-select';
+import { SearchableSelect, Select, TicketTag } from '@apex/shared-ui';
 import { useTicketCreationGate } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
 import {
   isActiveWorkdayRequiredError,
@@ -54,13 +55,13 @@ const TYPE_META: Record<RequestType, { label: string; hint: string }> = {
 };
 
 const COMMON_LABELS = {
-  title: 'Title', assignee: 'Assigned To', due: 'Due Date',
-  estimate: 'Estimated Time', taskType: 'Task Type',
+  title: 'Title', assignee: 'Assigned to', due: 'Due date',
+  estimate: 'Estimated time', taskType: 'Task type',
 };
 const TYPE_LABELS: Record<RequestType, Partial<typeof COMMON_LABELS>> = {
   TASK:  {},
-  QUERY: { title: 'Query', assignee: 'Ask / Route To', due: 'Needed By', estimate: 'Expected Effort', taskType: 'Query Type' },
-  HELP:  { title: 'What do you need help with?', assignee: 'Help From', due: 'Needed By', estimate: 'Expected Effort', taskType: 'Help Type' },
+  QUERY: { title: 'Query', assignee: 'Ask / route to', due: 'Needed by', estimate: 'Expected effort', taskType: 'Query type' },
+  HELP:  { title: 'What do you need help with?', assignee: 'Help from', due: 'Needed by', estimate: 'Expected effort', taskType: 'Help type' },
 };
 const labelFor = (type: RequestType, key: keyof typeof COMMON_LABELS) =>
   TYPE_LABELS[type][key] ?? COMMON_LABELS[key];
@@ -70,6 +71,30 @@ const PRIORITY_COLORS: Record<string, string> = {
   LOW: 'text-slate-500', MEDIUM: 'text-blue-600', HIGH: 'text-orange-600', URGENT: 'text-red-600',
 };
 const EST_MINUTE_STEPS = [0, 5, 10, 15, 20, 30, 45];
+
+// ─── Look (DESIGN.md) ────────────────────────────────────────────────────────
+// Boxes 20px, inputs/buttons 12px corners, 40px fields, 12px grey labels.
+// Colours come from the theme variables so every theme keeps working.
+const BOX = 'rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-4 shadow-[0_1px_2px_rgba(0,11,43,.04),0_8px_24px_rgba(0,11,43,.05)] sm:p-5';
+const BTN = 'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[12px] border text-[14px] font-semibold leading-5 transition-colors disabled:cursor-not-allowed disabled:opacity-50';
+const BTN_MD = `${BTN} h-10 px-4`;
+const BTN_SM = `${BTN} h-8 px-3`;
+const OUTLINE = 'border-[var(--accent)] bg-[var(--surface-card)] text-[var(--accent)] enabled:hover:bg-[var(--accent-subtle)]';
+const PRIMARY = 'border-[var(--accent)] bg-[var(--accent)] text-white enabled:hover:border-[var(--accent-hover)] enabled:hover:bg-[var(--accent-hover)]';
+const DANGER = 'border-[#B91C1C] bg-[#B91C1C] text-white';
+const ICON_CLOSE = 'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] border border-[var(--border-primary)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]';
+const FIELD = 'apex-input !rounded-[12px] !border-[var(--border-primary)] !bg-[var(--surface-card)] text-[14px] focus:!border-[var(--accent)]';
+const INPUT = `${FIELD} h-10`;
+const TEXTAREA = `${FIELD} min-h-[88px]`;
+const LOCKED = 'apex-input h-10 cursor-not-allowed !rounded-[12px] !border-[var(--border-primary)] !bg-[var(--bg-tertiary)] text-[14px] !text-[var(--text-secondary)]';
+const LABEL = 'mb-1.5 block text-[12px] font-bold leading-4 text-[var(--text-secondary)]';
+const SEG = 'inline-flex w-max max-w-full flex-wrap gap-0.5 rounded-[12px] border border-[var(--border-primary)] bg-[var(--bg-tertiary)] p-[3px]';
+const segOpt = (on: boolean) => `inline-flex h-8 items-center whitespace-nowrap rounded-[10px] px-3 text-[14px] font-semibold transition-colors ${on ? 'bg-[var(--surface-card)] text-[var(--accent)] shadow-[0_1px_2px_rgba(0,11,43,.08)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`;
+// Banners: amber = wait/warning, red = error, wash/blue = info.
+const BANNER = 'flex items-start gap-2.5 rounded-[14px] border px-3.5 py-3 text-[14px] leading-5';
+const WARN = 'border-[#F3E6B3] bg-[#FFFCEB] text-[#7A5A12]';
+const ERR = 'border-[#F8DCDC] bg-[#FEF6F6] text-[#8F2F2F]';
+const INFO = 'border-[var(--border-primary)] bg-[var(--bg-tertiary)] text-[var(--text-primary)]';
 
 // Date / time inputs carry no timezone. They are company wall-clock values
 // (Asia/Kolkata), the same on every browser, like the Excel import: a date +
@@ -659,33 +684,28 @@ export default function CreateTicketsPage() {
     }
   };
 
-  const submitLabel = rows.length === 1 ? 'Create Ticket' : `Create ${rows.length} Tickets`;
-  const inputCls = 'apex-input';
-  const labelCls = 'apex-label';
+  const submitLabel = rows.length === 1 ? 'Create ticket' : `Create ${rows.length} tickets`;
+  const inputCls = INPUT;
+  const labelCls = LABEL;
 
   return (
-    <div className="max-w-5xl pb-10">
+    <div className="apex-tickets apex-green-section w-full min-w-0 max-w-5xl pb-10">
       {/* ── Header ──────────────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-start gap-3 mb-6">
-        <div className="flex-1">
-          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Create Tickets</h2>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <button type="button" onClick={() => setShowTicketDefaults((value) => !value)} className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium" style={{ borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }} aria-expanded={showTicketDefaults}><Settings2 size={14} /> My ticket defaults</button>
+      <div className="mb-6">
+        <h1 className="m-0 text-[28px] font-bold leading-9 text-[var(--text-primary)]">Create tickets</h1>
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+          <button type="button" onClick={() => setShowTicketDefaults((value) => !value)} className={`${BTN_MD} ${OUTLINE}`} aria-expanded={showTicketDefaults}><SlidersHorizontal size={16} strokeWidth={1.8} aria-hidden="true" /> My ticket defaults</button>
           <button type="button" onClick={() => defaultTicketsRef.current?.openCreate()}
-            className="apex-btn-primary flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg transition-colors">
-            <Plus size={13} /> Create Default Tickets
+            aria-label="Create Default Tickets" title="Create Default Tickets" className={`${BTN_MD} ${OUTLINE}`}>
+            <Layers size={16} strokeWidth={1.8} aria-hidden="true" /> Default tickets
           </button>
-          <button type="button" onClick={downloadTemplate}
-            className="flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg border transition-colors"
-            style={{ borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }}>
-            <Download size={13} /> Download Excel Template
+          <button type="button" onClick={downloadTemplate} title="Download Excel Template" className={`${BTN_MD} ${OUTLINE}`}>
+            <Download size={16} strokeWidth={1.8} aria-hidden="true" /> Excel template
           </button>
           <button type="button" onClick={() => fileInputRef.current?.click()} disabled={importing || !canCreate}
             title={!canCreate ? creationGate.reason ?? undefined : undefined}
-            className="flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg border transition-colors disabled:opacity-50"
-            style={{ borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }}>
-            {importing ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />} Import from Excel
+            className={`${BTN_MD} ${OUTLINE}`}>
+            {importing ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Upload size={16} strokeWidth={1.8} aria-hidden="true" />} Import from Excel
           </button>
           <input ref={fileInputRef} id="ticket-import-file" name="ticketImportFile" aria-label="Import tickets from an Excel file" type="file" accept=".xlsx,.xls" className="hidden" onChange={onFilePicked} />
         </div>
@@ -694,17 +714,16 @@ export default function CreateTicketsPage() {
       {showTicketDefaults && <TicketDefaultsPanel value={ticketDefaults} onSaved={setTicketDefaults} onClose={() => setShowTicketDefaults(false)} />}
 
       {!canCreate && creationGate.reason && (
-        <div role="status" className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm mb-3"
-          style={{ backgroundColor: 'var(--color-warning-bg, rgba(245,158,11,0.1))', border: '1px solid rgba(245,158,11,0.35)', color: 'var(--color-warning, #b45309)' }}>
-          <Clock size={14} />
-          <span>{creationGate.reason}</span>
+        <div role="status" className={`${BANNER} ${WARN} mb-4`}>
+          <Clock size={16} strokeWidth={1.8} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 font-semibold">{creationGate.reason}</span>
         </div>
       )}
 
       {preselectedProjectName && (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm mb-3"
-          style={{ backgroundColor: 'var(--color-info-bg)', border: '1px solid rgba(59,130,246,0.3)', color: 'var(--color-info)' }}>
-          <span>New tickets will link to project: <strong>{preselectedProjectName}</strong></span>
+        <div className={`${BANNER} ${INFO} mb-4`}>
+          <Info size={16} strokeWidth={1.8} className="mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">New tickets will link to project: <strong>{preselectedProjectName}</strong></span>
         </div>
       )}
 
@@ -730,53 +749,50 @@ export default function CreateTicketsPage() {
           const rowSubtypes = subtypesFor(row.departmentId, row.taskTypeId);
           const rowUsers = usersFor(row.departmentId);
           const rowRoutingUsers = row.type !== 'TASK' ? routingOptionsFor(row.type, row.targetDepartmentId) : [];
+          const isLast = idx === rows.length - 1;
           // Unique per row: every control gets an id, a name and a label pointing at it.
           const fid = (field: string) => `${row.key}-${field}`;
           return (
-            <div key={row.key} className="apex-card p-5" style={row.errors.length ? { borderColor: 'var(--color-danger)', borderWidth: 1 } : undefined}>
-              {/* Row header */}
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-sm font-semibold px-2.5 py-1 rounded-md" style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-secondary)' }}>
-                  Ticket {idx + 1}
-                </span>
-                <div className="flex items-center gap-1">
-                  <button type="button" onClick={() => duplicateRow(row.key)} title="Duplicate This Ticket"
-                    className="flex items-center gap-1 text-xs px-2 py-1.5 rounded-md transition-colors" style={{ color: 'var(--text-tertiary)' }}
-                    onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}>
-                    <Copy size={13} /> Duplicate This Ticket
-                  </button>
-                  <button type="button" onClick={() => removeRow(row.key)} disabled={rows.length <= 1} title="Remove"
-                    className="flex items-center gap-1 text-xs px-2 py-1.5 rounded-md transition-colors disabled:opacity-30 disabled:cursor-not-allowed text-red-500"
-                    onMouseEnter={(e) => { if (rows.length > 1) e.currentTarget.style.backgroundColor = 'var(--color-danger-bg)'; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}>
-                    <Trash2 size={13} /> Remove
-                  </button>
+            <section key={row.key} aria-label={`Ticket ${idx + 1}`} className={cn(BOX, 'min-w-0', row.errors.length > 0 && '!border-[#B91C1C]')}>
+              {/* Title row, then the type toggle (left) with Duplicate / Remove (right) */}
+              <h2 className="m-0 text-[20px] font-bold leading-7 text-[var(--text-primary)]">Ticket {idx + 1}</h2>
+              <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+                <div className={cn(SEG, 'mr-auto')} role="group" aria-label="Request type">
+                  {REQUEST_TYPES.map((t) => (
+                    <button key={t} type="button" onClick={() => changeRowType(row.key, t)} aria-pressed={row.type === t}
+                      className={segOpt(row.type === t)} title={TYPE_META[t].hint}>
+                      {TYPE_META[t].label}
+                    </button>
+                  ))}
                 </div>
+                <button type="button" onClick={() => duplicateRow(row.key)} title="Duplicate This Ticket" aria-label="Duplicate This Ticket"
+                  className={`${BTN_SM} ${OUTLINE}`}>
+                  <Copy size={16} strokeWidth={1.8} aria-hidden="true" /> Duplicate
+                </button>
+                <button type="button" onClick={() => removeRow(row.key)} disabled={rows.length <= 1} title="Remove"
+                  className={`${BTN_SM} ${DANGER}`}>
+                  <Trash2 size={16} strokeWidth={1.8} aria-hidden="true" /> Remove
+                </button>
               </div>
 
-              {/* Request Type */}
-              <div className="flex flex-wrap gap-2 mb-4">
-                {REQUEST_TYPES.map((t) => (
-                  <button key={t} type="button" onClick={() => changeRowType(row.key, t)}
-                    className={cn('px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors',
-                      row.type === t ? 'border-indigo-400 text-indigo-600 bg-indigo-50' : '')}
-                    style={row.type === t ? undefined : { borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }}
-                    title={TYPE_META[t].hint}>
-                    {TYPE_META[t].label}
-                  </button>
-                ))}
-                <span className="self-center text-xs" style={{ color: 'var(--text-tertiary)' }}>{TYPE_META[row.type].hint}</span>
-              </div>
+              {/* Row errors — red line at the top of the box */}
+              {row.errors.length > 0 && (
+                <div role="alert" className={`${BANNER} ${ERR} mt-4`}>
+                  <AlertTriangle size={16} strokeWidth={1.8} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 flex-1 break-words">{row.errors.map((er, i) => <p key={i} className="m-0">{er}</p>)}</div>
+                </div>
+              )}
+
+              <div className="mt-4 space-y-4">
               {row.type === 'HELP' && (
-                <div className="flex flex-wrap gap-2 mb-4" role="radiogroup" aria-label="Help type">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2" role="radiogroup" aria-label="Help type">
                   {([['general', 'General help'], ['asset', 'Asset request']] as const).map(([value, label]) => {
                     const active = value === 'asset' ? Boolean(row.asset) : !row.asset;
                     return (
                       <button key={value} type="button" role="radio" aria-checked={active}
                         onClick={() => patchRow(row.key, { asset: value === 'asset' ? (row.asset ?? emptyAssetDraft()) : null, errors: [] })}
-                        className={cn('px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors', active ? 'border-indigo-400 text-indigo-600 bg-indigo-50' : '')}
-                        style={active ? undefined : { borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }}>
+                        className="inline-flex min-h-8 items-center gap-2 rounded-[12px] text-[14px] text-[var(--text-primary)]">
+                        <span aria-hidden="true" className={cn('h-[18px] w-[18px] shrink-0 rounded-full bg-[var(--surface-card)]', active ? 'border-[5px] border-[var(--accent)]' : 'border-[1.5px] border-[var(--border-primary)]')} />
                         {label}
                       </button>
                     );
@@ -785,7 +801,6 @@ export default function CreateTicketsPage() {
               )}
 
               {/* Title + Description */}
-              <div className="space-y-3">
                 <div>
                   <label className={labelCls} htmlFor={fid('title')}>{labelFor(row.type, 'title')} *</label>
                   <input id={fid('title')} name={fid('title')} type="text" value={row.title} onChange={(e) => setRowField(row.key, 'title', e.target.value)} className={inputCls}
@@ -793,7 +808,7 @@ export default function CreateTicketsPage() {
                 </div>
                 <div>
                   <label className={labelCls} htmlFor={fid('description')}>Description</label>
-                  <textarea id={fid('description')} name={fid('description')} value={row.description} onChange={(e) => setRowField(row.key, 'description', e.target.value)} className={`${inputCls} resize-none`} rows={2} placeholder="More detail (optional)…" />
+                  <textarea id={fid('description')} name={fid('description')} value={row.description} onChange={(e) => setRowField(row.key, 'description', e.target.value)} className={`${TEXTAREA} resize-none`} rows={2} placeholder="More detail (optional)…" />
                 </div>
 
                 {isAssetRow(row) ? (
@@ -801,49 +816,48 @@ export default function CreateTicketsPage() {
                     <AssetTicketFields id={fid} draft={row.asset!} onChange={(asset) => patchRow(row.key, { asset, errors: [] })} options={assetOptions.data} loading={assetOptions.isLoading} />
                     <div className="md:w-1/2">
                       <label htmlFor={fid('priority')} className={labelCls}>Priority *</label>
-                      <select id={fid('priority')} name={fid('priority')} value={row.priority} onChange={(e) => setRowField(row.key, 'priority', e.target.value)} className={cn(inputCls, 'font-medium', PRIORITY_COLORS[row.priority])}>
+                      <Select className="w-full" id={fid('priority')} name={fid('priority')} value={row.priority} onChange={(e) => setRowField(row.key, 'priority', e.target.value)} triggerClassName={cn(inputCls, 'font-semibold', PRIORITY_COLORS[row.priority])}>
                         {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
-                      </select>
+                      </Select>
                     </div>
                   </>
                 ) : (<>
                 {/* Department / Task Type / Subtype */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <div className="min-w-0">
                     <label className={labelCls} htmlFor={fid('department')}>Department *</label>
                     {lockDept ? (
-                      <input id={fid('department')} name={fid('department')} readOnly value={deptName(row.departmentId) || 'Your department'} className="apex-input cursor-not-allowed"
-                        style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-tertiary)' }} />
+                      <input id={fid('department')} name={fid('department')} readOnly value={deptName(row.departmentId) || 'Your department'} className={LOCKED} />
                     ) : (
-                      <select id={fid('department')} name={fid('department')} value={row.departmentId} onChange={(e) => changeRowDepartment(row.key, e.target.value)} className={inputCls}>
+                      <Select className="w-full" id={fid('department')} name={fid('department')} value={row.departmentId} onChange={(e) => changeRowDepartment(row.key, e.target.value)} triggerClassName={inputCls}>
                         <option value="">Select…</option>
                         {Array.isArray(departments) && departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                      </select>
+                      </Select>
                     )}
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className={labelCls} htmlFor={fid('task-type')}>{labelFor(row.type, 'taskType')} *</label>
-                    <select id={fid('task-type')} name={fid('task-type')} value={row.taskTypeId} onChange={(e) => changeRowTaskType(row.key, e.target.value)} className={inputCls} disabled={!row.departmentId}>
+                    <Select className="w-full" id={fid('task-type')} name={fid('task-type')} value={row.taskTypeId} onChange={(e) => changeRowTaskType(row.key, e.target.value)} triggerClassName={inputCls} disabled={!row.departmentId}>
                       <option value="">{row.departmentId ? 'Select…' : 'Pick department first'}</option>
                       {rowTaskTypes.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                    </select>
+                    </Select>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className={labelCls} htmlFor={fid('subtype')}>Subtype</label>
                     {row.taskTypeId && rowSubtypes.length > 0 ? (
                       <>
-                        <select id={fid('subtype')} name={fid('subtype')} value={row.taskSubtypeId} onChange={(e) => setRowField(row.key, 'taskSubtypeId', e.target.value)} className={inputCls}>
+                        <Select className="w-full" id={fid('subtype')} name={fid('subtype')} value={row.taskSubtypeId} onChange={(e) => setRowField(row.key, 'taskSubtypeId', e.target.value)} triggerClassName={inputCls}>
                           <option value="">None</option>
                           {rowSubtypes.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
                           <option value="__custom__">Custom…</option>
-                        </select>
+                        </Select>
                         {row.taskSubtypeId === '__custom__' && (
                           <input id={fid('custom-subtype')} name={fid('custom-subtype')} aria-label="Custom subtype" type="text" value={row.customSubtype} onChange={(e) => setRowField(row.key, 'customSubtype', e.target.value)}
                             className={`${inputCls} mt-2`} placeholder="Describe the subtype…" maxLength={80} />
                         )}
                       </>
                     ) : (
-                      <input id={fid('subtype')} name={fid('subtype')} readOnly value="—" className="apex-input cursor-not-allowed" style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-tertiary)' }} />
+                      <input id={fid('subtype')} name={fid('subtype')} readOnly value="—" className={LOCKED} />
                     )}
                   </div>
                 </div>
@@ -857,24 +871,24 @@ export default function CreateTicketsPage() {
                     replacing the TASK assignee dropdown. */}
                 {row.type !== 'TASK' && (
                   <div>
-                    <label className={labelCls} htmlFor={fid('target-department')}>{row.type === 'QUERY' ? 'Target Department' : 'Help From Department'} *</label>
-                    <select id={fid('target-department')} name={fid('target-department')} value={row.targetDepartmentId}
+                    <label className={labelCls} htmlFor={fid('target-department')}>{row.type === 'QUERY' ? 'Target department' : 'Help from department'} *</label>
+                    <Select className="w-full" id={fid('target-department')} name={fid('target-department')} value={row.targetDepartmentId}
                       onChange={(e) => changeRowTargetDepartment(row.key, e.target.value)}
-                      className={inputCls}>
+                      triggerClassName={inputCls}>
                       <option value="">Select…</option>
                       {targetDepartmentsFor(row.type).map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                    </select>
+                    </Select>
                   </div>
                 )}
 
                 {/* Assignee + Priority */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="min-w-0">
                     <label className={labelCls} htmlFor={isSelfLockedRow(row) ? undefined : fid('assignees')}>{labelFor(row.type, 'assignee')} {!isSelfLockedRow(row) && '*'}</label>
                     {isSelfLockedRow(row) ? (
-                      <div className="flex items-center gap-2 px-3 py-2 rounded-lg border text-sm"
-                        style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-secondary)' }}>
-                        <span>👤</span><span>Assigned to you</span>
+                      <div className="flex h-10 min-w-0 items-center gap-2 rounded-[12px] border border-[var(--border-primary)] bg-[var(--bg-tertiary)] px-3 text-[14px] text-[var(--text-primary)]">
+                        <span aria-hidden="true" className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[12px] font-bold text-white">{getInitials(user?.name ?? '') || <User size={14} strokeWidth={1.8} />}</span>
+                        <span className="truncate">Assigned to you</span>
                       </div>
                     ) : (
                       <MultiSelect
@@ -899,24 +913,24 @@ export default function CreateTicketsPage() {
                     )}
                     {!isSelfLockedRow(row) && row.assigneeIds.length > 0 && <LeaveWarning assigneeIds={row.assigneeIds} />}
                   </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label htmlFor={fid('priority')} className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Priority *</label>
+                  <div className="min-w-0">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label htmlFor={fid('priority')} className="block text-[12px] font-bold leading-4 text-[var(--text-secondary)]">Priority *</label>
                       <button type="button" onClick={() => suggestPriority(row.key)} disabled={row.aiBusy || !row.title.trim()}
-                        className="flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-md border border-indigo-200 text-indigo-600 hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed">
-                        {row.aiBusy ? <><Loader2 size={11} className="animate-spin" /> …</> : <><Sparkles size={11} /> Suggest</>}
+                        className="inline-flex h-4 items-center gap-1 text-[12px] font-semibold leading-4 text-[var(--accent)] hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline">
+                        {row.aiBusy ? <><Loader2 size={14} className="animate-spin" aria-hidden="true" /> …</> : <><Sparkles size={14} strokeWidth={1.8} aria-hidden="true" /> Suggest</>}
                       </button>
                     </div>
-                    <select id={fid('priority')} name={fid('priority')} value={row.priority} onChange={(e) => setRowField(row.key, 'priority', e.target.value)} className={cn(inputCls, 'font-medium', PRIORITY_COLORS[row.priority])}>
+                    <Select className="w-full" id={fid('priority')} name={fid('priority')} value={row.priority} onChange={(e) => setRowField(row.key, 'priority', e.target.value)} triggerClassName={cn(inputCls, 'font-semibold', PRIORITY_COLORS[row.priority])}>
                       {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
-                    </select>
-                    {row.aiReason && <p className="mt-1 text-xs flex items-start gap-1" style={{ color: 'var(--text-tertiary)' }}><Sparkles size={10} className="text-indigo-400 mt-0.5" /> {row.aiReason}</p>}
+                    </Select>
+                    {row.aiReason && <p className="mt-1 flex items-start gap-1 text-[12px] leading-4 text-[var(--text-secondary)]"><Sparkles size={12} strokeWidth={1.8} className="mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden="true" /> <span className="min-w-0 break-words">{row.aiReason}</span></p>}
                   </div>
                 </div>
 
                 {row.type === 'TASK' && ['content', 'content sales'].includes(deptName(row.departmentId).trim().toLowerCase()) && (
                   <div>
-                    <label className={labelCls} htmlFor={fid('output-minutes')}>Minutes of output per day (optional)</label>
+                    <label className={labelCls} htmlFor={fid('output-minutes')} title="Output target only; this does not change estimates, timers, SLA, review, or rework.">Minutes of output per day (optional)</label>
                     <input
                       id={fid('output-minutes')}
                       name={fid('output-minutes')}
@@ -928,100 +942,101 @@ export default function CreateTicketsPage() {
                       onChange={(e) => setRowField(row.key, 'outputTargetMinutes', e.target.value)}
                       className={inputCls}
                       placeholder="1 to 1440"
+                      title="Output target only; this does not change estimates, timers, SLA, review, or rework."
                     />
-                    <p className="mt-1 text-xs" style={{ color: 'var(--text-tertiary)' }}>Output target only; this does not change estimates, timers, SLA, review, or rework.</p>
                   </div>
                 )}
 
                 {/* Start date/time + Due date/time */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                  <div>
-                    <label className={labelCls} htmlFor={fid('start-date')}>Start Date</label>
+                <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                  <div className="min-w-0">
+                    <label className={labelCls} htmlFor={fid('start-date')}>Start date</label>
                     <input id={fid('start-date')} name={fid('start-date')} type="date" value={row.startDate} onChange={(e) => setRowField(row.key, 'startDate', e.target.value)} className={inputCls} min={companyPlanningNow().date} />
                   </div>
-                  <div>
-                    <label className={labelCls} htmlFor={fid('start-time')}>Start Time</label>
+                  <div className="min-w-0">
+                    <label className={labelCls} htmlFor={fid('start-time')}>Start time</label>
                     <input id={fid('start-time')} name={fid('start-time')} type="time" value={row.startTime} onChange={(e) => setRowField(row.key, 'startTime', e.target.value)} className={inputCls} disabled={!row.startDate} />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className={labelCls} htmlFor={fid('due-date')}>{labelFor(row.type, 'due')} *</label>
                     <input id={fid('due-date')} name={fid('due-date')} type="date" value={row.dueDate} onChange={(e) => setRowField(row.key, 'dueDate', e.target.value)} className={inputCls} min={row.startDate || companyPlanningNow().date} />
                   </div>
-                  <div>
-                    <label className={labelCls} htmlFor={fid('due-time')}>Due Time</label>
+                  <div className="min-w-0">
+                    <label className={labelCls} htmlFor={fid('due-time')}>Due time</label>
                     <input id={fid('due-time')} name={fid('due-time')} type="time" value={row.dueTime} onChange={(e) => setRowField(row.key, 'dueTime', e.target.value)} className={inputCls} />
                   </div>
                 </div>
 
                 {/* Estimated Time + Project */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="min-w-0">
                     <label className={labelCls} htmlFor={fid('estimated-hours')}>{labelFor(row.type, 'estimate')}</label>
-                    <div className="flex items-center gap-1">
-                      <input id={fid('estimated-hours')} name={fid('estimated-hours')} aria-label={`${labelFor(row.type, 'estimate')} hours`} type="number" min="0" max="99" value={row.estHours} onChange={(e) => setRowField(row.key, 'estHours', e.target.value)} className={inputCls} placeholder="0" />
-                      <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>h</span>
-                      <select id={fid('estimated-minutes')} name={fid('estimated-minutes')} aria-label={`${labelFor(row.type, 'estimate')} minutes`} value={row.estMinutes} onChange={(e) => setRowField(row.key, 'estMinutes', e.target.value)} className={inputCls}>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <input id={fid('estimated-hours')} name={fid('estimated-hours')} aria-label={`${labelFor(row.type, 'estimate')} hours`} type="number" min="0" max="99" value={row.estHours} onChange={(e) => setRowField(row.key, 'estHours', e.target.value)} className={`${inputCls} min-w-0 flex-1`} placeholder="0" />
+                      <span className="shrink-0 text-[12px] text-[var(--text-secondary)]">h</span>
+                      <Select className="min-w-0 flex-1" id={fid('estimated-minutes')} name={fid('estimated-minutes')} aria-label={`${labelFor(row.type, 'estimate')} minutes`} value={row.estMinutes} onChange={(e) => setRowField(row.key, 'estMinutes', e.target.value)} triggerClassName={`${inputCls} min-w-0 flex-1`}>
                         {EST_MINUTE_STEPS.map((m) => <option key={m} value={m === 0 ? '' : String(m)}>{m}</option>)}
-                      </select>
-                      <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>m</span>
+                      </Select>
+                      <span className="shrink-0 text-[12px] text-[var(--text-secondary)]">m</span>
                     </div>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className={labelCls} htmlFor={fid('project')}>Project</label>
-                    <select id={fid('project')} name={fid('project')} value={row.projectId} onChange={(e) => setRowField(row.key, 'projectId', e.target.value)} className={inputCls}>
+                    <SearchableSelect className="w-full" searchPlaceholder="Type a project…" id={fid('project')} name={fid('project')} value={row.projectId} onChange={(e) => setRowField(row.key, 'projectId', e.target.value)} triggerClassName={inputCls}>
                       <option value="">No project</option>
                       {projectList.map((p: any) => <option key={p.id} value={p.id}>{p.projectId} — {p.name}</option>)}
-                    </select>
+                    </SearchableSelect>
                   </div>
                 </div>
 
                 {/* Advanced scheduling */}
-                <div className="border rounded-lg overflow-hidden" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <button type="button" onClick={() => patchRow(row.key, { showAdvanced: !row.showAdvanced })}
-                    className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                    <span className="flex items-center gap-2"><Clock size={13} style={{ color: 'var(--text-tertiary)' }} /> Advanced Scheduling</span>
-                    <span style={{ color: 'var(--text-tertiary)' }}>{row.showAdvanced ? '▲' : '▼'}</span>
+                <div className="border-t border-[var(--border-primary)] pt-3">
+                  <button type="button" onClick={() => patchRow(row.key, { showAdvanced: !row.showAdvanced })} aria-expanded={row.showAdvanced}
+                    aria-label="Advanced Scheduling"
+                    className="flex h-10 w-full items-center justify-between gap-2 rounded-[12px] text-left text-[14px] font-semibold text-[var(--accent)]">
+                    <span>Advanced scheduling</span>
+                    <ChevronDown size={16} strokeWidth={1.8} aria-hidden="true" className={cn('shrink-0 transition-transform', row.showAdvanced && 'rotate-180')} />
                   </button>
                   {row.showAdvanced && (
-                    <div className="px-3 pb-3 pt-1 border-t grid grid-cols-1 md:grid-cols-2 gap-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
                       {/* Start Date/Time live in the basic fields above; this is the optional
                           end of the scheduled window. */}
-                      <div>
-                        <label className={labelCls} htmlFor={fid('scheduled-end')}>Scheduled End</label>
+                      <div className="min-w-0">
+                        <label className={labelCls} htmlFor={fid('scheduled-end')}>Scheduled end</label>
                         <input id={fid('scheduled-end')} name={fid('scheduled-end')} type="datetime-local" value={row.scheduledEndAt} onChange={(e) => setRowField(row.key, 'scheduledEndAt', e.target.value)} className={inputCls} min={`${companyPlanningNow().date}T${companyPlanningNow().time}`} />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <label className={labelCls} htmlFor={fid('notes')}>Notes</label>
                         <input id={fid('notes')} name={fid('notes')} type="text" value={row.notes} onChange={(e) => setRowField(row.key, 'notes', e.target.value)} className={inputCls} placeholder="Internal note (optional)…" />
                       </div>
                       {/* Reminder schedule — the existing recurrence the scheduler already runs. */}
-                      <div>
+                      <div className="min-w-0">
                         <label className={labelCls} htmlFor={`${row.key}-recurrence`}>Reminder schedule</label>
-                        <select id={`${row.key}-recurrence`} name={`${row.key}-recurrence`} value={row.recurrence.mode}
+                        <Select className="w-full" id={`${row.key}-recurrence`} name={`${row.key}-recurrence`} value={row.recurrence.mode}
                           onChange={(e) => setRowField(row.key, 'recurrence', { ...row.recurrence, mode: e.target.value })}
-                          className={inputCls}>
+                          triggerClassName={inputCls}>
                           {RECURRENCE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                        </select>
+                        </Select>
                       </div>
                       {row.recurrence.mode === 'custom_time' ? (
-                        <div>
+                        <div className="min-w-0">
                           <label className={labelCls} htmlFor={`${row.key}-remind-at`}>Remind at</label>
                           <input id={`${row.key}-remind-at`} name={`${row.key}-remind-at`} type="datetime-local" value={row.recurrence.oneTimeAt}
                             onChange={(e) => setRowField(row.key, 'recurrence', { ...row.recurrence, oneTimeAt: e.target.value })}
                             className={inputCls} min={`${companyPlanningNow().date}T${companyPlanningNow().time}`} />
                         </div>
                       ) : row.recurrence.mode !== 'none' ? (
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
+                        <div className="grid min-w-0 grid-cols-2 gap-2">
+                          <div className="min-w-0">
                             <label className={labelCls} htmlFor={`${row.key}-remind-until`}>Remind until</label>
-                            <select id={`${row.key}-remind-until`} name={`${row.key}-remind-until`} value={row.recurrence.endPreset}
+                            <Select className="w-full" id={`${row.key}-remind-until`} name={`${row.key}-remind-until`} value={row.recurrence.endPreset}
                               onChange={(e) => setRowField(row.key, 'recurrence', { ...row.recurrence, endPreset: e.target.value })}
-                              className={inputCls}>
+                              triggerClassName={inputCls}>
                               {RECURRENCE_END_PRESETS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
-                            </select>
+                            </Select>
                           </div>
                           {row.recurrence.endPreset === 'custom' && (
-                            <div>
+                            <div className="min-w-0">
                               <label className={labelCls} htmlFor={`${row.key}-remind-end`}>End date</label>
                               <input id={`${row.key}-remind-end`} name={`${row.key}-remind-end`} type="date" value={row.recurrence.endDate}
                                 onChange={(e) => setRowField(row.key, 'recurrence', { ...row.recurrence, endDate: e.target.value })}
@@ -1035,39 +1050,28 @@ export default function CreateTicketsPage() {
                 </div>
                 </>)}
 
-                {/* Row errors */}
-                {row.errors.length > 0 && (
-                  <div className="px-3 py-2 rounded-lg text-xs" style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}>
-                    {row.errors.map((er, i) => <p key={i}>⚠ {er}</p>)}
+                {/* Add another / Cancel / Create — inside the last ticket box, under Advanced scheduling */}
+                {isLast && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-primary)] pt-4">
+                    <button type="button" onClick={addRow} className={`${BTN_MD} ${OUTLINE}`}>
+                      <Plus size={16} strokeWidth={1.8} aria-hidden="true" /> Add another ticket
+                    </button>
+                    <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                      <button type="button" onClick={handleCancel} className={`${BTN_MD} ${OUTLINE}`}>
+                        Cancel
+                      </button>
+                      <button type="submit" disabled={submitting || !canCreate}
+                        title={!canCreate ? creationGate.reason ?? undefined : undefined}
+                        className={`${BTN_MD} ${PRIMARY}`}>
+                        {submitting ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Creating…</> : submitLabel}
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
-            </div>
+            </section>
           );
         })}
-
-        {/* Add row */}
-        <button type="button" onClick={addRow}
-          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border border-dashed text-sm font-medium transition-colors"
-          style={{ borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }}
-          onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}>
-          <Plus size={16} /> + Add Another Ticket
-        </button>
-
-        {/* Submit */}
-        <div className="flex items-center gap-3 pt-1">
-          <button type="submit" disabled={submitting || !canCreate}
-            title={!canCreate ? creationGate.reason ?? undefined : undefined}
-            className="apex-btn-primary flex-1 font-semibold py-2.5 flex items-center justify-center gap-2 disabled:opacity-50">
-            {submitting ? <><Loader2 size={16} className="animate-spin" /> Creating…</> : submitLabel}
-          </button>
-          <button type="button" onClick={handleCancel}
-            className="flex-1 text-center border font-medium py-2.5 rounded-lg transition-colors text-sm"
-            style={{ borderColor: 'var(--border-primary)', color: 'var(--text-primary)' }}>
-            Cancel
-          </button>
-        </div>
       </form>
 
       {/* ── Import preview overlay ──────────────────────────────────────────── */}
@@ -1090,10 +1094,13 @@ function LeaveWarning({ assigneeIds }: { assigneeIds: string[] }) {
     (m: any) => assigneeIds.includes(m.id) && (m.onLeaveToday || m.workStatus === 'ON_LEAVE'));
   if (onLeave.length === 0) return null;
   return (
-    <div className="mt-2 p-2 bg-amber-50 border border-amber-200 rounded-lg">
-      {onLeave.map((m: any) => (
-        <p key={m.id} className="text-xs text-amber-700"><span className="text-amber-500">⚠</span> <strong>{m.name}</strong> is on approved leave today.</p>
-      ))}
+    <div className={`${BANNER} ${WARN} mt-2`}>
+      <AlertTriangle size={16} strokeWidth={1.8} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 flex-1 break-words">
+        {onLeave.map((m: any) => (
+          <p key={m.id} className="m-0"><strong>{m.name}</strong> is on approved leave today.</p>
+        ))}
+      </div>
     </div>
   );
 }
@@ -1103,67 +1110,71 @@ function ImportPreview({ preview, submitting, onClose, onCreate }: {
   preview: any; submitting: boolean; onClose: () => void; onCreate: () => void;
 }) {
   const canCreate = preview.errorCount === 0 && preview.totalRows > 0 && !submitting;
+  const th = 'whitespace-nowrap border-b border-[var(--border-primary)] bg-[var(--bg-tertiary)] px-3 py-2.5 text-left text-[12px] font-bold uppercase leading-4 tracking-[0.06em] text-[var(--text-secondary)]';
+  const td = 'border-b border-[var(--border-primary)] px-3 py-3 align-top text-[14px]';
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-      <div className="apex-card w-full max-w-5xl max-h-[85vh] flex flex-col">
-        <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
-          <div>
-            <h3 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>Import Preview</h3>
-            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-              {preview.totalRows} row{preview.totalRows !== 1 ? 's' : ''} · {preview.validCount} valid · {preview.errorCount} with errors
-            </p>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,11,43,0.4)] p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label="Import preview" onMouseDown={(e) => { if (e.target === e.currentTarget && !submitting) onClose(); }}>
+      <div className="flex max-h-[85vh] w-full min-w-0 max-w-5xl flex-col overflow-hidden rounded-[20px] bg-[var(--surface-card)] shadow-[0_16px_40px_rgba(0,11,43,0.16)]">
+        <div className="flex items-center gap-2.5 border-b border-[var(--border-primary)] px-5 py-4">
+          <FileSpreadsheet size={20} strokeWidth={1.8} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+          <h3 className="m-0 min-w-0 flex-1 text-[16px] font-bold leading-6 text-[var(--text-primary)]">Import preview</h3>
+          <button type="button" onClick={onClose} aria-label="Close" className={ICON_CLOSE}><X size={16} strokeWidth={1.8} /></button>
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-auto p-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <TicketTag>{preview.totalRows} row{preview.totalRows !== 1 ? 's' : ''}</TicketTag>
+            <TicketTag className="!text-[#1C6B45]">{preview.validCount} valid</TicketTag>
+            <TicketTag className={preview.errorCount > 0 ? '!text-[#B91C1C]' : ''}>{preview.errorCount} with errors</TicketTag>
           </div>
-          <button onClick={onClose} className="p-2 rounded-lg" style={{ color: 'var(--text-tertiary)' }}><X size={18} /></button>
-        </div>
-
-        <div className="overflow-auto flex-1 px-5 py-3">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr className="text-left" style={{ color: 'var(--text-tertiary)' }}>
-                <th className="py-2 pr-3 font-medium">#</th>
-                <th className="py-2 pr-3 font-medium">Type</th>
-                <th className="py-2 pr-3 font-medium">Title</th>
-                <th className="py-2 pr-3 font-medium">Department</th>
-                <th className="py-2 pr-3 font-medium">Task Type</th>
-                <th className="py-2 pr-3 font-medium">Assignee</th>
-                <th className="py-2 pr-3 font-medium">Priority</th>
-                <th className="py-2 pr-3 font-medium">Due</th>
-                <th className="py-2 pr-3 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {preview.rows.map((row: any) => (
-                <tr key={row.row} className="border-t align-top" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <td className="py-2 pr-3" style={{ color: 'var(--text-tertiary)' }}>{row.row}</td>
-                  <td className="py-2 pr-3" style={{ color: 'var(--text-secondary)' }}>{row.display.type}</td>
-                  <td className="py-2 pr-3" style={{ color: 'var(--text-primary)' }}>{row.display.title || <span style={{ color: 'var(--color-danger)' }}>—</span>}</td>
-                  <td className="py-2 pr-3" style={{ color: 'var(--text-secondary)' }}>{row.display.department || '—'}</td>
-                  <td className="py-2 pr-3" style={{ color: 'var(--text-secondary)' }}>{row.display.taskType || '—'}</td>
-                  <td className="py-2 pr-3" style={{ color: 'var(--text-secondary)' }}>{row.display.assignee || '—'}</td>
-                  <td className="py-2 pr-3" style={{ color: 'var(--text-secondary)' }}>{row.display.priority}</td>
-                  <td className="py-2 pr-3" style={{ color: 'var(--text-secondary)' }}>{row.display.dueDate || '—'}</td>
-                  <td className="py-2 pr-3">
-                    {row.valid
-                      ? <span className="text-xs font-medium text-green-600">✓ Ready</span>
-                      : <span className="text-xs font-medium" style={{ color: 'var(--color-danger)' }}>⚠ {row.error}</span>}
-                  </td>
+          <div className="min-w-0 overflow-x-auto">
+            <table className="w-full border-separate border-spacing-0">
+              <thead>
+                <tr>
+                  <th className={`${th} rounded-tl-[14px]`}>#</th>
+                  <th className={th}>Type</th>
+                  <th className={th}>Title</th>
+                  <th className={th}>Department</th>
+                  <th className={th}>Task type</th>
+                  <th className={th}>Assignee</th>
+                  <th className={th}>Priority</th>
+                  <th className={th}>Due</th>
+                  <th className={`${th} rounded-tr-[14px]`}>Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {preview.rows.map((row: any) => (
+                  <tr key={row.row}>
+                    <td className={`${td} text-[var(--text-secondary)]`}>{row.row}</td>
+                    <td className={td}>{row.display.type ? <TicketTag>{row.display.type}</TicketTag> : '—'}</td>
+                    <td className={`${td} text-[var(--text-primary)]`}>{row.display.title || <span className="text-[#B91C1C]">—</span>}</td>
+                    <td className={`${td} text-[var(--text-secondary)]`}>{row.display.department || '—'}</td>
+                    <td className={`${td} text-[var(--text-secondary)]`}>{row.display.taskType || '—'}</td>
+                    <td className={`${td} text-[var(--text-secondary)]`}>{row.display.assignee || '—'}</td>
+                    <td className={`${td} text-[var(--text-secondary)]`}>{row.display.priority}</td>
+                    <td className={`${td} whitespace-nowrap text-[var(--text-secondary)]`}>{row.display.dueDate || '—'}</td>
+                    <td className={td}>
+                      {row.valid
+                        ? <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] font-semibold text-[#1C6B45]"><Check size={14} strokeWidth={1.8} aria-hidden="true" /> Ready</span>
+                        : <span className="inline-flex items-start gap-1.5 text-[12px] font-semibold text-[#B91C1C]"><AlertTriangle size={14} strokeWidth={1.8} className="mt-px shrink-0" aria-hidden="true" /> {row.error}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-          <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-primary)] bg-[var(--bg-tertiary)] px-5 py-3.5">
+          <p className="m-0 min-w-0 flex-1 text-[12px] leading-4 text-[var(--text-secondary)]">
             {preview.errorCount > 0
               ? `Fix ${preview.errorCount} row${preview.errorCount > 1 ? 's' : ''} in your file and re-import — it's all-or-nothing.`
               : 'All rows are valid and ready to create.'}
           </p>
-          <div className="flex items-center gap-2">
-            <button onClick={onClose} className="border font-medium py-2 px-4 rounded-lg text-sm" style={{ borderColor: 'var(--border-primary)', color: 'var(--text-primary)' }}>Cancel</button>
-            <button onClick={onCreate} disabled={!canCreate}
-              className="apex-btn-primary font-semibold py-2 px-4 rounded-lg text-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
-              {submitting ? <><Loader2 size={14} className="animate-spin" /> Creating…</> : `Create All Tickets${preview.validCount ? ` (${preview.validCount})` : ''}`}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <button type="button" onClick={onClose} className={`${BTN_MD} ${OUTLINE}`}>Cancel</button>
+            <button type="button" onClick={onCreate} disabled={!canCreate} className={`${BTN_MD} ${PRIMARY}`}>
+              {submitting ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Creating…</> : `Create all tickets${preview.validCount ? ` (${preview.validCount})` : ''}`}
             </button>
           </div>
         </div>
