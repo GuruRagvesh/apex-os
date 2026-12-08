@@ -37,8 +37,8 @@ const entitle = (roleName: string, functions: string[] = ['SALES'], overrides: E
 const REPORTS = ['leads-followup', 'activity', 'requirements-clients', 'revenue', 'trainers'];
 const MATRIX: Record<string, { sections: string[]; filters: boolean; export: boolean; import: boolean; scope: string }> = {
   EMPLOYEE: { sections: ['dashboard'], filters: false, export: false, import: false, scope: 'OWN' },
-  // Sales / Pre-Sales Team Leads hold no `trainers.view` and no Revenue action, so neither tab is theirs.
-  TEAM_LEAD: { sections: ['leads-followup', 'activity', 'requirements-clients'], filters: true, export: true, import: false, scope: 'TEAM' },
+  // Team Leads can view Trainers; Revenue remains restricted.
+  TEAM_LEAD: { sections: ['leads-followup', 'activity', 'requirements-clients', 'trainers'], filters: true, export: true, import: false, scope: 'TEAM' },
   MANAGER: { sections: REPORTS, filters: true, export: true, import: false, scope: 'DEPARTMENT' },
   ADMIN: { sections: REPORTS, filters: true, export: true, import: true, scope: 'COMPANY' },
   SUPER_ADMIN: { sections: REPORTS, filters: true, export: true, import: true, scope: 'COMPANY' },

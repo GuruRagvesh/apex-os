@@ -60,9 +60,9 @@ describe('Sales CRM navigation from the backend entitlement', () => {
     expect(routeForPath('/sales-crm')?.href).toBe('/sales-crm/dashboard');
     expect(routeForPath('/sales-crm/leads/abc')?.href).toBe('/sales-crm/leads');
     expect(routeForPath('/sales-crm/requirements-sourcing/r1')?.href).toBe('/sales-crm/requirements-sourcing');
-    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Trainers', 'Deals', 'Database', 'Settings']);
+    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Trainers', 'Deals', 'Analytics and Reports', 'Database', 'Settings']);
   });
-  it('Dashboard, Leads, Requirements & Sourcing, Deals, Clients, Trainers, Database and Settings are live (Analytics is part of the Dashboard since 2026-11-25) without any flag; the other pages are still unmigrated', () => {
+  it('the Dashboard, Analytics and Reports and other migrated pages are live without a flag', () => {
     const before = process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
     try {
       delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
@@ -74,7 +74,8 @@ describe('Sales CRM navigation from the backend entitlement', () => {
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Deals')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Dashboard')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Settings')!)).toBe(true);
-      expect(CRM_ROUTES.filter((r) => !['Dashboard', 'Leads', 'Requirements & Sourcing', 'Deals', 'Clients', 'Trainers', 'Database', 'Settings'].includes(r.label)).some(isRouteLive)).toBe(false);
+      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Analytics and Reports')!)).toBe(true);
+      expect(CRM_ROUTES.filter((r) => !['Dashboard', 'Leads', 'Requirements & Sourcing', 'Deals', 'Clients', 'Trainers', 'Database', 'Settings', 'Analytics and Reports'].includes(r.label)).some(isRouteLive)).toBe(false);
     } finally {
       if (before !== undefined) process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;
     }
