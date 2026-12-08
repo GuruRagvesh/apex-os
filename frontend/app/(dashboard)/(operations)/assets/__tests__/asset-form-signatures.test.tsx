@@ -12,13 +12,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@apex/shared-auth';
 import { EMPTY_SIGNATURE, SIGNATURE_DATA_URL_LIMIT, SignatureFields, SignedCopies, signatureBody, signatureProblem } from '../asset-form-signature';
-import { letterheadEntities } from '../asset-form-print';
+import { SavedSignatureControl, letterheadEntities, savedSignatureFileProblem } from '../asset-form-print';
 import { signatureMethodLabel, type AssetForm, type AssetFormItem } from '../asset-form-shared';
 import { SendAssetFormDialog } from '../send-asset-form-dialog';
 
 (globalThis as any).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
 const get = api.get as jest.Mock;
 const post = api.post as jest.Mock;
+const put = api.put as jest.Mock;
 const withQuery = (ui: React.ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 
 beforeEach(() => jest.clearAllMocks());
@@ -125,5 +126,81 @@ describe('SendAssetFormDialog: several people at once', () => {
 
     await waitFor(() => expect(onSent).toHaveBeenCalledWith(form));
     expect(post).toHaveBeenCalledWith('/asset-forms', { purpose: 'ASSIGN', scope: 'SINGLE', recipientIds: ['u-1', 'u-2'] });
+  });
+});
+
+describe('saved signature: upload an image instead of drawing', () => {
+  const picture = (name: string, type: string, bytes = 10) => {
+    const file = new File([new Uint8Array(bytes)], name, { type });
+    return file;
+  };
+  const sized = (file: File, size: number) => { Object.defineProperty(file, 'size', { value: size }); return file; };
+
+  it('checks type and size before sending: PNG or JPEG, 200 KB at most', () => {
+    expect(savedSignatureFileProblem(picture('s.png', 'image/png'))).toBeNull();
+    expect(savedSignatureFileProblem(picture('s.jpg', 'image/jpeg'))).toBeNull();
+    expect(savedSignatureFileProblem(picture('s.gif', 'image/gif'))).toMatch(/PNG or JPG/);
+    expect(savedSignatureFileProblem(picture('s.pdf', 'application/pdf'))).toMatch(/PNG or JPG/);
+    expect(savedSignatureFileProblem(sized(picture('big.png', 'image/png'), 200 * 1024 + 1))).toMatch(/200 KB/);
+    expect(savedSignatureFileProblem(sized(picture('ok.png', 'image/png'), 200 * 1024))).toBeNull();
+    expect(savedSignatureFileProblem(sized(picture('empty.png', 'image/png'), 0))).toMatch(/empty/);
+  });
+
+  const openDialog = async () => {
+    get.mockResolvedValue(null);
+    (URL as any).createObjectURL = jest.fn(() => 'blob:preview');
+    (URL as any).revokeObjectURL = jest.fn();
+    withQuery(<SavedSignatureControl use={false} onUse={jest.fn()} canUse />);
+    fireEvent.click(await screen.findByRole('button', { name: /Save my signature/ }));
+    return screen.getByRole('dialog');
+  };
+
+  it('offers Draw and Upload as native radios; Upload shows a PNG/JPEG file picker', async () => {
+    await openDialog();
+    const radios = screen.getAllByRole('radio');
+    expect(radios.map((radio) => (radio as HTMLInputElement).value)).toEqual(['DRAW', 'UPLOAD']);
+    expect(screen.getByRole('radio', { name: /Draw/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: /Upload an image \(PNG or JPG, up to 200 KB\)/ }));
+    const input = screen.getByLabelText(/Choose an image/) as HTMLInputElement;
+    expect(input.type).toBe('file');
+    expect(input.accept).toBe('image/png,image/jpeg');
+    expect(screen.getByRole('button', { name: 'Save signature' })).toBeDisabled();
+  });
+
+  it('a wrong type or a file over 200 KB is refused before upload, with no preview', async () => {
+    await openDialog();
+    fireEvent.click(screen.getByRole('radio', { name: /Upload an image/ }));
+    fireEvent.change(screen.getByLabelText(/Choose an image/), { target: { files: [picture('s.gif', 'image/gif')] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('PNG or JPG');
+    fireEvent.change(screen.getByLabelText(/Choose an image/), { target: { files: [sized(picture('big.jpg', 'image/jpeg'), 300 * 1024)] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('200 KB');
+    expect(screen.queryByRole('img', { name: /Preview/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save signature' })).toBeDisabled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('a good image shows a preview and is sent through the same PUT as a drawn one', async () => {
+    put.mockResolvedValue({ id: 'sig-2' });
+    await openDialog();
+    fireEvent.click(screen.getByRole('radio', { name: /Upload an image/ }));
+    const file = picture('my-signature.jpg', 'image/jpeg');
+    fireEvent.change(screen.getByLabelText(/Choose an image/), { target: { files: [file] } });
+    expect(await screen.findByRole('img', { name: 'Preview of my-signature.jpg' })).toHaveAttribute('src', 'blob:preview');
+    fireEvent.click(screen.getByRole('button', { name: 'Save signature' }));
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    expect(put.mock.calls[0][0]).toBe('/asset-forms/signatures/me');
+    expect((put.mock.calls[0][1] as FormData).get('file')).toBe(file);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview');
+  });
+
+  it('shows the server message when the upload is refused', async () => {
+    put.mockRejectedValue({ response: { data: { message: 'The signature must be a PNG or JPEG picture.' } } });
+    await openDialog();
+    fireEvent.click(screen.getByRole('radio', { name: /Upload an image/ }));
+    fireEvent.change(screen.getByLabelText(/Choose an image/), { target: { files: [picture('s.png', 'image/png')] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Save signature' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The signature must be a PNG or JPEG picture.');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 });
