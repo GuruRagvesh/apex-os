@@ -53,6 +53,28 @@ function specsOf(s: AssetSpecs): AssetSpecs | null {
 }
 const sameSpecs = (a: AssetSpecs | null, b: AssetSpecs | null) => JSON.stringify(specsOf(a ?? {})) === JSON.stringify(specsOf(b ?? {}));
 
+/** Bulk add: at most this many items at once (the server's limit too). */
+const BULK_MAX = 50;
+
+/**
+ * The serial numbers box for bulk add: null when empty, else one trimmed serial
+ * per item (trailing blank lines ignored; a blank line in between = no serial).
+ * Returns the message to show when the count is wrong or a serial repeats.
+ */
+function serialList(text: string, count: number): string[] | null | string {
+  const lines = text.split(/\r?\n/).map((s) => s.trim());
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  if (!lines.length) return null;
+  if (lines.length !== count) return `Type ${count} serial numbers, one per line, or leave the box empty (${lines.length} typed).`;
+  const seen = new Set<string>();
+  for (const s of lines) {
+    if (s.length > 120) return `${s.slice(0, 20)}… is longer than 120 characters.`;
+    if (s && seen.has(s.toUpperCase())) return `${s} is in the list twice.`;
+    seen.add(s.toUpperCase());
+  }
+  return lines;
+}
+
 /**
  * Add asset (empty) or Edit (pre-filled from a register row). Brand, model,
  * serial number, specs (types with specs only), warranty end, condition and
@@ -67,6 +89,11 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
   const [prefix, setPrefix] = useState('');
   const [busy, setBusy] = useState(false);
   const [e, setE] = useState('');
+  // Add only: how many identical items (1–50), each with its own automatic Asset ID; serials one per line.
+  const [qty, setQty] = useState('1');
+  const [serialLines, setSerialLines] = useState('');
+  const qtyNum = Number(qty);
+  const many = !edit && Number.isInteger(qtyNum) && qtyNum > 1;
   const isNew = f.assetTypeId === NEW_TYPE;
   const hasSpecs = !isNew && !!types.find((t) => t.id === f.assetTypeId)?.hasSpecs;
   const next = useQuery({ queryKey: ['asset-next-code', f.assetTypeId], queryFn: () => assetsApi.nextCode(f.assetTypeId!), enabled: !edit && !!f.assetTypeId && !isNew, retry: false, meta: { persist: false } });
@@ -79,6 +106,10 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
     if (!edit && !f.assetTypeId) return setE('Choose the type.');
     if (isNew && !typeName.trim()) return setE('Name the new type.');
     if (isNew && prefix && !/^[A-Za-z]{1,6}$/.test(prefix)) return setE('The ID prefix is 1 to 6 letters, like L or TAB.');
+    if (!edit && (!/^\d+$/.test(qty.trim()) || qtyNum < 1 || qtyNum > BULK_MAX)) return setE(`How many is a whole number from 1 to ${BULK_MAX}.`);
+    if (many && isNew && !prefix) return setE('Add the ID prefix to add more than one.');
+    const serials = many ? serialList(serialLines, qtyNum) : null;
+    if (typeof serials === 'string') return setE(serials);
     setBusy(true);
     setE('');
     try {
@@ -100,8 +131,15 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
           ...(isNew ? { assetTypeName: typeName.trim(), codePrefix: prefix.trim() || undefined } : { assetTypeId }),
           ...(hasSpecs ? { specs: specsOf(specs) ?? undefined, specification: undefined } : {}),
         };
-        const out = await assetsApi.addAsset(body);
-        onDone(out?.assetCode ? `Registered ${out.assetCode}. Write it on the sticker.` : 'Registered.');
+        if (many) {
+          const { assetCode: _code, serialNumber: _serial, ...shared } = body;
+          const out = await assetsApi.addAssets({ ...shared, count: qtyNum, ...(serials && { serialNumbers: serials }) });
+          const codes = out?.assets ?? [];
+          onDone(codes.length ? `Added ${codes.length}: ${codes[0].assetCode} to ${codes[codes.length - 1].assetCode}.` : `Added ${qtyNum}.`);
+        } else {
+          const out = await assetsApi.addAsset(body);
+          onDone(out?.assetCode ? `Registered ${out.assetCode}. Write it on the sticker.` : 'Registered.');
+        }
       }
     } catch (x) {
       setE(err(x));
@@ -127,6 +165,11 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
             </>
           )}
           {!edit && (
+            <Field label="How many" hint="Each gets its own asset ID">
+              <input type="number" inputMode="numeric" min={1} max={BULK_MAX} step={1} value={qty} onChange={(x) => setQty(x.target.value)} />
+            </Field>
+          )}
+          {!edit && !many && (
             <Field label="Asset ID" hint={next.data?.assetCode ? `Leave empty to use ${next.data.assetCode}.` : 'Leave empty to give the next ID for the type.'}>
               <input value={f.assetCode} maxLength={40} onChange={set('assetCode')} placeholder={next.data?.assetCode ?? 'Given automatically'} />
             </Field>
@@ -135,7 +178,13 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
             <input value={f.brand} maxLength={80} onChange={set('brand')} placeholder="e.g. Dell" />
           </Field>
           <Field label="Model"><input value={f.model} maxLength={120} onChange={set('model')} placeholder="e.g. Latitude 5440" /></Field>
-          <Field label="Serial no."><input value={f.serialNumber} maxLength={120} onChange={set('serialNumber')} /></Field>
+          {many ? (
+            <Field label="Serial numbers, one per line" hint={`Optional. ${qtyNum} lines, in the order the IDs are given; leave empty for none.`}>
+              <textarea rows={Math.min(qtyNum, 6)} value={serialLines} onChange={(x) => setSerialLines(x.target.value)} />
+            </Field>
+          ) : (
+            <Field label="Serial no."><input value={f.serialNumber} maxLength={120} onChange={set('serialNumber')} /></Field>
+          )}
           {hasSpecs ? (
             <fieldset style={{ border: 0, padding: 0, margin: 0 }} aria-label="Specs">
               {SPEC_FIELDS.map(([k, label, hint]) => (
@@ -176,7 +225,11 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
           <Field label="Notes"><textarea rows={2} maxLength={500} value={f.notes} onChange={set('notes')} /></Field>
         </div>
       </div>
-      {!edit && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Many at once and “Give to” come with the next approvals.</p>}
+      {!edit && (
+        <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>
+          {many ? `“Give to” is for one item at a time. Add the ${qtyNum} items, then give each one from its row.` : '“Give to” comes with the next approvals.'}
+        </p>
+      )}
     </Dialog>
   );
 }
