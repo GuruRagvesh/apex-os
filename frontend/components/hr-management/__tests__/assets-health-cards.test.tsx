@@ -123,3 +123,25 @@ describe('Assets analytics: health, problems, configurations', () => {
     expect(card('Configuration explorer').textContent).toMatch(/no items of a type with specs/i);
   });
 });
+
+describe('type picker with many types (audit: the last button sat under the chart)', () => {
+  const many = (): AssetsHealth => {
+    const names = ['Laptop', 'Monitor', 'Desktop', 'Phone', 'Keyboard', 'Mouse', 'Headset', 'Docking station', 'Office chair'];
+    return { ...HEALTH, byCompany: names.map((n, i) => ({ typeId: `t${i}`, type: n, brand: 'Acme Test', items: 5, healthy: 5, inRepair: 0, damaged: 0, missing: 0, withLeavers: 0, repairs: 0, per10: 0 })) };
+  };
+
+  it('more than four types: a labelled dropdown instead of a button row, and picking switches the cards', () => {
+    show(many());
+    const c = card('Health by company');
+    expect(within(c).queryByRole('group', { name: 'Type' })).toBeNull();
+    const select = within(c).getByRole('combobox', { name: 'Type' }) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.text)).toContain('Office chair');
+    fireEvent.change(select, { target: { value: 't8' } });
+    expect(within(c).getByText(/Office chair · today/)).toBeTruthy();
+  });
+
+  it('four types or fewer keep the design\'s button row', () => {
+    show(HEALTH);
+    expect(within(card('Health by company')).getByRole('group', { name: 'Type' })).toBeTruthy();
+  });
+});
