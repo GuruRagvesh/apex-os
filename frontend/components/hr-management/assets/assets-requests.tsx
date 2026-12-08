@@ -4,9 +4,12 @@
 // approve or reject (red after the waiting limit), asset forms sent to people,
 // and recent given / returned movements. Tickets are decided through the
 // ticket decision (admins or an HR ticket handler); old-style rows through
-// Inventory's status (admins only).
+// Inventory's status (admins only). After approval a ticket that hands
+// something over gets "Mark ready", then "Handed over" (the server's `next`).
 import Link from 'next/link';
 import { useState } from 'react';
+import { httpMessage } from '../http-error';
+import { assetsApi } from './assets-api';
 import type { AssetRequestRow, AssetsRequestsData } from './assets-types';
 import { DecideDialog } from './assets-dialogs';
 import { ADMIN_ONLY, FORMS_LATER } from './assets-register';
@@ -30,12 +33,47 @@ export function decideLock(row: AssetRequestRow, can: AssetsRequestsData['can'])
 }
 
 const sub = (t: string | null | undefined) => <div style={{ fontSize: 11, color: 'var(--muted)' }}>{t ?? DASH}</div>;
+const note = (t: string) => <div style={{ fontSize: 11, color: 'var(--muted)' }}>{t}</div>;
+
+/** HR's next button on a row; rows from before the server sent `next` fall back to "decide while open". */
+const nextOf = (r: AssetRequestRow) => (r.next !== undefined ? r.next : r.open ? 'decide' : null);
+const TRANSFER_KINDS = new Set(['GIVE_TO_COLLEAGUE', 'TRANSFER']);
+
+/** Where a request is, in words. Exported for the tests. */
+export function stageLabel(r: AssetRequestRow): string {
+  if (r.cancelledOn || r.status.toUpperCase() === 'CANCELLED') return 'Cancelled';
+  if (r.open) return 'Waiting for a decision';
+  if (r.decision === 'REJECTED' || r.status.toUpperCase() === 'REJECTED') return 'Not approved';
+  if (r.handedOverOn) return 'Handed over';
+  if (r.readyOn) return 'Ready to collect';
+  if (['ACCEPTED', 'PARTIAL', 'APPROVED'].includes((r.decision ?? '').toUpperCase())) return r.status.toUpperCase() === 'COMPLETED' ? 'Done' : 'Approved';
+  return r.decision ?? r.status;
+}
 
 export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onDone: (msg: string) => void }) {
   const [act, setAct] = useState<{ row: AssetRequestRow; action: 'ok' | 'no' } | null>(null);
-  const open = data.requests.filter((r) => r.open);
-  const decided = data.requests.filter((r) => !r.open);
+  const [busy, setBusy] = useState('');
+  const [stepErr, setStepErr] = useState('');
+  // Rows with a button first: decisions, then hand-overs, then the rest (server order kept within each).
+  const rank = (r: AssetRequestRow) => (nextOf(r) === 'decide' ? 0 : nextOf(r) ? 1 : 2);
+  const rows = [...data.requests].sort((a, b) => rank(a) - rank(b));
+  const waiting = data.counts?.waiting ?? data.requests.filter((r) => nextOf(r) === 'decide').length;
+  const toHandOver = data.counts?.toHandOver ?? data.requests.filter((r) => nextOf(r) === 'ready' || nextOf(r) === 'handover').length;
   const waitingForms = data.forms.filter((f) => WAITING.has(f.status)).length;
+
+  const step = async (r: AssetRequestRow, kind: 'ready' | 'handover') => {
+    setBusy(r.id);
+    setStepErr('');
+    try {
+      if (kind === 'ready') await assetsApi.markReady(r.id);
+      else await assetsApi.handedOver(r.id);
+      onDone(kind === 'ready' ? `${r.code} ready to collect` : `${r.code} handed over · done`);
+    } catch (e) {
+      setStepErr(httpMessage(e) ?? `Could not record that for ${r.code}. Try again.`);
+    } finally {
+      setBusy('');
+    }
+  };
 
   return (
     <>
@@ -43,31 +81,47 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
         <div className={cx('ch')}>
           <h3>Open requests</h3>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span className={cx('sub')}><b>{open.length}</b> waiting for a decision · <b>{decided.length}</b> decided</span>
+            <span className={cx('sub')}><b>{waiting}</b> waiting for a decision · <b>{toHandOver}</b> to hand over</span>
             <Link href="/my-assets" className={cx('afb')} title="Where employees raise and follow their requests">Open employee page</Link>
           </div>
         </div>
+        {stepErr && <p role="alert" className={cx('sub')} style={{ color: 'var(--alert)', margin: '0 0 8px' }}>{stepErr}</p>}
         <div className={cx('tw')}>
           <table>
             <thead><tr><th>Request</th><th>Employee</th><th>Kind</th><th>Items</th><th>Reason</th><th>Stage</th><th className={cx('n')}>Waiting</th><th>Action</th></tr></thead>
             <tbody>
               {data.requests.length === 0 ? (
                 <tr><td colSpan={8} style={{ textAlign: 'center', color: 'var(--muted)', padding: 16 }}>No open requests</td></tr>
-              ) : [...open, ...decided].map((r) => {
+              ) : rows.map((r) => {
                 const lock = decideLock(r, data.can);
+                const next = nextOf(r);
+                const handing = next === 'ready' || next === 'handover';
                 return (
                   <tr key={r.id}>
                     <td><b>{r.code}</b>{sub(r.via === 'legacy' ? 'Inventory' : 'Ticket')}</td>
                     <td><b>{r.person.name}</b>{sub(r.person.department)}</td>
-                    <td>{r.kind}</td>
-                    <td style={{ whiteSpace: 'normal', minWidth: 140 }}>{r.items || DASH}</td>
-                    <td style={{ whiteSpace: 'normal', minWidth: 150 }}>{r.reason || DASH}</td>
-                    <td><span className={cx('pill')} style={{ ['--c' as string]: r.open ? '#C98A00' : 'var(--s2)' }}>{r.open ? r.status : r.decision ?? r.status}</span></td>
+                    <td>{r.kindLabel ?? r.kind}</td>
+                    <td style={{ whiteSpace: 'normal', minWidth: 140 }}>
+                      {r.items || DASH}
+                      {TRANSFER_KINDS.has(r.kind.toUpperCase()) && note(`to ${r.transferTo ?? 'Not recorded'}`)}
+                      {r.lostOn !== undefined && r.lostOn !== null && note(`Last seen ${day(r.lostOn)}${r.lostPlace ? ` · ${r.lostPlace}` : ''}`)}
+                    </td>
+                    <td style={{ whiteSpace: 'normal', minWidth: 150 }}>
+                      {r.reason || DASH}
+                      {r.cancelReason && note(`Cancelled: ${r.cancelReason}`)}
+                    </td>
+                    <td><span className={cx('pill')} style={{ ['--c' as string]: r.open || handing ? '#C98A00' : 'var(--s2)' }}>{stageLabel(r)}</span></td>
                     <td className={cx('n')} title={`Raised ${day(r.raisedOn)}`}>
                       {r.open && r.waitingDays > data.alertDays ? <b style={{ color: 'var(--alert)' }}>{r.waitingDays} days</b> : r.open ? `${r.waitingDays} day${r.waitingDays === 1 ? '' : 's'}` : DASH}
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
-                      {r.open ? (
+                      {next === 'ready' && (
+                        <button type="button" className={cx('afb')} disabled={busy === r.id} onClick={() => void step(r, 'ready')} aria-label={`Mark ready ${r.code}`}>Mark ready</button>
+                      )}
+                      {next === 'handover' && (
+                        <button type="button" className={cx('afb')} disabled={busy === r.id} onClick={() => void step(r, 'handover')} aria-label={`Handed over ${r.code}`}>Handed over</button>
+                      )}
+                      {next === 'decide' ? (
                         lock ? (
                           <><Locked label="Approve" why={lock} /> <Locked label="Reject" why={lock} del /></>
                         ) : (

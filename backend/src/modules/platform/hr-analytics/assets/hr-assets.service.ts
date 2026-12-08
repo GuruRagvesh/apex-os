@@ -105,8 +105,18 @@ export class HrAssetsService {
     const world = await this.world(scope, this.tva.companyToday());
     const [requests, forms] = await Promise.all([
       this.prisma.assetRequest.findMany({
-        where: { OR: [{ decision: null, status: { notIn: ['COMPLETED', 'CLOSED', 'REJECTED', 'CANCELLED', 'FULFILLED'] } }, { updatedAt: { gte: new Date(Date.now() - 120 * 86400000) } }] },
-        select: { id: true, requestCode: true, requestType: true, employeeId: true, employeeName: true, department: true, requestedAssetType: true, requestedItems: true, reason: true, createdAt: true, status: true, decision: true, ticketId: true },
+        where: {
+          OR: [
+            { decision: null, cancelledAt: null, status: { notIn: ['COMPLETED', 'CLOSED', 'REJECTED', 'CANCELLED', 'FULFILLED'] } },
+            // Approved tickets still to hand over, however long ago they last changed.
+            { ticketId: { not: null }, decision: { in: ['ACCEPTED', 'PARTIAL'] }, handedOverAt: null, cancelledAt: null, requestType: { in: ['ASSET_REQUEST', 'ASSET_REPLACEMENT', 'GIVE_TO_COLLEAGUE'] }, status: { notIn: ['COMPLETED', 'CLOSED', 'REJECTED', 'CANCELLED', 'FULFILLED'] } },
+            { updatedAt: { gte: new Date(Date.now() - 120 * 86400000) } },
+          ],
+        },
+        select: {
+          id: true, requestCode: true, requestType: true, employeeId: true, employeeName: true, department: true, requestedAssetType: true, requestedItems: true, reason: true, createdAt: true, status: true, decision: true, ticketId: true,
+          transferToUserId: true, lostOn: true, lostPlace: true, readyAt: true, handedOverAt: true, cancelledAt: true, cancelReason: true,
+        },
         orderBy: { createdAt: 'desc' },
         take: 500,
       }),
@@ -118,6 +128,11 @@ export class HrAssetsService {
       }),
     ]);
     const users = world.people.map((p) => ({ id: p.id, name: p.name }));
+    // Give to a colleague: the colleague's name from any account; null ("Not recorded") when gone.
+    const transferIds = [...new Set(requests.map((r: any) => r.transferToUserId).filter((x: unknown): x is string => typeof x === 'string' && x.length > 0))];
+    const colleagues = transferIds.length ? await this.prisma.user.findMany({ where: { id: { in: transferIds } }, select: { id: true, name: true } }) : [];
+    const colleagueName = new Map(colleagues.map((u: any) => [u.id, String(u.name ?? '').trim() || null]));
+    const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
     const reqs: RequestIn[] = requests.map((r: any) => {
       const holder = r.employeeId && users.some((u) => u.id === r.employeeId) ? r.employeeId : null;
       return {
@@ -133,6 +148,13 @@ export class HrAssetsService {
         status: r.status,
         decision: r.decision,
         ticketId: r.ticketId,
+        transferTo: r.transferToUserId ? colleagueName.get(r.transferToUserId) ?? null : null,
+        lostOn: day(r.lostOn),
+        lostPlace: text(r.lostPlace),
+        readyOn: r.readyAt ? this.dateOf(r.readyAt) : null,
+        handedOverOn: r.handedOverAt ? this.dateOf(r.handedOverAt) : null,
+        cancelledOn: r.cancelledAt ? this.dateOf(r.cancelledAt) : null,
+        cancelReason: text(r.cancelReason),
       };
     });
     const formRows: FormIn[] = forms.map((f: any) => ({ id: f.id, code: f.formCode, purpose: f.purpose, status: f.status, recipient: f.recipientName, sentOn: this.dateOf(f.sentAt), items: f._count.items }));

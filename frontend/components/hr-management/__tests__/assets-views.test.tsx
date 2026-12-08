@@ -3,7 +3,8 @@ jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..'
 jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), patch: jest.fn() }, unwrap: (p: unknown) => p }));
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { api } from '@apex/shared-auth';
 import { ADMIN_ONLY, AssetsRegister, rowActions } from '../assets/assets-register';
 import { AssetsRequests, decideLock } from '../assets/assets-requests';
 import type { AssetRequestRow, AssetsCan, AssetsRegisterData, AssetsRequestsData, RegisterAssetRow } from '../assets/assets-types';
@@ -82,5 +83,43 @@ describe('requests', () => {
     expect(screen.getByText('7 days').tagName).toBe('B');
     expect(screen.getByRole('button', { name: 'Approve AR-1' })).toBeEnabled();
     expect(screen.getAllByRole('button', { name: `Approve (${ADMIN_ONLY})` })[0]).toBeDisabled();
+  });
+  it('after approval: Mark ready, then Handed over, with the design toasts; a transfer shows who it goes to', async () => {
+    const post = api.post as jest.Mock;
+    post.mockReset().mockResolvedValue({});
+    const done = jest.fn();
+    const data: AssetsRequestsData = {
+      requests: [
+        req({ next: 'decide', kindLabel: 'New item' }),
+        req({ id: 'rq-3', code: 'AR-3', kind: 'GIVE_TO_COLLEAGUE', kindLabel: 'Give to a colleague', open: false, decision: 'ACCEPTED', status: 'ACCEPTED', next: 'ready', transferTo: 'Ravi Test' }),
+        req({ id: 'rq-4', code: 'AR-4', kind: 'ASSET_REQUEST', kindLabel: 'New item', open: false, decision: 'ACCEPTED', status: 'ACCEPTED', next: 'handover', readyOn: '2026-12-02' }),
+        req({ id: 'rq-5', code: 'AR-5', kind: 'LOST_OR_STOLEN', kindLabel: 'Lost or stolen', open: false, decision: null, status: 'CANCELLED', next: null, lostOn: '2026-11-30', lostPlace: null, cancelledOn: '2026-12-01', cancelReason: 'Found it' }),
+      ],
+      counts: { waiting: 1, toHandOver: 2 },
+      forms: [], movements: [], can: HR, alertDays: 3,
+    };
+    render(<AssetsRequests data={data} onDone={done} />);
+    const head = screen.getByText(/waiting for a decision/).closest('span')!;
+    expect(head.textContent).toBe('1 waiting for a decision · 2 to hand over');
+    expect(screen.getByText('Give to a colleague')).toBeInTheDocument();
+    expect(screen.queryByText('GIVE_TO_COLLEAGUE')).not.toBeInTheDocument();
+    expect(screen.getByText('to Ravi Test')).toBeInTheDocument();
+    expect(screen.getByText(/Last seen/)).toBeInTheDocument();
+    expect(screen.getByText('Cancelled: Found it')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark ready AR-4' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark ready AR-3' }));
+    await waitFor(() => expect(done).toHaveBeenCalledWith('AR-3 ready to collect'));
+    expect(post).toHaveBeenLastCalledWith('/asset-tickets/rq-3/ready', {});
+    fireEvent.click(screen.getByRole('button', { name: 'Handed over AR-4' }));
+    await waitFor(() => expect(done).toHaveBeenCalledWith('AR-4 handed over · done'));
+    expect(post).toHaveBeenLastCalledWith('/asset-tickets/rq-4/handed-over', {});
+  });
+  it('a failed step says why and keeps the button', async () => {
+    (api.post as jest.Mock).mockReset().mockRejectedValue(Object.assign(new Error('Mark it ready first.'), { status: 409 }));
+    const data: AssetsRequestsData = { requests: [req({ id: 'rq-4', code: 'AR-4', open: false, decision: 'ACCEPTED', next: 'handover' })], forms: [], movements: [], can: HR, alertDays: 3 };
+    render(<AssetsRequests data={data} onDone={noop} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Handed over AR-4' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mark it ready first.');
+    expect(screen.getByRole('button', { name: 'Handed over AR-4' })).toBeEnabled();
   });
 });
