@@ -11,7 +11,7 @@ describe('Asset workbook reading', () => {
     const source = new ExcelJS.Workbook();
     const ws = source.addWorksheet('Asset Master Sheet');
     ws.addRow(['Asset ID', 'Asset Type', 'Brand/Model', 'Current Status', 'Current Employee']);
-    ws.addRow(['L-01', 'LAPTOP', 'DELL', 'ACTIVE', 'Rajashree Solanki']);
+    ws.addRow(['L-01', 'LAPTOP', 'DELL', 'ACTIVE', 'Rekha Sampledas']);
     (ws as any).dataValidations.add('D3:D1048576', { type: 'list', allowBlank: true, formulae: ['"ACTIVE,NON ACTIVE"'] });
     const buffer = Buffer.from(await source.xlsx.writeBuffer());
 
@@ -20,7 +20,7 @@ describe('Asset workbook reading', () => {
     const { parsed } = await (new AssetWorkbookService({} as any) as any).read({ originalname: 'master.xlsx', buffer });
     const grown = process.memoryUsage().heapUsed - before;
 
-    expect(parsed[0].rows).toEqual([expect.objectContaining({ 'Asset ID': 'L-01', 'Current Employee': 'Rajashree Solanki' })]);
+    expect(parsed[0].rows).toEqual([expect.objectContaining({ 'Asset ID': 'L-01', 'Current Employee': 'Rekha Sampledas' })]);
     // Expanding the list costs well over 100 MB; skipping it costs a few MB.
     expect(grown).toBeLessThan(80 * 1024 * 1024);
   });

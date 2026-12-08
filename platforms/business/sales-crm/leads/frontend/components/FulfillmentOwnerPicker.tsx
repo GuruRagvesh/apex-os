@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@apex/shared-ui";
 import { useEffect, useState } from "react";
 import type { SourcingOwnerOption } from "@apex/sales-crm-shared";
 import { salesCrmRequirementsApi } from "@apex/sales-crm-shared/api";
@@ -76,13 +77,13 @@ export default function FulfillmentOwnerPicker({ id, label, value, onChange, err
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
-      <select
+      <div aria-busy={load.state === "loading"}>
+      <SearchableSelect
         id={id}
-        className={`${ui["ui-select"]} ${error ? styles["lead-field-error-input"] : ""}`}
-        style={{ marginTop: 8 }}
+        className="mt-2 w-full"
+        triggerClassName={`${ui["ui-select"]} ${error ? styles["lead-field-error-input"] : ""}`}
         value={value}
         aria-describedby={status || load.state === "error" ? statusId : undefined}
-        aria-busy={load.state === "loading"}
         disabled={load.state === "loading" && !value}
         onChange={(event) => {
           const picked = options.find((option) => option.id === event.target.value) ?? null;
@@ -95,7 +96,8 @@ export default function FulfillmentOwnerPicker({ id, label, value, onChange, err
         {options.map((option) => (
           <option key={option.id} value={option.id}>{option.department ? `${option.name} · ${option.department}` : option.name}</option>
         ))}
-      </select>
+      </SearchableSelect>
+      </div>
       <div id={statusId} aria-live="polite">
         {load.state === "error" ? (
           <div role="alert" className={styles["lead-field-error-text"]}>

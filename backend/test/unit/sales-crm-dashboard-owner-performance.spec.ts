@@ -9,11 +9,11 @@ import { DashDeal, DashFollowup, DashLead, DashRequirement } from '../../src/mod
  */
 type Person = { id: string; name: string; display?: string | null; member: 'ACTIVE' | 'REMOVED' | null; active?: boolean; system?: boolean };
 
-const TWELVE = ['Ajay Singh', 'Gunjan Ranglani', 'Harshal Tilekar', 'Krunal Mehta', 'Mitali Kamble', 'Pavan Lalwani', 'Snehal Pokharkar', 'Subrat Admin', 'Sumedh Sadaphal', 'Sushant Gire', 'Tejas Kadam', 'Vaishnavi Bhandarkawthekar'];
+const TWELVE = ['Anil Sampleson', 'Gauri Rangename', 'Hemant Exemplar', 'Kunal Demoson', 'Mina Sampleton', 'Paresh Placeman', 'Smita Mockwell', 'Sudhir Admin', 'Suresh Demophal', 'Sushil Testwell', 'Tarun Mockname', 'Varsha Longsamplenameton'];
 const idOf = (name: string) => `u-${name.split(' ')[0].toLowerCase()}`;
 const directory = (): Person[] => [
-  ...TWELVE.map((name): Person => ({ id: idOf(name), name: name === 'Subrat Admin' ? 'Subrat SuperAdmin' : name, display: name === 'Subrat Admin' ? 'Subrat Admin' : null, member: 'ACTIVE' })),
-  { id: 'u-komal', name: 'Komal', member: null }, // an Apex user who is not a CRM member
+  ...TWELVE.map((name): Person => ({ id: idOf(name), name: name === 'Sudhir Admin' ? 'Sudhir SuperAdmin' : name, display: name === 'Sudhir Admin' ? 'Sudhir Admin' : null, member: 'ACTIVE' })),
+  { id: 'u-kavita', name: 'Kavita', member: null }, // an Apex user who is not a CRM member
   { id: 'u-removed', name: 'Rita Removed', member: 'REMOVED' },
   { id: 'u-inactive', name: 'Ian Inactive', member: 'ACTIVE', active: false },
   { id: 'u-system', name: 'Sys Account', member: 'ACTIVE', system: true },
@@ -29,7 +29,7 @@ interface World { leads: DashLead[]; deals: DashDeal[]; followups: DashFollowup[
 let world: World;
 let people: Person[];
 let scope: { level: string; departmentIds: string[]; userIds: string[] } | null;
-const reset = () => { world = { leads: [], deals: [], followups: [], requirements: [], noActivity: [], attempts: [] }; people = directory(); scope = { level: 'COMPANY', departmentIds: [], userIds: ['u-subrat'] }; };
+const reset = () => { world = { leads: [], deals: [], followups: [], requirements: [], noActivity: [], attempts: [] }; people = directory(); scope = { level: 'COMPANY', departmentIds: [], userIds: ['u-sudhir'] }; };
 
 function build() {
   const prisma: any = {
@@ -55,7 +55,7 @@ function build() {
   jest.spyOn(service, 'leadWhere').mockResolvedValue({});
   return { service: service as DashboardService, prisma, access, calls };
 }
-const run = (mode: 'personal' | 'team' = 'team', caller = 'u-subrat') => { const b = build(); return b.service.ownerPerformance({ mode, dateRange: 'all' } as any, { id: caller }).then((rows: any[]) => ({ rows, ...b })); };
+const run = (mode: 'personal' | 'team' = 'team', caller = 'u-sudhir') => { const b = build(); return b.service.ownerPerformance({ mode, dateRange: 'all' } as any, { id: caller }).then((rows: any[]) => ({ rows, ...b })); };
 const names = (rows: any[]) => rows.map((r) => r.ownerName);
 
 beforeEach(reset);
@@ -70,19 +70,19 @@ describe('who gets a row', () => {
   });
 
   it('a member with no activity still appears next to members who have some', async () => {
-    world.leads = [lead('l1', idOf('Ajay Singh'))];
+    world.leads = [lead('l1', idOf('Anil Sampleson'))];
     const { rows } = await run();
     expect(rows).toHaveLength(12);
-    expect(rows.find((r) => r.ownerName === 'Mitali Kamble')).toMatchObject({ leads: 0, followups: 0, requirements: 0, deals: 0, risk: 0, duplicateAttempts: 0 });
-    expect(rows.find((r) => r.ownerName === 'Ajay Singh')).toMatchObject({ leads: 1 });
+    expect(rows.find((r) => r.ownerName === 'Mina Sampleton')).toMatchObject({ leads: 0, followups: 0, requirements: 0, deals: 0, risk: 0, duplicateAttempts: 0 });
+    expect(rows.find((r) => r.ownerName === 'Anil Sampleson')).toMatchObject({ leads: 1 });
   });
 
-  it('never includes Komal, a removed member, an inactive account, a system account or any nonmember', async () => {
-    world.leads = [lead('l1', 'u-komal'), lead('l2', 'u-removed'), lead('l3', 'u-inactive'), lead('l4', 'u-system'), lead('l5', 'u-ghost')];
+  it('never includes Kavita, a removed member, an inactive account, a system account or any nonmember', async () => {
+    world.leads = [lead('l1', 'u-kavita'), lead('l2', 'u-removed'), lead('l3', 'u-inactive'), lead('l4', 'u-system'), lead('l5', 'u-ghost')];
     const { rows } = await run();
     const shown = names(rows);
-    for (const hidden of ['Komal', 'Rita Removed', 'Ian Inactive', 'Sys Account']) expect(shown).not.toContain(hidden);
-    expect(rows.some((r) => ['u-komal', 'u-removed', 'u-inactive', 'u-system', 'u-ghost'].includes(r.ownerId))).toBe(false);
+    for (const hidden of ['Kavita', 'Rita Removed', 'Ian Inactive', 'Sys Account']) expect(shown).not.toContain(hidden);
+    expect(rows.some((r) => ['u-kavita', 'u-removed', 'u-inactive', 'u-system', 'u-ghost'].includes(r.ownerId))).toBe(false);
     expect(rows).toHaveLength(12);
   });
 
@@ -97,40 +97,40 @@ describe('who gets a row', () => {
 
   it('uses the CRM display name first and the Apex name as the fallback, one row per user id', async () => {
     const { rows } = await run();
-    expect(names(rows)).toContain('Subrat Admin');
-    expect(names(rows)).not.toContain('Subrat SuperAdmin');
-    expect(names(rows)).toContain('Krunal Mehta'); // no CRM name set: the Apex name
+    expect(names(rows)).toContain('Sudhir Admin');
+    expect(names(rows)).not.toContain('Sudhir SuperAdmin');
+    expect(names(rows)).toContain('Kunal Demoson'); // no CRM name set: the Apex name
     people.push({ ...people[0] }); // the same user id arriving twice must not duplicate the row
     const again = await run();
-    expect(again.rows.filter((r) => r.ownerId === idOf('Ajay Singh'))).toHaveLength(1);
+    expect(again.rows.filter((r) => r.ownerId === idOf('Anil Sampleson'))).toHaveLength(1);
   });
 });
 
 describe('scope', () => {
   it('DEPARTMENT and TEAM show only the members the scope covers (ACTIVE ones), and OWN only the caller', async () => {
-    scope = { level: 'DEPARTMENT', departmentIds: ['d1'], userIds: [idOf('Ajay Singh'), idOf('Mitali Kamble'), 'u-komal', 'u-removed', 'u-subrat'] };
-    expect([...names((await run('team', 'u-subrat')).rows)].sort()).toEqual(['Ajay Singh', 'Mitali Kamble', 'Subrat Admin']);
-    scope = { level: 'TEAM', departmentIds: [], userIds: [idOf('Sumedh Sadaphal'), idOf('Sushant Gire')] };
-    expect([...names((await run('team', idOf('Sumedh Sadaphal'))).rows)].sort()).toEqual(['Sumedh Sadaphal', 'Sushant Gire']);
-    scope = { level: 'OWN', departmentIds: [], userIds: [idOf('Harshal Tilekar')] };
-    expect(names((await run('team', idOf('Harshal Tilekar'))).rows)).toEqual(['Harshal Tilekar']);
+    scope = { level: 'DEPARTMENT', departmentIds: ['d1'], userIds: [idOf('Anil Sampleson'), idOf('Mina Sampleton'), 'u-kavita', 'u-removed', 'u-sudhir'] };
+    expect([...names((await run('team', 'u-sudhir')).rows)].sort()).toEqual(['Anil Sampleson', 'Mina Sampleton', 'Sudhir Admin']);
+    scope = { level: 'TEAM', departmentIds: [], userIds: [idOf('Suresh Demophal'), idOf('Sushil Testwell')] };
+    expect([...names((await run('team', idOf('Suresh Demophal'))).rows)].sort()).toEqual(['Suresh Demophal', 'Sushil Testwell']);
+    scope = { level: 'OWN', departmentIds: [], userIds: [idOf('Hemant Exemplar')] };
+    expect(names((await run('team', idOf('Hemant Exemplar'))).rows)).toEqual(['Hemant Exemplar']);
   });
 
   it('work by a member outside the caller\'s scope does not add a row, even when it sits on a lead the caller can see', async () => {
-    scope = { level: 'OWN', departmentIds: [], userIds: [idOf('Harshal Tilekar')] };
-    world.leads = [lead('l1', idOf('Harshal Tilekar')), lead('l2', idOf('Ajay Singh'))];
-    world.followups = [followup('f1', 'l1', idOf('Ajay Singh'))];
-    const { rows } = await run('team', idOf('Harshal Tilekar'));
-    expect(names(rows)).toEqual(['Harshal Tilekar']);
+    scope = { level: 'OWN', departmentIds: [], userIds: [idOf('Hemant Exemplar')] };
+    world.leads = [lead('l1', idOf('Hemant Exemplar')), lead('l2', idOf('Anil Sampleson'))];
+    world.followups = [followup('f1', 'l1', idOf('Anil Sampleson'))];
+    const { rows } = await run('team', idOf('Hemant Exemplar'));
+    expect(names(rows)).toEqual(['Hemant Exemplar']);
   });
 
   it('the Personal view is only the caller, whatever the scope, and a caller who is not an ACTIVE member gets nothing', async () => {
-    world.leads = [lead('l1', 'u-subrat')];
-    world.followups = [followup('f1', 'l1', idOf('Ajay Singh'))]; // someone else's follow-up on the caller's lead
-    const { rows } = await run('personal', 'u-subrat');
-    expect(rows.map((r) => r.ownerId)).toEqual(['u-subrat']);
+    world.leads = [lead('l1', 'u-sudhir')];
+    world.followups = [followup('f1', 'l1', idOf('Anil Sampleson'))]; // someone else's follow-up on the caller's lead
+    const { rows } = await run('personal', 'u-sudhir');
+    expect(rows.map((r) => r.ownerId)).toEqual(['u-sudhir']);
     expect(rows[0]).toMatchObject({ leads: 1 });
-    expect((await run('personal', 'u-komal')).rows).toEqual([]);
+    expect((await run('personal', 'u-kavita')).rows).toEqual([]);
   });
 
   it('an unresolved scope (the call did not pass the guard) is an empty list, never the directory; an empty scope asks nothing', async () => {
@@ -145,25 +145,25 @@ describe('scope', () => {
 
 describe('metrics: real numbers merged by user id, definitions unchanged', () => {
   it('merges Leads, Follow-ups, Requirements, Deals, Risk and Duplicate attempts into the member rows', async () => {
-    const ajay = idOf('Ajay Singh');
-    const mitali = idOf('Mitali Kamble');
-    world.leads = [lead('l1', ajay), lead('l2', ajay, { leadStage: 'Level 3' }), lead('l3', mitali, { leadStage: 'Created' })];
-    world.deals = [deal('d1', 'l1', 'Negotiation', ajay), deal('d2', 'l1', 'Won', ajay), deal('d3', 'l2', 'Lost', ajay)]; // only non-terminal deals count
+    const anil = idOf('Anil Sampleson');
+    const mina = idOf('Mina Sampleton');
+    world.leads = [lead('l1', anil), lead('l2', anil, { leadStage: 'Level 3' }), lead('l3', mina, { leadStage: 'Created' })];
+    world.deals = [deal('d1', 'l1', 'Negotiation', anil), deal('d2', 'l1', 'Won', anil), deal('d3', 'l2', 'Lost', anil)]; // only non-terminal deals count
     world.followups = [
-      followup('f1', 'l1', ajay),                                                            // open, assigned to the creator
-      followup('f2', 'l1', ajay, { dueAt: new Date('2026-11-01T00:00:00Z') }),             // open and overdue: also Risk
-      followup('f3', 'l2', ajay, { status: 'Completed' }),                                   // completed: never counted
+      followup('f1', 'l1', anil),                                                            // open, assigned to the creator
+      followup('f2', 'l1', anil, { dueAt: new Date('2026-11-01T00:00:00Z') }),             // open and overdue: also Risk
+      followup('f3', 'l2', anil, { status: 'Completed' }),                                   // completed: never counted
       followup('f4', 'l2', null),                                                            // no creator: counts for the lead's owner
-      followup('f5', 'l3', ajay),                                                            // created by Ajay on Mitali's lead: Ajay's
+      followup('f5', 'l3', anil),                                                            // created by Anil on Mina's lead: Anil's
     ];
-    world.requirements = [requirement('r1', 'l1', 'Open', ajay), requirement('r2', 'l1', 'Deal', ajay), requirement('r3', 'l3', 'Open', mitali)];
+    world.requirements = [requirement('r1', 'l1', 'Open', anil), requirement('r2', 'l1', 'Deal', anil), requirement('r3', 'l3', 'Open', mina)];
     world.noActivity = ['l1', 'l3']; // l1 (stage Level 2) is a risk; l3 is stage Created, which is not
-    world.attempts = [{ userId: mitali, userName: 'Mitali Kamble', at: NOW }, { userId: mitali, userName: 'Mitali Kamble', at: NOW }];
+    world.attempts = [{ userId: mina, userName: 'Mina Sampleton', at: NOW }, { userId: mina, userName: 'Mina Sampleton', at: NOW }];
     const { rows } = await run();
     const by = (name: string) => rows.find((r) => r.ownerName === name);
-    expect(by('Ajay Singh')).toMatchObject({ leads: 2, deals: 1, followups: 4, requirements: 1, risk: 2, duplicateAttempts: 0 });
+    expect(by('Anil Sampleson')).toMatchObject({ leads: 2, deals: 1, followups: 4, requirements: 1, risk: 2, duplicateAttempts: 0 });
     // risk = 1 overdue follow-up (f2) + 1 owned lead with no activity past Created (l1)
-    expect(by('Mitali Kamble')).toMatchObject({ leads: 1, deals: 0, followups: 0, requirements: 1, risk: 0, duplicateAttempts: 2 });
+    expect(by('Mina Sampleton')).toMatchObject({ leads: 1, deals: 0, followups: 0, requirements: 1, risk: 0, duplicateAttempts: 2 });
     expect(rows.reduce((sum, r) => sum + r.leads, 0)).toBe(3);
   });
 
@@ -175,8 +175,8 @@ describe('metrics: real numbers merged by user id, definitions unchanged', () =>
   });
 
   it('returns no money field of any kind', async () => {
-    world.leads = [lead('l1', 'u-subrat')];
-    world.deals = [deal('d1', 'l1', 'Negotiation', 'u-subrat')];
+    world.leads = [lead('l1', 'u-sudhir')];
+    world.deals = [deal('d1', 'l1', 'Negotiation', 'u-sudhir')];
     const { rows } = await run();
     expect(Object.keys(rows[0]).sort()).toEqual(['deals', 'duplicateAttempts', 'followups', 'leads', 'ownerId', 'ownerName', 'requirements', 'risk']);
   });
@@ -184,16 +184,16 @@ describe('metrics: real numbers merged by user id, definitions unchanged', () =>
 
 describe('ordering and queries', () => {
   it('sorts by most leads first, and ties by name A-Z then id, identically every time', async () => {
-    world.leads = [lead('a', idOf('Pavan Lalwani')), lead('b', idOf('Pavan Lalwani')), lead('c', idOf('Tejas Kadam'))];
+    world.leads = [lead('a', idOf('Paresh Placeman')), lead('b', idOf('Paresh Placeman')), lead('c', idOf('Tarun Mockname'))];
     const first = (await run()).rows.map((r) => r.ownerName);
     const second = (await run()).rows.map((r) => r.ownerName);
     expect(first).toEqual(second);
-    expect(first.slice(0, 2)).toEqual(['Pavan Lalwani', 'Tejas Kadam']);
+    expect(first.slice(0, 2)).toEqual(['Paresh Placeman', 'Tarun Mockname']);
     expect(first.slice(2)).toEqual([...first.slice(2)].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })));
   });
 
   it('asks the database a fixed set of questions however many members and leads there are (no N+1)', async () => {
-    world.leads = [lead('l1', idOf('Ajay Singh'))];
+    world.leads = [lead('l1', idOf('Anil Sampleson'))];
     const small = await run();
     const smallCounts = Object.fromEntries(Object.entries(small.calls).map(([k, spy]) => [k, spy.mock.calls.length]));
     reset();

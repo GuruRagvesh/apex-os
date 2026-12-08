@@ -1,6 +1,14 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import LeadInfoPanel from "../LeadInfoPanel";
 import { api, makeLead, renderWithQuery, REQUESTER_ACTIONS } from "../../__tests__/test-utils";
+// The type-to-search picker (SearchableSelect) takes the same <option> children and onChange(e.target.value) as a native select;
+// it is rendered as one here so these tests keep asserting the options, values and change behaviour they always did.
+jest.mock("@apex/shared-ui", () => {
+  const { createElement } = jest.requireActual("react");
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const SearchableSelect = ({ className, triggerClassName, searchPlaceholder, value, ...props }: Record<string, unknown>) => createElement("select", { ...props, value: value ?? "" });
+  return { ...jest.requireActual("@apex/shared-ui"), SearchableSelect };
+});
 
 const mockApi = api();
 let mockActions: string[] = REQUESTER_ACTIONS;

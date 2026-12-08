@@ -28,7 +28,7 @@ export interface Target {
 }
 
 /**
- * The approved Sales CRM administrator (2026-11-25: Guru Thanumoorthy replaced subrat@technoedgels.com). Compared lower-cased.
+ * The approved Sales CRM administrator (changed on 2026-11-25; see the 20261125120000 migration). Compared lower-cased.
  * It is also the default audit actor of the CRM membership, access-profile, onboarding and reactivation tools.
  */
 export const APPROVED_CRM_ADMINISTRATOR_EMAIL = 'guru.thanumoorthy@technoedgels.com';

@@ -6,7 +6,7 @@ jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { api } from '@apex/shared-auth';
 import { ADMIN_ONLY, AssetsRegister, rowActions } from '../assets/assets-register';
-import { AssetsRequests, decideLock } from '../assets/assets-requests';
+import { AssetsRequests, FORM_STATUS, WAITING_FORM_STATUSES, decideLock } from '../assets/assets-requests';
 import type { AssetRequestRow, AssetsCan, AssetsRegisterData, AssetsRequestsData, RegisterAssetRow } from '../assets/assets-types';
 
 const ADMIN: AssetsCan = { register: true, stockActions: true, adminActions: true };
@@ -77,12 +77,34 @@ describe('requests', () => {
     expect(decideLock(req({ via: 'legacy' }), ADMIN)).toBeUndefined();
     expect(decideLock(req({ open: false }), ADMIN)).toBe('Already decided');
   });
+  it('asset forms: the stored statuses get their labels (PRINTED, SIGNED_COPY_RECEIVED); open ones are counted', () => {
+    expect(Object.keys(FORM_STATUS)).toEqual(['SENT', 'PRINTED', 'SIGNED_COPY_RECEIVED', 'SUBMITTED', 'COMPLETED', 'CANCELLED']);
+    expect([...WAITING_FORM_STATUSES]).toEqual(['SENT', 'PRINTED', 'SIGNED_COPY_RECEIVED', 'SUBMITTED']);
+    const form = (id: string, status: string) => ({ id, code: id, purpose: 'ASSIGN', status, recipient: 'Asha Testname', sentOn: '2026-12-01', items: 1 });
+    const data: AssetsRequestsData = { requests: [], forms: [form('AF-1', 'PRINTED'), form('AF-2', 'SIGNED_COPY_RECEIVED'), form('AF-3', 'COMPLETED')], movements: [], can: HR, alertDays: 3 };
+    render(<AssetsRequests data={data} onDone={noop} />);
+    expect(screen.getByText('Printed · waiting for signatures').closest('tr')!.textContent).toContain('AF-1');
+    expect(screen.getByText('Signed copy uploaded').closest('tr')!.textContent).toContain('AF-2');
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '2 still open')).toBeInTheDocument();
+  });
   it('waiting past the limit shows in red', () => {
     const data: AssetsRequestsData = { requests: [req(), req({ id: 'rq-2', code: 'AR-2', via: 'legacy', waitingDays: 1 })], forms: [], movements: [], can: HR, alertDays: 3 };
     render(<AssetsRequests data={data} onDone={noop} />);
     expect(screen.getByText('7 days').tagName).toBe('B');
     expect(screen.getByRole('button', { name: 'Approve AR-1' })).toBeEnabled();
     expect(screen.getAllByRole('button', { name: `Approve (${ADMIN_ONLY})` })[0]).toBeDisabled();
+  });
+  it('waiting for the manager (Block 7 item 8): Approve and Reject wait, with who in the reason; never red', () => {
+    const data: AssetsRequestsData = {
+      requests: [req({ id: 'rq-m', code: 'AR-M', next: null, waitingForManager: 'Mira Testname', waitingDays: 9 })],
+      counts: { waiting: 0, toHandOver: 0 }, forms: [], movements: [], can: HR, alertDays: 3,
+    };
+    render(<AssetsRequests data={data} onDone={jest.fn()} />);
+    const why = 'Waiting for the manager (Mira Testname) first';
+    expect(screen.getByRole('button', { name: `Approve (${why})` })).toBeDisabled();
+    expect(screen.getByRole('button', { name: `Reject (${why})` })).toBeDisabled();
+    expect(screen.getByText('Waiting for manager')).toBeInTheDocument();
+    expect(screen.getByText('9 days').tagName).not.toBe('B');
   });
   it('a request with photos shows a "Photo" tag; one without does not (Block 7 item 3b)', () => {
     const data: AssetsRequestsData = {

@@ -11,5 +11,6 @@ import { DepartmentsModule } from '../../core/departments/departments.module';
   imports: [PrismaModule, NotificationsModule, DepartmentsModule],
   controllers: [TeamController, TeamsController],
   providers: [TeamService, TeamsService],
+  exports: [TeamsService],
 })
 export class TeamModule {}

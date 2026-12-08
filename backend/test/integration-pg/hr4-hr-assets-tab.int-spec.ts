@@ -14,7 +14,9 @@
  * holds and retires one as lost (statuses, Block 7 item 2). The very last one
  * runs asset tickets through AssetTicketsService (Block 7 item 3a): a transfer
  * handed over moves the assignment, a lost-or-stolen approval marks the item
- * missing, and only the requester can cancel a waiting request.
+ * missing, and only the requester can cancel a waiting request. After that, asset
+ * forms with the statuses PRINTED and SIGNED_COPY_RECEIVED are stored (the widened
+ * CHECK constraints) and appear on the requests tab.
  */
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { formatInTimeZone } from 'date-fns-tz';
@@ -314,7 +316,9 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     const inventory = new AssetsService(prisma, tva);
     let n = 0;
     const tickets: any = { create: async () => { n += 1; return { id: `tk-hr4-3a-${n}`, ticketId: `TKT-HR4-3A-${n}` }; }, findOne: async (id: string) => ({ id }) };
-    const mail: any = { handlers: async () => [{ id: P('hr'), name: 'Person Hr', departmentId: DA }], ticketRaised: async () => undefined };
+    // Block 7 item 8: no manager for Person One at first (manager-step kinds go straight to HR); set further down.
+    let managerOfE1: { id: string; name: string } | null = null;
+    const mail: any = { handlers: async () => [{ id: P('hr'), name: 'Person Hr', departmentId: DA }], ticketRaised: async () => undefined, managerFor: async () => managerOfE1 };
     const notifications: any = { sendNotification: async () => ({}) };
     const tix = new AssetTicketsService(prisma, tickets, inventory, mail, notifications);
     const e1 = { id: P('e1'), name: 'Person One', role: { name: 'EMPLOYEE' } };
@@ -368,5 +372,44 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     await tix.cancel(e1, waiting.id, { reason: 'Got one from my team' });
     expect(await prisma.assetRequest.findUniqueOrThrow({ where: { id: waiting.id } })).toMatchObject({ status: 'CANCELLED', cancelledById: P('e1'), cancelReason: 'Got one from my team' });
     await expect(tix.decide(hr, waiting.id, { decision: 'ACCEPTED' })).rejects.toBeInstanceOf(ConflictException);
+    // With no manager found, the request said so and went straight to HR.
+    expect(await prisma.assetRequest.findUniqueOrThrow({ where: { id: waiting.id } })).toMatchObject({ managerId: null, managerRemark: 'No manager, sent to HR' });
+
+    // Block 7 item 8: a New item request goes to Person One's manager first, then HR.
+    managerOfE1 = { id: P('mgr'), name: 'Person Mgr' };
+    const mgr = { id: P('mgr'), name: 'Person Mgr', role: { name: 'MANAGER' } };
+    await tix.create(e1, { kind: 'NEW', title: 'Monitor', items: [{ assetType: 'Monitor' }] });
+    const managed = await prisma.assetRequest.findFirstOrThrow({ where: { requestType: 'ASSET_REQUEST', managerId: P('mgr'), cancelledAt: null } });
+    expect(managed).toMatchObject({ managerName: 'Person Mgr', managerDecision: null, status: 'SUBMITTED' });
+    expect((await svc.requests(viewer(P('adm')))).requests.find((r) => r.id === managed.id)).toMatchObject({ next: null, waitingForManager: 'Person Mgr' });
+    await expect(tix.decide(hr, managed.id, { decision: 'ACCEPTED' })).rejects.toBeInstanceOf(ConflictException);
+    await expect(tix.managerDecision(hr, managed.id, { decision: 'APPROVED' })).rejects.toBeInstanceOf(ForbiddenException);
+    expect((await tix.managerPending(mgr)).map((r) => r.id)).toEqual([managed.id]);
+    await tix.managerDecision(mgr, managed.id, { decision: 'APPROVED', note: 'Fine by me' });
+    await expect(tix.managerDecision(mgr, managed.id, { decision: 'APPROVED' })).rejects.toBeInstanceOf(ConflictException);
+    expect(await prisma.assetAuditEvent.count({ where: { entityId: managed.id, action: 'MANAGER_APPROVED' } })).toBe(1);
+    expect(await tix.managerPending(mgr)).toEqual([]);
+    await tix.decide(hr, managed.id, { decision: 'ACCEPTED' });
+    expect(await prisma.assetRequest.findUniqueOrThrow({ where: { id: managed.id } })).toMatchObject({ managerDecision: 'APPROVED', managerNote: 'Fine by me', decision: 'ACCEPTED' });
+  });
+
+  // Block 7 item 4 follow-up: migration 20261208120000_asset_form_statuses widens both asset_forms CHECKs.
+  // Writes; last. Not run locally (needs the CI Postgres with every migration applied).
+  it('asset forms: PRINTED and SIGNED_COPY_RECEIVED are stored without an online acknowledgement; unknown statuses are still refused', async () => {
+    const form = (code: string, status: string, extra: Record<string, unknown> = {}) => prisma.assetForm.create({ data: {
+      formCode: code, purpose: 'ASSIGN', scope: 'SINGLE', status, recipientId: P('e1'), recipientName: 'Person One', recipientEmail: `${P('e1')}@integration.invalid`,
+      sentById: P('hr'), sentByName: 'Person Hr', ...extra,
+    } as any });
+    const printed = await form('AF-HR4-P', 'PRINTED');
+    const signed = await form('AF-HR4-S', 'SIGNED_COPY_RECEIVED', { signedAt: new Date('2026-12-04T05:00:00Z'), signatureMethod: 'UPLOADED_COPY' });
+    expect([printed.status, printed.acknowledgedAt, signed.status, signed.acknowledgedAt]).toEqual(['PRINTED', null, 'SIGNED_COPY_RECEIVED', null]);
+    // With an acknowledgement, only the status CHECK can refuse it (without one, Postgres may report the other CHECK first).
+    await expect(form('AF-HR4-X', 'SIGNED', { acknowledgedAt: new Date('2026-12-04T05:00:00Z') })).rejects.toThrow(/asset_forms_status_check/);
+    // A completed form still needs its acknowledgement.
+    await expect(form('AF-HR4-C', 'COMPLETED')).rejects.toThrow(/asset_forms_acknowledged_check/);
+    const done = await prisma.assetForm.update({ where: { id: signed.id }, data: { status: 'COMPLETED', acknowledgedAt: signed.signedAt, verifiedById: P('hr'), verifiedByName: 'Person Hr', verifiedAt: new Date() } });
+    expect(done.status).toBe('COMPLETED');
+    const rows = await svc.requests(viewer(P('adm')));
+    expect(rows.forms.filter((f) => f.code.startsWith('AF-HR4-')).map((f) => [f.code, f.status]).sort()).toEqual([['AF-HR4-P', 'PRINTED'], ['AF-HR4-S', 'COMPLETED']]);
   });
 });

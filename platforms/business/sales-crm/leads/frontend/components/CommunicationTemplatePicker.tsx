@@ -1,5 +1,6 @@
 "use client";
 
+import { Select, SearchableSelect } from "@apex/shared-ui";
 import type { SalesCrmComposerTemplate } from "@apex/sales-crm-shared/api";
 import styles from "./MessageComposer.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -26,23 +27,25 @@ export default function CommunicationTemplatePicker({ idPrefix, templates, categ
     <div className={styles.picker}>
       <div className={ui["ui-form-group"]}>
         <label className={ui["ui-label"]} htmlFor={`${idPrefix}-category`}>Template category</label>
-        <select id={`${idPrefix}-category`} className={ui["ui-select"]} value={category} disabled={disabled} onChange={(e) => onCategory(e.target.value)}>
+        <Select id={`${idPrefix}-category`} className="w-full" triggerClassName={ui["ui-select"]} value={category} disabled={disabled} onChange={(e) => onCategory(e.target.value)}>
           <option value="">All categories</option>
           {categories.map((c) => <option key={c} value={c}>{humanize(c)}</option>)}
-        </select>
+        </Select>
       </div>
       <div className={ui["ui-form-group"]}>
         <label className={ui["ui-label"]} htmlFor={`${idPrefix}-template`}>Template</label>
-        <select
+        <SearchableSelect
           id={`${idPrefix}-template`}
-          className={ui["ui-select"]}
+          className="w-full"
+          triggerClassName={ui["ui-select"]}
+          searchPlaceholder="Type a template name…"
           value={selectedId ?? ""}
           disabled={disabled}
           onChange={(e) => onSelect(templates.find((t) => t.id === e.target.value) ?? null)}
         >
           <option value="">No template (write a message)</option>
           {visible.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select>
+        </SearchableSelect>
       </div>
     </div>
   );

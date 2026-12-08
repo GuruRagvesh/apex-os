@@ -1,4 +1,6 @@
-import Link from 'next/link';
+'use client';
+
+import { BackButton } from '@apex/shared-ui';
 
 export default function NotFound() {
   return (
@@ -8,12 +10,7 @@ export default function NotFound() {
       <p className="text-slate-500 text-sm mb-8 max-w-xs">
         The page you&apos;re looking for doesn&apos;t exist or has been moved.
       </p>
-      <Link
-        href="/dashboard"
-        className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-2.5 rounded-lg transition-colors text-sm"
-      >
-        Back to Dashboard
-      </Link>
+      <BackButton to="Home" href="/dashboard" />
     </div>
   );
 }

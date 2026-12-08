@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import { CollectionType, getSchema, DatabaseRecord } from "../lib/database-schema";
 import styles from "../styles/database.module.css";
@@ -89,8 +90,9 @@ export default function DatabaseModal({ collection, record, onClose, onSave }: D
                   </label>
 
                   {field.type === "select" ? (
-                    <select
-                      className={`${ui["ui-select"]} ${errors[field.name] ? styles["db-input-error"] : ""}`}
+                    <Select
+                      className="w-full"
+                      triggerClassName={`${ui["ui-select"]} ${errors[field.name] ? styles["db-input-error"] : ""}`}
                       value={String(formData[field.name] || "")}
                       onChange={(e) => handleChange(field.name, e.target.value)}
                     >
@@ -100,7 +102,7 @@ export default function DatabaseModal({ collection, record, onClose, onSave }: D
                           {opt}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   ) : field.type === "textarea" ? (
                     <textarea
                       className={`${ui["ui-input"]} ${styles["db-textarea-no-resize"]} ${errors[field.name] ? styles["db-input-error"] : ""}`}

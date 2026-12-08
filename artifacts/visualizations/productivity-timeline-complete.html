@@ -1,0 +1,443 @@
+<div id="apex-productivity-timeline" aria-label="Apex OS productivity timeline preview">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap');
+    #apex-productivity-timeline {
+      --blue:#18468B; --navy:#0A1B42; --ink:#000B2B; --wash:#F0F7FF;
+      --white:#FFFFFF; --line:#E3E7EE; --grey:#646C7C;
+      --open:#9AAAC0; --ticket:#1677C8; --review:#F1B62B; --rework:#D45AA6;
+      --completed:#22A06B; --meeting:#7857D8; --break:#F28C28; --untracked:#98A2B3;
+      --execution:#DF3D55; --review-overdue:#A91F3D; --holiday:#D9A514; --weekly:#2767B0;
+      color:var(--navy); font-family:'Atkinson Hyperlegible',Arial,sans-serif;
+      font-size:14px; line-height:20px;
+    }
+    #apex-productivity-timeline * { box-sizing:border-box; }
+    #apex-productivity-timeline button,
+    #apex-productivity-timeline input { font:inherit; }
+    #apex-productivity-timeline .apt-panel {
+      width:100%; overflow:visible; padding:20px; border:1px solid var(--line);
+      border-radius:20px; background:var(--white);
+      box-shadow:0 1px 2px rgba(0,11,43,.04),0 8px 24px rgba(0,11,43,.05);
+    }
+    #apex-productivity-timeline .apt-header {
+      display:flex; align-items:flex-start; justify-content:space-between; gap:16px;
+      margin-bottom:12px;
+    }
+    #apex-productivity-timeline .apt-header h2 {
+      margin:0; color:var(--navy); font-size:20px; line-height:28px; font-weight:700;
+    }
+    #apex-productivity-timeline .apt-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+    #apex-productivity-timeline .apt-control,
+    #apex-productivity-timeline .apt-page-button,
+    #apex-productivity-timeline .apt-clear {
+      height:32px; display:inline-flex; align-items:center; gap:6px; padding:0 12px;
+      border:1px solid var(--line); border-radius:12px; background:var(--white);
+      color:var(--navy); font-size:14px; font-weight:500;
+    }
+    #apex-productivity-timeline .apt-control:hover,
+    #apex-productivity-timeline .apt-control[aria-expanded="true"],
+    #apex-productivity-timeline .apt-page-button[aria-pressed="true"] {
+      border-color:var(--blue); color:var(--blue);
+    }
+    #apex-productivity-timeline .apt-time-wrap { position:relative; }
+    #apex-productivity-timeline .apt-time-pop {
+      position:absolute; z-index:30; top:40px; right:0; width:244px; padding:12px;
+      border:1px solid var(--line); border-radius:14px; background:var(--white);
+      box-shadow:0 16px 40px rgba(0,11,43,.16);
+    }
+    #apex-productivity-timeline .apt-time-fields { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    #apex-productivity-timeline .apt-time-fields label { color:var(--grey); font-size:12px; line-height:16px; font-weight:700; }
+    #apex-productivity-timeline .apt-time-fields input {
+      width:100%; height:40px; margin-top:4px; padding:0 8px; border:1px solid var(--line);
+      border-radius:12px; background:var(--white); color:var(--navy);
+    }
+    #apex-productivity-timeline .apt-time-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+    #apex-productivity-timeline .apt-apply {
+      height:32px; padding:0 12px; border:0; border-radius:12px; background:var(--blue);
+      color:var(--white); font-size:14px; font-weight:700;
+    }
+    #apex-productivity-timeline .apt-date-head {
+      display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-bottom:8px;
+    }
+    #apex-productivity-timeline .apt-date-actions { display:flex; gap:6px; }
+    #apex-productivity-timeline .apt-page-button { padding:0 10px; font-size:12px; }
+    #apex-productivity-timeline .apt-clear { border:0; color:var(--blue); font-size:12px; }
+    #apex-productivity-timeline .apt-days {
+      display:grid; grid-template-columns:repeat(31,minmax(0,1fr)); gap:4px;
+      margin-bottom:12px; user-select:none; touch-action:none;
+    }
+    #apex-productivity-timeline .apt-day {
+      min-width:0; height:36px; display:grid; place-items:center; align-content:center;
+      border:1px solid var(--line); border-radius:14px; background:var(--white);
+      color:var(--navy); font-size:12px; line-height:16px; font-weight:700;
+    }
+    #apex-productivity-timeline .apt-day small { display:block; color:var(--grey); font-size:11px; line-height:12px; font-weight:400; }
+    #apex-productivity-timeline .apt-day[aria-pressed="true"] {
+      border-color:var(--blue); background:rgba(24,70,139,.08); color:var(--blue);
+      box-shadow:inset 0 0 0 1px var(--blue);
+    }
+    #apex-productivity-timeline .apt-day[aria-pressed="true"] small { color:var(--blue); }
+    #apex-productivity-timeline .apt-days.is-dragging .apt-day[aria-pressed="true"] {
+      border-color:var(--line); background:var(--white); color:var(--navy); box-shadow:none;
+    }
+    #apex-productivity-timeline .apt-days.is-dragging .apt-day.is-preview {
+      border-color:var(--blue); background:rgba(24,70,139,.13); color:var(--blue);
+      box-shadow:inset 0 0 0 1px var(--blue);
+    }
+    #apex-productivity-timeline .apt-legend {
+      display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:12px;
+    }
+    #apex-productivity-timeline .apt-filter {
+      height:32px; display:inline-flex; align-items:center; gap:6px; padding:0 10px;
+      border:1px solid var(--line); border-radius:9999px; background:var(--white);
+      color:var(--navy); font-size:12px; line-height:16px; font-weight:500;
+    }
+    #apex-productivity-timeline .apt-filter i { width:8px; height:8px; border-radius:9999px; background:var(--dot); }
+    #apex-productivity-timeline .apt-filter[aria-pressed="true"] {
+      border-color:var(--blue); background:rgba(24,70,139,.08); box-shadow:0 0 0 1px var(--blue);
+    }
+    #apex-productivity-timeline .apt-overdue-wrap { position:relative; }
+    #apex-productivity-timeline .apt-overdue-menu {
+      position:absolute; z-index:25; top:38px; left:0; min-width:178px; padding:6px;
+      border:1px solid var(--line); border-radius:12px; background:var(--white);
+      box-shadow:0 16px 40px rgba(0,11,43,.16);
+    }
+    #apex-productivity-timeline .apt-overdue-menu button {
+      width:100%; height:32px; display:flex; align-items:center; gap:8px; padding:0 8px;
+      border:0; border-radius:12px; background:var(--white); color:var(--navy); text-align:left;
+      font-size:12px; font-weight:500;
+    }
+    #apex-productivity-timeline .apt-overdue-menu button:hover { background:var(--wash); }
+    #apex-productivity-timeline .apt-chart-scroll { max-width:100%; overflow-x:auto; }
+    #apex-productivity-timeline .apt-chart {
+      min-width:860px; overflow:visible; border:1px solid var(--line); border-radius:14px; background:var(--white);
+    }
+    #apex-productivity-timeline .apt-axis-row,
+    #apex-productivity-timeline .apt-month-row,
+    #apex-productivity-timeline .apt-detail-row {
+      display:grid; grid-template-columns:112px minmax(746px,1fr);
+    }
+    #apex-productivity-timeline .apt-single-day-summary {
+      display:flex; align-items:center; gap:10px; padding:10px 12px; background:var(--wash);
+      color:var(--grey); font-size:12px; line-height:16px; border-bottom:1px solid var(--line);
+    }
+    #apex-productivity-timeline .apt-single-day-summary strong { color:var(--navy); font-size:14px; line-height:20px; }
+    #apex-productivity-timeline .apt-single-day-summary span:last-child { margin-left:auto; }
+    #apex-productivity-timeline .apt-axis-row {
+      min-height:40px; align-items:center; background:var(--wash); color:var(--grey);
+      font-size:12px; line-height:16px; font-weight:700; letter-spacing:.06em; text-transform:uppercase;
+    }
+    #apex-productivity-timeline .apt-axis-label { padding:0 12px; }
+    #apex-productivity-timeline .apt-axis {
+      position:relative; height:40px; border-left:1px solid var(--line); border-right:1px solid var(--line);
+    }
+    #apex-productivity-timeline .apt-tick {
+      position:absolute; bottom:10px; color:var(--grey); font-size:12px; line-height:16px;
+      font-weight:700; letter-spacing:0; text-transform:none; white-space:nowrap; transform:translateX(-50%);
+    }
+    #apex-productivity-timeline .apt-tick:first-child { transform:none; }
+    #apex-productivity-timeline .apt-tick:last-child { transform:translateX(-100%); }
+    #apex-productivity-timeline .apt-month-row,
+    #apex-productivity-timeline .apt-detail-row { border-top:1px solid var(--line); }
+    #apex-productivity-timeline .apt-meta,
+    #apex-productivity-timeline .apt-total {
+      display:flex; flex-direction:column; justify-content:center; padding:6px 12px;
+    }
+    #apex-productivity-timeline .apt-meta { border-right:1px solid var(--line); }
+    #apex-productivity-timeline .apt-total { border-left:1px solid var(--line); text-align:right; }
+    #apex-productivity-timeline .apt-meta strong,
+    #apex-productivity-timeline .apt-total strong { font-size:14px; line-height:20px; font-weight:700; }
+    #apex-productivity-timeline .apt-meta span,
+    #apex-productivity-timeline .apt-total span { color:var(--grey); font-size:12px; line-height:16px; }
+    #apex-productivity-timeline .apt-track {
+      position:relative; min-height:44px;
+      background-image:linear-gradient(to right,var(--line) 1px,transparent 1px);
+      background-size:25% 100%;
+    }
+    #apex-productivity-timeline .apt-segment {
+      position:absolute; z-index:2; top:var(--top); left:var(--left); width:var(--width); height:16px;
+      min-width:5px; overflow:visible; padding:0 5px; border:1px solid var(--segment-border,transparent);
+      border-radius:6px; background:var(--segment-color); color:var(--segment-text,var(--white));
+      font-size:9px; line-height:14px; font-weight:700; white-space:nowrap;
+    }
+    #apex-productivity-timeline .apt-segment-label {
+      display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    }
+    #apex-productivity-timeline .apt-tip {
+      position:absolute; z-index:50; left:50%; bottom:calc(100% + 8px); width:230px;
+      display:none; padding:10px 12px; border-radius:12px; background:var(--navy); color:var(--white);
+      box-shadow:0 16px 40px rgba(0,11,43,.16); transform:translateX(-50%);
+      font-size:12px; line-height:16px; font-weight:400; white-space:normal; pointer-events:none;
+    }
+    #apex-productivity-timeline .apt-tip strong,
+    #apex-productivity-timeline .apt-tip span { display:block; }
+    #apex-productivity-timeline .apt-tip strong { font-weight:700; }
+    #apex-productivity-timeline .apt-tip span { margin-top:2px; color:var(--white); }
+    #apex-productivity-timeline .apt-tip em { display:block; margin-top:4px; font-style:normal; font-weight:700; }
+    #apex-productivity-timeline .apt-segment:hover { z-index:12; }
+    #apex-productivity-timeline .apt-segment:hover .apt-tip,
+    #apex-productivity-timeline .apt-segment:focus-visible .apt-tip { display:block; }
+    #apex-productivity-timeline .apt-type-OPEN { opacity:.82; background-image:repeating-linear-gradient(135deg,transparent 0 6px,rgba(255,255,255,.28) 6px 8px); }
+    #apex-productivity-timeline .apt-type-REWORK,
+    #apex-productivity-timeline .apt-type-EXECUTION_OVERDUE,
+    #apex-productivity-timeline .apt-type-REVIEW_OVERDUE { background-image:repeating-linear-gradient(135deg,transparent 0 6px,rgba(255,255,255,.22) 6px 8px); }
+    #apex-productivity-timeline .apt-type-REVIEW { --segment-text:#000B2B; }
+    #apex-productivity-timeline .apt-type-COMPLETED {
+      width:12px!important; min-width:12px; height:12px; padding:0; border-radius:9999px;
+      transform:translate(-50%,2px); box-shadow:0 0 0 2px var(--white);
+    }
+    #apex-productivity-timeline .apt-type-COMPLETED .apt-segment-label { display:none; }
+    #apex-productivity-timeline .apt-off-weekly { background:color-mix(in srgb,var(--weekly) 6%,var(--white)); }
+    #apex-productivity-timeline .apt-off-holiday { background:color-mix(in srgb,var(--holiday) 6%,var(--white)); }
+    #apex-productivity-timeline .apt-off-weekly .apt-track,
+    #apex-productivity-timeline .apt-off-holiday .apt-track {
+      display:grid; place-items:center; background-image:none; font-size:12px; line-height:16px;
+      font-weight:700; letter-spacing:.06em;
+    }
+    #apex-productivity-timeline .apt-off-weekly .apt-track { color:var(--weekly); }
+    #apex-productivity-timeline .apt-off-holiday .apt-track { color:#8A6608; }
+    #apex-productivity-timeline .apt-now {
+      position:absolute; z-index:8; top:0; bottom:0; width:1px; background:rgba(100,108,124,.52);
+      pointer-events:none;
+    }
+    #apex-productivity-timeline .apt-empty {
+      display:grid; place-items:center; min-height:88px; color:var(--grey); font-size:12px;
+    }
+    #apex-productivity-timeline .apt-summary {
+      display:grid; grid-template-columns:repeat(4,minmax(0,1fr)) minmax(220px,1.8fr);
+      margin-top:12px; border:1px solid var(--line); border-radius:14px; background:var(--wash);
+    }
+    #apex-productivity-timeline .apt-summary-item,
+    #apex-productivity-timeline .apt-summary-insight { min-width:0; padding:10px 12px; }
+    #apex-productivity-timeline .apt-summary-item + .apt-summary-item,
+    #apex-productivity-timeline .apt-summary-insight { border-left:1px solid var(--line); }
+    #apex-productivity-timeline .apt-summary small {
+      display:block; color:var(--grey); font-size:12px; line-height:16px; font-weight:700;
+      letter-spacing:.06em; text-transform:uppercase;
+    }
+    #apex-productivity-timeline .apt-summary strong {
+      display:block; margin-top:2px; color:var(--navy); font-size:16px; line-height:24px; font-weight:700;
+    }
+    #apex-productivity-timeline .apt-summary-insight strong { font-size:14px; line-height:20px; }
+    #apex-productivity-timeline .apt-summary-insight span {
+      display:block; margin-top:2px; color:var(--grey); font-size:12px; line-height:16px;
+    }
+    #apex-productivity-timeline .apt-selection-note {
+      display:block; margin:-4px 0 12px; color:var(--blue); font-size:12px; line-height:16px; font-weight:700;
+    }
+    @media (max-width:900px) {
+      #apex-productivity-timeline .apt-header { flex-direction:column; }
+      #apex-productivity-timeline .apt-controls { justify-content:flex-start; }
+      #apex-productivity-timeline .apt-days { grid-template-columns:repeat(16,minmax(32px,1fr)); }
+      #apex-productivity-timeline .apt-summary { grid-template-columns:repeat(2,1fr); }
+      #apex-productivity-timeline .apt-summary-insight { grid-column:1/-1; border-left:0; border-top:1px solid var(--line); }
+    }
+    @media (max-width:640px) {
+      #apex-productivity-timeline .apt-panel { padding:16px; }
+      #apex-productivity-timeline .apt-days { grid-template-columns:repeat(8,minmax(32px,1fr)); }
+      #apex-productivity-timeline .apt-date-head { align-items:flex-start; flex-direction:column; }
+      #apex-productivity-timeline .apt-selection-note { width:100%; margin-left:0; }
+    }
+    @media (hover:none) {
+      #apex-productivity-timeline .apt-tip { display:none!important; }
+    }
+  </style>
+
+  <section class="apt-panel">
+    <header class="apt-header">
+      <h2>Productivity Timeline</h2>
+      <div class="apt-controls">
+        <button class="apt-control" type="button">Aarav Sharma ▾</button>
+        <button class="apt-control" type="button">December 2026 ▾</button>
+        <div class="apt-time-wrap">
+          <button class="apt-control" id="apt-time-button" type="button" aria-expanded="false">8:30 AM–7:30 PM ▾</button>
+          <div class="apt-time-pop" id="apt-time-pop" hidden>
+            <div class="apt-time-fields">
+              <label>From<input id="apt-from" type="time" value="08:30" min="00:00" max="23:30" step="1800"></label>
+              <label>To<input id="apt-to" type="time" value="19:30" min="00:30" max="23:59" step="1800"></label>
+            </div>
+            <div class="apt-time-actions"><button class="apt-clear" id="apt-time-reset" type="button">Reset</button><button class="apt-apply" id="apt-time-apply" type="button">Apply</button></div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="apt-date-head">
+      <div class="apt-date-actions"><button class="apt-clear" id="apt-all-days" type="button">All days</button></div>
+    </div>
+    <div class="apt-days" id="apt-days" aria-label="Select dates"></div>
+    <span class="apt-selection-note" id="apt-selection-note" aria-live="polite"></span>
+
+    <div class="apt-legend" id="apt-legend" aria-label="Timeline stage filters">
+      <button class="apt-filter" type="button" data-filter="OPEN" aria-pressed="false"><i style="--dot:var(--open)"></i>Open</button>
+      <button class="apt-filter" type="button" data-filter="TICKET" aria-pressed="false"><i style="--dot:var(--ticket)"></i>In progress</button>
+      <button class="apt-filter" type="button" data-filter="REVIEW" aria-pressed="false"><i style="--dot:var(--review)"></i>Review</button>
+      <button class="apt-filter" type="button" data-filter="REWORK" aria-pressed="false"><i style="--dot:var(--rework)"></i>Rework</button>
+      <button class="apt-filter" type="button" data-filter="COMPLETED" aria-pressed="false"><i style="--dot:var(--completed)"></i>Completed</button>
+      <button class="apt-filter" type="button" data-filter="MEETING" aria-pressed="false"><i style="--dot:var(--meeting)"></i>Meeting</button>
+      <button class="apt-filter" type="button" data-filter="BREAK" aria-pressed="false"><i style="--dot:var(--break)"></i>Break</button>
+      <button class="apt-filter" type="button" data-filter="UNTRACKED" aria-pressed="false"><i style="--dot:var(--untracked)"></i>Untracked</button>
+      <div class="apt-overdue-wrap">
+        <button class="apt-filter" id="apt-overdue-button" type="button" aria-expanded="false" aria-pressed="false"><i style="--dot:var(--execution)"></i><span id="apt-overdue-label">Overdue</span> ▾</button>
+        <div class="apt-overdue-menu" id="apt-overdue-menu" hidden><button type="button" data-filter="EXECUTION_OVERDUE"><i style="width:8px;height:8px;border-radius:9999px;background:var(--execution)"></i>Execution overdue</button><button type="button" data-filter="REVIEW_OVERDUE"><i style="width:8px;height:8px;border-radius:9999px;background:var(--review-overdue)"></i>Review overdue</button></div>
+      </div>
+    </div>
+
+    <div class="apt-chart-scroll">
+      <div class="apt-chart" id="apt-chart" role="img" aria-label="Productivity timeline with selected dates and work segments"></div>
+    </div>
+  </section>
+
+  <script>
+    (() => {
+      const root = document.getElementById('apex-productivity-timeline');
+      if (!root) return;
+      const palette = {OPEN:'#9AAAC0',TICKET:'#1677C8',REVIEW:'#F1B62B',REWORK:'#D45AA6',COMPLETED:'#22A06B',MEETING:'#7857D8',BREAK:'#F28C28',UNTRACKED:'#98A2B3',EXECUTION_OVERDUE:'#DF3D55',REVIEW_OVERDUE:'#A91F3D'};
+      const names = {OPEN:'Open',TICKET:'In progress',REVIEW:'Review',REWORK:'Rework',COMPLETED:'Completed',MEETING:'Meeting',BREAK:'Break',UNTRACKED:'Untracked',EXECUTION_OVERDUE:'Execution overdue',REVIEW_OVERDUE:'Review overdue'};
+      const weekdays = ['Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed','Thu'];
+      const seg = (id,title,type,start,end,taskType,extra={}) => ({id,title,type,start,end,taskType,...extra});
+      const days = Array.from({length:31},(_,i)=>({day:i+1,weekday:weekdays[i],status:'Present',segments:[]}));
+      days[0].segments = [
+        seg('APX-410','Attendance policy logic','TICKET',540,645,'Attendance logic',{benchmark:300}),
+        seg('MEETING','Daily stand-up','MEETING',645,675,'Meeting'),
+        seg('APX-410','Attendance policy logic','TICKET',675,780,'Attendance logic',{benchmark:300}),
+        seg('UNTRACKED','No linked activity','UNTRACKED',780,840,'Untracked'),
+        seg('APX-418','Urgent payroll export','TICKET',840,900,'Payroll export',{benchmark:150}),
+        seg('APX-418','Urgent payroll export','REVIEW',900,960,'Payroll export',{benchmark:150}),
+        seg('BREAK','Recorded break','BREAK',960,990,'Break'),
+        seg('APX-410','Attendance policy logic','TICKET',990,1110,'Attendance logic',{benchmark:300}),
+        seg('APX-418','Urgent payroll export','COMPLETED',960,960,'Payroll export',{benchmark:150})
+      ];
+      days[1].segments = [seg('APX-427','Policy configuration','TICKET',555,750,'Policy configuration',{benchmark:210}),seg('BREAK','Lunch break','BREAK',750,780,'Break'),seg('APX-427','Policy configuration','REVIEW',780,840,'Policy configuration',{benchmark:210}),seg('APX-427','Policy configuration','COMPLETED',840,840,'Policy configuration',{benchmark:210}),seg('APX-431','Employee import validation','TICKET',840,990,'Import validation',{benchmark:180}),seg('APX-431','Employee import validation','REVIEW',990,1050,'Import validation',{benchmark:180}),seg('APX-431','Employee import validation','COMPLETED',1050,1050,'Import validation',{benchmark:180})];
+      days[2].status='Weekly off';
+      days[3].segments=[seg('APX-439','Bulk attendance import','TICKET',540,720,'Import validation',{benchmark:210}),seg('APX-441','Correction rule rework','REWORK',630,720,'Attendance logic',{benchmark:120}),seg('MEETING','Policy review','MEETING',720,765,'Meeting'),seg('APX-445','Leave balance validation','TICKET',840,1020,'Leave validation',{benchmark:200}),seg('APX-445','Leave balance validation','REVIEW',1020,1080,'Leave validation',{benchmark:200}),seg('APX-445','Leave balance validation','COMPLETED',1080,1080,'Leave validation',{benchmark:200})];
+      days[4].status='Holiday';
+      days[5].segments=[seg('APX-452','Shift policy setup','OPEN',525,570,'Policy configuration'),seg('APX-452','Shift policy setup','TICKET',570,780,'Policy configuration',{benchmark:240}),seg('BREAK','Recorded break','BREAK',780,810,'Break'),seg('APX-458','Overtime calculation','TICKET',810,1040,'Payroll calculation',{benchmark:180,blocked:'Waiting for approved payroll formula'}),seg('APX-458','Overtime calculation','EXECUTION_OVERDUE',990,1040,'Payroll calculation')];
+      days[6].status='Weekly off';
+      days[7].segments=[seg('APX-462','Attendance exception audit','TICKET',510,690,'Attendance logic',{benchmark:190}),seg('APX-462','Attendance exception audit','REVIEW',690,750,'Attendance logic'),seg('MEETING','Team sync','MEETING',750,795,'Meeting'),seg('APX-468','Leave policy update','TICKET',795,975,'Leave validation',{benchmark:210}),seg('APX-468','Leave policy update','REVIEW',975,1035,'Leave validation'),seg('APX-468','Leave policy update','COMPLETED',1035,1035,'Leave validation')];
+      days[8].segments=[seg('APX-470','Payroll export mapping','TICKET',545,735,'Payroll export',{benchmark:180}),seg('BREAK','Recorded break','BREAK',735,765,'Break'),seg('APX-470','Payroll export mapping','REWORK',765,855,'Payroll export',{benchmark:180}),seg('APX-474','User access cleanup','TICKET',855,990,'Access management',{benchmark:150}),seg('APX-474','User access cleanup','REVIEW',990,1050,'Access management'),seg('APX-474','User access cleanup','COMPLETED',1050,1050,'Access management')];
+      days[9].segments=[seg('APX-479','Holiday calendar rules','TICKET',525,705,'Policy configuration',{benchmark:210}),seg('APX-482','Monthly attendance close','TICKET',660,900,'Attendance logic',{benchmark:240}),seg('BREAK','Recorded break','BREAK',900,930,'Break'),seg('APX-482','Monthly attendance close','REVIEW_OVERDUE',930,1005,'Attendance logic')];
+      days[10].segments=[seg('APX-488','Regularization approval','TICKET',540,750,'Attendance logic',{benchmark:180}),seg('MEETING','Operations review','MEETING',750,810,'Meeting'),seg('APX-492','Shift roster correction','TICKET',810,960,'Policy configuration',{benchmark:200}),seg('APX-492','Shift roster correction','REVIEW',960,1020,'Policy configuration'),seg('APX-492','Shift roster correction','COMPLETED',1020,1020,'Policy configuration')];
+      days[11].segments=[seg('APX-496','Leave request migration','TICKET',570,780,'Import validation',{benchmark:240}),seg('UNTRACKED','No linked activity','UNTRACKED',780,840,'Untracked'),seg('APX-501','Holiday entitlement','TICKET',840,1020,'Leave validation',{benchmark:190})];
+      days[12].status='Weekly off';
+      days[13].segments=[seg('APX-505','Attendance policy audit','TICKET',525,690,'Attendance logic',{benchmark:200}),seg('APX-505','Attendance policy audit','REVIEW',690,735,'Attendance logic'),seg('APX-505','Attendance policy audit','COMPLETED',735,735,'Attendance logic'),seg('BREAK','Recorded break','BREAK',735,765,'Break'),seg('APX-509','Payroll anomaly check','TICKET',765,1005,'Payroll calculation',{benchmark:210})];
+      days[14].segments=[seg('APX-512','Department calendar setup','TICKET',540,720,'Policy configuration',{benchmark:180}),seg('MEETING','Product review','MEETING',720,780,'Meeting'),seg('APX-516','Attendance export','TICKET',780,930,'Payroll export',{benchmark:180}),seg('APX-516','Attendance export','REVIEW',930,990,'Payroll export'),seg('APX-516','Attendance export','COMPLETED',990,990,'Payroll export')];
+      for(let i=15;i<31;i++){
+        if([19,26].includes(i)) days[i].status='Weekly off';
+        else if(i===24) days[i].status='Holiday';
+        else {
+          const secondEnd=1020+(i%3)*20, completes=i%3===0, secondId=`APX-${560+i}`, secondTitle=i%2?'Payroll review':'Leave validation', secondType=i%2?'Payroll calculation':'Leave validation';
+          days[i].segments=[seg(`APX-${520+i}`,i%2?'Policy verification':'Attendance reconciliation','TICKET',540+(i%3)*15,750+(i%4)*20,i%2?'Policy configuration':'Attendance logic',{benchmark:210}),seg('BREAK','Recorded break','BREAK',780,810,'Break'),seg(secondId,secondTitle,'TICKET',810,completes?secondEnd-60:secondEnd,secondType,{benchmark:180}),...(completes?[seg(secondId,secondTitle,'REVIEW',secondEnd-60,secondEnd,secondType),seg(secondId,secondTitle,'COMPLETED',secondEnd,secondEnd,secondType)]:[])];
+        }
+      }
+
+      const state={page:0,selected:new Set(days.map(d=>d.day)),customized:false,activeFilter:null,viewStart:510,viewEnd:1170,timeOpen:false,overdueOpen:false,dragging:false,dragStart:null,dragEnd:null};
+      const els={days:root.querySelector('#apt-days'),chart:root.querySelector('#apt-chart'),note:root.querySelector('#apt-selection-note'),all:root.querySelector('#apt-all-days'),timeButton:root.querySelector('#apt-time-button'),timePop:root.querySelector('#apt-time-pop'),from:root.querySelector('#apt-from'),to:root.querySelector('#apt-to'),timeApply:root.querySelector('#apt-time-apply'),timeReset:root.querySelector('#apt-time-reset'),overdueButton:root.querySelector('#apt-overdue-button'),overdueMenu:root.querySelector('#apt-overdue-menu'),overdueLabel:root.querySelector('#apt-overdue-label')};
+      const pad=n=>String(n).padStart(2,'0');
+      const clock=m=>{const h=Math.floor(m/60)%24,min=m%60,ap=h>=12?'PM':'AM',hh=h%12||12;return `${hh}:${pad(min)} ${ap}`;};
+      const duration=m=>{const h=Math.floor(m/60),mins=m%60;return h?`${h}h${mins?` ${mins}m`:''}`:`${mins}m`;};
+      const timeValue=m=>`${pad(Math.floor(m/60))}:${pad(m%60)}`;
+      const parseTime=v=>{const [h,m]=v.split(':').map(Number);return h*60+m;};
+      const color=t=>palette[t]||palette.UNTRACKED;
+      const visibleWindow=s=>s.end>state.viewStart&&s.start<state.viewEnd;
+      const filteredSegments=d=>d.segments.filter(s=>(!state.activeFilter||s.type===state.activeFilter)&&visibleWindow(s));
+      const selectedDays=()=>days.filter(d=>state.selected.has(d.day));
+      const dateStripDays=()=>days;
+      const chartDays=()=>selectedDays();
+      const rangeText=()=>{
+        const vals=[...state.selected].sort((a,b)=>a-b); if(vals.length===31)return 'All 31 days'; if(vals.length===1)return `1 day selected · ${vals[0]} Dec`;
+        const ranges=[]; let start=vals[0],prev=vals[0]; for(let i=1;i<=vals.length;i++){const cur=vals[i]; if(cur!==prev+1){ranges.push(start===prev?`${start}`:`${start}–${prev}`);start=cur;}prev=cur;}
+        return `${vals.length} days · ${ranges.join(', ')} Dec`;
+      };
+      function saveState(){ if(window.openai?.setWidgetState) window.openai.setWidgetState({modelContent:{selectedDays:[...state.selected].sort((a,b)=>a-b),activeFilter:state.activeFilter,timeWindow:[state.viewStart,state.viewEnd]},privateContent:{page:state.page}}).catch(()=>{}); }
+      function ticks(){return Array.from({length:5},(_,i)=>Math.round((state.viewStart+(state.viewEnd-state.viewStart)*i/4)/30)*30);}
+      function axisRow(leftLabel){return `<div class="apt-axis-row"><div class="apt-axis-label">${leftLabel}</div><div class="apt-axis">${ticks().map((t,i)=>`<span class="apt-tick" style="left:${i*25}%">${clock(t)}</span>`).join('')}</div></div>`;}
+      function segmentHtml(s,lane=0,detail=false){
+        const start=Math.max(s.start,state.viewStart),end=Math.min(s.end,state.viewEnd),span=state.viewEnd-state.viewStart;
+        const left=(start-state.viewStart)/span*100,width=Math.max(.7,(end-start)/span*100);
+        const label=s.id==='MEETING'||s.id==='BREAK'||s.id==='UNTRACKED'?s.title:`${s.id} · ${s.title}`;
+        if(s.type==='COMPLETED')return `<button type="button" class="apt-segment apt-type-COMPLETED" style="--left:${left}%;--top:${detail?15:8+lane*18}px;--segment-color:${color(s.type)}" aria-label="${label}, completed at ${clock(s.start)}"><span class="apt-segment-label"></span><span class="apt-tip"><strong>${s.id} · ${s.title}</strong><span>Completed at ${clock(s.start)} after review</span></span></button>`;
+        const compact=width<10?(s.id.startsWith('APX')?s.id:names[s.type]):label;
+        return `<button type="button" class="apt-segment apt-type-${s.type}" style="--left:${left}%;--width:${width}%;--top:${detail?15:8+lane*18}px;--segment-color:${color(s.type)}" aria-label="${label}, ${clock(s.start)} to ${clock(s.end)}, ${duration(s.end-s.start)}"><span class="apt-segment-label">${compact}</span><span class="apt-tip"><strong>${s.id.startsWith('APX')?`${s.id} · ${s.title}`:s.title}</strong><span>${clock(s.start)}–${clock(s.end)} · ${duration(s.end-s.start)}</span>${s.blocked?`<em>Blocked · ${s.blocked}</em>`:''}</span></button>`;
+      }
+      function assignLanes(segments){
+        const groups=new Map(); segments.forEach(s=>{const key=s.id.startsWith('APX')?s.id:`${s.type}-${s.start}`; if(!groups.has(key))groups.set(key,[]); groups.get(key).push(s);});
+        const ordered=[...groups.entries()].sort((a,b)=>Math.min(...a[1].map(s=>s.start))-Math.min(...b[1].map(s=>s.start)));
+        const lanes=[]; const laneByKey=new Map();
+        ordered.forEach(([key,items])=>{let lane=0; while(lanes[lane]?.some(other=>items.some(a=>other.some(b=>a.start<b.end&&b.start<a.end))))lane++; (lanes[lane]??=[]).push(items); laneByKey.set(key,lane);});
+        return {items:segments.map(s=>({s,lane:laneByKey.get(s.id.startsWith('APX')?s.id:`${s.type}-${s.start}`)||0})),count:Math.max(1,lanes.length)};
+      }
+      function nowLine(day){
+        const now=new Date(); const currentDay=(now.getFullYear()===2026&&now.getMonth()===11)?now.getDate():1; if(day!==currentDay)return '';
+        const minute=(now.getFullYear()===2026&&now.getMonth()===11)?now.getHours()*60+now.getMinutes():1032;
+        if(minute<state.viewStart||minute>state.viewEnd)return '';
+        return `<span class="apt-now" style="left:${(minute-state.viewStart)/(state.viewEnd-state.viewStart)*100}%" aria-label="Current time ${clock(minute)}"></span>`;
+      }
+      function renderDays(){
+        els.days.innerHTML=dateStripDays().map(d=>`<button type="button" class="apt-day" data-day="${d.day}" aria-label="${d.day} December, ${d.weekday}" aria-pressed="${state.selected.has(d.day)}"><span>${d.day}</span></button>`).join('');
+        els.note.textContent=state.customized?`${rangeText()} · all selected dates shown`:rangeText();
+      }
+      function renderMonth(){
+        let rows='';
+        for(const d of chartDays().filter(d=>state.selected.has(d.day))){
+          if((d.status==='Weekly off'||d.status==='Holiday')&&!state.activeFilter){
+            const cls=d.status==='Weekly off'?'apt-off-weekly':'apt-off-holiday';
+            rows+=`<div class="apt-month-row ${cls}" style="min-height:44px"><div class="apt-meta"><strong>${d.day} ${d.weekday}</strong><span>${d.status}</span></div><div class="apt-track">${d.status.toUpperCase()}</div></div>`; continue;
+          }
+          const segments=filteredSegments(d); if(state.activeFilter&&!segments.length)continue;
+          const layout=assignLanes(segments); const height=Math.max(44,16+layout.count*18);
+          rows+=`<div class="apt-month-row" style="min-height:${height}px"><div class="apt-meta"><strong>${d.day} ${d.weekday}</strong><span>${d.status}</span></div><div class="apt-track" style="min-height:${height}px">${layout.items.map(x=>segmentHtml(x.s,x.lane,false)).join('')}${nowLine(d.day)}</div></div>`;
+        }
+        if(!rows)rows='<div class="apt-empty">No matching activity in this page and selection.</div>';
+        els.chart.innerHTML=axisRow('Date')+rows;
+      }
+      function renderDetail(day){
+        if(day.status==='Weekly off'||day.status==='Holiday'){
+          const cls=day.status==='Weekly off'?'apt-off-weekly':'apt-off-holiday';
+          els.chart.innerHTML=`<div class="apt-single-day-summary"><strong>${day.day} ${day.weekday}</strong><span>Ticket time —</span><span>0 tickets</span></div>`+axisRow('Work item')+`<div class="apt-detail-row ${cls}" style="min-height:120px"><div class="apt-meta"><strong>${day.day} ${day.weekday}</strong><span>${day.status}</span></div><div class="apt-track">${day.status.toUpperCase()}</div></div>`;return;
+        }
+        const source=filteredSegments(day); const groups=new Map();
+        const ticketSegments=source.filter(s=>s.id.startsWith('APX'));
+        const activeTicketSegments=ticketSegments.filter(s=>['TICKET','REWORK'].includes(s.type));
+        const ticketMinutes=activeTicketSegments.reduce((n,s)=>n+Math.max(0,Math.min(s.end,state.viewEnd)-Math.max(s.start,state.viewStart)),0);
+        const ticketCount=new Set(ticketSegments.map(s=>s.id)).size;
+        source.forEach(s=>{const key=s.id.startsWith('APX')?s.id:`${s.type}-${s.title}`; if(!groups.has(key))groups.set(key,[]); groups.get(key).push(s);});
+        let rows=[...groups.values()].map(items=>{
+          const first=items[0];
+          return `<div class="apt-detail-row" style="min-height:48px"><div class="apt-meta"><strong>${first.id.startsWith('APX')?first.id:names[first.type]}</strong><span>${first.title}</span></div><div class="apt-track" style="min-height:48px">${items.map(s=>segmentHtml(s,0,true)).join('')}${nowLine(day.day)}</div></div>`;
+        }).join('');
+        if(!rows)rows='<div class="apt-empty">No matching activity for this day.</div>';
+        els.chart.innerHTML=`<div class="apt-single-day-summary"><strong>${day.day} ${day.weekday}</strong><span>Ticket time ${duration(ticketMinutes)}</span><span>${ticketCount} ticket${ticketCount===1?'':'s'}</span></div>`+axisRow('Work item')+rows;
+      }
+      function overlapMinutes(day,segments){
+        let total=0; for(let i=0;i<segments.length;i++)for(let j=i+1;j<segments.length;j++){if(segments[i].id===segments[j].id||!segments[i].id.startsWith('APX')||!segments[j].id.startsWith('APX'))continue; total+=Math.max(0,Math.min(segments[i].end,segments[j].end,state.viewEnd)-Math.max(segments[i].start,segments[j].start,state.viewStart));} return total;
+      }
+      function median(values){const a=[...values].sort((x,y)=>x-y);return a.length?a[Math.floor(a.length/2)]:null;}
+      function renderSummary(){
+        const scoped=selectedDays(); const segments=scoped.flatMap(d=>filteredSegments(d));
+        const mins=t=>segments.filter(s=>s.type===t).reduce((n,s)=>n+Math.max(0,Math.min(s.end,state.viewEnd)-Math.max(s.start,state.viewStart)),0);
+        const completed=new Set(segments.filter(s=>s.type==='COMPLETED').map(s=>s.id)).size;
+        const ticketWork=mins('TICKET')+mins('REWORK'); const rework=mins('REWORK'); const untracked=mins('UNTRACKED');
+        const overlap=scoped.reduce((n,d)=>n+overlapMinutes(d,filteredSegments(d)),0);
+        const byType=new Map(); scoped.forEach(d=>d.segments.filter(s=>s.id.startsWith('APX')&&['TICKET','REWORK'].includes(s.type)&&s.benchmark).forEach(s=>{if(!byType.has(s.taskType))byType.set(s.taskType,[]);byType.get(s.taskType).push((s.end-s.start)/s.benchmark);}));
+        const ranked=[...byType.entries()].map(([type,ratios])=>({type,ratio:median(ratios),count:ratios.length})).filter(x=>x.count>=2).sort((a,b)=>a.ratio-b.ratio);
+        const strongest=ranked[0]; const strength=strongest?`${strongest.type} · ${Math.max(0,Math.round((1-strongest.ratio)*100))}% faster than benchmark`:'Not enough comparable data';
+        els.summary.innerHTML=`<div class="apt-summary-item"><small>Ticket work</small><strong>${duration(ticketWork)}</strong></div><div class="apt-summary-item"><small>Completed</small><strong>${completed} tickets</strong></div><div class="apt-summary-item"><small>Rework rate</small><strong>${ticketWork?Math.round(rework/ticketWork*100):0}%</strong></div><div class="apt-summary-item"><small>Overlap / untracked</small><strong>${duration(overlap)} / ${duration(untracked)}</strong></div><div class="apt-summary-insight"><small>Strongest task type</small><strong>${strength}</strong><span>Benchmarked from comparable completed work; leave and weekly offs are not scored.</span></div>`;
+      }
+      function render(){renderDays(); const selected=selectedDays(); if(selected.length===1)renderDetail(selected[0]); else renderMonth(); root.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===state.activeFilter))); els.overdueButton.setAttribute('aria-pressed',String(['EXECUTION_OVERDUE','REVIEW_OVERDUE'].includes(state.activeFilter))); saveState();}
+
+      els.all.addEventListener('click',()=>{state.selected=new Set(days.map(d=>d.day));state.customized=false;render();});
+      const dayAtMouse=e=>{const direct=document.elementFromPoint(e.clientX,e.clientY)?.closest?.('[data-day]');if(direct&&els.days.contains(direct))return direct;const buttons=[...els.days.querySelectorAll('[data-day]')];let nearest=null,distance=Infinity;buttons.forEach(x=>{const r=x.getBoundingClientRect(),cx=Math.max(r.left,Math.min(e.clientX,r.right)),cy=Math.max(r.top,Math.min(e.clientY,r.bottom)),d=Math.hypot(e.clientX-cx,e.clientY-cy);if(d<distance){distance=d;nearest=x;}});return nearest;};
+      const previewRange=()=>{const lo=Math.min(state.dragStart,state.dragEnd),hi=Math.max(state.dragStart,state.dragEnd);root.querySelectorAll('.apt-day').forEach(x=>x.classList.toggle('is-preview',Number(x.dataset.day)>=lo&&Number(x.dataset.day)<=hi));};
+      els.days.addEventListener('mousedown',e=>{if(e.button!==0)return;const b=e.target.closest('[data-day]');if(!b)return;e.preventDefault();state.dragging=true;state.dragStart=Number(b.dataset.day);state.dragEnd=state.dragStart;els.days.classList.add('is-dragging');previewRange();});
+      document.addEventListener('mousemove',e=>{if(!state.dragging)return;e.preventDefault();const b=dayAtMouse(e);if(!b)return;state.dragEnd=Number(b.dataset.day);previewRange();});
+      document.addEventListener('mouseup',e=>{if(!state.dragging||e.button!==0)return;const b=dayAtMouse(e);if(b)state.dragEnd=Number(b.dataset.day);state.dragging=false;els.days.classList.remove('is-dragging');const lo=Math.min(state.dragStart,state.dragEnd),hi=Math.max(state.dragStart,state.dragEnd),range=Array.from({length:hi-lo+1},(_,i)=>lo+i);if(!state.customized)state.selected=new Set(range);else range.forEach(d=>state.selected.add(d));state.customized=true;render();});
+      root.querySelector('#apt-legend').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(!b||b.closest('#apt-overdue-menu'))return;state.activeFilter=state.activeFilter===b.dataset.filter?null:b.dataset.filter;render();});
+      els.overdueButton.addEventListener('click',()=>{state.overdueOpen=!state.overdueOpen;els.overdueMenu.hidden=!state.overdueOpen;els.overdueButton.setAttribute('aria-expanded',String(state.overdueOpen));});
+      els.overdueMenu.addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(!b)return;state.activeFilter=state.activeFilter===b.dataset.filter?null:b.dataset.filter;els.overdueLabel.textContent=state.activeFilter?names[state.activeFilter]:'Overdue';state.overdueOpen=false;els.overdueMenu.hidden=true;els.overdueButton.setAttribute('aria-expanded','false');render();});
+      els.timeButton.addEventListener('click',()=>{state.timeOpen=!state.timeOpen;els.timePop.hidden=!state.timeOpen;els.timeButton.setAttribute('aria-expanded',String(state.timeOpen));});
+      els.timeApply.addEventListener('click',()=>{const a=parseTime(els.from.value),b=parseTime(els.to.value);if(b<=a)return;state.viewStart=a;state.viewEnd=b;state.timeOpen=false;els.timePop.hidden=true;els.timeButton.setAttribute('aria-expanded','false');els.timeButton.textContent=`${clock(a)}–${clock(b)} ▾`;render();});
+      els.timeReset.addEventListener('click',()=>{state.viewStart=510;state.viewEnd=1170;els.from.value=timeValue(510);els.to.value=timeValue(1170);state.timeOpen=false;els.timePop.hidden=true;els.timeButton.setAttribute('aria-expanded','false');els.timeButton.textContent='8:30 AM–7:30 PM ▾';render();});
+      render(); setInterval(()=>{const selected=[...state.selected];if(selected.includes(1))render();},60000);
+    })();
+  </script>
+</div>

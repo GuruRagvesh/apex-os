@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -114,16 +115,16 @@ function TrainerListContent({ userId }: { userId: string }) {
             </div>
             <div>
               <label className={ui["ui-label"]} htmlFor="trainer-availability">Availability</label>
-              <select id="trainer-availability" className={ui["ui-select"]} value={availability} onChange={(e) => setAvailability(e.target.value as typeof availability)}>
+              <Select id="trainer-availability" className="w-full" triggerClassName={ui["ui-select"]} value={availability} onChange={(e) => setAvailability(e.target.value as typeof availability)}>
                 <option value="">All</option>
                 {AVAILABILITY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
+              </Select>
             </div>
             <div>
               <label className={ui["ui-label"]} htmlFor="trainer-sort">Sort by</label>
-              <select id="trainer-sort" className={ui["ui-select"]} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+              <Select id="trainer-sort" className="w-full" triggerClassName={ui["ui-select"]} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
                 {SORTS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-              </select>
+              </Select>
             </div>
             <div className={styles["trainers-view-toggle"]} role="group" aria-label="Trainer directory view">
               <button type="button" aria-pressed={view === "grid"} aria-label="Grid view" onClick={() => setView("grid")}><LayoutGrid size={15} aria-hidden="true" /></button>

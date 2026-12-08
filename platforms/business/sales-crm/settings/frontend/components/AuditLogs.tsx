@@ -2,6 +2,7 @@
 
 // SalesCRM — Audit Logs table with filters
 
+import { SearchableSelect, Select } from "@apex/shared-ui";
 import { useState, useMemo } from "react";
 import { useAuth, useAuditLogs, Role, AuditLogRecord } from "@apex/sales-crm-shared";
 import { useSettingsStore } from "../lib/settings-store";
@@ -226,14 +227,14 @@ export default function AuditLogs() {
       <div className={styles["settings-audit-filters"]}>
         <div className={`${ui["ui-form-group"]} ui-form-group-sm`}>
           <label className="ui-label-sm">Action</label>
-          <select className={`${ui["ui-select"]} ui-select-sm`} value={filters.action || ""} onChange={(e) => updateFilter("action", e.target.value)}>
+          <SearchableSelect className="w-full" triggerClassName={`${ui["ui-select"]} ui-select-sm`} searchPlaceholder="Type an action…" value={filters.action || ""} onChange={(e) => updateFilter("action", e.target.value)}>
             <option value="">All Actions</option>
             {Object.entries(AUDIT_ACTION_LABELS).map(([key, label]) => (
               <option key={key} value={key}>
                 {label}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
         <div className={`${ui["ui-form-group"]} ui-form-group-sm`}>
           <label className="ui-label-sm">Collection</label>
@@ -257,12 +258,12 @@ export default function AuditLogs() {
         </div>
         <div className={`${ui["ui-form-group"]} ui-form-group-sm`}>
           <label className="ui-label-sm">Action Status</label>
-          <select className={`${ui["ui-select"]} ui-select-sm`} value={filters.status || ""} onChange={(e) => updateFilter("status", e.target.value)}>
+          <Select className="w-full" triggerClassName={`${ui["ui-select"]} ui-select-sm`} value={filters.status || ""} onChange={(e) => updateFilter("status", e.target.value)}>
             <option value="">All</option>
             <option value="success">Success</option>
             <option value="failed">Failed</option>
             <option value="failure">Failure</option>
-          </select>
+          </Select>
         </div>
         <div className={`${ui["ui-form-group"]} ui-form-group-sm`}>
           <label className="ui-label-sm">From Date</label>

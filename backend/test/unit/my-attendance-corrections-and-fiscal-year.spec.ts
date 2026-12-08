@@ -502,7 +502,7 @@ function consoleRig(users: any[], stored: any[] = []) {
   return { service, reports, userFinds };
 }
 const HR = { id: 'hr-1', isHR: true, role: { name: 'ADMIN' } };
-const former = { id: 'u-old', name: 'Gunjan Ranglani', employeeId: 'OWN0048', isActive: false, department: null };
+const former = { id: 'u-old', name: 'Gauri Rangename', employeeId: 'OWN0048', isActive: false, department: null };
 const storedRow = (userId: string, date: string) => ({ userId, date: new Date(`${date}T00:00:00.000Z`), status: 'PRESENT', evaluationState: 'FINALIZED', punchInAt: new Date(`${date}T04:30:00.000Z`), punchOutAt: new Date(`${date}T13:30:00.000Z`) });
 
 describe('H history includes former employees who have records', () => {
@@ -521,7 +521,7 @@ describe('H history includes former employees who have records', () => {
     const { reports } = consoleRig([former], [storedRow('u-old', '2026-08-03'), storedRow('u-old', '2026-08-04')]);
     const out = await reports.register(HR, { from: '2026-08-01', to: '2026-08-31' });
     expect(out.employees).toHaveLength(1);
-    expect(out.employees[0]).toMatchObject({ name: 'Gunjan Ranglani', isActive: false, daysPresent: 2 });
+    expect(out.employees[0]).toMatchObject({ name: 'Gauri Rangename', isActive: false, daysPresent: 2 });
   });
 
   it('H3. today is operational: only active people', async () => {

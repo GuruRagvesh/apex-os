@@ -8,7 +8,7 @@ const manager = crmUser('mgr', { actions: ['trainers.view', 'trainers.manage'] }
 const viewer = crmUser('viewer', { actions: ['trainers.view'] });
 const EXPECTED = T0.toISOString();
 const code = (error: any) => error.getResponse().code;
-const body = (over: Record<string, any> = {}) => ({ fullName: 'Meera Nair Iyer', email: 'Meera@Trainers.test', phone: '+91 90000 00020', technologies: ['Python', ' Python ', 'Django'], ...over }) as any;
+const body = (over: Record<string, any> = {}) => ({ fullName: 'Meera Nova Example', email: 'Meera@Trainers.test', phone: '+91 90000 00020', technologies: ['Python', ' Python ', 'Django'], ...over }) as any;
 
 describe('WP-13 trainers: list, options, requirements', () => {
   it('lists active trainers with paging, every search word, filters and a stable order', async () => {
@@ -40,10 +40,10 @@ describe('WP-13 trainers: list, options, requirements', () => {
 
   it('options are light and never carry a rate or an e-mail', async () => {
     const ctx = buildTrainers();
-    ctx.trainerDelegate.findMany.mockResolvedValue([{ id: 't1', firstName: 'Ravi', lastName: 'Kumar', technologies: ['Java'], availability: 'AVAILABLE', location: 'Pune' }]);
+    ctx.trainerDelegate.findMany.mockResolvedValue([{ id: 't1', firstName: 'Ravi', lastName: 'Kestrel', technologies: ['Java'], availability: 'AVAILABLE', location: 'Pune' }]);
     const rows = await ctx.service.options({ search: 'rav', technology: 'Java', availability: 'AVAILABLE', limit: 10 } as any);
     expect(ctx.trainerDelegate.findMany.mock.calls[0][0]).toMatchObject({ take: 10, where: { archivedAt: null, availability: 'AVAILABLE', technologies: { has: 'Java' } } });
-    expect(rows).toEqual([{ id: 't1', name: 'Ravi Kumar', technologies: ['Java'], availability: 'AVAILABLE', location: 'Pune' }]);
+    expect(rows).toEqual([{ id: 't1', name: 'Ravi Kestrel', technologies: ['Java'], availability: 'AVAILABLE', location: 'Pune' }]);
   });
 
   it('requirements are 404 for a missing or archived trainer and otherwise go through the read port for this caller', async () => {
@@ -121,7 +121,7 @@ describe('WP-13 trainers: create', () => {
     const created: any = await ctx.service.create(body({ dailyRate: 12000, availability: 'ON_LEAVE' }), owner);
     expect(ctx.access.buildMasterMutationCheck).toHaveBeenCalledWith(owner, { ownerId: 'owner1' });
     const data = ctx.trainerDelegate.create.mock.calls[0][0].data;
-    expect(data).toMatchObject({ firstName: 'Meera', lastName: 'Nair Iyer', email: 'meera@trainers.test', normalizedPhone: '919000000020', technologies: ['Python', 'Django'], availability: 'ON_LEAVE', ownerId: 'owner1', dailyRate: 12000 });
+    expect(data).toMatchObject({ firstName: 'Meera', lastName: 'Nova Example', email: 'meera@trainers.test', normalizedPhone: '919000000020', technologies: ['Python', 'Django'], availability: 'ON_LEAVE', ownerId: 'owner1', dailyRate: 12000 });
     expect(ctx.calls).toEqual(['trainer.create', 'event:trainer.created']);
     expect(ctx.events.deliverAfterCommit).toHaveBeenCalledTimes(1);
     expect(created).toMatchObject({ id: 'new1', dailyRate: '12000', access: { canEdit: true } });

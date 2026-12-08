@@ -243,7 +243,7 @@ describe('TicketsService — unassignPrimary / removeSecondaryAssignee', () => {
       return makeTicket({
         assignees: [
           { id: 'ta1', ticketId: 'tkt1', userId: 'emp1', user: { id: 'emp1', name: 'Alice' } },
-          { id: 'ta2', ticketId: 'tkt1', userId: 'emp3', user: { id: 'emp3', name: 'Shubendu' } },
+          { id: 'ta2', ticketId: 'tkt1', userId: 'emp3', user: { id: 'emp3', name: 'Shiv' } },
         ],
         ...overrides,
       });

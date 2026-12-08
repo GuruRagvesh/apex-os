@@ -14,17 +14,60 @@ import { BadRequestException } from '@nestjs/common';
  *              marks it ready, then Handed over moves the item to the colleague.
  *   LOST     - "Lost or stolen": one item they hold, when it was last seen and where.
  *              HR's approval marks the item missing; nothing is retired automatically.
+ *
+ * Block 7 item 5:
+ *   REPAIR   - "Repair or damage": items they hold, each with what is wrong. Stored as the
+ *              existing ASSET_REPAIR request type. HR's approval completes the request; HR then
+ *              logs the repair itself in Repairs (approving never moves stock).
+ * New item and Replacement may carry "Needed by" (asset_requests.requiredByDate).
  */
-export const ASSET_TICKET_KINDS = ['NEW', 'RETURN', 'REPLACE', 'TRANSFER', 'LOST'] as const;
+export const ASSET_TICKET_KINDS = ['NEW', 'RETURN', 'REPLACE', 'TRANSFER', 'LOST', 'REPAIR'] as const;
 export type AssetTicketKind = typeof ASSET_TICKET_KINDS[number];
 
 /** The asset_requests.requestType each kind is stored as. */
 export const REQUEST_TYPE_OF: Record<AssetTicketKind, string> = {
-  NEW: 'ASSET_REQUEST', RETURN: 'ASSET_RETURN', REPLACE: 'ASSET_REPLACEMENT', TRANSFER: 'GIVE_TO_COLLEAGUE', LOST: 'LOST_OR_STOLEN',
+  NEW: 'ASSET_REQUEST', RETURN: 'ASSET_RETURN', REPLACE: 'ASSET_REPLACEMENT', TRANSFER: 'GIVE_TO_COLLEAGUE', LOST: 'LOST_OR_STOLEN', REPAIR: 'ASSET_REPAIR',
 };
 export const KIND_OF_REQUEST_TYPE: Record<string, AssetTicketKind> = {
-  ASSET_REQUEST: 'NEW', ASSET_RETURN: 'RETURN', ASSET_REPLACEMENT: 'REPLACE', GIVE_TO_COLLEAGUE: 'TRANSFER', LOST_OR_STOLEN: 'LOST',
+  ASSET_REQUEST: 'NEW', ASSET_RETURN: 'RETURN', ASSET_REPLACEMENT: 'REPLACE', GIVE_TO_COLLEAGUE: 'TRANSFER', LOST_OR_STOLEN: 'LOST', ASSET_REPAIR: 'REPAIR',
 };
+
+/**
+ * The manager step (owner's rule, Block 7 item 8): New item, Replacement and Give to a
+ * colleague go to the requester's manager first, then HR. Return, Repair and Lost or stolen
+ * go to HR only. A request with no usable manager skips the step and says so
+ * (managerRemark = NO_MANAGER_REMARK). Requests raised before the step existed have neither
+ * a managerId nor that remark: they stay HR only.
+ */
+export const MANAGER_STEP_KINDS: readonly AssetTicketKind[] = ['NEW', 'REPLACE', 'TRANSFER'];
+export const hasManagerStep = (kind: AssetTicketKind | undefined) => Boolean(kind && MANAGER_STEP_KINDS.includes(kind));
+export const NO_MANAGER_REMARK = 'No manager, sent to HR';
+export const MANAGER_DECISIONS = ['APPROVED', 'REJECTED'] as const;
+export type ManagerDecision = typeof MANAGER_DECISIONS[number];
+
+/** The manager step's columns on asset_requests, as the stages read them. */
+export interface ManagerFields {
+  managerId?: string | null;
+  managerName?: string | null;
+  managerDecision?: string | null;
+  managerDecidedAt?: Date | null;
+  managerNote?: string | null;
+  managerRemark?: string | null;
+}
+
+/** True while a manager-step request waits for its stored manager (HR may not decide yet). */
+export function managerWaiting(kind: AssetTicketKind | undefined, request: { managerId?: string | null; managerDecision?: string | null; cancelledAt?: Date | null }): boolean {
+  return hasManagerStep(kind) && Boolean(request.managerId) && !request.managerDecision && !request.cancelledAt;
+}
+
+/** The manager's decision: APPROVED or REJECTED, with an optional note (at most 1000 characters). */
+export function planManagerDecision(body: any): { decision: ManagerDecision; note: string | null } {
+  const decision = String(body?.decision ?? '').toUpperCase() as ManagerDecision;
+  if (!MANAGER_DECISIONS.includes(decision)) throw new BadRequestException('Choose Approve or Not approve.');
+  const raw = typeof body?.note === 'string' ? body.note.trim() : '';
+  if (raw.length > 1000) throw new BadRequestException('The note can be at most 1000 characters.');
+  return { decision, note: raw || null };
+}
 
 /** Kinds where HR hands something over after approving: Mark ready, then Handed over. */
 export const handsOver = (kind: AssetTicketKind | undefined) => kind === 'NEW' || kind === 'REPLACE' || kind === 'TRANSFER';
@@ -37,7 +80,7 @@ export const ASSET_CONDITIONS = ['GOOD', 'DAMAGED'] as const;
 export const DECISIONS = ['ACCEPTED', 'PARTIAL', 'REJECTED'] as const;
 export type AssetTicketDecision = typeof DECISIONS[number];
 
-export const KIND_LABEL: Record<AssetTicketKind, string> = { NEW: 'New asset', RETURN: 'Return', REPLACE: 'Replace', TRANSFER: 'Give to a colleague', LOST: 'Lost or stolen' };
+export const KIND_LABEL: Record<AssetTicketKind, string> = { NEW: 'New asset', RETURN: 'Return', REPLACE: 'Replace', TRANSFER: 'Give to a colleague', LOST: 'Lost or stolen', REPAIR: 'Repair or damage' };
 export const RETURN_REASON_LABEL: Record<string, string> = { LEAVING: 'Leaving the company', VENDOR: 'Vendor wants it back', NOT_NEEDED: 'Not needed any more' };
 export const CONDITION_LABEL: Record<string, string> = { GOOD: 'Good', DAMAGED: 'Damaged' };
 
@@ -112,6 +155,8 @@ export interface AssetTicketPlan {
   /** LOST only: when it was last seen (required, not after the company date) and where (optional). */
   lostOn: Date | null;
   lostPlace: string | null;
+  /** NEW / REPLACE only, optional: the day the person needs it by (not in the past). */
+  neededBy: Date | null;
 }
 
 const clean = (value: unknown, max: number) => {
@@ -132,7 +177,7 @@ const dayOnly = (value: unknown): Date | null => {
  */
 export function planAssetTicket(body: any, typeNames: string[], held: HeldAsset[], today: Date, companyToday?: string): AssetTicketPlan {
   const kind = String(body?.kind ?? '').toUpperCase() as AssetTicketKind;
-  if (!ASSET_TICKET_KINDS.includes(kind)) throw new BadRequestException('Choose New asset, Return, Replace, Give to a colleague or Lost or stolen.');
+  if (!ASSET_TICKET_KINDS.includes(kind)) throw new BadRequestException('Choose New asset, Return, Replace, Repair or damage, Give to a colleague or Lost or stolen.');
   const title = clean(body?.title, 200);
   if (!title) throw new BadRequestException('Title is required.');
   const description = clean(body?.description, 4000);
@@ -206,7 +251,14 @@ export function planAssetTicket(body: any, typeNames: string[], held: HeldAsset[
     if (place.length > ASSET_TICKET_TEXT_MAX) throw new BadRequestException(`Where can be at most ${ASSET_TICKET_TEXT_MAX} characters.`);
     lostPlace = place || null;
   }
-  return { kind, title, description, priority, items, returnReason, lastWorkingDay, transferToUserId, lostOn, lostPlace };
+  let neededBy: Date | null = null;
+  if ((kind === 'NEW' || kind === 'REPLACE') && body?.neededBy !== undefined && body?.neededBy !== null && body?.neededBy !== '') {
+    neededBy = dayOnly(body.neededBy);
+    if (!neededBy) throw new BadRequestException('Needed by must be a date.');
+    const todayKey = companyToday ?? today.toISOString().slice(0, 10);
+    if (neededBy.toISOString().slice(0, 10) < todayKey) throw new BadRequestException('Needed by cannot be in the past.');
+  }
+  return { kind, title, description, priority, items, returnReason, lastWorkingDay, transferToUserId, lostOn, lostPlace, neededBy };
 }
 
 /** Why HR rejects a ticket or leaves items out. "Other" needs a note. */
@@ -246,7 +298,8 @@ export function planDecision(body: any, itemCount: number): { decision: AssetTic
 }
 
 export type StageState = 'done' | 'current' | 'todo' | 'rejected';
-export interface Stage { key: string; label: string; state: StageState; at: Date | null; hint?: string }
+/** `by` and `note`: the manager stage only (who decided, and what they wrote). */
+export interface Stage { key: string; label: string; state: StageState; at: Date | null; hint?: string; by?: string | null; note?: string | null }
 export interface StageForm { purpose: 'ASSIGN' | 'HANDOVER' | string; status: string; sentAt: Date; submittedAt: Date | null; verifiedAt: Date | null }
 
 /**
@@ -259,7 +312,7 @@ export interface StageForm { purpose: 'ASSIGN' | 'HANDOVER' | string; status: st
  */
 export function assetTicketStages(
   kind: AssetTicketKind,
-  request: { createdAt: Date; decision: string | null; decidedAt: Date | null; readyAt?: Date | null; handedOverAt?: Date | null; cancelledAt?: Date | null },
+  request: { createdAt: Date; decision: string | null; decidedAt: Date | null; readyAt?: Date | null; handedOverAt?: Date | null; cancelledAt?: Date | null } & ManagerFields,
   forms: StageForm[],
   /** An extra asset is still with HR (see extraWaiting): the ticket cannot complete yet. */
   extraPending = false,
@@ -285,21 +338,33 @@ export function assetTicketStages(
   };
 
   const requested: Stage = { key: 'REQUESTED', label: 'Requested', state: 'done', at: request.createdAt };
+  const manager = managerStage(kind, request);
+  const managerDone = manager?.state === 'done' ? [manager] : [];
   // Cancelled by the employee before HR decided: it stops there.
   if (request.cancelledAt && !request.decision) {
-    return { stages: [requested, { key: 'CANCELLED', label: 'Cancelled', state: 'rejected', at: request.cancelledAt }], completed: true, completedAt: request.cancelledAt };
+    return { stages: [requested, ...managerDone, { key: 'CANCELLED', label: 'Cancelled', state: 'rejected', at: request.cancelledAt }], completed: true, completedAt: request.cancelledAt };
+  }
+  // The manager said no: the request ends there, as not approved.
+  if (manager?.state === 'rejected') {
+    return { stages: [requested, manager], completed: true, completedAt: manager.at };
   }
   if (request.decision === 'REJECTED') {
-    return { stages: [requested, { key: 'DECISION', label: 'Rejected', state: 'rejected', at: request.decidedAt }], completed: true, completedAt: request.decidedAt };
+    return { stages: [requested, ...managerDone, { key: 'DECISION', label: 'Rejected', state: 'rejected', at: request.decidedAt }], completed: true, completedAt: request.decidedAt };
   }
   const decided = Boolean(request.decision);
-  const approval: Stage = { key: 'DECISION', label: request.decision === 'PARTIAL' ? 'Partly approved' : 'Approved', state: decided ? 'done' : 'current', at: request.decidedAt, hint: decided ? undefined : 'Waiting for HR' };
+  const waitingForManager = manager?.state === 'current';
+  const approvedLabel = request.decision === 'PARTIAL' ? 'Partly approved' : 'Approved';
+  const approval: Stage = {
+    key: 'DECISION', label: manager ? `HR ${approvedLabel.toLowerCase()}` : approvedLabel,
+    state: decided ? 'done' : waitingForManager ? 'todo' : 'current', at: request.decidedAt,
+    hint: decided || waitingForManager ? undefined : 'Waiting for HR',
+  };
 
   let rest: Array<{ key: string; label: string; at: Date | null; hint: string; recordOnly?: boolean }>;
   const readyAt = request.readyAt ?? null;
   const handedOverAt = request.handedOverAt ?? null;
-  if (kind === 'LOST') {
-    // Approval marks the item missing: nothing more to do.
+  if (kind === 'LOST' || kind === 'REPAIR') {
+    // Lost: approval marks the item missing. Repair: HR logs the repair in Repairs. Nothing more here.
     rest = [];
   } else if (kind === 'TRANSFER') {
     rest = [
@@ -336,7 +401,7 @@ export function assetTicketStages(
     if (handedOverAt) rest.splice(rest.length - 1, 0, { key: 'HANDED_OVER', label: 'Handed over', at: handedOverAt, hint: '', recordOnly: true });
   }
 
-  const stages: Stage[] = [requested, approval];
+  const stages: Stage[] = [requested, ...(manager ? [manager] : []), approval];
   let reachedCurrent = !decided;
   for (const step of rest) {
     if (step.recordOnly || (!reachedCurrent && step.at)) { stages.push({ key: step.key, label: step.label, state: 'done', at: step.at }); continue; }
@@ -345,6 +410,21 @@ export function assetTicketStages(
   }
   const completed = stages.every((stage) => stage.state === 'done');
   return { stages, completed, completedAt: completed ? stages[stages.length - 1].at : null };
+}
+
+/** The manager stage, or null for HR-only kinds and for requests raised before the step existed. */
+function managerStage(kind: AssetTicketKind, request: ManagerFields & { createdAt: Date }): Stage | null {
+  if (!hasManagerStep(kind)) return null;
+  const by = request.managerName?.trim() || null;
+  if (request.managerId) {
+    const at = request.managerDecidedAt ?? null;
+    const note = request.managerNote ?? null;
+    if (request.managerDecision === 'APPROVED') return { key: 'MANAGER', label: 'Manager approved', state: 'done', at, by, note };
+    if (request.managerDecision === 'REJECTED') return { key: 'MANAGER', label: 'Not approved by manager', state: 'rejected', at, by, note };
+    return { key: 'MANAGER', label: 'Manager approval', state: 'current', at: null, hint: `Waiting for ${by ?? 'the manager'}`, by };
+  }
+  if (request.managerRemark === NO_MANAGER_REMARK) return { key: 'MANAGER', label: NO_MANAGER_REMARK, state: 'done', at: request.createdAt };
+  return null;
 }
 
 /** One line per item, used in emails, notifications and the ticket description. */
@@ -358,11 +438,11 @@ export function describeItem(kind: AssetTicketKind, item: AssetTicketItem): stri
 
 /**
  * Which asset form purposes may be sent for a kind: NEW issues, RETURN takes back, REPLACE does both.
- * TRANSFER moves the item on Handed over and LOST only marks it missing: no forms.
+ * TRANSFER moves the item on Handed over, LOST only marks it missing, REPAIR goes to Repairs: no forms.
  */
 export function formPurposesFor(kind: AssetTicketKind): Array<'ASSIGN' | 'HANDOVER'> {
   if (kind === 'NEW') return ['ASSIGN'];
   if (kind === 'RETURN') return ['HANDOVER'];
-  if (kind === 'TRANSFER' || kind === 'LOST') return [];
+  if (kind === 'TRANSFER' || kind === 'LOST' || kind === 'REPAIR') return [];
   return ['ASSIGN', 'HANDOVER'];
 }

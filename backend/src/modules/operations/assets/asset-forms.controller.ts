@@ -21,7 +21,7 @@ function sendPrivateFile(res: Response, out: { content: Buffer; fileName: string
 
 /**
  * Any signed-in user reaches these routes; the service decides per call:
- * HR, Admin and Super Admin send, list, cancel, review and check forms in; the
+ * HR, Admin and Super Admin send, list, mark printed, cancel, review and check forms in; the
  * employee a form was sent to fills it in and submits it. (isHR is a flag, not
  * a role, so a @Roles guard cannot express "HR or admin".)
  *
@@ -60,6 +60,8 @@ export class AssetFormsController {
   @Post(':id/review') review(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) { return this.forms.review(user, id, body); }
   @Post(':id/verify') verify(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) { return this.forms.verify(user, id, body); }
   @Post(':id/resend') resend(@CurrentUser() user: any, @Param('id') id: string) { return this.forms.resend(user, id); }
+  /** HR printed it for a paper signature: SENT -> PRINTED (HR/admin only, checked in the service). */
+  @Post(':id/printed') markPrinted(@CurrentUser() user: any, @Param('id') id: string) { return this.forms.markPrinted(user, id); }
   @Post(':id/cancel') cancel(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) { return this.forms.cancel(user, id, body); }
 
   /** The employee's drawn signature on this form (the form's employee and HR/admin). */

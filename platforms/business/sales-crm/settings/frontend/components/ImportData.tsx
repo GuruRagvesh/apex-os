@@ -2,6 +2,7 @@
 
 // SalesCRM — Data Import component with CSV/JSON support
 
+import { Select } from "@apex/shared-ui";
 import { useState, useRef } from "react";
 import { useAuth } from "@apex/sales-crm-shared";
 import { useSettingsStore, parseCSV, parseJSONImport, validateImportData } from "../lib/settings-store";
@@ -163,8 +164,9 @@ export default function ImportData() {
             <div className={styles["settings-import-config"]}>
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]}>Target Collection</label>
-                <select
-                  className={ui["ui-select"]}
+                <Select
+                  className="w-full"
+                  triggerClassName={ui["ui-select"]}
                   value={targetCollection}
                   onChange={(e) => {
                     setTargetCollection(e.target.value as ImportCollection);
@@ -177,7 +179,7 @@ export default function ImportData() {
                       {c.charAt(0).toUpperCase() + c.slice(1)}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["settings-mt-8"]}`} onClick={handleDownloadTemplate}>
                   Download Template
                 </button>

@@ -41,7 +41,7 @@ const TODAY = '2026-09-01';
 const employee = (over: Partial<EmployeeRef> = {}): EmployeeRef => ({
   id: 'u1',
   employeeId: 'TE-014',
-  name: 'Ajay Singh',
+  name: 'Anil Sampleson',
   joiningDate: new Date('2025-01-06T00:00:00.000Z'),
   lastWorkingDate: null,
   ...over,
@@ -61,7 +61,7 @@ const REASON = 'Office internet outage — attendance could not be recorded.';
 const sheet = (...rows: Cell[][]): Cell[][] => [HEADER, ...rows];
 const line = (over: Partial<Record<string, Cell>> = {}): Cell[] => [
   over.id ?? 'TE-014',
-  over.name ?? 'Ajay Singh',
+  over.name ?? 'Anil Sampleson',
   over.date ?? '2026-08-14',
   over.status ?? 'PRESENT',
   over.in ?? '09:38',
@@ -105,12 +105,12 @@ describe('reading the file', () => {
   });
 
   it('6. refuses a monthly-totals file by name, not as a missing column', () => {
-    // "Ajay = 21 present, 2 absent" cannot become days without inventing which
+    // "Anil = 21 present, 2 absent" cannot become days without inventing which
     // 21 days those were. Saying "your file has no Date column" would be true
     // and useless.
     const out = extractRows([
       ['Employee ID', 'Employee Name', 'Present Days', 'Absent Days', 'Half Days'],
-      ['TE-014', 'Ajay Singh', 21, 2, 1],
+      ['TE-014', 'Anil Sampleson', 21, 2, 1],
     ]);
 
     expect(out.problems[0].code).toBe('AGGREGATE_ONLY_HISTORY_UNSUPPORTED');
@@ -213,7 +213,7 @@ describe('identity is the Employee ID', () => {
   });
 
   it('21. an unknown ID is INVALID, never matched by name', () => {
-    const row = one({ id: 'TE-999', name: 'Ajay Singh' });
+    const row = one({ id: 'TE-999', name: 'Anil Sampleson' });
 
     expect(row.proposal).toBeNull();
     expect(row.problems.map((p) => p.code)).toContain('EMPLOYEE_UNKNOWN');
@@ -222,8 +222,8 @@ describe('identity is the Employee ID', () => {
   it('22. two employees sharing a name is irrelevant', () => {
     const ctx = context({
       employeesByEmployeeId: new Map([
-        ['TE-014', employee({ id: 'u1', employeeId: 'TE-014', name: 'Ajay Singh' })],
-        ['TE-088', employee({ id: 'u2', employeeId: 'TE-088', name: 'Ajay Singh' })],
+        ['TE-014', employee({ id: 'u1', employeeId: 'TE-014', name: 'Anil Sampleson' })],
+        ['TE-088', employee({ id: 'u2', employeeId: 'TE-088', name: 'Anil Sampleson' })],
       ]),
     });
 
@@ -490,7 +490,7 @@ describe('duplicates are never resolved by choosing one', () => {
 // ════════════════════════════════════════════════════════════════════════════
 describe('the summary and the error file', () => {
   const classified = (classification: any, extra: any = {}) => ({
-    rowNumber: 1, classification, employeeId: 'TE-014', employeeName: 'Ajay Singh',
+    rowNumber: 1, classification, employeeId: 'TE-014', employeeName: 'Anil Sampleson',
     businessDate: '2026-08-14', errors: [], warnings: [], conflicts: [], settlementReasons: [],
     current: null, proposed: null, ...extra,
   });

@@ -5,9 +5,9 @@
  *
  * Order of trust:
  *   1. a link already made in Apex for the same sheet name (HR confirmed it,
- *      or an earlier import found it): "Irfan Mulla" stays with Irfan;
+ *      or an earlier import found it): "Imran Nullname" stays with Imran;
  *   2. the same full name (display or legal; text in brackets ignored);
- *   3. the same first and last name ("Aniket Dattatray Phapale" = "Aniket Phapale").
+ *   3. the same first and last name ("Asha Rani Testname" = "Asha Testname").
  * Two accounts for one person: the ADMIN / SUPER_ADMIN login wins, a manager
  * login never does. Anything still ambiguous stays unlinked and is reported.
  */

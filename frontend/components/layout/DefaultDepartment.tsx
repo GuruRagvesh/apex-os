@@ -9,6 +9,7 @@ import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2 } from 'lucide-react';
+import { Select } from '@apex/shared-ui';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@apex/core-identity';
 import { usersApi } from '@apex/core-users/api';
@@ -21,7 +22,6 @@ type ViewScope = { enabled: boolean; departmentId: string | null };
 // (COMPANY_WIDE_PATHS in @apex/shared-auth); this map only words the tooltip.
 const COMPANY_WIDE_PAGES: Record<string, string> = {
   '/attendance/payroll': 'Payroll always covers the whole company.',
-  '/analytics': 'Analytics always covers the whole company.',
   '/assets': 'Inventory always covers the whole company.',
   '/tickets/new': 'Creating a ticket is not affected by the department filter.',
 };
@@ -128,8 +128,8 @@ export function DepartmentFilter() {
   const value = scope.enabled && scope.departmentId ? scope.departmentId : '';
   const exception = value ? Object.entries(COMPANY_WIDE_PAGES).find(([path]) => pathname.startsWith(path))?.[1] : undefined;
   return (
-    <label
-      className="flex items-center gap-1.5 rounded-xl px-2 py-1.5 border"
+    <div
+      className="flex items-center gap-1 sm:gap-1.5 rounded-xl px-1.5 sm:px-2 py-1.5 border"
       style={{
         borderColor: value ? 'var(--accent)' : 'var(--border-subtle)',
         color: value ? 'var(--accent)' : 'var(--text-secondary)',
@@ -137,9 +137,13 @@ export function DepartmentFilter() {
       title={exception ?? (value ? 'Every page shows only this department. You keep full admin powers.' : 'Showing the whole company')}
     >
       <Building2 size={14} aria-hidden className="flex-shrink-0" />
-      <select
+      {/* Shared rounded drop-down (owner, 8 Dec 2026): the browser's own list had square corners. */}
+      <Select
         aria-label="Department filter"
-        className="bg-transparent text-xs font-medium outline-none cursor-pointer max-w-[7rem] sm:max-w-[10rem] truncate"
+        align="right"
+        // Phones and tablets: icon-sized (the full list still opens on tap) so the whole
+        // top bar fits; from 1024px up the selected department name shows.
+        triggerClassName="apex-topbar-dept-trigger bg-transparent text-xs font-medium outline-none cursor-pointer max-w-[2rem] lg:max-w-[11rem]"
         style={{ color: 'inherit' }}
         value={value}
         disabled={save.isPending}
@@ -149,7 +153,7 @@ export function DepartmentFilter() {
       >
         <option value="">All departments</option>
         {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-      </select>
-    </label>
+      </Select>
+    </div>
   );
 }

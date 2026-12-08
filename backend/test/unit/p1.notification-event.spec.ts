@@ -93,7 +93,7 @@ describe('NotificationEventService', () => {
         type: NotificationType.INFO,
       });
 
-      expect(result).toEqual({ id: 'notif1', title: 'New Assignment' });
+      expect(result).toEqual({ id: 'notif1', title: 'New Assignment', category: 'IMPORTANT_NOT_URGENT' });
       expect(mockPrisma.notification.create).toHaveBeenCalled();
       expect(mockGateway.emitNotificationToUser).not.toHaveBeenCalled();
     });
@@ -119,7 +119,7 @@ describe('NotificationEventService', () => {
 
       const result = await service.sendNotification('user1', 'assignedTicket', { title: 't', message: 'm', type: NotificationType.INFO });
 
-      expect(result).toEqual({ id: 'notif3' });
+      expect(result).toEqual({ id: 'notif3', category: 'IMPORTANT_NOT_URGENT' });
       expect(mockGateway.emitNotificationToUser).not.toHaveBeenCalled();
     });
 
@@ -142,7 +142,7 @@ describe('NotificationEventService', () => {
         type: NotificationType.INFO,
       });
 
-      expect(result).toEqual({ id: 'notif1', title: 'New Assignment' });
+      expect(result).toEqual({ id: 'notif1', title: 'New Assignment', category: 'IMPORTANT_NOT_URGENT' });
       expect(mockPrisma.notification.create).toHaveBeenCalled();
       expect(mockGateway.emitNotificationToUser).toHaveBeenCalledWith('user1', expect.anything());
     });
@@ -165,7 +165,7 @@ describe('NotificationEventService', () => {
         type: NotificationType.INFO,
       });
 
-      expect(result).toEqual({ id: 'notif1', title: 'New Assignment' });
+      expect(result).toEqual({ id: 'notif1', title: 'New Assignment', category: 'IMPORTANT_NOT_URGENT' });
       expect(mockPrisma.notification.create).toHaveBeenCalled();
       expect(mockGateway.emitNotificationToUser).not.toHaveBeenCalled();
     });

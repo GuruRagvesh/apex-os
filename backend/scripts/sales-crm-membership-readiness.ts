@@ -27,7 +27,7 @@ export interface Readiness {
   activeAdministrators: number;
   approvedAdministrator: ApprovedAdministratorStatus;
   /** Approved people (lower-cased emails) WITHOUT an ACTIVE membership. Reported, not part of `ready`: an approved person whose
-   *  account is inactive or missing (e.g. Ajay, Gunjan) is expected here until onboarding or reactivation. Anyone else listed
+   *  account is inactive or missing (e.g. the two people awaiting reactivation) is expected here until onboarding or reactivation. Anyone else listed
    *  means the membership reconciliation has not been run on this database. */
   approvedWithoutActiveMembership: string[];
   ready: boolean;

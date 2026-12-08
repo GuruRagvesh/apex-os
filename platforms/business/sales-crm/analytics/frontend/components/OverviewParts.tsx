@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useMemo, useState } from "react";
 import type { ManagerAnalytics, OverviewAnalytics } from "@apex/sales-crm-shared";
 import styles from "../styles/analytics-production.module.css";
@@ -252,7 +253,9 @@ export function CompanyPowerBiChart({
         </div>
         <label className={styles.companyBiSort}>
           Sort by
-          <select
+          <Select
+            className="min-w-[185px] max-[760px]:w-full"
+            triggerClassName="min-h-[35px] rounded-[8px] border border-[color:var(--an-border)] bg-[var(--an-panel)] px-[9px] text-[11px] text-[color:var(--an-text)]"
             value={sortBy}
             aria-label="Sort company analysis"
             onChange={(event) => {
@@ -266,7 +269,7 @@ export function CompanyPowerBiChart({
               Highest information completeness
             </option>
             <option value="name">Company name</option>
-          </select>
+          </Select>
         </label>
       </div>
       <div className={styles.companyBiLegend}>
@@ -435,7 +438,9 @@ export function CompanyTables({
           {mode === "requirements" && (
             <label>
               Sort by
-              <select
+              <Select
+                className="min-w-[190px] max-[520px]:w-full"
+                triggerClassName="min-h-[36px] rounded-[8px] border border-[color:var(--an-border)] bg-[var(--an-panel)] px-[10px] text-[12px] text-[color:var(--an-text)]"
                 value={sortBy}
                 onChange={(event) =>
                   setSortBy(
@@ -448,7 +453,7 @@ export function CompanyTables({
                 <option value="requirements">Most requirements</option>
                 <option value="pipeline">Highest pipeline</option>
                 <option value="revenue">Highest revenue</option>
-              </select>
+              </Select>
             </label>
           )}
           <button

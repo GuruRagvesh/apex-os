@@ -51,7 +51,7 @@ import SalesCrmLayout from '../app/(workspaces)/sales-crm/layout';
 import { useAuthStore } from '@apex/core-identity';
 import { useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 
-const user = (id: string) => ({ id, email: `${id}@x.test`, name: 'Asha Rao', designation: 'Account Manager', role: { id: 'r', name: 'EMPLOYEE', level: 4 } }) as any;
+const user = (id: string) => ({ id, email: `${id}@x.test`, name: 'Asha Rix', designation: 'Account Manager', role: { id: 'r', name: 'EMPLOYEE', level: 4 } }) as any;
 const entitlement = {
   hasWorkspaceAccess: true, status: 'ACTIVE', accessSource: 'ROLE', startsAt: null, expiresAt: null, functions: ['SALES', 'PRE_SALES'],
   actions: ['crm.workspace.open', 'leads.view', 'leads.import'], scope: { level: 'OWN', overridden: false }, evaluatedAt: new Date().toISOString(),

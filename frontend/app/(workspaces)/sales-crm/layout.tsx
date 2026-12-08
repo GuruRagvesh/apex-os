@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
+import { BackButton } from '@apex/shared-ui';
 import { useAuthStore } from '@apex/core-identity';
 import { SALES_CRM_FORBIDDEN_EVENT } from '@apex/shared-auth';
 import { Clock, Lock, ShieldAlert } from 'lucide-react';
@@ -236,9 +237,7 @@ function GateCard({ colors, icon, title, body, action }: { colors: GateColors; i
               {action.label}
             </button>
           )}
-          <Link href="/dashboard" className="inline-flex justify-center px-4 py-2 rounded-lg text-sm font-semibold text-white transition-colors" style={{ backgroundColor: colors.primary }}>
-            Back to Apex OS Home
-          </Link>
+          <BackButton to="Home" href="/dashboard" />
         </div>
       </div>
     </div>

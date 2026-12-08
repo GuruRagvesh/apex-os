@@ -9,7 +9,7 @@ import { admin, crmUser } from '../helpers/sales-crm-wp09-fixtures';
  */
 const ALL = TEMPLATE_PLACEHOLDERS.map((p) => p.key);
 const LEAD = {
-  id: 'l1', ownerId: 'u1', company: 'Acme Training', poc: 'Asha Rao', email: 'asha@acme.test', phone: '+91 90000 00001', alternatePhone: '+91 90000 00002',
+  id: 'l1', ownerId: 'u1', company: 'Acme Training', poc: 'Asha Rix', email: 'asha@acme.test', phone: '+91 90000 00001', alternatePhone: '+91 90000 00002',
   leadStage: 'Level 2', serviceInterest: 'Cloud', initialNotes: 'Initial note', nextFollowUpAt: new Date('2026-11-25T05:00:00Z'),
   phones: [{ id: 'ph1', type: 'WHATSAPP', normalizedPhone: '+919000000009' }], accessGrants: [],
 };
@@ -28,7 +28,7 @@ describe('WP-19 render context: owner sees everything except the meeting link', 
     expect(ctx.hidden).toEqual([]);
     expect(ctx.unavailable).toEqual(['meeting_link']);
     expect(ctx.values).toMatchObject({
-      lead_name: 'Acme Training', company_name: 'Acme Training', contact_person: 'Asha Rao', lead_owner: 'Uma Owner', owner_name: 'Uma Owner',
+      lead_name: 'Acme Training', company_name: 'Acme Training', contact_person: 'Asha Rix', lead_owner: 'Uma Owner', owner_name: 'Uma Owner',
       email: 'asha@acme.test', phone: '+91 90000 00001', alternate_phone: '+91 90000 00002', whatsapp_number: '+919000000009', owner_email: 'uma@apex.test',
       latest_note: 'Latest plain note', requirement_title: 'Owner requirement', deal_value: '₹1,50,000', payment_status: 'Pending', lead_stage: 'Level 2',
       service_interest: 'Cloud', sender_name: 'Uma Owner', sender_email: 'uma@apex.test', meeting_link: MEETING_LINK_UNAVAILABLE,

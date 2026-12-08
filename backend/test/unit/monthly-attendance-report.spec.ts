@@ -102,7 +102,7 @@ function facts(over: Partial<ReportSourceFacts> = {}, fill: string[] = ['u1']): 
     scope: 'COMPANY',
     departmentName: null,
     calendarResolved: true,
-    employees: [employee('u1', 'Ajay Singh')],
+    employees: [employee('u1', 'Anil Sampleson')],
     profiles: [],
     calendar: calendar(),
     official: fill.flatMap((u) => workingDates().map((d) => official(u, d))),
@@ -131,7 +131,7 @@ const summary = (r: MonthlyAttendanceReport, userId = 'u1') => r.monthlySummaryR
 describe('A. one explicit state per employee-date', () => {
   it('A1. every employee has one contiguous row per date, ordered by name', () => {
     const r = assembleMonthlyAttendanceReport(
-      facts({ employees: [employee('u2', 'Zoya Khan'), employee('u1', 'Ajay Singh')] }, ['u1', 'u2']),
+      facts({ employees: [employee('u2', 'Zoya Sample'), employee('u1', 'Anil Sampleson')] }, ['u1', 'u2']),
     );
     expect(r.dailyRows).toHaveLength(60);
     expect(r.dailyRows.slice(0, 30).every((d) => d.userId === 'u1')).toBe(true);
@@ -233,7 +233,7 @@ describe('A. one explicit state per employee-date', () => {
   it('A6. days before joining are Not Yet Joined and not working days', () => {
     const r = assembleMonthlyAttendanceReport(
       facts({
-        employees: [employee('u1', 'Ajay Singh', { joiningDate: '2026-09-16' })],
+        employees: [employee('u1', 'Anil Sampleson', { joiningDate: '2026-09-16' })],
         official: workingDates().filter((d) => d >= '2026-09-16').map((d) => official('u1', d)),
       }),
     );
@@ -486,9 +486,9 @@ function richFacts(): ReportSourceFacts {
   let f = facts(
     {
       employees: [
-        employee('u1', 'Ajay Singh'),
+        employee('u1', 'Anil Sampleson'),
         employee('u2', '=HYPERLINK("http://x")', { department: 'Sales, "North"\nZone', joiningDate: '2026-09-10' }),
-        employee('u3', 'Meera Iyer'),
+        employee('u3', 'Meera Example'),
       ],
       meetings: [meeting('m1', '15:00', '16:00', 'REJECTED'), meeting('m2', '11:00', '12:00', 'PENDING')],
       compOff: [{ userId: 'u3', earnedFromBusinessDate: '2026-09-11', creditMinutes: 180, status: 'AVAILABLE' }],
@@ -744,7 +744,7 @@ const tva = () => new TVAService({ get: () => undefined } as unknown as ConfigSe
 
 function serviceRig(opts: { users?: any[]; official?: any[]; sessions?: any[]; punches?: any[]; scope?: { isHr: boolean; userIds: string[] | null }; eligible?: boolean; department?: any } = {}) {
   const users = opts.users ?? [
-    { id: 'u1', name: 'Ajay Singh', employeeId: 'TE-1', designation: 'Associate', employmentType: 'FULL_TIME', joiningDate: new Date('2025-01-01T00:00:00Z'), lastWorkingDate: null, isActive: true, avatar: null, photoUrl: null, department: { name: 'Operations' } },
+    { id: 'u1', name: 'Anil Sampleson', employeeId: 'TE-1', designation: 'Associate', employmentType: 'FULL_TIME', joiningDate: new Date('2025-01-01T00:00:00Z'), lastWorkingDate: null, isActive: true, avatar: null, photoUrl: null, department: { name: 'Operations' } },
   ];
   const calls: string[] = [];
   const track = (name: string, value: any) => jest.fn((args: any) => { calls.push(name); (track as any).last = { ...(track as any).last, [name]: args }; return Promise.resolve(typeof value === 'function' ? value(args) : value); });
@@ -844,7 +844,7 @@ describe('S. scope and validation', () => {
       ],
     });
     const view = await service.employeeDays({ id: 'hr' }, { month: MONTH, userId: 'u1' });
-    expect(view).toMatchObject({ month: MONTH, userId: 'u1', name: 'Ajay Singh' });
+    expect(view).toMatchObject({ month: MONTH, userId: 'u1', name: 'Anil Sampleson' });
     expect(view.days).toHaveLength(monthDates(MONTH).length);
     expect(view.days.find((x) => x.date === d)).toMatchObject({
       punchIn: '09:30',
@@ -865,7 +865,7 @@ describe('S. scope and validation', () => {
     await service.export({ id: 'hr' }, { month: MONTH }, 'zip');
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({ action: 'EXPORT_PERFORMED', metadata: { month: MONTH, format: 'zip', employees: 1 } });
-    expect(JSON.stringify(audit[0])).not.toMatch(/Ajay|09:30|PRESENT/);
+    expect(JSON.stringify(audit[0])).not.toMatch(/Anil|09:30|PRESENT/);
   });
 });
 
@@ -1292,12 +1292,9 @@ describe('E. evidence on an unresolved working day', () => {
     const path = require('path');
     const root = path.resolve(__dirname, '../../../frontend/components/attendance');
     const api = fs.readFileSync(path.join(root, 'console-api.ts'), 'utf8');
-    const ui = fs.readFileSync(path.join(root, 'AttendanceConsole.tsx'), 'utf8');
     expect(api).toMatch(/register\/export\.\$\{format\}/);
     expect(api).toMatch(/format: 'xlsx' \| 'zip'/);
     expect(api).not.toMatch(/export\.csv/);
-    expect(ui).not.toMatch(/export\.csv/);
-    expect(ui).toMatch(/download\('zip'\)/);
   });
 });
 

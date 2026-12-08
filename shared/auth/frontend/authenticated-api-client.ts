@@ -57,7 +57,7 @@ export const api = axios.create({
 // Pages the admin's top-bar department filter never narrows. Requests made
 // from them tell the server to ignore the filter (VIEW_SCOPE_HEADER, read by
 // the backend's JwtStrategy), so every figure on them stays company-wide.
-export const COMPANY_WIDE_PATHS = ['/attendance/payroll', '/analytics', '/assets', '/tickets/new'] as const;
+export const COMPANY_WIDE_PATHS = ['/attendance/payroll', '/assets', '/tickets/new'] as const;
 export const VIEW_SCOPE_HEADER = 'X-View-Scope';
 
 export function isCompanyWidePath(pathname: string): boolean {

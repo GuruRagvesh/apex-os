@@ -7,8 +7,8 @@ describe('AssetRecordsService (Resolve and Edit)', () => {
 
   beforeEach(() => {
     row = {
-      id: 'al-1', assetId: 'as-1', employeeId: 'u-guru', employeeName: 'Guru Thanumoorthy', fromDate: d('2026-04-10'), toDate: null,
-      returned: false, workflowStatus: 'CHECK_WITH_HR', remarks: 'Unclear record', branch: 'AI', hodManagerName: 'Pavan Lalwani', conditionAtIssue: 'Bad', conditionAtReturn: null,
+      id: 'al-1', assetId: 'as-1', employeeId: 'u-gautam', employeeName: 'Gautam Samplename', fromDate: d('2026-04-10'), toDate: null,
+      returned: false, workflowStatus: 'CHECK_WITH_HR', remarks: 'Unclear record', branch: 'AI', hodManagerName: 'Paresh Placeman', conditionAtIssue: 'Bad', conditionAtReturn: null,
       asset: { assetCode: 'L-46', brandModel: 'Dell', specification: 'i5', formItems: [] },
     };
     tx = {
@@ -28,11 +28,11 @@ describe('AssetRecordsService (Resolve and Edit)', () => {
   });
 
   it('Still with: keeps the assignment and clears the flag', async () => {
-    const out = await service.resolve(actor, 'al-1', { decision: 'STILL_HELD', note: 'Guru has it at his desk' });
+    const out = await service.resolve(actor, 'al-1', { decision: 'STILL_HELD', note: 'Gautam has it at his desk' });
     expect(tx.assetAllocation.update).toHaveBeenCalledWith({ where: { id: 'al-1' }, data: expect.objectContaining({ workflowStatus: 'ACTIVE_ASSIGNMENT' }) });
     expect(tx.companyAsset.update).toHaveBeenCalledWith({ where: { id: 'as-1' }, data: { status: 'ALLOCATED' } });
     expect(tx.assetAuditEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'RESOLVED', actorId: 'hr-1' }) });
-    expect(out.message).toBe('L-46 stays with Guru Thanumoorthy.');
+    expect(out.message).toBe('L-46 stays with Gautam Samplename.');
   });
 
   it('Returned: closes it on the date, and a repair goes to Repairs', async () => {
@@ -48,10 +48,10 @@ describe('AssetRecordsService (Resolve and Edit)', () => {
   });
 
   it('With someone else: closes this row and opens one for the new person', async () => {
-    tx.user.findUnique.mockResolvedValue({ id: 'u-ajay', name: 'Ajay Singh', isActive: true, department: { name: 'Training' } });
-    const out = await service.resolve(actor, 'al-1', { decision: 'REASSIGN', date: '2026-07-01', newHolderId: 'u-ajay', note: 'Swapped desks' });
-    expect(tx.assetAllocation.create).toHaveBeenCalledWith({ data: expect.objectContaining({ employeeId: 'u-ajay', employeeName: 'Ajay Singh', fromDate: d('2026-07-01'), returned: false }) });
-    expect(out.message).toBe('L-46 now with Ajay Singh from 2026-07-01.');
+    tx.user.findUnique.mockResolvedValue({ id: 'u-anil', name: 'Anil Sampleson', isActive: true, department: { name: 'Training' } });
+    const out = await service.resolve(actor, 'al-1', { decision: 'REASSIGN', date: '2026-07-01', newHolderId: 'u-anil', note: 'Swapped desks' });
+    expect(tx.assetAllocation.create).toHaveBeenCalledWith({ data: expect.objectContaining({ employeeId: 'u-anil', employeeName: 'Anil Sampleson', fromDate: d('2026-07-01'), returned: false }) });
+    expect(out.message).toBe('L-46 now with Anil Sampleson from 2026-07-01.');
   });
 
   it('Returned to vendor: the asset is marked gone', async () => {
@@ -75,7 +75,7 @@ describe('AssetRecordsService (Resolve and Edit)', () => {
     const out = await service.resolve(actor, 'al-1', { decision: 'SCRAPPED', date: '2026-06-12', note: 'Screen broken, discarded' });
     expect(tx.assetAllocation.update).toHaveBeenCalledWith({ where: { id: 'al-1' }, data: expect.objectContaining({ returned: true, conditionAtReturn: 'Damaged' }) });
     expect(tx.companyAsset.update).toHaveBeenCalledWith({ where: { id: 'as-1' }, data: { status: 'SCRAPPED' } });
-    expect(out.message).toBe('L-46 returned by Guru Thanumoorthy on 2026-06-12 and marked as scrapped.');
+    expect(out.message).toBe('L-46 returned by Gautam Samplename on 2026-06-12 and marked as scrapped.');
   });
 
   it('decides on the real row and removes an empty copy of it', async () => {

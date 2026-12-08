@@ -71,7 +71,8 @@ for (const p of [
   'frontend/app/(dashboard)/attendance/payroll/page.tsx',
   'frontend/app/(dashboard)/profile/resignation/page.tsx',
 ]) must(existsSync(join(root, p)), `missing route ${p}`);
-must(/UserTransitionsSection/.test(read('frontend/app/(dashboard)/(platform)/users/[id]/page.tsx')), 'user detail route must compose UserTransitionsSection');
+// The old /users/[id] page now redirects to the profile, whose route composes the section as its Transfers & exit tab.
+must(/UserTransitionsSection/.test(read('frontend/app/(dashboard)/(platform)/users/[id]/profile/page.tsx')), 'user profile route must compose UserTransitionsSection');
 must(!/components\/transitions/.test(read('platforms/core/users/administration/frontend/screens/UserDetailScreen.tsx')), 'platforms/** must not import frontend/**');
 must(/Compliance/.test(read('frontend/components/settings/SettingsCenter.tsx')), 'Settings must expose the Compliance section');
 

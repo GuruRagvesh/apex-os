@@ -281,8 +281,8 @@ describe('UsersService attendance onboarding', () => {
     tx.holidayCalendar.findMany.mockReset().mockResolvedValueOnce([]).mockResolvedValueOnce([earlier, next]);
 
     await service.create({
-      name: 'Sherin Shaji',
-      email: 'sherin@example.test',
+      name: 'Sheela Shamname',
+      email: 'sheela@example.test',
       password: 'password1',
       roleId: 'role-intern',
       departmentId: 'department-1',

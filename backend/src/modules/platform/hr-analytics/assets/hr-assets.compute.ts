@@ -710,6 +710,8 @@ export interface RequestIn {
   cancelReason?: string | null;
   /** How many photos the request has (Block 7 item 3b). */
   photos?: number;
+  /** Manager step (Block 7 item 8): the manager it waits for ("Not recorded" when unnamed); null when not waiting. */
+  waitingForManager?: string | null;
 }
 
 export interface FormIn {
@@ -731,16 +733,18 @@ const REQUEST_KIND_LABEL: Record<string, string> = {
   ASSET_RETURN: 'Return', RETURN: 'Return',
   GIVE_TO_COLLEAGUE: 'Give to a colleague', TRANSFER: 'Give to a colleague',
   LOST_OR_STOLEN: 'Lost or stolen', LOST: 'Lost or stolen',
-  REPAIR: 'Repair',
+  REPAIR: 'Repair or damage', ASSET_REPAIR: 'Repair or damage',
 };
 /** Ticket kinds where HR marks ready, then handed over, after approving. */
 const HANDS_OVER = new Set(['ASSET_REQUEST', 'ASSET_REPLACEMENT', 'GIVE_TO_COLLEAGUE', 'NEW', 'REPLACE', 'TRANSFER']);
 export const requestKindLabel = (kind: string) => REQUEST_KIND_LABEL[kind.toUpperCase()] ?? (kind ? kind.charAt(0).toUpperCase() + kind.slice(1).toLowerCase().replace(/_/g, ' ') : '—');
 
 /** The one button HR has next on a request; null when there is nothing to do. */
-export function requestNext(r: Pick<RequestIn, 'kind' | 'status' | 'decision' | 'ticketId' | 'readyOn' | 'handedOverOn' | 'cancelledOn'>): AssetRequestRow['next'] {
+export function requestNext(r: Pick<RequestIn, 'kind' | 'status' | 'decision' | 'ticketId' | 'readyOn' | 'handedOverOn' | 'cancelledOn' | 'waitingForManager'>): AssetRequestRow['next'] {
   const closed = CLOSED_REQUEST.includes(r.status.toUpperCase()) || Boolean(r.cancelledOn);
   if (closed) return null;
+  // The manager decides first: nothing for HR to press yet.
+  if (r.waitingForManager) return null;
   if (!r.decision) return 'decide';
   if (!r.ticketId || !['ACCEPTED', 'PARTIAL'].includes(r.decision) || !HANDS_OVER.has(r.kind.toUpperCase())) return null;
   if (!r.readyOn) return 'ready';
@@ -779,6 +783,7 @@ export function computeRequests(world: AssetWorld, input: { requests: RequestIn[
         cancelledOn: r.cancelledOn ?? null,
         cancelReason: r.cancelReason ?? null,
         photos: r.photos ?? 0,
+        waitingForManager: r.waitingForManager ?? null,
         person: { id: p?.id ?? null, name: p?.name ?? r.employeeName, department: p?.departmentName ?? r.department },
         items: r.items,
         reason: r.reason,

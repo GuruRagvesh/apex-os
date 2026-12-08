@@ -260,7 +260,8 @@ describe('AssetFormFilesService: signed copies', () => {
     const { prisma, storage, service } = filesSetup();
     await service.addDocument(HR, 'form-1', upload(JPEG, { originalname: 'scan.jpg', mimetype: 'image/jpeg' }));
     expect(storage.upload).toHaveBeenCalledWith('emp-1', JPEG, 'image/jpeg');
-    expect(prisma.assetForm.updateMany).not.toHaveBeenCalled();
+    // Only the status moves (SENT -> SIGNED_COPY_RECEIVED); the signature method is left alone.
+    expect(prisma.assetForm.updateMany.mock.calls.map((call: any) => call[0].data)).toEqual([{ status: 'SIGNED_COPY_RECEIVED' }]);
   });
 
   it('someone else\'s form: 403; missing form: 404; cancelled form: 409', async () => {
@@ -347,6 +348,46 @@ describe('AssetFormFilesService: HR\'s saved signature', () => {
     prisma.assetSignature.create.mockRejectedValueOnce(new Error('db down'));
     await expect(service.saveMySignature(HR, upload(PNG(), { mimetype: 'image/png' }))).rejects.toThrow('db down');
     expect(storage.remove).toHaveBeenCalledWith(KEY);
+  });
+
+  describe('uploading a picture instead of drawing (same PUT, same revoke-old rule)', () => {
+    const GIF = Buffer.from('GIF89a\x01\x00\x01\x00', 'binary');
+
+    it('an uploaded PNG: the old one is revoked (not deleted), the new one is live', async () => {
+      const { prisma, storage, service } = filesSetup();
+      const out = await service.saveMySignature(HR, upload(PNG(7), { mimetype: 'image/png', originalname: 'my-signature.png' }));
+      expect(prisma.assetSignature.updateMany).toHaveBeenCalledWith({ where: { ownerUserId: 'hr-1', kind: 'ADMIN_SAVED', revokedAt: null }, data: { revokedAt: expect.any(Date) } });
+      expect(prisma.assetSignature.create.mock.calls[0][0].data).toMatchObject({ kind: 'ADMIN_SAVED', fileName: 'signature.png', mimeType: 'image/png', sha256: sha(PNG(7)) });
+      expect(prisma.assetSignature.create.mock.calls[0][0].data.revokedAt).toBeUndefined();
+      expect(storage.upload).toHaveBeenCalledWith('hr-1', PNG(7), 'image/png');
+      expect(out).toMatchObject({ id: 'sig-new', mimeType: 'image/png' });
+    });
+
+    it('an uploaded JPEG is accepted (also when declared image/jpg) and stored as .jpg', async () => {
+      const { prisma, service } = filesSetup();
+      prisma.assetSignature.updateMany.mockResolvedValue({ count: 0 });
+      await service.saveMySignature(HR, upload(JPEG, { mimetype: 'image/jpg', originalname: 'sig.jpg' }));
+      expect(prisma.assetSignature.create.mock.calls[0][0].data).toMatchObject({ fileName: 'signature.jpg', mimeType: 'image/jpeg' });
+      expect(prisma.assetAuditEvent.create.mock.calls[0][0].data).toMatchObject({ action: 'SAVED_SIGNATURE_ADDED' });
+    });
+
+    it('refuses a GIF, a fake PNG (text named .png) and anything over 200 KB, before storing', async () => {
+      const { prisma, storage, service } = filesSetup();
+      await expect(service.saveMySignature(HR, upload(GIF, { mimetype: 'image/gif', originalname: 's.gif' }))).rejects.toThrow('PNG or JPEG');
+      await expect(service.saveMySignature(HR, upload(Buffer.from('not really a png'), { mimetype: 'image/png', originalname: 's.png' }))).rejects.toThrow('PNG or JPEG');
+      await expect(service.saveMySignature(HR, upload(JPEG, { mimetype: 'image/png', originalname: 's.png' }))).rejects.toThrow('does not match');
+      await expect(service.saveMySignature(HR, upload(Buffer.concat([JPEG, Buffer.alloc(200 * 1024)]), { mimetype: 'image/jpeg' }))).rejects.toThrow('200 KB');
+      expect(storage.upload).not.toHaveBeenCalled();
+      expect(prisma.assetSignature.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('a non-HR user uploading a picture gets 403 and nothing is stored', async () => {
+      const { prisma, storage, service } = filesSetup();
+      await expect(service.saveMySignature(EMPLOYEE, upload(JPEG, { mimetype: 'image/jpeg' }))).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.saveMySignature(OTHER, upload(PNG(), { mimetype: 'image/png' }))).rejects.toBeInstanceOf(ForbiddenException);
+      expect(storage.upload).not.toHaveBeenCalled();
+      expect(prisma.assetSignature.updateMany).not.toHaveBeenCalled();
+    });
   });
 
   it('reads only the caller\'s own live signature', async () => {

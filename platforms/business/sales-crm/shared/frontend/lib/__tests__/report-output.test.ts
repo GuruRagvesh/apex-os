@@ -5,7 +5,7 @@ const artifact: ReportArtifact = {
   title: "Sales Dashboard",
   subtitle: "Sales CRM dashboard snapshot",
   generatedAt: "2026-11-20T09:26:08.138Z",
-  generatedBy: "Subrat SuperAdmin",
+  generatedBy: "Sudhir SuperAdmin",
   summary: {
     totalLeads: 3,
     activeLeadsPercentage: "50%",

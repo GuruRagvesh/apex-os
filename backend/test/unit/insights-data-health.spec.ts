@@ -27,10 +27,10 @@ describe('data health rules', () => {
   });
 
   it('typed manager text: found by employee ID, email or name, case and spaces ignored; empty text is fine', () => {
-    const known = new Set(['te-001', 'boss@integration.invalid', 'asha rao']);
+    const known = new Set(['te-001', 'boss@integration.invalid', 'asha rix']);
     expect(managerTextUnmatched([' TE-001 ', null], known)).toBe(false);
     expect(managerTextUnmatched(['Boss@Integration.invalid'], known)).toBe(false);
-    expect(managerTextUnmatched(['Asha Rao'], known)).toBe(false);
+    expect(managerTextUnmatched(['Asha Rix'], known)).toBe(false);
     expect(managerTextUnmatched(['', '  ', null, undefined], known)).toBe(false);
     expect(managerTextUnmatched(['TE-999'], known)).toBe(true);
     expect(managerTextUnmatched(['TE-001', 'Nobody'], known)).toBe(true);
@@ -48,6 +48,6 @@ describe('data health rules', () => {
     expect(hasReportingLine(p, [{ scope: 'COMPANY', role: 'TEAM_LEAD', subjectUserId: null, departmentId: null }], none, none)).toBe(false);
     expect(hasReportingLine(p, [], new Set(['u-1']), none)).toBe(true);
     expect(hasReportingLine({ ...p, reportingManager: 'TE-001' }, [], none, new Set(['TE-001']))).toBe(true);
-    expect(hasReportingLine({ ...p, reportingManager: 'Asha Rao' }, [], none, new Set(['TE-001']))).toBe(false);
+    expect(hasReportingLine({ ...p, reportingManager: 'Asha Rix' }, [], none, new Set(['TE-001']))).toBe(false);
   });
 });

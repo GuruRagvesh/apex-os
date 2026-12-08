@@ -3,6 +3,7 @@
 // the same body the Inventory page sends, so the server's rules and audit
 // trail are unchanged:
 //   Add asset          POST  /asset-registry               (HR or admin)
+//   Add many (2–50)    POST  /asset-registry/bulk          (HR or admin; same body + count, serialNumbers)
 //   Edit               PATCH /asset-registry/:id           (HR or admin)
 //   Resolve            POST  /asset-registry/allocations/:id/resolve (HR or admin; Inventory's own dialog)
 //   + New type         POST  /asset-registry with assetTypeName + codePrefix (as Inventory)
@@ -71,6 +72,19 @@ export interface AssetFields {
   monthlyRent?: string;
   chargerIncluded?: 'true' | 'false';
   notes?: string;
+}
+
+/** Bulk add: the Add form's fields plus how many (1–50) and, optionally, one serial number per item. */
+export interface BulkAssetFields extends AssetFields {
+  count: number;
+  serialNumbers?: string[];
+}
+
+/** What bulk add returns: the created items' ids and Asset IDs, in order. */
+export interface BulkAddResult {
+  batchId: string | null;
+  count: number;
+  assets: Array<{ id: string; assetCode: string }>;
 }
 
 export interface IssueFields {
@@ -145,6 +159,7 @@ export const assetsApi = {
   nextCode: (typeId: string) => r<{ prefix: string | null; assetCode: string | null }>(api.get('/asset-registry/next-code', { params: { typeId } })),
   people: () => r<Array<{ id: string; name: string; employeeId?: string | null; employeeCode?: string | null; departmentName?: string | null }>>(api.get('/asset-forms/recipients')),
   addAsset: (body: AssetFields) => r<{ assetCode?: string }>(api.post('/asset-registry', blank(body))),
+  addAssets: (body: BulkAssetFields) => r<BulkAddResult>(api.post('/asset-registry/bulk', blank(body))),
   editAsset: (id: string, body: Partial<AssetFields>) => r(api.patch(`/asset-registry/${encodeURIComponent(id)}`, body)),
   markMissing: (id: string, body: MissingFields) => r(api.post(`/asset-registry/${encodeURIComponent(id)}/missing`, blank(body))),
   markFound: (id: string, body: FoundFields = {}) => r(api.post(`/asset-registry/${encodeURIComponent(id)}/found`, blank(body))),

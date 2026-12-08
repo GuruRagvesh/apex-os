@@ -1,20 +1,21 @@
 'use client';
 
 import { AssetTicketView, type AssetTicket } from './asset-ticket-panel';
-import { usePageCrumbs } from '@apex/shared-ui';
+import {
+  usePageCrumbs, TicketStatus, TicketPriority, TicketTag, ticketTypeLabel, useConfirmDialog, Select,
+} from '@apex/shared-ui';
 import { useState, useRef, useMemo, useEffect } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { commentsApi, aiApi, workdayApi } from '@/lib/api';
+import { commentsApi, workdayApi } from '@/lib/api';
 import { usersApi } from '@apex/core-users/api';
 import { ticketsApi } from '@apex/operations-tickets-lifecycle/api';
 import { useAuthStore } from '@apex/core-identity';
-import { PRIORITY_COLORS, PRIORITY_LABELS } from '@apex/shared-configuration';
-import { STATUS_COLORS, STATUS_LABELS, formatRole } from '@apex/operations-tickets-lifecycle/shared/ticket-vocabulary';
-import { cn, formatDate, getInitials, formatRelativeTime } from '@apex/shared-utilities';
-import { getTicketVisibility, PRIORITY_DOT } from '@apex/operations-tickets-lifecycle';
+import { formatRole } from '@apex/operations-tickets-lifecycle/shared/ticket-vocabulary';
+import { cn, formatDate, formatRelativeTime } from '@apex/shared-utilities';
 import { computeClientTimingState, computeWorkBudget, dueCountdownText, pauseLabel } from '@apex/operations-tickets-sla';
 import { SkeletonTicketDetail } from '@apex/shared-ui/components/skeleton';
+import { SearchableSelect } from '@apex/shared-ui/components/searchable-select';
 import { reviewControls, reviewDecisionLabel, formatHoursMinutes } from '@apex/operations-tickets-lifecycle/shared/review-controls';
 import {
   ACTIVE_TIMER_QUERY_KEY, NO_CURRENT_PROOF_MESSAGE, SUBMIT_PROOF_PROMPT,
@@ -30,16 +31,16 @@ import { buildTicketEditPayload } from '@apex/operations-tickets-lifecycle/share
 import toast from 'react-hot-toast';
 import { useTicketBackOrigin } from '@apex/operations-tickets-lifecycle/components/use-ticket-nav-state';
 import {
-  ArrowLeft, Send, Trash2, Clock, Calendar, User, Building2, Tag,
-  Copy, CheckCircle, XCircle, History, Paperclip, Upload,
-  FileText, AlertTriangle, Sparkles, ChevronDown, ChevronUp, ChevronRight, Loader2,
-  Lightbulb, UserCheck, Hourglass, Download, Eye, Users, Edit2, Ban, Unlock, Star, UserMinus, Lock,
+  Send, Trash2, Copy, History, Paperclip, Upload, FileText, Loader2, Download, Eye, Edit2, Ban,
+  Star, Lock, ArrowDown, MessageCircle, Pause, Play, ClipboardCheck, Clock, Check,
 } from 'lucide-react';
 import Link from 'next/link';
 import { api as authApi, pollWhileHealthy, unwrap } from '@apex/shared-auth';
-import { ModalPortal } from '@/components/ui/ModalPortal';
-
-const STATUSES = ['OPEN', 'IN_PROGRESS', 'REVIEW', 'DONE', 'CLOSED'];
+import {
+  Box, BoxTitle, Popup, Banner, ProgressStepper, DetailsGrid, AssigneeCell, Avatar,
+  BTN_PRIMARY, BTN_OUTLINE, BTN_TEXT, BTN_DANGER, BTN_MD, BTN_SM, ICON_BTN,
+  LABEL_CAPS, FIELD_LABEL, INPUT, TEXTAREA, type StepView, type DetailCell,
+} from './ticket-detail-ui';
 
 const RECURRENCE_LABELS: Record<string, string> = {
   daily_morning: 'Every day — Morning (9 AM)',
@@ -60,113 +61,58 @@ function formatSpent(totalMins: number): string {
 // "Running" comes only from the backend ledger (timers.activeClock), never from
 // ticket.status: an IN_PROGRESS ticket is paused while its assignee is on break,
 // has ended the day, has punched out or is timing another ticket.
-function workTimerStatus(ticket: any): { label: string; cls: string } {
-  const paused = { label: 'Paused', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' };
-  if (ticket?.isBlocked) return { ...paused, label: 'Paused (blocked)' };
+function workTimerStatus(ticket: any): { label: string } {
+  if (ticket?.isBlocked) return { label: 'Paused (blocked)' };
   switch (ticket?.status) {
     case 'IN_PROGRESS':
       // A paused label always says why (the assignee's break, punch out, another ticket).
       return ticket?.timers?.activeClock === 'EMPLOYEE_WORK'
-        ? { label: 'Running', cls: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' }
-        : { ...paused, label: pauseLabel(ticket) ?? 'Paused' };
+        ? { label: 'Running' }
+        : { label: pauseLabel(ticket) ?? 'Paused' };
     // Under review only while a reviewer's clock actually runs (ledger), never from status alone.
     case 'REVIEW':      return ticket?.timers?.activeClock === 'REVIEWER_WORK'
-        ? { label: 'Under review', cls: 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300' }
-        : { label: 'Waiting for review', cls: 'bg-purple-50 text-purple-600 dark:bg-purple-900/30 dark:text-purple-300' };
-    case 'DONE':        return { label: 'Completed', cls: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' };
+        ? { label: 'Under review' }
+        : { label: 'Waiting for review' };
+    case 'DONE':        return { label: 'Completed' };
     // CLOSED is a cancellation or administrative close, not a completion.
-    case 'CLOSED':      return { label: 'Closed', cls: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300' };
+    case 'CLOSED':      return { label: 'Closed' };
     case 'OPEN':
-    default:            return { label: 'Not started', cls: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300' };
+    default:            return { label: 'Not started' };
   }
 }
 
-// ─── Header timing summary — a short, correctly-labeled status only ───────────
-// Just the work-timer status (the full Due Date / Due Time / Time Left lives once
-// in the sidebar Timing panel). Overdue urgency is already shown by the header's
-// own OVERDUE badge, so we never repeat a countdown or the misleading "Due date: 2h".
-function TimingHeaderSummary({ ticket }: { ticket: any }) {
-  const wt = workTimerStatus(ticket);
-  return (
-    <div className="mt-1">
-      <span className={cn('text-xs px-2 py-0.5 rounded font-medium', wt.cls)}>Work timer: {wt.label}</span>
-    </div>
-  );
-}
+const hm = (seconds: number) => `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+const shortStamp = (value: string | Date) =>
+  new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+// Days, hours and minutes (from staging, e.g. "7d 16h 31m"), so long tickets don't read as hundreds of hours.
+const minutesText = (totalMins: number) => formatSpent(totalMins) || '0m';
 
-// ─── One clean Timing section — Due Date / Due Time / Time Left ──────────────
-// The work-timer status is shown once, in the header (TimingHeaderSummary).
-function TicketTimingPanel({ ticket }: { ticket: any }) {
-  const t = computeClientTimingState(ticket);
-  const budget = computeWorkBudget(ticket);
-  const due = ticket?.dueDate ? new Date(ticket.dueDate) : null;
-  const rowLabel = { color: 'var(--text-tertiary)' };
-  const rowValue = { color: 'var(--text-primary)' };
-  return (
-    <div className="space-y-2">
-      {due && (
-        <>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs" style={rowLabel}>Due Date</span>
-            <span className="text-sm font-medium" style={rowValue}>{formatDate(due)}</span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs" style={rowLabel}>Due Time</span>
-            <span className="text-sm font-medium" style={rowValue}>
-              {due.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            </span>
-          </div>
-        </>
-      )}
-      {budget ? (
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs" style={rowLabel}>Time Left</span>
-          <span className={cn('text-sm font-medium', budget.over ? 'text-red-500' : '')} style={!budget.over ? rowValue : undefined}>
-            {budget.label}
-          </span>
-        </div>
-      ) : (
-        // No work budget. "Time Left" only ever means estimate minus work time (it
-        // pauses on breaks), so an OPEN / IN_PROGRESS ticket without an estimate says
-        // so, and the deadline clock gets its own "Due in" row.
-        <>
-          {['OPEN', 'IN_PROGRESS'].includes(ticket?.status) && (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs" style={rowLabel}>Time Left</span>
-              <span className="text-sm font-medium" style={rowLabel}>No estimate</span>
-            </div>
-          )}
-          {dueCountdownText(t) && (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs" style={rowLabel}>{t.isOverdue ? 'Overdue' : 'Due in'}</span>
-              <span className={cn('text-sm font-medium', t.isOverdue ? 'text-red-500' : '')} style={!t.isOverdue ? rowValue : undefined}>
-                {t.isOverdue ? t.countdownLabel : dueCountdownText(t)!.replace(/^Due in /, '')}
-              </span>
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
+/** "49 days late" / "5h late" / "20m late" from the overdue minutes. */
+function lateText(minutes: number) {
+  if (minutes >= 1440) {
+    const d = Math.floor(minutes / 1440);
+    return `${d} day${d === 1 ? '' : 's'} late`;
+  }
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h late`;
+  if (minutes > 0) return `${minutes}m late`;
+  return 'Late';
 }
 
 // ─── Copyable Ticket ID ───────────────────────────────────────────────────────
 function CopyableId({ ticketId }: { ticketId: string }) {
   return (
     <button
+      type="button"
       onClick={() => {
         navigator.clipboard.writeText(ticketId).then(() =>
           toast.success(`Copied ${ticketId}`, { duration: 2000 }),
         );
       }}
-      className="group flex items-center gap-1 font-mono text-sm font-medium transition-colors"
-      style={{ color: 'var(--text-tertiary)' }}
-      onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
-      onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-tertiary)')}
+      className="inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-primary)] bg-[var(--surface-card)] px-2.5 text-[12px] font-semibold tabular-nums text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
       title="Click to copy"
     >
       {ticketId}
-      <Copy size={12} className="opacity-0 group-hover:opacity-100 transition-opacity" />
+      <Copy size={12} strokeWidth={1.8} aria-hidden="true" />
     </button>
   );
 }
@@ -183,34 +129,12 @@ const STATUS_DISPLAY: Record<string, string> = {
   OPEN: 'Open', IN_PROGRESS: 'In Progress', REVIEW: 'Under Review', DONE: 'Done', CLOSED: 'Closed',
 };
 
-// ─── Request type (TASK / QUERY / HELP) display helpers ───────────────────────
 // A HELP/QUERY ticket is a cross-department request, not ordinary assigned work —
-// the header badge, Details card, and assignee label all need to say so plainly
-// instead of quietly looking like a normal TASK.
-const REQUEST_TYPE_BADGE: Record<string, { label: string; cls: string }> = {
-  TASK: {
-    label: 'TASK',
-    cls: 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-600',
-  },
-  QUERY: {
-    label: 'QUERY',
-    cls: 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-900/40 dark:text-blue-300 dark:border-blue-700',
-  },
-  HELP: {
-    label: 'HELP REQUEST',
-    cls: 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-700',
-  },
-};
-function requestTypeBadge(type: string) {
-  return REQUEST_TYPE_BADGE[type] ?? REQUEST_TYPE_BADGE.TASK;
-}
-
-const REQUEST_TYPE_DISPLAY: Record<string, string> = { TASK: 'Task', QUERY: 'Query', HELP: 'Help' };
-
+// the assignee label says so plainly.
 function assigneeLabelFor(type: string): string {
-  if (type === 'QUERY') return 'Routed To';
-  if (type === 'HELP') return 'Help From';
-  return 'Assigned To';
+  if (type === 'QUERY') return 'Routed to';
+  if (type === 'HELP') return 'Help from';
+  return 'Assigned to';
 }
 
 function humanValue(field: string, value: string | null) {
@@ -219,6 +143,8 @@ function humanValue(field: string, value: string | null) {
   return value;
 }
 
+const ASSET_KIND_LABEL: Record<string, string> = { NEW: 'New', RETURN: 'Return', REPLACE: 'Replace' };
+
 // ─── Attachment card ──────────────────────────────────────────────────────────
 // Capabilities come from the backend: canDelete is true only for the uploader
 // of an attachment that is not locked evidence. Nothing here derives it from a
@@ -226,7 +152,8 @@ function humanValue(field: string, value: string | null) {
 function AttachmentCard({ att, ticketId, onDelete, highlight, inlinePreview }: {
   att: TicketAttachment & Record<string, any>;
   ticketId: string;
-  onDelete?: (id: string) => void;
+  /** Asks for confirmation itself (in-app pop-up), then deletes. */
+  onDelete?: (id: string, filename?: string) => void;
   /** The latest proof of the current review cycle. */
   highlight?: boolean;
   /** Show the image or PDF itself under the card (never a download). */
@@ -235,7 +162,6 @@ function AttachmentCard({ att, ticketId, onDelete, highlight, inlinePreview }: {
   const kind = previewKind(att);
   const isImage = kind === 'image';
   const isPdf = kind === 'pdf';
-  const isDoc = att.mimeType?.includes('word') || att.filename?.endsWith('.doc') || att.filename?.endsWith('.docx');
   const sizeKb = att.size ? Math.round(att.size / 1024) : null;
   const purposeLabel = attachmentPurposeLabel(att);
   const protection = attachmentProtectionLabel(att);
@@ -289,104 +215,64 @@ function AttachmentCard({ att, ticketId, onDelete, highlight, inlinePreview }: {
 
   return (
     <div
-      className="rounded-lg border transition-colors"
-      style={{
-        borderColor: highlight ? '#a855f7' : 'var(--border-primary)',
-        boxShadow: highlight ? '0 0 0 1px #a855f7' : undefined,
-      }}
+      className={cn(
+        'min-w-0 rounded-[14px] border bg-[var(--bg-tertiary)] transition-colors',
+        highlight ? 'border-[var(--accent)] shadow-[0_0_0_1px_var(--accent)]' : 'border-[var(--border-primary)]',
+      )}
     >
-      <div className="flex items-start gap-2 p-2.5">
+      <div className="flex flex-wrap items-center gap-3 p-3">
         {/* Thumbnail / Icon */}
-        <div
-          className="w-10 h-10 rounded overflow-hidden flex-shrink-0 flex items-center justify-center"
-          style={{ backgroundColor: 'var(--bg-tertiary)' }}
-        >
+        <div className="flex h-10 w-10 flex-none items-center justify-center overflow-hidden rounded-[12px] border border-[var(--border-primary)] bg-[var(--surface-card)] text-[var(--text-secondary)]">
           {isImage && previewUrl ? (
-            <img src={previewUrl} alt={att.filename} className="w-full h-full object-cover" />
+            <img src={previewUrl} alt={att.filename} className="h-full w-full object-cover" />
           ) : wantsPreview && loadingPreview ? (
-            <Loader2 size={16} className="animate-spin" style={{ color: 'var(--text-tertiary)' }} />
-          ) : isPdf ? (
-            <FileText size={18} className="text-red-400" />
-          ) : isDoc ? (
-            <FileText size={18} className="text-blue-400" />
+            <Loader2 size={16} className="animate-spin" />
           ) : (
-            <FileText size={18} style={{ color: 'var(--text-tertiary)' }} />
+            <FileText size={18} strokeWidth={1.8} />
           )}
         </div>
 
         {/* Info */}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <p className="text-xs font-medium truncate max-w-[180px]" style={{ color: 'var(--text-secondary)' }} title={att.filename}>{att.filename}</p>
-            {purposeLabel && (
-              <span className={cn(
-                'inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded',
-                att.purpose === 'POC' || att.isPoc ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-700',
-              )}>
-                {purposeLabel}
-              </span>
-            )}
-            {highlight && (
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-600 text-white">Latest</span>
-            )}
-            {att.cycleNo ? (
-              <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-tertiary)' }}>
-                Cycle {att.cycleNo}
-              </span>
-            ) : null}
+        <div className="min-w-[140px] flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="m-0 min-w-0 text-[14px] font-semibold leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]" title={att.filename}>{att.filename}</p>
+            {purposeLabel && <TicketTag>{purposeLabel}</TicketTag>}
+            {highlight && <TicketTag>Latest</TicketTag>}
+            {att.cycleNo ? <TicketTag>Cycle {att.cycleNo}</TicketTag> : null}
             {protection && (
-              <span className="inline-flex items-center gap-0.5 text-[10px]" style={{ color: 'var(--text-tertiary)' }} title={protection}>
+              <span className="inline-flex items-center text-[var(--text-secondary)]" title={protection}>
                 {/* The reason is read once, from the visible line below. */}
-                <Lock size={10} aria-hidden="true" />
+                <Lock size={12} strokeWidth={1.8} aria-hidden="true" />
               </span>
             )}
           </div>
-          <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
+          <p className="m-0 mt-0.5 text-[12px] leading-4 text-[var(--text-secondary)]">
             {sizeKb ? `${sizeKb} KB · ` : ''}
             {att.createdAt ? new Date(att.createdAt).toLocaleDateString() : ''}
             {att.uploadedBy?.name ? ` · by ${att.uploadedBy.name}` : att.legacyProtected ? ' · uploader not recorded' : ''}
           </p>
           {protection && (
-            <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>{protection}</p>
+            <p className="m-0 mt-0.5 text-[12px] leading-4 text-[var(--text-secondary)]">{protection}</p>
           )}
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-1 flex-shrink-0">
-          <button
-            onClick={handleView}
-            title="View"
-            aria-label={`View ${att.filename}`}
-            className="p-1 rounded transition-colors"
-            style={{ color: 'var(--text-tertiary)' }}
-            onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--text-primary)'; e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-tertiary)'; e.currentTarget.style.backgroundColor = 'transparent'; }}
-          >
-            <Eye size={13} />
+        <div className="flex flex-none items-center gap-1.5">
+          <button type="button" onClick={handleView} title="View" aria-label={`View ${att.filename}`} className={cn(BTN_OUTLINE, BTN_SM)}>
+            <Eye size={16} strokeWidth={1.8} /> View
           </button>
-          <button
-            onClick={handleDownload}
-            title="Download"
-            aria-label={`Download ${att.filename}`}
-            className="p-1 rounded transition-colors"
-            style={{ color: 'var(--text-tertiary)' }}
-            onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--text-primary)'; e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-tertiary)'; e.currentTarget.style.backgroundColor = 'transparent'; }}
-          >
-            <Download size={13} />
+          <button type="button" onClick={handleDownload} title="Download" aria-label={`Download ${att.filename}`} className={cn(ICON_BTN, 'text-[var(--accent)]')}>
+            <Download size={16} strokeWidth={1.8} />
           </button>
           {att.canDelete === true && onDelete && (
             <button
-              onClick={() => {
-                if (confirm('Delete this attachment?')) {
-                  onDelete(att.id);
-                }
-              }}
+              type="button"
+              onClick={() => onDelete(att.id, att.filename)}
               title="Delete"
               aria-label={`Delete ${att.filename}`}
-              className="p-1 rounded transition-colors text-red-400 hover:text-red-500 hover:bg-red-50/10"
+              className={cn(ICON_BTN, 'text-[#B91C1C]')}
             >
-              <Trash2 size={13} />
+              <Trash2 size={16} strokeWidth={1.8} />
             </button>
           )}
         </div>
@@ -394,119 +280,13 @@ function AttachmentCard({ att, ticketId, onDelete, highlight, inlinePreview }: {
 
       {/* Inline preview: images and PDFs only; other formats use View / Download. */}
       {inlinePreview && previewUrl && isImage && (
-        <div className="px-2.5 pb-2.5">
-          <img src={previewUrl} alt={att.filename} className="w-full max-h-96 object-contain rounded" style={{ backgroundColor: 'var(--bg-tertiary)' }} />
+        <div className="px-3 pb-3">
+          <img src={previewUrl} alt={att.filename} className="max-h-96 w-full rounded-[12px] bg-[var(--surface-card)] object-contain" />
         </div>
       )}
       {inlinePreview && previewUrl && isPdf && (
-        <div className="px-2.5 pb-2.5">
-          <iframe src={previewUrl} title={`Preview of ${att.filename}`} className="w-full h-96 rounded border" style={{ borderColor: 'var(--border-primary)' }} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── AI Suggestions panel ────────────────────────────────────────────────────
-function AiSuggestionsPanel({ ticketId }: { ticketId: string }) {
-  const [open, setOpen] = useState(false);
-  const [fetched, setFetched] = useState(false);
-
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['ai-suggestions', ticketId],
-    queryFn: () => aiApi.ticketSuggestions(ticketId) as Promise<{
-      nextAction?: string;
-      suggestedAssignee?: string;
-      estimatedTime?: string;
-      result?: string;
-      disabled?: boolean;
-    }>,
-    enabled: false, // only fetch on demand
-    staleTime: 10 * 60 * 1000,
-  });
-  const aiDisabled = data?.disabled === true;
-
-  const handleToggle = () => {
-    if (!open && !fetched) {
-      refetch();
-      setFetched(true);
-    }
-    setOpen((v) => !v);
-  };
-
-  const rows = [
-    { icon: <Lightbulb size={14} className="text-amber-500" />, label: 'Next Action', value: data?.nextAction },
-    { icon: <UserCheck size={14} className="text-indigo-500" />, label: 'Suggested Assignee', value: data?.suggestedAssignee },
-    { icon: <Hourglass size={14} className="text-emerald-500" />, label: 'Estimated Time', value: data?.estimatedTime },
-  ];
-
-  return (
-    <div className="apex-card overflow-hidden">
-      {/* Header — always visible */}
-      <button
-        onClick={handleToggle}
-        className="w-full flex items-center justify-between px-4 py-3 transition-colors"
-        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
-        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-      >
-        <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded-md flex items-center justify-center"
-            style={{ background: 'linear-gradient(135deg,#1e40af,#4f46e5)' }}>
-            <Sparkles size={12} className="text-white" />
-          </div>
-          <span className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>AI Suggestions</span>
-          <span
-            className="text-[10px] font-medium px-1.5 py-0.5 rounded"
-            style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent)' }}
-          >
-            GPT-4o mini
-          </span>
-        </div>
-        {open
-          ? <ChevronUp size={15} style={{ color: 'var(--text-tertiary)' }} />
-          : <ChevronDown size={15} style={{ color: 'var(--text-tertiary)' }} />}
-      </button>
-
-      {/* Collapsible body */}
-      {open && (
-        <div className="px-4 pb-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-          {isLoading && (
-            <div className="flex items-center gap-2 py-4 text-sm" style={{ color: 'var(--text-secondary)' }}>
-              <Loader2 size={16} className="animate-spin text-indigo-400" />
-              Analysing ticket with AI…
-            </div>
-          )}
-          {error && !aiDisabled && (
-            <p className="py-3 text-xs text-red-500">
-              Failed to load suggestions. Please try again later.
-            </p>
-          )}
-          {aiDisabled && (
-            <div className="flex flex-col items-center justify-center py-6 gap-2 text-center">
-              <Sparkles size={20} style={{ color: 'var(--text-tertiary)' }} />
-              <p className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>AI suggestions coming soon</p>
-              <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Smart next-action, assignee and time-estimate suggestions will appear here.</p>
-            </div>
-          )}
-          {data && !aiDisabled && (
-            <div className="pt-3 space-y-3">
-              {rows.map((row) => (
-                <div key={row.label} className="flex items-start gap-2.5">
-                  <div className="mt-0.5 flex-shrink-0">{row.icon}</div>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-tertiary)' }}>{row.label}</p>
-                    <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>{row.value}</p>
-                  </div>
-                </div>
-              ))}
-              <button
-                onClick={() => { setFetched(false); refetch(); }}
-                className="text-xs text-indigo-500 hover:text-indigo-700 mt-1"
-              >
-                ↺ Refresh suggestions
-              </button>
-            </div>
-          )}
+        <div className="px-3 pb-3">
+          <iframe src={previewUrl} title={`Preview of ${att.filename}`} className="h-96 w-full rounded-[12px] border border-[var(--border-primary)]" />
         </div>
       )}
     </div>
@@ -527,63 +307,47 @@ function ReviewStartGate({ prompt, starting, onStart, onViewOnly, onGoBack }: {
   const firstRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { firstRef.current?.focus(); }, []);
   return (
-    <ModalPortal>
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
-        onKeyDown={(e) => { if (e.key === 'Escape') onViewOnly(); }}
-      >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="review-gate-title"
-          aria-describedby="review-gate-message"
-          className="apex-card rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4"
-        >
-          <h3 id="review-gate-title" className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>{prompt.title}</h3>
-          <div id="review-gate-message" className="space-y-2">
-            {prompt.message && <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{prompt.message}</p>}
-            <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
-              View Only lets you read the ticket and its attachments. Approve and Send Back need a started review.
-            </p>
-          </div>
-          <div className="flex flex-col gap-2">
-            <button
-              ref={prompt.canStart ? firstRef : undefined}
-              type="button"
-              onClick={onStart}
-              disabled={!prompt.canStart || starting}
-              aria-busy={starting}
-              className="w-full py-2.5 text-sm font-semibold text-white bg-purple-600 hover:bg-purple-700 rounded-lg disabled:opacity-40"
-            >
-              {starting ? 'Starting…' : prompt.startLabel}
-            </button>
-            <button
-              ref={prompt.canStart ? undefined : firstRef}
-              type="button"
-              onClick={onViewOnly}
-              className="w-full py-2.5 text-sm rounded-lg border"
-              style={{ color: 'var(--text-primary)', borderColor: 'var(--border-primary)' }}
-            >
-              View Only
-            </button>
-            <button
-              type="button"
-              onClick={onGoBack}
-              className="w-full py-2.5 text-sm rounded-lg"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Go Back
-            </button>
-          </div>
-        </div>
+    <Popup
+      title={prompt.title}
+      icon={<ClipboardCheck size={20} strokeWidth={1.8} />}
+      labelledBy="review-gate-title"
+      describedBy="review-gate-message"
+      // ×, Escape and a click outside all mean View Only, as Escape did before.
+      onClose={onViewOnly}
+      dismissPolicy="informational"
+      closeLabel="View only"
+      maxWidth={440}
+      footer={(
+        <>
+          <button type="button" onClick={onGoBack} className={cn(BTN_OUTLINE, BTN_MD)}>Go back</button>
+          <button ref={prompt.canStart ? undefined : firstRef} type="button" onClick={onViewOnly} className={cn(BTN_OUTLINE, BTN_MD)}>View only</button>
+          <button
+            ref={prompt.canStart ? firstRef : undefined}
+            type="button"
+            onClick={onStart}
+            disabled={!prompt.canStart || starting}
+            aria-busy={starting}
+            className={cn(BTN_PRIMARY, BTN_MD)}
+          >
+            {starting ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} strokeWidth={1.8} />}
+            {starting ? 'Starting…' : prompt.startLabel}
+          </button>
+        </>
+      )}
+    >
+      <div id="review-gate-message" className="space-y-2">
+        {prompt.message && <p className="m-0 text-[14px] leading-5 text-[var(--text-primary)]">{prompt.message}</p>}
+        <p className="m-0 text-[12px] leading-4 text-[var(--text-secondary)]">
+          View Only lets you read the ticket and its attachments. Approve and Send Back need a started review.
+        </p>
       </div>
-    </ModalPortal>
+    </Popup>
   );
 }
 
 // ─── POC Upload Modal ─────────────────────────────────────────────────────────
 function PocUploadModal({
-  ticketId,
+  ticketId: _ticketId,
   onUploadAndSubmit,
   onSkip,
   onClose,
@@ -605,101 +369,114 @@ function PocUploadModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-      <div className="apex-card rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-5">
-        {/* Header */}
-        <div className="flex items-center gap-3">
-          <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-            style={{ backgroundColor: 'var(--accent-subtle)' }}
-          >
-            <Paperclip size={18} style={{ color: 'var(--accent)' }} />
-          </div>
-          <div>
-            <h3 className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>Submit for review</h3>
-            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              {SUBMIT_PROOF_PROMPT}
-            </p>
-          </div>
-        </div>
-
-        {/* Drop zone */}
-        <div
-          className={cn(
-            'border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-colors',
-            dragOver ? 'border-purple-400' : 'hover:border-purple-300',
-          )}
-          style={{
-            borderColor: dragOver ? '#a855f7' : 'var(--border-primary)',
-            backgroundColor: dragOver ? 'var(--accent-subtle)' : 'transparent',
-          }}
-          onClick={() => fileRef.current?.click()}
-          onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragOver(false);
-            const file = e.dataTransfer.files[0];
-            if (file) handleFile(file);
-          }}
-        >
-          {selectedFile ? (
-            <div className="flex items-center justify-center gap-2">
-              <FileText size={18} className="text-purple-500" />
-              <span className="text-sm font-medium truncate max-w-[200px]" style={{ color: 'var(--text-secondary)' }}>
-                {selectedFile.name}
-              </span>
-              <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>({Math.round(selectedFile.size / 1024)} KB)</span>
-            </div>
-          ) : (
-            <>
-              <Upload size={24} className="mx-auto mb-2" style={{ color: 'var(--text-tertiary)' }} />
-              <p className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Drop files here or click to upload</p>
-              <p className="text-xs mt-1" style={{ color: 'var(--text-tertiary)' }}>Optional · images, PDF, Word, Excel, CSV, text or ZIP (max 5 MB)</p>
-            </>
-          )}
-          <input
-            ref={fileRef}
-            type="file"
-            className="hidden"
-            accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }}
-          />
-        </div>
-
-        {/* Actions */}
-        <div className="flex gap-3">
+    <Popup
+      title="Submit for review"
+      icon={<Paperclip size={20} strokeWidth={1.8} />}
+      // Closing while the submission is in flight would hide its result.
+      onClose={isUploading ? undefined : onClose}
+      maxWidth={460}
+      footer={(
+        <>
           <button
+            type="button"
             onClick={onSkip}
             disabled={isUploading}
             title="Submit for review without an attachment"
-            className="flex-1 py-2.5 text-sm rounded-lg border transition-colors disabled:opacity-50"
-            style={{
-              color: 'var(--text-secondary)',
-              borderColor: 'var(--border-primary)',
-              backgroundColor: 'var(--surface-card)',
-            }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-card)')}
+            className={cn(BTN_OUTLINE, BTN_MD)}
           >
             Skip for now
           </button>
           <button
+            type="button"
             onClick={() => selectedFile && onUploadAndSubmit(selectedFile)}
             disabled={!selectedFile || isUploading}
-            className="flex-1 py-2.5 text-sm font-semibold text-white bg-purple-600 hover:bg-purple-700 rounded-lg transition-colors disabled:opacity-40 flex items-center justify-center gap-2"
+            className={cn(BTN_PRIMARY, BTN_MD)}
           >
             {isUploading ? (
-              <><Loader2 size={14} className="animate-spin" /> Uploading…</>
+              <><Loader2 size={16} className="animate-spin" /> Uploading…</>
             ) : (
-              <><Upload size={14} /> Upload & Submit</>
+              <><Upload size={16} strokeWidth={1.8} /> Upload &amp; submit</>
             )}
           </button>
-        </div>
+        </>
+      )}
+    >
+      <p className="m-0 text-[14px] leading-5 text-[var(--text-secondary)]">{SUBMIT_PROOF_PROMPT}</p>
+      {/* Drop zone */}
+      <div
+        role="button"
+        tabIndex={0}
+        className={cn(
+          'flex cursor-pointer flex-col items-center gap-1.5 rounded-[14px] border-[1.5px] border-dashed bg-[var(--bg-tertiary)] p-6 text-center text-[var(--text-secondary)] transition-colors',
+          dragOver ? 'border-[var(--accent)]' : 'border-[var(--border-primary)] hover:border-[var(--accent)]',
+        )}
+        onClick={() => fileRef.current?.click()}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragOver(false);
+          const file = e.dataTransfer.files[0];
+          if (file) handleFile(file);
+        }}
+      >
+        {selectedFile ? (
+          <div className="flex min-w-0 max-w-full flex-wrap items-center justify-center gap-2">
+            <FileText size={18} strokeWidth={1.8} className="flex-none text-[var(--accent)]" />
+            <span className="min-w-0 text-[14px] font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
+              {selectedFile.name}
+            </span>
+            <span className="text-[12px]">({Math.round(selectedFile.size / 1024)} KB)</span>
+          </div>
+        ) : (
+          <>
+            <Upload size={20} strokeWidth={1.8} />
+            <b className="text-[14px] text-[var(--text-primary)]">Drop files here or click to upload</b>
+            <span className="text-[12px] leading-4">Optional · images, PDF, Word, Excel, CSV, text or ZIP (max 5 MB)</span>
+          </>
+        )}
+        <input
+          ref={fileRef}
+          type="file"
+          className="hidden"
+          accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }}
+        />
       </div>
-    </div>
+    </Popup>
   );
 }
+
+/** Five blue stars (read-only), with the number for screen readers and on hover. */
+function StarsRead({ value }: { value?: number | null }) {
+  const n = Number(value ?? 0);
+  return (
+    <span className="inline-flex items-center gap-0.5" title={`${n} of 5`} aria-label={`${n} of 5`}>
+      {[1, 2, 3, 4, 5].map((s) => (
+        <Star key={s} size={16} strokeWidth={1.8} className={s <= n ? 'text-[var(--accent)]' : 'text-[var(--border-primary)]'} fill={s <= n ? 'currentColor' : 'none'} aria-hidden="true" />
+      ))}
+    </span>
+  );
+}
+
+/** Five blue stars to pick a rating. */
+function StarsPick({ value, onChange, label }: { value: number; onChange: (n: number) => void; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-0.5" role="group" aria-label={label}>
+      {[1, 2, 3, 4, 5].map((s) => (
+        <button key={s} type="button" onClick={() => onChange(s)} aria-label={`${s} of 5`} aria-pressed={s <= value}
+          className={cn('rounded-[12px] p-0.5', s <= value ? 'text-[var(--accent)]' : 'text-[var(--border-primary)] hover:text-[var(--accent)]')}>
+          <Star size={20} strokeWidth={1.8} fill={s <= value ? 'currentColor' : 'none'} />
+        </button>
+      ))}
+    </span>
+  );
+}
+
+const DECISION_DOT: Record<string, string> = {
+  APPROVED: '#6CC08B', REWORK: '#C25555', WITHDRAWN: '#646C7C', CANCELLED: '#646C7C',
+};
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 type Tab = 'comments' | 'history' | 'attachments' | 'reviews';
@@ -715,6 +492,8 @@ export default function TicketDetailPage() {
     : null;
   const { user } = useAuthStore();
   const qc = useQueryClient();
+  // In-app confirm pop-up (replaces window.confirm); {dialog} is rendered once below.
+  const { confirm, dialog } = useConfirmDialog();
 
   const [comment, setComment] = useState('');
   const [activeTab, setActiveTab] = useState<Tab>('comments');
@@ -809,8 +588,8 @@ export default function TicketDetailPage() {
 
     if (field === 'status') {
       return (
-        <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-          <span className="font-semibold text-slate-800 dark:text-gray-200">{actor}</span>
+        <span className="text-[14px] leading-5 text-[var(--text-primary)]">
+          <span className="font-semibold text-[var(--text-primary)]">{actor}</span>
           {' moved ticket to '}
           <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{STATUS_DISPLAY[newVal] || newVal}</span>
         </span>
@@ -820,8 +599,8 @@ export default function TicketDetailPage() {
       const oldName = resolveUserName(oldVal);
       const newName = resolveUserName(newVal);
       return (
-        <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-          <span className="font-semibold text-slate-800 dark:text-gray-200">{actor}</span>
+        <span className="text-[14px] leading-5 text-[var(--text-primary)]">
+          <span className="font-semibold text-[var(--text-primary)]">{actor}</span>
           {newVal ? (
             <>
               {' reassigned the ticket to '}
@@ -836,8 +615,8 @@ export default function TicketDetailPage() {
     if (field === 'secondaryAssignee') {
       const name = resolveUserName(newVal ? newVal : oldVal);
       return (
-        <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-          <span className="font-semibold text-slate-800 dark:text-gray-200">{actor}</span>
+        <span className="text-[14px] leading-5 text-[var(--text-primary)]">
+          <span className="font-semibold text-[var(--text-primary)]">{actor}</span>
           {newVal ? (
             <>
               {' added '}
@@ -856,16 +635,16 @@ export default function TicketDetailPage() {
     }
     if (field === 'priority') {
       return (
-        <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-          <span className="font-semibold text-slate-800 dark:text-gray-200">{actor}</span>
+        <span className="text-[14px] leading-5 text-[var(--text-primary)]">
+          <span className="font-semibold text-[var(--text-primary)]">{actor}</span>
           {' changed priority to '}
           <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{newVal}</span>
         </span>
       );
     }
     return (
-      <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-        <span className="font-semibold text-slate-800 dark:text-gray-200">{actor}</span>
+      <span className="text-[14px] leading-5 text-[var(--text-primary)]">
+        <span className="font-semibold text-[var(--text-primary)]">{actor}</span>
         {' updated '}
         <span className="font-medium">{FIELD_LABELS[field] || field}</span>
         {' from '}
@@ -971,13 +750,23 @@ export default function TicketDetailPage() {
     onError: (e: any) => toast.error(e?.message || 'Failed to remove assignee'),
   });
 
-  const handleUnassignPrimary = () => {
-    if (!window.confirm('Unassign primary assignee? The ticket will be unassigned.' + (ticket.status === 'IN_PROGRESS' ? ' Since this ticket is In Progress, it will be moved back to Open.' : ''))) return;
+  const handleUnassignPrimary = async () => {
+    const ok = await confirm({
+      title: ticket.assignedTo?.name ? `Unassign ${ticket.assignedTo.name}?` : 'Unassign primary assignee?',
+      message: 'The ticket will be unassigned.' + (ticket.status === 'IN_PROGRESS' ? ' Since this ticket is In Progress, it will be moved back to Open.' : ''),
+      confirmLabel: 'Unassign',
+    });
+    if (!ok) return;
     unassignPrimaryMutation.mutate();
   };
 
-  const handleRemoveAssignee = (userId: string, name?: string) => {
-    if (!window.confirm(`Remove ${name || 'this assignee'} from the ticket?`)) return;
+  const handleRemoveAssignee = async (userId: string, name?: string) => {
+    const ok = await confirm({
+      title: `Remove ${name || 'this assignee'}?`,
+      message: `${name || 'This assignee'} will no longer be on this ticket.`,
+      confirmLabel: 'Remove',
+    });
+    if (!ok) return;
     removeAssigneeMutation.mutate(userId);
   };
 
@@ -1142,6 +931,14 @@ export default function TicketDetailPage() {
     if (shouldOpenEvidenceFirst(ticket)) setActiveTab('attachments');
   }, [ticket, viewOnly, user?.id]);
 
+  // Opened straight from the Tickets list or Kanban: Back is the browser's
+  // Back, so that page returns with its filters, view and scroll. Anything
+  // else (a direct link, a refresh, a notification) goes to /tickets.
+  const backOrigin = useTicketBackOrigin(id, user?.id);
+  // The same origin names the shared "← Back to …" button: Tickets (with its filters) or Kanban Board.
+  const [originPath, setOriginPath] = useState<string | null>(null);
+  useEffect(() => { setOriginPath(backOrigin()); }, [backOrigin]);
+
   const breadcrumbs = useMemo(() => {
     if (fromContext === 'project' && fromProjectId && fromProjectName) {
       return [
@@ -1150,18 +947,20 @@ export default function TicketDetailPage() {
         { label: ticket?.ticketId || 'Ticket', href: null },
       ];
     }
+    if (originPath?.startsWith('/kanban')) {
+      return [
+        { label: 'Kanban Board', href: originPath },
+        { label: ticket?.ticketId || 'Ticket', href: null },
+      ];
+    }
     return [
-      { label: 'Tickets', href: '/tickets' },
+      { label: 'Tickets', href: originPath?.startsWith('/tickets') ? originPath : '/tickets' },
       { label: ticket?.ticketId || 'Ticket', href: null },
     ];
-  }, [fromContext, fromProjectId, fromProjectName, ticket]);
+  }, [fromContext, fromProjectId, fromProjectName, ticket, originPath]);
   // The shared breadcrumb row above the page shows this trail.
   usePageCrumbs(breadcrumbs.map((crumb) => ({ label: crumb.label, href: crumb.href ?? undefined })));
 
-  // Opened straight from the Tickets list or Kanban: Back is the browser's
-  // Back, so that page returns with its filters, view and scroll. Anything
-  // else (a direct link, a refresh, a notification) goes to /tickets.
-  const backOrigin = useTicketBackOrigin(id, user?.id);
   const handleBack = () => {
     if (fromContext === 'project' && fromProjectId) {
       router.push(`/projects/${fromProjectId}`);
@@ -1172,14 +971,8 @@ export default function TicketDetailPage() {
     }
   };
 
-  if (isLoading) return <SkeletonTicketDetail />;
-  if (!ticket) return <div className="text-center py-12" style={{ color: 'var(--text-secondary)' }}>This ticket could not be located</div>;
-
-  const vis = getTicketVisibility({
-    status: ticket?.status,
-    isOverdue: ticket?.isOverdue,
-    overdueSeverity: ticket?.overdueSeverity,
-  });
+  if (isLoading) return <div className="apex-tickets apex-green-section"><SkeletonTicketDetail /></div>;
+  if (!ticket) return <div className="apex-tickets apex-green-section text-center py-12" style={{ color: 'var(--text-secondary)' }}>This ticket could not be located</div>;
 
   const roleName = (user?.role as any)?.name ?? (user?.role as any) ?? '';
   const isManagerPlus = ['MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(roleName);
@@ -1200,14 +993,23 @@ export default function TicketDetailPage() {
   // prompt can name the ticket a start would pause.
   const showReviewGate = review.needsReviewStart && !viewOnly && !workdayIdle && (activeTimerKnown || activeTimerFailed);
   const grouped = groupAttachments(ticket.attachments, ticket.currentReviewCycle?.id);
-  const attachmentDelete = (attId: string) => deleteAttachmentMutation.mutate(attId);
+  const attachmentDelete = async (attId: string, filename?: string) => {
+    const ok = await confirm({
+      title: 'Delete attachment?',
+      message: `${filename || 'This attachment'} will be deleted.`,
+      confirmLabel: 'Delete',
+    });
+    if (ok) deleteAttachmentMutation.mutate(attId);
+  };
   // The self-assigned worker is in REVIEW but must wait for their reporting hierarchy.
   const isSelfWorkerAwaitingReview =
     isSelfAssigned && ticket.createdById === user?.id && ticket.status === 'REVIEW' && !canApprove;
   const isDone = ticket.status === 'DONE' || ticket.status === 'CLOSED';
   // Block/unblock: backend (TicketAccessService.assertCanBlockTicket) is the final authority.
   // This is a client-side approximation so we don't show the action to users who clearly cannot use it.
-  const canToggleBlock = roleName !== 'INTERN' && (isTeamLeadPlus || isParticipant);
+  // Board 12 (2026-11-25): everyone, interns included, may block their own tickets; leads and above
+  // see the button too and the server checks team scope / hierarchy (see assertCanBlockTicket).
+  const canToggleBlock = isTeamLeadPlus || isParticipant;
 
   const submitComment = () => { if (comment.trim()) addComment.mutate(); };
 
@@ -1218,23 +1020,528 @@ export default function TicketDetailPage() {
     { key: 'attachments', label: 'Attachments', count: ticket.attachments?.length ?? 0 },
   ];
 
+  // ── Confirmed actions (in-app confirm, same follow-up as before) ──────────
+  const handleDeleteTicket = async () => {
+    const ok = await confirm({
+      title: 'Delete ticket?',
+      message: `${ticket.ticketId} will be deleted. This cannot be undone.`,
+      confirmLabel: 'Delete',
+    });
+    if (ok) deleteTicket.mutate();
+  };
+  const handleCloseTicket = async () => {
+    const ok = await confirm({
+      title: 'Close ticket?',
+      message: 'A closed ticket cannot be reopened or edited.',
+      confirmLabel: 'Close ticket',
+    });
+    if (ok) updateStatus.mutate('CLOSED');
+  };
+  const openEdit = () => {
+    setEditForm({
+      title: ticket.title,
+      description: ticket.description ?? '',
+      priority: ticket.priority,
+      dueDate: ticket.dueDate ? new Date(ticket.dueDate).toISOString().split('T')[0] : '',
+      estimatedMinutes: ticket.estimatedMinutes ? String(ticket.estimatedMinutes) : '',
+    });
+    setEditing(true);
+  };
+
+  // ── Progress (same click rules as the old vertical stepper) ───────────────
+  const STEPS = ['OPEN', 'IN_PROGRESS', 'REVIEW', 'DONE'];
+  const STEP_LABEL: Record<string, string> = { OPEN: 'Open', IN_PROGRESS: 'In progress', REVIEW: 'Under review', DONE: 'Done' };
+  const currentIdx = STEPS.indexOf(ticket.status);
+  const isClosed = ticket.status === 'CLOSED';
+  const stepDate: Record<string, string | null> = {
+    OPEN: ticket.createdAt ? shortStamp(ticket.createdAt) : null,
+    // "Started" is the real work start; never while OPEN.
+    IN_PROGRESS: ticket.actualStartAt && ticket.status !== 'OPEN' ? `Started ${shortStamp(ticket.actualStartAt)}` : null,
+    REVIEW: ticket.submittedAt ? `Submitted ${shortStamp(ticket.submittedAt)}` : null,
+    DONE: ticket.actualCompletedAt ? shortStamp(ticket.actualCompletedAt) : null,
+  };
+  // A closed ticket: fill the stages it actually reached, then end on a grey "Closed". Nothing is clickable.
+  const closedReached = ticket.actualCompletedAt ? 3 : ticket.submittedAt ? 2 : ticket.actualStartAt ? 1 : 0;
+  const stepViews: StepView[] = isClosed ? [
+    ...STEPS.slice(0, closedReached + 1).map((s): StepView => ({
+      key: s, label: STEP_LABEL[s], state: 'done',
+      date: s === 'IN_PROGRESS' && ticket.actualStartAt ? `Started ${shortStamp(ticket.actualStartAt)}` : stepDate[s],
+      clickable: false,
+    })),
+    { key: 'CLOSED', label: 'Closed', state: 'closed', date: ticket.closedAt ? shortStamp(ticket.closedAt) : null, clickable: false },
+  ] : STEPS.map((s, i) => {
+    const isPast = i < currentIdx;
+    const isCurrent = i === currentIdx;
+    const isNext = i === currentIdx + 1;
+    const canClick = canEdit && !updateStatus.isPending && !pocUploading && (isNext || (isPast && !isClosed));
+    return {
+      key: s,
+      label: STEP_LABEL[s],
+      // The last stage, once reached, reads as finished.
+      state: isPast || (isCurrent && s === 'DONE') ? 'done' : isCurrent ? 'current' : 'todo',
+      date: i <= currentIdx ? stepDate[s] : null,
+      clickable: canClick,
+      onClick: () => { if (canClick) handleStatusClick(s); },
+      title: canClick ? (s === 'REVIEW' ? 'Submit for review' : `Move to ${STEP_LABEL[s]}`) : undefined,
+    };
+  });
+  // Submit for review = the old "advance" click on Under review (IN_PROGRESS → REVIEW).
+  const canSubmitForReview = canEdit && ticket.status === 'IN_PROGRESS';
+  const statusBusy = updateStatus.isPending || pocUploading;
+  const showProgress = ticket.status !== 'PENDING_APPROVAL';
+  const hasDescriptionPart = Boolean(ticket.description) || Boolean(ticket.taskType);
+
+  // ── Details ───────────────────────────────────────────────────────────────
+  const timing = computeClientTimingState(ticket);
+  const budget = computeWorkBudget(ticket);
+  const due = ticket.dueDate ? new Date(ticket.dueDate) : null;
+  const overdue = Boolean(ticket.isOverdue);
+  const ageText = ticket.timers ? hm(ticket.timers.totalTicketSeconds) : null;
+  const lateMinutes = timing.isOverdue
+    ? timing.overdueMinutes
+    : due ? Math.max(0, Math.floor((Date.now() - due.getTime()) / 60000)) : 0;
+  const estimateText = ticket.estimatedMinutes
+    ? (ticket.estimatedMinutes < 60
+      ? `${ticket.estimatedMinutes} min`
+      : `${Math.floor(ticket.estimatedMinutes / 60)}h${ticket.estimatedMinutes % 60 > 0 ? ` ${ticket.estimatedMinutes % 60}m` : ''}`)
+    : ticket.estimatedTime ? `${ticket.estimatedTime}h` : '—';
+  const userList = Array.isArray(users) ? users : (users as any)?.users ?? [];
+  const extraAssignees = (ticket.assignees ?? [])
+    .filter((a: any) => a.user?.id !== ticket.assignedToId)
+    .map((a: any) => ({ userId: a.user?.id, name: a.user?.name }));
+
+  const assigneeSelect = (
+    <SearchableSelect
+      aria-label="Change assignee"
+      value={ticket.assignedToId || ''}
+      onChange={(e) => {
+        if (e.target.value === '') { handleUnassignPrimary(); return; }
+        assignMutation.mutate(e.target.value);
+      }}
+      className="w-full"
+      triggerClassName="apex-select w-full !h-10 !rounded-[12px] !text-[14px]"
+    >
+      <option value="">{ticket.assignedToId ? 'Unassign' : 'Unassigned'}</option>
+      {userList.map((u: any) => (
+        <option key={u.id} value={u.id}>{u.name} — {formatRole(u.role)}</option>
+      ))}
+    </SearchableSelect>
+  );
+
+  const detailCells: DetailCell[] = [
+    {
+      key: 'assigned', label: '', value: null,
+      render: (
+        <AssigneeCell
+          label={assigneeLabelFor(ticket.type)}
+          primary={ticket.assignedTo ? { userId: ticket.assignedTo.id ?? ticket.assignedToId, name: ticket.assignedTo.name } : null}
+          extras={extraAssignees}
+          canEdit={canEdit}
+          onRemovePrimary={handleUnassignPrimary}
+          onRemoveExtra={handleRemoveAssignee}
+          removingPrimary={unassignPrimaryMutation.isPending}
+          removingExtra={removeAssigneeMutation.isPending}
+          changeControl={assigneeSelect}
+        />
+      ),
+    },
+    { key: 'by', label: 'Assigned by', value: ticket.createdBy?.name ?? '—' },
+    { key: 'dept', label: ticket.type !== 'TASK' ? 'Requesting department' : 'Department', value: ticket.department?.name ?? '—' },
+    { key: 'work', label: 'Employee work time', value: ticket.timers ? hm(ticket.timers.employeeWorkSeconds) : '—', active: Boolean(ticket.timers) && ticket.timers.activeClock === 'EMPLOYEE_WORK' },
+    {
+      key: 'created', label: 'Created', value: formatDate(ticket.createdAt),
+      title: `Reported by ${ticket.createdBy?.name ?? 'someone'} · ${formatRelativeTime(ticket.createdAt)}`,
+    },
+    {
+      key: 'due', label: 'Due',
+      value: due ? `${formatDate(due)}, ${due.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '—',
+      danger: Boolean(due) && overdue,
+    },
+    { key: 'started', label: 'Started', value: ticket.actualStartAt && ticket.status !== 'OPEN' ? shortStamp(ticket.actualStartAt) : '—' },
+    { key: 'est', label: 'Estimated', value: estimateText },
+    overdue
+      ? { key: 'age', label: 'Ticket age', value: lateText(lateMinutes), danger: true, title: ageText ? `Ticket age: ${ageText}` : undefined }
+      : { key: 'age', label: 'Ticket age', value: ageText ?? '—', title: 'Time since work first started, up to completion' },
+    { key: 'timer', label: 'Work timer', value: workTimerStatus(ticket).label },
+    {
+      key: 'reviewer', label: 'Reviewer active', value: ticket.timers ? formatHoursMinutes(ticket.timers.reviewerWorkSeconds) : '—', active: Boolean(ticket.timers) && ticket.timers.activeClock === 'REVIEWER_WORK',
+      title: 'Time a reviewer actively spent reviewing (Start Review to Pause / decision)',
+    },
+    {
+      key: 'turnaround', label: 'Review turnaround', value: ticket.timers ? formatHoursMinutes(ticket.timers.reviewTurnaroundSeconds) : '—',
+      title: 'Wall-clock time in review (the review SLA clock); keeps running while nobody is reviewing',
+    },
+  ];
+
+  // Everything else the old Details / Timing / Task type cards showed, only when it applies.
+  if (ticket.type !== 'TASK' && ticket.targetDepartmentId && targetDepartmentName) {
+    detailCells.push({ key: 'target', label: ticket.type === 'HELP' ? 'Help from department' : 'Target department', value: targetDepartmentName });
+  }
+  if (ticket.project) {
+    detailCells.push({
+      key: 'project', label: 'Project',
+      value: <Link href={`/projects/${ticket.project.id}`} className="text-[var(--accent)] hover:underline">{ticket.project.projectId} — {ticket.project.name}</Link>,
+    });
+  }
+  if (ticket.status !== 'PENDING_APPROVAL') {
+    if (budget) {
+      detailCells.push({ key: 'left', label: 'Time left', value: budget.label, danger: budget.over });
+    } else {
+      // "Time left" only ever means estimate minus work time; the deadline clock gets its own row.
+      if (['OPEN', 'IN_PROGRESS'].includes(ticket.status)) {
+        detailCells.push({ key: 'left', label: 'Time left', value: <span className="font-normal text-[var(--text-secondary)]">No estimate</span> });
+      }
+      if (dueCountdownText(timing)) {
+        detailCells.push({
+          key: 'countdown', label: timing.isOverdue ? 'Overdue' : 'Due in',
+          value: timing.isOverdue ? timing.countdownLabel : dueCountdownText(timing)!.replace(/^Due in /, ''),
+          danger: timing.isOverdue,
+        });
+      }
+    }
+  }
+  if (ticket.scheduleRecurring && ticket.scheduleRecurring !== 'none') {
+    detailCells.push({ key: 'recur', label: 'Recurrence', value: RECURRENCE_LABELS[ticket.scheduleRecurring] ?? ticket.scheduleRecurring });
+    if (ticket.scheduleEndDate) detailCells.push({ key: 'until', label: 'Until', value: new Date(ticket.scheduleEndDate).toLocaleDateString() });
+  } else if (ticket.scheduledFor) {
+    detailCells.push({ key: 'sched', label: 'Scheduled', value: new Date(ticket.scheduledFor).toLocaleString() });
+  }
+  if (ticket.scheduledNote) {
+    detailCells.push({ key: 'note', label: 'Schedule note', value: <span className="font-normal italic">{ticket.scheduledNote}</span> });
+  }
+  if (ticket.scheduledStartAt) {
+    // Planning metadata — the SCHEDULED start, never the actual start.
+    detailCells.push({
+      key: 'sstart', label: 'Scheduled start',
+      value: `${shortStamp(ticket.scheduledStartAt)}${ticket.scheduledEndAt ? ` → ${new Date(ticket.scheduledEndAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`,
+    });
+  }
+  if (ticket.executionDueAt && !ticket.submittedAt && !['DONE', 'CLOSED'].includes(ticket.status)) {
+    detailCells.push({ key: 'exec', label: 'Exec deadline', value: shortStamp(ticket.executionDueAt) });
+  }
+  // The Progress line shows the submit date once Under review is reached.
+  if (ticket.submittedAt && currentIdx < 2) {
+    detailCells.push({ key: 'submitted', label: 'Submitted for review', value: shortStamp(ticket.submittedAt) });
+  }
+  if (ticket.reviewDueAt && ticket.status === 'REVIEW') {
+    detailCells.push({ key: 'rdue', label: 'Review deadline', value: shortStamp(ticket.reviewDueAt) });
+  }
+  if (ticket.actualCompletedAt) {
+    detailCells.push({ key: 'completed', label: 'Completed', value: shortStamp(ticket.actualCompletedAt) });
+  }
+  if (ticket.actualStartAt && ['DONE', 'CLOSED'].includes(ticket.status) && ticket.actualCompletedAt) {
+    const totalMins = Math.max(0, Math.floor((new Date(ticket.actualCompletedAt).getTime() - new Date(ticket.actualStartAt).getTime()) / 60000));
+    if (totalMins > 0) {
+      const vs = ticket.estimatedMinutes
+        ? totalMins <= ticket.estimatedMinutes
+          ? `${ticket.estimatedMinutes - totalMins}m under estimate`
+          : `${totalMins - ticket.estimatedMinutes}m over estimate`
+        : null;
+      detailCells.push({
+        key: 'took', label: 'Took',
+        value: <>{minutesText(totalMins)}{vs && <span className="block text-[12px] font-normal leading-4 text-[var(--text-secondary)]">{vs}</span>}</>,
+      });
+    }
+  }
+  if (ticket.actualStartAt && ticket.status === 'REVIEW' && ticket.submittedAt) {
+    const totalMins = Math.max(0, Math.floor((new Date(ticket.submittedAt).getTime() - new Date(ticket.actualStartAt).getTime()) / 60000));
+    if (totalMins > 0) detailCells.push({ key: 'execTime', label: 'Execution time', value: minutesText(totalMins) });
+  }
+  if (ticket.workBudget && ticket.status === 'IN_PROGRESS' && !ticket.actualCompletedAt) {
+    // Productive assignee time in the current cycle (ledger): breaks, end-day,
+    // overnight, blocked and switched-away time are excluded.
+    const totalMins = budget ? budget.workedMinutes : Math.max(0, Math.floor((ticket.workBudget.workedSeconds ?? 0) / 60));
+    const cycleEstimate = budget ? budget.estimatedMinutes : ticket.workBudget.estimatedMinutes;
+    if (totalMins > 0) {
+      detailCells.push({
+        key: 'spent', label: 'Spent so far',
+        value: (
+          <>
+            {minutesText(totalMins)}
+            {cycleEstimate ? (
+              <span className={cn('block text-[12px] font-normal leading-4', cycleEstimate && totalMins > cycleEstimate ? 'text-[#C25555]' : 'text-[var(--text-secondary)]')}>
+                {budget?.cycle === 'REWORK' ? 'Rework est' : 'Est'}: {cycleEstimate}m
+              </span>
+            ) : null}
+          </>
+        ),
+      });
+    }
+  }
+  if (ticket.updatedAt && ticket.updatedAt !== ticket.createdAt) {
+    detailCells.push({ key: 'updated', label: 'Updated', value: formatRelativeTime(ticket.updatedAt) });
+  }
+
+  const REWORK_HINT = 'Rework returns the ticket to In Progress for the same assignee as a new cycle with its own estimate. The assignee\'s timer resumes when they are working. The same ticket ID is retained.';
+
+  // ── Activity box (also handed to the asset ticket view) ───────────────────
+  const tabIcon = (key: Tab) => {
+    if (key === 'comments') return <MessageCircle size={16} strokeWidth={1.8} aria-hidden="true" />;
+    if (key === 'reviews') return <Star size={16} strokeWidth={1.8} aria-hidden="true" />;
+    if (key === 'history') return <History size={16} strokeWidth={1.8} aria-hidden="true" />;
+    return <Paperclip size={16} strokeWidth={1.8} aria-hidden="true" />;
+  };
+
+  const activityBox = (
+    <Box aria-labelledby="ticket-activity-title">
+      <BoxTitle id="ticket-activity-title">Activity</BoxTitle>
+      <div className="mt-4">
+        <div role="tablist" aria-label="Activity" className="flex flex-wrap gap-x-1 border-b border-[var(--border-primary)]">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === t.key}
+              onClick={() => setActiveTab(t.key)}
+              className={cn(
+                '-mb-px inline-flex h-10 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-[14px] font-semibold transition-colors',
+                activeTab === t.key
+                  ? 'border-[var(--accent)] text-[var(--accent)]'
+                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+              )}
+            >
+              {tabIcon(t.key)}
+              {t.label}
+              {typeof t.count === 'number' && (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-[var(--border-primary)] bg-[var(--surface-card)] px-1.5 text-[12px] font-bold text-[var(--accent)]">
+                  {t.count}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        {/* Comments Tab */}
+        {activeTab === 'comments' && (
+          <div className="mt-3 flex flex-col gap-3">
+            {ticket.comments?.map((c: any) => {
+              const sentBack = c.content?.startsWith('[REJECTED]');
+              return (
+                <div key={c.id} className="flex items-start gap-2.5">
+                  <Avatar name={c.author?.name} tone={sentBack ? 'danger' : 'accent'} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-[14px] font-semibold text-[var(--text-primary)]">{c.author?.name}</span>
+                      {sentBack && <TicketTag>Sent back</TicketTag>}
+                      <span className="text-[12px] leading-4 text-[var(--text-secondary)]">{formatRelativeTime(c.createdAt)}</span>
+                    </div>
+                    <p className="m-0 mt-0.5 text-[14px] leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">{c.content}</p>
+                  </div>
+                </div>
+              );
+            })}
+            {(!ticket.comments || ticket.comments.length === 0) && (
+              <p className="m-0 py-2 text-[14px] text-[var(--text-secondary)]">No comments yet</p>
+            )}
+            {/* Add Comment */}
+            <div className="flex items-center gap-2">
+              <Avatar name={user?.name || 'U'} />
+              <input
+                type="text"
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && submitComment()}
+                placeholder="Add a comment..."
+                aria-label="Add a comment"
+                className={cn(INPUT, 'min-w-0 flex-1')}
+              />
+              <button
+                type="button"
+                onClick={submitComment}
+                disabled={!comment.trim() || addComment.isPending}
+                aria-label="Send comment"
+                title="Send"
+                className={cn(BTN_PRIMARY, 'h-10 w-10 flex-none px-0')}
+              >
+                <Send size={16} strokeWidth={1.8} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* History Tab */}
+        {activeTab === 'history' && (
+          <div className="mt-3 flex flex-col gap-3">
+            {!history ? (
+              <p className="m-0 py-2 text-[14px] text-[var(--text-secondary)]">Loading...</p>
+            ) : history.length === 0 ? (
+              <p className="m-0 py-2 text-[14px] text-[var(--text-secondary)]">No changes recorded yet</p>
+            ) : history.map((h: any) => (
+              <div key={h.id} className="flex items-start gap-2.5">
+                <span aria-hidden="true" className="mt-1.5 h-2 w-2 flex-none rounded-full bg-[var(--accent)]" />
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  {formatHistoryItem(h)}
+                  <p className="m-0 mt-0.5 text-[12px] leading-4 text-[var(--text-secondary)]">{formatRelativeTime(h.changedAt)}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Reviews Tab */}
+        {activeTab === 'reviews' && (
+          <div className="mt-3 flex flex-col gap-3">
+            {(!ticket.reviewCycles || ticket.reviewCycles.length === 0) ? (
+              <p className="m-0 py-2 text-[14px] text-[var(--text-secondary)]">No review cycles yet</p>
+            ) : ticket.reviewCycles.map((cycle: any) => (
+              <div key={cycle.id} className="flex flex-col gap-2.5 rounded-[14px] border border-[var(--border-primary)] bg-[var(--bg-tertiary)] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <b className="text-[14px] text-[var(--text-primary)]">Review cycle {cycle.cycleNo}</b>
+                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] font-semibold text-[var(--text-primary)]">
+                    <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: DECISION_DOT[cycle.decision] ?? '#E6C35C' }} />
+                    {reviewDecisionLabel(cycle.decision)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-1 text-[12px] leading-4 text-[var(--text-secondary)] sm:grid-cols-3">
+                  <span>Started: {formatDate(cycle.reviewStartedAt)}</span>
+                  {cycle.reviewEndedAt && <span>Ended: {formatDate(cycle.reviewEndedAt)}</span>}
+                  {(cycle.decision === 'APPROVED' || cycle.decision === 'REWORK') && (
+                    <span title="Time the reviewer actively spent on this review">Reviewer active: {formatHoursMinutes(cycle.reviewerWorkSeconds)}</span>
+                  )}
+                </div>
+                {(cycle.decision === 'APPROVED' || cycle.feedback || cycle.ratingComment) && (
+                  <div className="flex flex-col gap-2.5 rounded-[14px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-3">
+                    {cycle.decision === 'APPROVED' && (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <span><span className={LABEL_CAPS}>Efficiency</span><span className="mt-1 block"><StarsRead value={cycle.taskEfficiencyRating} /></span></span>
+                        <span><span className={LABEL_CAPS}>Performance</span><span className="mt-1 block"><StarsRead value={cycle.employeePerformanceRating} /></span></span>
+                        <span><span className={LABEL_CAPS}>Attitude</span><span className="mt-1 block"><StarsRead value={cycle.employeeAttitudeRating} /></span></span>
+                      </div>
+                    )}
+                    {cycle.feedback && (
+                      <div>
+                        <span className={LABEL_CAPS}>Feedback</span>
+                        <p className="m-0 mt-0.5 whitespace-pre-wrap text-[14px] leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">{cycle.feedback}</p>
+                      </div>
+                    )}
+                    {cycle.ratingComment && (
+                      <div>
+                        <span className={LABEL_CAPS}>Approval comment</span>
+                        <p className="m-0 mt-0.5 whitespace-pre-wrap text-[14px] leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">{cycle.ratingComment}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Attachments Tab — while in review, the current cycle's proof comes first */}
+        {activeTab === 'attachments' && (
+          <div className="mt-3 flex flex-col gap-4">
+            {ticket.status === 'REVIEW' && (
+              <section aria-labelledby="current-evidence-heading" className="flex flex-col gap-2">
+                <h4 id="current-evidence-heading" className={cn(LABEL_CAPS, 'm-0')}>
+                  Proof of completion{ticket.currentReviewCycle ? ` · review cycle ${ticket.currentReviewCycle.cycleNo}` : ''}
+                </h4>
+                {grouped.currentProof.length > 0 ? (
+                  <div className="flex flex-col gap-2">
+                    {grouped.currentProof.map((att: any, i: number) => (
+                      <AttachmentCard key={att.id} att={att} ticketId={ticket.id} onDelete={attachmentDelete} highlight={i === 0} inlinePreview={i === 0} />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="m-0 text-[14px] text-[var(--text-secondary)]">{NO_CURRENT_PROOF_MESSAGE}</p>
+                )}
+                {grouped.currentFeedback.length > 0 && (
+                  <div className="flex flex-col gap-2 pt-1">
+                    <p className={cn(LABEL_CAPS, 'm-0')}>Review feedback</p>
+                    <div className="grid grid-cols-1 gap-2 2xl:grid-cols-2">
+                      {grouped.currentFeedback.map((att: any) => (
+                        <AttachmentCard key={att.id} att={att} ticketId={ticket.id} onDelete={attachmentDelete} />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+
+            <div
+              role="button"
+              tabIndex={0}
+              className="flex cursor-pointer flex-col items-center gap-1.5 rounded-[14px] border-[1.5px] border-dashed border-[var(--border-primary)] bg-[var(--bg-tertiary)] p-6 text-center text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)]"
+              onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const file = e.dataTransfer.files[0];
+                if (!file) return;
+                if (file.size > 5 * 1024 * 1024) { toast.error('File must be under 5 MB'); return; }
+                uploadMutation.mutate(file);
+              }}
+            >
+              <Upload size={20} strokeWidth={1.8} aria-hidden="true" />
+              <b className="text-[14px] text-[var(--text-primary)]">
+                {uploadMutation.isPending ? 'Uploading...' : 'Drop files or click to upload'}
+              </b>
+              <span className="text-[12px] leading-4">
+                Max 5 MB · Images, PDFs, docs
+                {uploadPurposeFor(ticket, user?.id) === 'REVIEW_FEEDBACK' ? ' · saved as review feedback for this cycle' : ''}
+              </span>
+              <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileChange} />
+            </div>
+
+            {grouped.pendingProof.length > 0 && (
+              <section className="flex flex-col gap-2">
+                <h4 className={cn(LABEL_CAPS, 'm-0')}>Proof for the next submission</h4>
+                <p className="m-0 text-[12px] leading-4 text-[var(--text-secondary)]">Attached to the review and locked when this ticket is submitted for review.</p>
+                <div className="grid grid-cols-1 gap-2 2xl:grid-cols-2">
+                  {grouped.pendingProof.map((att: any) => (
+                    <AttachmentCard key={att.id} att={att} ticketId={ticket.id} onDelete={attachmentDelete} />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {grouped.other.length > 0 && (
+              <section className="flex flex-col gap-2">
+                {ticket.status === 'REVIEW' && <h4 className={cn(LABEL_CAPS, 'm-0')}>Other files</h4>}
+                <div className="grid grid-cols-1 gap-2 2xl:grid-cols-2">
+                  {grouped.other.map((att: any) => (
+                    <AttachmentCard key={att.id} att={att} ticketId={ticket.id} onDelete={attachmentDelete} />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {grouped.previous.length > 0 && (
+              <section aria-labelledby="previous-evidence-heading" className="flex flex-col gap-3">
+                <h4 id="previous-evidence-heading" className={cn(LABEL_CAPS, 'm-0')}>Previous evidence</h4>
+                {grouped.previous.map((group) => (
+                  <div key={group.cycleNo ?? 'legacy'} className="flex flex-col gap-2">
+                    <p className="m-0 text-[12px] font-semibold leading-4 text-[var(--text-secondary)]">
+                      {group.cycleNo ? `Review cycle ${group.cycleNo}` : 'Earlier proof (review cycle not recorded)'}
+                    </p>
+                    <div className="grid grid-cols-1 gap-2 2xl:grid-cols-2">
+                      {group.items.map((att: any) => (
+                        <AttachmentCard key={att.id} att={att} ticketId={ticket.id} onDelete={attachmentDelete} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </section>
+            )}
+
+            {!(ticket.attachments?.length > 0) && (
+              <p className="m-0 text-center text-[14px] text-[var(--text-secondary)]">No attachments yet</p>
+            )}
+          </div>
+        )}
+      </div>
+    </Box>
+  );
+
+  const titleText = (
+    <h1 className="m-0 min-w-0 text-[28px] font-bold leading-9 text-[var(--text-primary)] [overflow-wrap:anywhere]">{ticket.title}</h1>
+  );
+
   return (
-    <div className="max-w-5xl space-y-5">
-      {/* Colored accent bar */}
-      {!isAsset && <div className={`h-1 w-full rounded-full ${
-        ticket?.isOverdue
-          ? ticket?.overdueSeverity === 'red' ? 'bg-red-500'
-            : ticket?.overdueSeverity === 'deep-orange' ? 'bg-orange-600'
-            : 'bg-orange-400'
-          : ticket?.status === 'IN_PROGRESS' ? 'bg-yellow-400'
-          : ticket?.status === 'REVIEW' ? 'bg-purple-400'
-          : ticket?.status === 'DONE' ? 'bg-green-400'
-          : ''
-      }`}
-      style={!ticket?.isOverdue && !['IN_PROGRESS','REVIEW','DONE'].includes(ticket?.status)
-        ? { backgroundColor: 'var(--border-secondary)' }
-        : undefined}
-      />}
+    <div className="apex-tickets apex-green-section w-full min-w-0 space-y-6">
+      {/* In-app confirm pop-up (delete, close, unassign, remove, delete attachment) */}
+      {dialog}
 
       {/* Review-start gate: Start Review, View Only or Go Back. Opening the page started nothing. */}
       {showReviewGate && (
@@ -1247,7 +1554,7 @@ export default function TicketDetailPage() {
         />
       )}
 
-      {/* POC Upload Modal */}
+      {/* Submit for review (proof upload) */}
       {showPocModal && (
         <PocUploadModal
           ticketId={ticket.id}
@@ -1258,1197 +1565,469 @@ export default function TicketDetailPage() {
         />
       )}
 
-      {/* Edit Modal */}
+      {/* Edit ticket */}
       {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="apex-card rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4">
-            <h3 className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>Edit Ticket</h3>
-            <div className="space-y-3">
-              <div>
-                <label className="apex-label">Title</label>
-                <input
-                  type="text"
-                  value={editForm.title}
-                  onChange={(e) => setEditForm((f: any) => ({ ...f, title: e.target.value }))}
-                  className="apex-input"
-                />
-              </div>
-              <div>
-                <label className="apex-label">Description</label>
-                <textarea
-                  value={editForm.description}
-                  onChange={(e) => setEditForm((f: any) => ({ ...f, description: e.target.value }))}
-                  className="apex-input resize-none"
-                  rows={3}
-                />
-              </div>
-              {/* Type (Task / Query / Help) is fixed at creation; it decides the workflow. */}
-              <div>
-                <label className="apex-label">Priority</label>
-                <select value={editForm.priority} onChange={(e) => setEditForm((f: any) => ({ ...f, priority: e.target.value }))} className="apex-select w-full">
-                  {['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map((p) => <option key={p} value={p}>{p}</option>)}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="apex-label">Due Date</label>
-                  <input type="date" value={editForm.dueDate} onChange={(e) => setEditForm((f: any) => ({ ...f, dueDate: e.target.value }))} className="apex-input" />
-                </div>
-                <div>
-                  <label className="apex-label">Est. Minutes</label>
-                  <input type="number" min="1" step="1" value={editForm.estimatedMinutes} onChange={(e) => setEditForm((f: any) => ({ ...f, estimatedMinutes: e.target.value }))} className="apex-input" placeholder="e.g. 60 for 1 hour" />
-                </div>
-              </div>
-            </div>
-            <div className="flex gap-3 pt-2">
+        <Popup
+          title="Edit ticket"
+          icon={<Edit2 size={20} strokeWidth={1.8} />}
+          onClose={() => setEditing(false)}
+          maxWidth={520}
+          footer={(
+            <>
+              <button type="button" onClick={() => setEditing(false)} className={cn(BTN_OUTLINE, BTN_MD)}>Cancel</button>
               <button
+                type="button"
                 onClick={() => editMutation.mutate(buildTicketEditPayload(editForm))}
                 disabled={editMutation.isPending || !editForm.title?.trim()}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 rounded-lg text-sm disabled:opacity-50 transition-colors"
+                className={cn(BTN_PRIMARY, BTN_MD)}
               >
-                {editMutation.isPending ? 'Saving…' : 'Save Changes'}
+                {editMutation.isPending ? 'Saving…' : 'Save changes'}
               </button>
-              <button
-                onClick={() => setEditing(false)}
-                className="flex-1 py-2.5 rounded-lg text-sm transition-colors border"
-                style={{
-                  borderColor: 'var(--border-primary)',
-                  color: 'var(--text-secondary)',
-                  backgroundColor: 'var(--surface-card)',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
-                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-card)')}
-              >
-                Cancel
-              </button>
-            </div>
+            </>
+          )}
+        >
+          <label className="block">
+            <span className={FIELD_LABEL}>Title</span>
+            <input
+              type="text"
+              value={editForm.title}
+              onChange={(e) => setEditForm((f: any) => ({ ...f, title: e.target.value }))}
+              className={INPUT}
+            />
+          </label>
+          <label className="block">
+            <span className={FIELD_LABEL}>Description</span>
+            <textarea
+              value={editForm.description}
+              onChange={(e) => setEditForm((f: any) => ({ ...f, description: e.target.value }))}
+              className={TEXTAREA}
+              rows={3}
+            />
+          </label>
+          {/* Type (Task / Query / Help) is fixed at creation; it decides the workflow. */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <label className="block min-w-0">
+              <span className={FIELD_LABEL}>Priority</span>
+              <Select value={editForm.priority} onChange={(e) => setEditForm((f: any) => ({ ...f, priority: e.target.value }))} className="w-full" triggerClassName="apex-select w-full !h-10 !rounded-[12px] !text-[14px]">
+                {['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map((p) => <option key={p} value={p}>{p.charAt(0) + p.slice(1).toLowerCase()}</option>)}
+              </Select>
+            </label>
+            <label className="block min-w-0">
+              <span className={FIELD_LABEL}>Due date</span>
+              <input type="date" value={editForm.dueDate} onChange={(e) => setEditForm((f: any) => ({ ...f, dueDate: e.target.value }))} className={INPUT} />
+            </label>
+            <label className="block min-w-0">
+              <span className={FIELD_LABEL}>Estimate (min)</span>
+              <input type="number" min="1" step="1" value={editForm.estimatedMinutes} onChange={(e) => setEditForm((f: any) => ({ ...f, estimatedMinutes: e.target.value }))} className={INPUT} placeholder="e.g. 60 for 1 hour" />
+            </label>
           </div>
-        </div>
+        </Popup>
       )}
 
-      {/* Block Modal */}
+      {/* Block ticket */}
       {showBlockModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="apex-card rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4">
-            <div className="flex items-center gap-2">
-              <Ban size={18} className="text-amber-600" />
-              <h3 className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>Block Ticket</h3>
-            </div>
-            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-              Blocking pauses work on this ticket. Add a clear reason so the assignee knows what to resolve.
-            </p>
-            <div>
-              <label className="apex-label">Blocker reason</label>
-              <textarea
-                value={blockReason}
-                onChange={(e) => setBlockReason(e.target.value)}
-                className="apex-input resize-none"
-                rows={3}
-                placeholder="e.g. Waiting on vendor approval"
-                autoFocus
-              />
-              <p className="text-xs mt-1" style={{ color: 'var(--text-tertiary)' }}>Minimum 3 characters.</p>
-            </div>
-            <div className="flex gap-3 pt-1">
+        <Popup
+          title="Block ticket"
+          icon={<Ban size={20} strokeWidth={1.8} />}
+          onClose={() => { setShowBlockModal(false); setBlockReason(''); }}
+          maxWidth={460}
+          footer={(
+            <>
+              <button type="button" onClick={() => { setShowBlockModal(false); setBlockReason(''); }} className={cn(BTN_OUTLINE, BTN_MD)}>Cancel</button>
               <button
+                type="button"
                 onClick={() => blockMutation.mutate()}
                 disabled={blockMutation.isPending || blockReason.trim().length < 3}
-                className="flex-1 bg-amber-600 hover:bg-amber-700 text-white font-medium py-2.5 rounded-lg text-sm disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+                className={cn(BTN_PRIMARY, BTN_MD)}
               >
-                {blockMutation.isPending ? <><Loader2 size={14} className="animate-spin" /> Blocking…</> : <><Ban size={14} /> Block ticket</>}
+                {blockMutation.isPending ? <><Loader2 size={16} className="animate-spin" /> Blocking…</> : <><Ban size={16} strokeWidth={1.8} /> Block ticket</>}
               </button>
-              <button
-                onClick={() => { setShowBlockModal(false); setBlockReason(''); }}
-                className="flex-1 py-2.5 rounded-lg text-sm transition-colors border"
-                style={{
-                  borderColor: 'var(--border-primary)',
-                  color: 'var(--text-secondary)',
-                  backgroundColor: 'var(--surface-card)',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
-                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-card)')}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
+            </>
+          )}
+        >
+          <label className="block">
+            <span className={FIELD_LABEL}>What is blocking it? *</span>
+            <textarea
+              value={blockReason}
+              onChange={(e) => setBlockReason(e.target.value)}
+              className={TEXTAREA}
+              rows={3}
+              placeholder="e.g. Waiting on vendor approval"
+              autoFocus
+            />
+            <span className="mt-1 block text-[12px] leading-4 text-[var(--text-secondary)]">Minimum 3 characters.</span>
+          </label>
+        </Popup>
       )}
 
-
-      {!isAsset && (<>
-      {/* Header */}
-      <div className="flex items-start gap-3">
-        {/* min-w-0: lets a long title wrap on a phone instead of pushing the
-            action buttons past the screen edge (Phase 6E). */}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+      {/* Title row: title, ID (copy), type, priority; Block / Edit / Delete at the right end */}
+      {isAsset ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {titleText}
+          <span className="flex flex-wrap items-center gap-2">
             <CopyableId ticketId={ticket.ticketId} />
-            {/* User-facing classification is Department + Request Type. The old internal
-                Category enum is intentionally not shown (it's a legacy backend-only field). */}
-            {ticket.department && (
-              <span
-                className="text-xs px-2 py-0.5 rounded font-medium flex items-center gap-1"
-                style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent-text)' }}
-              >
-                <Building2 size={11} />
-                {ticket.department.name}
-              </span>
-            )}
-            {/* Request type — deliberately stronger than the other header chips (bigger
-                text, bold, real border) so a QUERY/HELP ticket never reads as an
-                ordinary TASK at a glance. */}
-            <span className={cn('text-sm font-extrabold tracking-wide px-3 py-1 rounded-md border-2', requestTypeBadge(ticket.type).cls)}>
-              {requestTypeBadge(ticket.type).label}
+            <TicketTag>
+              {assetTicket?.kind ? `Asset request · ${ASSET_KIND_LABEL[assetTicket.kind] ?? assetTicket.kindLabel}` : ticketTypeLabel(ticket.type)}
+            </TicketTag>
+            <TicketPriority priority={ticket.priority} />
+          </span>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            {titleText}
+            <span className="flex flex-wrap items-center gap-2">
+              <CopyableId ticketId={ticket.ticketId} />
+              <TicketTag>{ticketTypeLabel(ticket.type)}</TicketTag>
+              <TicketPriority priority={ticket.priority} />
+              {ticket.reworkLabel && <TicketTag>{ticket.reworkLabel}</TicketTag>}
             </span>
-            <span className={cn('text-xs px-2 py-0.5 rounded font-medium', PRIORITY_COLORS[ticket.priority])}>
-              {PRIORITY_LABELS[ticket.priority] ?? ticket.priority}
-            </span>
-            <span className={cn('text-xs px-2 py-1 rounded-lg font-medium', vis.badgeClass)}>
-              {vis.badgeText}
-            </span>
-            {ticket.isOverdue && (
-              <span className="flex items-center gap-0.5 text-[10px] font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded">
-                <AlertTriangle size={9} /> OVERDUE
-              </span>
-            )}
-            {ticket.reworkLabel && (
-              <span className="text-xs px-2 py-0.5 rounded font-medium bg-red-100 text-red-700">
-                {ticket.reworkLabel}
-              </span>
-            )}
           </div>
-          <h2 className="text-xl font-bold [overflow-wrap:anywhere]" style={{ color: 'var(--text-primary)' }}>{ticket.title}</h2>
-          <TimingHeaderSummary ticket={ticket} />
-          <p className="text-xs mt-1" style={{ color: 'var(--text-tertiary)' }}>
-            Reported by {ticket.createdBy?.name} · {formatRelativeTime(ticket.createdAt)}
-          </p>
-          {ticket.timers && (
-            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-xs font-medium text-slate-600">
-              <span className="flex items-center gap-1" title="Time since work first started, up to completion"><Clock size={12} /> Ticket age: {Math.floor(ticket.timers.totalTicketSeconds / 3600)}h {Math.floor((ticket.timers.totalTicketSeconds % 3600) / 60)}m</span>
-              <span className={cn("flex items-center gap-1", ticket.timers.activeClock === 'EMPLOYEE_WORK' && 'text-blue-600')}><User size={12} /> Employee Work Time: {Math.floor(ticket.timers.employeeWorkSeconds / 3600)}h {Math.floor((ticket.timers.employeeWorkSeconds % 3600) / 60)}m</span>
-              <span className={cn("flex items-center gap-1", ticket.timers.activeClock === 'REVIEWER_WORK' && 'text-purple-600')} title="Time a reviewer actively spent reviewing (Start Review to Pause / decision)"><CheckCircle size={12} /> Reviewer active: {formatHoursMinutes(ticket.timers.reviewerWorkSeconds)}</span>
-              <span className="flex items-center gap-1" title="Wall-clock time in review (the review SLA clock); keeps running while nobody is reviewing"><Clock size={12} /> Review turnaround: {formatHoursMinutes(ticket.timers.reviewTurnaroundSeconds)}</span>
+          {((canToggleBlock && !ticket.isBlocked && !isDone) || canEdit || canDelete) && (
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              {canToggleBlock && !ticket.isBlocked && !isDone && (
+                <button type="button" onClick={() => { setBlockReason(''); setShowBlockModal(true); }} className={cn(BTN_OUTLINE, BTN_SM)} title="Block ticket">
+                  <Ban size={16} strokeWidth={1.8} /> Block
+                </button>
+              )}
+              {canEdit && (
+                <button type="button" onClick={openEdit} className={cn(BTN_OUTLINE, BTN_SM)} title="Edit ticket">
+                  <Edit2 size={16} strokeWidth={1.8} /> Edit
+                </button>
+              )}
+              {canDelete && (
+                <button type="button" onClick={handleDeleteTicket} disabled={deleteTicket.isPending} className={cn(BTN_DANGER, BTN_SM)} title="Delete ticket">
+                  <Trash2 size={16} strokeWidth={1.8} /> Delete
+                </button>
+              )}
             </div>
           )}
         </div>
-        {canToggleBlock && !ticket.isBlocked && !isDone && (
-          <button
-            onClick={() => { setBlockReason(''); setShowBlockModal(true); }}
-            className="p-2 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
-            title="Block ticket"
-          >
-            <Ban size={16} />
-          </button>
-        )}
-        {canEdit && (
-          <button
-            onClick={() => {
-              setEditForm({
-                title: ticket.title,
-                description: ticket.description ?? '',
-                priority: ticket.priority,
-                dueDate: ticket.dueDate ? new Date(ticket.dueDate).toISOString().split('T')[0] : '',
-                estimatedMinutes: ticket.estimatedMinutes ? String(ticket.estimatedMinutes) : '',
-              });
-              setEditing(true);
-            }}
-            className="p-2 text-slate-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg transition-colors"
-            title="Edit ticket"
-          >
-            <Edit2 size={16} />
-          </button>
-        )}
-        {canDelete && (
-          <button
-            onClick={() => { if (confirm('Delete this ticket? This cannot be undone.')) deleteTicket.mutate(); }}
-            className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-            title="Delete ticket"
-          >
-            <Trash2 size={16} />
-          </button>
-        )}
-      </div>
+      )}
 
-      {/* Blocked Banner */}
-      {ticket.isBlocked && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-4">
-          <div className="flex items-start justify-between gap-3 flex-wrap">
-            <div className="flex items-start gap-2.5">
-              <Ban size={18} className="text-red-600 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-sm font-semibold text-red-800">This ticket is blocked</p>
-                {ticket.blockedReason && (
-                  <p className="text-sm text-red-700 mt-1 whitespace-pre-wrap">{ticket.blockedReason}</p>
-                )}
-                <p className="text-xs text-red-500 mt-1.5">
-                  {ticket.blockedById && <>Blocked by {resolveUserName(ticket.blockedById)}</>}
-                  {ticket.blockedById && ticket.blockedAt && ' · '}
-                  {ticket.blockedAt && <>{formatDate(ticket.blockedAt)}</>}
-                </p>
-              </div>
-            </div>
-            {canToggleBlock && (
-              <button
-                onClick={() => unblockMutation.mutate()}
-                disabled={unblockMutation.isPending}
-                className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-red-100 text-red-700 text-sm font-medium rounded-lg border border-red-200 transition-colors disabled:opacity-50"
-              >
-                {unblockMutation.isPending
-                  ? <><Loader2 size={14} className="animate-spin" /> Unblocking…</>
-                  : <><Unlock size={14} /> Unblock ticket</>}
+      {isAsset ? (
+        /* Asset request (Help tickets to HR): the asset view draws the whole body and places Activity. */
+        <AssetTicketView ticket={ticket} data={assetTicket!} activity={activityBox} />
+      ) : (<>
+        {/* Blocked */}
+        {ticket.isBlocked && (
+          <Banner
+            tone="danger"
+            icon={<Ban size={16} strokeWidth={1.8} />}
+            action={canToggleBlock ? (
+              <button type="button" onClick={() => unblockMutation.mutate()} disabled={unblockMutation.isPending} className={cn(BTN_OUTLINE, BTN_SM)}>
+                {unblockMutation.isPending ? <><Loader2 size={16} className="animate-spin" /> Unblocking…</> : 'Unblock'}
               </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Self-assigned worker awaiting hierarchy review — cannot self-approve */}
-      {isSelfWorkerAwaitingReview && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-          <p className="text-sm font-semibold text-amber-800">
-            This ticket requires approval from your reporting hierarchy.
-          </p>
-          <p className="text-xs text-amber-700 mt-1">
-            You have submitted this self-assigned work for review. You cannot approve, reject, or rate your own ticket — your Team Lead, Manager, or Admin will review it.
-          </p>
-        </div>
-      )}
-
-      {/* Pending Approval Banner */}
-      {ticket.status === 'PENDING_APPROVAL' && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-          <div className="flex items-center gap-2 mb-3">
-            <Clock size={18} className="text-amber-600" />
-            <p className="text-sm font-semibold text-amber-800">
-              This task requires approval before it can become active.
-            </p>
-          </div>
-          {ticket.approverId === user?.id ? (
-            rejectMode ? (
-              <div className="space-y-2">
-                <input
-                  type="text"
-                  value={rejectComment}
-                  onChange={(e) => setRejectComment(e.target.value)}
-                  placeholder="Reason for rejection..."
-                  className="apex-input"
-                />
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => rejectCreationMutation.mutate()}
-                    disabled={!rejectComment.trim() || rejectCreationMutation.isPending}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-lg disabled:opacity-40 transition-colors"
-                  >
-                    <XCircle size={14} /> Confirm Reject
-                  </button>
-                  <button
-                    onClick={() => { setRejectMode(false); setRejectComment(''); }}
-                    className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex gap-2">
-                <button
-                  onClick={() => approveCreationMutation.mutate()}
-                  disabled={approveCreationMutation.isPending}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg disabled:opacity-40 transition-colors"
-                >
-                  <CheckCircle size={14} /> Approve Task
-                </button>
-                <button
-                  onClick={() => setRejectMode(true)}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 text-sm font-medium rounded-lg border border-red-200 transition-colors"
-                >
-                  <XCircle size={14} /> Reject Task
-                </button>
-              </div>
-            )
-          ) : (
-            <p className="text-xs text-amber-700 mt-1">
-              Waiting for {resolveUserName(ticket.approverId)} to approve.
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* Withdraw Submission — only the ticket's own assignee, only while in REVIEW */}
-      {review.canWithdraw && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border p-3" style={{ borderColor: 'var(--border-primary)' }}>
-          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-            Submitted for review. Withdraw it to keep working; this is not counted as rework.
-          </p>
-          <button
-            type="button"
-            onClick={() => withdrawMutation.mutate()}
-            disabled={reviewActionPending}
-            aria-busy={withdrawMutation.isPending}
-            className="text-sm font-medium px-3 py-1.5 rounded-lg border disabled:opacity-50"
-            style={{ borderColor: 'var(--border-primary)', color: 'var(--text-primary)' }}
+            ) : undefined}
           >
-            {withdrawMutation.isPending ? 'Withdrawing…' : 'Withdraw Submission'}
-          </button>
-        </div>
-      )}
+            <b>Blocked</b>
+            {ticket.blockedReason && <> · <span className="whitespace-pre-wrap">{ticket.blockedReason}</span></>}
+            {(ticket.blockedById || ticket.blockedAt) && (
+              <span className="block text-[12px] leading-4">
+                {ticket.blockedById && <>Blocked by {resolveUserName(ticket.blockedById)}</>}
+                {ticket.blockedById && ticket.blockedAt && ' · '}
+                {ticket.blockedAt && <>{formatDate(ticket.blockedAt)}</>}
+              </span>
+            )}
+          </Banner>
+        )}
 
-      {/* Approvals Banner */}
-      {canApprove && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-          <p className="text-sm font-semibold text-amber-800 mb-3">
-            {isSelfAssigned
-              ? 'This self-assigned ticket is awaiting your review — approve (comment only) or send back'
-              : 'This ticket is awaiting review — approve or send back'}
-          </p>
-          {/* Reviewer active-work clock: explicit start/pause, shown running only from the ledger */}
-          <div className="flex flex-wrap items-center gap-2 mb-3" role="group" aria-label="Review timer">
-            <span className="text-xs" style={{ color: 'var(--text-secondary)' }} aria-live="polite">
-              {review.reviewRunningForViewer ? 'Your review timer is running.' : 'Your review timer is paused.'}
+        {/* Self-assigned worker awaiting hierarchy review — cannot self-approve */}
+        {isSelfWorkerAwaitingReview && (
+          <Banner tone="warning" icon={<ClipboardCheck size={16} strokeWidth={1.8} />}>
+            <b className="font-semibold">This ticket requires approval from your reporting hierarchy.</b>
+            <span className="block text-[12px] leading-4">
+              You have submitted this self-assigned work for review. You cannot approve, reject, or rate your own ticket — your Team Lead, Manager, or Admin will review it.
             </span>
-            {review.canPauseReview ? (
-              <button
-                type="button"
-                onClick={() => pauseReviewMutation.mutate()}
-                disabled={reviewActionPending}
-                aria-busy={pauseReviewMutation.isPending}
-                className="text-xs font-medium px-3 py-1.5 rounded-lg border border-amber-300 text-amber-800 disabled:opacity-50"
-              >
-                {pauseReviewMutation.isPending ? 'Pausing…' : 'Pause Review'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                // Where a started review is required, reopen the prompt so the
-                // reviewer sees which ticket the start will pause.
-                onClick={() => (review.needsReviewStart ? setViewOnly(false) : startReviewMutation.mutate())}
-                disabled={!review.canStartReview || reviewActionPending}
-                title={review.disabledReason ?? undefined}
-                aria-busy={startReviewMutation.isPending}
-                className="text-xs font-medium px-3 py-1.5 rounded-lg bg-amber-600 text-white disabled:opacity-50"
-              >
-                {startReviewMutation.isPending ? 'Starting…' : 'Start Review'}
-              </button>
-            )}
-          </div>
-          {review.decisionBlockedReason && (
-            <p className="text-xs text-amber-800 mb-2" role="note">
-              {viewOnly ? 'View Only. ' : ''}{review.decisionBlockedReason}
-            </p>
-          )}
-          {rejectMode ? (
-            <div className="space-y-2">
-              <input
-                type="text"
-                value={rejectComment}
-                onChange={(e) => setRejectComment(e.target.value)}
-                placeholder="Reason for rejection..."
-                className="apex-input"
-              />
-              <input
-                type="number"
-                min={0.25}
-                step={0.25}
-                value={reworkEstimateHours}
-                onChange={(e) => setReworkEstimateHours(e.target.value)}
-                placeholder="Rework estimate in hours (optional)"
-                className="apex-input"
-              />
-              <div className="flex gap-2">
-                <button
-                  onClick={() => rejectMutation.mutate()}
-                  disabled={!rejectComment.trim() || reviewActionPending || !review.canDecide}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-lg disabled:opacity-40 transition-colors"
-                >
-                  <XCircle size={14} /> Confirm Reject
-                </button>
-                <button
-                  onClick={() => { setRejectMode(false); setRejectComment(''); setReworkEstimateHours(''); }}
-                  className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-                >
-                  Cancel
-                </button>
+          </Banner>
+        )}
+
+        {/* Pending approval: the named approver decides; everyone else sees one line */}
+        {ticket.status === 'PENDING_APPROVAL' && (
+          ticket.approverId === user?.id ? (
+            <Box aria-labelledby="pending-approval-title">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <BoxTitle id="pending-approval-title">{rejectMode ? 'Reject task' : 'Pending approval'}</BoxTitle>
+                {!rejectMode && <TicketStatus status="PENDING_APPROVAL" />}
               </div>
-            </div>
-          ) : (
-            <div className="space-y-4 mt-4">
-              {ratingsAllowed ? (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">Task Efficiency</label>
-                    <div className="flex gap-1">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <button key={s} onClick={() => setTaskEfficiencyRating(s)} className={s <= taskEfficiencyRating ? 'text-amber-500' : 'text-slate-300'}>
-                          <Star size={20} fill={s <= taskEfficiencyRating ? 'currentColor' : 'none'} />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">Employee Performance</label>
-                    <div className="flex gap-1">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <button key={s} onClick={() => setEmployeePerformanceRating(s)} className={s <= employeePerformanceRating ? 'text-amber-500' : 'text-slate-300'}>
-                          <Star size={20} fill={s <= employeePerformanceRating ? 'currentColor' : 'none'} />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">Employee Attitude</label>
-                    <div className="flex gap-1">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <button key={s} onClick={() => setEmployeeAttitudeRating(s)} className={s <= employeeAttitudeRating ? 'text-amber-500' : 'text-slate-300'}>
-                          <Star size={20} fill={s <= employeeAttitudeRating ? 'currentColor' : 'none'} />
-                        </button>
-                      ))}
-                    </div>
+              {rejectMode ? (
+                <div className="mt-4 flex flex-col gap-3.5">
+                  <label className="block">
+                    <span className={FIELD_LABEL}>Reason *</span>
+                    <input
+                      type="text"
+                      value={rejectComment}
+                      onChange={(e) => setRejectComment(e.target.value)}
+                      placeholder="Reason for rejection..."
+                      className={INPUT}
+                    />
+                  </label>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button type="button" onClick={() => { setRejectMode(false); setRejectComment(''); }} className={cn(BTN_OUTLINE, BTN_MD)}>Cancel</button>
+                    <button
+                      type="button"
+                      onClick={() => rejectCreationMutation.mutate()}
+                      disabled={!rejectComment.trim() || rejectCreationMutation.isPending}
+                      className={cn(BTN_DANGER, BTN_MD)}
+                    >
+                      Reject
+                    </button>
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-slate-500">
-                  Self-assigned work is approved comment-only — no ratings are recorded.
+                <div className="mt-4 flex flex-col gap-3">
+                  <p className="m-0 text-[14px] leading-5 text-[var(--text-secondary)]">This task requires approval before it can become active.</p>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button type="button" onClick={() => setRejectMode(true)} className={cn(BTN_DANGER, BTN_MD)}>Reject</button>
+                    <button
+                      type="button"
+                      onClick={() => approveCreationMutation.mutate()}
+                      disabled={approveCreationMutation.isPending}
+                      className={cn(BTN_PRIMARY, BTN_MD)}
+                    >
+                      <Check size={16} strokeWidth={1.8} /> Approve
+                    </button>
+                  </div>
+                </div>
+              )}
+            </Box>
+          ) : (
+            <Banner tone="warning" icon={<Clock size={16} strokeWidth={1.8} />}>
+              This task requires approval before it can become active. Waiting for <b>{resolveUserName(ticket.approverId)}</b> to approve.
+            </Banner>
+          )
+        )}
+
+        {/* Waiting for review — only the ticket's own assignee, only while in REVIEW */}
+        {review.canWithdraw && (
+          <Box className="flex flex-wrap items-center justify-between gap-3 !py-3.5">
+            <span className="min-w-0">
+              <b className="block text-[14px] text-[var(--text-primary)]">Waiting for review</b>
+              {ticket.submittedAt && (
+                <span className="block text-[12px] leading-4 text-[var(--text-secondary)]">Submitted {formatRelativeTime(ticket.submittedAt)}</span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => withdrawMutation.mutate()}
+              disabled={reviewActionPending}
+              aria-busy={withdrawMutation.isPending}
+              title="Withdraw it to keep working; this is not counted as rework."
+              className={cn(BTN_OUTLINE, BTN_SM)}
+            >
+              {withdrawMutation.isPending ? 'Withdrawing…' : 'Withdraw submission'}
+            </button>
+          </Box>
+        )}
+
+        {/* Review (reviewer) */}
+        {canApprove && (
+          <Box aria-labelledby="review-box-title">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <BoxTitle id="review-box-title">{rejectMode ? 'Review · send back' : 'Review'}</BoxTitle>
+              {/* Reviewer active-work clock: explicit start/pause, shown running only from the ledger */}
+              <div role="group" aria-label="Review timer">
+                {review.canPauseReview ? (
+                  <button
+                    type="button"
+                    onClick={() => pauseReviewMutation.mutate()}
+                    disabled={reviewActionPending}
+                    aria-busy={pauseReviewMutation.isPending}
+                    className={cn(BTN_OUTLINE, BTN_SM)}
+                  >
+                    <Pause size={16} strokeWidth={1.8} /> {pauseReviewMutation.isPending ? 'Pausing…' : 'Pause review'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    // Where a started review is required, reopen the prompt so the
+                    // reviewer sees which ticket the start will pause.
+                    onClick={() => (review.needsReviewStart ? setViewOnly(false) : startReviewMutation.mutate())}
+                    disabled={!review.canStartReview || reviewActionPending}
+                    title={review.disabledReason ?? undefined}
+                    aria-busy={startReviewMutation.isPending}
+                    className={cn(BTN_PRIMARY, BTN_SM)}
+                  >
+                    <Play size={16} strokeWidth={1.8} /> {startReviewMutation.isPending ? 'Starting…' : 'Start review'}
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="mt-4 flex flex-col gap-3.5">
+              <p className="m-0 text-[12px] leading-4 text-[var(--text-secondary)]" aria-live="polite">
+                {review.reviewRunningForViewer ? 'Your review timer is running.' : 'Your review timer is paused.'}
+                {' '}{isSelfAssigned ? 'This self-assigned ticket is awaiting your review — approve (comment only) or send back.' : 'This ticket is awaiting review — approve or send back.'}
+              </p>
+              {review.decisionBlockedReason && (
+                <p className="m-0 text-[14px] leading-5 text-[var(--text-primary)]" role="note">
+                  {viewOnly ? 'View Only. ' : ''}{review.decisionBlockedReason}
                 </p>
               )}
-              <input
-                type="text"
-                value={ratingComment}
-                onChange={(e) => setRatingComment(e.target.value)}
-                placeholder="Optional comment on approval..."
-                className="apex-input"
-              />
-              <div className="flex gap-2">
-                <button
-                  onClick={() => approveMutation.mutate()}
-                  title={review.decisionBlockedReason ?? undefined}
-                  disabled={reviewActionPending || !review.canDecide || (ratingsAllowed && (!taskEfficiencyRating || !employeePerformanceRating || !employeeAttitudeRating))}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg disabled:opacity-40 transition-colors"
-                >
-                  <CheckCircle size={14} /> {isSelfAssigned ? 'Approve & Complete' : 'Approve Task'}
-                </button>
-                <button
-                  onClick={() => setRejectMode(true)}
-                  disabled={reviewActionPending || !review.canDecide}
-                  title={review.decisionBlockedReason ?? undefined}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 text-sm font-medium rounded-lg border border-red-200 transition-colors disabled:opacity-40"
-                >
-                  <XCircle size={14} /> Send Back for Rework
-                </button>
-              </div>
-              <p className="text-xs text-slate-500">Rework returns the ticket to In Progress for the same assignee as a new cycle with its own estimate. The assignee's timer resumes when they are working. The same ticket ID is retained.</p>
-            </div>
-          )}
-        </div>
-      )}
-
-      </>)}
-
-      <div className={isAsset ? 'space-y-4' : 'grid grid-cols-1 lg:grid-cols-3 gap-5'}>
-        {/* Main Content */}
-        <div className={isAsset ? 'space-y-4' : 'lg:col-span-2 space-y-4'}>
-          {/* Description (an asset ticket shows it in its own view) */}
-          {!isAsset && ticket.description && (
-            <div className="apex-card p-5">
-              <h3 className="font-semibold text-sm mb-3" style={{ color: 'var(--text-secondary)' }}>Description</h3>
-              <p className="text-sm whitespace-pre-wrap break-words leading-relaxed" style={{ color: 'var(--text-secondary)' }}><LinkifiedText text={ticket.description} /></p>
-            </div>
-          )}
-
-          {/* Asset request (Help tickets to HR) */}
-          {isAsset && <AssetTicketView ticket={ticket} data={assetTicket!} />}
-
-          {/* Tabs */}
-          <div className="apex-card">
-            {/* Tab Header */}
-            <div className="flex border-b overflow-x-auto" style={{ borderColor: 'var(--border-subtle)' }}>
-              {tabs.map((t) => (
-                <button
-                  key={t.key}
-                  onClick={() => setActiveTab(t.key)}
-                  className={cn(
-                    'flex items-center gap-1.5 px-4 py-3 text-sm font-medium transition-colors border-b-2 -mb-px whitespace-nowrap',
-                    activeTab === t.key
-                      ? 'border-blue-600 text-blue-600'
-                      : 'border-transparent hover:text-slate-700',
-                  )}
-                  style={activeTab !== t.key ? { color: 'var(--text-secondary)' } : undefined}
-                >
-                  {t.key === 'history' && <History size={13} />}
-                  {t.key === 'reviews' && <CheckCircle size={13} />}
-                  {t.key === 'attachments' && <Paperclip size={13} />}
-                  {t.label}
-                  {typeof t.count === 'number' && (
-                    <span
-                      className="text-xs px-1.5 py-0.5 rounded-full"
-                      style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-tertiary)' }}
+              {rejectMode ? (
+                <>
+                  <label className="block">
+                    <span className={FIELD_LABEL}>Reason *</span>
+                    <textarea
+                      value={rejectComment}
+                      onChange={(e) => setRejectComment(e.target.value)}
+                      placeholder="Reason for rejection..."
+                      className={TEXTAREA}
+                      rows={3}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className={FIELD_LABEL}>Rework estimate (hours)</span>
+                    <input
+                      type="number"
+                      min={0.25}
+                      step={0.25}
+                      value={reworkEstimateHours}
+                      onChange={(e) => setReworkEstimateHours(e.target.value)}
+                      placeholder="Optional"
+                      className={INPUT}
+                    />
+                  </label>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => { setRejectMode(false); setRejectComment(''); setReworkEstimateHours(''); }}
+                      className={cn(BTN_OUTLINE, BTN_MD)}
                     >
-                      {t.count}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-
-            {/* Comments Tab */}
-            {activeTab === 'comments' && (
-              <>
-                <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-                  {ticket.comments?.map((c: any) => (
-                    <div key={c.id} className="px-5 py-4" style={{ borderColor: 'var(--border-subtle)' }}>
-                      <div className="flex items-center gap-2 mb-2">
-                        <div className={cn(
-                          'w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0',
-                          c.content?.startsWith('[REJECTED]') ? 'bg-red-500' : 'bg-blue-600',
-                        )}>
-                          <span className="text-white text-xs font-semibold">{getInitials(c.author?.name)}</span>
-                        </div>
-                        <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{c.author?.name}</span>
-                        <span className="text-xs ml-auto" style={{ color: 'var(--text-tertiary)' }}>{formatRelativeTime(c.createdAt)}</span>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => rejectMutation.mutate()}
+                      disabled={!rejectComment.trim() || reviewActionPending || !review.canDecide}
+                      title={REWORK_HINT}
+                      className={cn(BTN_DANGER, BTN_MD)}
+                    >
+                      Send back
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {ratingsAllowed ? (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div className="min-w-0 rounded-[14px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-3">
+                        <span className={LABEL_CAPS}>Task efficiency</span>
+                        <div className="mt-1.5"><StarsPick value={taskEfficiencyRating} onChange={setTaskEfficiencyRating} label="Task efficiency" /></div>
                       </div>
-                      <p className={cn(
-                        'text-sm ml-9',
-                        c.content?.startsWith('[REJECTED]') ? 'text-red-600 font-medium' : '',
-                      )}
-                      style={!c.content?.startsWith('[REJECTED]') ? { color: 'var(--text-secondary)' } : undefined}
-                      >
-                        {c.content}
-                      </p>
+                      <div className="min-w-0 rounded-[14px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-3">
+                        <span className={LABEL_CAPS}>Employee performance</span>
+                        <div className="mt-1.5"><StarsPick value={employeePerformanceRating} onChange={setEmployeePerformanceRating} label="Employee performance" /></div>
+                      </div>
+                      <div className="min-w-0 rounded-[14px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-3">
+                        <span className={LABEL_CAPS}>Employee attitude</span>
+                        <div className="mt-1.5"><StarsPick value={employeeAttitudeRating} onChange={setEmployeeAttitudeRating} label="Employee attitude" /></div>
+                      </div>
                     </div>
-                  ))}
-                  {(!ticket.comments || ticket.comments.length === 0) && (
-                    <div className="px-5 py-6 text-sm text-center" style={{ color: 'var(--text-tertiary)' }}>No comments yet</div>
+                  ) : (
+                    <p className="m-0 text-[12px] leading-4 text-[var(--text-secondary)]">
+                      Self-assigned work is approved comment-only — no ratings are recorded.
+                    </p>
                   )}
-                </div>
-                {/* Add Comment */}
-                <div className="px-5 py-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <div className="flex gap-3">
-                    <div className="w-7 h-7 bg-blue-600 rounded-full flex items-center justify-center flex-shrink-0">
-                      <span className="text-white text-xs font-semibold">{getInitials(user?.name || 'U')}</span>
-                    </div>
-                    <div className="flex-1 flex gap-2">
-                      <input
-                        type="text"
-                        value={comment}
-                        onChange={(e) => setComment(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && submitComment()}
-                        placeholder="Add a comment..."
-                        className="flex-1 apex-input"
-                      />
-                      <button
-                        onClick={submitComment}
-                        disabled={!comment.trim() || addComment.isPending}
-                        className="p-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors disabled:opacity-40"
-                      >
-                        <Send size={15} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
-
-            {/* History Tab */}
-            {activeTab === 'history' && (
-              <div>
-                {!history ? (
-                  <div className="px-5 py-6 text-sm text-center" style={{ color: 'var(--text-tertiary)' }}>Loading...</div>
-                ) : history.length === 0 ? (
-                  <div className="px-5 py-6 text-sm text-center" style={{ color: 'var(--text-tertiary)' }}>No changes recorded yet</div>
-                ) : history.map((h: any) => (
-                  <div key={h.id} className="px-5 py-3 flex items-start gap-3 border-b last:border-0" style={{ borderColor: 'var(--border-subtle)' }}>
-                    <div
-                      className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"
-                      style={{ backgroundColor: 'var(--bg-tertiary)' }}
+                  <label className="block">
+                    <span className={FIELD_LABEL}>Approval comment (optional)</span>
+                    <input
+                      type="text"
+                      value={ratingComment}
+                      onChange={(e) => setRatingComment(e.target.value)}
+                      placeholder="Optional comment on approval..."
+                      className={INPUT}
+                    />
+                  </label>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setRejectMode(true)}
+                      disabled={reviewActionPending || !review.canDecide}
+                      title={review.decisionBlockedReason ?? REWORK_HINT}
+                      className={cn(BTN_DANGER, BTN_MD)}
                     >
-                      <span className="text-[10px] font-bold" style={{ color: 'var(--text-secondary)' }}>{getInitials(h.changedBy?.name)}</span>
-                    </div>
-                    <div className="flex-1">
-                      {formatHistoryItem(h)}
-                      <p className="text-xs mt-0.5" style={{ color: 'var(--text-tertiary)' }}>{formatRelativeTime(h.changedAt)}</p>
-                    </div>
+                      Send back for rework
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => approveMutation.mutate()}
+                      title={review.decisionBlockedReason ?? undefined}
+                      disabled={reviewActionPending || !review.canDecide || (ratingsAllowed && (!taskEfficiencyRating || !employeePerformanceRating || !employeeAttitudeRating))}
+                      className={cn(BTN_PRIMARY, BTN_MD)}
+                    >
+                      <Check size={16} strokeWidth={1.8} /> {isSelfAssigned ? 'Approve & complete' : 'Approve task'}
+                    </button>
                   </div>
-                ))}
-              </div>
-            )}
+                </>
+              )}
+            </div>
+          </Box>
+        )}
 
-            {/* Reviews Tab */}
-            {activeTab === 'reviews' && (
-              <div>
-                {(!ticket.reviewCycles || ticket.reviewCycles.length === 0) ? (
-                  <div className="px-5 py-6 text-sm text-center" style={{ color: 'var(--text-tertiary)' }}>No review cycles yet</div>
-                ) : ticket.reviewCycles.map((cycle: any, idx: number) => (
-                  <div key={cycle.id} className="px-5 py-4 border-b last:border-0 space-y-3" style={{ borderColor: 'var(--border-subtle)' }}>
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-sm">Cycle {cycle.cycleNo}</span>
-                      <span className={cn('text-xs px-2 py-0.5 rounded font-medium', 
-                        cycle.decision === 'APPROVED' ? 'bg-green-100 text-green-700' :
-                        cycle.decision === 'REWORK' ? 'bg-red-100 text-red-700' :
-                        cycle.decision === 'WITHDRAWN' || cycle.decision === 'CANCELLED' ? 'bg-sky-100 text-sky-700' :
-                        'bg-slate-100 text-slate-700'
-                      )}>
-                        {reviewDecisionLabel(cycle.decision)}
+        {/* Two columns: left flexible (Description + Progress, Activity), right Details. Stack under 1280px. */}
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(360px,1fr)]">
+          <div className="grid min-w-0 gap-4">
+            {(hasDescriptionPart || showProgress) && (
+              <Box aria-labelledby={hasDescriptionPart ? 'ticket-description-title' : 'ticket-progress-title'}>
+                {hasDescriptionPart && (
+                  <>
+                    <BoxTitle id="ticket-description-title">Description</BoxTitle>
+                    <div className="mt-4 flex flex-col gap-3.5">
+                      {ticket.description && (
+                        <p className="m-0 whitespace-pre-wrap text-[14px] leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]"><LinkifiedText text={ticket.description} /></p>
+                      )}
+                      {ticket.taskType && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[12px] leading-4 text-[var(--text-secondary)]">Task type</span>
+                          <TicketTag>{ticket.taskType.name}</TicketTag>
+                          {ticket.taskSubtype ? (
+                            <TicketTag>{ticket.taskSubtype.name}</TicketTag>
+                          ) : (ticket as any).customSubtypeText ? (
+                            <TicketTag title="Custom">{(ticket as any).customSubtypeText} (custom)</TicketTag>
+                          ) : null}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+                {hasDescriptionPart && showProgress && <div className="my-5 border-t border-[var(--border-primary)]" />}
+                {showProgress && (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <BoxTitle id="ticket-progress-title">Progress</BoxTitle>
+                      <span className="flex flex-wrap items-center gap-2">
+                        {isClosed ? (
+                          <TicketStatus status="CLOSED" />
+                        ) : ticket.viewerCanClose && (
+                          <button type="button" onClick={handleCloseTicket} disabled={statusBusy} className={cn(BTN_TEXT, BTN_SM, '!px-1')}>
+                            <Ban size={16} strokeWidth={1.8} /> Close ticket
+                          </button>
+                        )}
+                        {canSubmitForReview && (
+                          <button type="button" onClick={() => handleStatusClick('REVIEW')} disabled={statusBusy} className={cn(BTN_PRIMARY, BTN_SM)}>
+                            <ArrowDown size={16} strokeWidth={1.8} /> Submit for review
+                          </button>
+                        )}
                       </span>
                     </div>
-                    
-                    <div className="text-xs text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
-                      <span>Started: {formatDate(cycle.reviewStartedAt)}</span>
-                      {cycle.reviewEndedAt && <span>Ended: {formatDate(cycle.reviewEndedAt)}</span>}
-                      {(cycle.decision === 'APPROVED' || cycle.decision === 'REWORK') && (
-                        <span title="Time the reviewer actively spent on this review">Reviewer active: {formatHoursMinutes(cycle.reviewerWorkSeconds)}</span>
-                      )}
+                    <div className="mt-4">
+                      <ProgressStepper steps={stepViews} />
                     </div>
-
-                    <div className="bg-slate-50 rounded-lg p-3 text-xs space-y-2">
-                      {cycle.decision === 'APPROVED' && (
-                        <div className="flex gap-4">
-                          <span className="flex items-center gap-1">Efficiency: <Star size={12} className="text-amber-500" fill="currentColor"/> {cycle.taskEfficiencyRating}</span>
-                          <span className="flex items-center gap-1">Performance: <Star size={12} className="text-amber-500" fill="currentColor"/> {cycle.employeePerformanceRating}</span>
-                          <span className="flex items-center gap-1">Attitude: <Star size={12} className="text-amber-500" fill="currentColor"/> {cycle.employeeAttitudeRating}</span>
-                        </div>
-                      )}
-                      {cycle.feedback && (
-                        <div className="mt-1">
-                          <span className="font-semibold text-slate-700">Feedback: </span>
-                          <span className="text-slate-600 whitespace-pre-wrap">{cycle.feedback}</span>
-                        </div>
-                      )}
-                      {cycle.ratingComment && (
-                        <div className="mt-1">
-                          <span className="font-semibold text-slate-700">Approval Comment: </span>
-                          <span className="text-slate-600 whitespace-pre-wrap">{cycle.ratingComment}</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  </>
+                )}
+              </Box>
             )}
-
-            {/* Attachments Tab — while in review, the current cycle's proof comes first */}
-            {activeTab === 'attachments' && (
-              <div className="p-5 space-y-5">
-                {ticket.status === 'REVIEW' && (
-                  <section aria-labelledby="current-evidence-heading" className="space-y-2">
-                    <h4 id="current-evidence-heading" className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
-                      Proof of completion{ticket.currentReviewCycle ? ` — review cycle ${ticket.currentReviewCycle.cycleNo}` : ''}
-                    </h4>
-                    {grouped.currentProof.length > 0 ? (
-                      <div className="space-y-2">
-                        {grouped.currentProof.map((att: any, i: number) => (
-                          <AttachmentCard key={att.id} att={att} ticketId={ticket.id} onDelete={attachmentDelete} highlight={i === 0} inlinePreview={i === 0} />
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>{NO_CURRENT_PROOF_MESSAGE}</p>
-                    )}
-                    {grouped.currentFeedback.length > 0 && (
-                      <div className="space-y-2 pt-1">
-                        <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Review feedback</p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {grouped.currentFeedback.map((att: any) => (
-                            <AttachmentCard key={att.id} att={att} ticketId={ticket.id} onDelete={attachmentDelete} />
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </section>
-                )}
-
-                <div
-                  className="border-2 border-dashed rounded-xl p-6 text-center transition-colors cursor-pointer"
-                  style={{ borderColor: 'var(--border-primary)' }}
-                  onClick={() => fileInputRef.current?.click()}
-                  onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--accent)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--border-primary)')}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const file = e.dataTransfer.files[0];
-                    if (!file) return;
-                    if (file.size > 5 * 1024 * 1024) { toast.error('File must be under 5 MB'); return; }
-                    uploadMutation.mutate(file);
-                  }}
-                >
-                  <Upload size={24} className="mx-auto mb-2" style={{ color: 'var(--text-tertiary)' }} />
-                  <p className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
-                    {uploadMutation.isPending ? 'Uploading...' : 'Drop a file or click to upload'}
-                  </p>
-                  <p className="text-xs mt-1" style={{ color: 'var(--text-tertiary)' }}>
-                    Max 5 MB · Images, PDFs, docs
-                    {uploadPurposeFor(ticket, user?.id) === 'REVIEW_FEEDBACK' ? ' · saved as review feedback for this cycle' : ''}
-                  </p>
-                  <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileChange} />
-                </div>
-
-                {grouped.pendingProof.length > 0 && (
-                  <section className="space-y-2">
-                    <h4 className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>Proof for the next submission</h4>
-                    <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Attached to the review and locked when this ticket is submitted for review.</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {grouped.pendingProof.map((att: any) => (
-                        <AttachmentCard key={att.id} att={att} ticketId={ticket.id} onDelete={attachmentDelete} />
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {grouped.other.length > 0 && (
-                  <section className="space-y-2">
-                    {ticket.status === 'REVIEW' && (
-                      <h4 className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>Other files</h4>
-                    )}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {grouped.other.map((att: any) => (
-                        <AttachmentCard key={att.id} att={att} ticketId={ticket.id} onDelete={attachmentDelete} />
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {grouped.previous.length > 0 && (
-                  <section aria-labelledby="previous-evidence-heading" className="space-y-3">
-                    <h4 id="previous-evidence-heading" className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>Previous evidence</h4>
-                    {grouped.previous.map((group) => (
-                      <div key={group.cycleNo ?? 'legacy'} className="space-y-2">
-                        <p className="text-xs font-medium" style={{ color: 'var(--text-tertiary)' }}>
-                          {group.cycleNo ? `Review cycle ${group.cycleNo}` : 'Earlier proof (review cycle not recorded)'}
-                        </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {group.items.map((att: any) => (
-                            <AttachmentCard key={att.id} att={att} ticketId={ticket.id} onDelete={attachmentDelete} />
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </section>
-                )}
-
-                {!(ticket.attachments?.length > 0) && (
-                  <p className="text-sm text-center" style={{ color: 'var(--text-tertiary)' }}>No attachments yet</p>
-                )}
-              </div>
-            )}
+            {activityBox}
           </div>
+
+          <Box aria-labelledby="ticket-details-title">
+            <BoxTitle id="ticket-details-title">Details</BoxTitle>
+            <div className="mt-4">
+              <DetailsGrid cells={detailCells} />
+            </div>
+          </Box>
         </div>
-
-        {/* Sidebar (not on asset tickets: no timers or work tracking there) */}
-        {!isAsset && <div className="space-y-4">
-          {/* Status stepper */}
-          {ticket.status !== 'PENDING_APPROVAL' && (
-            <div className="apex-card p-4">
-              <h3 className="font-semibold text-sm mb-3" style={{ color: 'var(--text-secondary)' }}>Status</h3>
-            {(() => {
-              const steps = ['OPEN', 'IN_PROGRESS', 'REVIEW', 'DONE'];
-              const currentIdx = steps.indexOf(ticket.status);
-              const isClosed = ticket.status === 'CLOSED';
-              return (
-                <div className="space-y-1.5">
-                  {steps.map((s, i) => {
-                    const isPast = i < currentIdx;
-                    const isCurrent = i === currentIdx;
-                    const isNext = i === currentIdx + 1;
-                    const canClick = canEdit && !updateStatus.isPending && !pocUploading && (isNext || (isPast && !isClosed));
-                    return (
-                      <button
-                        key={s}
-                        onClick={() => canClick && handleStatusClick(s)}
-                        disabled={!canClick}
-                        className={cn(
-                          'w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors flex items-center gap-2',
-                          isCurrent
-                            ? 'bg-blue-600 text-white ring-2 ring-blue-300'
-                            : isPast
-                            ? 'bg-green-50 text-green-700 cursor-pointer hover:bg-green-100'
-                            : '',
-                        )}
-                        style={!isCurrent && !isPast ? {
-                          backgroundColor: 'var(--bg-tertiary)',
-                          color: isNext && canEdit ? 'var(--text-secondary)' : 'var(--text-tertiary)',
-                          cursor: isNext && canEdit ? 'pointer' : 'not-allowed',
-                          border: isNext && canEdit ? '1px dashed var(--border-secondary)' : 'none',
-                        } : undefined}
-                        onMouseEnter={(e) => {
-                          if (isNext && canEdit && !isCurrent && !isPast) {
-                            e.currentTarget.style.backgroundColor = 'var(--accent-subtle)';
-                            e.currentTarget.style.color = 'var(--accent)';
-                          }
-                        }}
-                        onMouseLeave={(e) => {
-                          if (isNext && canEdit && !isCurrent && !isPast) {
-                            e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)';
-                            e.currentTarget.style.color = 'var(--text-secondary)';
-                          }
-                        }}
-                      >
-                        <span className="flex-shrink-0">
-                          {isPast ? '✓' : isCurrent ? '●' : '○'}
-                        </span>
-                        {STATUS_LABELS[s] ?? s}
-                        {isNext && canEdit && !isClosed && (
-                          <span className="ml-auto text-[10px]" style={{ color: 'var(--text-tertiary)' }}>→ advance</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                  {isClosed ? (
-                    <div
-                      className="px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2"
-                      style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-secondary)' }}
-                    >
-                      <span>✕</span> Closed
-                    </div>
-                  ) : ticket.viewerCanClose && (
-                    <button
-                      onClick={() => {
-                        if (window.confirm('Close this ticket? A closed ticket cannot be reopened or edited.')) updateStatus.mutate('CLOSED');
-                      }}
-                      disabled={updateStatus.isPending || pocUploading}
-                      className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors"
-                      style={{ color: 'var(--text-tertiary)' }}
-                      onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--text-secondary)'; e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-tertiary)'; e.currentTarget.style.backgroundColor = 'transparent'; }}
-                    >
-                      Close ticket
-                    </button>
-                  )}
-                </div>
-              );
-            })()}
-          </div>
-          )}
-
-          {/* Details */}
-          <div className="apex-card p-4 space-y-3">
-            <h3 className="font-semibold text-sm" style={{ color: 'var(--text-secondary)' }}>Details</h3>
-            {/* Request Type — same TASK/QUERY/HELP distinction as the header badge,
-                repeated here since this card is the other place people scan for
-                what kind of ticket this is before reading the Assignee section. */}
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Request Type</span>
-              <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                {REQUEST_TYPE_DISPLAY[ticket.type] ?? 'Task'}
-              </span>
-            </div>
-            {/* Assignee(s) */}
-            <div>
-              <p className="text-xs mb-1.5 flex items-center gap-1" style={{ color: 'var(--text-tertiary)' }}>
-                <Users size={11} /> {assigneeLabelFor(ticket.type)}
-              </p>
-              {canEdit ? (
-                <select
-                  value={ticket.assignedToId || ''}
-                  onChange={(e) => {
-                    if (e.target.value === '') { handleUnassignPrimary(); return; }
-                    assignMutation.mutate(e.target.value);
-                  }}
-                  className="apex-select w-full text-xs"
-                >
-                  <option value="">{ticket.assignedToId ? 'Unassign' : 'Unassigned'}</option>
-                  {(Array.isArray(users) ? users : (users as any)?.users ?? []).map((u: any) => (
-                    <option key={u.id} value={u.id}>{u.name} — {formatRole(u.role)}</option>
-                  ))}
-                </select>
-              ) : null}
-              {/* Primary assignee */}
-              <div className="flex flex-wrap gap-2 mt-2">
-                {ticket.assignedTo ? (
-                  <div className="flex items-center gap-1.5">
-                    <div className="w-6 h-6 bg-blue-600 rounded-full flex items-center justify-center flex-shrink-0">
-                      <span className="text-white text-[10px] font-bold">{getInitials(ticket.assignedTo.name)}</span>
-                    </div>
-                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{ticket.assignedTo.name}</span>
-                    <span
-                      className="text-[9px] px-1 py-0.5 rounded"
-                      style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-tertiary)' }}
-                    >Primary</span>
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={handleUnassignPrimary}
-                        disabled={unassignPrimaryMutation.isPending}
-                        title="Unassign primary assignee"
-                        className="ml-0.5 p-0.5 rounded hover:bg-red-500/10 transition-colors disabled:opacity-50"
-                      >
-                        <UserMinus size={12} className="text-red-400" />
-                      </button>
-                    )}
-                  </div>
-                ) : (ticket.assignees ?? []).length === 0 ? (
-                  <span className="text-sm" style={{ color: 'var(--text-tertiary)' }}>Unassigned</span>
-                ) : null}
-                {/* Additional assignees */}
-                {(ticket.assignees ?? [])
-                  .filter((a: any) => a.user?.id !== ticket.assignedToId)
-                  .map((a: any) => (
-                    <div key={a.id} className="flex items-center gap-1.5">
-                      <div className="w-6 h-6 bg-indigo-500 rounded-full flex items-center justify-center flex-shrink-0">
-                        <span className="text-white text-[10px] font-bold">{getInitials(a.user?.name)}</span>
-                      </div>
-                      <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{a.user?.name}</span>
-                      {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveAssignee(a.user?.id, a.user?.name)}
-                          disabled={removeAssigneeMutation.isPending}
-                          title="Remove from ticket"
-                          className="p-0.5 rounded hover:bg-red-500/10 transition-colors disabled:opacity-50"
-                        >
-                          <UserMinus size={12} className="text-red-400" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-              </div>
-            </div>
-
-            {/* Assigned By */}
-            {ticket.createdBy && (
-              <div>
-                <p className="text-xs mb-1.5 flex items-center gap-1" style={{ color: 'var(--text-tertiary)' }}>
-                  <User size={11} /> Assigned By
-                </p>
-                <div className="flex items-center gap-2">
-                  <div className="w-6 h-6 bg-slate-400 rounded-full flex items-center justify-center flex-shrink-0">
-                    <span className="text-white text-[10px] font-bold">{getInitials(ticket.createdBy.name)}</span>
-                  </div>
-                  <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>{ticket.createdBy.name}</span>
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-2.5 pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-              {ticket.department && (
-                <div>
-                  {/* Requesting Department label only applies once there's a separate
-                      Target Department to distinguish it from — TASK keeps the plain,
-                      unlabeled row exactly as before. */}
-                  {ticket.type !== 'TASK' && (
-                    <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Requesting Department</span>
-                  )}
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <Building2 size={13} style={{ color: 'var(--text-tertiary)' }} />
-                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{ticket.department.name}</span>
-                  </div>
-                </div>
-              )}
-              {ticket.type !== 'TASK' && ticket.targetDepartmentId && targetDepartmentName && (
-                <div>
-                  <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
-                    {ticket.type === 'HELP' ? 'Help From Department' : 'Target Department'}
-                  </span>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <Building2 size={13} style={{ color: 'var(--text-tertiary)' }} />
-                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{targetDepartmentName}</span>
-                  </div>
-                </div>
-              )}
-              {ticket.project && (
-                <div className="flex items-center gap-2">
-                  <Tag size={13} style={{ color: 'var(--text-tertiary)' }} />
-                  <Link href={`/projects/${ticket.project.id}`} className="text-xs text-blue-600 hover:underline">
-                    {ticket.project.projectId} — {ticket.project.name}
-                  </Link>
-                </div>
-              )}
-              {ticket.estimatedTime && !ticket.estimatedMinutes && (
-                <div className="flex items-center gap-2">
-                  <Clock size={13} style={{ color: 'var(--text-tertiary)' }} />
-                  <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Est. {ticket.estimatedTime}h</span>
-                </div>
-              )}
-              {/* One clean Timing section — Work Timer Status / Due Date / Due Time / Time Left.
-                  Replaces the old scattered "Due Date" row, separate "Time Left" row, and the
-                  mislabeled "Due date: 2h left" SLA timer that used to live at the bottom. */}
-              {ticket.status !== 'PENDING_APPROVAL' && <TicketTimingPanel ticket={ticket} />}
-              {ticket.scheduleRecurring && ticket.scheduleRecurring !== 'none' ? (
-                <>
-                  <div>
-                    <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Recurrence</span>
-                    <p className="text-sm font-medium mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                      🔁 {RECURRENCE_LABELS[ticket.scheduleRecurring] ?? ticket.scheduleRecurring}
-                    </p>
-                  </div>
-                  {ticket.scheduleEndDate && (
-                    <div>
-                      <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Until</span>
-                      <p className="text-sm font-medium mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                        {new Date(ticket.scheduleEndDate).toLocaleDateString()}
-                      </p>
-                    </div>
-                  )}
-                </>
-              ) : ticket.scheduledFor ? (
-                <div>
-                  <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Scheduled</span>
-                  <p className="text-sm font-medium mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                    ⏰ {new Date(ticket.scheduledFor).toLocaleString()}
-                  </p>
-                </div>
-              ) : null}
-              {ticket.scheduledNote && (
-                <div className="flex items-start gap-2">
-                  <Clock size={13} className="mt-0.5 flex-shrink-0" style={{ color: 'var(--text-tertiary)' }} />
-                  <span className="text-xs italic" style={{ color: 'var(--text-secondary)' }}>{ticket.scheduledNote}</span>
-                </div>
-              )}
-              {ticket?.scheduledStartAt && (
-                <div>
-                  {/* Planning metadata — this is the SCHEDULED start, never the actual start
-                      (actualStartAt is shown separately as "Started" only once IN_PROGRESS). */}
-                  <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Scheduled Start</p>
-                  <p className="text-sm font-medium mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                    ⏰ {new Date(ticket.scheduledStartAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                    {ticket?.scheduledEndAt && ` → ${new Date(ticket.scheduledEndAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
-                  </p>
-                </div>
-              )}
-              {ticket?.estimatedMinutes && (
-                <div>
-                  <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Estimated Time</p>
-                  <p className="text-sm font-medium mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                    ⏱ {ticket.estimatedMinutes < 60 ? `${ticket.estimatedMinutes} min` : `${Math.floor(ticket.estimatedMinutes / 60)}h${ticket.estimatedMinutes % 60 > 0 ? ` ${ticket.estimatedMinutes % 60}m` : ''}`}
-                  </p>
-                </div>
-              )}
-              {/* "Started" reflects real work start (actualStartAt). Never show it while OPEN —
-                  an OPEN ticket may still carry actualStartAt after a send-back/unassign to OPEN. */}
-              {ticket?.actualStartAt && ticket?.status !== 'OPEN' && (
-                <div>
-                  <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Started</p>
-                  <p className="text-sm font-medium mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                    ▶ {new Date(ticket.actualStartAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                  </p>
-                </div>
-              )}
-              {ticket?.executionDueAt && !ticket?.submittedAt && !['DONE','CLOSED'].includes(ticket?.status) && (
-                <div>
-                  <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Exec deadline</p>
-                  <p className="text-sm font-medium mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                    ⏱ {new Date(ticket.executionDueAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                  </p>
-                </div>
-              )}
-              {ticket?.submittedAt && (
-                <div>
-                  <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Submitted for review</p>
-                  <p className="text-sm font-medium mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                    📤 {new Date(ticket.submittedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                  </p>
-                </div>
-              )}
-              {ticket?.reviewDueAt && ticket?.status === 'REVIEW' && (
-                <div>
-                  <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Review deadline</p>
-                  <p className="text-sm font-medium text-purple-700 mt-0.5">
-                    🔍 {new Date(ticket.reviewDueAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                  </p>
-                </div>
-              )}
-              {ticket?.actualCompletedAt && (
-                <div>
-                  <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Completed</p>
-                  <p className="text-sm font-medium text-green-600 mt-0.5">
-                    ✓ {new Date(ticket.actualCompletedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                  </p>
-                </div>
-              )}
-              {ticket?.actualStartAt && ['DONE', 'CLOSED'].includes(ticket?.status) && ticket?.actualCompletedAt && (() => {
-                const ms = new Date(ticket.actualCompletedAt).getTime() - new Date(ticket.actualStartAt).getTime();
-                const totalMins = Math.max(0, Math.floor(ms / 60000));
-                if (totalMins <= 0) return null;
-                const display = formatSpent(totalMins);
-                const vsEstimate = ticket.estimatedMinutes
-                  ? totalMins <= ticket.estimatedMinutes
-                    ? { label: `${ticket.estimatedMinutes - totalMins}m under`, color: 'text-green-600' }
-                    : { label: `${totalMins - ticket.estimatedMinutes}m over`, color: 'text-orange-500' }
-                  : null;
-                return (
-                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-green-50 rounded-lg">
-                    <CheckCircle size={12} className="text-green-500 flex-shrink-0" />
-                    <div>
-                      <span className="text-xs font-semibold text-green-700">Took {display}</span>
-                      {vsEstimate && (
-                        <span className={`ml-1.5 text-[10px] font-medium ${vsEstimate.color}`}>
-                          ({vsEstimate.label} estimate)
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-              {ticket?.actualStartAt && ticket?.status === 'REVIEW' && ticket?.submittedAt && (() => {
-                const ms = new Date(ticket.submittedAt).getTime() - new Date(ticket.actualStartAt).getTime();
-                const totalMins = Math.max(0, Math.floor(ms / 60000));
-                if (totalMins <= 0) return null;
-                const display = formatSpent(totalMins);
-                return (
-                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg" style={{ backgroundColor: 'rgba(168,85,247,0.08)' }}>
-                    <Clock size={12} className="text-purple-500 flex-shrink-0" />
-                    <span className="text-xs font-semibold text-purple-700">Execution time: {display}</span>
-                  </div>
-                );
-              })()}
-              {ticket?.workBudget && ticket?.status === 'IN_PROGRESS' && !ticket?.actualCompletedAt && (() => {
-                // Productive assignee time in the current cycle (ledger): breaks,
-                // end-day, overnight, blocked and switched-away time are excluded.
-                // Spent so far + Time left = this cycle's estimate.
-                const budget = computeWorkBudget(ticket);
-                const totalMins = budget ? budget.workedMinutes : Math.max(0, Math.floor((ticket.workBudget.workedSeconds ?? 0) / 60));
-                const cycleEstimate = budget ? budget.estimatedMinutes : ticket.workBudget.estimatedMinutes;
-                if (totalMins <= 0) return null;
-                const display = formatSpent(totalMins);
-                const isOverEst = cycleEstimate && totalMins > cycleEstimate;
-                return (
-                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-blue-50 rounded-lg">
-                    <Clock size={12} className="text-blue-500 flex-shrink-0" />
-                    <div>
-                      <span className="text-xs font-semibold text-blue-700">Spent so far: {display}</span>
-                      {!!cycleEstimate && (
-                        <span className={`ml-1.5 text-[10px] font-medium ${isOverEst ? 'text-orange-500' : 'text-slate-500'}`}>
-                          ({budget?.cycle === 'REWORK' ? 'Rework est' : 'Est'}: {cycleEstimate}m)
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-              <div className="flex items-center gap-2">
-                <Calendar size={13} style={{ color: 'var(--text-tertiary)' }} />
-                <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Created {formatDate(ticket.createdAt)}</span>
-              </div>
-              {ticket.updatedAt && ticket.updatedAt !== ticket.createdAt && (
-                <div className="flex items-center gap-2">
-                  <Calendar size={13} style={{ color: 'var(--text-tertiary)' }} />
-                  <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Updated {formatRelativeTime(ticket.updatedAt)}</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Type card intentionally hidden — every ticket is type TASK today (hardcoded at
-              creation, not a user choice), so showing it adds no information. Re-enable once
-              Ticket Type (Task/Query/Help) becomes a real user-selected field. */}
-
-          {/* Task Type */}
-          {ticket.taskType && (
-            <div className="apex-card p-4">
-              <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Task Type</p>
-              <p className="text-sm font-medium mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                {ticket.taskType.name}
-                {ticket.taskSubtype ? (
-                  <span style={{ color: 'var(--text-secondary)' }}> / {ticket.taskSubtype.name}</span>
-                ) : (ticket as any).customSubtypeText ? (
-                  <span style={{ color: 'var(--text-secondary)' }}> / {(ticket as any).customSubtypeText} <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>(custom)</span></span>
-                ) : null}
-              </p>
-            </div>
-          )}
-
-          {/* AI Suggestions */}
-          <AiSuggestionsPanel ticketId={ticket.id} />
-        </div>}
-      </div>
+      </>)}
     </div>
   );
 }

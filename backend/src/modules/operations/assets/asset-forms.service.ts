@@ -11,6 +11,7 @@ import { nextAssetCode, typePrefix } from './asset-codes';
 import { hasLeftCompany, LEFT_COMPANY_STATUSES, leftCompanyMessage } from './asset-states';
 import { assetIssuers } from './asset-issuers';
 import { REMINDER_LIMIT, reminderDue } from './asset-form-reminders';
+import { isOpenForm, RESENDABLE_FORM_STATUSES } from './asset-form-statuses';
 import { AssetMailService } from './asset-mail.service';
 import { AssetTicketsService } from './asset-tickets.service';
 import { formPurposesFor, KIND_OF_REQUEST_TYPE } from './asset-ticket-rules';
@@ -228,7 +229,7 @@ export class AssetFormsService {
   async resend(user: any, id: string) {
     await this.manager(user);
     const form = await this.find(id);
-    if (form.status !== 'SENT') throw new BadRequestException('Only a form that is still waiting for the employee can be sent again.');
+    if (!RESENDABLE_FORM_STATUSES.includes(form.status)) throw new BadRequestException('Only a form that is still waiting for the employee can be sent again.');
     const emailed = await this.deliver(form);
     return { ...(await this.find(id)), emailed };
   }
@@ -291,14 +292,32 @@ export class AssetFormsService {
     return { sent, failed };
   }
 
+  /**
+   * HR printed the form for a paper signature: SENT -> PRINTED. Marking a printed form
+   * again changes nothing; any other status is a 409. Reminders stop (they only chase SENT).
+   */
+  async markPrinted(user: any, id: string) {
+    const actor = await this.manager(user);
+    const form = await this.prisma.assetForm.findUnique({ where: { id }, select: { id: true, formCode: true, status: true } });
+    if (!form) throw new NotFoundException('Asset form not found.');
+    if (form.status === 'PRINTED') return this.find(id);
+    if (form.status !== 'SENT') throw new ConflictException(form.status === 'CANCELLED' ? 'This form was cancelled.' : 'Only a form still waiting for the employee can be marked printed.');
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.assetForm.updateMany({ where: { id, status: 'SENT' }, data: { status: 'PRINTED' } });
+      if (!claimed.count) throw new ConflictException('This form changed while you were marking it printed. Refresh and check it.');
+      await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: id, action: 'PRINTED', metadata: { formCode: form.formCode } } });
+    });
+    return this.find(id);
+  }
+
   async cancel(user: any, id: string, body: any) {
     const actor = await this.manager(user);
     const reason = text(body?.reason, 300);
     const result = await this.prisma.$transaction(async (tx) => {
       const form = await tx.assetForm.findUnique({ where: { id }, include: { items: true } });
       if (!form) throw new NotFoundException('Asset form not found.');
-      if (form.status !== 'SENT') throw new BadRequestException('Only a form the employee has not submitted yet can be cancelled.');
-      const claimed = await tx.assetForm.updateMany({ where: { id, status: 'SENT' }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: actor.id, cancelledByName: actor.name, cancelReason: reason } });
+      if (!isOpenForm(form.status)) throw new BadRequestException('Only a form the employee has not submitted yet can be cancelled.');
+      const claimed = await tx.assetForm.updateMany({ where: { id, status: form.status }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: actor.id, cancelledByName: actor.name, cancelReason: reason } });
       if (!claimed.count) throw new ConflictException('This form changed while you were cancelling it. Refresh and check it.');
       // Forms sent before employees filled them in could already hold reserved assets.
       for (const item of form.items) {
@@ -335,7 +354,7 @@ export class AssetFormsService {
     const { actor, form } = await this.viewer(user, id);
     const isRecipient = form.recipientId === actor.id;
     // "Ask for one more asset": an issuance form from the employee's own new-asset ticket, still open.
-    const ticket = isRecipient && form.status === 'SENT' && form.purpose === 'ASSIGN' && form.assetRequestId
+    const ticket = isRecipient && isOpenForm(form.status) && form.purpose === 'ASSIGN' && form.assetRequestId
       ? await this.prisma.assetRequest.findUnique({ where: { id: form.assetRequestId }, select: { requestType: true, status: true, decision: true } })
       : null;
     return {
@@ -344,7 +363,7 @@ export class AssetFormsService {
       acknowledgementPreview: ACKNOWLEDGEMENT[form.purpose as FormPurpose]('___'),
       viewer: { isRecipient, canManage: actor.isManager },
       // Only the person filling the form needs their profile; read it fresh, not from the send-time snapshot.
-      prefill: isRecipient && form.status === 'SENT' ? await this.prefill(form.recipientId) : null,
+      prefill: isRecipient && isOpenForm(form.status) ? await this.prefill(form.recipientId) : null,
       ...(await this.formFiles(id)),
     };
   }
@@ -484,7 +503,8 @@ export class AssetFormsService {
         const form = await tx.assetForm.findUnique({ where: { id }, include: { items: { where: { active: true }, orderBy: { position: 'asc' } } } });
         if (!form) throw new NotFoundException('Asset form not found.');
         if (form.recipientId !== user.id) throw new ForbiddenException('Only the employee this form was sent to can submit it.');
-        if (form.status !== 'SENT') throw new BadRequestException(form.status === 'CANCELLED' ? 'HR withdrew this form.' : 'You already submitted this form.');
+        // Printed or with a signed copy, it can still be filled in online (the paper copy does not record the assets).
+        if (!isOpenForm(form.status)) throw new BadRequestException(form.status === 'CANCELLED' ? 'HR withdrew this form.' : 'You already submitted this form.');
         const purpose = form.purpose as FormPurpose;
         if (!issuedById) throw new BadRequestException(purpose === 'ASSIGN' ? 'Choose the admin who issued the asset.' : 'Choose the admin you handed the asset to.');
         const issuer = (await assetIssuers(tx)).find((person) => person.id === issuedById);
@@ -495,7 +515,7 @@ export class AssetFormsService {
         const acknowledgementText = signature.typedName ? `${acknowledgement} ${typedSignatureLine(signature.typedName)}` : acknowledgement;
         const finish = async (pending: string[], assigned: string[]) => {
           const claimed = await tx.assetForm.updateMany({
-            where: { id, status: 'SENT' },
+            where: { id, status: form.status },
             data: {
               status: pending.length ? 'SUBMITTED' : 'COMPLETED', submittedAt: now, acknowledgedAt: now, acknowledgementText,
               enteredName: details.name, enteredEmployeeCode: details.employeeCode, enteredDepartment: details.department,
@@ -712,6 +732,7 @@ export class AssetFormsService {
     const form = await this.prisma.$transaction(async (tx) => {
       const current = await tx.assetForm.findUnique({ where: { id }, include: { items: { orderBy: { position: 'asc' } } } });
       if (!current) throw new NotFoundException('Asset form not found.');
+      if (current.status === 'SIGNED_COPY_RECEIVED') return this.completeFromSignedCopy(tx, current, actor, adminRemark);
       if (current.purpose !== 'HANDOVER' || current.status !== 'SUBMITTED') throw new BadRequestException('Only a submitted handover form can be checked in.');
       const claimed = await tx.assetForm.updateMany({ where: { id, status: 'SUBMITTED' }, data: { status: 'COMPLETED', verifiedAt: new Date(), verifiedById: actor.id, verifiedByName: actor.name, adminRemark } });
       if (!claimed.count) throw new ConflictException('Someone else just checked this form in. Refresh to see it.');
@@ -747,13 +768,39 @@ export class AssetFormsService {
       await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: id, action: 'VERIFIED', metadata: { adminRemark } } });
       return current;
     });
+    const fromPaper = form.status === 'SIGNED_COPY_RECEIVED';
     await this.notifications.sendNotification(form.recipientId, 'assetForm', {
-      title: `Handover ${form.formCode} is complete`, message: `${actor.name} checked in the assets you returned.`,
+      title: fromPaper ? `Asset form ${form.formCode} is complete` : `Handover ${form.formCode} is complete`,
+      message: fromPaper ? `${actor.name} checked your signed copy.` : `${actor.name} checked in the assets you returned.`,
       type: NotificationType.SUCCESS, link: `/asset-forms/${id}`, entityId: id, entityType: 'AssetForm', dedupeKey: `asset-form-verified:${id}`,
     }).catch(() => undefined);
     await this.mail?.formCompleted(id).catch(() => undefined);
     await this.syncAssetTicket(form, user);
     return this.find(id);
+  }
+
+  /**
+   * HR checked the signed paper copy: SIGNED_COPY_RECEIVED -> COMPLETED, on either purpose.
+   * The paper is the record, so nothing moves in the registry here. A form with assets HR
+   * picked and holds for it (still active) cannot be closed this way: the employee confirms
+   * them online (submit stays open) or HR cancels the form, which frees them.
+   * acknowledgedAt (required by asset_forms_acknowledged_check) is when it was signed:
+   * signedAt when the employee uploaded the copy, otherwise when the first copy arrived.
+   */
+  private async completeFromSignedCopy(tx: Prisma.TransactionClient, current: any, actor: Actor, adminRemark: string | null) {
+    const waiting = (current.items ?? []).filter((item: any) => item.active);
+    if (waiting.length) {
+      throw new ConflictException(`Assets on this form are still held for ${current.recipientName} (${waiting.map((item: any) => item.assetCode ?? 'asset').join(', ')}). Ask them to confirm them online, or cancel the form.`);
+    }
+    const firstCopy = await tx.assetFormDocument.findFirst({ where: { formId: current.id }, orderBy: { createdAt: 'asc' }, select: { createdAt: true } });
+    if (!firstCopy) throw new ConflictException('There is no signed copy on this form. Upload it first.');
+    const claimed = await tx.assetForm.updateMany({
+      where: { id: current.id, status: 'SIGNED_COPY_RECEIVED' },
+      data: { status: 'COMPLETED', acknowledgedAt: current.signedAt ?? firstCopy.createdAt, verifiedAt: new Date(), verifiedById: actor.id, verifiedByName: actor.name, adminRemark },
+    });
+    if (!claimed.count) throw new ConflictException('Someone else just completed this form. Refresh to see it.');
+    await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: current.id, action: 'VERIFIED', metadata: { adminRemark, signedCopy: true } } });
+    return current;
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────────

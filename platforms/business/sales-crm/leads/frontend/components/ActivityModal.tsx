@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import { Activity, LeadStage } from "@apex/sales-crm-shared";
 import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
@@ -227,9 +228,10 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
 
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]} htmlFor="activityType">Type of activity</label>
-                <select
+                <Select
                   id="activityType"
-                  className={ui["ui-select"]}
+                  className="w-full"
+                  triggerClassName={ui["ui-select"]}
                   value={normalActivityType}
                   onChange={e => {
                     setNormalActivityType(e.target.value);
@@ -243,7 +245,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                       ))}
                     </optgroup>
                   ))}
-                </select>
+                </Select>
               </div>
 
               {normalActivityType === CUSTOM_ACTIVITY_TYPE && (
@@ -366,11 +368,11 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
             {!noteOnlyMode && (
               <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`}>
                 <label className={ui["ui-label"]} htmlFor="new-stage-select">New Stage</label>
-                <select id="new-stage-select" className={ui["ui-select"]} value={activityType} onChange={e => handleStageChange(e.target.value as LeadStage | "Custom")}>
+                <Select id="new-stage-select" className="w-full" triggerClassName={ui["ui-select"]} value={activityType} onChange={e => handleStageChange(e.target.value as LeadStage | "Custom")}>
                   {Object.values(STAGE_FORMS).map(conf => (
                     <option key={conf.stage} value={conf.stage}>{conf.title}</option>
                   ))}
-                </select>
+                </Select>
               </div>
             )}
 
@@ -396,9 +398,10 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                 <div key={field.key} className={`${ui["ui-form-group"]} ${spanClass}`} style={{ marginBottom: 0 }}>
                   <label className={ui["ui-label"]} htmlFor={field.key}>{field.label} {field.required && "*"}</label>
                   {field.type === "select" ? (
-                    <select
+                    <Select
                       id={field.key}
-                      className={`${ui["ui-select"]} ${err ? styles["lead-field-error-input"] : ''}`}
+                      className="w-full"
+                      triggerClassName={`${ui["ui-select"]} ${err ? styles["lead-field-error-input"] : ''}`}
                       value={value}
                       onChange={e => handleFieldChange(field.key, e.target.value)}
                     >
@@ -406,7 +409,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                       {field.options?.map(opt => (
                         <option key={opt.value} value={opt.value}>{opt.label}</option>
                       ))}
-                    </select>
+                    </Select>
                   ) : field.type === "textarea" ? (
                     <textarea
                       id={field.key}

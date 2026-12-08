@@ -15,7 +15,7 @@ import { ADMIN_ACTIONS, OWNER_ACTIONS, api, followupsApi, renderWithQuery } from
 const mockApi = api();
 const mockFollowups = followupsApi();
 let mockActions: string[] = OWNER_ACTIONS;
-let mockUserId = "snehal";
+let mockUserId = "smita";
 const mockRouter = { push: jest.fn(), replace: jest.fn() };
 
 jest.mock("@apex/sales-crm-shared/api", () => ({
@@ -38,15 +38,15 @@ jest.mock("../../components/CommunicationHistory", () => ({ __esModule: true, de
 const SECRET_EMAIL = "buyer.secret@acme-private.test";
 const SECRET_PHONE = "+919800011122";
 
-/** What the server sends Snehal for Subrat's lead: contact withheld, read-only, shared-directory only. */
+/** What the server sends Smita for Sudhir's lead: contact withheld, read-only, shared-directory only. */
 const sharedRow = (over: Record<string, unknown> = {}) => ({
-  id: "abcd", ownerId: "subrat", owner: { id: "subrat", name: "Subrat" }, company: "abcd", poc: "werwef", designation: null, email: null, phone: null,
+  id: "abcd", ownerId: "sudhir", owner: { id: "sudhir", name: "Sudhir" }, company: "abcd", poc: "werwef", designation: null, email: null, phone: null,
   alternatePhone: null, linkedin: null, tags: [], leadStage: "Level 2", leadSource: "Referral", priority: "High", score: 42,
   createdAt: "2026-11-01T10:00:00Z", lastActivityDate: "2026-11-02T10:00:00Z",
   access: { canViewContact: false, canEdit: false, isFormerOwner: false, isReadOnly: true, isSharedOnly: true, canChangeStage: false, canAddActivity: true, canManageFollowups: true, canAddRequirement: true }, ...over,
 });
 const ownedRow = (over: Record<string, unknown> = {}) => ({
-  id: "own1", ownerId: "snehal", owner: { id: "snehal", name: "Snehal" }, company: "Own Co", poc: "Priya", designation: "CTO", email: "own@own.test", phone: "+919700000001",
+  id: "own1", ownerId: "smita", owner: { id: "smita", name: "Smita" }, company: "Own Co", poc: "Priya", designation: "CTO", email: "own@own.test", phone: "+919700000001",
   leadStage: "Cold", leadSource: "Web", priority: "Medium", createdAt: "2026-11-01T10:00:00Z", lastActivityDate: "2026-11-02T10:00:00Z",
   access: { canViewContact: true, canEdit: true, isFormerOwner: false, isReadOnly: false, isSharedOnly: false }, ...over,
 });
@@ -69,17 +69,17 @@ function setRows(rows: any[]) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockActions = OWNER_ACTIONS;
-  mockUserId = "snehal";
+  mockUserId = "smita";
   setRows([sharedRow()]);
   mockApi.getColumns.mockResolvedValue({ columns: [] });
-  mockApi.getOwnerFilterOptions.mockResolvedValue([{ id: "subrat", name: "Subrat" }, { id: "snehal", name: "Snehal" }]);
+  mockApi.getOwnerFilterOptions.mockResolvedValue([{ id: "sudhir", name: "Sudhir" }, { id: "smita", name: "Smita" }]);
 });
 
 describe("Leads page for a viewer of someone else's lead", () => {
   it("renders the shared row with its owner, and counts it in Total Leads and Active Leads", async () => {
     mount();
     expect(await screen.findByText("abcd")).toBeInTheDocument();
-    expect(within(screen.getByRole("table")).getByText("Subrat")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getByText("Sudhir")).toBeInTheDocument();
     expect(screen.getByText("Total Leads").closest("div")!.parentElement).toHaveTextContent("1");
     expect(screen.getByText("Active Leads").closest("div")!.parentElement).toHaveTextContent("1");
   });
@@ -98,7 +98,7 @@ describe("Leads page for a viewer of someone else's lead", () => {
     expect(document.body.textContent).not.toContain(SECRET_PHONE);
   });
 
-  it("offers the Owner filter every eligible member, so the viewer can narrow to Subrat", async () => {
+  it("offers the Owner filter every eligible member, so the viewer can narrow to Sudhir", async () => {
     mount();
     await screen.findByText("abcd");
     await waitFor(() => expect(mockApi.getOwnerFilterOptions).toHaveBeenCalled());
@@ -131,9 +131,9 @@ describe("Leads page for a viewer of someone else's lead", () => {
   });
 
   it("leaves an administrator's view of the same lead unchanged: full contact and change actions", async () => {
-    mockUserId = "subrat";
+    mockUserId = "sudhir";
     mockActions = ADMIN_ACTIONS;
-    mockApi.getEligibleOwners.mockResolvedValue([{ id: "subrat", name: "Subrat" }, { id: "snehal", name: "Snehal" }]);
+    mockApi.getEligibleOwners.mockResolvedValue([{ id: "sudhir", name: "Sudhir" }, { id: "smita", name: "Smita" }]);
     setRows([sharedRow({ poc: "Ravi", email: SECRET_EMAIL, phone: SECRET_PHONE, access: { canViewContact: true, canEdit: true, isFormerOwner: false, isReadOnly: false, isSharedOnly: false } })]);
     mount();
     expect(await screen.findByText(SECRET_EMAIL)).toBeInTheDocument();
@@ -145,7 +145,7 @@ describe("Leads page for a viewer of someone else's lead", () => {
 
   it("does not offer Change Owner on a lead the viewer cannot change, even holding leads.reassign", async () => {
     mockActions = ADMIN_ACTIONS;
-    mockApi.getEligibleOwners.mockResolvedValue([{ id: "subrat", name: "Subrat" }, { id: "snehal", name: "Snehal" }]);
+    mockApi.getEligibleOwners.mockResolvedValue([{ id: "sudhir", name: "Sudhir" }, { id: "smita", name: "Smita" }]);
     mount();
     await screen.findByText("abcd");
     fireEvent.click(document.querySelector("[data-lead-actions='abcd']") as HTMLElement);
@@ -177,7 +177,7 @@ describe("Missing versus protected values", () => {
   });
 
   it("shows the owner and an administrator the real values, with no mask", async () => {
-    mockUserId = "subrat";
+    mockUserId = "sudhir";
     mockActions = ADMIN_ACTIONS;
     setRows([sharedRow({ designation: "CTO", email: SECRET_EMAIL, phone: SECRET_PHONE, access: { canViewContact: true, canEdit: true, isFormerOwner: false, isReadOnly: false } })]);
     mount();

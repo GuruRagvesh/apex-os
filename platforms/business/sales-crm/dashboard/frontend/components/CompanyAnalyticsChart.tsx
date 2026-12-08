@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useId } from "react";
 import type { CompanyMetric, RequirementsClientsSectionData } from "@apex/sales-crm-shared";
 import { formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
@@ -51,9 +52,9 @@ export default function CompanyAnalyticsChart({ rows, moneyIncluded, metric, inc
       <div className={styles.cardHead}>
         <label className={styles.inlineField}>
           Measure
-          <select value={active} onChange={(event) => onMetric(event.target.value as CompanyMetric)}>
+          <Select triggerClassName="min-h-[34px] rounded-[var(--nb-radius-control)] border border-[color:var(--nb-line)] bg-[var(--nb-card)] px-2 py-1 text-[color:var(--nb-text)]" value={active} onChange={(event) => onMetric(event.target.value as CompanyMetric)}>
             {options.map((option) => <option key={option} value={option}>{LABELS[option]}</option>)}
-          </select>
+          </Select>
         </label>
         <label className={styles.inlineField} htmlFor={switchId}>
           <input id={switchId} type="checkbox" role="switch" checked={includeZero} aria-checked={includeZero} onChange={(event) => onIncludeZero(event.target.checked)} />

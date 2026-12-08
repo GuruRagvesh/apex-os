@@ -1,6 +1,7 @@
 import type * as React from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { chooseOption, getSelect } from "@apex/shared-ui/testing/select-helpers";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SalesCrmDashboard, { AnalyticsSectionPage, todaysDashboardHeading } from "../components/SalesCrmDashboard";
 import ReportPage from "../components/ReportPage";
@@ -96,7 +97,7 @@ describe("Team Dashboard (Team Lead and above)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Asha Rao's Team Dashboard" })).toBeInTheDocument();
     const kpis = await screen.findByTestId("team-kpis");
     expect([...kpis.querySelectorAll("[data-kpi]")].map((el) => el.getAttribute("data-kpi"))).toEqual(["totalLeads", "activeLeads", "newLeads", "overdueFollowups"]);
-    const filterBar = screen.getByRole("combobox", { name: "Date" });
+    const filterBar = getSelect("Date");
     const row1 = await screen.findByTestId("team-row-1");
     const row2 = screen.getByTestId("team-row-2");
     // Document order: cards, filter bar, row 1, row 2.
@@ -136,7 +137,7 @@ describe("Team Dashboard (Team Lead and above)", () => {
     renderUi(<SalesCrmDashboard />);
     await screen.findByTestId("team-row-1");
     expect(mockDashboard).toHaveBeenLastCalledWith({ personId: "u2", stage: "Cold", source: "Web", datePreset: "this-fy" }, expect.anything());
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Date" }), "today");
+    chooseOption("Date", "Today");
     expect(new URLSearchParams(String(push.mock.calls.at(-1)?.[0]).split("?")[1]).has("datePreset")).toBe(false);
   });
 

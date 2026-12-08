@@ -26,6 +26,7 @@ import {
 import { teamsApi } from '@apex/workforce-teams/api';
 import { departmentsApi } from '@apex/core-organization-departments/api';
 import { useAuthStore } from '@apex/core-identity';
+import { Select } from '@apex/shared-ui';
 
 export type CrmMode = 'NONE' | 'DERIVED' | 'GRANT' | 'DENY';
 
@@ -173,9 +174,9 @@ export function CrmAccessEditor({
       <legend className="sr-only">Sales CRM access</legend>
       <div>
         <label className="apex-label" htmlFor={`${idPrefix}-crm-mode`}>Access</label>
-        <select id={`${idPrefix}-crm-mode`} className="apex-select w-full" value={value.mode} onChange={(e) => set({ mode: e.target.value as CrmMode })}>
+        <Select id={`${idPrefix}-crm-mode`} className="w-full" triggerClassName="apex-select w-full" value={value.mode} onChange={(e) => set({ mode: e.target.value as CrmMode })}>
           {modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
-        </select>
+        </Select>
       </div>
 
       {(value.mode === 'GRANT' || value.mode === 'DERIVED') && (
@@ -208,13 +209,13 @@ export function CrmAccessEditor({
       {value.mode !== 'NONE' && value.mode !== 'DENY' && (isAdmin || requestMode) && (
         <div>
           <label className="apex-label" htmlFor={`${idPrefix}-crm-scope`}>Visibility {requestMode ? '(optional)' : 'override (Admin only)'}</label>
-          <select id={`${idPrefix}-crm-scope`} className="apex-select w-full" value={value.scopeLevel} onChange={(e) => set({ scopeLevel: e.target.value as CrmFormValue['scopeLevel'], scopeDepartmentIds: [], scopeTeamIds: [] })}>
+          <Select id={`${idPrefix}-crm-scope`} className="w-full" triggerClassName="apex-select w-full"value={value.scopeLevel} onChange={(e) => set({ scopeLevel: e.target.value as CrmFormValue['scopeLevel'], scopeDepartmentIds: [], scopeTeamIds: [] })}>
             <option value="">Role default</option>
             <option value="OWN">Own records</option>
             <option value="TEAM">Selected teams</option>
             <option value="DEPARTMENT">Selected departments</option>
             <option value="COMPANY">Whole company</option>
-          </select>
+          </Select>
           {value.scopeLevel === 'DEPARTMENT' && (isAdmin || requestMode) && (
             <div className="mt-2 max-h-36 overflow-y-auto rounded-lg p-2 space-y-1" style={{ border: '1px solid var(--border-secondary)' }}>
               {(Array.isArray(departments) ? departments : []).map((d: any) => (
@@ -247,9 +248,10 @@ export function CrmAccessEditor({
               return (
                 <div key={a.id} className="flex items-center justify-between gap-2 text-sm">
                   <label htmlFor={`${idPrefix}-ov-${a.id}`} className="font-mono text-xs" style={{ color: 'var(--text-primary)' }}>{a.id}</label>
-                  <select
+                  <Select
                     id={`${idPrefix}-ov-${a.id}`}
-                    className="apex-select text-xs"
+                    triggerClassName="apex-select text-xs"
+                    align="right"
                     value={current}
                     onChange={(e) => {
                       const rest = value.actionOverrides.filter((o) => o.action !== a.id);
@@ -259,7 +261,7 @@ export function CrmAccessEditor({
                     <option value="">Default</option>
                     {!a.adminOnly && <option value="ALLOW">Allow</option>}
                     <option value="DENY">Deny</option>
-                  </select>
+                  </Select>
                 </div>
               );
             })}
@@ -456,7 +458,7 @@ export function SalesCrmAccessPanel({ userId, compact = false }: { userId: strin
               <h4 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Requests</h4>
               <ul className="mt-1 space-y-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
                 {(requests.data ?? []).slice(0, 5).map((r: any) => (
-                  <li key={r.id}>{fmt(r.createdAt)} · {r.requester?.name ?? 'Unknown'} · {r.removal ? 'Remove settings' : r.requestedFunctionLabels || 'No functions'} · <strong>{String(r.status).toLowerCase()}</strong>{r.status === 'PENDING' && <a href="/attendance/reviews?scope=company" className="ml-1 underline">Review</a>}</li>
+                  <li key={r.id}>{fmt(r.createdAt)} · {r.requester?.name ?? 'Unknown'} · {r.removal ? 'Remove settings' : r.requestedFunctionLabels || 'No functions'} · <strong>{String(r.status).toLowerCase()}</strong></li>
                 ))}
               </ul>
             </div>

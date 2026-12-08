@@ -19,7 +19,9 @@ const checks = [
   ['balance errors explicitly distinguish unknown from zero', screen.includes('Your balance has not been treated as zero')],
   ['request retry exposes active feedback', screen.includes("isFetching ? 'Retrying…' : 'Retry'")],
   ['grant comp off is opened contextually', screen.includes('setShowCompOff(true)') && screen.includes('labelledBy="grant-comp-off-title"')],
-  ['leave dialogs trap focus and close with Escape', screen.includes("event.key === 'Escape'") && screen.includes("event.key !== 'Tab'")],
+  // DESIGN.md modal policy: forms (apply, reject, grant) close only via × / Cancel; the cancel-request
+  // confirmation lets Escape keep the request. Focus trapping comes from the shared PeoplePopup.
+  ['leave forms use the data-entry modal policy', screen.includes('dismissPolicy="data-entry"') && screen.includes('dismissPolicy="confirmation"') && screen.includes('PeoplePopup')],
   ['comp-off employee credits have loading and error states', compOff.includes('existingLoading') && compOff.includes('existingFailed')],
   ['employee directory has loading and error states', compOff.includes('directoryLoading') && compOff.includes('directoryFailed')],
   ['error presentation covers auth, permission, server and network cases', ['authentication', 'permission', 'server', 'unavailable'].every((kind) => presentation.includes(`kind: '${kind}'`))],

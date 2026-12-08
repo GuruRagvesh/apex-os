@@ -6,6 +6,7 @@ import { NotificationType } from '@prisma/client';
 import { TVAService } from '../../../common/services/tva.service';
 import { PushNotificationService } from './push-notification.service';
 import { effectiveChannels } from './notification-channels';
+import { classifyNotification, type NotificationCategory } from './notification-classifier';
 
 const NOTIF_DEFAULTS = {
   assignedTicket: true,
@@ -55,6 +56,7 @@ export class NotificationEventService {
       entityId?: string;
       entityType?: string;
       dedupeKey?: string;
+      category?: NotificationCategory;
       /** Critical alarms, such as an active break timer, bypass quiet hours and per-event channel switches. */
       forceDelivery?: boolean;
     }
@@ -91,14 +93,18 @@ export class NotificationEventService {
       created = false;
     }
     if (!notification) return null;
-    if (!created) return notification;
+    const presentedNotification = {
+      ...notification,
+      category: notificationData.category ?? classifyNotification({ eventKey, ...notificationData, category: notification.category }),
+    };
+    if (!created) return presentedNotification;
 
     // 4. Check quiet hours for real-time socket delivery
     const inQuietHours = this.quietHoursNow(resolvedPrefs);
 
     if ((!inQuietHours || notificationData.forceDelivery) && channels.popup) {
       // 5. Deliver real-time socket notification
-      this.gateway.emitNotificationToUser(userId, notification);
+      this.gateway.emitNotificationToUser(userId, presentedNotification);
     }
 
     if (channels.push && this.pushNotifications) {
@@ -106,7 +112,7 @@ export class NotificationEventService {
       catch { /* Push failure never rolls back the durable in-app notification. */ }
     }
 
-    return notification;
+    return presentedNotification;
   }
 
   /**

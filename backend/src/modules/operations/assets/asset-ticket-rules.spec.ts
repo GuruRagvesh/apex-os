@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { assetTicketStages, describeItem, extraWaiting, formPurposesFor, handsOver, issueNeeds, planAssetTicket, planDecision } from './asset-ticket-rules';
+import { ASSET_TICKET_KINDS, assetTicketStages, describeItem, extraWaiting, formPurposesFor, handsOver, hasManagerStep, issueNeeds, KIND_LABEL, KIND_OF_REQUEST_TYPE, managerWaiting, NO_MANAGER_REMARK, planAssetTicket, planDecision, planManagerDecision, REQUEST_TYPE_OF } from './asset-ticket-rules';
 
 const TYPES = ['Laptop', 'Mouse', 'Monitor'];
 const HELD = [
@@ -18,8 +18,27 @@ describe('planAssetTicket', () => {
     fails(() => plan({ kind: 'NEW', items: [{ assetType: 'Laptop' }] }), /Title is required/);
   });
 
-  it('accepts only the five kinds', () => {
-    fails(() => plan({ kind: 'REPAIR', title: 'Fix it', items: [{ assetId: 'a1' }] }), /Give to a colleague or Lost or stolen/);
+  it('accepts only the six kinds', () => {
+    fails(() => plan({ kind: 'BORROW', title: 'Lend it', items: [{ assetId: 'a1' }] }), /Repair or damage/);
+  });
+
+  it('repair or damage: held assets, each with what is wrong, stored as ASSET_REPAIR', () => {
+    const result = plan({ kind: 'repair', title: 'Fix it', items: [{ assetId: 'a1', problem: ' Battery — drains fast ' }] });
+    expect(result.kind).toBe('REPAIR');
+    expect(REQUEST_TYPE_OF.REPAIR).toBe('ASSET_REPAIR');
+    expect(KIND_OF_REQUEST_TYPE.ASSET_REPAIR).toBe('REPAIR');
+    expect(result.items).toEqual([{ assetId: 'a1', assetCode: 'L-36', assetType: 'Laptop', brandModel: 'Lenovo', problem: 'Battery — drains fast' }]);
+    fails(() => plan({ kind: 'REPAIR', title: 'Fix it', items: [{ assetId: 'a1' }] }), /Say what is wrong with L-36/);
+    fails(() => plan({ kind: 'REPAIR', title: 'Fix it', items: [{ assetId: 'zz', problem: 'x' }] }), /assigned to you now/);
+  });
+
+  it('needed by: optional on new and replace, a real date, not in the past; ignored elsewhere', () => {
+    expect(plan({ kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }] }).neededBy).toBeNull();
+    expect(plan({ kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }], neededBy: '2026-11-25' }).neededBy?.toISOString()).toBe('2026-11-25T00:00:00.000Z');
+    expect(plan({ kind: 'REPLACE', title: 'Swap', items: [{ assetId: 'a1', problem: 'slow' }], neededBy: '2026-11-18' }).neededBy?.toISOString()).toBe('2026-11-18T00:00:00.000Z');
+    fails(() => plan({ kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }], neededBy: '2026-11-17' }), /Needed by cannot be in the past/);
+    fails(() => plan({ kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }], neededBy: '25/11/2026' }), /Needed by/);
+    expect(plan({ kind: 'RETURN', title: 'Back', returnReason: 'NOT_NEEDED', items: [{ assetId: 'a1', condition: 'GOOD' }], neededBy: '2026-11-25' }).neededBy).toBeNull();
   });
 
   it('give to a colleague: one item the person holds, and the colleague', () => {
@@ -187,6 +206,13 @@ describe('assetTicketStages', () => {
     expect(approved.completedAt?.toISOString()).toBe('2026-11-19T06:00:00.000Z');
   });
 
+  it('repair or damage completes at HR approval (HR then logs the repair), never with forms', () => {
+    const waiting = assetTicketStages('REPAIR', request(), []);
+    expect(states(waiting)).toEqual(['Requested:done', 'Approved:current']);
+    const approved = assetTicketStages('REPAIR', request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') }), []);
+    expect(approved.completed).toBe(true);
+  });
+
   it('new and replace show Ready to collect / Handed over once recorded, without holding up completion', () => {
     const approved = request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') });
     expect(states(assetTicketStages('NEW', approved, []))).not.toContain('Ready to collect:todo');
@@ -219,6 +245,8 @@ describe('describeItem and formPurposesFor', () => {
     expect(describeItem('REPLACE', { assetType: 'Mouse', assetCode: 'M-04', brandModel: null, problem: 'dead' })).toBe('M-04 Mouse: dead');
     expect(describeItem('TRANSFER', { assetType: 'Laptop', assetCode: 'L-36', brandModel: 'Lenovo' })).toBe('L-36 Laptop, Lenovo');
     expect(describeItem('LOST', { assetType: 'Mouse', assetCode: 'M-04', brandModel: null })).toBe('M-04 Mouse');
+    expect(describeItem('REPAIR', { assetType: 'Mouse', assetCode: 'M-04', brandModel: null, problem: 'Keys stuck' })).toBe('M-04 Mouse: Keys stuck');
+    expect(KIND_LABEL.REPAIR).toBe('Repair or damage');
   });
 
   it('new issues, return takes back, replace does both', () => {
@@ -228,10 +256,11 @@ describe('describeItem and formPurposesFor', () => {
     // A transfer moves the item on Handed over; lost or stolen is only marked missing: no forms.
     expect(formPurposesFor('TRANSFER')).toEqual([]);
     expect(formPurposesFor('LOST')).toEqual([]);
+    expect(formPurposesFor('REPAIR')).toEqual([]);
   });
 
   it('kinds that hand something over', () => {
-    expect((['NEW', 'RETURN', 'REPLACE', 'TRANSFER', 'LOST'] as const).filter((kind) => handsOver(kind))).toEqual(['NEW', 'REPLACE', 'TRANSFER']);
+    expect((['NEW', 'RETURN', 'REPLACE', 'TRANSFER', 'LOST', 'REPAIR'] as const).filter((kind) => handsOver(kind))).toEqual(['NEW', 'REPLACE', 'TRANSFER']);
   });
 });
 
@@ -290,5 +319,69 @@ describe('extraWaiting: an extra asset keeps the ticket open', () => {
     const held = assetTicketStages('NEW', request, [done], true);
     expect(held.completed).toBe(false);
     expect(held.stages[held.stages.length - 1]).toMatchObject({ key: 'COMPLETED', state: 'current', hint: 'Extra asset request with HR' });
+  });
+});
+
+describe('manager step (Block 7 item 8)', () => {
+  const at = (iso: string) => new Date(iso);
+  const base = { createdAt: at('2026-12-08T05:00:00Z'), decision: null, decidedAt: null };
+  const states = (result: ReturnType<typeof assetTicketStages>) => result.stages.map((stage) => `${stage.label}:${stage.state}`);
+
+  it('New item, Replacement and Give to a colleague have the manager step; Return, Repair and Lost are HR only', () => {
+    expect(ASSET_TICKET_KINDS.filter(hasManagerStep)).toEqual(['NEW', 'REPLACE', 'TRANSFER']);
+  });
+
+  it('waiting for the manager: HR approval is not reached yet', () => {
+    const result = assetTicketStages('NEW', { ...base, managerId: 'm-1', managerName: 'Mira Testname', managerDecision: null }, []);
+    expect(states(result)).toEqual(['Requested:done', 'Manager approval:current', 'HR approved:todo', 'Form sent:todo', 'Form filled:todo', 'Completed:todo']);
+    expect(result.stages[1].hint).toBe('Waiting for Mira Testname');
+    expect(managerWaiting('NEW', { managerId: 'm-1', managerDecision: null, cancelledAt: null })).toBe(true);
+  });
+
+  it('manager approved: who, when and the note; then HR', () => {
+    const result = assetTicketStages('TRANSFER', { ...base, managerId: 'm-1', managerName: 'Mira Testname', managerDecision: 'APPROVED', managerDecidedAt: at('2026-12-08T06:00:00Z'), managerNote: 'Fine by me' }, []);
+    expect(states(result).slice(0, 3)).toEqual(['Requested:done', 'Manager approved:done', 'HR approved:current']);
+    expect(result.stages[1]).toMatchObject({ by: 'Mira Testname', note: 'Fine by me' });
+    expect(result.stages[1].at?.toISOString()).toBe('2026-12-08T06:00:00.000Z');
+    expect(result.stages[2].hint).toBe('Waiting for HR');
+    expect(managerWaiting('TRANSFER', { managerId: 'm-1', managerDecision: 'APPROVED', cancelledAt: null })).toBe(false);
+  });
+
+  it('manager rejected: ends there as not approved, with the note', () => {
+    const result = assetTicketStages('REPLACE', { ...base, managerId: 'm-1', managerName: 'Mira Testname', managerDecision: 'REJECTED', managerDecidedAt: at('2026-12-08T06:00:00Z'), managerNote: 'Use the spare one' }, []);
+    expect(states(result)).toEqual(['Requested:done', 'Not approved by manager:rejected']);
+    expect(result.stages[1].note).toBe('Use the spare one');
+    expect(result.completed).toBe(true);
+  });
+
+  it('no manager found: the stage says so and HR is next', () => {
+    const result = assetTicketStages('NEW', { ...base, managerId: null, managerRemark: NO_MANAGER_REMARK }, []);
+    expect(states(result).slice(0, 3)).toEqual(['Requested:done', 'No manager, sent to HR:done', 'HR approved:current']);
+  });
+
+  it('requests from before the manager step (no managerId, no remark) stay HR only', () => {
+    const result = assetTicketStages('NEW', { ...base, managerId: null }, []);
+    expect(states(result).slice(0, 2)).toEqual(['Requested:done', 'Approved:current']);
+    expect(managerWaiting('NEW', { managerId: null, managerDecision: null, cancelledAt: null })).toBe(false);
+  });
+
+  it('HR-only kinds never show a manager stage, even with a stray managerId', () => {
+    expect(states(assetTicketStages('RETURN', { ...base, managerId: 'm-1' }, [])).slice(0, 2)).toEqual(['Requested:done', 'Approved:current']);
+    expect(managerWaiting('RETURN', { managerId: 'm-1', managerDecision: null, cancelledAt: null })).toBe(false);
+  });
+
+  it('cancelled while waiting for the manager stops at Cancelled', () => {
+    const result = assetTicketStages('NEW', { ...base, managerId: 'm-1', managerDecision: null, cancelledAt: at('2026-12-08T07:00:00Z') }, []);
+    expect(states(result)).toEqual(['Requested:done', 'Cancelled:rejected']);
+    expect(managerWaiting('NEW', { managerId: 'm-1', managerDecision: null, cancelledAt: at('2026-12-08T07:00:00Z') })).toBe(false);
+  });
+});
+
+describe('planManagerDecision', () => {
+  it('APPROVED or REJECTED, with an optional note of at most 1000 characters', () => {
+    expect(planManagerDecision({ decision: 'approved', note: '  ok  ' })).toEqual({ decision: 'APPROVED', note: 'ok' });
+    expect(planManagerDecision({ decision: 'REJECTED' })).toEqual({ decision: 'REJECTED', note: null });
+    fails(() => planManagerDecision({ decision: 'ACCEPTED' }), /Approve or Not approve/);
+    fails(() => planManagerDecision({ decision: 'APPROVED', note: 'x'.repeat(1001) }), /1000/);
   });
 });

@@ -10,7 +10,7 @@ import { calculateWorkdayRuntime } from '../workday/workday.calculation';
 import { LeaveBalanceService } from '../../operations/leave/leave-balance.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { computeReviewerMetrics, REVIEW_METRICS_CYCLE_SELECT, toMetricsCycle } from '../../../common/services/review-metrics';
-import { addDays } from '../analytics/analytics-period';
+import { addDays } from './analytics-period';
 
 @Injectable()
 export class DashboardService {

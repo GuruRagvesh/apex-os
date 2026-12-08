@@ -1,0 +1,2 @@
+-- Notification categories are derived by the application classifier so the
+-- existing shared notification table does not require an ownership change.

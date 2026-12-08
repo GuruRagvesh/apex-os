@@ -917,7 +917,8 @@
   height: 14px;
 }
 
-.dsel select {
+.dsel select,
+.dsel button[aria-haspopup='listbox'] {
   border: 0;
   background: transparent;
   font-weight: 600;
@@ -925,6 +926,11 @@
   color: var(--text);
   cursor: pointer;
   font-family: inherit;
+}
+
+/* The shared drop-down's trigger: no box of its own inside the pill. */
+.dsel button[aria-haspopup='listbox'] {
+  padding: 0;
 }
 
 /* ── decision dialog and toast ────────────────────────────────────────── */

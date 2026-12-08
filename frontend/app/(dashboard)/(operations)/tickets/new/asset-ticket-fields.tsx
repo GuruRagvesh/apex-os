@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
 import { Minus, Plus, X } from 'lucide-react';
+import { Select } from '@apex/shared-ui';
 
 /**
  * The asset part of a Help ticket (asset tickets go to HR). Three kinds:
@@ -32,6 +33,15 @@ const REASONS: Array<{ value: AssetDraft['returnReason']; label: string }> = [
   { value: 'VENDOR', label: 'Vendor wants it back' },
   { value: 'NOT_NEEDED', label: 'Not needed any more' },
 ];
+
+// Look (DESIGN.md): 40px fields with 12px corners, 12px grey labels, segmented
+// toggle only as wide as its options, round chips.
+const LABEL = 'mb-1.5 block text-[12px] font-bold leading-4 text-[var(--text-secondary)]';
+const INPUT = 'apex-input h-10 !rounded-[12px] !border-[var(--border-primary)] !bg-[var(--surface-card)] text-[14px] focus:!border-[var(--accent)]';
+const SEG = 'inline-flex w-max max-w-full flex-wrap gap-0.5 rounded-[12px] border border-[var(--border-primary)] bg-[var(--bg-tertiary)] p-[3px]';
+const segOpt = (on: boolean) => `inline-flex h-8 items-center whitespace-nowrap rounded-[10px] px-3 text-[14px] font-semibold transition-colors ${on ? 'bg-[var(--surface-card)] text-[var(--accent)] shadow-[0_1px_2px_rgba(0,11,43,.08)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`;
+const CHIP = 'inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold transition-colors';
+const MINI = 'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border-primary)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--accent)]';
 
 export function useAssetTicketOptions(enabled: boolean) {
   return useQuery({
@@ -85,65 +95,67 @@ export function AssetTicketFields({ id, draft, onChange, options, loading }: {
   const held = options?.held ?? [];
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Asset request type">
-        {KINDS.map((kind) => (
-          <button key={kind.value} type="button" role="radio" aria-checked={draft.kind === kind.value}
-            onClick={() => draft.kind !== kind.value && onChange({ ...emptyAssetDraft(), kind: kind.value })}
-            className={`rounded-control border px-3 py-1.5 text-sm font-medium transition-colors ${draft.kind === kind.value ? 'border-indigo-400 bg-indigo-50 text-indigo-600' : 'border-[var(--border-primary)] text-[var(--text-secondary)]'}`}>
-            {kind.label}
-          </button>
-        ))}
-        {options?.handlerName && <span className="text-xs text-[var(--text-tertiary)]">To HR: {options.handlerName}</span>}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className={SEG} role="radiogroup" aria-label="Asset request type">
+          {KINDS.map((kind) => (
+            <button key={kind.value} type="button" role="radio" aria-checked={draft.kind === kind.value}
+              onClick={() => draft.kind !== kind.value && onChange({ ...emptyAssetDraft(), kind: kind.value })}
+              className={segOpt(draft.kind === kind.value)}>
+              {kind.label}
+            </button>
+          ))}
+        </div>
+        {options?.handlerName && <span className="min-w-0 break-words text-[12px] leading-4 text-[var(--text-secondary)]">To HR: {options.handlerName}</span>}
       </div>
 
-      {loading ? <div className="h-20 animate-pulse rounded-control bg-[var(--bg-secondary)]" /> : draft.kind === 'NEW' ? (
-        <fieldset>
-          <legend className="apex-label">Assets needed *</legend>
+      {loading ? <div className="h-20 animate-pulse rounded-[14px] bg-[var(--bg-tertiary)]" /> : draft.kind === 'NEW' ? (
+        <fieldset className="min-w-0">
+          <legend className={LABEL}>Assets needed *</legend>
           <div className="flex flex-wrap gap-2">
             {(options?.types ?? []).map((type) => {
               const picked = draft.picks[type];
               return picked ? (
-                <span key={type} className="inline-flex items-center gap-1 rounded-control border border-indigo-300 bg-indigo-50 px-2 py-1 text-sm text-indigo-700">
-                  {type}
-                  <button type="button" aria-label={`Fewer ${type}`} onClick={() => setPick(type, { quantity: Math.max(1, (picked.quantity ?? 1) - 1) })} className="rounded p-0.5 hover:bg-indigo-100"><Minus size={12} /></button>
-                  <span className="min-w-4 text-center text-xs font-semibold" aria-label={`${type} quantity`}>{picked.quantity ?? 1}</span>
-                  <button type="button" aria-label={`More ${type}`} onClick={() => setPick(type, { quantity: Math.min(10, (picked.quantity ?? 1) + 1) })} className="rounded p-0.5 hover:bg-indigo-100"><Plus size={12} /></button>
-                  <button type="button" aria-label={`Remove ${type}`} onClick={() => toggle(type)} className="rounded p-0.5 hover:bg-indigo-100"><X size={12} /></button>
+                <span key={type} className={`${CHIP} border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--accent)]`}>
+                  <span className="min-w-0 truncate">{type}</span>
+                  <button type="button" aria-label={`Fewer ${type}`} onClick={() => setPick(type, { quantity: Math.max(1, (picked.quantity ?? 1) - 1) })} className={MINI}><Minus size={12} strokeWidth={1.8} /></button>
+                  <span className="min-w-4 text-center text-[12px] font-bold" aria-label={`${type} quantity`}>{picked.quantity ?? 1}</span>
+                  <button type="button" aria-label={`More ${type}`} onClick={() => setPick(type, { quantity: Math.min(10, (picked.quantity ?? 1) + 1) })} className={MINI}><Plus size={12} strokeWidth={1.8} /></button>
+                  <button type="button" aria-label={`Remove ${type}`} onClick={() => toggle(type)} className={MINI}><X size={12} strokeWidth={1.8} /></button>
                 </span>
               ) : (
-                <button key={type} type="button" onClick={() => toggle(type)} className="rounded-control border border-[var(--border-primary)] px-2.5 py-1 text-sm text-[var(--text-secondary)] hover:border-indigo-300">{type}</button>
+                <button key={type} type="button" onClick={() => toggle(type)} className={`${CHIP} border-[var(--border-primary)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:border-[var(--accent)]`}>{type}</button>
               );
             })}
           </div>
         </fieldset>
       ) : (
-        <fieldset className="space-y-2">
-          <legend className="apex-label">{draft.kind === 'RETURN' ? 'Assets to return *' : 'Assets to replace *'}</legend>
-          {!held.length ? <p className="text-sm text-[var(--text-tertiary)]">No assets are assigned to you in Apex.</p> : held.map((asset) => {
+        <fieldset className="min-w-0 space-y-2">
+          <legend className={LABEL}>{draft.kind === 'RETURN' ? 'Assets to return *' : 'Assets to replace *'}</legend>
+          {!held.length ? <p className="text-[14px] text-[var(--text-secondary)]">No assets are assigned to you in Apex.</p> : held.map((asset) => {
             const picked = draft.picks[asset.id];
             const name = [asset.assetCode, asset.assetType, asset.brandModel].filter(Boolean).join(' · ');
             return (
-              <div key={asset.id} className={`rounded-control border p-2.5 ${picked ? 'border-indigo-300' : 'border-[var(--border-primary)]'}`}>
-                <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-primary)]">
-                  <input type="checkbox" checked={Boolean(picked)} onChange={() => toggle(asset.id)} className="h-4 w-4 shrink-0" />
-                  {name}
+              <div key={asset.id} className={`min-w-0 rounded-[14px] border bg-[var(--surface-card)] px-3.5 py-3 ${picked ? 'border-[var(--accent)]' : 'border-[var(--border-primary)]'}`}>
+                <label className="flex min-w-0 cursor-pointer items-center gap-2 text-[14px] font-semibold text-[var(--text-primary)]">
+                  <input type="checkbox" checked={Boolean(picked)} onChange={() => toggle(asset.id)} className="h-[18px] w-[18px] shrink-0 accent-[var(--accent)]" />
+                  <span className="min-w-0 break-words">{name}</span>
                 </label>
                 {picked && draft.kind === 'RETURN' && (
-                  <div className="mt-2 grid gap-2 pl-6 sm:grid-cols-[auto_1fr] sm:items-center">
-                    <div className="flex gap-3" role="radiogroup" aria-label={`${asset.assetCode} condition`}>
+                  <div className="mt-2.5 grid gap-2 sm:grid-cols-[auto_1fr] sm:items-center sm:pl-[26px]">
+                    <div className="flex flex-wrap gap-4" role="radiogroup" aria-label={`${asset.assetCode} condition`}>
                       {(['GOOD', 'DAMAGED'] as const).map((condition) => (
-                        <label key={condition} className="flex cursor-pointer items-center gap-1.5 text-sm text-[var(--text-secondary)]">
-                          <input type="radio" name={id(`condition-${asset.id}`)} checked={picked.condition === condition} onChange={() => setPick(asset.id, { condition })} className="h-4 w-4 shrink-0" />
+                        <label key={condition} className="flex cursor-pointer items-center gap-2 text-[14px] text-[var(--text-primary)]">
+                          <input type="radio" name={id(`condition-${asset.id}`)} checked={picked.condition === condition} onChange={() => setPick(asset.id, { condition })} className="h-[18px] w-[18px] shrink-0 accent-[var(--accent)]" />
                           {condition === 'GOOD' ? 'Good' : 'Damaged'}
                         </label>
                       ))}
                     </div>
-                    <input aria-label={`${asset.assetCode} note`} value={picked.note ?? ''} onChange={(event) => setPick(asset.id, { note: event.target.value })} maxLength={300} placeholder="Note (optional)" className="apex-input" />
+                    <input aria-label={`${asset.assetCode} note`} value={picked.note ?? ''} onChange={(event) => setPick(asset.id, { note: event.target.value })} maxLength={300} placeholder="Note (optional)" className={INPUT} />
                   </div>
                 )}
                 {picked && draft.kind === 'REPLACE' && (
-                  <input aria-label={`What is wrong with ${asset.assetCode}`} value={picked.problem ?? ''} onChange={(event) => setPick(asset.id, { problem: event.target.value })} maxLength={300} placeholder="What is wrong? *" className="apex-input mt-2" />
+                  <input aria-label={`What is wrong with ${asset.assetCode}`} value={picked.problem ?? ''} onChange={(event) => setPick(asset.id, { problem: event.target.value })} maxLength={300} placeholder="What is wrong? *" className={`${INPUT} mt-2.5`} />
                 )}
               </div>
             );
@@ -152,18 +164,18 @@ export function AssetTicketFields({ id, draft, onChange, options, loading }: {
       )}
 
       {draft.kind === 'RETURN' && (
-        <div className="grid gap-3 md:grid-cols-2">
-          <div>
-            <label className="apex-label" htmlFor={id('return-reason')}>Reason *</label>
-            <select id={id('return-reason')} value={draft.returnReason} onChange={(event) => set({ returnReason: event.target.value as AssetDraft['returnReason'], lastWorkingDay: '' })} className="apex-input">
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="min-w-0">
+            <label className={LABEL} htmlFor={id('return-reason')}>Reason *</label>
+            <Select id={id('return-reason')} value={draft.returnReason} onChange={(event) => set({ returnReason: event.target.value as AssetDraft['returnReason'], lastWorkingDay: '' })} className="w-full" triggerClassName={INPUT}>
               <option value="">Select…</option>
               {REASONS.map((reason) => <option key={reason.value} value={reason.value}>{reason.label}</option>)}
-            </select>
+            </Select>
           </div>
           {draft.returnReason === 'LEAVING' && (
-            <div>
-              <label className="apex-label" htmlFor={id('last-day')}>Last working day *</label>
-              <input id={id('last-day')} type="date" min={today} value={draft.lastWorkingDay} onChange={(event) => set({ lastWorkingDay: event.target.value })} className="apex-input" />
+            <div className="min-w-0">
+              <label className={LABEL} htmlFor={id('last-day')}>Last working day *</label>
+              <input id={id('last-day')} type="date" min={today} value={draft.lastWorkingDay} onChange={(event) => set({ lastWorkingDay: event.target.value })} className={INPUT} />
             </div>
           )}
         </div>

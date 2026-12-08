@@ -309,8 +309,11 @@ model Department {
   id                         String                              @id @default(cuid())
   name                       String                              @unique
   description                String?
-  color                      String                              @default("#6366f1")
-  createdAt                  DateTime                            @default(now())
+  /// Legacy card colour; no longer shown or required (Departments redesign).
+  color                      String                      @default("#6366f1")
+  /// Department profile photo as a data URL (same storage as User.photoUrl); initials when null.
+  photoUrl                   String?
+  createdAt                  DateTime                    @default(now())
   managerAccess              ManagerDeptAccess[]
   salesCrmMembers            SalesCrmMember[]                    @relation("SalesCrmMemberDepartment")
   projects                   Project[]
@@ -652,6 +655,9 @@ model LeaveRequest {
   approvedAt     DateTime?
   rejectedBy     String?
   rejectedAt     DateTime?
+  /// The approver's optional reason, shown to the employee. Null when none was
+  /// given, and on every rejection made before the reason was stored.
+  rejectionReason String?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   isHalfDay      Boolean         @default(false)
@@ -5712,7 +5718,9 @@ model AssetForm {
   purpose               String
   /// SINGLE | MULTIPLE
   scope                 String
-  /// SENT -> SUBMITTED (handover awaiting HR check) -> COMPLETED, or CANCELLED
+  /// SENT -> SUBMITTED (handover awaiting HR check) -> COMPLETED, or CANCELLED.
+  /// Paper: SENT -> PRINTED (HR printed it) -> SIGNED_COPY_RECEIVED (signed copy uploaded, HR checks it) -> COMPLETED.
+  /// Online submit stays open until SUBMITTED/COMPLETED. List in code: asset-form-statuses.ts.
   status                String          @default("SENT")
   recipientId           String
   recipientName         String

@@ -5,6 +5,7 @@ import { safeStoredFileName, sniffImageOrPdf } from '../../../shared/storage/pri
 import { AssetFormFileStorage } from './asset-form-file.storage';
 import { formFileRights, SIGNATURE_MAX_BYTES, SIGNATURE_TYPES, SIGNED_COPY_MAX_BYTES, SIGNED_COPY_MAX_COUNT, SIGNED_COPY_TYPES } from './asset-form-file-rules';
 import { AssetFormsService } from './asset-forms.service';
+import { AWAITING_SIGNATURE_STATUSES } from './asset-form-statuses';
 
 type UploadedFile = { buffer?: Buffer; originalname?: string; mimetype?: string; size?: number } | undefined;
 
@@ -54,6 +55,8 @@ export class AssetFormFilesService {
     // Stored under the employee, whoever uploads it, so the file follows the person's records.
     const storageKey = await this.storage.upload(form.recipientId, buffer, mimeType);
     const byRecipient = form.recipientId === actor.id;
+    // A form waiting for a signature (SENT or PRINTED) now waits for HR to check the copy.
+    const movesStatus = AWAITING_SIGNATURE_STATUSES.includes(form.status);
     let created: any;
     try {
       created = await this.prisma.$transaction(async (tx: any) => {
@@ -62,9 +65,13 @@ export class AssetFormFilesService {
         });
         // The employee signing on paper: recorded as UPLOADED_COPY unless they already signed another way.
         if (byRecipient) await tx.assetForm.updateMany({ where: { id: formId, signedAt: null }, data: { signatureMethod: 'UPLOADED_COPY', signedAt: new Date() } });
+        // Claimed by status: if the employee submitted online meanwhile, the form keeps that status.
+        const moved = movesStatus
+          ? (await tx.assetForm.updateMany({ where: { id: formId, status: { in: [...AWAITING_SIGNATURE_STATUSES] } }, data: { status: 'SIGNED_COPY_RECEIVED' } })).count > 0
+          : false;
         await tx.assetAuditEvent.create({ data: {
           actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: formId, action: 'SIGNED_COPY_ADDED',
-          metadata: { documentId: row.id, formCode: form.formCode, mimeType, sizeBytes: row.sizeBytes, byRecipient },
+          metadata: { documentId: row.id, formCode: form.formCode, mimeType, sizeBytes: row.sizeBytes, byRecipient, ...(moved && { statusFrom: form.status, statusTo: 'SIGNED_COPY_RECEIVED' }) },
         } });
         return row;
       });

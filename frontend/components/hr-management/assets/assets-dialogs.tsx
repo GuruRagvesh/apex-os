@@ -4,8 +4,9 @@
 // through assetsApi with the body the Inventory page sends; the server keeps
 // its own checks (HR or admin to register and edit, admins for /assets/*).
 // Resolve is Inventory's own dialog, reused unchanged.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { SearchableSelect, Select } from '@apex/shared-ui';
 import { httpMessage } from '../http-error';
 import { assetsApi, assetsKeys, type AssetFields, type RetireStatus } from './assets-api';
 import type { AssetCondition, AssetRequestRow, AssetSpecs, AssetsRegisterData, RegisterAssetRow } from './assets-types';
@@ -13,6 +14,17 @@ import { CONDITIONS, DASH, Dialog, ENTITIES, Field, Foot, NOT_RECORDED, RETIRE_C
 
 const err = (e: unknown, fallback = 'Could not save. Try again.') => httpMessage(e) ?? fallback;
 const NEW_TYPE = '__new__';
+
+/** Field for a drop-down: the same look as Field, but a <div> instead of a <label>, so picking an option in the
+ *  open list cannot re-click the trigger. The drop-down carries the field name as its aria-label. */
+function PickField({ label, required, children }: { label: string; required?: boolean; children: ReactNode }) {
+  return (
+    <div className={cx('fl')} style={{ display: 'block', marginBottom: 10 }}>
+      <span aria-hidden="true">{label}{required && <span style={{ color: 'var(--alert)' }}> *</span>}</span>
+      {children}
+    </div>
+  );
+}
 
 const SPEC_FIELDS: Array<[keyof AssetSpecs, string, string]> = [['cpu', 'Processor', 'e.g. Intel i5 12th gen'], ['ramGb', 'RAM (GB)', 'e.g. 16'], ['storageGb', 'Storage (GB)', 'e.g. 512'], ['other', 'Other', 'e.g. Windows 11']];
 
@@ -53,6 +65,28 @@ function specsOf(s: AssetSpecs): AssetSpecs | null {
 }
 const sameSpecs = (a: AssetSpecs | null, b: AssetSpecs | null) => JSON.stringify(specsOf(a ?? {})) === JSON.stringify(specsOf(b ?? {}));
 
+/** Bulk add: at most this many items at once (the server's limit too). */
+const BULK_MAX = 50;
+
+/**
+ * The serial numbers box for bulk add: null when empty, else one trimmed serial
+ * per item (trailing blank lines ignored; a blank line in between = no serial).
+ * Returns the message to show when the count is wrong or a serial repeats.
+ */
+function serialList(text: string, count: number): string[] | null | string {
+  const lines = text.split(/\r?\n/).map((s) => s.trim());
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  if (!lines.length) return null;
+  if (lines.length !== count) return `Type ${count} serial numbers, one per line, or leave the box empty (${lines.length} typed).`;
+  const seen = new Set<string>();
+  for (const s of lines) {
+    if (s.length > 120) return `${s.slice(0, 20)}… is longer than 120 characters.`;
+    if (s && seen.has(s.toUpperCase())) return `${s} is in the list twice.`;
+    seen.add(s.toUpperCase());
+  }
+  return lines;
+}
+
 /**
  * Add asset (empty) or Edit (pre-filled from a register row). Brand, model,
  * serial number, specs (types with specs only), warranty end, condition and
@@ -67,6 +101,11 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
   const [prefix, setPrefix] = useState('');
   const [busy, setBusy] = useState(false);
   const [e, setE] = useState('');
+  // Add only: how many identical items (1–50), each with its own automatic Asset ID; serials one per line.
+  const [qty, setQty] = useState('1');
+  const [serialLines, setSerialLines] = useState('');
+  const qtyNum = Number(qty);
+  const many = !edit && Number.isInteger(qtyNum) && qtyNum > 1;
   const isNew = f.assetTypeId === NEW_TYPE;
   const hasSpecs = !isNew && !!types.find((t) => t.id === f.assetTypeId)?.hasSpecs;
   const next = useQuery({ queryKey: ['asset-next-code', f.assetTypeId], queryFn: () => assetsApi.nextCode(f.assetTypeId!), enabled: !edit && !!f.assetTypeId && !isNew, retry: false, meta: { persist: false } });
@@ -79,6 +118,10 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
     if (!edit && !f.assetTypeId) return setE('Choose the type.');
     if (isNew && !typeName.trim()) return setE('Name the new type.');
     if (isNew && prefix && !/^[A-Za-z]{1,6}$/.test(prefix)) return setE('The ID prefix is 1 to 6 letters, like L or TAB.');
+    if (!edit && (!/^\d+$/.test(qty.trim()) || qtyNum < 1 || qtyNum > BULK_MAX)) return setE(`How many is a whole number from 1 to ${BULK_MAX}.`);
+    if (many && isNew && !prefix) return setE('Add the ID prefix to add more than one.');
+    const serials = many ? serialList(serialLines, qtyNum) : null;
+    if (typeof serials === 'string') return setE(serials);
     setBusy(true);
     setE('');
     try {
@@ -100,8 +143,15 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
           ...(isNew ? { assetTypeName: typeName.trim(), codePrefix: prefix.trim() || undefined } : { assetTypeId }),
           ...(hasSpecs ? { specs: specsOf(specs) ?? undefined, specification: undefined } : {}),
         };
-        const out = await assetsApi.addAsset(body);
-        onDone(out?.assetCode ? `Registered ${out.assetCode}. Write it on the sticker.` : 'Registered.');
+        if (many) {
+          const { assetCode: _code, serialNumber: _serial, ...shared } = body;
+          const out = await assetsApi.addAssets({ ...shared, count: qtyNum, ...(serials && { serialNumbers: serials }) });
+          const codes = out?.assets ?? [];
+          onDone(codes.length ? `Added ${codes.length}: ${codes[0].assetCode} to ${codes[codes.length - 1].assetCode}.` : `Added ${qtyNum}.`);
+        } else {
+          const out = await assetsApi.addAsset(body);
+          onDone(out?.assetCode ? `Registered ${out.assetCode}. Write it on the sticker.` : 'Registered.');
+        }
       }
     } catch (x) {
       setE(err(x));
@@ -113,13 +163,13 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
     <Dialog title={edit ? `Edit ${row!.code}` : 'Add asset'} id="as-form-title" busy={busy} onClose={onClose} wide foot={<Foot err={e} busy={busy} onClose={onClose} label={edit ? 'Save' : 'Add'} onGo={go} />}>
       <div className={cx('g2')} style={{ gap: 12 }}>
         <div>
-          <Field label="Type" required>
-            <select value={f.assetTypeId} onChange={set('assetTypeId')}>
+          <PickField label="Type" required>
+            <Select aria-label="Type" value={f.assetTypeId} onChange={set('assetTypeId')}>
               <option value="">Choose a type</option>
               {types.map((t) => <option key={t.id} value={t.id}>{t.label}{t.codePrefix ? ` (${t.codePrefix}-)` : ''}</option>)}
               {!edit && <option value={NEW_TYPE}>+ New type</option>}
-            </select>
-          </Field>
+            </Select>
+          </PickField>
           {isNew && (
             <>
               <Field label="New type name" required><input value={typeName} maxLength={60} onChange={(x) => setTypeName(x.target.value)} placeholder="e.g. Tablet" /></Field>
@@ -127,6 +177,11 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
             </>
           )}
           {!edit && (
+            <Field label="How many" hint="Each gets its own asset ID">
+              <input type="number" inputMode="numeric" min={1} max={BULK_MAX} step={1} value={qty} onChange={(x) => setQty(x.target.value)} />
+            </Field>
+          )}
+          {!edit && !many && (
             <Field label="Asset ID" hint={next.data?.assetCode ? `Leave empty to use ${next.data.assetCode}.` : 'Leave empty to give the next ID for the type.'}>
               <input value={f.assetCode} maxLength={40} onChange={set('assetCode')} placeholder={next.data?.assetCode ?? 'Given automatically'} />
             </Field>
@@ -135,7 +190,13 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
             <input value={f.brand} maxLength={80} onChange={set('brand')} placeholder="e.g. Dell" />
           </Field>
           <Field label="Model"><input value={f.model} maxLength={120} onChange={set('model')} placeholder="e.g. Latitude 5440" /></Field>
-          <Field label="Serial no."><input value={f.serialNumber} maxLength={120} onChange={set('serialNumber')} /></Field>
+          {many ? (
+            <Field label="Serial numbers, one per line" hint={`Optional. ${qtyNum} lines, in the order the IDs are given; leave empty for none.`}>
+              <textarea rows={Math.min(qtyNum, 6)} value={serialLines} onChange={(x) => setSerialLines(x.target.value)} />
+            </Field>
+          ) : (
+            <Field label="Serial no."><input value={f.serialNumber} maxLength={120} onChange={set('serialNumber')} /></Field>
+          )}
           {hasSpecs ? (
             <fieldset style={{ border: 0, padding: 0, margin: 0 }} aria-label="Specs">
               {SPEC_FIELDS.map(([k, label, hint]) => (
@@ -147,15 +208,16 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
           )}
         </div>
         <div>
-          <Field label="Owned or rented" required>
-            <select value={f.ownership} onChange={set('ownership')}><option value="OWNED">Owned</option><option value="RENTED">Rented</option></select>
-          </Field>
-          <Field label="Entity" hint="The company that owns or rents it.">
-            <select value={f.entityName} onChange={set('entityName')}>
+          <PickField label="Owned or rented" required>
+            <Select aria-label="Owned or rented" value={f.ownership} onChange={set('ownership')}><option value="OWNED">Owned</option><option value="RENTED">Rented</option></Select>
+          </PickField>
+          <PickField label="Entity">
+            <Select aria-label="Entity" value={f.entityName} onChange={set('entityName')}>
               <option value="">{NOT_RECORDED}</option>
               {ENTITIES.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </Field>
+            </Select>
+            <small style={{ display: 'block', color: 'var(--muted)', fontWeight: 400, marginTop: 3 }}>The company that owns or rents it.</small>
+          </PickField>
           <Field label="Vendor"><input value={f.vendorName} maxLength={120} onChange={set('vendorName')} /></Field>
           <Field label={rented ? 'Date rented' : 'Date bought'}><input type="date" value={f.acquisitionDate} max={todayIso()} onChange={set('acquisitionDate')} /></Field>
           {rented ? (
@@ -164,19 +226,23 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
             <Field label="Price (₹)"><input type="number" min={0} step="0.01" value={f.purchaseCost} onChange={set('purchaseCost')} /></Field>
           )}
           <Field label="Warranty ends"><input type="date" value={f.warrantyEndsOn} onChange={set('warrantyEndsOn')} /></Field>
-          <Field label="Condition">
-            <select value={f.condition} onChange={set('condition')}>
+          <PickField label="Condition">
+            <Select aria-label="Condition" value={f.condition} onChange={set('condition')}>
               <option value="">{NOT_RECORDED}</option>
               {CONDITIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-          </Field>
-          <Field label="Charger included">
-            <select value={f.chargerIncluded} onChange={set('chargerIncluded')}><option value="false">No</option><option value="true">Yes</option></select>
-          </Field>
+            </Select>
+          </PickField>
+          <PickField label="Charger included">
+            <Select aria-label="Charger included" value={f.chargerIncluded} onChange={set('chargerIncluded')}><option value="false">No</option><option value="true">Yes</option></Select>
+          </PickField>
           <Field label="Notes"><textarea rows={2} maxLength={500} value={f.notes} onChange={set('notes')} /></Field>
         </div>
       </div>
-      {!edit && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Many at once and “Give to” come with the next approvals.</p>}
+      {!edit && (
+        <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>
+          {many ? `“Give to” is for one item at a time. Add the ${qtyNum} items, then give each one from its row.` : '“Give to” comes with the next approvals.'}
+        </p>
+      )}
     </Dialog>
   );
 }
@@ -207,14 +273,14 @@ export function IssueDialog({ row, onClose, onDone }: { row: RegisterAssetRow; o
   return (
     <Dialog title={`Issue ${row.code}`} id="as-issue-title" busy={busy} onClose={onClose} foot={<Foot err={e} busy={busy} onClose={onClose} label="Issue" onGo={go} />}>
       <p style={{ margin: '0 0 10px' }}><b>{row.type}</b> · {row.brandModel}</p>
-      <Field label="Give to" required>
-        <select value={who} onChange={(x) => setWho(x.target.value)} disabled={people.isLoading}>
+      <PickField label="Give to" required>
+        <SearchableSelect aria-label="Give to" value={who} onChange={(x) => setWho(x.target.value)} disabled={people.isLoading}>
           <option value="">{people.isLoading ? 'Loading…' : 'Choose a person'}</option>
           {(people.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.departmentName ? ` · ${p.departmentName}` : ''}</option>)}
-        </select>
-      </Field>
+        </SearchableSelect>
+      </PickField>
       <Field label="Date given" required><input type="date" value={from} max={todayIso()} onChange={(x) => setFrom(x.target.value)} /></Field>
-      <Field label="Condition"><select value={cond} onChange={(x) => setCond(x.target.value)}><option>Good</option><option>Fair</option><option>Damaged</option></select></Field>
+      <PickField label="Condition"><Select aria-label="Condition" value={cond} onChange={(x) => setCond(x.target.value)}><option>Good</option><option>Fair</option><option>Damaged</option></Select></PickField>
       <Field label="Note (optional)"><textarea rows={2} maxLength={500} value={note} onChange={(x) => setNote(x.target.value)} /></Field>
     </Dialog>
   );
@@ -244,7 +310,7 @@ export function ReturnDialog({ row, onClose, onDone }: { row: RegisterAssetRow; 
     <Dialog title={`Return ${row.code}`} id="as-return-title" busy={busy} onClose={onClose} foot={<Foot err={e} busy={busy} onClose={onClose} label="Record return" onGo={go} />}>
       <p style={{ margin: '0 0 10px' }}><b>{row.type}</b> · {row.brandModel} · held by <b>{row.holder?.name ?? DASH}</b> since {day(row.since)}</p>
       <Field label="Return date" required><input type="date" value={to} min={row.since ?? undefined} max={todayIso()} onChange={(x) => setTo(x.target.value)} /></Field>
-      <Field label="Condition"><select value={cond} onChange={(x) => setCond(x.target.value)}><option>Good</option><option>Fair</option><option>Damaged</option></select></Field>
+      <PickField label="Condition"><Select aria-label="Condition" value={cond} onChange={(x) => setCond(x.target.value)}><option>Good</option><option>Fair</option><option>Damaged</option></Select></PickField>
       <label className={cx('fl')} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 }}><input type="checkbox" checked={repair} onChange={(x) => setRepair(x.target.checked)} /> Send for repair</label>
       <Field label="Note (optional)"><textarea rows={2} maxLength={500} value={note} onChange={(x) => setNote(x.target.value)} /></Field>
     </Dialog>
@@ -388,12 +454,12 @@ export function RetireDialog({ row, onClose, onDone }: { row: RegisterAssetRow; 
   return (
     <Dialog title={`Retire ${row.code}`} id="as-retire-title" busy={busy} onClose={onClose} foot={<Foot err={e} busy={busy} onClose={onClose} label="Retire" red onGo={go} />}>
       <p style={{ margin: '0 0 10px' }}><b>{row.type}</b> · {row.brandModel}</p>
-      <Field label="Why it leaves" required>
-        <select value={status} onChange={(x) => setStatus(x.target.value as RetireStatus | '')}>
+      <PickField label="Why it leaves" required>
+        <Select aria-label="Why it leaves" value={status} onChange={(x) => setStatus(x.target.value as RetireStatus | '')}>
           <option value="">Choose</option>
           {RETIRE_CHOICES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
-      </Field>
+        </Select>
+      </PickField>
       {status ? <p style={{ margin: '-4px 0 10px', fontSize: 12, color: 'var(--muted)' }}>{RETIRE_CHOICES.find(([k]) => k === status)?.[2]}</p> : null}
       <Field label="Reason" required hint="Kept on the item's story with your name and the date."><textarea rows={3} maxLength={STATUS_TEXT_MAX} value={reason} onChange={(x) => setReason(x.target.value)} /></Field>
       <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>It leaves the register (turn on “Show retired” to see it). Sold and lost can’t be undone.</p>
@@ -427,9 +493,9 @@ export function DecideDialog({ row, action, onClose, onDone }: { row: AssetReque
     <Dialog title={`${action === 'ok' ? 'Approve' : 'Reject'} ${row.code}`} id="as-decide-title" busy={busy} onClose={onClose} foot={<Foot err={e} busy={busy} onClose={onClose} label={action === 'ok' ? 'Approve' : 'Reject'} red={action === 'no'} onGo={go} />}>
       <p style={{ margin: '0 0 10px' }}><b>{row.person.name}</b> · {row.items || row.kind} · {row.reason}</p>
       {action === 'no' && row.via === 'ticket' && (
-        <Field label="Reason" required>
-          <select value={reason} onChange={(x) => setReason(x.target.value)}><option value="">Choose a reason</option>{REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        </Field>
+        <PickField label="Reason" required>
+          <Select aria-label="Reason" value={reason} onChange={(x) => setReason(x.target.value)}><option value="">Choose a reason</option>{REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
+        </PickField>
       )}
       <Field label={action === 'no' && (reason === 'OTHER' || row.via === 'legacy') ? 'Note' : 'Note (optional)'} required={action === 'no' && (reason === 'OTHER' || row.via === 'legacy')}>
         <textarea rows={2} maxLength={1000} value={note} onChange={(x) => setNote(x.target.value)} />

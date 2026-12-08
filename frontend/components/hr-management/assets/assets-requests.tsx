@@ -15,15 +15,17 @@ import { DecideDialog } from './assets-dialogs';
 import { ADMIN_ONLY, FORMS_LATER } from './assets-register';
 import { DASH, Locked, cx, day, monthOf } from './assets-ui';
 
-const FORM_STATUS: Record<string, [string, string]> = {
-  SENT: ['Printed · waiting for signatures', '#C98A00'],
-  SUBMITTED: ['Filled in · waiting for signatures', '#C98A00'],
-  SIGNED: ['Signed copy uploaded', 'var(--s2)'],
+/** Asset form statuses as stored (asset-form-statuses.ts on the server). Exported for the tests. */
+export const FORM_STATUS: Record<string, [string, string]> = {
+  SENT: ['Sent · waiting for the employee', '#C98A00'],
+  PRINTED: ['Printed · waiting for signatures', '#C98A00'],
+  SIGNED_COPY_RECEIVED: ['Signed copy uploaded', 'var(--s2)'],
+  SUBMITTED: ['Filled in · waiting for HR', '#C98A00'],
   COMPLETED: ['Done', 'var(--s2)'],
   CANCELLED: ['Cancelled', 'var(--s4)'],
-  DRAFT: ['Draft', 'var(--s4)'],
 };
-const WAITING = new Set(['SENT', 'SUBMITTED', 'DRAFT']);
+/** Forms someone still has to act on (the employee, or HR checking a copy or a submitted form). */
+export const WAITING_FORM_STATUSES = new Set(['SENT', 'PRINTED', 'SIGNED_COPY_RECEIVED', 'SUBMITTED']);
 
 /** Whether the viewer may decide this row from here. Exported for the tests. */
 export function decideLock(row: AssetRequestRow, can: AssetsRequestsData['can']): string | undefined {
@@ -42,6 +44,7 @@ const TRANSFER_KINDS = new Set(['GIVE_TO_COLLEAGUE', 'TRANSFER']);
 /** Where a request is, in words. Exported for the tests. */
 export function stageLabel(r: AssetRequestRow): string {
   if (r.cancelledOn || r.status.toUpperCase() === 'CANCELLED') return 'Cancelled';
+  if (r.waitingForManager) return 'Waiting for manager';
   if (r.open) return 'Waiting for a decision';
   if (r.decision === 'REJECTED' || r.status.toUpperCase() === 'REJECTED') return 'Not approved';
   if (r.handedOverOn) return 'Handed over';
@@ -59,7 +62,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
   const rows = [...data.requests].sort((a, b) => rank(a) - rank(b));
   const waiting = data.counts?.waiting ?? data.requests.filter((r) => nextOf(r) === 'decide').length;
   const toHandOver = data.counts?.toHandOver ?? data.requests.filter((r) => nextOf(r) === 'ready' || nextOf(r) === 'handover').length;
-  const waitingForms = data.forms.filter((f) => WAITING.has(f.status)).length;
+  const waitingForms = data.forms.filter((f) => WAITING_FORM_STATUSES.has(f.status)).length;
 
   const step = async (r: AssetRequestRow, kind: 'ready' | 'handover') => {
     setBusy(r.id);
@@ -113,7 +116,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
                     </td>
                     <td><span className={cx('pill')} style={{ ['--c' as string]: r.open || handing ? '#C98A00' : 'var(--s2)' }}>{stageLabel(r)}</span></td>
                     <td className={cx('n')} title={`Raised ${day(r.raisedOn)}`}>
-                      {r.open && r.waitingDays > data.alertDays ? <b style={{ color: 'var(--alert)' }}>{r.waitingDays} days</b> : r.open ? `${r.waitingDays} day${r.waitingDays === 1 ? '' : 's'}` : DASH}
+                      {r.open && !r.waitingForManager && r.waitingDays > data.alertDays ? <b style={{ color: 'var(--alert)' }}>{r.waitingDays} days</b> : r.open ? `${r.waitingDays} day${r.waitingDays === 1 ? '' : 's'}` : DASH}
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       {next === 'ready' && (
@@ -121,6 +124,9 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
                       )}
                       {next === 'handover' && (
                         <button type="button" className={cx('afb')} disabled={busy === r.id} onClick={() => void step(r, 'handover')} aria-label={`Handed over ${r.code}`}>Handed over</button>
+                      )}
+                      {r.waitingForManager && !next && (
+                        <><Locked label="Approve" why={`Waiting for the manager (${r.waitingForManager}) first`} /> <Locked label="Reject" why={`Waiting for the manager (${r.waitingForManager}) first`} del /></>
                       )}
                       {next === 'decide' ? (
                         lock ? (
@@ -146,7 +152,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
         <div className={cx('ch')}>
           <h3>Asset forms</h3>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span className={cx('sub')}><b>{waitingForms}</b> waiting for signatures</span>
+            <span className={cx('sub')}><b>{waitingForms}</b> still open</span>
             <button type="button" className={cx('btn', 'p', 'afnew', 'locked')} disabled title={FORMS_LATER} aria-label={`New asset forms (${FORMS_LATER})`}>+ New asset forms</button>
           </div>
         </div>

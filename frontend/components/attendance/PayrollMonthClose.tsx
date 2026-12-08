@@ -333,7 +333,7 @@ function ConfirmDialog({
   const blockedSend = kind === 'send' && !recipient;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !pending) onCancel(); }}>
       <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl dark:bg-gray-900">
         <h3 className="apex-text text-base font-semibold">
           {kind === 'finalize' ? 'Finalize this month?' : 'Send to Finance?'}

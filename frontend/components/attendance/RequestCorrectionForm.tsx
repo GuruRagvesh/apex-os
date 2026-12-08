@@ -1,11 +1,14 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { CorrectionScreenshotPicker } from './CorrectionScreenshots';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Select } from '@apex/shared-ui';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createRegularization,
+  getMyCorrectionUsage,
   type AttendanceCorrectionConcern,
+  type CorrectionUsage,
 } from './regularization-api';
 import { concernNeedsTime } from './correction-suggestion';
 
@@ -25,6 +28,15 @@ const TYPES: Array<{ value: AttendanceCorrectionConcern; label: string; hint: st
   { value: 'WRONG_PUNCH_OUT', label: 'Wrong Punch Out', hint: 'The recorded end time is incorrect.' },
   { value: 'INCORRECT_ATTENDANCE_STATUS', label: 'Incorrect Attendance Status', hint: 'The final attendance label needs review.' },
 ];
+
+const LIMIT_REACHED = 'Limit reached this month';
+
+/** Punch types share one monthly bucket; attendance status has its own. */
+function limitReached(value: AttendanceCorrectionConcern, usage?: CorrectionUsage): boolean {
+  if (!usage) return false;
+  const bucket = value === 'INCORRECT_ATTENDANCE_STATUS' ? usage.status : usage.punch;
+  return bucket.used >= bucket.limit;
+}
 
 /** 'HH:mm' on a business date -> an ISO instant in the browser's zone. */
 function toInstant(businessDate: string, hhmm: string): string | null {
@@ -66,6 +78,18 @@ export function RequestCorrectionForm({
   const showPunchOut = needsTime === 'out';
   const timeMissing = (showPunchIn && !punchIn) || (showPunchOut && !punchOut);
   const ids = useId();
+  // The limit is counted by the month of the corrected date, not of submission.
+  const usageMonth = businessDate.slice(0, 7);
+  // Hidden while loading or on error: the server still enforces the limit.
+  const usage = useQuery({ queryKey: ['my-correction-usage', usageMonth], queryFn: () => getMyCorrectionUsage(usageMonth), retry: false });
+  const monthName = new Date(Number(usageMonth.slice(0, 4)), Number(usageMonth.slice(5, 7)) - 1, 1).toLocaleString('en-GB', { month: 'long' });
+  const selectedLimited = limitReached(concern, usage.data);
+  // If the opening type is used up, move to the first type that is still open.
+  useEffect(() => {
+    if (!limitReached(concern, usage.data)) return;
+    const open = choices.find((t) => !limitReached(t.value, usage.data));
+    if (open) setConcern(open.value);
+  }, [usage.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -76,6 +100,9 @@ export function RequestCorrectionForm({
         requestedPunchIn: showPunchIn ? toInstant(businessDate, punchIn) : null,
         requestedPunchOut: showPunchOut ? toInstant(businessDate, punchOut) : null,
       }, screenshots),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['my-correction-usage'] });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['my-regularizations'] });
       onDone();
@@ -86,7 +113,7 @@ export function RequestCorrectionForm({
   });
 
   // A missing or wrong punch needs the time it should have been; reviewers cannot approve a blank.
-  const canSubmit = reason.trim().length >= 5 && !timeMissing && !mutation.isPending;
+  const canSubmit = reason.trim().length >= 5 && !timeMissing && !selectedLimited && !mutation.isPending;
 
   return (
     <div className="mt-4 rounded-lg border border-[var(--border-secondary)] p-4">
@@ -97,25 +124,34 @@ export function RequestCorrectionForm({
       </p>
       {historicalRecord && <p className="mt-2 rounded-md bg-amber-50 p-2 text-xs text-amber-800">This is a preserved historical record. Your request will open a review; it will not directly replace the stored attendance.</p>}
 
+      {usage.data && <div className="mt-3 flex items-center justify-between gap-3 rounded-[12px] border border-[var(--border-primary)] bg-[var(--surface-sunken)] px-3 py-2 text-xs">
+        <span className="apex-text-muted">Used in {monthName}</span>
+        <span className="apex-text"><b className="text-[var(--accent-text)]">{usage.data.punch.used} of {usage.data.punch.limit}</b> punch · <b className="text-[var(--accent-text)]">{usage.data.status.used} of {usage.data.status.limit}</b> status</span>
+      </div>}
+
       <div className="mt-3 space-y-3">
         <div>
           <label htmlFor={`${ids}-type`} className="apex-text-subtle text-[11px] uppercase tracking-wide">
             What needs correcting
           </label>
-          <select
+          <Select
             id={`${ids}-type`}
             aria-describedby={selected ? `${ids}-type-hint` : undefined}
-            className="apex-input mt-1"
+            className="mt-1"
+            triggerClassName="apex-input"
             value={concern}
             onChange={(e) => setConcern(e.target.value as AttendanceCorrectionConcern)}
           >
-            {choices.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-          {selected && <p id={`${ids}-type-hint`} className="apex-text-subtle mt-1 text-xs">{selected.hint}</p>}
+            {choices.map((t) => {
+              const full = limitReached(t.value, usage.data);
+              return (
+                <option key={t.value} value={t.value} disabled={full}>
+                  {full ? `${t.label} · ${LIMIT_REACHED}` : t.label}
+                </option>
+              );
+            })}
+          </Select>
+          {selected && <p id={`${ids}-type-hint`} className={`mt-1 text-xs ${selectedLimited ? 'text-amber-800' : 'apex-text-subtle'}`}>{selectedLimited ? LIMIT_REACHED : selected.hint}</p>}
         </div>
 
         {(showPunchIn || showPunchOut) && <div className="grid grid-cols-2 gap-3">
