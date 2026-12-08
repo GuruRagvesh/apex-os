@@ -6,6 +6,9 @@
 //   Edit               PATCH /asset-registry/:id           (HR or admin)
 //   Resolve            POST  /asset-registry/allocations/:id/resolve (HR or admin; Inventory's own dialog)
 //   + New type         POST  /asset-registry with assetTypeName + codePrefix (as Inventory)
+//   Mark missing       POST  /asset-registry/:id/missing   (HR or admin)
+//   Found              POST  /asset-registry/:id/found     (HR or admin)
+//   Retire             POST  /asset-registry/:id/retire    (HR or admin; 409 while someone holds it)
 //   Issue              POST  /assets/allocations           (admins)
 //   Return             POST  /assets/allocations/:id/return (admins)
 //   Repair             POST  /assets/repairs               (admins)
@@ -32,7 +35,7 @@ const narrow = (f: AssetsFilters) => ({ departmentId: f.departmentId, typeId: f.
 export const assetsKeys = {
   all: ['hr-analytics', 'assets'] as const,
   analytics: (f: AssetsFilters) => [...assetsKeys.all, 'analytics', f] as const,
-  register: (f: AssetsFilters, view: string, attention: boolean) => [...assetsKeys.all, 'register', f, view, attention] as const,
+  register: (f: AssetsFilters, view: string, attention: boolean, retired = false) => [...assetsKeys.all, 'register', f, view, attention, retired] as const,
   requests: (f: AssetsFilters) => [...assetsKeys.all, 'requests', f] as const,
   story: (id: string) => [...assetsKeys.all, 'story', id] as const,
 };
@@ -81,6 +84,26 @@ export interface ReturnFields {
   remarks?: string;
 }
 
+export interface MissingFields {
+  /** yyyy-MM-dd, required. */
+  missingSince: string;
+  lastSeenNote?: string;
+}
+
+/** Found again: an optional note (where it turned up). */
+export interface FoundFields {
+  note?: string;
+}
+
+/** Why an item leaves the active register. */
+export type RetireStatus = 'SCRAPPED' | 'SOLD' | 'LOST' | 'RETURNED_TO_VENDOR';
+
+export interface RetireFields {
+  status: RetireStatus;
+  /** Required, at most 500 characters. */
+  reason: string;
+}
+
 export interface RepairFields {
   assetId: string;
   brand: string;
@@ -95,8 +118,8 @@ const blank = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).f
 
 export const assetsApi = {
   analytics: (f: AssetsFilters) => r<AssetsTabData>(api.get('/hr-analytics/assets', { params: params({ from: f.from, to: f.to, ...narrow(f) }) })),
-  register: (f: AssetsFilters, view: 'asset' | 'person', attention: boolean) =>
-    r<AssetsRegisterData>(api.get('/hr-analytics/assets/register', { params: params({ ...narrow(f), view, attention: attention ? '1' : undefined }) })),
+  register: (f: AssetsFilters, view: 'asset' | 'person', attention: boolean, retired = false) =>
+    r<AssetsRegisterData>(api.get('/hr-analytics/assets/register', { params: params({ ...narrow(f), view, attention: attention ? '1' : undefined, retired: retired ? '1' : undefined }) })),
   requests: (f: AssetsFilters) => r<AssetsRequestsData>(api.get('/hr-analytics/assets/requests', { params: params(narrow(f)) })),
   story: (id: string) => r<AssetStory>(api.get(`/hr-analytics/assets/items/${encodeURIComponent(id)}/story`)),
   /** The register as CSV (the rows shown). Authenticated, so not a plain link. */
@@ -118,6 +141,9 @@ export const assetsApi = {
   people: () => r<Array<{ id: string; name: string; employeeId?: string | null; employeeCode?: string | null; departmentName?: string | null }>>(api.get('/asset-forms/recipients')),
   addAsset: (body: AssetFields) => r<{ assetCode?: string }>(api.post('/asset-registry', blank(body))),
   editAsset: (id: string, body: Partial<AssetFields>) => r(api.patch(`/asset-registry/${encodeURIComponent(id)}`, body)),
+  markMissing: (id: string, body: MissingFields) => r(api.post(`/asset-registry/${encodeURIComponent(id)}/missing`, blank(body))),
+  markFound: (id: string, body: FoundFields = {}) => r(api.post(`/asset-registry/${encodeURIComponent(id)}/found`, blank(body))),
+  retire: (id: string, body: RetireFields) => r(api.post(`/asset-registry/${encodeURIComponent(id)}/retire`, body)),
   issue: (body: IssueFields) => r(api.post('/assets/allocations', blank(body))),
   returnItem: (allocationId: string, body: ReturnFields) => r(api.post(`/assets/allocations/${encodeURIComponent(allocationId)}/return`, blank(body))),
   repair: (body: RepairFields) => r(api.post('/assets/repairs', blank(body))),

@@ -7,9 +7,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { httpMessage } from '../http-error';
-import { assetsApi, assetsKeys, type AssetFields } from './assets-api';
+import { assetsApi, assetsKeys, type AssetFields, type RetireStatus } from './assets-api';
 import type { AssetCondition, AssetRequestRow, AssetSpecs, AssetsRegisterData, RegisterAssetRow } from './assets-types';
-import { CONDITIONS, DASH, Dialog, ENTITIES, Field, Foot, NOT_RECORDED, StatePill, conditionLabel, cx, day, entityLabel, inr, specsLine, todayIso } from './assets-ui';
+import { CONDITIONS, DASH, Dialog, ENTITIES, Field, Foot, NOT_RECORDED, RETIRE_CHOICES, STATUS_TEXT_MAX, StatePill, conditionLabel, cx, day, entityLabel, inr, leftLabel, specsLine, todayIso } from './assets-ui';
 
 const err = (e: unknown, fallback = 'Could not save. Try again.') => httpMessage(e) ?? fallback;
 const NEW_TYPE = '__new__';
@@ -306,6 +306,101 @@ export function BackFromRepairDialog({ row, onClose, onDone }: { row: RegisterAs
   );
 }
 
+/** Mark an item missing: the date it went missing (required) and where it was last seen (optional). */
+export function MissingDialog({ row, onClose, onDone }: { row: RegisterAssetRow; onClose: () => void; onDone: (msg: string) => void }) {
+  const [since, setSince] = useState(todayIso());
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [e, setE] = useState('');
+  const go = async () => {
+    if (!since) return setE('Add the date it went missing.');
+    if (since > todayIso()) return setE('The date can’t be in the future.');
+    if (note.trim().length > STATUS_TEXT_MAX) return setE(`Keep the note under ${STATUS_TEXT_MAX} characters.`);
+    setBusy(true);
+    setE('');
+    try {
+      await assetsApi.markMissing(row.id, { missingSince: since, lastSeenNote: note.trim() || undefined });
+      onDone(`${row.code} marked missing since ${day(since)}.`);
+    } catch (x) {
+      setE(err(x));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title={`Mark ${row.code} missing`} id="as-missing-title" busy={busy} onClose={onClose} foot={<Foot err={e} busy={busy} onClose={onClose} label="Mark missing" red onGo={go} />}>
+      <p style={{ margin: '0 0 10px' }}><b>{row.type}</b> · {row.brandModel}{row.holder ? <> · with <b>{row.holder.name}</b></> : null}</p>
+      <Field label="Missing since" required><input type="date" value={since} max={todayIso()} onChange={(x) => setSince(x.target.value)} /></Field>
+      <Field label="Last seen (optional)" hint="Where and with whom it was last seen."><textarea rows={2} maxLength={STATUS_TEXT_MAX} value={note} onChange={(x) => setNote(x.target.value)} /></Field>
+      <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>It stays in the register, flagged, until it is found or retired as lost.</p>
+    </Dialog>
+  );
+}
+
+/** Found again: clears the missing date and note. */
+export function FoundDialog({ row, onClose, onDone }: { row: RegisterAssetRow; onClose: () => void; onDone: (msg: string) => void }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [e, setE] = useState('');
+  const go = async () => {
+    setBusy(true);
+    setE('');
+    try {
+      await assetsApi.markFound(row.id, { note: note.trim() || undefined });
+      onDone(`${row.code} found.`);
+    } catch (x) {
+      setE(err(x));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title={`${row.code} found`} id="as-found-title" busy={busy} onClose={onClose} foot={<Foot err={e} busy={busy} onClose={onClose} label="Mark found" onGo={go} />}>
+      <p style={{ margin: '0 0 10px' }}><b>{row.type}</b> · {row.brandModel} · missing since <b>{day(row.missingSince)}</b></p>
+      {row.lastSeenNote ? <p style={{ margin: '0 0 10px', fontSize: 12.5, color: 'var(--muted)' }}>Last seen: {row.lastSeenNote}</p> : null}
+      <Field label="Note (optional)" hint="Where it turned up. It goes into the item's story."><textarea rows={2} maxLength={STATUS_TEXT_MAX} value={note} onChange={(x) => setNote(x.target.value)} /></Field>
+    </Dialog>
+  );
+}
+
+/**
+ * Retire an item with a reason: scrapped, sold, lost or returned to the vendor.
+ * It leaves the active register; its story keeps who, when and why. The server
+ * refuses an item someone still holds (return it first).
+ */
+export function RetireDialog({ row, onClose, onDone }: { row: RegisterAssetRow; onClose: () => void; onDone: (msg: string) => void }) {
+  const [status, setStatus] = useState<RetireStatus | ''>(row.missingSince ? 'LOST' : '');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [e, setE] = useState('');
+  const go = async () => {
+    if (!status) return setE('Choose why it leaves.');
+    if (!reason.trim()) return setE('Add the reason.');
+    if (reason.trim().length > STATUS_TEXT_MAX) return setE(`Keep the reason under ${STATUS_TEXT_MAX} characters.`);
+    setBusy(true);
+    setE('');
+    try {
+      await assetsApi.retire(row.id, { status, reason: reason.trim() });
+      onDone(`${row.code} retired: ${leftLabel(status).toLowerCase()}.`);
+    } catch (x) {
+      setE(err(x));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title={`Retire ${row.code}`} id="as-retire-title" busy={busy} onClose={onClose} foot={<Foot err={e} busy={busy} onClose={onClose} label="Retire" red onGo={go} />}>
+      <p style={{ margin: '0 0 10px' }}><b>{row.type}</b> · {row.brandModel}</p>
+      <Field label="Why it leaves" required>
+        <select value={status} onChange={(x) => setStatus(x.target.value as RetireStatus | '')}>
+          <option value="">Choose</option>
+          {RETIRE_CHOICES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+      </Field>
+      {status ? <p style={{ margin: '-4px 0 10px', fontSize: 12, color: 'var(--muted)' }}>{RETIRE_CHOICES.find(([k]) => k === status)?.[2]}</p> : null}
+      <Field label="Reason" required hint="Kept on the item's story with your name and the date."><textarea rows={3} maxLength={STATUS_TEXT_MAX} value={reason} onChange={(x) => setReason(x.target.value)} /></Field>
+      <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>It leaves the register (turn on “Show retired” to see it). Sold and lost can’t be undone.</p>
+    </Dialog>
+  );
+}
+
 const REASONS: Array<[string, string]> = [['NOT_IN_STOCK', 'Not in stock'], ['NOT_ELIGIBLE', 'Not eligible'], ['ALREADY_HAS_ONE', 'Already has one'], ['DUPLICATE', 'Duplicate request'], ['OTHER', 'Other']];
 
 /** Approve or reject a request: tickets through the ticket decision, old rows through Inventory's status. */
@@ -356,6 +451,9 @@ export function ItemDetails({ row }: { row: RegisterAssetRow }) {
     ['Condition', conditionLabel(row.condition)],
     ['Entity', entityLabel(row.entityName)],
   ];
+  // Missing and Retired show only when they apply; each detail reads "Not recorded" when it was not saved.
+  if (row.missingSince) items.push(['Missing since', day(row.missingSince)], ['Last seen', row.lastSeenNote ?? null]);
+  if (row.state === 'LEFT') items.push(['Left as', leftLabel(row.status)], ['Retired on', row.retiredOn ? day(row.retiredOn) : null], ['Retired by', row.retiredBy ?? null], ['Why', row.retiredReason ?? null]);
   return (
     <dl aria-label="Item details" style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '3px 14px', margin: '0 0 12px', fontSize: 12.5 }}>
       {items.map(([label, value]) => (
@@ -378,7 +476,10 @@ export function StoryPanel({ id, onClose }: { id: string; onClose: () => void })
       {q.isError && <p role="alert">{err(q.error, 'Could not load this item.')}</p>}
       {s && (
         <>
-          <p style={{ margin: '0 0 6px' }}>{s.asset.brandModel} · <StatePill state={s.asset.state} unclear={s.asset.unclear} /></p>
+          <p style={{ margin: '0 0 6px' }}>
+            {s.asset.brandModel} · <StatePill state={s.asset.state} unclear={s.asset.unclear} status={s.asset.status} />
+            {s.asset.missingSince ? <> <span className={cx('why', 'r')}>Missing since {day(s.asset.missingSince)}</span></> : null}
+          </p>
           <p style={{ margin: '0 0 8px', fontSize: 12.5, color: 'var(--muted)' }}>
             {s.asset.ownership.toUpperCase() === 'RENTED' ? `Rented, ${inr(s.asset.rent)} a month` : `Owned, ${inr(s.asset.cost)}`} · {s.asset.vendor ?? 'No vendor'}
           </p>
@@ -386,7 +487,7 @@ export function StoryPanel({ id, onClose }: { id: string; onClose: () => void })
           <ol style={{ listStyle: 'none', margin: 0, padding: 0, borderLeft: '2px solid var(--line)' }}>
             {s.events.map((ev, i) => (
               <li key={i} style={{ padding: '6px 0 6px 14px', position: 'relative' }}>
-                <span style={{ position: 'absolute', left: -6, top: 11, width: 10, height: 10, borderRadius: 5, background: ev.kind === 'REPAIR' ? 'var(--s4)' : ev.kind === 'RETURNED' ? 'var(--s2)' : 'var(--s1)' }} />
+                <span style={{ position: 'absolute', left: -6, top: 11, width: 10, height: 10, borderRadius: 5, background: ev.kind === 'MISSING' || ev.kind === 'RETIRED' ? 'var(--alert)' : ev.kind === 'REPAIR' ? 'var(--s4)' : ev.kind === 'RETURNED' || ev.kind === 'FOUND' ? 'var(--s2)' : 'var(--s1)' }} />
                 <b style={{ fontVariantNumeric: 'tabular-nums' }}>{day(ev.on)}</b> · {ev.text}{ev.by ? <span style={{ color: 'var(--muted)' }}> · {ev.by}</span> : null}
               </li>
             ))}

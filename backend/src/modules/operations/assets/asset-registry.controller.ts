@@ -41,6 +41,24 @@ export class AssetRegistryController {
     return this.assets.updateAsset(actor, id, body);
   }
 
+  /** Mark an item missing: { missingSince: yyyy-MM-dd, lastSeenNote? }. Same check as Edit (HR or admins). */
+  @Post(':id/missing') async markMissing(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
+    const actor = await this.assets.assertCanRegister(user, 'mark assets missing');
+    return this.assets.markMissing(actor, id, body);
+  }
+
+  /** Found again: { note? }. Clears the missing date and last-seen note; the story keeps who, when and the note. */
+  @Post(':id/found') async markFound(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
+    const actor = await this.assets.assertCanRegister(user, 'mark assets found');
+    return this.assets.markFound(actor, id, body);
+  }
+
+  /** Retire with a reason: { status: SCRAPPED | SOLD | LOST | RETURNED_TO_VENDOR, reason }. 409 while someone holds it. */
+  @Post(':id/retire') async retire(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
+    const actor = await this.assets.assertCanRegister(user, 'retire assets');
+    return this.assets.retireAsset(actor, id, body);
+  }
+
   /** Who can be named as "Issued by" on asset forms (and who could be added). HR and admins can see it. */
   @Get('issuers') async issuers(@CurrentUser() user: any) {
     await this.assets.assertCanRegister(user, 'see who issues assets');

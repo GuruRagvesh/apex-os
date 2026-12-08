@@ -3,9 +3,11 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { cleanPrefix, nextAssetCode, prefixOf, typePrefix } from './asset-codes';
 import { currentAllocationsWhere, historyAllocationsWhere, historyReason } from './asset-history';
-import { CHECK_WITH_HR, hasLeftCompany, leftCompanyMessage } from './asset-states';
+import { CHECK_WITH_HR, checkStatusChange, hasLeftCompany, leftCompanyMessage, statusWords } from './asset-states';
+import { dateColumn, MarkFoundDto, MarkMissingDto, readStatusBody, RetireAssetDto } from './asset-status-actions';
 import { assetIssuers, saveAssetIssuers } from './asset-issuers';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { TVAService } from '../../../common/services/tva.service';
 import { matchAllocationUser } from './asset-allocation-user-match';
 import { loadStock } from './asset-stock';
 import { joinBrandModel, readRegisterFields, specsColumn, specsText, type RegisterFieldValues } from './asset-register-fields';
@@ -21,11 +23,10 @@ const date = (value: unknown) => {
   if (Number.isNaN(parsed.getTime())) throw new BadRequestException(`"${String(value)}" is not a valid date.`);
   return parsed;
 };
+const dayOf = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 const bool = (value: unknown) => value === true || ['yes', 'true', '1', 'returned', 'paid'].includes(String(value).toLowerCase());
-/** Statuses that come from an assignment or an open asset form, never typed by hand. */
-const HELD_STATUSES = ['ALLOCATED', 'RESERVED', 'RETURN_PENDING'];
-/** Statuses HR can set on an asset nobody holds. */
-export const MANUAL_ASSET_STATUSES = ['AVAILABLE', 'IN_REPAIR', 'RETURNED_TO_VENDOR', 'SCRAPPED'];
+/** The status rules (allowed values and changes) live in asset-states.ts: checkStatusChange. */
+export { MANUAL_ASSET_STATUSES } from './asset-states';
 const REPAIR_STATUSES = ['REPORTED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'];
 /** A unique value (Asset ID, phone number, rental month) already used by another record. */
 const rethrowTaken = (error: unknown, message: string): never => {
@@ -51,7 +52,7 @@ const required = (label: string) => (value: unknown) => {
 
 @Injectable()
 export class AssetsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly tva: TVAService) {}
 
   /**
    * Inventory as the requester may see it. With an admin's top-bar department
@@ -295,6 +296,7 @@ export class AssetsService {
   }
 
   private async registerAsset(user: any, body: any, { assetCode, brandModel, ownership, assetTypeId, fields }: { assetCode: string; brandModel: string; ownership: string; assetTypeId: string | null; fields: RegisterFieldValues }) {
+    const status = checkStatusChange(null, body.status ?? 'AVAILABLE', 'create');
     const row = await this.prisma.companyAsset.create({ data: {
       assetCode, brandModel, ownership, assetTypeId,
       // The older columns keep being filled: a typed value wins, else the new field's.
@@ -305,7 +307,7 @@ export class AssetsService {
       condition: fields.condition ?? null, entityName: fields.entityName ?? null,
       vendorName: clean(body.vendorName) as string | null, acquisitionDate: date(body.acquisitionDate),
       vendorReturnDate: date(body.vendorReturnDate), purchaseCost: clean(body.purchaseCost) as any,
-      monthlyRent: clean(body.monthlyRent) as any, status: String(body.status ?? 'AVAILABLE').toUpperCase(),
+      monthlyRent: clean(body.monthlyRent) as any, status,
       chargerIncluded: bool(body.chargerIncluded), notes: clean(body.notes) as string | null,
     }, include: { assetType: true } });
     await this.audit(user, 'ASSET', row.id, 'CREATED', undefined, row);
@@ -318,12 +320,11 @@ export class AssetsService {
     if (body.assetCode !== undefined && !String(body.assetCode).trim()) throw new BadRequestException('Asset ID can’t be empty.');
     if (body.brandModel !== undefined && !String(body.brandModel).trim()) throw new BadRequestException('Brand / model can’t be empty.');
     if (body.ownership !== undefined && !['OWNED', 'RENTED'].includes(String(body.ownership).toUpperCase())) throw new BadRequestException('Choose Owned or Rented.');
-    if (body.status !== undefined && String(body.status).toUpperCase() !== before.status) {
-      // Who holds an asset is set by Assign, Return and asset forms; a typed status would contradict them.
-      const next = String(body.status).toUpperCase();
-      if (HELD_STATUSES.includes(before.status) || HELD_STATUSES.includes(next)) throw new BadRequestException('This status follows the asset’s assignment. Use Assign, Return or an asset form to change it.');
-      if (!MANUAL_ASSET_STATUSES.includes(next)) throw new BadRequestException('Choose a valid status.');
-    }
+    // Who holds an asset is set by Assign, Return and asset forms; sold and lost only by Retire (asset-states.ts).
+    const statusChanged = body.status !== undefined && String(body.status).trim().toUpperCase() !== before.status;
+    if (statusChanged) checkStatusChange(before.status, body.status, 'edit', before.assetCode);
+    // Back from scrapped / returned to the vendor: the retirement no longer applies (the audit trail keeps it).
+    const unretire = statusChanged && hasLeftCompany(before.status) && before.retiredAt ? { retiredAt: null, retiredById: null, retiredReason: null } : {};
     const fields = readRegisterFields(body);
     if (fields.specs) await this.assertTypeHasSpecs(body.assetTypeId !== undefined ? clean(body.assetTypeId) as string | null : before.assetTypeId);
     const row = await this.prisma.companyAsset.update({ where: { id }, data: {
@@ -339,7 +340,8 @@ export class AssetsService {
       ...(body.vendorReturnDate !== undefined && { vendorReturnDate: date(body.vendorReturnDate) }),
       ...(body.purchaseCost !== undefined && { purchaseCost: money(body.purchaseCost) }),
       ...(body.monthlyRent !== undefined && { monthlyRent: money(body.monthlyRent) }),
-      ...(body.status !== undefined && { status: String(body.status).toUpperCase() }),
+      ...(body.status !== undefined && { status: String(body.status).trim().toUpperCase() }),
+      ...unretire,
       ...(body.chargerIncluded !== undefined && { chargerIncluded: bool(body.chargerIncluded) }),
       ...(body.notes !== undefined && { notes: clean(body.notes) as string | null }),
     }, include: { assetType: true } }).catch(error => rethrowTaken(error, 'That Asset ID is already used by another asset.'));
@@ -351,6 +353,66 @@ export class AssetsService {
   private async assertTypeHasSpecs(assetTypeId: string | null) {
     const type = assetTypeId ? await this.prisma.assetType.findUnique({ where: { id: assetTypeId }, select: { hasSpecs: true } }) : null;
     if (!type?.hasSpecs) throw new BadRequestException('This asset type has no specs. Use Specification instead.');
+  }
+
+  /**
+   * Mark an item missing (Block 7 item 2): the date it went missing (required,
+   * not in the future) and an optional last-seen note. Its status is kept: a
+   * missing item may still be on someone's name. HR or admins (the controller checks).
+   */
+  async markMissing(actor: { id: string; name: string }, id: string, body: unknown) {
+    const dto = readStatusBody(MarkMissingDto, body);
+    // "Today" is the company's business date (TVAService), not the UTC date: at 00:30 IST it is already the new day.
+    if (dto.missingSince > this.tva.companyToday()) throw new BadRequestException('The date it went missing can’t be in the future.');
+    const before = await this.prisma.companyAsset.findUnique({ where: { id } });
+    if (!before) throw new NotFoundException('Asset not found.');
+    if (hasLeftCompany(before.status)) throw new ConflictException(`${before.assetCode} has already left the company (${statusWords(before.status)}).`);
+    const lastSeenNote = dto.lastSeenNote ?? null;
+    const row = await this.prisma.companyAsset.update({ where: { id }, data: { missingSince: dateColumn(dto.missingSince), lastSeenNote }, include: { assetType: true } });
+    await this.audit(actor, 'ASSET', id, 'MARKED_MISSING', { missingSince: dayOf(before.missingSince), lastSeenNote: before.lastSeenNote }, { missingSince: dto.missingSince, lastSeenNote });
+    return row;
+  }
+
+  /**
+   * Found again: clears the missing date and the last-seen note (the audit trail
+   * keeps them). An optional note (where it turned up) goes into the item's story.
+   */
+  async markFound(actor: { id: string; name: string }, id: string, body?: unknown) {
+    const dto = readStatusBody(MarkFoundDto, body);
+    const note = dto.note ?? null;
+    const before = await this.prisma.companyAsset.findUnique({ where: { id } });
+    if (!before) throw new NotFoundException('Asset not found.');
+    if (!before.missingSince) throw new ConflictException(`${before.assetCode} is not marked missing.`);
+    const row = await this.prisma.companyAsset.update({ where: { id }, data: { missingSince: null, lastSeenNote: null }, include: { assetType: true } });
+    await this.audit(actor, 'ASSET', id, 'FOUND', { missingSince: dayOf(before.missingSince), lastSeenNote: before.lastSeenNote }, { missingSince: null, lastSeenNote: null, note });
+    return row;
+  }
+
+  /**
+   * Retire an item with a reason: scrapped, sold, lost or returned to the vendor.
+   * It leaves the active register but stays in History with who retired it,
+   * when and why. An item someone still holds is refused (409): return it first.
+   * The status is written only if it is still what was checked, so an
+   * assignment made at the same moment is not overwritten.
+   */
+  async retireAsset(actor: { id: string; name: string }, id: string, body: unknown) {
+    const dto = readStatusBody(RetireAssetDto, body);
+    const before = await this.prisma.companyAsset.findUnique({ where: { id }, include: { allocations: { where: { returned: false }, select: { employeeName: true }, take: 1 } } });
+    if (!before) throw new NotFoundException('Asset not found.');
+    const holder = before.allocations?.[0]?.employeeName?.trim();
+    if (holder && !hasLeftCompany(before.status)) throw new ConflictException(`${before.assetCode} is still with ${holder}. Return it first, then retire it.`);
+    const status = checkStatusChange(before.status, dto.status, 'retire', before.assetCode);
+    const open = await this.prisma.assetFormItem.findFirst({ where: { assetId: id, active: true }, select: { form: { select: { formCode: true } } } });
+    if (open) throw new ConflictException(`${before.assetCode} is on open asset form ${open.form.formCode}. Finish or cancel that form first, then retire it.`);
+    const retiredAt = new Date();
+    const data = {
+      status, retiredAt, retiredById: actor.id, retiredReason: dto.reason,
+      ...(status === 'RETURNED_TO_VENDOR' && !before.vendorReturnDate && { vendorReturnDate: dateColumn(retiredAt.toISOString().slice(0, 10)) }),
+    };
+    const written = await this.prisma.companyAsset.updateMany({ where: { id, status: before.status }, data });
+    if (!written.count) throw new ConflictException(`${before.assetCode} changed while you were retiring it. Refresh the page.`);
+    await this.audit(actor, 'ASSET', id, 'RETIRED', { status: before.status }, { status, retiredAt: retiredAt.toISOString(), retiredById: actor.id, retiredReason: dto.reason });
+    return this.prisma.companyAsset.findUnique({ where: { id }, include: { assetType: true } });
   }
 
   /**

@@ -21,20 +21,21 @@ const row = (over: Partial<RegisterAssetRow> = {}): RegisterAssetRow => ({
 const kinds = (r: RegisterAssetRow, can: AssetsCan) => rowActions(r, can).map((a) => `${a.kind}${a.locked ? '!' : ''}`);
 
 describe('register row actions', () => {
+  // Mark missing / Found and Retire (Block 7 item 2) come last; Retire is greyed out ("Return it first") while someone holds the item.
   it('offers what fits the item state', () => {
-    expect(kinds(row(), ADMIN)).toEqual(['story', 'edit', 'issue', 'repair']);
-    expect(kinds(row({ state: 'IN_USE', allocationId: 'al-1', holder: { id: 'u-1', name: 'Asha Test', department: null } }), ADMIN)).toEqual(['story', 'edit', 'return', 'repair']);
-    expect(kinds(row({ state: 'WITH_LEAVER', allocationId: 'al-1' }), ADMIN)).toEqual(['story', 'edit', 'return']);
-    expect(kinds(row({ state: 'IN_REPAIR', openRepairId: 'r-1' }), ADMIN)).toEqual(['story', 'edit', 'back']);
-    expect(kinds(row({ state: 'IN_USE', allocationId: 'al-1', unclear: true }), ADMIN)).toEqual(['story', 'edit', 'resolve', 'repair']);
+    expect(kinds(row(), ADMIN)).toEqual(['story', 'edit', 'issue', 'repair', 'missing', 'retire']);
+    expect(kinds(row({ state: 'IN_USE', allocationId: 'al-1', holder: { id: 'u-1', name: 'Asha Test', department: null } }), ADMIN)).toEqual(['story', 'edit', 'return', 'repair', 'missing', 'retire!']);
+    expect(kinds(row({ state: 'WITH_LEAVER', allocationId: 'al-1' }), ADMIN)).toEqual(['story', 'edit', 'return', 'missing', 'retire!']);
+    expect(kinds(row({ state: 'IN_REPAIR', openRepairId: 'r-1' }), ADMIN)).toEqual(['story', 'edit', 'back', 'missing', 'retire']);
+    expect(kinds(row({ state: 'IN_USE', allocationId: 'al-1', unclear: true }), ADMIN)).toEqual(['story', 'edit', 'resolve', 'repair', 'missing', 'retire!']);
     expect(kinds(row({ state: 'LEFT' }), ADMIN)).toEqual(['story']);
   });
   it('HR without admin rights: issue, return and repair are open (question 7)', () => {
-    expect(kinds(row(), HR)).toEqual(['story', 'edit', 'issue', 'repair']);
-    expect(kinds(row({ state: 'IN_USE', allocationId: 'al-1', unclear: true }), HR)).toEqual(['story', 'edit', 'resolve', 'repair']);
+    expect(kinds(row(), HR)).toEqual(['story', 'edit', 'issue', 'repair', 'missing', 'retire']);
+    expect(kinds(row({ state: 'IN_USE', allocationId: 'al-1', unclear: true }), HR)).toEqual(['story', 'edit', 'resolve', 'repair', 'missing', 'retire!']);
   });
   it('without stock rights the actions are greyed out with the reason, not hidden', () => {
-    expect(kinds(row(), LOCKED)).toEqual(['story', 'edit', 'issue!', 'repair!']);
+    expect(kinds(row(), LOCKED)).toEqual(['story', 'edit', 'issue!', 'repair!', 'missing', 'retire']);
     expect(rowActions(row(), LOCKED).find((a) => a.kind === 'issue')?.locked).toBe('HR or admins only');
   });
 });

@@ -107,7 +107,10 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment }: { d
   const M = data.money;
   const n = k.total;
   const T = data.byType;
-  const att = T.filter((t) => t.inRepair || t.withLeavers);
+  const att = T.filter((t) => t.inRepair || t.withLeavers || t.damaged || t.missing);
+  // Damaged and missing counts from the server; "—" when the response has none (never 0 for "not known").
+  const dmg = k.needsAttention.damaged ?? null;
+  const mis = k.needsAttention.missing ?? null;
   const anyRepairs = data.repairsByMonth.some((m) => m.count);
   const anyMoves = L.movesByMonth.some((m) => m.given || m.returned);
   const anyRent = M.rentByMonth.some((m) => m.amount);
@@ -154,7 +157,7 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment }: { d
         </Card>
       </div>
       <div className={cx('meta2')} style={{ margin: '6px 4px 0' }}>
-        <b>{k.inUse}</b> working · <b>{k.spare}</b> spare · <b>{k.needsAttention.inRepair}</b> in repair · <b>{DASH}</b> damaged · <b>{DASH}</b> missing · <b>{k.needsAttention.withLeavers}</b> with leavers · <b>{n}</b> items · tap a type or box to filter
+        <b>{k.inUse}</b> working · <b>{k.spare}</b> spare · <b>{k.needsAttention.inRepair}</b> in repair · <b>{dmg ?? DASH}</b> damaged · <b>{mis ?? DASH}</b> missing · <b>{k.needsAttention.withLeavers}</b> with leavers · <b>{n}</b> items · tap a type or box to filter
       </div>
 
       <Sec title="Allocation" right="who and which department uses what" />
@@ -224,14 +227,14 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment }: { d
           <div className={cx('bd2')} style={{ paddingBottom: 0 }}>
             <div className={cx('hsum')}>
               <div className={cx('hs')}><b>{k.needsAttention.inRepair}</b><span>in repair · {pct(k.needsAttention.inRepair, n)}</span></div>
-              <div className={cx('hs')}><b>{DASH}</b><span>damaged</span></div>
-              <div className={cx('hs')}><b>{DASH}</b><span>missing</span></div>
+              <div className={cx('hs')}><b>{dmg ?? DASH}</b><span>damaged{dmg != null ? ` · ${pct(dmg, n)}` : ''}</span></div>
+              <div className={cx('hs', !!mis && 'r')}><b>{mis ?? DASH}</b><span>missing{mis != null ? ` · ${pct(mis, n)}` : ''}</span></div>
               <div className={cx('hs')}><b>{k.needsAttention.withLeavers}</b><span>with leavers · {pct(k.needsAttention.withLeavers, n)}</span></div>
               <div className={cx('hs')}><b>{k.needsAttention.unclear}</b><span>unclear records</span></div>
             </div>
           </div>
           <Lg items={[['In repair', 'var(--s3)'], ['Damaged', DMG], ['Missing', 'var(--alert)'], ['With leavers', 'var(--s4)']]} style={{ margin: '4px 16px 0' }} />
-          {att.length ? <HBars label="Assets needing attention by type" colors={['var(--s3)', DMG, 'var(--alert)', 'var(--s4)']} names={['In repair', 'Damaged', 'Missing', 'With leavers']} rows={att.map((t) => ({ key: t.id, name: t.label, parts: [t.inRepair, 0, 0, t.withLeavers] }))} /> : <Empty text="Nothing needs attention" h={100} />}
+          {att.length ? <HBars label="Assets needing attention by type" colors={['var(--s3)', DMG, 'var(--alert)', 'var(--s4)']} names={['In repair', 'Damaged', 'Missing', 'With leavers']} rows={att.map((t) => ({ key: t.id, name: t.label, parts: [t.inRepair, t.damaged ?? 0, t.missing ?? 0, t.withLeavers] }))} /> : <Empty text="Nothing needs attention" h={100} />}
         </Card>
         <Card title="Repair incidents by month" right={<Sub>{rng}</Sub>}>
           <Lg items={[['Repairs', 'var(--s1)']]} style={{ margin: '10px 16px 0' }} />

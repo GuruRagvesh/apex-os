@@ -8,10 +8,12 @@
  * Items: L-1 held by E1, L-2 still held by E2 (a leaver), L-3 in repair,
  * M-1 spare (returned by E1 in August), M-2 scrapped. One open asset ticket.
  *
- * The last test registers and edits one item through Inventory's service (the
- * register fields, Block 7 item 1); it runs after every read-only test.
+ * The last two tests write, after every read-only test: the first registers
+ * and edits one item through Inventory's service (the register fields, Block 7
+ * item 1); the second marks an item missing, refuses to retire an item someone
+ * holds and retires one as lost (statuses, Block 7 item 2).
  */
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
@@ -38,6 +40,7 @@ const PEOPLE: Record<string, { name: string; role: string; dept: string; isHR?: 
 describe('HR Management Assets tab (real PostgreSQL)', () => {
   let prisma: PrismaService;
   let svc: HrAssetsService;
+  let tva: any;
   const viewer = (id: string) => ({ id, role: { name: PEOPLE[id].role }, isHR: PEOPLE[id].isHR === true, departmentId: PEOPLE[id].dept });
   const rowCounts = async () => ({
     assets: await prisma.companyAsset.count(),
@@ -98,7 +101,7 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     const hierarchy = new OperationalHierarchyScopeService(prisma);
     const scope = new HrScopeService(hierarchy);
     const access = new HrAccessService(new FeatureFlagsService(prisma), scope, prisma);
-    const tva = {
+    tva = {
       companyToday: () => TODAY,
       companyTimezone: () => 'Asia/Kolkata',
       financialYearBounds: () => ({ start: d('2026-04-01') }),
@@ -119,12 +122,34 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     const sql: any[] = await prisma.$queryRawUnsafe(`SELECT count(*)::int AS n FROM company_assets WHERE status NOT IN ('RETURNED_TO_VENDOR','SCRAPPED')`);
     expect(t.kpis.total).toBe(sql[0].n);
     expect([t.kpis.total, t.kpis.inUse, t.kpis.spare]).toEqual([4, 1, 1]);
-    expect(t.kpis.needsAttention).toMatchObject({ count: 2, inRepair: 1, withLeavers: 1, longRepairs: 1, damaged: null, missing: null });
+    // Damaged and missing are real counts since Block 7 item 2 (they were null placeholders); this seed has none yet.
+    const dm: any[] = await prisma.$queryRawUnsafe(`SELECT count(*) FILTER (WHERE condition = 'DAMAGED')::int AS damaged, count(*) FILTER (WHERE "missingSince" IS NOT NULL)::int AS missing FROM company_assets WHERE status NOT IN ('RETURNED_TO_VENDOR','SCRAPPED','SOLD','LOST')`);
+    expect(t.kpis.needsAttention).toMatchObject({ count: 2, inRepair: 1, withLeavers: 1, longRepairs: 1, damaged: dm[0].damaged, missing: dm[0].missing });
+    expect([dm[0].damaged, dm[0].missing]).toEqual([0, 0]);
     expect(t.kpis.unassigned90).toBe(1);
     expect(t.kpis.monthlyRent.amount).toBe(500);
     expect(t.kpis.repairCost.amount).toBe(700);
     expect(t.can).toEqual({ register: true, stockActions: true, adminActions: true });
     expect(await rowCounts()).toEqual(before);
+  });
+
+  it('one damaged and one missing item: the cards read 1 and 1, needs attention goes up by 2', async () => {
+    const base = (await svc.analytics(viewer(P('adm')))).kpis.needsAttention;
+    // M-1 is a spare and L-1 is in use; neither needs attention before this.
+    await prisma.companyAsset.update({ where: { id: 'a-hr4-m1' }, data: { condition: 'DAMAGED' } });
+    await prisma.companyAsset.update({ where: { id: 'a-hr4-l1' }, data: { missingSince: d('2026-12-01'), lastSeenNote: 'Meeting room' } });
+    try {
+      const t = await svc.analytics(viewer(P('adm')));
+      const sql: any[] = await prisma.$queryRawUnsafe(
+        `SELECT count(*) FILTER (WHERE condition = 'DAMAGED')::int AS damaged, count(*) FILTER (WHERE "missingSince" IS NOT NULL)::int AS missing
+           FROM company_assets WHERE status NOT IN ('RETURNED_TO_VENDOR','SCRAPPED','SOLD','LOST')`,
+      );
+      expect([sql[0].damaged, sql[0].missing]).toEqual([1, 1]);
+      expect(t.kpis.needsAttention).toMatchObject({ damaged: 1, missing: 1, count: base.count + 2 });
+    } finally {
+      await prisma.companyAsset.update({ where: { id: 'a-hr4-m1' }, data: { condition: null } });
+      await prisma.companyAsset.update({ where: { id: 'a-hr4-l1' }, data: { missingSince: null, lastSeenNote: null } });
+    }
   });
 
   it('HR sees the company but not the admin-only actions', async () => {
@@ -186,7 +211,7 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
 
   // Ported from #284: Add and Edit write through to PostgreSQL and the HR reads show it. Writes, so it runs last.
   it('register fields: Add and Edit store them, keep the older columns filled, and the register and story show them (writes; last)', async () => {
-    const inventory = new AssetsService(prisma);
+    const inventory = new AssetsService(prisma, tva);
     const hr = { id: P('hr'), name: 'Person Hr' };
     const made: any = await inventory.createAsset(hr, {
       assetTypeId: 't-hr4-l', ownership: 'OWNED', brand: 'Acme', model: 'Book 14', serialNumber: 'SN-HR4-9',
@@ -208,5 +233,60 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
       ['Acme Book 16', 'Acme', 'Book 16', 'SN-HR4-9', 'DAMAGED', '2028-03-31', 'Dot & Dash'],
     ]);
     expect((await svc.story(viewer(P('adm')), made.id)).asset.serial).toBe('SN-HR4-9');
+  });
+
+  // Block 7 item 2. Writes; runs after the test above (which left one DAMAGED spare item, SN-HR4-9).
+  it('statuses: damaged and missing count as unhealthy, retire refuses a held item (409) and keeps who, when and why (writes; last)', async () => {
+    const inventory = new AssetsService(prisma, tva);
+    const hr = { id: P('hr'), name: 'Person Hr' };
+    const LEFT = `('RETURNED_TO_VENDOR','SCRAPPED','SOLD','LOST')`;
+    const sqlCount = async (where: string) => ((await prisma.$queryRawUnsafe(`SELECT count(*)::int AS n FROM company_assets WHERE status NOT IN ${LEFT} AND ${where}`)) as any[])[0].n as number;
+
+    // Before: L-1 in use, L-2 with a leaver, L-3 in repair, M-1 spare, SN-HR4-9 spare and damaged.
+    let t = await svc.analytics(viewer(P('adm')));
+    expect(t.kpis.needsAttention).toMatchObject({ count: 3, damaged: 1, missing: 0 });
+    expect(t.kpis.needsAttention.damaged).toBe(await sqlCount(`condition = 'DAMAGED'`));
+    expect(t.kpis.healthRate).toEqual({ pct: 40, healthy: 2, total: 5 });
+
+    // Mark M-1 missing: stored as a date, counted, shown in the register and the story.
+    await expect(inventory.markMissing(hr, 'a-hr4-m1', { missingSince: '2999-01-01' })).rejects.toBeInstanceOf(BadRequestException);
+    await inventory.markMissing(hr, 'a-hr4-m1', { missingSince: '2026-12-01', lastSeenNote: 'Meeting room two' });
+    const m1 = await prisma.companyAsset.findUniqueOrThrow({ where: { id: 'a-hr4-m1' } });
+    expect([m1.missingSince?.toISOString().slice(0, 10), m1.lastSeenNote, m1.status]).toEqual(['2026-12-01', 'Meeting room two', 'AVAILABLE']);
+    t = await svc.analytics(viewer(P('adm')));
+    expect(t.kpis.needsAttention).toMatchObject({ count: 4, damaged: 1, missing: 1 });
+    expect(t.kpis.needsAttention.missing).toBe(await sqlCount(`"missingSince" IS NOT NULL`));
+    expect(t.kpis.healthRate).toEqual({ pct: 20, healthy: 1, total: 5 });
+    const reg = await svc.register(viewer(P('hr')), { view: 'asset', attention: '1' });
+    expect(reg.assets.find((r) => r.code === 'M-1')).toMatchObject({ missingSince: '2026-12-01', lastSeenNote: 'Meeting room two', attention: true });
+    expect((await svc.story(viewer(P('adm')), 'a-hr4-m1')).events.find((e) => e.kind === 'MISSING')).toMatchObject({ on: '2026-12-01', by: 'Person Hr' });
+
+    // Retire L-1 while Person One holds it: 409, nothing written.
+    const beforeL1 = await prisma.companyAsset.findUniqueOrThrow({ where: { id: 'a-hr4-l1' } });
+    await expect(inventory.retireAsset(hr, 'a-hr4-l1', { status: 'SOLD', reason: 'Sold to staff' })).rejects.toBeInstanceOf(ConflictException);
+    await expect(inventory.retireAsset(hr, 'a-hr4-l1', { status: 'SOLD', reason: 'Sold to staff' })).rejects.toThrow('Return it first');
+    expect(await prisma.companyAsset.findUniqueOrThrow({ where: { id: 'a-hr4-l1' } })).toMatchObject({ status: beforeL1.status, retiredAt: null, retiredReason: null });
+    // Sold and lost only through Retire; a reason is required.
+    await expect(inventory.updateAsset(hr, 'a-hr4-m1', { status: 'LOST' })).rejects.toThrow('Use Retire');
+    await expect(inventory.retireAsset(hr, 'a-hr4-m1', { status: 'LOST', reason: ' ' })).rejects.toBeInstanceOf(BadRequestException);
+
+    // Retire M-1 as lost: it leaves the register and the counts, and keeps who, when and why.
+    await inventory.retireAsset(hr, 'a-hr4-m1', { status: 'LOST', reason: 'Not found after a month' });
+    const lost = await prisma.companyAsset.findUniqueOrThrow({ where: { id: 'a-hr4-m1' } });
+    expect(lost).toMatchObject({ status: 'LOST', retiredById: P('hr'), retiredReason: 'Not found after a month' });
+    expect(lost.retiredAt).toBeInstanceOf(Date);
+    expect(await prisma.assetAuditEvent.count({ where: { entityId: 'a-hr4-m1', action: { in: ['MARKED_MISSING', 'RETIRED'] } } })).toBe(2);
+    await expect(inventory.updateAsset(hr, 'a-hr4-m1', { status: 'AVAILABLE' })).rejects.toBeInstanceOf(ConflictException);
+    await expect(inventory.createAllocation(hr, { assetId: 'a-hr4-m1', employeeName: 'Person One', fromDate: '2026-12-05' })).rejects.toThrow('no longer with the company');
+
+    t = await svc.analytics(viewer(P('adm')));
+    expect(t.kpis.total).toBe(await sqlCount('true'));
+    expect(t.kpis.healthRate).toEqual({ pct: 25, healthy: 1, total: 4 });
+    expect(t.lifecycle.whyLeft).toEqual(expect.arrayContaining([{ reason: 'Lost', count: 1 }]));
+    expect((await svc.register(viewer(P('hr')), { view: 'asset' })).assets.map((r) => r.code)).not.toContain('M-1');
+    const withRetired = await svc.register(viewer(P('hr')), { view: 'asset', retired: '1' });
+    expect(withRetired.assets.find((r) => r.code === 'M-1')).toMatchObject({ state: 'LEFT', status: 'LOST', retiredBy: 'Person Hr', retiredReason: 'Not found after a month', attention: false });
+    const story = await svc.story(viewer(P('adm')), 'a-hr4-m1');
+    expect(story.events.at(-1)).toMatchObject({ kind: 'RETIRED', text: 'Retired: Lost · Not found after a month', by: 'Person Hr' });
   });
 });

@@ -3,8 +3,10 @@
  * Asset Registry and the "free" count beside each item on an asset ticket.
  *
  * Types are counted by name, ignoring case, so "Laptop" and "LAPTOP" are one line.
- * Assets that have left the company (returned to the vendor, scrapped) are not counted.
+ * Assets that have left the company (returned to the vendor, scrapped, sold, lost) are not counted.
  */
+import { LEFT_COMPANY_STATUSES } from './asset-states';
+
 export interface StockLine {
   /** Upper-case name: the key used to match ticket items and the Registry type filter. */
   key: string;
@@ -16,7 +18,7 @@ export interface StockLine {
 }
 
 const IN_USE = ['ALLOCATED', 'RESERVED', 'RETURN_PENDING'];
-const GONE = ['RETURNED_TO_VENDOR', 'SCRAPPED'];
+const GONE: readonly string[] = LEFT_COMPANY_STATUSES;
 
 export const stockKey = (name: string | null | undefined) => String(name ?? '').trim().toUpperCase();
 
