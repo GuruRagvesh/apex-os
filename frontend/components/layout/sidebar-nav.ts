@@ -5,11 +5,11 @@
 // HR Management existed. Switches on: the retired pages leave (their URLs redirect,
 // see hr-nav.ts) and HR Management / My assets appear. Leave is never retired.
 import {
-  BarChart3, Building2, CalendarCheck, CalendarOff, FolderKanban, Kanban,
+  BarChart3, Building2, CalendarCheck, CalendarOff, FolderKanban, Handshake, Kanban,
   LayoutDashboard, Package, Settings, Ticket, Users, type LucideIcon,
 } from 'lucide-react';
 import type { HrAccess } from '@/components/hr-management/hr-api';
-import { hrManagementNavItem, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
+import { HR_BASE, MY_ASSETS_HREF, MY_ATTENDANCE_HREF, allowedTabs, hrManagementNavItem, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
 
 export interface SidebarItem {
   href: string;
@@ -94,4 +94,79 @@ export function sidebarNav({ role, isHR, hrAccess, insightsItem }: SidebarNavInp
     hr: isHR && !isAdmin && !retiringInventory(hrAccess) ? [HR_INVENTORY_ITEM] : [],
     settings: SETTINGS_NAV,
   };
+}
+
+// ── Labelled, collapsible groups (MAIN · MY WORK · ANALYTICS · SALES · ADMIN) ──
+// Built from sidebarNav above, so the role and switch rules stay in one place.
+
+export type SidebarGroupId = 'main' | 'myWork' | 'analytics' | 'sales' | 'admin';
+
+export interface SidebarEntry extends SidebarItem {
+  /** Sub-items shown under the entry (HR Management: People · Attendance · Assets). */
+  children?: SidebarItem[];
+}
+
+export interface SidebarGroup {
+  id: SidebarGroupId;
+  label: string;
+  items: SidebarEntry[];
+}
+
+export interface SidebarGroupsInput extends SidebarNavInput {
+  /** The backend says this person may open the Sales CRM workspace. */
+  salesCrm?: boolean;
+}
+
+export const SALES_CRM_ITEM: SidebarItem = { href: '/sales-crm', label: 'Sales CRM', icon: Handshake };
+const LEAVE_HREF = '/leave';
+const INSIGHTS_HREF = '/insights';
+const MY_WORK_HREFS = [MY_ATTENDANCE_HREF, LEAVE_HREF, MY_ASSETS_HREF];
+
+/** The groups in order, each with its visible items; a group with no items is left out. Settings sits below them. */
+export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup[]; settings: SidebarItem[] } {
+  const nav = sidebarNav(input);
+  const mine = [...nav.main, ...nav.selfService];
+  const myWork = MY_WORK_HREFS.map((href) => mine.find((item) => item.href === href)).filter((item): item is SidebarItem => Boolean(item));
+  const insights = nav.main.filter((item) => item.href === INSIGHTS_HREF);
+  const analytics: SidebarEntry[] = [
+    ...nav.analytics.filter((item) => item.href === HR_BASE).map((item) => ({ ...item, children: allowedTabs(input.hrAccess).map((tab) => ({ href: tab.href, label: tab.label, icon: item.icon })) })),
+    ...insights,
+    ...nav.analytics.filter((item) => item.href !== HR_BASE),
+  ];
+  const groups: SidebarGroup[] = [
+    { id: 'main', label: 'MAIN', items: nav.main.filter((item) => !MY_WORK_HREFS.includes(item.href) && item.href !== INSIGHTS_HREF) },
+    { id: 'myWork', label: 'MY WORK', items: myWork },
+    { id: 'analytics', label: 'ANALYTICS', items: analytics },
+    { id: 'sales', label: 'SALES', items: input.salesCrm ? [SALES_CRM_ITEM] : [] },
+    { id: 'admin', label: 'ADMIN', items: [...nav.admin, ...nav.hr] },
+  ];
+  return { groups: groups.filter((group) => group.items.length > 0), settings: nav.settings };
+}
+
+const under = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
+
+/**
+ * The one href to highlight for this page: the longest visible href the path is on or under,
+ * so /attendance/admin lights Attendance Console, not My Attendance. The ticket Analytics
+ * item is never the current page inside HR Management (/analytics/hr).
+ */
+export function activeHref(pathname: string, hrefs: string[]): string | null {
+  let best: string | null = null;
+  for (const href of hrefs) {
+    if (!under(pathname, href)) continue;
+    if (href === '/analytics' && under(pathname, HR_BASE)) continue;
+    if (!best || href.length > best.length) best = href;
+  }
+  return best;
+}
+
+/** Every href in the groups and Settings, sub-items included (for activeHref). */
+export function allHrefs(groups: SidebarGroup[], settings: SidebarItem[]): string[] {
+  return [...groups.flatMap((group) => group.items.flatMap((item) => [item.href, ...(item.children ?? []).map((child) => child.href)])), ...settings.map((item) => item.href)];
+}
+
+/** The group holding the active href, or null. */
+export function activeGroupId(groups: SidebarGroup[], href: string | null): SidebarGroupId | null {
+  if (!href) return null;
+  return groups.find((group) => group.items.some((item) => item.href === href || item.children?.some((child) => child.href === href)))?.id ?? null;
 }

@@ -18,8 +18,9 @@ import { markDeliberateSignOut } from '@/lib/return-path';
 import { useInsightsAccess } from '@/components/insights/use-insights-access';
 import { insightsNavItem } from '@/components/insights/insights-nav';
 import { useHrAccess, useMyAssetsWaitingCount } from '@/components/hr-management/use-hr-access';
-import { HR_BASE, MY_ASSETS_HREF } from '@/components/hr-management/hr-nav';
-import { roleFlags, sidebarNav } from './sidebar-nav';
+import { MY_ASSETS_HREF } from '@/components/hr-management/hr-nav';
+import { roleFlags, sidebarGroups } from './sidebar-nav';
+import { SidebarMenu } from './sidebar-groups';
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -197,7 +198,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // isHR is a separate boolean flag on the user, not a role — same pattern already
   // used on the team/leave/users pages ((user as any)?.isHR).
   const isHR         = Boolean((user as any)?.isHR);
-  const nav = sidebarNav({ role, isHR, hrAccess, insightsItem });
 
   // Workspace module switcher (HRMS / Sales CRM) — separate "rooms" from the main
   // Apex OS execution workspace, gated independently of the main nav above.
@@ -209,6 +209,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // SALES role exists and none is inferred here; the backend still authorizes
   // every CRM request on its own.
   const showCRM  = showsSalesCrmWorkspace(salesCrm, user?.id);
+  // MAIN · MY WORK · ANALYTICS · SALES · ADMIN, then Settings; empty groups are left out.
+  const menu = sidebarGroups({ role, isHR, hrAccess, insightsItem, salesCrm: showCRM });
   const showModuleSwitcher = showHRMS || showCRM;
 
   const moduleItems = [
@@ -216,59 +218,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
     ...(showHRMS ? [{ href: '/hrms', label: 'HRMS', icon: Users }] : []),
     ...(showCRM ? [{ href: '/sales-crm', label: 'Sales CRM', icon: Handshake }] : []),
   ];
-
-  // ── Intern-style animated nav button ──────────────────────────────────────
-  function NavItem({ href, label, icon: Icon, count }: { href: string; label: string; icon: any; count?: number | null }) {
-    const badge = count && count > 0 ? (count > 99 ? '99+' : String(count)) : null;
-    const badgeTitle = badge ? `${label}: ${count} waiting for your decision` : label;
-    // HR Management lives under /analytics/hr; there the ticket "Analytics" item is not the current page.
-    const active = pathname === href
-      || (pathname.startsWith(href + '/') && !(href === '/analytics' && pathname.startsWith(HR_BASE)));
-
-    // Blue & white design: the selected page is a white rounded strip with navy
-    // text; other items are light text on the navy rail.
-    if (collapsed) {
-      return (
-        <Link href={href} title={badgeTitle} aria-current={active ? 'page' : undefined}>
-          <div
-            className={cn(
-              'relative flex items-center justify-center py-2.5 rounded-[12px] transition-colors cursor-pointer',
-              active ? 'bg-[var(--apex-nav-active-bg,#FFFFFF)] text-[var(--apex-nav-active-text,#0A1B42)]' : 'text-white/70 hover:bg-white/10 hover:text-white',
-            )}
-          >
-            <Icon size={18} className="flex-shrink-0" />
-            {badge && <span className={cn('absolute right-1 top-1 min-w-[16px] rounded-full px-1 text-center text-[10px] font-bold leading-4', active ? 'bg-[var(--apex-nav-active-text,#0A1B42)] text-[var(--apex-nav-active-bg,#FFFFFF)]' : 'bg-white text-[#0A1B42]')} aria-hidden="true">{badge}</span>}
-          </div>
-        </Link>
-      );
-    }
-
-    return (
-      <Link href={href} aria-current={active ? 'page' : undefined}>
-        <div
-          className={cn(
-            'flex items-center gap-3 h-10 px-3 rounded-[12px] text-[14px] transition-colors cursor-pointer',
-            active ? 'bg-[var(--apex-nav-active-bg,#FFFFFF)] text-[var(--apex-nav-active-text,#0A1B42)] font-bold' : 'text-white/85 font-medium hover:bg-white/10 hover:text-white',
-          )}
-        >
-          <Icon size={18} strokeWidth={1.8} className="flex-shrink-0" />
-          <span className="flex-1 leading-none">{label}</span>
-          {badge && (
-            <span className={cn('ml-auto min-w-[20px] rounded-full px-1.5 text-center text-[12px] font-bold leading-5', active ? 'bg-[var(--apex-nav-active-text,#0A1B42)] text-[var(--apex-nav-active-bg,#FFFFFF)]' : 'bg-white text-[#0A1B42]')} title={badgeTitle}>
-              {badge}<span className="sr-only"> waiting for your decision</span>
-            </span>
-          )}
-        </div>
-      </Link>
-    );
-  }
-
-  // Groups are separated by a thin divider line instead of a text label. The
-  // first group ("Main") needs no divider above it.
-  function SectionLabel({ children }: { children: React.ReactNode }) {
-    if (children === 'Main') return null;
-    return <div role="separator" aria-label={String(children)} className="my-2.5 mx-1.5 h-px" style={{ background: 'rgba(255,255,255,0.16)' }} />;
-  }
 
   return (
     <>
@@ -392,51 +341,16 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         )}
       </div>
 
-      {/* Navigation */}
+      {/* Navigation: labelled groups that open and close (sidebar-groups.tsx); who sees what is in sidebar-nav.ts. */}
       <nav className="flex-1 px-3.5 py-1.5 space-y-0.5 overflow-y-auto">
-        <SectionLabel>Main</SectionLabel>
-
-        {nav.main.map((item) => <NavItem key={item.href} {...item} />)}
-
-        {/* Analytics — team leads and above; HR Management when its feature switch is on */}
-        {nav.analytics.length > 0 && (
-          <>
-            <SectionLabel>Analytics</SectionLabel>
-            {nav.analytics.map((item) => <NavItem key={item.href} {...item} />)}
-          </>
-        )}
-
-        {/* Self-service — everyone, only when My assets is switched on */}
-        {nav.selfService.length > 0 && (
-          <>
-            <SectionLabel>Self-service</SectionLabel>
-            {nav.selfService.map((item) => <NavItem key={item.href} {...item} count={item.href === MY_ASSETS_HREF ? myAssetsWaiting : undefined} />)}
-          </>
-        )}
-
-        {/* Admin section */}
-        {nav.admin.length > 0 && (
-          <>
-            <SectionLabel>Admin</SectionLabel>
-            {nav.admin.map((item) => <NavItem key={item.href} {...item} />)}
-          </>
-        )}
-
-        {/* HR (a flag, not a role) sends asset forms from Inventory Management.
-            Retired with the other Inventory link once the Assets tab is on too. */}
-        {nav.hr.length > 0 && (
-          <>
-            <SectionLabel>HR</SectionLabel>
-            {nav.hr.map((item) => <NavItem key={item.href} {...item} />)}
-          </>
-        )}
-
-        {/* Activity Log moved into Settings (owner, 2026-11-26): Organization › Activity log
-            for Admin / Super Admin / Manager, Team › Activity log for Team Lead. */}
-
-        {/* Settings — everyone */}
-        <div className="my-2.5 mx-1.5 h-px" style={{ background: 'rgba(255,255,255,0.16)' }} />
-        {nav.settings.map((item) => <NavItem key={item.href} {...item} />)}
+        <SidebarMenu
+          groups={menu.groups}
+          settings={menu.settings}
+          pathname={pathname ?? ''}
+          userId={user?.id ?? null}
+          rail={collapsed}
+          counts={{ [MY_ASSETS_HREF]: myAssetsWaiting }}
+        />
       </nav>
 
       {/* Footer area */}
