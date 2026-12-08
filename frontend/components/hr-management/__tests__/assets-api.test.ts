@@ -4,12 +4,13 @@
 const get = jest.fn();
 const post = jest.fn();
 const patch = jest.fn();
+const del = jest.fn();
 jest.mock('@apex/shared-auth', () => ({
-  api: { get: (...a: unknown[]) => get(...a), post: (...a: unknown[]) => post(...a), patch: (...a: unknown[]) => patch(...a) },
+  api: { get: (...a: unknown[]) => get(...a), post: (...a: unknown[]) => post(...a), patch: (...a: unknown[]) => patch(...a), delete: (...a: unknown[]) => del(...a) },
   unwrap: (p: unknown) => p,
 }));
 
-import { assetsApi, type AssetsFilters } from '../assets/assets-api';
+import { assetPhotosApi, assetsApi, photoProblem, uploadPhotos, type AssetsFilters } from '../assets/assets-api';
 import { myAssetsApi } from '../assets/my-assets';
 
 const F: AssetsFilters = { from: '2026-04', to: '2026-12', departmentId: 'd-1', typeId: '', search: ' lap ' };
@@ -18,6 +19,7 @@ beforeEach(() => {
   get.mockReset().mockResolvedValue({});
   post.mockReset().mockResolvedValue({});
   patch.mockReset().mockResolvedValue({});
+  del.mockReset().mockResolvedValue({});
 });
 
 describe('Assets reads use the HR endpoints', () => {
@@ -85,5 +87,52 @@ describe('My assets uses the self-service endpoints only', () => {
     expect(get).toHaveBeenLastCalledWith('/asset-tickets/colleagues');
     await myAssetsApi.cancel('rq-1', 'Got one from my team');
     expect(post).toHaveBeenLastCalledWith('/asset-tickets/rq-1/cancel', { reason: 'Got one from my team' });
+  });
+});
+
+describe('Request photos (Block 7 item 3b)', () => {
+  const img = (name: string, type: string, size: number) => new File([new Uint8Array(size)], name, { type });
+
+  it('the client check mirrors the server: JPEG, PNG or WebP, at most 5 MB', () => {
+    expect(photoProblem(img('a.jpg', 'image/jpeg', 10))).toBeNull();
+    expect(photoProblem(img('a.webp', 'image/webp', 10))).toBeNull();
+    expect(photoProblem(img('a.gif', 'image/gif', 10))).toMatch(/JPEG, PNG or WebP/);
+    expect(photoProblem(img('a.pdf', 'application/pdf', 10))).toMatch(/JPEG, PNG or WebP/);
+    expect(photoProblem({ type: 'image/png', size: 5 * 1024 * 1024 + 1 })).toMatch(/5 MB/);
+  });
+
+  it('list, upload (multipart field "file"), remove and download go to the request attachments, authenticated', async () => {
+    await assetPhotosApi.list('rq 1');
+    expect(get).toHaveBeenLastCalledWith('/asset-tickets/rq%201/attachments');
+    const f = img('desk.jpg', 'image/jpeg', 4);
+    await assetPhotosApi.upload('rq-1', f);
+    const [url, body, config] = post.mock.calls[0];
+    expect(url).toBe('/asset-tickets/rq-1/attachments');
+    expect(body).toBeInstanceOf(FormData);
+    expect((body as FormData).get('file')).toBe(f);
+    expect(config).toMatchObject({ headers: { 'Content-Type': 'multipart/form-data' } });
+    await assetPhotosApi.remove('rq-1', 'p/1');
+    expect(del).toHaveBeenLastCalledWith('/asset-tickets/rq-1/attachments/p%2F1');
+
+    get.mockResolvedValue(new Blob(['x'], { type: 'image/jpeg' }));
+    const create = jest.fn(() => 'blob:local');
+    const revoke = jest.fn();
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
+    await assetPhotosApi.download('rq-1', { id: 'p-1', fileName: 'desk.jpg' });
+    expect(get).toHaveBeenLastCalledWith('/asset-tickets/rq-1/attachments/p-1', { responseType: 'blob' });
+    expect(create).toHaveBeenCalled();
+    expect(revoke).toHaveBeenCalledWith('blob:local');
+  });
+
+  it('uploads one at a time and returns one error line per failed file, never stopping at the first', async () => {
+    const upload = jest.fn()
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(Object.assign(new Error('This photo is already on the request.'), { status: 409 }))
+      .mockResolvedValueOnce({});
+    const files = [img('a.jpg', 'image/jpeg', 1), img('b.jpg', 'image/jpeg', 1), img('c.jpg', 'image/jpeg', 1)];
+    await expect(uploadPhotos('rq-1', files, upload)).resolves.toEqual(['b.jpg: This photo is already on the request.']);
+    expect(upload.mock.calls.map((c) => [c[0], (c[1] as File).name])).toEqual([['rq-1', 'a.jpg'], ['rq-1', 'b.jpg'], ['rq-1', 'c.jpg']]);
+    const failing = jest.fn().mockRejectedValue(new Error('network'));
+    await expect(uploadPhotos('rq-1', [files[0]], failing)).resolves.toEqual(['a.jpg: Could not upload this photo. Try again from the ticket.']);
   });
 });

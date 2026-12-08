@@ -193,6 +193,21 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     expect(q.requests.map((r) => [r.code, r.open, r.via, r.waitingDays])).toEqual([['AR-HR4-1', true, 'ticket', 4]]);
   });
 
+  it('requests: the photo count (Block 7 item 3b); one file twice on a request is refused by the unique index', async () => {
+    // Rows only (no storage): the read side counts them and never returns the key.
+    const row = { requestId: 'q-hr4-1', uploadedById: P('e1'), fileName: 'desk.jpg', mimeType: 'image/jpeg', sizeBytes: 10 };
+    await prisma.assetRequestAttachment.create({ data: { ...row, sha256: 'a'.repeat(64), storageKey: 'local-private:00000000-0000-0000-0000-000000000001.jpg:image%2Fjpeg' } });
+    await prisma.assetRequestAttachment.create({ data: { ...row, sha256: 'b'.repeat(64), storageKey: 'local-private:00000000-0000-0000-0000-000000000002.jpg:image%2Fjpeg' } });
+    await expect(prisma.assetRequestAttachment.create({ data: { ...row, sha256: 'a'.repeat(64), storageKey: 'local-private:00000000-0000-0000-0000-000000000003.jpg:image%2Fjpeg' } })).rejects.toMatchObject({ code: 'P2002' });
+    try {
+      const q = await svc.requests(viewer(P('adm')));
+      expect(q.requests.find((r) => r.code === 'AR-HR4-1')?.photos).toBe(2);
+      expect(JSON.stringify(q)).not.toContain('local-private');
+    } finally {
+      await prisma.assetRequestAttachment.deleteMany({ where: { requestId: 'q-hr4-1' } });
+    }
+  });
+
   it('register fields: read from the new columns, older rows fall back, unknown values read as not recorded', async () => {
     const r = await svc.register(viewer(P('hr')), { view: 'asset' });
     const byCode = new Map(r.assets.map((a) => [a.code, a]));

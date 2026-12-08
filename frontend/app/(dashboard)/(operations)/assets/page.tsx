@@ -13,7 +13,7 @@ import { EditRecordDialog, RecordRow, ResolveRecordDialog } from './record-dialo
 import { IssuersDialog } from './issuers-dialog';
 import { EditRowDialog, EditableSection } from './edit-row-dialog';
 import { AssetSummaryDialog, StockLine } from './asset-summary-dialog';
-import { AssetForm, AssetFormStatusBadge, formatMoment, itemLabel, liveItems, purposeLabel } from './asset-form-shared';
+import { AssetForm, AssetFormStatusBadge, formatMoment, itemLabel, liveItems, purposeLabel, signatureMethodLabel } from './asset-form-shared';
 
 type AssetData = { assets: any[]; allocations: any[]; requests: any[]; rentals: any[]; mobile: any[]; repairs: any[]; types: any[]; needsCheck: any[]; imports: any[]; audit: any[]; pendingAssetTickets?: number; stock?: StockLine[] };
 
@@ -157,6 +157,8 @@ export default function AssetManagementPage() {
   const quickActionsRef = useRef<HTMLDetailsElement>(null);
   const [tab, setTab] = useState<Tab>('registry'); const [query, setQuery] = useState('');
   const [registryFilters, setRegistryFilters] = useState({ name: '', ownership: '', type: '', status: '' });
+  // Asset forms tab: one batch send ("several people at once") only.
+  const [batchFilter, setBatchFilter] = useState('');
   const [importOpen, setImportOpen] = useState(false); const [form, setForm] = useState<{ mode: string; row?: any } | null>(null);
   const [customAssetType, setCustomAssetType] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -364,7 +366,14 @@ export default function AssetManagementPage() {
           <button onClick={() => setRecordDialog({ mode: 'edit', row: x })} className="font-semibold text-[var(--accent-text)]">Edit</button>
         </div>;
       }} />}
-      {activeTab === 'forms' && <Table rows={filtered(formsQuery.data ?? [])} columns={[
+      {activeTab === 'forms' && (() => {
+        const batches = [...new Set((formsQuery.data ?? []).map((x) => x.batchId).filter((b): b is string => Boolean(b)))];
+        return batches.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-2">
+          <label><span className="sr-only">Filter by batch</span><select aria-label="Filter by batch" value={batchFilter} onChange={e => setBatchFilter(e.target.value)} className="apex-input min-w-[200px] rounded-xl px-3 py-2 text-sm"><option value="">All forms</option>{batches.map(batch => <option key={batch} value={batch}>Batch {batch} ({(formsQuery.data ?? []).filter(x => x.batchId === batch).length})</option>)}</select></label>
+          {batchFilter && <button type="button" onClick={() => setBatchFilter('')} className="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-sm font-semibold text-[var(--accent-text)] hover:bg-[var(--bg-tertiary)]"><X className="h-4 w-4" /> Clear</button>}
+        </div>;
+      })()}
+      {activeTab === 'forms' && <Table rows={filtered((formsQuery.data ?? []).filter(x => !batchFilter || x.batchId === batchFilter))} columns={[
         { key: 'formCode', label: 'Form ID', render: (x: AssetForm) => <OpenAssetForm form={x} className="font-semibold text-[var(--accent-text)] hover:underline">{x.formCode}</OpenAssetForm> },
         { key: 'purpose', label: 'Purpose', render: (x: AssetForm) => purposeLabel(x.purpose) },
         { key: 'scope', label: 'Type', render: (x: AssetForm) => x.scope === 'SINGLE' ? 'Single' : 'Multiple' },
@@ -373,6 +382,8 @@ export default function AssetManagementPage() {
         { key: 'items', label: 'Assets', render: (x: AssetForm) => liveItems(x).map(itemLabel).join(', ') || '—' },
         { key: 'sentAt', label: 'Sent', render: (x: AssetForm) => <span className="tabular-nums">{formatMoment(x.sentAt)}</span> },
         { key: 'sentByName', label: 'Sent by' },
+        { key: 'batchId', label: 'Batch', render: (x: AssetForm) => x.batchId ? <button type="button" onClick={() => setBatchFilter(x.batchId!)} className="font-medium text-[var(--accent-text)] hover:underline" title="Show this batch only">{x.batchId}</button> : '—' },
+        { key: 'signatureMethod', label: 'Signed', render: (x: AssetForm) => x.signedAt ? signatureMethodLabel(x.signatureMethod) : '—' },
         { key: 'status', label: 'Status', render: (x: AssetForm) => <AssetFormStatusBadge status={x.status} /> },
       ]} actions={(x: AssetForm) => <OpenAssetForm form={x} className="font-semibold text-[var(--accent-text)]">{x.purpose === 'HANDOVER' && x.status === 'SUBMITTED' ? 'Check in' : 'Open'}</OpenAssetForm>} />}
       {activeTab === 'requests' && <Table rows={filtered(data.requests)} rowClass={x => waitingForHr(x) ? 'inventory-row-attention' : ''} columns={[{ key: 'requestCode', label: 'Ticket ID' }, { key: 'requestType', label: 'Request Type', render: x => requestTypeLabel(x.requestType) }, { key: 'employeeName', label: 'Raised By' }, { key: 'department', label: 'Department' }, { key: 'requestedItems', label: 'Asset(s)', render: requestedItemsLabel }, { key: 'reason', label: 'Request / Issue' }, { key: 'priority', label: 'Priority' }, { key: 'status', label: 'Status', render: x => <Status value={x.status} /> }, { key: 'createdAt', label: 'Raised On', render: x => formatDate(x.createdAt) }]} actions={x => x.ticketId ? <Link href={`/tickets/${x.ticketId}`} className="font-semibold text-[var(--accent-text)]">Open</Link> : x.status === 'SUBMITTED' && <div className="flex gap-2"><button onClick={() => save.mutate({ url: `/assets/requests/${x.id}`, patch: true, body: { status: 'APPROVED', adminOwner: user?.name } })} className="font-semibold text-emerald-700">Approve</button><button onClick={() => save.mutate({ url: `/assets/requests/${x.id}`, patch: true, body: { status: 'REJECTED', adminOwner: user?.name } })} className="font-semibold text-red-700">Reject</button></div>} />}

@@ -116,6 +116,7 @@ export class HrAssetsService {
         select: {
           id: true, requestCode: true, requestType: true, employeeId: true, employeeName: true, department: true, requestedAssetType: true, requestedItems: true, reason: true, createdAt: true, status: true, decision: true, ticketId: true,
           transferToUserId: true, lostOn: true, lostPlace: true, readyAt: true, handedOverAt: true, cancelledAt: true, cancelReason: true,
+          _count: { select: { attachments: true } },
         },
         orderBy: { createdAt: 'desc' },
         take: 500,
@@ -155,6 +156,7 @@ export class HrAssetsService {
         handedOverOn: r.handedOverAt ? this.dateOf(r.handedOverAt) : null,
         cancelledOn: r.cancelledAt ? this.dateOf(r.cancelledAt) : null,
         cancelReason: text(r.cancelReason),
+        photos: r._count?.attachments ?? 0,
       };
     });
     const formRows: FormIn[] = forms.map((f: any) => ({ id: f.id, code: f.formCode, purpose: f.purpose, status: f.status, recipient: f.recipientName, sentOn: this.dateOf(f.sentAt), items: f._count.items }));

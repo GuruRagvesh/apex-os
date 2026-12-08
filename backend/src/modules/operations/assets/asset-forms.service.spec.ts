@@ -32,8 +32,11 @@ function setup(form: any = {}) {
     assetAuditEvent: { create: jest.fn() },
   };
   const prisma = {
-    user: { findUnique: jest.fn(), findFirst: jest.fn() },
+    user: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     assetForm: { findUnique: jest.fn().mockResolvedValue({ ...baseForm, items: [] }), update: jest.fn() },
+    // Signatures and signed copies on the detail page (asset-form-signatures.spec.ts covers them).
+    assetSignature: { findMany: jest.fn().mockResolvedValue([]) },
+    assetFormDocument: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn((work: any) => work(tx)),
   } as any;
   const email = { sendAssetForm: jest.fn().mockResolvedValue(true) } as any;
