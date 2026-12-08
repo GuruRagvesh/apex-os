@@ -731,7 +731,7 @@ const REQUEST_KIND_LABEL: Record<string, string> = {
   ASSET_RETURN: 'Return', RETURN: 'Return',
   GIVE_TO_COLLEAGUE: 'Give to a colleague', TRANSFER: 'Give to a colleague',
   LOST_OR_STOLEN: 'Lost or stolen', LOST: 'Lost or stolen',
-  REPAIR: 'Repair',
+  REPAIR: 'Repair or damage', ASSET_REPAIR: 'Repair or damage',
 };
 /** Ticket kinds where HR marks ready, then handed over, after approving. */
 const HANDS_OVER = new Set(['ASSET_REQUEST', 'ASSET_REPLACEMENT', 'GIVE_TO_COLLEAGUE', 'NEW', 'REPLACE', 'TRANSFER']);

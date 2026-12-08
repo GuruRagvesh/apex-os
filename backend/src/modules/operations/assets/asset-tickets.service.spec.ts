@@ -476,3 +476,31 @@ describe('AssetTicketsService.forTicket: photo flags (Block 7 item 3b)', () => {
     expect(await service.forTicket(EMPLOYEE, 't-1')).toMatchObject({ canSeePhotos: true, canAddPhotos: false });
   });
 });
+
+describe('AssetTicketsService: repair or damage and needed by (Block 7 item 5)', () => {
+  it('a repair request stores ASSET_REPAIR with the problem per held item', async () => {
+    const { service, prisma, mail } = setup();
+    await service.create(EMPLOYEE, { kind: 'REPAIR', title: 'Repair or damage', items: [{ assetId: 'a1', problem: 'Battery — drains fast' }] });
+    expect(prisma.assetRequest.create.mock.calls[0][0].data).toMatchObject({ requestType: 'ASSET_REPAIR', linkedAssetId: 'a1', requestedAssetType: null });
+    expect(mail.ticketRaised).toHaveBeenCalledWith(expect.objectContaining({ kindLabel: 'Repair or damage', lines: ['L-36 Laptop, Lenovo: Battery — drains fast'] }));
+  });
+
+  it('needed by is stored in requiredByDate for new items; never for other kinds', async () => {
+    const { service, prisma } = setup();
+    await service.create(EMPLOYEE, { kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }], neededBy: '2099-01-15' });
+    expect(prisma.assetRequest.create.mock.calls[0][0].data.requiredByDate.toISOString()).toBe('2099-01-15T00:00:00.000Z');
+    await service.create(EMPLOYEE, { kind: 'LOST', title: 'x', items: [{ assetId: 'a1' }], lostOn: '2026-12-07', neededBy: '2099-01-15' });
+    expect(prisma.assetRequest.create.mock.calls[1][0].data.requiredByDate).toBeNull();
+  });
+
+  it('HR approving a repair completes the request and closes the ticket as Done', async () => {
+    const { service, prisma, notifications } = setup();
+    const repair = { id: 'req-1', ticketId: 't-1', requestCode: 'TKT-101', requestType: 'ASSET_REPAIR', employeeId: 'emp-1', decision: null, cancelledAt: null, status: 'SUBMITTED', adminRemark: null, createdAt: new Date('2026-12-01T05:00:00Z'), decidedAt: null, requestedItems: [{ assetId: 'a1', assetCode: 'L-36', assetType: 'Laptop', brandModel: null, problem: 'Screen' }] };
+    prisma.assetRequest.findUnique.mockResolvedValueOnce(repair).mockResolvedValue({ ...repair, decision: 'ACCEPTED', status: 'ACCEPTED', decidedAt: new Date() });
+    prisma.ticket.findUnique.mockResolvedValue({ status: 'OPEN', createdById: 'emp-1', assignedToId: 'hr-1' });
+    await service.decide(HR, 'req-1', { decision: 'ACCEPTED' });
+    expect(prisma.assetRequest.updateMany).toHaveBeenCalledWith({ where: { id: 'req-1', status: { not: 'COMPLETED' } }, data: { status: 'COMPLETED' } });
+    expect(prisma.ticket.update.mock.calls[0][0].data.status).toBe('DONE');
+    expect(notifications.sendNotification).toHaveBeenCalledWith('emp-1', 'assetForm', expect.objectContaining({ message: 'Approved. HR will arrange the repair.' }));
+  });
+});

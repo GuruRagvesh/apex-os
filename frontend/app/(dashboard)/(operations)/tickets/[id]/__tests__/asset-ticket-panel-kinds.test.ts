@@ -13,6 +13,7 @@ describe('asset ticket panel: headings and item lines per kind', () => {
   it('every kind has a heading, including the new ones; an unknown kind still gets one', () => {
     expect(['NEW', 'RETURN', 'REPLACE', 'TRANSFER', 'LOST'].map(itemsTitle)).toEqual(['Assets requested', 'Assets to return', 'Assets to replace', 'Asset to give', 'Asset lost or stolen']);
     expect(itemsTitle('SOMETHING_NEW')).toBe('Assets');
+    expect(itemsTitle('REPAIR')).toBe('Assets to repair');
   });
 
   it('give to a colleague names who gets it, or "Not recorded"', () => {
@@ -28,5 +29,6 @@ describe('asset ticket panel: headings and item lines per kind', () => {
   it('return and replace keep their lines', () => {
     expect(itemDetail({ kind: 'RETURN' }, { condition: 'DAMAGED', note: 'Cracked lid' })).toBe('Damaged · Cracked lid');
     expect(itemDetail({ kind: 'REPLACE' }, { problem: 'Battery dead' })).toBe('Battery dead');
+    expect(itemDetail({ kind: 'REPAIR' }, { problem: 'Screen — flickers' })).toBe('Screen — flickers');
   });
 });
