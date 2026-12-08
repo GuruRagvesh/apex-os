@@ -271,7 +271,7 @@ describe("graphs", () => {
     renderOverview({ data: data({ person: { id: "m1", isSelf: false } }) });
     const rows = screen.getByRole("list", { name: "Stage changes, unique leads per transition" });
     expect(within(rows).getAllByRole("button").map((b) => b.textContent)).toEqual(["Level 1 → Level 25", "Level 6 → Level 41"]);
-    expect(screen.queryByText(/Tara|Sumedh/)).toBeNull();
+    expect(screen.queryByText(/Tara|Suresh/)).toBeNull();
     await userEvent.click(within(rows).getByRole("button", { name: /Level 1 to Level 2: 5 leads/ }));
     expect(onDrill).toHaveBeenCalledWith({ kind: "stage-transition", title: "Level 1 → Level 2 (Mona)", previousStage: "Level 1", newStage: "Level 2" });
   });

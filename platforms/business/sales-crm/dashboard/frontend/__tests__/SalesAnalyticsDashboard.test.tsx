@@ -1211,7 +1211,7 @@ describe("restructured sections (2026-11-30)", () => {
 
   it("participationShares: shares come from stage-changed lead counts, not from the independent rates; zero-count people are left out", () => {
     const rows = [
-      { personId: "a", personName: "Mitali Kamble", numerator: 182, denominator: 222, rate: 82 },
+      { personId: "a", personName: "Mina Sampleton", numerator: 182, denominator: 222, rate: 82 },
       { personId: "b", personName: "Ravi", numerator: 65, denominator: 100, rate: 65 },
       { personId: "c", personName: "Zero", numerator: 0, denominator: 40, rate: 0 },
       { personId: "d", personName: "Tiny", numerator: 1, denominator: 3000, rate: 0 },
@@ -1231,7 +1231,7 @@ describe("restructured sections (2026-11-30)", () => {
 
   it("Stage-change participation donut: slices and legend use participation shares; a person opens their own rate without touching the filters", async () => {
     const stageChangeRate = [
-      { personId: "u2", personName: "Mitali Kamble", numerator: 182, denominator: 222, rate: 82 },
+      { personId: "u2", personName: "Mina Sampleton", numerator: 182, denominator: 222, rate: 82 },
       { personId: "u3", personName: "Ravi", numerator: 60, denominator: 120, rate: 50 },
       { personId: "u4", personName: "Nobody Yet", numerator: 0, denominator: 12, rate: 0 },
     ];
@@ -1239,15 +1239,15 @@ describe("restructured sections (2026-11-30)", () => {
     mockParams = new URLSearchParams("section=activity&stage=Level%202");
     renderPage();
     const legend = await screen.findByRole("list", { name: "Stage-change participation share by person" });
-    expect(within(legend).getAllByRole("button").map((b) => b.textContent)).toEqual(["Mitali Kamble75.2%", "Ravi24.8%"]);
+    expect(within(legend).getAllByRole("button").map((b) => b.textContent)).toEqual(["Mina Sampleton75.2%", "Ravi24.8%"]);
     const figure = screen.getByRole("group", { name: /^Stage-change participation by person:/ });
     expect(figure.querySelectorAll("path")).toHaveLength(2);
-    expect(within(figure).getByRole("button", { name: "Mitali Kamble: 75.2% participation. Open stage-change rate" })).toBeInTheDocument();
+    expect(within(figure).getByRole("button", { name: "Mina Sampleton: 75.2% participation. Open stage-change rate" })).toBeInTheDocument();
     expect(screen.queryByText("Nobody Yet")).toBeNull();
     const pushes = push.mock.calls.length;
-    const trigger = within(legend).getByRole("button", { name: /^Mitali Kamble/ });
+    const trigger = within(legend).getByRole("button", { name: /^Mina Sampleton/ });
     await userEvent.click(trigger);
-    const dialog = screen.getByRole("dialog", { name: "Mitali Kamble" });
+    const dialog = screen.getByRole("dialog", { name: "Mina Sampleton" });
     expect(dialog).toHaveTextContent("Stage-change rate: 82%");
     expect(dialog).toHaveTextContent("182 of 222 leads worked");
     expect(within(dialog).getByText("Stage-changed leads").closest("div")).toHaveTextContent("182");
