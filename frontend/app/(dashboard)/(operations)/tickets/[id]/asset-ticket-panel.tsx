@@ -15,11 +15,16 @@ type Item = {
   /** Asked for later from the asset form; HR decides it on its own. */
   extra?: boolean; decisionNote?: string | null;
 };
-type Stage = { key: string; label: string; state: 'done' | 'current' | 'todo' | 'rejected'; at: string | null; hint?: string };
+/** `by` / `note`: the manager stage only. */
+type Stage = { key: string; label: string; state: 'done' | 'current' | 'todo' | 'rejected'; at: string | null; hint?: string; by?: string | null; note?: string | null };
+/** Manager step (Block 7 item 8): New item, Replacement and Give to a colleague; null for HR-only kinds and older requests. */
+export type ManagerStep = { name: string | null; decision: 'APPROVED' | 'REJECTED' | null; decidedAt: string | null; note: string | null; skipped: boolean };
 export type AssetTicket = {
-  id: string; kind: 'NEW' | 'RETURN' | 'REPLACE' | 'TRANSFER' | 'LOST'; kindLabel: string;
+  id: string; kind: 'NEW' | 'RETURN' | 'REPLACE' | 'TRANSFER' | 'LOST' | 'REPAIR'; kindLabel: string;
   /** Give to a colleague: who gets it. Lost or stolen: when and where it was last seen. */
   transferTo?: { id: string; name: string } | null; lostOn?: string | null; lostPlace?: string | null;
+  /** New item / Replacement: the day the employee needs it by; null when not given. */
+  neededBy?: string | null;
   status: string; createdAt: string; items: Item[];
   returnReason: string | null; lastWorkingDay: string | null; handlerName: string | null;
   requester: { id: string | null; name: string; department: string | null };
@@ -28,6 +33,10 @@ export type AssetTicket = {
   forms: Array<{ id: string; formCode: string; purpose: 'ASSIGN' | 'HANDOVER'; status: string }>;
   reasons: Record<string, string>;
   canDecide: boolean; canSendForms: boolean; formPurposes: Array<'ASSIGN' | 'HANDOVER'>;
+  manager?: ManagerStep | null;
+  /** Only the manager stored on the request, while it waits for them (the server checks again). */
+  canManagerDecide?: boolean;
+  cancelledAt?: string | null;
   /** HR only: how many of each kind are free now (new asset and replacement tickets). */
   stock?: Array<{ key: string; label: string; available: number; total: number }>;
   /** HR only: what is still to be picked from stock and issued, per type. */
@@ -49,7 +58,7 @@ const REASON: Record<string, string> = { LEAVING: 'Leaving the company', VENDOR:
 const DECISION_LABEL: Record<string, string> = { ACCEPTED: 'Approved', PARTIAL: 'Partly approved', REJECTED: 'Rejected' };
 const FORM_LABEL = { ASSIGN: 'Issuance form', HANDOVER: 'Handover form' } as const;
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
-const ITEMS_TITLE = { NEW: 'Assets requested', RETURN: 'Assets to return', REPLACE: 'Assets to replace', TRANSFER: 'Asset to give', LOST: 'Asset lost or stolen' } as const;
+const ITEMS_TITLE = { NEW: 'Assets requested', RETURN: 'Assets to return', REPLACE: 'Assets to replace', TRANSFER: 'Asset to give', LOST: 'Asset lost or stolen', REPAIR: 'Assets to repair' } as const;
 /** The heading over the items; a kind this page doesn't know yet still gets one. */
 export const itemsTitle = (kind: string) => (ITEMS_TITLE as Record<string, string>)[kind] ?? 'Assets';
 const when = (value: string | null, withTime = true) => value
@@ -67,6 +76,14 @@ const timeOnly = (value: string) => new Date(value).toLocaleTimeString('en-GB', 
 /** Blue outline, for secondary buttons (Cancel). Main actions use apex-btn-primary. */
 export const BLUE_OUTLINE = 'apex-btn border border-[var(--accent)] bg-transparent text-[var(--accent-text)] hover:bg-[var(--accent-subtle)]';
 const titleCase = (value: string | null) => value ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : '';
+/** One line on the manager step: who decided, when and the note; or who it waits for; or that there was none. */
+export function managerSummary(m: ManagerStep | null | undefined): string | null {
+  if (!m) return null;
+  if (m.skipped) return 'No manager, sent to HR';
+  const who = m.name?.trim() || 'Not recorded';
+  if (!m.decision) return `Waiting for the manager (${who})`;
+  return [m.decision === 'APPROVED' ? 'Manager approved' : 'Not approved by the manager', who, m.decidedAt ? when(m.decidedAt) : null, m.note].filter(Boolean).join(' · ');
+}
 const formStatus = (status: string) => status === 'SENT' ? 'Waiting for employee' : status === 'SUBMITTED' ? 'Submitted' : status === 'COMPLETED' ? 'Completed' : titleCase(status);
 
 /**
@@ -97,6 +114,14 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
     onError: (error: any) => toast.error(error?.response?.data?.message ?? 'Could not change the priority'),
   });
 
+  const [managerNote, setManagerNote] = useState('');
+  const managerDecide = useMutation({
+    mutationFn: (decision: 'APPROVED' | 'REJECTED') => r(api.post(`/asset-tickets/${data.id}/manager-decision`, managerNote.trim() ? { decision, note: managerNote.trim() } : { decision })),
+    onSuccess: async (_out, decision) => { toast.success(decision === 'APPROVED' ? 'Approved. It is with HR now.' : 'Not approved'); setManagerNote(''); await refresh(); },
+    onError: (error: any) => toast.error(error?.response?.data?.message ?? error?.message ?? 'Could not save your decision'),
+  });
+  const managerLine = managerSummary(data.manager);
+
   const approveExtra = useMutation({
     mutationFn: (index: number) => r(api.post(`/asset-tickets/${data.id}/extra-decision`, { index, give: true })),
     onSuccess: async () => { toast.success('Approved. Pick it below and send the form.'); await refresh(); await qc.invalidateQueries({ queryKey: ['asset-ticket-free'] }); },
@@ -122,6 +147,7 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
     ['To', data.handlerName ? `${data.handlerName} (HR)` : 'HR'],
     ['Request', data.returnReason ? `${data.kindLabel} · ${REASON[data.returnReason] ?? data.returnReason}` : data.kindLabel],
     ...(data.lastWorkingDay ? [['Last working day', when(data.lastWorkingDay, false)] as [string, string]] : []),
+    ...(data.neededBy ? [['Needed by', when(data.neededBy, false)] as [string, string]] : []),
   ];
 
   return (
@@ -185,6 +211,18 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
           {ticket.description && <p className="mt-3 whitespace-pre-wrap break-words text-sm text-[var(--text-primary)]">{ticket.description}</p>}
 
           <div className="mt-4 border-t border-[var(--border-subtle)] pt-4">
+            {data.canManagerDecide ? (
+              <div className="mb-3 space-y-2">
+                <span className="text-sm font-medium text-[var(--text-secondary)]">Your decision as {data.requester.name}&apos;s manager (HR decides after you approve)</span>
+                <textarea aria-label="Note for the employee and HR" value={managerNote} onChange={(event) => setManagerNote(event.target.value)} rows={2} maxLength={1000} placeholder="Note (optional)" className="apex-input w-full resize-none" />
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button type="button" disabled={managerDecide.isPending} onClick={() => managerDecide.mutate('APPROVED')} className="apex-btn apex-btn-primary rounded-control disabled:opacity-50">Approve</button>
+                  <button type="button" disabled={managerDecide.isPending} onClick={() => managerDecide.mutate('REJECTED')} className={`${BLUE_OUTLINE} rounded-control disabled:opacity-50`}>Not approve</button>
+                </div>
+              </div>
+            ) : managerLine ? (
+              <p className="mb-2 text-sm text-[var(--text-secondary)]">{managerLine}</p>
+            ) : null}
             {data.canDecide ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="mr-auto text-sm font-medium text-[var(--text-secondary)]">HR decision</span>
@@ -198,7 +236,7 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
                 <span className="text-[var(--text-secondary)]"> · {data.decidedByName} · {when(data.decidedAt)}</span>
                 {data.decisionNote && <p className="mt-1 text-[var(--text-primary)]">{data.decisionNote}</p>}
               </div>
-            ) : (
+            ) : data.manager && !data.manager.skipped && data.manager.decision !== 'APPROVED' ? null : (
               <p className="text-sm text-[var(--text-secondary)]">Waiting for HR{data.handlerName ? ` (${data.handlerName})` : ''}</p>
             )}
 
@@ -268,7 +306,8 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
                   </div>
                   <div className={`min-w-0 ${last ? '' : 'pb-4'}`}>
                     <p className={`text-sm leading-6 ${stage.state === 'todo' ? 'text-[var(--text-tertiary)]' : stage.state === 'rejected' ? 'font-medium text-[var(--danger-text)]' : stage.state === 'current' ? 'font-medium text-[var(--accent-text)]' : 'text-[var(--text-primary)]'}`}>{stage.label}</p>
-                    {(stage.at || stage.hint) && <p className="text-xs text-[var(--text-tertiary)]">{stage.at ? when(stage.at) : stage.hint}</p>}
+                    {(stage.at || stage.hint) && <p className="text-xs text-[var(--text-tertiary)]">{stage.at ? [stage.by, when(stage.at)].filter(Boolean).join(' · ') : stage.hint}</p>}
+                    {stage.note && <p className="text-xs text-[var(--text-secondary)]">{stage.note}</p>}
                     <span className="sr-only">{stage.state === 'done' ? 'done' : stage.state === 'current' ? 'current step' : stage.state === 'rejected' ? 'rejected' : 'not yet'}</span>
                   </div>
                 </li>

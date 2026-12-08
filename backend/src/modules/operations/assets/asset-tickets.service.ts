@@ -1,13 +1,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { NotificationType } from '@prisma/client';
+import { NotificationType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { NotificationEventService } from '../notifications/notification-event.service';
 import { TicketsService } from '../tickets/tickets.service';
 import { AssetMailService } from './asset-mail.service';
 import { hasLeftCompany } from './asset-states';
 import {
-  ASSET_TICKET_TEXT_MAX, assetTicketStages, AssetTicketItem, AssetTicketKind, DECISION_REASONS, describeItem, extraWaiting, formPurposesFor, handsOver, HeldAsset, KIND_LABEL, KIND_OF_REQUEST_TYPE,
-  planAssetTicket, planDecision, REQUEST_TYPE_OF, RETURN_REASON_LABEL, Stage,
+  ASSET_TICKET_TEXT_MAX, assetTicketStages, AssetTicketItem, AssetTicketKind, DECISION_REASONS, describeItem, extraWaiting, formPurposesFor, handsOver, hasManagerStep, HeldAsset, KIND_LABEL, KIND_OF_REQUEST_TYPE,
+  managerWaiting, NO_MANAGER_REMARK, planAssetTicket, planDecision, planManagerDecision, REQUEST_TYPE_OF, RETURN_REASON_LABEL, Stage,
 } from './asset-ticket-rules';
 import { dateColumn } from './asset-status-actions';
 import { loadFreeAssets, loadIssueNeeds } from './asset-ticket-picks';
@@ -28,10 +28,14 @@ const APPROVED = ['ACCEPTED', 'PARTIAL'];
 const dayKey = (date: Date | null | undefined) => (date ? date.toISOString().slice(0, 10) : null);
 /** Who may be given an item: the same people HR can send asset forms to. */
 const COLLEAGUE_WHERE = { isActive: true, isSystemAccount: false, organizationParticipation: 'WORKFORCE' } as const;
+/** HR may decide a request only when it has no manager step pending: none stored (HR only, or raised before it existed), or approved. */
+const HR_MAY_DECIDE: Prisma.AssetRequestWhereInput[] = [{ managerId: null }, { managerDecision: 'APPROVED' }];
+/** Still live for the employee: the manager has not said no. */
+const MANAGER_NOT_REJECTED: Prisma.AssetRequestWhereInput[] = [{ managerDecision: null }, { managerDecision: 'APPROVED' }];
 
 /** The profile's "Requested assets" status: where the ticket is, in the employee's words. */
 const PROFILE_STATUS: Record<string, string> = {
-  DECISION: 'Waiting for HR approval', FORM_SENT: 'Approved · HR is preparing your assets', NEW_ISSUED: 'Approved · HR is preparing your new asset',
+  MANAGER: 'Waiting for manager approval', DECISION: 'Waiting for HR approval', FORM_SENT: 'Approved · HR is preparing your assets', NEW_ISSUED: 'Approved · HR is preparing your new asset',
   FORM_FILLED: 'Asset form waiting to be filled', OLD_RETURNED: 'Old asset to be handed over', COMPLETED: 'HR is checking',
   READY: 'Approved · HR is getting it ready', HANDED_OVER: 'Ready to collect',
 };
@@ -81,11 +85,17 @@ export class AssetTicketsService {
     }
     const handler = (await this.mail.handlers())[0];
     if (!handler?.departmentId) throw new BadRequestException('No one in HR is set to receive asset tickets yet. Ask an admin.');
+    // Manager step (New item, Replacement, Give to a colleague): the requester's manager approves first.
+    // No usable manager (none, the requester, inactive): straight to HR, and the request says so.
+    const managerStep = hasManagerStep(plan.kind);
+    let manager = managerStep ? await this.mail.managerFor(requester.id).catch(() => null) : null;
+    if (manager && (manager.id === requester.id || !manager.id)) manager = null;
 
     const lines = plan.items.map((item) => describeItem(plan.kind, item));
     if (plan.returnReason) lines.push(`Reason: ${RETURN_REASON_LABEL[plan.returnReason]}${plan.lastWorkingDay ? `, last working day ${dayText(plan.lastWorkingDay)}` : ''}`);
     if (colleague) lines.push(`Give to: ${colleague.name.trim()}`);
     if (plan.lostOn) lines.push(`Last seen ${dayText(plan.lostOn)}${plan.lostPlace ? `, ${plan.lostPlace}` : ''}`);
+    if (plan.neededBy) lines.push(`Needed by ${dayText(plan.neededBy)}`);
 
     // An ordinary Help ticket to HR: no due date, task type, project or estimate.
     const ticket: any = await this.tickets.create({
@@ -99,12 +109,14 @@ export class AssetTicketsService {
       ({ id: requestId } = await this.prisma.assetRequest.create({ data: {
         requestCode: ticket.ticketId, requestType: REQUEST_TYPE_OF[plan.kind], ticketId: ticket.id,
         employeeId: requester.id, employeeName: requester.name.trim(), department: requester.department?.name ?? null,
-        branch: requester.workLocation ?? null, managerName: requester.reportingManager ?? null,
+        branch: requester.workLocation ?? null, managerName: manager?.name || requester.reportingManager || null,
+        managerId: manager?.id ?? null, managerRemark: managerStep && !manager ? NO_MANAGER_REMARK : null,
         requestedAssetType: plan.kind === 'NEW' ? plan.items.map((item) => item.assetType).join(', ') : null,
         requestedItems: plan.items as any, linkedAssetId: plan.kind === 'NEW' ? null : plan.items[0]?.assetId ?? null,
         reason: plan.description ?? plan.title, priority: plan.priority, status: 'SUBMITTED',
         returnReason: plan.returnReason, lastWorkingDay: plan.lastWorkingDay, adminOwner: handler.name,
         transferToUserId: colleague?.id ?? null, lostOn: plan.lostOn, lostPlace: plan.lostPlace,
+        requiredByDate: plan.neededBy,
       }, select: { id: true } }));
     } catch (error) {
       // Never leave an asset ticket without its details.
@@ -116,8 +128,16 @@ export class AssetTicketsService {
       requesterId: requester.id, requesterName: requester.name.trim(), ticketCode: ticket.ticketId, ticketId: ticket.id,
       kindLabel: KIND_LABEL[plan.kind], title: plan.title, lines,
     }).catch((error) => this.logger.warn(`Asset ticket ${ticket.ticketId} emails failed: ${error?.message}`));
+    if (manager) {
+      await this.notifications.sendNotification(manager.id, 'assetForm', {
+        title: `${requester.name.trim()} needs your approval: asset ticket ${ticket.ticketId}`,
+        message: `${KIND_LABEL[plan.kind]}: ${lines.join('; ')}`,
+        type: NotificationType.WARNING, link: `/tickets/${ticket.id}`, entityId: ticket.id, entityType: 'Ticket', dedupeKey: `asset-ticket-manager:${requestId}`,
+      }).catch(() => undefined);
+    }
     // requestId: so the form can add photos to the new request (POST /asset-tickets/:requestId/attachments).
-    return { ticketId: ticket.id, ticketCode: ticket.ticketId, requestId };
+    // nextStep: who has it first (the manager, or HR), for the employee's confirmation.
+    return { ticketId: ticket.id, ticketCode: ticket.ticketId, requestId, nextStep: manager ? 'MANAGER' as const : 'HR' as const };
   }
 
   /** The asset part of a ticket, for whoever may see the ticket. Null when the ticket is not an asset ticket. */
@@ -133,6 +153,8 @@ export class AssetTicketsService {
     const canDecide = await this.canDecide(user);
     const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
     const { stages, completed } = assetTicketStages(kind, request, forms, extraWaiting(items, forms));
+    const waitingForManager = managerWaiting(kind, request);
+    const managerRejected = request.managerDecision === 'REJECTED';
     const approved = APPROVED.includes(request.decision ?? '');
     const issues = kind === 'NEW' || kind === 'REPLACE';
     const canSendForms = canDecide && approved && !completed && formPurposesFor(kind).length > 0;
@@ -150,14 +172,20 @@ export class AssetTicketsService {
       requester: { id: request.employeeId, name: request.employeeName, department: request.department },
       decision: request.decision, decisionNote: request.decisionNote, decidedByName: request.decidedByName, decidedAt: request.decidedAt,
       transferTo: transferTo ? { id: transferTo.id, name: transferTo.name.trim() } : null,
-      lostOn: request.lostOn, lostPlace: request.lostPlace,
+      lostOn: request.lostOn, lostPlace: request.lostPlace, neededBy: request.requiredByDate ?? null,
       readyAt: request.readyAt, handedOverAt: request.handedOverAt,
       cancelledAt: request.cancelledAt, cancelReason: request.cancelReason,
       stages, completed, forms, reasons: DECISION_REASONS,
-      canDecide: canDecide && !request.decision && !request.cancelledAt,
+      // Manager step: who, what and when (null for HR-only kinds and requests from before it).
+      manager: hasManagerStep(kind) && (request.managerId || request.managerRemark === NO_MANAGER_REMARK)
+        ? { name: request.managerName ?? null, decision: request.managerDecision ?? null, decidedAt: request.managerDecidedAt ?? null, note: request.managerNote ?? null, skipped: !request.managerId }
+        : null,
+      // Only the stored manager, while it waits for them (checked again on the server).
+      canManagerDecide: Boolean(user?.id) && user.id === request.managerId && waitingForManager && request.status === 'SUBMITTED' && !request.decision,
+      canDecide: canDecide && !request.decision && !request.cancelledAt && !waitingForManager && !managerRejected,
       canReady: handover && !request.readyAt,
       canHandOver: handover && Boolean(request.readyAt) && !request.handedOverAt,
-      canCancel: user?.id === request.employeeId && !request.decision && !request.cancelledAt,
+      canCancel: user?.id === request.employeeId && !request.decision && !request.cancelledAt && !managerRejected,
       canSendForms,
       // Photos: the requester and HR (deciders, admins) see them; they add while the request is open.
       canSeePhotos: photos.canView, canAddPhotos: photos.canAdd,
@@ -179,12 +207,14 @@ export class AssetTicketsService {
     if (request.cancelledAt) throw new ConflictException('This request was cancelled by the employee.');
     if (request.decision) throw new ConflictException('This asset ticket has already been decided.');
     const kind = KIND_OF_REQUEST_TYPE[request.requestType];
+    if (request.managerDecision === 'REJECTED') throw new ConflictException('The manager did not approve this request, so it is closed.');
+    if (managerWaiting(kind, request)) throw new ConflictException(`This request is waiting for the manager${request.managerName ? ` (${request.managerName})` : ''} first.`);
     const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
     const { decision, given, note } = planDecision(body, items.length);
     const actor = await this.prisma.user.findUnique({ where: { id: user.id }, select: { id: true, name: true } });
 
     const claim = (db: any) => db.assetRequest.updateMany({
-      where: { id: request.id, decision: null, cancelledAt: null },
+      where: { id: request.id, decision: null, cancelledAt: null, OR: HR_MAY_DECIDE },
       data: {
         decision, decisionNote: note, decidedById: actor!.id, decidedByName: actor!.name, decidedAt: new Date(),
         status: STATUS_OF_DECISION[decision], adminRemark: note ?? request.adminRemark,
@@ -206,6 +236,7 @@ export class AssetTicketsService {
     const approvedText: Record<AssetTicketKind, string> = {
       NEW: 'HR will send you an asset form to fill in.', RETURN: 'HR will send you a handover form.', REPLACE: 'HR will send you the forms for the swap.',
       TRANSFER: 'HR will get the item ready and hand it over to your colleague.', LOST: 'HR has marked the item as missing.',
+      REPAIR: 'HR will arrange the repair.',
     };
     const message = decision === 'REJECTED'
       ? `Rejected. ${note}`
@@ -217,8 +248,8 @@ export class AssetTicketsService {
       message, type: decision === 'REJECTED' ? NotificationType.WARNING : NotificationType.SUCCESS,
       link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket', dedupeKey: `asset-ticket-decided:${request.id}`,
     }).catch(() => undefined);
-    // A lost-or-stolen request completes at approval.
-    if (lostApproved) await this.syncStage(request.id, user);
+    // Lost or stolen and repair requests complete at approval.
+    if (lostApproved || (kind === 'REPAIR' && decision !== 'REJECTED')) await this.syncStage(request.id, user);
     return this.forTicket(user, request.ticketId);
   }
 
@@ -247,6 +278,99 @@ export class AssetTicketsService {
     });
   }
 
+  /**
+   * The manager approves or does not approve a New item, Replacement or Give to a colleague
+   * request before HR (owner's rule, Block 7 item 8). Only the manager stored on the request
+   * (managerId, set at submit from the reporting hierarchy) may call this: 403 for anyone else,
+   * HR and admins included. Only while it waits for them: 409 once decided, cancelled or closed.
+   * Not approved ends the request (status REJECTED) and closes the ticket the way HR's
+   * rejection does; approved hands it to HR. Logged in the ticket history and the asset audit.
+   */
+  async managerDecision(user: any, requestId: string, body: any) {
+    const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
+    if (!request?.ticketId) throw new NotFoundException('Asset ticket not found.');
+    if (!user?.id || !request.managerId || request.managerId !== user.id) throw new ForbiddenException('Only the manager this request is waiting for can decide it.');
+    const kind = KIND_OF_REQUEST_TYPE[request.requestType];
+    if (!hasManagerStep(kind)) throw new ConflictException('This kind of request goes to HR only.');
+    if (request.cancelledAt) throw new ConflictException('This request was cancelled by the employee.');
+    if (request.managerDecision) throw new ConflictException('You have already decided this request.');
+    if (request.decision || request.status !== 'SUBMITTED') throw new ConflictException('This request is no longer waiting for you.');
+    const { decision, note } = planManagerDecision(body);
+    const actor = await this.prisma.user.findUnique({ where: { id: user.id }, select: { id: true, name: true } });
+    const actorName = String(actor?.name ?? request.managerName ?? '').trim() || null;
+    const decidedAt = new Date();
+
+    await this.prisma.$transaction(async (tx: any) => {
+      const claimed = await tx.assetRequest.updateMany({
+        where: { id: request.id, managerId: user.id, managerDecision: null, decision: null, cancelledAt: null, status: 'SUBMITTED' },
+        data: {
+          managerDecision: decision, managerDecidedAt: decidedAt, managerNote: note, managerName: actorName ?? request.managerName,
+          ...(decision === 'REJECTED' && { status: 'REJECTED' }),
+        },
+      });
+      if (!claimed.count) throw new ConflictException('This request just changed (decided or cancelled). Refresh to see it.');
+      await tx.assetAuditEvent.create({ data: {
+        actorId: user.id, actorName, entityType: 'REQUEST', entityId: request.id, action: decision === 'APPROVED' ? 'MANAGER_APPROVED' : 'MANAGER_REJECTED',
+        before: { managerDecision: null, status: request.status }, after: { managerDecision: decision, managerNote: note },
+        metadata: { requestCode: request.requestCode },
+      } });
+    });
+
+    // A history line on the ticket, best effort like moveTicket's (the ticket may have been removed).
+    await this.prisma.ticketHistory.create({ data: { ticketId: request.ticketId, field: 'managerDecision', oldValue: null, newValue: decision, changedById: user.id } }).catch(() => undefined);
+    if (decision === 'REJECTED') await this.moveTicket(request.ticketId, 'CLOSED', user);
+    const who = actorName ?? 'Your manager';
+    await this.notifications.sendNotification(request.employeeId!, 'assetForm', {
+      title: decision === 'APPROVED' ? `${who} approved your asset ticket ${request.requestCode}` : `${who} did not approve your asset ticket ${request.requestCode}`,
+      message: decision === 'APPROVED' ? `It is with HR now.${note ? ` Note: ${note}` : ''}` : `Not approved.${note ? ` ${note}` : ''}`,
+      type: decision === 'APPROVED' ? NotificationType.SUCCESS : NotificationType.WARNING,
+      link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket', dedupeKey: `asset-ticket-manager-decided:${request.id}`,
+    }).catch(() => undefined);
+    if (decision === 'APPROVED') await this.notifyHrOfManagerApproval(request, user, who);
+    return this.forTicket(user, request.ticketId).catch(() => ({ id: request.id, managerDecision: decision, managerDecidedAt: decidedAt, managerNote: note }));
+  }
+
+  /** In-app notice to HR (the ticket's assignee and every handler, once each) that a request is theirs now. */
+  private async notifyHrOfManagerApproval(request: { id: string; ticketId: string | null; requestCode: string; employeeName?: string | null }, user: any, who: string) {
+    const ticket = await this.prisma.ticket.findUnique({ where: { id: request.ticketId! }, select: { assignedToId: true } }).catch(() => null);
+    const handlers = await this.mail.handlers().catch(() => [] as Array<{ id: string }>);
+    const people = new Set([ticket?.assignedToId, ...handlers.map((handler) => handler.id)].filter((id): id is string => Boolean(id) && id !== user.id));
+    const employee = String(request.employeeName ?? '').trim() || 'The employee';
+    for (const personId of people) {
+      await this.notifications.sendNotification(personId, 'assetForm', {
+        title: `Asset ticket ${request.requestCode} is ready for your decision`, message: `${who} approved ${employee}'s request.`,
+        type: NotificationType.INFO, link: `/tickets/${request.ticketId}`, entityId: request.ticketId!, entityType: 'Ticket',
+        dedupeKey: `asset-ticket-manager-approved:${request.id}:${personId}`,
+      }).catch(() => undefined);
+    }
+  }
+
+  /** "Waiting for you": the requests waiting for my decision as the manager. Only managerId = me (from the token). */
+  async managerPending(user: any) {
+    if (!user?.id) return [];
+    const requests = await this.prisma.assetRequest.findMany({
+      where: { managerId: user.id, managerDecision: null, decision: null, cancelledAt: null, status: 'SUBMITTED', ticketId: { not: null } },
+      orderBy: { createdAt: 'asc' }, take: 100,
+    });
+    if (!requests.length) return [];
+    const transferIds = [...new Set(requests.map((request: any) => request.transferToUserId).filter((id: unknown): id is string => typeof id === 'string' && id.length > 0))];
+    const colleagues = transferIds.length ? await this.prisma.user.findMany({ where: { id: { in: transferIds } }, select: { id: true, name: true } }) : [];
+    const nameOf = new Map((colleagues as Array<{ id: string; name: string }>).map((person) => [person.id, String(person.name ?? '').trim()]));
+    return requests
+      .filter((request: any) => hasManagerStep(KIND_OF_REQUEST_TYPE[request.requestType]))
+      .map((request: any) => {
+        const kind = KIND_OF_REQUEST_TYPE[request.requestType];
+        const items = (request.requestedItems ?? []) as AssetTicketItem[];
+        return {
+          id: request.id, ticketId: request.ticketId, code: request.requestCode, kind, kindLabel: KIND_LABEL[kind],
+          requester: String(request.employeeName ?? '').trim() || null, department: request.department ?? null,
+          items: items.map((item) => describeItem(kind, item)), reason: request.reason ?? null, priority: request.priority ?? null,
+          createdAt: request.createdAt, neededBy: request.requiredByDate ?? null,
+          transferToName: request.transferToUserId ? nameOf.get(request.transferToUserId) ?? null : null,
+        };
+      });
+  }
+
   /** Who may be given an item (Give to a colleague): active colleagues, not me. Id, name and department only. */
   async colleagues(user: any) {
     const people = await this.prisma.user.findMany({
@@ -271,9 +395,10 @@ export class AssetTicketsService {
     if (reason.length > ASSET_TICKET_TEXT_MAX) throw new BadRequestException(`The reason can be at most ${ASSET_TICKET_TEXT_MAX} characters.`);
     if (request.cancelledAt) throw new ConflictException('This request is already cancelled.');
     if (request.decision) throw new ConflictException('HR has already decided this request, so it can no longer be cancelled.');
+    if (request.managerDecision === 'REJECTED') throw new ConflictException('Your manager did not approve this request, so it is already closed.');
     const cancelledAt = new Date();
     const claimed = await this.prisma.assetRequest.updateMany({
-      where: { id: request.id, decision: null, cancelledAt: null },
+      where: { id: request.id, decision: null, cancelledAt: null, OR: MANAGER_NOT_REJECTED },
       data: { cancelledAt, cancelledById: user.id, cancelReason: reason, status: 'CANCELLED' },
     });
     if (!claimed.count) throw new ConflictException('HR has just decided this request. Refresh to see it.');
@@ -287,10 +412,12 @@ export class AssetTicketsService {
    * the item). Goes to the ticket's assignee and every asset-ticket handler, once each, never to
    * the employee who cancelled. A failed notice never undoes the cancel.
    */
-  private async notifyHrOfCancel(request: { id: string; ticketId: string | null; requestCode: string; employeeName?: string | null }, user: any, reason: string) {
+  private async notifyHrOfCancel(request: { id: string; ticketId: string | null; requestCode: string; employeeName?: string | null; managerId?: string | null; managerDecision?: string | null }, user: any, reason: string) {
     const ticket = await this.prisma.ticket.findUnique({ where: { id: request.ticketId! }, select: { assignedToId: true } }).catch(() => null);
     const handlers = await this.mail.handlers().catch(() => [] as Array<{ id: string }>);
-    const people = new Set([ticket?.assignedToId, ...handlers.map((handler) => handler.id)].filter((id): id is string => Boolean(id) && id !== user.id));
+    // The manager too, while it was still waiting for them.
+    const waitingManager = request.managerId && !request.managerDecision ? request.managerId : null;
+    const people = new Set([ticket?.assignedToId, ...handlers.map((handler) => handler.id), waitingManager].filter((id): id is string => Boolean(id) && id !== user.id));
     const who = String(request.employeeName ?? user?.name ?? '').trim() || 'The employee';
     for (const personId of people) {
       await this.notifications.sendNotification(personId, 'assetForm', {
@@ -426,7 +553,7 @@ export class AssetTicketsService {
     const claimed = await this.prisma.assetRequest.updateMany({ where: { id: request.id, status: { not: 'COMPLETED' } }, data: { status: 'COMPLETED' } });
     if (!claimed.count) return;
     await this.moveTicket(request.ticketId, 'DONE', actor);
-    const doneText = kind === 'TRANSFER' ? 'The item has been handed over to your colleague.' : kind === 'LOST' ? 'HR has recorded the item as missing.' : 'Every asset on it has been issued or checked in.';
+    const doneText = kind === 'TRANSFER' ? 'The item has been handed over to your colleague.' : kind === 'LOST' ? 'HR has recorded the item as missing.' : kind === 'REPAIR' ? 'HR has taken the repair from here.' : 'Every asset on it has been issued or checked in.';
     await this.notifications.sendNotification(request.employeeId!, 'assetForm', {
       title: `Your asset ticket ${request.requestCode} is complete`, message: doneText,
       type: NotificationType.SUCCESS, link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket', dedupeKey: `asset-ticket-completed:${request.id}`,
@@ -549,10 +676,10 @@ export class AssetTicketsService {
         status: profileStatus(stages, completed),
         stages,
         transferToName: request.transferToUserId ? nameOf.get(request.transferToUserId) ?? null : null,
-        lostOn: request.lostOn, lostPlace: request.lostPlace,
+        lostOn: request.lostOn, lostPlace: request.lostPlace, neededBy: request.requiredByDate ?? null,
         readyAt: request.readyAt, handedOverAt: request.handedOverAt,
         cancelledAt: request.cancelledAt, cancelReason: request.cancelReason,
-        canCancel: user?.id === request.employeeId && !request.decision && !request.cancelledAt,
+        canCancel: user?.id === request.employeeId && !request.decision && !request.cancelledAt && request.managerDecision !== 'REJECTED',
       };
     });
   }
@@ -566,10 +693,11 @@ export class AssetTicketsService {
   async sendHrReminders(now = new Date()) {
     if (!this.mail.canSend) return { emails: 0, tickets: 0, skipped: 'no email provider configured' };
     const waiting = await this.prisma.assetRequest.findMany({
-      where: { ticketId: { not: null }, decision: null, status: 'SUBMITTED', hrReminderCount: { lt: HR_REMINDER_LIMIT } },
+      // Not while a manager-step request still waits for its manager: it is not HR's yet.
+      where: { ticketId: { not: null }, decision: null, status: 'SUBMITTED', hrReminderCount: { lt: HR_REMINDER_LIMIT }, OR: HR_MAY_DECIDE },
       orderBy: { createdAt: 'asc' },
     });
-    const due = waiting.filter((request: any) => hrReminderDue(request, now));
+    const due = waiting.filter((request: any) => !managerWaiting(KIND_OF_REQUEST_TYPE[request.requestType], request) && hrReminderDue(request, now));
     if (!due.length) return { emails: 0, tickets: 0 };
     const tickets = await this.prisma.ticket.findMany({
       where: { id: { in: due.map((request: any) => request.ticketId) } },

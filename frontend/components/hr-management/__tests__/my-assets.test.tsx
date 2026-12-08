@@ -5,7 +5,7 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn() }, unwrap: (p: unknown) => p }));
 jest.mock('@apex/core-identity', () => ({ useAuthStore: () => ({ user: null, hasHydrated: false }) }));
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MyAssetsView, NO_FORM_NOTE, SCHEMA_NOTE, ticketBody, toMyReqs, typeName, type MyAssetsData } from '../assets/my-assets';
+import { IN_REPAIR_NOTE, MyAssetsView, NO_FORM_NOTE, SIGN_NOTE, ticketBody, toMyReqs, trackerSteps, typeName, type MyAssetsData, type MyReq } from '../assets/my-assets';
 
 const DATA: MyAssetsData = {
   me: { name: 'Asha Test', designation: 'Trainer', department: 'Ops', employeeCode: 'E-1', manager: null },
@@ -14,14 +14,51 @@ const DATA: MyAssetsData = {
 };
 
 describe('My assets page', () => {
-  it('shows the person, greys out what needs the schema change, and never a "Preview as"', () => {
+  it('shows the person, every request kind is open, and never a "Preview as"', () => {
     render(<MyAssetsView data={DATA} onSend={jest.fn()} />);
     expect(screen.getByText('Asha Test')).toBeInTheDocument();
     expect(screen.getByText('Manager: —')).toBeInTheDocument();
     expect(screen.queryByText(/preview as/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/HR view/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Repair or damage/ })).toBeDisabled();
-    for (const n of [/Return/, /Give to a colleague/, /Lost or stolen/]) expect(screen.getByRole('button', { name: n })).toBeEnabled();
+    for (const n of [/New item/, /Replacement/, /Repair or damage/, /Return/, /Give to a colleague/, /Lost or stolen/]) expect(screen.getByRole('button', { name: n })).toBeEnabled();
+    expect(screen.queryByText(/Repair opens later/)).not.toBeInTheDocument();
+  });
+  it('repair or damage: what is wrong (one or more), a note, then the ticket body', async () => {
+    const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-3' });
+    render(<MyAssetsView data={DATA} onSend={onSend} />);
+    fireEvent.click(screen.getByRole('button', { name: /Repair or damage/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('What’s wrong?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Battery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Screen' }));
+    fireEvent.change(screen.getByPlaceholderText(/shuts down/), { target: { value: 'Drains in an hour' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('Problem')).toBeInTheDocument();
+    expect(screen.getByText('Battery, Screen')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await screen.findByText('Request TKT-3 sent to HR');
+    expect(onSend).toHaveBeenCalledWith({ title: 'Repair or damage', description: 'Problem: Battery, Screen. Drains in an hour', priority: 'MEDIUM', kind: 'REPAIR', items: [{ assetId: 'a1', problem: 'Battery, Screen — Drains in an hour' }] });
+  });
+  it('needed by is a working date on new items, sent with the request and shown on the check step', async () => {
+    const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-4' });
+    render(<MyAssetsView data={DATA} onSend={onSend} />);
+    fireEvent.click(screen.getByRole('button', { name: /New item/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByText('Laptop'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const by = screen.getByLabelText('Needed by');
+    expect(by).toBeEnabled();
+    expect(screen.queryByText(/schema change/)).not.toBeInTheDocument();
+    fireEvent.change(by, { target: { value: '2099-01-15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Work needs it' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText(/Normal · by 15 Jan 2099/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await screen.findByText('Request TKT-4 sent to HR');
+    expect(onSend.mock.calls[0][0]).toMatchObject({ kind: 'NEW', neededBy: '2099-01-15' });
   });
   it('give to a colleague: one item, the reason and the colleague, then the ticket body', async () => {
     const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-2' });
@@ -83,7 +120,8 @@ describe('My assets page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Urgent' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByRole('button', { name: 'Draw' })).toBeDisabled();
-    expect(screen.getByText('HR (Hana HR)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Draw' })).toHaveAttribute('title', SIGN_NOTE);
+    expect(screen.getByText('Your manager, then HR (Hana HR)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
     await screen.findByText('Request TKT-1 sent to HR');
     expect(onSend).toHaveBeenCalledWith({ title: 'New asset request', description: 'Why: Work needs it', priority: 'URGENT', kind: 'NEW', items: [{ assetType: 'LAPTOP', quantity: 2 }] });
@@ -151,12 +189,22 @@ describe('My assets page', () => {
       expect(onPhotos).not.toHaveBeenCalled();
     });
   });
-  it('What I have: Report problem is greyed out, Return opens the details step', () => {
+  it('What I have: Report problem opens the repair details for that item; Return opens the return details', () => {
     render(<MyAssetsView data={DATA} onSend={jest.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'What I have' }));
-    expect(screen.getByRole('button', { name: 'Report problem' })).toHaveAttribute('title', SCHEMA_NOTE);
+    fireEvent.click(screen.getByRole('button', { name: 'Report problem' }));
+    expect(screen.getByText('What’s wrong?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'What I have' }));
     fireEvent.click(screen.getByRole('button', { name: 'Return' }));
     expect(screen.getByText('Condition of Laptop L-1')).toBeInTheDocument();
+  });
+  it('What I have: an item already in repair cannot be reported, replaced or returned, and says why', () => {
+    render(<MyAssetsView data={{ ...DATA, items: [{ ...DATA.items[0], inRepair: true }] }} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'What I have' }));
+    for (const name of ['Report problem', 'Replace', 'Return']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+      expect(screen.getByRole('button', { name })).toHaveAttribute('title', IN_REPAIR_NOTE);
+    }
   });
 });
 
@@ -168,7 +216,7 @@ describe('request bodies and rows', () => {
   });
   it('stored requests map to the steps; type names read as words', () => {
     const [q] = toMyReqs([{ id: 'x', requestCode: 'TKT-9', requestType: 'ASSET_REQUEST', requestedAssetType: 'LAPTOP', requestedItems: [{ assetType: 'LAPTOP', quantity: 2 }], reason: 'Why: Work', status: 'REJECTED', priority: 'HIGH', adminRemark: 'Not in stock', createdAt: '2026-12-01T00:00:00Z' }], Date.parse('2026-12-05T06:00:00Z'));
-    expect(q).toEqual({ id: 'TKT-9', rowId: 'x', kind: 'New', items: ['2 × Laptop'], daysAgo: 4, urgent: true, state: 'r', reason: 'Why: Work', hrNote: 'Not in stock', canCancel: false, to: null, detail: null, formId: null, signed: null });
+    expect(q).toEqual({ id: 'TKT-9', rowId: 'x', kind: 'New', items: ['2 × Laptop'], daysAgo: 4, urgent: true, state: 'r', reason: 'Why: Work', hrNote: 'Not in stock', canCancel: false, to: null, detail: null, formId: null, signed: null, neededBy: null, manager: null });
     expect([typeName('DESKTOP PC'), typeName('SIM'), typeName('Monitor')]).toEqual(['Desktop PC', 'SIM', 'Monitor']);
   });
   it('transfer, lost, ready and cancelled rows read from the new steps', () => {
@@ -228,5 +276,105 @@ describe('My requests: the form HR sent (Block 7 item 4)', () => {
     expect(toMyReqs([row], 0, [], [form({ id: 'f-3', signedAt: '2026-12-02T00:00:00Z', signatureMethod: 'UPLOADED_COPY' })])[0]).toMatchObject({ formId: 'f-3', signed: 'copy' });
     expect(toMyReqs([row], 0, [], [form({ id: 'f-4', signedAt: '2026-12-02T00:00:00Z', signatureMethod: 'DRAWN' })])[0]).toMatchObject({ signed: 'online' });
     expect(toMyReqs([row], 0, [], [form({ id: 'f-5', assetRequestId: 'other' })])[0]).toMatchObject({ formId: null });
+  });
+});
+
+describe('My requests tracker (Block 7 item 5): stages from real data', () => {
+  const q = (over: Partial<MyReq>): MyReq => ({ id: 'TKT-1', kind: 'New', items: ['Laptop'], daysAgo: 0, urgent: false, state: 'p', reason: '', hrNote: null, ...over });
+  const show = (r: MyReq) => trackerSteps(r).map((x) => `${x.label}:${x.state}`);
+  it('kinds HR hands over: Submitted, HR approved, Ready to collect, Done; no manager stage yet', () => {
+    expect(show(q({ state: 'a' }))).toEqual(['Submitted:on', 'HR approved:on', 'Ready to collect:', 'Done:']);
+    expect(show(q({ kind: 'Give to a colleague', state: 'y' }))).toEqual(['Submitted:on', 'HR approved:on', 'Ready to collect:on', 'Done:']);
+  });
+  it('return, repair and lost have no Ready to collect', () => {
+    expect(show(q({ kind: 'Return', state: 'p' }))).toEqual(['Submitted:on', 'HR approved:', 'Done:']);
+    expect(show(q({ kind: 'Repair or damage', state: 'd' }))).toEqual(['Submitted:on', 'HR approved:on', 'Done:on']);
+    expect(show(q({ kind: 'Lost or stolen', state: 'r' }))).toEqual(['Submitted:on', 'HR approved:x', 'Done:x']);
+  });
+  it('the page never shows a Manager approved stage before the manager step exists', () => {
+    render(<MyAssetsView data={{ ...DATA, requests: [q({ state: 'p' }), q({ id: 'TKT-2', kind: 'Return', state: 'a' })] }} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /My requests/ }));
+    expect(screen.queryByText('Manager approved')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Ready to collect')).toHaveLength(1);
+  });
+  it('stored repair rows read as Repair or damage; needed by shows on the row', () => {
+    const base = { requestedAssetType: null, reason: '', priority: 'MEDIUM', adminRemark: null, createdAt: '2026-12-01T00:00:00Z', ticketId: 't', decision: null, status: 'SUBMITTED' };
+    const [repair, fresh] = toMyReqs([
+      { ...base, id: 'a', requestCode: 'TKT-1', requestType: 'ASSET_REPAIR', requestedItems: [{ assetCode: 'L-1', assetType: 'LAPTOP' }] },
+      { ...base, id: 'b', requestCode: 'TKT-2', requestType: 'ASSET_REQUEST', requestedItems: [{ assetType: 'LAPTOP' }], requiredByDate: '2026-12-20T00:00:00.000Z' },
+    ], Date.parse('2026-12-05T06:00:00Z'));
+    expect(repair.kind).toBe('Repair or damage');
+    expect(repair.neededBy).toBeNull();
+    expect(fresh.neededBy).toBe('20 Dec 2026');
+    render(<MyAssetsView data={{ ...DATA, requests: [fresh] }} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /My requests/ }));
+    expect(screen.getByText(/Needed by 20 Dec 2026/)).toBeInTheDocument();
+  });
+  it('repair body: the problems and the note', () => {
+    expect(ticketBody('repair', ['a1'], {}, { prob: ['Screen'] })).toEqual({ title: 'Repair or damage', description: 'Problem: Screen', priority: 'MEDIUM', kind: 'REPAIR', items: [{ assetId: 'a1', problem: 'Screen' }] });
+    expect(ticketBody('new', ['LAPTOP'], {}, { why: 'Work needs it' })).not.toHaveProperty('neededBy', expect.anything());
+  });
+});
+
+describe('manager step on My assets (Block 7 item 8)', () => {
+  const q = (over: Partial<MyReq>): MyReq => ({ id: 'TKT-1', kind: 'New', items: ['Laptop'], daysAgo: 0, urgent: false, state: 'p', reason: '', hrNote: null, ...over });
+  const show = (r: MyReq) => trackerSteps(r).map((x) => `${x.label}:${x.state}`);
+  it('tracker: Manager approved sits between Submitted and HR approved, lit only when it happened', () => {
+    expect(show(q({ manager: { state: 'waiting', name: 'Mira Testname', at: null, note: null } }))).toEqual(['Submitted:on', 'Manager approved:', 'HR approved:', 'Ready to collect:', 'Done:']);
+    expect(show(q({ state: 'a', manager: { state: 'approved', name: 'Mira Testname', at: '8 Dec 2026', note: null } }))).toEqual(['Submitted:on', 'Manager approved:on', 'HR approved:on', 'Ready to collect:', 'Done:']);
+    expect(show(q({ state: 'r', manager: { state: 'rejected', name: 'Mira Testname', at: '8 Dec 2026', note: 'Use the spare' } }))).toEqual(['Submitted:on', 'Manager approved:x', 'HR approved:x', 'Ready to collect:x', 'Done:x']);
+    expect(show(q({ manager: { state: 'skipped', name: null, at: null, note: null } }))).toEqual(['Submitted:on', 'No manager, sent to HR:on', 'HR approved:', 'Ready to collect:', 'Done:']);
+    expect(show(q({ kind: 'Return' }))).toEqual(['Submitted:on', 'HR approved:', 'Done:']);
+  });
+  it('toMyReqs reads the manager columns; HR-only kinds and older requests have no manager stage', () => {
+    const base = { requestedAssetType: null, reason: '', priority: 'MEDIUM', adminRemark: null, createdAt: '2026-12-01T00:00:00Z', ticketId: 't', decision: null, status: 'SUBMITTED', requestedItems: [] };
+    const rows = toMyReqs([
+      { ...base, id: 'a', requestCode: 'TKT-1', requestType: 'ASSET_REQUEST', managerId: 'm-1', managerName: 'Mira Testname', managerDecision: null },
+      { ...base, id: 'b', requestCode: 'TKT-2', requestType: 'ASSET_REPLACEMENT', managerId: 'm-1', managerName: 'Mira Testname', managerDecision: 'APPROVED', managerDecidedAt: '2026-12-02T05:00:00Z', managerNote: 'Fine by me' },
+      { ...base, id: 'c', requestCode: 'TKT-3', requestType: 'GIVE_TO_COLLEAGUE', managerId: 'm-1', managerName: 'Mira Testname', managerDecision: 'REJECTED', managerDecidedAt: '2026-12-02T05:00:00Z', managerNote: 'Use the spare', status: 'REJECTED' },
+      { ...base, id: 'd', requestCode: 'TKT-4', requestType: 'ASSET_REQUEST', managerId: null, managerRemark: 'No manager, sent to HR' },
+      { ...base, id: 'e', requestCode: 'TKT-5', requestType: 'ASSET_REQUEST', managerId: null },
+      { ...base, id: 'f', requestCode: 'TKT-6', requestType: 'ASSET_RETURN', managerId: 'm-1' },
+    ], Date.parse('2026-12-05T06:00:00Z'));
+    expect(rows.map((r) => r.manager?.state ?? null)).toEqual(['waiting', 'approved', 'rejected', 'skipped', null, null]);
+    expect(rows[1].manager).toEqual({ state: 'approved', name: 'Mira Testname', at: '02 Dec 2026', note: 'Fine by me' });
+    expect(rows[2]).toMatchObject({ state: 'r', canCancel: false });
+    expect(rows[0].canCancel).toBe(true);
+  });
+  it('My requests says who it waits for, and what the manager decided', () => {
+    render(<MyAssetsView data={{ ...DATA, requests: [
+      q({ id: 'TKT-1', manager: { state: 'waiting', name: 'Mira Testname', at: null, note: null } }),
+      q({ id: 'TKT-2', state: 'r', manager: { state: 'rejected', name: 'Mira Testname', at: '02 Dec 2026', note: 'Use the spare' } }),
+    ] }} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /My requests/ }));
+    expect(screen.getByText('Waiting for Mira Testname')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for manager')).toBeInTheDocument();
+    expect(screen.getByText(/Not approved by Mira Testname · 02 Dec 2026: Use the spare/)).toBeInTheDocument();
+  });
+  it('Waiting for you: only when there is something; Approve and Not approve send the decision with the note', async () => {
+    const onManagerDecide = jest.fn().mockResolvedValue(undefined);
+    const { rerender } = render(<MyAssetsView data={DATA} onSend={jest.fn()} onManagerDecide={onManagerDecide} />);
+    expect(screen.queryByRole('button', { name: /Waiting for you/ })).not.toBeInTheDocument();
+    const pending = [{ id: 'rq-1', ticketId: 't-1', code: 'TKT-11', kindLabel: 'New asset', requester: 'Asha Testname', department: 'Ops', items: ['Laptop'], reason: 'Why: Work needs it', createdAt: '2026-12-08T05:00:00Z', neededBy: null, transferToName: null }];
+    rerender(<MyAssetsView data={{ ...DATA, pendingForMe: pending }} onSend={jest.fn()} onManagerDecide={onManagerDecide} />);
+    fireEvent.click(screen.getByRole('button', { name: /Waiting for you/ }));
+    expect(screen.getByText('Asha Testname')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Note for TKT-11'), { target: { value: 'Use the spare' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Not approve TKT-11' })); });
+    expect(onManagerDecide).toHaveBeenCalledWith('rq-1', 'REJECTED', 'Use the spare');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Approve TKT-11' })); });
+    expect(onManagerDecide).toHaveBeenLastCalledWith('rq-1', 'APPROVED', 'Use the spare');
+  });
+  it('the toast says where the request went first', async () => {
+    const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-9', nextStep: 'MANAGER' });
+    render(<MyAssetsView data={DATA} onSend={onSend} />);
+    fireEvent.click(screen.getByRole('button', { name: /New item/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByText('Laptop'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Work needs it' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    expect(await screen.findByText('Request TKT-9 sent to your manager')).toBeInTheDocument();
   });
 });
