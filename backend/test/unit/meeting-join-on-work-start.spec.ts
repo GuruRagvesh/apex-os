@@ -41,7 +41,7 @@ describe('joining an accepted meeting when work starts', () => {
 
   it('does nothing when no running meeting is waiting (an ended meeting is never re-opened)', async () => {
     const { service, workday } = build({ waiting: [], session: { id: 's-1', status: 'WORKING', breakLogs: [] } });
-    await expect(service.joinAcceptedMeetings('shubham')).resolves.toBe(0);
+    await expect(service.joinAcceptedMeetings('hema')).resolves.toBe(0);
     expect(workday.startBreak).not.toHaveBeenCalled();
   });
 

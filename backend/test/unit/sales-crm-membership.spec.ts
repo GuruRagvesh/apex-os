@@ -129,7 +129,7 @@ describe('membership — authorization snapshot', () => {
         findMany: jest.fn().mockResolvedValue([
           row('subrat', 'Subrat SuperAdmin', 'SUPER_ADMIN', { state: 'ACTIVE', displayName: 'Subrat Admin', departmentId: null }),
           row('komal', 'Komal', 'ADMIN', null),
-          row('hr', 'Shubham Suryawanshi', 'ADMIN', { state: 'REMOVED', displayName: null, departmentId: null }),
+          row('hr', 'Hema Testname', 'ADMIN', { state: 'REMOVED', displayName: null, departmentId: null }),
         ]),
       },
     };
@@ -341,7 +341,7 @@ describe('membership — reconciliation plan (exact email, 12 people)', () => {
     u('Pavan Lalwani', 'pavan.lalwani@technoedgels.com', 'ADMIN', 'Company / Operations'),
     u('Guru Ragvesh Thanumoorthy', 'Guru.Thanumoorthy@technoedgels.com', 'SUPER_ADMIN', 'AI and R&D'),
     u('Komal', 'finance@technoedgels.com', 'ADMIN', 'Company / Operations'),
-    u('Shubham Suryawanshi', 'hr@technoedgels.com', 'ADMIN', 'Company / Operations'),
+    u('Hema Testname', 'hr@technoedgels.com', 'ADMIN', 'Company / Operations'),
   ];
   const GURU = 'id-guru.thanumoorthy@technoedgels.com';
   const bootstrap = { userId: GURU, state: 'ACTIVE', reason: 'Bootstrap: existing active SUPER_ADMIN', displayName: null, departmentId: null, roleLabel: null };
@@ -465,7 +465,7 @@ describe('membership — reconciliation script (real service composition over an
     mk('Pavan Lalwani', 'pavan.lalwani@technoedgels.com', 'ADMIN', 'Company / Operations'),
     mk('Guru Ragvesh Thanumoorthy', 'Guru.Thanumoorthy@technoedgels.com', 'SUPER_ADMIN', 'AI and R&D'),
     mk('Komal', 'finance@technoedgels.com', 'ADMIN', 'Company / Operations'),
-    mk('Shubham Suryawanshi', 'hr@technoedgels.com', 'ADMIN', 'Company / Operations'),
+    mk('Hema Testname', 'hr@technoedgels.com', 'ADMIN', 'Company / Operations'),
     mk('Snehal Intern', 'technointern604@outlook.com', 'INTERN', 'Corporate Training'),
   ];
   const GURU = 'id-guru.thanumoorthy@technoedgels.com';

@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { AssetTicketsService } from './asset-tickets.service';
 
-const HR = { id: 'hr-1', name: 'Shubham Suryawanshi', email: 'hr@example.test', departmentId: 'dept-hr', role: { name: 'ADMIN' } };
+const HR = { id: 'hr-1', name: 'Hema Testname', email: 'hr@example.test', departmentId: 'dept-hr', role: { name: 'ADMIN' } };
 const EMPLOYEE = { id: 'emp-1', name: 'Shama', role: { name: 'EMPLOYEE' } };
 
 function setup() {

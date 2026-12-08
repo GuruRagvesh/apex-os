@@ -1,7 +1,7 @@
 import { AssetRecordsService } from './asset-records.service';
 
 describe('AssetRecordsService (Resolve and Edit)', () => {
-  const actor = { id: 'hr-1', name: 'Shubham Suryawanshi' };
+  const actor = { id: 'hr-1', name: 'Hema Testname' };
   const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
   let tx: any; let prisma: any; let service: AssetRecordsService; let row: any;
 
