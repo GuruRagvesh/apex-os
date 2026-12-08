@@ -187,7 +187,32 @@ export interface AssetsTabData {
   completeness: Array<{ field: string; label: string; filled: number; total: number }>;
   /** Design parts shown as "Needs the approved schema change". */
   needsSchema: string[];
+  /** Health by company, repairs by problem, configuration explorer, holder figures. Absent in an older response (the cards then read "—"). */
+  health?: AssetsHealth;
   assumptions: { waitingAlertDays: number; unassignedDays: number; longRepairDays: number };
+}
+
+/** brand / problem null = "Not recorded" (counted in its own row, never dropped). Same shape as the backend's AssetsHealth. */
+export interface AssetsHealth {
+  byCompany: Array<{
+    typeId: string; type: string; brand: string | null; items: number;
+    healthy: number; inRepair: number; damaged: number; missing: number; withLeavers: number;
+    repairs: number; per10: number | null;
+  }>;
+  byProblem: { types: string[]; rows: Array<{ problem: string | null; repairs: number; byType: number[]; cost: number | null }> };
+  configurations: Array<{
+    typeId: string; type: string; items: number; specsRecorded: number;
+    dims: Array<{ key: 'ramGb' | 'storageGb' | 'cpu'; label: string; values: Array<{ value: string; items: number; attention: number }> }>;
+  }>;
+  holders: {
+    activePeople: number;
+    noComputer: number | null;
+    noComputerWhy: string | null;
+    inUseItems: number;
+    holders: number;
+    itemsPerHolder: number | null;
+    itemsPerHolderWhy: string | null;
+  };
 }
 
 /** Structured specs (types with hasSpecs only). Text values; anything not recorded is absent. */

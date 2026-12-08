@@ -151,15 +151,6 @@ export function Empty({ text, h = 150 }: { text: ReactNode; h?: number }) {
   return <div className={cx('empty')} style={{ minHeight: h }}>{text}</div>;
 }
 
-/** A design part that needs the approved schema change. */
-export function NeedsSchema({ what, h = 150 }: { what: string; h?: number }) {
-  return (
-    <div className={cx('empty', 'nsc')} style={{ minHeight: h }}>
-      <span><b>Needs the approved schema change</b><br />{what}</span>
-    </div>
-  );
-}
-
 /** The design's pill legend. */
 export function Lg({ items, style }: { items: Array<[string, string]>; style?: React.CSSProperties }) {
   return <div className={cx('lg')} style={style}>{items.map(([n, c]) => <span key={n} style={{ ['--c' as string]: c }}>{n}</span>)}</div>;

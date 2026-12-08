@@ -2,8 +2,9 @@
 
 // Asset analytics, in the design's sections and chart shapes: Next 30 days,
 // Inventory, Allocation, Asset health, Configuration, Lifecycle, Money and
-// Records. Rows are counted on the server; the browser only draws them. Parts
-// the existing tables cannot answer show "Needs the approved schema change".
+// Records. Rows are counted on the server; the browser only draws them. Health
+// by company, repairs by problem and the configuration explorer live in
+// assets-health.tsx; "Right laptop for the job" waits for an owner decision.
 // Clicking a type filters the page; "View in register" opens the register.
 import { useState, type ReactNode } from 'react';
 import { SendAssetFormDialog, type SendFormPrefill } from '@/app/(dashboard)/(operations)/assets/send-asset-form-dialog';
@@ -11,7 +12,8 @@ import type { AssetsTabData } from './assets-types';
 import { Chart } from '../people/people-charts';
 import { rangeLabel } from '../people/people-range';
 import { TipBody, useTip } from '../people/people-ui';
-import { Card, Cols, DASH, Empty, HBars, Lg, NeedsSchema, cx, inrShort } from './assets-ui';
+import { Card, Cols, DASH, Empty, HBars, Lg, cx, inrShort } from './assets-ui';
+import { CompanyHealthCards, ConfigurationExplorerCard, RepairsByProblemCard, RightLaptopCard, holderStats } from './assets-health';
 
 const DMG = '#E07A7E';
 const AGE_COLORS = ['#BFE6D3', 'var(--s3)', 'var(--s2)', 'var(--s1)', '#0B2E22', '#C9D3CE'];
@@ -243,8 +245,7 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSen
             <div className={cx('hsum')}>
               <div className={cx('hs')}><b>{data.topHolders.length ? data.topHolders[0].items : DASH}</b><span>most items one person holds</span></div>
               <div className={cx('hs')}><b>{data.topHolders.filter((h) => h.items >= 6).length}</b><span>hold 6 or more (top list)</span></div>
-              <div className={cx('hs')}><b>{DASH}</b><span>have no laptop or PC</span></div>
-              <div className={cx('hs')}><b>{DASH}</b><span>items per holder</span></div>
+              {holderStats(data.health).map((s) => <div key={s.label} className={cx('hs')} title={s.why ?? undefined}><b>{s.value}</b><span>{s.label}{s.why ? <small> · {s.why}</small> : null}</span></div>)}
               <div className={cx('hs', k.needsAttention.withLeavers && 'r')}><b>{k.needsAttention.withLeavers}</b><span>items still with leavers</span></div>
             </div>
             {data.topHolders.length ? data.topHolders.map((h) => (
@@ -263,10 +264,7 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSen
       </div>
 
       <Sec title="Asset health" right={`today · repairs: ${rng}`} />
-      <div className={cx('g2')}>
-        <Card title="Health by company" right={<Sub>{DASH}</Sub>}><NeedsSchema what="Company (make) on each item" h={230} /></Card>
-        <Card title="Repair rate, by company" right={<Sub>{DASH}</Sub>}><NeedsSchema what="Company (make) on each item" h={230} /></Card>
-      </div>
+      <CompanyHealthCards health={data.health} range={rng} />
       <div className={cx('g2', 'mt')}>
         <Card title="Assets needing attention" right={<button type="button" className={cx('afb')} onClick={onAttention}>View in register</button>}>
           <div className={cx('bd2')} style={{ paddingBottom: 0 }}>
@@ -302,12 +300,12 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSen
         </Card>
       </div>
       <div className={cx('g2', 'mt')}>
-        <Card title="Repairs by problem" right={<Sub>Repairs</Sub>}><NeedsSchema what="Problem category on repairs" h={300} /></Card>
-        <Card title="Right laptop for the job" right={<Sub>{DASH}</Sub>}><NeedsSchema what="Laptop speed levels by role" h={300} /></Card>
+        <RepairsByProblemCard health={data.health} />
+        <RightLaptopCard />
       </div>
 
       <Sec title="Configuration" right="what kind of each item we have" />
-      <Card title="Configuration explorer"><NeedsSchema what="Structured specs (processor, RAM, storage, OS)" h={260} /></Card>
+      <ConfigurationExplorerCard health={data.health} />
       <Card className={cx('mt')} title="Configuration sheet" right={<Sub>{data.configurations.length} most common</Sub>}>
         <div className={cx('tw')}>
           {data.configurations.length ? (
