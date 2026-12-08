@@ -14,7 +14,7 @@ import { CompanyDateService } from '../../src/common/services/company-date.servi
 describe('TVA-005, 006, 007: SLA Authority Consolidation', () => {
   let overdueAlerts: OverdueAlertsService;
   const mockNotifications = { sendNotification: jest.fn().mockResolvedValue({}) };
-  let aiCronService: AiCronService;
+  let aiCronService: AiCronService;
   const mockPrisma = {
     ticket: {
       findMany: jest.fn(),

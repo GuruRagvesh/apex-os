@@ -709,7 +709,7 @@ function NotificationsSection({ isManager }: { isManager: boolean }) {
         <BreakSoundPicker
           value={isBreakSoundId(prefs.breakWarningSound) ? prefs.breakWarningSound : DEFAULT_BREAK_SOUND}
           onChange={(breakWarningSound) => setPrefs((current) => ({ ...current, breakWarningSound }))}
-          
+
         />
       </SettingsBox>
 

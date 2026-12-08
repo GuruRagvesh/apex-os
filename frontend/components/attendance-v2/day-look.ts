@@ -93,4 +93,3 @@ export function matchesDayFilter(day: MyAttendanceDayV2, filter: string): boolea
   };
   return !day.isInProgress && !!outcomes[filter]?.includes(day.outcome ?? '');
 }
-

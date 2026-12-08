@@ -79,4 +79,3 @@ function LeaveTile({ label, value, loading, unavailable, caption }: {
     </div>
   );
 }
-
