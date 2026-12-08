@@ -4,8 +4,8 @@ jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__d
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn() }, unwrap: (p: unknown) => p }));
 jest.mock('@apex/core-identity', () => ({ useAuthStore: () => ({ user: null, hasHydrated: false }) }));
-import { fireEvent, render, screen } from '@testing-library/react';
-import { MyAssetsView, SCHEMA_NOTE, ticketBody, toMyReqs, typeName, type MyAssetsData } from '../assets/my-assets';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { MyAssetsView, NO_FORM_NOTE, SCHEMA_NOTE, ticketBody, toMyReqs, typeName, type MyAssetsData } from '../assets/my-assets';
 
 const DATA: MyAssetsData = {
   me: { name: 'Asha Test', designation: 'Trainer', department: 'Ops', employeeCode: 'E-1', manager: null },
@@ -88,6 +88,69 @@ describe('My assets page', () => {
     await screen.findByText('Request TKT-1 sent to HR');
     expect(onSend).toHaveBeenCalledWith({ title: 'New asset request', description: 'Why: Work needs it', priority: 'URGENT', kind: 'NEW', items: [{ assetType: 'LAPTOP', quantity: 2 }] });
   });
+  describe('photos (Block 7 item 3b)', () => {
+    const img = (name: string, type = 'image/jpeg', size = 10) => new File([new Uint8Array(size)], name, { type });
+    const toDetails = () => {
+      fireEvent.click(screen.getByRole('button', { name: /Lost or stolen/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      fireEvent.click(screen.getByRole('checkbox'));
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stolen' }));
+      fireEvent.change(screen.getByLabelText('When did you last see it?'), { target: { value: '2026-12-01' } });
+    };
+
+    it('no picker when photos cannot be uploaded (dev fixture)', () => {
+      render(<MyAssetsView data={DATA} onSend={jest.fn()} />);
+      toDetails();
+      expect(screen.queryByLabelText('Photo (optional)')).not.toBeInTheDocument();
+    });
+
+    it('refuses a wrong type, an oversize file and a sixth photo, with a line each', () => {
+      render(<MyAssetsView data={DATA} onSend={jest.fn()} onPhotos={jest.fn()} />);
+      toDetails();
+      const input = screen.getByLabelText('Photo (optional)');
+      expect(input).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+      fireEvent.change(input, { target: { files: [img('a.jpg'), img('doc.pdf', 'application/pdf'), img('big.png', 'image/png', 5 * 1024 * 1024 + 1)] } });
+      expect(screen.getByText('a.jpg')).toBeInTheDocument();
+      expect(screen.getByText(/doc\.pdf: Photos must be JPEG, PNG or WebP/)).toBeInTheDocument();
+      expect(screen.getByText(/big\.png: .*5 MB/)).toBeInTheDocument();
+      fireEvent.change(input, { target: { files: [img('b.jpg'), img('c.jpg'), img('d.jpg'), img('e.jpg'), img('f.jpg')] } });
+      expect(screen.getByText(/f\.jpg: At most 5 photos/)).toBeInTheDocument();
+      expect(screen.queryByText('f.jpg')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Remove a.jpg' }));
+      expect(screen.queryByText('a.jpg')).not.toBeInTheDocument();
+    });
+
+    it('uploads after the ticket is created; a failed photo is shown per file and the ticket is kept', async () => {
+      const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-7', requestId: 'rq-7' });
+      const onPhotos = jest.fn().mockResolvedValue(['b.jpg: This photo is already on the request.']);
+      render(<MyAssetsView data={DATA} onSend={onSend} onPhotos={onPhotos} />);
+      toDetails();
+      const a = img('a.jpg');
+      const b = img('b.jpg');
+      fireEvent.change(screen.getByLabelText('Photo (optional)'), { target: { files: [a, b] } });
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      expect(screen.getByText('2 photos')).toBeInTheDocument();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send request' })); });
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(onPhotos).toHaveBeenCalledWith('rq-7', [a, b]);
+      expect(onSend.mock.invocationCallOrder[0]).toBeLessThan(onPhotos.mock.invocationCallOrder[0]);
+      expect(await screen.findByText('Request TKT-7 sent to HR')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('Request TKT-7 was sent, but some photos were not added');
+      expect(screen.getByRole('alert')).toHaveTextContent('b.jpg: This photo is already on the request.');
+    });
+
+    it('a request without photos never calls the photo upload', async () => {
+      const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-8', requestId: 'rq-8' });
+      const onPhotos = jest.fn();
+      render(<MyAssetsView data={DATA} onSend={onSend} onPhotos={onPhotos} />);
+      toDetails();
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send request' })); });
+      expect(await screen.findByText('Request TKT-8 sent to HR')).toBeInTheDocument();
+      expect(onPhotos).not.toHaveBeenCalled();
+    });
+  });
   it('What I have: Report problem is greyed out, Return opens the details step', () => {
     render(<MyAssetsView data={DATA} onSend={jest.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'What I have' }));
@@ -105,7 +168,7 @@ describe('request bodies and rows', () => {
   });
   it('stored requests map to the steps; type names read as words', () => {
     const [q] = toMyReqs([{ id: 'x', requestCode: 'TKT-9', requestType: 'ASSET_REQUEST', requestedAssetType: 'LAPTOP', requestedItems: [{ assetType: 'LAPTOP', quantity: 2 }], reason: 'Why: Work', status: 'REJECTED', priority: 'HIGH', adminRemark: 'Not in stock', createdAt: '2026-12-01T00:00:00Z' }], Date.parse('2026-12-05T06:00:00Z'));
-    expect(q).toEqual({ id: 'TKT-9', rowId: 'x', kind: 'New', items: ['2 × Laptop'], daysAgo: 4, urgent: true, state: 'r', reason: 'Why: Work', hrNote: 'Not in stock', canCancel: false, to: null, detail: null });
+    expect(q).toEqual({ id: 'TKT-9', rowId: 'x', kind: 'New', items: ['2 × Laptop'], daysAgo: 4, urgent: true, state: 'r', reason: 'Why: Work', hrNote: 'Not in stock', canCancel: false, to: null, detail: null, formId: null, signed: null });
     expect([typeName('DESKTOP PC'), typeName('SIM'), typeName('Monitor')]).toEqual(['Desktop PC', 'SIM', 'Monitor']);
   });
   it('transfer, lost, ready and cancelled rows read from the new steps', () => {
@@ -133,5 +196,37 @@ describe('request bodies and rows', () => {
     expect(ticketBody('lost', ['a1'], {}, { why: 'Stolen', when: '2026-12-01', where: ' Client office ' }))
       .toEqual({ title: 'Lost or stolen', description: 'Why: Stolen', priority: 'MEDIUM', kind: 'LOST', items: [{ assetId: 'a1' }], lostOn: '2026-12-01', lostPlace: 'Client office' });
     expect(ticketBody('lost', ['a1'], {}, { why: 'Stolen', when: '2026-12-01' })).not.toHaveProperty('lostPlace', expect.anything());
+  });
+});
+
+describe('My requests: the form HR sent (Block 7 item 4)', () => {
+  const req = (over: Record<string, unknown> = {}) => ({ id: 'TKT-7', rowId: 'r7', kind: 'New', items: ['Laptop'], daysAgo: 1, urgent: false, state: 'a' as const, reason: '', hrNote: null, ...over });
+  it('Download form opens the form; Upload signed form sends the file; without a form both wait', async () => {
+    const onOpenForm = jest.fn();
+    const onUploadSigned = jest.fn().mockResolvedValue({});
+    const { rerender } = render(<MyAssetsView data={{ ...DATA, requests: [req({ formId: 'f-7' })] }} onSend={jest.fn()} onOpenForm={onOpenForm} onUploadSigned={onUploadSigned} />);
+    fireEvent.click(screen.getByRole('button', { name: /My requests/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download form' }));
+    expect(onOpenForm).toHaveBeenCalledWith('f-7');
+    const file = new File(['%PDF-1.7'], 'signed.pdf', { type: 'application/pdf' });
+    await act(async () => { fireEvent.change(screen.getByLabelText('Upload signed form'), { target: { files: [file] } }); });
+    expect(onUploadSigned).toHaveBeenCalledWith('f-7', file);
+    expect(await screen.findByText('Signed form uploaded')).toBeInTheDocument();
+
+    rerender(<MyAssetsView data={{ ...DATA, requests: [req({ formId: 'f-7', signed: 'online' })] }} onSend={jest.fn()} onOpenForm={onOpenForm} onUploadSigned={onUploadSigned} />);
+    expect(screen.getByText('Signed in Apex')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Upload signed form')).not.toBeInTheDocument();
+
+    rerender(<MyAssetsView data={{ ...DATA, requests: [req()] }} onSend={jest.fn()} onOpenForm={onOpenForm} onUploadSigned={onUploadSigned} />);
+    expect(screen.getByRole('button', { name: 'Download form' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download form' })).toHaveAttribute('title', NO_FORM_NOTE);
+  });
+  it('toMyReqs links the newest live form for the request and how it was signed', () => {
+    const row = { id: 'q1', requestCode: 'TKT-1', requestType: 'ASSET_REQUEST', requestedAssetType: null, requestedItems: [], reason: '', status: 'ACCEPTED', priority: 'MEDIUM', adminRemark: null, createdAt: '2026-12-01T00:00:00Z', ticketId: 't', decision: 'ACCEPTED' };
+    const form = (over: Record<string, unknown>) => ({ id: 'f', assetRequestId: 'q1', status: 'SENT', signedAt: null, signatureMethod: null, ...over }) as any;
+    expect(toMyReqs([row], 0, [], [form({ id: 'f-c', status: 'CANCELLED' }), form({ id: 'f-2' })])[0]).toMatchObject({ formId: 'f-2', signed: null });
+    expect(toMyReqs([row], 0, [], [form({ id: 'f-3', signedAt: '2026-12-02T00:00:00Z', signatureMethod: 'UPLOADED_COPY' })])[0]).toMatchObject({ formId: 'f-3', signed: 'copy' });
+    expect(toMyReqs([row], 0, [], [form({ id: 'f-4', signedAt: '2026-12-02T00:00:00Z', signatureMethod: 'DRAWN' })])[0]).toMatchObject({ signed: 'online' });
+    expect(toMyReqs([row], 0, [], [form({ id: 'f-5', assetRequestId: 'other' })])[0]).toMatchObject({ formId: null });
   });
 });

@@ -1,8 +1,18 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { AssetTicketsService } from './asset-tickets.service';
+import { AssetRequestPhotosService } from './asset-request-photos.service';
+import { ASSET_PHOTO_MAX_BYTES } from './asset-request-photo-rules';
+
+/** A Content-Disposition with a safe name: ASCII fallback in quotes, the real name RFC 5987-encoded. */
+export function photoDisposition(fileName: string) {
+  const ascii = String(fileName ?? '').replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_').slice(0, 120) || 'photo';
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(String(fileName ?? 'photo'))}`;
+}
 
 /**
  * Asset tickets. Anyone signed in may raise one for themselves and read the asset part
@@ -13,7 +23,7 @@ import { AssetTicketsService } from './asset-tickets.service';
 @Controller('asset-tickets')
 @UseGuards(JwtAuthGuard)
 export class AssetTicketsController {
-  constructor(private readonly assetTickets: AssetTicketsService) {}
+  constructor(private readonly assetTickets: AssetTicketsService, private readonly photos: AssetRequestPhotosService) {}
 
   @Get('options') options(@CurrentUser() user: any) { return this.assetTickets.options(user); }
   /** Give to a colleague: active colleagues to choose from (id, name, department; no emails). */
@@ -29,5 +39,24 @@ export class AssetTicketsController {
   @Get('users/:userId') forUser(@CurrentUser() user: any, @Param('userId') userId: string) { return this.assetTickets.forUser(user, userId); }
   @Get(':id/free-assets') freeAssets(@CurrentUser() user: any, @Param('id') id: string) { return this.assetTickets.freeAssets(user, id); }
   @Post(':id/extra-decision') decideExtra(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) { return this.assetTickets.decideExtra(user, id, body); }
+  /**
+   * Photos on the request (images only, 5 MB each, 5 per request). The service checks who:
+   * the requester and HR add while open; they and admins list and download; the uploader
+   * removes while HR has not decided. :id is the asset request's id.
+   */
+  @Post(':id/attachments')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: ASSET_PHOTO_MAX_BYTES, files: 1 } }))
+  addPhoto(@CurrentUser() user: any, @Param('id') id: string, @UploadedFile() file: any) { return this.photos.add(user, id, file); }
+  @Get(':id/attachments') listPhotos(@CurrentUser() user: any, @Param('id') id: string) { return this.photos.list(user, id); }
+  @Get(':id/attachments/:attachmentId')
+  async downloadPhoto(@CurrentUser() user: any, @Param('id') id: string, @Param('attachmentId') attachmentId: string, @Res() res: Response) {
+    const out = await this.photos.read(user, id, attachmentId);
+    res.setHeader('Content-Type', out.mimeType);
+    res.setHeader('Content-Disposition', photoDisposition(out.fileName));
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.send(out.content);
+  }
+  @Delete(':id/attachments/:attachmentId') removePhoto(@CurrentUser() user: any, @Param('id') id: string, @Param('attachmentId') attachmentId: string) { return this.photos.remove(user, id, attachmentId); }
   @Post('from-form/:formId/extra') requestExtra(@CurrentUser() user: any, @Param('formId') formId: string, @Body() body: any) { return this.assetTickets.requestExtra(user, formId, body); }
 }

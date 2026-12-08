@@ -17,7 +17,10 @@
 //   Decide an old row  PATCH /assets/requests/:id {status} (admins)
 //   Mark ready         POST  /asset-tickets/:id/ready       (the same people who decide; after approval)
 //   Handed over        POST  /asset-tickets/:id/handed-over (after Mark ready; a transfer moves the item)
+//   Request photos     GET/POST /asset-tickets/:id/attachments, GET/DELETE .../attachments/:photoId
+//                      (the requester and HR; downloads are fetched as a blob, never a URL)
 import { api, unwrap as r } from '@apex/shared-auth';
+import { httpMessage } from '../http-error';
 import type { AssetCondition, AssetSpecs, AssetsRegisterData, AssetsRequestsData, AssetStory, AssetsTabData } from './assets-types';
 
 export interface AssetsFilters {
@@ -155,3 +158,72 @@ export const assetsApi = {
   markReady: (requestId: string) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/ready`, {})),
   handedOver: (requestId: string) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/handed-over`, {})),
 };
+
+/* ── Photos on asset requests (Block 7 item 3b). The server checks the bytes again; these mirror its limits. ── */
+export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+export const PHOTO_MAX_COUNT = 5;
+
+/** One photo as the server lists it (never a storage reference or URL). */
+export interface RequestPhoto {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedBy: string | null;
+  createdAt: string;
+  /** The uploader, while HR has not decided. */
+  canDelete?: boolean;
+}
+
+/** Why a picked file cannot be sent, or null when it can. */
+export function photoProblem(file: { type: string; size: number }): string | null {
+  if (!(PHOTO_TYPES as readonly string[]).includes(file.type)) return 'Photos must be JPEG, PNG or WebP images.';
+  if (file.size > PHOTO_MAX_BYTES) return 'Photos are limited to 5 MB each.';
+  return null;
+}
+
+/** "1.2 MB", "340 KB". */
+export function photoSize(bytes: number): string {
+  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+const photosUrl = (requestId: string) => `/asset-tickets/${encodeURIComponent(requestId)}/attachments`;
+
+export const assetPhotosApi = {
+  list: (requestId: string) => r<RequestPhoto[]>(api.get(photosUrl(requestId))),
+  upload: (requestId: string, file: File) => {
+    const body = new FormData();
+    body.append('file', file);
+    return r<RequestPhoto>(api.post(photosUrl(requestId), body, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }));
+  },
+  remove: (requestId: string, photoId: string) => r(api.delete(`${photosUrl(requestId)}/${encodeURIComponent(photoId)}`)),
+  /** Authenticated download: fetched as a blob and saved, so no link to the file ever exists. */
+  download: async (requestId: string, photo: Pick<RequestPhoto, 'id' | 'fileName'>) => {
+    const blob = await r<Blob>(api.get(`${photosUrl(requestId)}/${encodeURIComponent(photo.id)}`, { responseType: 'blob' }));
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = photo.fileName || 'photo';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  },
+};
+
+/** Uploads photos one at a time; one "name: reason" line per photo that failed. Never stops at the first. */
+export async function uploadPhotos(requestId: string, files: File[], upload: (requestId: string, file: File) => Promise<unknown> = assetPhotosApi.upload): Promise<string[]> {
+  const errors: string[] = [];
+  for (const file of files) {
+    try {
+      await upload(requestId, file);
+    } catch (e) {
+      errors.push(`${file.name}: ${httpMessage(e) ?? 'Could not upload this photo. Try again from the ticket.'}`);
+    }
+  }
+  return errors;
+}

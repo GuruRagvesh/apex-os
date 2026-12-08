@@ -108,6 +108,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
                     </td>
                     <td style={{ whiteSpace: 'normal', minWidth: 150 }}>
                       {r.reason || DASH}
+                      {r.photos ? <> <span className={cx('why')} title={`${r.photos} photo${r.photos === 1 ? '' : 's'} on the ticket`}>Photo</span></> : null}
                       {r.cancelReason && note(`Cancelled: ${r.cancelReason}`)}
                     </td>
                     <td><span className={cx('pill')} style={{ ['--c' as string]: r.open || handing ? '#C98A00' : 'var(--s2)' }}>{stageLabel(r)}</span></td>
