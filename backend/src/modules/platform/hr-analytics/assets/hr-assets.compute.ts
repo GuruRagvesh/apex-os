@@ -12,8 +12,10 @@
  *   SPARE       anything else (AVAILABLE, nobody holds it)
  */
 import type {
+  AssetCondition,
   AssetRequestRow,
   AssetsCan,
+  AssetSpecs,
   AssetsRegisterData,
   AssetsRequestsData,
   AssetState,
@@ -50,6 +52,13 @@ export interface AssetIn {
   brandModel: string;
   specification: string | null;
   serial: string | null;
+  /** Register fields (migration 20261205133846); absent or null when not recorded. */
+  brand?: string | null;
+  model?: string | null;
+  specs?: AssetSpecs | null;
+  warrantyEndsOn?: string | null;
+  condition?: AssetCondition | null;
+  entityName?: string | null;
   ownership: string;
   vendor: string | null;
   acquiredOn: string | null;
@@ -125,7 +134,7 @@ export interface AssetWorld {
   assets: AssetIn[];
   allocations: AllocIn[];
   people: PersonIn[];
-  types: Array<{ id: string; name: string; codePrefix: string | null }>;
+  types: Array<{ id: string; name: string; codePrefix: string | null; hasSpecs?: boolean }>;
   departments: Array<{ id: string; name: string }>;
   /** Asset id -> its open repair id (for Back from repair). */
   openRepairs?: Map<string, string>;
@@ -198,6 +207,7 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
   const open = openByAsset(world.allocations);
   const q = (filters.search ?? '').trim().toLowerCase();
   const rows: RegisterAssetRow[] = [];
+  const withSpecs = new Set(world.types.filter((t) => t.hasSpecs).map((t) => t.id));
   for (const a of world.assets) {
     const o = open.get(a.id);
     const state = stateOf(a, o, people);
@@ -216,9 +226,16 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
       code: a.code,
       typeId: a.typeId,
       type: typeLabel(a),
+      hasSpecs: !!a.typeId && withSpecs.has(a.typeId),
       brandModel: a.brandModel,
+      brand: a.brand ?? null,
+      model: a.model ?? null,
       specification: a.specification,
+      specs: a.specs ?? null,
       serial: a.serial,
+      warrantyEndsOn: a.warrantyEndsOn ?? null,
+      condition: a.condition ?? null,
+      entityName: a.entityName ?? null,
       ownership: a.ownership,
       vendor: a.vendor,
       acquiredOn: a.acquiredOn,
@@ -601,7 +618,7 @@ export function computeRegister(world: AssetWorld, filters: Filters, view: 'asse
     attentionCount,
     total: all.length,
     can,
-    types: world.types.map((t) => ({ id: t.id, label: t.name, codePrefix: t.codePrefix })).sort((a, b) => a.label.localeCompare(b.label)),
+    types: world.types.map((t) => ({ id: t.id, label: t.name, codePrefix: t.codePrefix, hasSpecs: !!t.hasSpecs })).sort((a, b) => a.label.localeCompare(b.label)),
   };
 }
 

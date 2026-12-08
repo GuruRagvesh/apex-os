@@ -3,6 +3,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { matchAllocationUser } from '../../../operations/assets/asset-allocation-user-match';
+import { ASSET_CONDITIONS, ASSET_ENTITIES, cleanSpecs } from '../../../operations/assets/asset-register-fields';
 import { HrAccessService } from '../hr-access.service';
 import { HrScopeService, type HrScope } from '../hr-scope.service';
 import { addMonths } from '../people/hr-people.compute';
@@ -22,7 +23,7 @@ import {
   type RequestIn,
 } from './hr-assets.compute';
 import { ASSET_ID, type AssetsFilterDto, type AssetsQueryDto, type AssetsRegisterQueryDto } from './hr-assets.dto';
-import type { AssetsCan, AssetsRegisterData, AssetsRequestsData, AssetStory, AssetsTabData } from './hr-assets.types';
+import type { AssetCondition, AssetsCan, AssetSpecs, AssetsRegisterData, AssetsRequestsData, AssetStory, AssetsTabData } from './hr-assets.types';
 
 type Scope = Exclude<HrScope, { kind: 'NONE' }>;
 
@@ -32,6 +33,15 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 
 const day = (d: Date | null | undefined): string | null => (d ? d.toISOString().slice(0, 10) : null);
 const money = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+/** Only the spec keys the form writes, as text; null when none is recorded. */
+const readSpecs = (v: unknown): AssetSpecs | null => cleanSpecs(v && typeof v === 'object' && !Array.isArray(v) ? (Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => typeof x === 'string')) as AssetSpecs) : null);
+/** A condition outside the list (typed elsewhere) shows as not recorded rather than as a wrong label. */
+const readCondition = (v: unknown): AssetCondition | null => {
+  const s = typeof v === 'string' ? v.trim().toUpperCase() : '';
+  return (ASSET_CONDITIONS as readonly string[]).includes(s) ? (s as AssetCondition) : null;
+};
+/** Likewise an entity outside the Company list reads as not recorded. */
+const readEntity = (v: unknown): string | null => (typeof v === 'string' && (ASSET_ENTITIES as readonly string[]).includes(v.trim()) ? v.trim() : null);
 
 /**
  * HR Management -> Assets. Reads only, through the HR gate: the switch must be
@@ -163,6 +173,7 @@ export class HrAssetsService {
       this.prisma.companyAsset.findMany({
         select: {
           id: true, assetCode: true, assetTypeId: true, brandModel: true, specification: true, modelNumber: true, ownership: true, vendorName: true,
+          brand: true, model: true, serialNumber: true, specs: true, warrantyEndsOn: true, condition: true, entityName: true,
           acquisitionDate: true, vendorReturnDate: true, purchaseCost: true, monthlyRent: true, status: true, chargerIncluded: true, notes: true, createdAt: true, updatedAt: true,
           assetType: { select: { name: true } },
         },
@@ -174,7 +185,7 @@ export class HrAssetsService {
         where: this.scopes.userWhere(scope),
         select: { id: true, name: true, employeeId: true, isActive: true, joiningDate: true, lastWorkingDate: true, department: { select: { id: true, name: true } } },
       }),
-      this.prisma.assetType.findMany({ select: { id: true, name: true, codePrefix: true } }),
+      this.prisma.assetType.findMany({ select: { id: true, name: true, codePrefix: true, hasSpecs: true } }),
       this.prisma.department.findMany({ select: { id: true, name: true } }),
       this.prisma.assetRepair.findMany({ where: { completedDate: null, status: { notIn: ['COMPLETED', 'CANCELLED'] }, assetId: { not: null } }, select: { id: true, assetId: true }, orderBy: { reportedDate: 'desc' } }),
     ]);
@@ -213,7 +224,14 @@ export class HrAssetsService {
       typeName: a.assetType?.name ?? null,
       brandModel: a.brandModel,
       specification: a.specification,
-      serial: a.modelNumber,
+      // The serial number; rows registered before the register fields kept it in modelNumber.
+      serial: a.serialNumber ?? a.modelNumber,
+      brand: a.brand ?? null,
+      model: a.model ?? null,
+      specs: readSpecs(a.specs),
+      warrantyEndsOn: day(a.warrantyEndsOn),
+      condition: readCondition(a.condition),
+      entityName: readEntity(a.entityName),
       ownership: a.ownership,
       vendor: a.vendorName,
       acquiredOn: day(a.acquisitionDate),

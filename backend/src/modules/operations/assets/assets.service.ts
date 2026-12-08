@@ -8,6 +8,7 @@ import { assetIssuers, saveAssetIssuers } from './asset-issuers';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { matchAllocationUser } from './asset-allocation-user-match';
 import { loadStock } from './asset-stock';
+import { joinBrandModel, readRegisterFields, specsColumn, specsText, type RegisterFieldValues } from './asset-register-fields';
 import { viewDepartmentOf } from '../../../common/services/view-scope';
 
 /** Off: Inventory shows the whole company whatever top-bar department is chosen (as on staging). */
@@ -255,7 +256,9 @@ export class AssetsService {
    */
   async createAsset(user: any, body: any) {
     const typedCode = String(body.assetCode ?? '').trim().toUpperCase();
-    const brandModel = String(body.brandModel ?? '').trim();
+    const fields = readRegisterFields(body);
+    // Brand and model, when given, also fill the older brandModel column ("Brand Model").
+    const brandModel = joinBrandModel(fields.brand, fields.model) ?? String(body.brandModel ?? '').trim();
     const ownership = String(body.ownership ?? '').toUpperCase();
     if (!brandModel || !['OWNED', 'RENTED'].includes(ownership)) throw new BadRequestException('Brand/model and owned/rented are required.');
     let assetTypeId = clean(body.assetTypeId) as string | null;
@@ -271,6 +274,7 @@ export class AssetsService {
       assetTypeId = assetType.id;
       if (!existingType) await this.audit(user, 'ASSET_TYPE', assetType.id, 'CREATED', undefined, assetType);
     }
+    if (fields.specs) await this.assertTypeHasSpecs(assetTypeId);
     const prefix = assetTypeId ? await typePrefix(this.prisma, { id: assetTypeId }) : null;
     if (!typedCode && !prefix) throw new BadRequestException('This asset type has no Asset ID prefix yet. Type the Asset ID, like L-58; Apex will use its letters for the next ones.');
     if (typedCode && !prefix && assetTypeId) {
@@ -281,7 +285,7 @@ export class AssetsService {
     for (let attempt = 0; ; attempt += 1) {
       const assetCode = typedCode || await nextAssetCode(this.prisma, prefix as string);
       try {
-        return await this.registerAsset(user, body, { assetCode, brandModel, ownership, assetTypeId });
+        return await this.registerAsset(user, body, { assetCode, brandModel, ownership, assetTypeId, fields });
       } catch (error) {
         const taken = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
         if (taken && typedCode) throw new ConflictException(`${typedCode} is already in Apex. Leave the Asset ID empty to get the next free one.`);
@@ -290,10 +294,15 @@ export class AssetsService {
     }
   }
 
-  private async registerAsset(user: any, body: any, { assetCode, brandModel, ownership, assetTypeId }: { assetCode: string; brandModel: string; ownership: string; assetTypeId: string | null }) {
+  private async registerAsset(user: any, body: any, { assetCode, brandModel, ownership, assetTypeId, fields }: { assetCode: string; brandModel: string; ownership: string; assetTypeId: string | null; fields: RegisterFieldValues }) {
     const row = await this.prisma.companyAsset.create({ data: {
       assetCode, brandModel, ownership, assetTypeId,
-      specification: clean(body.specification) as string | null, modelNumber: clean(body.modelNumber) as string | null,
+      // The older columns keep being filled: a typed value wins, else the new field's.
+      specification: (clean(body.specification) as string | null) ?? specsText(fields.specs),
+      modelNumber: (clean(body.modelNumber) as string | null) ?? fields.serialNumber ?? null,
+      brand: fields.brand ?? null, model: fields.model ?? null, serialNumber: fields.serialNumber ?? null,
+      specs: specsColumn(fields.specs ?? null), warrantyEndsOn: fields.warrantyEndsOn ?? null,
+      condition: fields.condition ?? null, entityName: fields.entityName ?? null,
       vendorName: clean(body.vendorName) as string | null, acquisitionDate: date(body.acquisitionDate),
       vendorReturnDate: date(body.vendorReturnDate), purchaseCost: clean(body.purchaseCost) as any,
       monthlyRent: clean(body.monthlyRent) as any, status: String(body.status ?? 'AVAILABLE').toUpperCase(),
@@ -315,7 +324,10 @@ export class AssetsService {
       if (HELD_STATUSES.includes(before.status) || HELD_STATUSES.includes(next)) throw new BadRequestException('This status follows the asset’s assignment. Use Assign, Return or an asset form to change it.');
       if (!MANUAL_ASSET_STATUSES.includes(next)) throw new BadRequestException('Choose a valid status.');
     }
+    const fields = readRegisterFields(body);
+    if (fields.specs) await this.assertTypeHasSpecs(body.assetTypeId !== undefined ? clean(body.assetTypeId) as string | null : before.assetTypeId);
     const row = await this.prisma.companyAsset.update({ where: { id }, data: {
+      ...this.registerFieldData(before, body, fields),
       ...(body.assetCode !== undefined && { assetCode: String(body.assetCode).trim().toUpperCase() }),
       ...(body.brandModel !== undefined && { brandModel: String(body.brandModel).trim() }),
       ...(body.assetTypeId !== undefined && { assetTypeId: clean(body.assetTypeId) as string | null }),
@@ -333,6 +345,31 @@ export class AssetsService {
     }, include: { assetType: true } }).catch(error => rethrowTaken(error, 'That Asset ID is already used by another asset.'));
     await this.audit(user, 'ASSET', id, 'UPDATED', before, row);
     return row;
+  }
+
+  /** Structured specs are kept only for types marked hasSpecs (laptops, desktops). */
+  private async assertTypeHasSpecs(assetTypeId: string | null) {
+    const type = assetTypeId ? await this.prisma.assetType.findUnique({ where: { id: assetTypeId }, select: { hasSpecs: true } }) : null;
+    if (!type?.hasSpecs) throw new BadRequestException('This asset type has no specs. Use Specification instead.');
+  }
+
+  /**
+   * The register fields an edit sent, and the older columns they fill: brandModel
+   * from brand + model (what is not sent keeps its saved value), modelNumber from
+   * the serial number and specification from the specs, unless those were sent too.
+   * Spread before the older fields, so a typed older value still wins.
+   */
+  private registerFieldData(before: any, body: any, fields: RegisterFieldValues) {
+    const data: Record<string, unknown> = {};
+    for (const key of ['brand', 'model', 'serialNumber', 'warrantyEndsOn', 'condition', 'entityName'] as const) if (key in fields) data[key] = fields[key];
+    if ('specs' in fields) data.specs = specsColumn(fields.specs ?? null);
+    if ('brand' in fields || 'model' in fields) {
+      const joined = joinBrandModel('brand' in fields ? fields.brand : before.brand, 'model' in fields ? fields.model : before.model);
+      if (joined && body.brandModel === undefined) data.brandModel = joined;
+    }
+    if ('serialNumber' in fields && body.modelNumber === undefined) data.modelNumber = fields.serialNumber ?? null;
+    if (fields.specs && body.specification === undefined) data.specification = specsText(fields.specs);
+    return data;
   }
 
   async createAllocation(user: any, body: any) {

@@ -299,3 +299,87 @@ describe('AssetsService editing a record from its row', () => {
     await expect(service.updateMobile(admin, 'm1', { phoneNumber: '999' })).rejects.toThrow('already on another');
   });
 });
+
+describe('AssetsService register fields and the older columns', () => {
+  const { Prisma } = require('@prisma/client');
+  const hr = { id: 'hr-test', name: 'Test Keeper' };
+  const setup = (type: { codePrefix: string | null; hasSpecs?: boolean } = { codePrefix: 'L', hasSpecs: true }, before: any = null) => {
+    const prisma: any = {
+      assetType: { findUnique: jest.fn().mockResolvedValue(type), update: jest.fn() },
+      companyAsset: {
+        findMany: jest.fn().mockResolvedValue([{ assetCode: 'L-7' }]),
+        findUnique: jest.fn().mockResolvedValue(before),
+        create: jest.fn(({ data }: any) => Promise.resolve({ id: 'asset-new', ...data })),
+        update: jest.fn(({ data }: any) => Promise.resolve({ id: 'a1', ...data })),
+      },
+      assetAuditEvent: { create: jest.fn() },
+    };
+    return { prisma, service: new AssetsService(prisma) };
+  };
+
+  it('saves every new field and still fills brandModel, modelNumber and specification', async () => {
+    const { prisma, service } = setup();
+    await service.createAsset(hr, {
+      assetTypeId: 'type-laptop', ownership: 'OWNED', brand: ' Acme ', model: 'Book 14', serialNumber: 'SN-TEST-1',
+      specs: { cpu: 'Core X5', ramGb: '16', storageGb: '512' }, warrantyEndsOn: '2027-03-31', condition: 'good', entityName: 'Company',
+    });
+    const data = prisma.companyAsset.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      brand: 'Acme', model: 'Book 14', serialNumber: 'SN-TEST-1', specs: { cpu: 'Core X5', ramGb: '16', storageGb: '512' },
+      condition: 'GOOD', entityName: 'Company',
+      brandModel: 'Acme Book 14', modelNumber: 'SN-TEST-1', specification: 'Core X5 · 16 GB RAM · 512 GB',
+    });
+    expect(data.warrantyEndsOn.toISOString().slice(0, 10)).toBe('2027-03-31');
+  });
+
+  it('keeps working for older screens that send only brandModel', async () => {
+    const { prisma, service } = setup();
+    await service.createAsset(hr, { assetTypeId: 'type-laptop', ownership: 'OWNED', brandModel: 'Typed Name', specification: 'Typed spec', modelNumber: 'MN-1' });
+    expect(prisma.companyAsset.create.mock.calls[0][0].data).toMatchObject({
+      brandModel: 'Typed Name', specification: 'Typed spec', modelNumber: 'MN-1',
+      brand: null, model: null, serialNumber: null, specs: Prisma.DbNull, warrantyEndsOn: null, condition: null, entityName: null,
+    });
+  });
+
+  it('needs a brand, a model or a brandModel', async () => {
+    const { service } = setup();
+    await expect(service.createAsset(hr, { assetTypeId: 'type-laptop', ownership: 'OWNED', brand: ' ' })).rejects.toThrow('Brand/model');
+  });
+
+  it('refuses specs for a type without specs, and bad values', async () => {
+    const { prisma, service } = setup({ codePrefix: 'M', hasSpecs: false });
+    await expect(service.createAsset(hr, { assetTypeId: 'type-monitor', ownership: 'OWNED', brand: 'Acme', specs: { cpu: 'Core X5' } })).rejects.toThrow('has no specs');
+    await expect(service.createAsset(hr, { assetTypeId: 'type-monitor', ownership: 'OWNED', brand: 'Acme', condition: 'BROKEN' })).rejects.toThrow('condition must be one of');
+    await expect(service.createAsset(hr, { assetTypeId: 'type-monitor', ownership: 'OWNED', brand: 'Acme', warrantyEndsOn: 'soon' })).rejects.toThrow('yyyy-MM-dd');
+    expect(prisma.companyAsset.create).not.toHaveBeenCalled();
+  });
+
+  it('an edit of brand alone joins it with the saved model into brandModel', async () => {
+    const { prisma, service } = setup(undefined, { id: 'a1', status: 'AVAILABLE', assetTypeId: 'type-laptop', brand: 'Acme', model: 'Book 14', brandModel: 'Acme Book 14' });
+    await service.updateAsset(hr, 'a1', { brand: 'Zenith' });
+    expect(prisma.companyAsset.update.mock.calls[0][0].data).toEqual({ brand: 'Zenith', brandModel: 'Zenith Book 14' });
+  });
+
+  it('an edit of serial and specs fills modelNumber and specification; clearing them stores nulls', async () => {
+    const { prisma, service } = setup(undefined, { id: 'a1', status: 'AVAILABLE', assetTypeId: 'type-laptop', brand: null, model: null, brandModel: 'Typed Name' });
+    await service.updateAsset(hr, 'a1', { serialNumber: 'SN-TEST-2', specs: { ramGb: '32' }, condition: 'DAMAGED', warrantyEndsOn: '', entityName: null });
+    const data = prisma.companyAsset.update.mock.calls[0][0].data;
+    expect(data).toEqual({ serialNumber: 'SN-TEST-2', modelNumber: 'SN-TEST-2', specs: { ramGb: '32' }, specification: '32 GB RAM', condition: 'DAMAGED', warrantyEndsOn: null, entityName: null });
+    expect(data).not.toHaveProperty('brandModel');
+    await service.updateAsset(hr, 'a1', { specs: null, serialNumber: '' });
+    expect(prisma.companyAsset.update.mock.calls[1][0].data).toEqual({ specs: Prisma.DbNull, serialNumber: null, modelNumber: null });
+  });
+
+  it('a typed older value still wins over the derived one', async () => {
+    const { prisma, service } = setup(undefined, { id: 'a1', status: 'AVAILABLE', assetTypeId: 'type-laptop', brand: null, model: null, brandModel: 'Old' });
+    await service.updateAsset(hr, 'a1', { brand: 'Acme', brandModel: 'Acme Custom Name', serialNumber: 'SN-3', modelNumber: 'MN-3' });
+    expect(prisma.companyAsset.update.mock.calls[0][0].data).toMatchObject({ brand: 'Acme', brandModel: 'Acme Custom Name', serialNumber: 'SN-3', modelNumber: 'MN-3' });
+  });
+
+  it('checks specs against the type the edit moves the item to', async () => {
+    const { prisma, service } = setup({ codePrefix: 'M', hasSpecs: false }, { id: 'a1', status: 'AVAILABLE', assetTypeId: 'type-laptop' });
+    await expect(service.updateAsset(hr, 'a1', { assetTypeId: 'type-monitor', specs: { cpu: 'Core X5' } })).rejects.toThrow('has no specs');
+    expect(prisma.assetType.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'type-monitor' } }));
+    expect(prisma.companyAsset.update).not.toHaveBeenCalled();
+  });
+});
