@@ -12,10 +12,6 @@ name: Architecture Boundaries
 
 on:
   pull_request:
-  # Avoid duplicating the pull-request run for staging -> main releases.
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read

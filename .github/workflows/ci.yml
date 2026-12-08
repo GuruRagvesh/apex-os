@@ -11,11 +11,6 @@ name: CI
 
 on:
   pull_request:
-  # Staging is validated through its pull requests. Listening to staging pushes
-  # as well runs the same jobs twice on staging -> main pull requests.
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read
