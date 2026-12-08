@@ -403,7 +403,8 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     const printed = await form('AF-HR4-P', 'PRINTED');
     const signed = await form('AF-HR4-S', 'SIGNED_COPY_RECEIVED', { signedAt: new Date('2026-12-04T05:00:00Z'), signatureMethod: 'UPLOADED_COPY' });
     expect([printed.status, printed.acknowledgedAt, signed.status, signed.acknowledgedAt]).toEqual(['PRINTED', null, 'SIGNED_COPY_RECEIVED', null]);
-    await expect(form('AF-HR4-X', 'SIGNED')).rejects.toThrow(/asset_forms_status_check/);
+    // With an acknowledgement, only the status CHECK can refuse it (without one, Postgres may report the other CHECK first).
+    await expect(form('AF-HR4-X', 'SIGNED', { acknowledgedAt: new Date('2026-12-04T05:00:00Z') })).rejects.toThrow(/asset_forms_status_check/);
     // A completed form still needs its acknowledgement.
     await expect(form('AF-HR4-C', 'COMPLETED')).rejects.toThrow(/asset_forms_acknowledged_check/);
     const done = await prisma.assetForm.update({ where: { id: signed.id }, data: { status: 'COMPLETED', acknowledgedAt: signed.signedAt, verifiedById: P('hr'), verifiedByName: 'Person Hr', verifiedAt: new Date() } });
