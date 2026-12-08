@@ -11,10 +11,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@apex/core-identity';
 import { dashboardApi } from '../api';
 import { WorkdayBar } from '@/components/workday/WorkdayBar';
-import { HomeSkeleton } from '../components/HomeSkeleton';
 import { HeroKpis } from '../components/HeroKpis';
 import { motion } from 'motion/react';
-import { AlertTriangle } from 'lucide-react';
 import { SmartAnnouncementsCarousel, type HomeCarouselData } from '../components/SmartAnnouncementsCarousel';
 import { HeroQuickActions } from './HeroQuickActions';
 import { PersonalHighlightsSection } from './PersonalHighlightsSection';
@@ -111,16 +109,6 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode 
     if (heroRef.current) heroRef.current.dataset.pointerActive = 'false';
   };
 
-  const { data: summary, isLoading, isError: summaryError } = useQuery({
-    queryKey: ['home-summary'],
-    queryFn: async () => {
-      return await dashboardApi.getHomeSummary();
-    },
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: false,
-  });
-
   const { data: carousel, isPending: carouselLoading, isError: carouselError, refetch: retryCarousel } = useQuery({
     queryKey: ['home-carousel', user?.id],
     queryFn: () => dashboardApi.getHomeCarousel() as Promise<HomeCarouselData>,
@@ -129,8 +117,6 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode 
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
   });
-
-  if (isLoading) return <HomeSkeleton />;
 
   const firstName = user?.name?.split(' ')[0] ?? 'there';
   const heroScene = heroTimeOverride ?? sceneForHour(heroNow.getHours());
@@ -180,17 +166,6 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode 
           </div>
         </div>
       </motion.section>
-
-      {/* ── ERROR BANNER (shown when dashboard data fails to load) ── */}
-      {summaryError && (
-        <div className="mb-4 px-4 py-3 rounded-xl text-sm flex items-center gap-3"
-          style={{ backgroundColor: 'color-mix(in srgb, var(--color-warning) 8%, transparent)', border: '1px solid color-mix(in srgb, var(--color-warning) 25%, transparent)' }}
-        >
-          <AlertTriangle size={15} style={{ color: 'var(--color-warning)', flexShrink: 0 }} />
-          <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}>Dashboard data could not be loaded.</span>
-          <span style={{ color: 'var(--text-secondary)', fontSize: 12 }}>Refresh to retry.</span>
-        </div>
-      )}
 
       {/* Shared Home sections use the same role-scoped read model for all roles. */}
       {(!isContributor || Boolean(carousel?.announcement) || Boolean(carousel?.criticalAnnouncements.length)) && <div className="mb-3">

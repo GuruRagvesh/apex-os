@@ -9,7 +9,6 @@ import {
 } from './AttendanceImportLauncher';
 import {
   downloadRegister,
-  getConsoleAccess,
   getRegister,
   type RegisterEmployee,
 } from './console-api';
@@ -25,6 +24,7 @@ import {
   shiftMonth,
 } from './register-month';
 import { RegisterEmployeeDaysDrawer } from './RegisterEmployeeDaysDrawer';
+import { ConsoleAccessGate, useConsoleAccess } from './ConsoleAccessGate';
 
 /**
  * HR / manager attendance console (HC-1).
@@ -87,12 +87,7 @@ export function AttendanceConsole({ embedded = false }: { embedded?: boolean } =
   const [error, setError] = useState<string | null>(null);
   const [openEmployee, setOpenEmployee] = useState<{ userId: string; name: string } | null>(null);
 
-  const { data: access, isLoading: accessLoading } = useQuery({
-    queryKey: ['console-access'],
-    queryFn: getConsoleAccess,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
+  const { data: access } = useConsoleAccess();
 
   // The register asks for the WHOLE month. The server clamps its calculations
   // to elapsed working days, so requesting September on September 1st does not
@@ -134,17 +129,22 @@ export function AttendanceConsole({ embedded = false }: { embedded?: boolean } =
     }
   };
 
-  if (accessLoading) {
-    return <p className="apex-text-muted py-8 text-center text-sm">Loading…</p>;
-  }
+  // Loading, a failed check (error with Retry) and "no team" are all decided by the gate.
   if (!access?.hasTeam) {
     return (
-      <div className="apex-card">
-        <p className="apex-text text-sm font-semibold">Not available</p>
-        <p className="apex-text-muted mt-1 text-sm">
-          This console is for HR and for managers with reporting employees.
-        </p>
-      </div>
+      <ConsoleAccessGate
+        loading={<p className="apex-text-muted py-8 text-center text-sm">Loading…</p>}
+        noTeam={
+          <div className="apex-card">
+            <p className="apex-text text-sm font-semibold">Not available</p>
+            <p className="apex-text-muted mt-1 text-sm">
+              This console is for HR and for managers with reporting employees.
+            </p>
+          </div>
+        }
+      >
+        {() => null}
+      </ConsoleAccessGate>
     );
   }
 

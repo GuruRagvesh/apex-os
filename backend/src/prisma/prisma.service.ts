@@ -80,11 +80,15 @@ export const retryReadOnDroppedConnection: Prisma.Middleware = async (params, ne
  * 35-60 MB lower at peak under the same load (docs/analytics-audit/07-memory.md).
  * A value already present in DATABASE_URL always wins, so an operator can
  * raise either one without a code change.
+ *
+ * Staging only (APP_ENV=staging): production has 2 GB and keeps Prisma's own
+ * defaults (pool of physical CPUs x 2 + 1, statement cache of 100 per
+ * connection), exactly as before. Every other environment is left unchanged too.
  */
 export const DATABASE_MEMORY_DEFAULTS = { connection_limit: '5', statement_cache_size: '0' } as const;
 
-export function databaseUrlWithMemoryDefaults(raw: string | undefined): string | undefined {
-  if (!raw) return raw;
+export function databaseUrlWithMemoryDefaults(raw: string | undefined, appEnv: string | undefined): string | undefined {
+  if (!raw || (appEnv ?? '').trim().toLowerCase() !== 'staging') return raw;
   let url: URL;
   try {
     url = new URL(raw);
@@ -101,8 +105,10 @@ export function databaseUrlWithMemoryDefaults(raw: string | undefined): string |
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   constructor() {
-    const url = databaseUrlWithMemoryDefaults(process.env.DATABASE_URL);
-    super(url ? { datasources: { db: { url } } } : undefined);
+    const raw = process.env.DATABASE_URL;
+    const url = databaseUrlWithMemoryDefaults(raw, process.env.APP_ENV);
+    // Outside staging the client is created exactly as before: no options at all.
+    super(url && url !== raw ? { datasources: { db: { url } } } : undefined);
     this.$use(retryReadOnDroppedConnection);
     this.$use(excludeSystemAccounts);
   }

@@ -45,7 +45,8 @@ import {
 } from './import-presentation';
 import { pollWhileHealthy } from '@apex/shared-auth';
 import { ManualRecoveryForm } from './ManualRecoveryForm';
-import { getConsoleAccess, getRoster, type RosterRow } from './console-api';
+import { getRoster, type RosterRow } from './console-api';
+import { useConsoleAccess } from './ConsoleAccessGate';
 import { formatTime, presentStatus } from './attendance-status';
 
 /**
@@ -557,12 +558,7 @@ function Recovery() {
   const [search, setSearch] = useState('');
   const [recovering, setRecovering] = useState<RosterRow | null>(null);
 
-  const { data: access } = useQuery({
-    queryKey: ['console-access'],
-    queryFn: getConsoleAccess,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
+  const { data: access } = useConsoleAccess();
 
   const { data: roster, isLoading, isError } = useQuery({
     queryKey: ['console-roster', date],

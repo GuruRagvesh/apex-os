@@ -1,8 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { getConsoleAccess } from '../console-api';
+import { ConsoleAccessGate } from '../ConsoleAccessGate';
 import { currentMonth, monthLabel } from '../register-month';
 import {
   companyToday, currentFyStartYear, financialYearMonths, fyLabel, lastMonths,
@@ -35,17 +34,16 @@ export function AttendanceAnalytics({ onOpenReviews }: { onOpenReviews: () => vo
   const [month, setMonth] = useState(() => currentMonth());
   const [fyStart, setFyStart] = useState(() => currentFyStartYear(today));
 
-  const access = useQuery({ queryKey: ['console-access'], queryFn: getConsoleAccess, staleTime: 5 * 60_000, retry: false });
   const fyOptions = useMemo(() => [0, 1, 2].map(i => currentFyStartYear(today) - i), [today]);
   const monthOptions = useMemo(() => lastMonths(24, today).reverse(), [today]);
 
-  if (access.isLoading) return <Skeleton height={320} />;
-  if (!access.data?.hasTeam) {
-    return <Empty title="No team to show" text="Attendance analytics is available to HR, Admins and people who manage a team." />;
-  }
-  const isHr = access.data.isHr;
-
+  // A failed access check shows an error with Retry; "No team to show" only when the server says so.
   return (
+    <ConsoleAccessGate
+      loading={<Skeleton height={320} />}
+      noTeam={<Empty title="No team to show" text="Attendance analytics is available to HR, Admins and people who manage a team." />}
+    >
+      {({ isHr }) => (
     <div className={s.page}>
       <div className={s.header}>
         <div>
@@ -95,5 +93,7 @@ export function AttendanceAnalytics({ onOpenReviews }: { onOpenReviews: () => vo
       {period === 'yearly' && <YearlyAnalytics months={financialYearMonths(fyStart, today)} label={fyLabel(fyStart)} />}
       {period === 'overall' && <OverallAnalytics months={lastMonths(12, today)} />}
     </div>
+      )}
+    </ConsoleAccessGate>
   );
 }

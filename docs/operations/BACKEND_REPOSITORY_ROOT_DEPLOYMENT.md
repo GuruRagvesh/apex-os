@@ -142,6 +142,13 @@ changed, and these values are candidates, not verified configuration.
 | Build Command | `npm --prefix backend run build` |
 | Start Command | `npm --prefix backend run start:prod` |
 
+> **Memory budget (25 Nov 2026):** `start:prod` now runs
+> `node --max-old-space-size=192 --max-semi-space-size=8 dist/main.js`, a heap
+> budget sized for the **512 MB staging** service. Production (2 GB) starts
+> `node dist/main.js` directly and is unaffected. If production is ever moved to
+> `start:prod` (as in the candidate above), give it its own start command
+> without these flags, or raise them for 2 GB first.
+
 `npm --prefix backend run <script>` sets the child process cwd to `backend/`,
 which is what `prisma generate`, `prisma migrate deploy` and `node dist/main.js`
 all depend on. This was verified (§7).
