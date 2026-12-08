@@ -314,7 +314,9 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     const inventory = new AssetsService(prisma, tva);
     let n = 0;
     const tickets: any = { create: async () => { n += 1; return { id: `tk-hr4-3a-${n}`, ticketId: `TKT-HR4-3A-${n}` }; }, findOne: async (id: string) => ({ id }) };
-    const mail: any = { handlers: async () => [{ id: P('hr'), name: 'Person Hr', departmentId: DA }], ticketRaised: async () => undefined };
+    // Block 7 item 8: no manager for Person One at first (manager-step kinds go straight to HR); set further down.
+    let managerOfE1: { id: string; name: string } | null = null;
+    const mail: any = { handlers: async () => [{ id: P('hr'), name: 'Person Hr', departmentId: DA }], ticketRaised: async () => undefined, managerFor: async () => managerOfE1 };
     const notifications: any = { sendNotification: async () => ({}) };
     const tix = new AssetTicketsService(prisma, tickets, inventory, mail, notifications);
     const e1 = { id: P('e1'), name: 'Person One', role: { name: 'EMPLOYEE' } };
@@ -368,5 +370,24 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     await tix.cancel(e1, waiting.id, { reason: 'Got one from my team' });
     expect(await prisma.assetRequest.findUniqueOrThrow({ where: { id: waiting.id } })).toMatchObject({ status: 'CANCELLED', cancelledById: P('e1'), cancelReason: 'Got one from my team' });
     await expect(tix.decide(hr, waiting.id, { decision: 'ACCEPTED' })).rejects.toBeInstanceOf(ConflictException);
+    // With no manager found, the request said so and went straight to HR.
+    expect(await prisma.assetRequest.findUniqueOrThrow({ where: { id: waiting.id } })).toMatchObject({ managerId: null, managerRemark: 'No manager, sent to HR' });
+
+    // Block 7 item 8: a New item request goes to Person One's manager first, then HR.
+    managerOfE1 = { id: P('mgr'), name: 'Person Mgr' };
+    const mgr = { id: P('mgr'), name: 'Person Mgr', role: { name: 'MANAGER' } };
+    await tix.create(e1, { kind: 'NEW', title: 'Monitor', items: [{ assetType: 'Monitor' }] });
+    const managed = await prisma.assetRequest.findFirstOrThrow({ where: { requestType: 'ASSET_REQUEST', managerId: P('mgr'), cancelledAt: null } });
+    expect(managed).toMatchObject({ managerName: 'Person Mgr', managerDecision: null, status: 'SUBMITTED' });
+    expect((await svc.requests(viewer(P('adm')))).requests.find((r) => r.id === managed.id)).toMatchObject({ next: null, waitingForManager: 'Person Mgr' });
+    await expect(tix.decide(hr, managed.id, { decision: 'ACCEPTED' })).rejects.toBeInstanceOf(ConflictException);
+    await expect(tix.managerDecision(hr, managed.id, { decision: 'APPROVED' })).rejects.toBeInstanceOf(ForbiddenException);
+    expect((await tix.managerPending(mgr)).map((r) => r.id)).toEqual([managed.id]);
+    await tix.managerDecision(mgr, managed.id, { decision: 'APPROVED', note: 'Fine by me' });
+    await expect(tix.managerDecision(mgr, managed.id, { decision: 'APPROVED' })).rejects.toBeInstanceOf(ConflictException);
+    expect(await prisma.assetAuditEvent.count({ where: { entityId: managed.id, action: 'MANAGER_APPROVED' } })).toBe(1);
+    expect(await tix.managerPending(mgr)).toEqual([]);
+    await tix.decide(hr, managed.id, { decision: 'ACCEPTED' });
+    expect(await prisma.assetRequest.findUniqueOrThrow({ where: { id: managed.id } })).toMatchObject({ managerDecision: 'APPROVED', managerNote: 'Fine by me', decision: 'ACCEPTED' });
   });
 });

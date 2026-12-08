@@ -121,7 +121,7 @@ describe('My assets page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByRole('button', { name: 'Draw' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Draw' })).toHaveAttribute('title', SIGN_NOTE);
-    expect(screen.getByText('HR (Hana HR)')).toBeInTheDocument();
+    expect(screen.getByText('Your manager, then HR (Hana HR)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
     await screen.findByText('Request TKT-1 sent to HR');
     expect(onSend).toHaveBeenCalledWith({ title: 'New asset request', description: 'Why: Work needs it', priority: 'URGENT', kind: 'NEW', items: [{ assetType: 'LAPTOP', quantity: 2 }] });
@@ -216,7 +216,7 @@ describe('request bodies and rows', () => {
   });
   it('stored requests map to the steps; type names read as words', () => {
     const [q] = toMyReqs([{ id: 'x', requestCode: 'TKT-9', requestType: 'ASSET_REQUEST', requestedAssetType: 'LAPTOP', requestedItems: [{ assetType: 'LAPTOP', quantity: 2 }], reason: 'Why: Work', status: 'REJECTED', priority: 'HIGH', adminRemark: 'Not in stock', createdAt: '2026-12-01T00:00:00Z' }], Date.parse('2026-12-05T06:00:00Z'));
-    expect(q).toEqual({ id: 'TKT-9', rowId: 'x', kind: 'New', items: ['2 × Laptop'], daysAgo: 4, urgent: true, state: 'r', reason: 'Why: Work', hrNote: 'Not in stock', canCancel: false, to: null, detail: null, formId: null, signed: null, neededBy: null });
+    expect(q).toEqual({ id: 'TKT-9', rowId: 'x', kind: 'New', items: ['2 × Laptop'], daysAgo: 4, urgent: true, state: 'r', reason: 'Why: Work', hrNote: 'Not in stock', canCancel: false, to: null, detail: null, formId: null, signed: null, neededBy: null, manager: null });
     expect([typeName('DESKTOP PC'), typeName('SIM'), typeName('Monitor')]).toEqual(['Desktop PC', 'SIM', 'Monitor']);
   });
   it('transfer, lost, ready and cancelled rows read from the new steps', () => {
@@ -313,5 +313,68 @@ describe('My requests tracker (Block 7 item 5): stages from real data', () => {
   it('repair body: the problems and the note', () => {
     expect(ticketBody('repair', ['a1'], {}, { prob: ['Screen'] })).toEqual({ title: 'Repair or damage', description: 'Problem: Screen', priority: 'MEDIUM', kind: 'REPAIR', items: [{ assetId: 'a1', problem: 'Screen' }] });
     expect(ticketBody('new', ['LAPTOP'], {}, { why: 'Work needs it' })).not.toHaveProperty('neededBy', expect.anything());
+  });
+});
+
+describe('manager step on My assets (Block 7 item 8)', () => {
+  const q = (over: Partial<MyReq>): MyReq => ({ id: 'TKT-1', kind: 'New', items: ['Laptop'], daysAgo: 0, urgent: false, state: 'p', reason: '', hrNote: null, ...over });
+  const show = (r: MyReq) => trackerSteps(r).map((x) => `${x.label}:${x.state}`);
+  it('tracker: Manager approved sits between Submitted and HR approved, lit only when it happened', () => {
+    expect(show(q({ manager: { state: 'waiting', name: 'Mira Testname', at: null, note: null } }))).toEqual(['Submitted:on', 'Manager approved:', 'HR approved:', 'Ready to collect:', 'Done:']);
+    expect(show(q({ state: 'a', manager: { state: 'approved', name: 'Mira Testname', at: '8 Dec 2026', note: null } }))).toEqual(['Submitted:on', 'Manager approved:on', 'HR approved:on', 'Ready to collect:', 'Done:']);
+    expect(show(q({ state: 'r', manager: { state: 'rejected', name: 'Mira Testname', at: '8 Dec 2026', note: 'Use the spare' } }))).toEqual(['Submitted:on', 'Manager approved:x', 'HR approved:x', 'Ready to collect:x', 'Done:x']);
+    expect(show(q({ manager: { state: 'skipped', name: null, at: null, note: null } }))).toEqual(['Submitted:on', 'No manager, sent to HR:on', 'HR approved:', 'Ready to collect:', 'Done:']);
+    expect(show(q({ kind: 'Return' }))).toEqual(['Submitted:on', 'HR approved:', 'Done:']);
+  });
+  it('toMyReqs reads the manager columns; HR-only kinds and older requests have no manager stage', () => {
+    const base = { requestedAssetType: null, reason: '', priority: 'MEDIUM', adminRemark: null, createdAt: '2026-12-01T00:00:00Z', ticketId: 't', decision: null, status: 'SUBMITTED', requestedItems: [] };
+    const rows = toMyReqs([
+      { ...base, id: 'a', requestCode: 'TKT-1', requestType: 'ASSET_REQUEST', managerId: 'm-1', managerName: 'Mira Testname', managerDecision: null },
+      { ...base, id: 'b', requestCode: 'TKT-2', requestType: 'ASSET_REPLACEMENT', managerId: 'm-1', managerName: 'Mira Testname', managerDecision: 'APPROVED', managerDecidedAt: '2026-12-02T05:00:00Z', managerNote: 'Fine by me' },
+      { ...base, id: 'c', requestCode: 'TKT-3', requestType: 'GIVE_TO_COLLEAGUE', managerId: 'm-1', managerName: 'Mira Testname', managerDecision: 'REJECTED', managerDecidedAt: '2026-12-02T05:00:00Z', managerNote: 'Use the spare', status: 'REJECTED' },
+      { ...base, id: 'd', requestCode: 'TKT-4', requestType: 'ASSET_REQUEST', managerId: null, managerRemark: 'No manager, sent to HR' },
+      { ...base, id: 'e', requestCode: 'TKT-5', requestType: 'ASSET_REQUEST', managerId: null },
+      { ...base, id: 'f', requestCode: 'TKT-6', requestType: 'ASSET_RETURN', managerId: 'm-1' },
+    ], Date.parse('2026-12-05T06:00:00Z'));
+    expect(rows.map((r) => r.manager?.state ?? null)).toEqual(['waiting', 'approved', 'rejected', 'skipped', null, null]);
+    expect(rows[1].manager).toEqual({ state: 'approved', name: 'Mira Testname', at: '02 Dec 2026', note: 'Fine by me' });
+    expect(rows[2]).toMatchObject({ state: 'r', canCancel: false });
+    expect(rows[0].canCancel).toBe(true);
+  });
+  it('My requests says who it waits for, and what the manager decided', () => {
+    render(<MyAssetsView data={{ ...DATA, requests: [
+      q({ id: 'TKT-1', manager: { state: 'waiting', name: 'Mira Testname', at: null, note: null } }),
+      q({ id: 'TKT-2', state: 'r', manager: { state: 'rejected', name: 'Mira Testname', at: '02 Dec 2026', note: 'Use the spare' } }),
+    ] }} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /My requests/ }));
+    expect(screen.getByText('Waiting for Mira Testname')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for manager')).toBeInTheDocument();
+    expect(screen.getByText(/Not approved by Mira Testname · 02 Dec 2026: Use the spare/)).toBeInTheDocument();
+  });
+  it('Waiting for you: only when there is something; Approve and Not approve send the decision with the note', async () => {
+    const onManagerDecide = jest.fn().mockResolvedValue(undefined);
+    const { rerender } = render(<MyAssetsView data={DATA} onSend={jest.fn()} onManagerDecide={onManagerDecide} />);
+    expect(screen.queryByRole('button', { name: /Waiting for you/ })).not.toBeInTheDocument();
+    const pending = [{ id: 'rq-1', ticketId: 't-1', code: 'TKT-11', kindLabel: 'New asset', requester: 'Asha Testname', department: 'Ops', items: ['Laptop'], reason: 'Why: Work needs it', createdAt: '2026-12-08T05:00:00Z', neededBy: null, transferToName: null }];
+    rerender(<MyAssetsView data={{ ...DATA, pendingForMe: pending }} onSend={jest.fn()} onManagerDecide={onManagerDecide} />);
+    fireEvent.click(screen.getByRole('button', { name: /Waiting for you/ }));
+    expect(screen.getByText('Asha Testname')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Note for TKT-11'), { target: { value: 'Use the spare' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Not approve TKT-11' })); });
+    expect(onManagerDecide).toHaveBeenCalledWith('rq-1', 'REJECTED', 'Use the spare');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Approve TKT-11' })); });
+    expect(onManagerDecide).toHaveBeenLastCalledWith('rq-1', 'APPROVED', 'Use the spare');
+  });
+  it('the toast says where the request went first', async () => {
+    const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-9', nextStep: 'MANAGER' });
+    render(<MyAssetsView data={DATA} onSend={onSend} />);
+    fireEvent.click(screen.getByRole('button', { name: /New item/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByText('Laptop'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Work needs it' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    expect(await screen.findByText('Request TKT-9 sent to your manager')).toBeInTheDocument();
   });
 });
