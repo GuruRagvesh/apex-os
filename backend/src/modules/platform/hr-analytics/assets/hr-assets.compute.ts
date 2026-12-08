@@ -698,6 +698,16 @@ export interface RequestIn {
   status: string;
   decision: string | null;
   ticketId: string | null;
+  /** Give to a colleague: the colleague's name; null when not recorded. */
+  transferTo?: string | null;
+  /** Lost or stolen: when last seen (yyyy-MM-dd) and where. */
+  lostOn?: string | null;
+  lostPlace?: string | null;
+  /** HR's steps after approval and the employee's cancel (yyyy-MM-dd, company time). */
+  readyOn?: string | null;
+  handedOverOn?: string | null;
+  cancelledOn?: string | null;
+  cancelReason?: string | null;
 }
 
 export interface FormIn {
@@ -711,6 +721,30 @@ export interface FormIn {
 }
 
 const CLOSED_REQUEST = ['COMPLETED', 'CLOSED', 'REJECTED', 'CANCELLED', 'FULFILLED', 'DONE'];
+
+/** What each stored request type is called on screen (the employee page's names). */
+const REQUEST_KIND_LABEL: Record<string, string> = {
+  ASSET_REQUEST: 'New item', NEW: 'New item',
+  ASSET_REPLACEMENT: 'Replacement', REPLACE: 'Replacement',
+  ASSET_RETURN: 'Return', RETURN: 'Return',
+  GIVE_TO_COLLEAGUE: 'Give to a colleague', TRANSFER: 'Give to a colleague',
+  LOST_OR_STOLEN: 'Lost or stolen', LOST: 'Lost or stolen',
+  REPAIR: 'Repair',
+};
+/** Ticket kinds where HR marks ready, then handed over, after approving. */
+const HANDS_OVER = new Set(['ASSET_REQUEST', 'ASSET_REPLACEMENT', 'GIVE_TO_COLLEAGUE', 'NEW', 'REPLACE', 'TRANSFER']);
+export const requestKindLabel = (kind: string) => REQUEST_KIND_LABEL[kind.toUpperCase()] ?? (kind ? kind.charAt(0).toUpperCase() + kind.slice(1).toLowerCase().replace(/_/g, ' ') : '—');
+
+/** The one button HR has next on a request; null when there is nothing to do. */
+export function requestNext(r: Pick<RequestIn, 'kind' | 'status' | 'decision' | 'ticketId' | 'readyOn' | 'handedOverOn' | 'cancelledOn'>): AssetRequestRow['next'] {
+  const closed = CLOSED_REQUEST.includes(r.status.toUpperCase()) || Boolean(r.cancelledOn);
+  if (closed) return null;
+  if (!r.decision) return 'decide';
+  if (!r.ticketId || !['ACCEPTED', 'PARTIAL'].includes(r.decision) || !HANDS_OVER.has(r.kind.toUpperCase())) return null;
+  if (!r.readyOn) return 'ready';
+  if (!r.handedOverOn) return 'handover';
+  return null;
+}
 
 export function computeRequests(world: AssetWorld, input: { requests: RequestIn[]; forms: FormIn[]; can: AssetsCan; filters: Filters }): AssetsRequestsData {
   const { today } = world;
@@ -728,11 +762,20 @@ export function computeRequests(world: AssetWorld, input: { requests: RequestIn[
     })
     .map((r) => {
       const p = depOf(r.employeeId);
-      const open = !r.decision && !CLOSED_REQUEST.includes(r.status.toUpperCase());
+      const open = !r.decision && !r.cancelledOn && !CLOSED_REQUEST.includes(r.status.toUpperCase());
       return {
         id: r.id,
         code: r.code,
         kind: r.kind,
+        kindLabel: requestKindLabel(r.kind),
+        next: requestNext(r),
+        transferTo: r.transferTo ?? null,
+        lostOn: r.lostOn ?? null,
+        lostPlace: r.lostPlace ?? null,
+        readyOn: r.readyOn ?? null,
+        handedOverOn: r.handedOverOn ?? null,
+        cancelledOn: r.cancelledOn ?? null,
+        cancelReason: r.cancelReason ?? null,
         person: { id: p?.id ?? null, name: p?.name ?? r.employeeName, department: p?.departmentName ?? r.department },
         items: r.items,
         reason: r.reason,
@@ -744,7 +787,8 @@ export function computeRequests(world: AssetWorld, input: { requests: RequestIn[
         open,
       };
     })
-    .sort((a, b) => Number(b.open) - Number(a.open) || b.raisedOn.localeCompare(a.raisedOn));
+    // The rows with a button first (waiting for a decision, then to hand over), then the rest.
+    .sort((a, b) => Number(b.next !== null) - Number(a.next !== null) || Number(b.open) - Number(a.open) || b.raisedOn.localeCompare(a.raisedOn));
 
   const since = `${addMonths(today.slice(0, 7), -(MOVEMENT_MONTHS - 1))}-01`;
   const rows = new Map(registerRows(world, f, true).map((r) => [r.id, r]));
@@ -760,6 +804,7 @@ export function computeRequests(world: AssetWorld, input: { requests: RequestIn[
 
   return {
     requests,
+    counts: { waiting: requests.filter((r) => r.next === 'decide').length, toHandOver: requests.filter((r) => r.next === 'ready' || r.next === 'handover').length },
     forms: input.forms.filter((x) => !q || [x.recipient, x.code].some((s) => s.toLowerCase().includes(q))).sort((a, b) => b.sentOn.localeCompare(a.sentOn)),
     movements,
     can: input.can,
@@ -797,6 +842,10 @@ export function computeStory(world: AssetWorld, assetId: string, repairs: Repair
     } else if (action === 'FOUND') {
       const note = text(e.after?.note);
       events.push({ on: e.on, kind: 'FOUND', text: `Found${note ? ` · ${note}` : ''}`, by: e.actor });
+    } else if (action === 'TRANSFERRED') {
+      // Give to a colleague, handed over: the allocations show the return and the new assignment; this names the step.
+      const to = text(e.after?.holder);
+      events.push({ on: e.on, kind: 'CHANGE', text: `Given to ${to ?? 'a colleague'} (Give to a colleague)`, by: e.actor });
     } else if (action === 'RETIRED') {
       retiredLogged = true;
       const why = text(e.after?.retiredReason);

@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { assetTicketStages, describeItem, extraWaiting, formPurposesFor, issueNeeds, planAssetTicket, planDecision } from './asset-ticket-rules';
+import { assetTicketStages, describeItem, extraWaiting, formPurposesFor, handsOver, issueNeeds, planAssetTicket, planDecision } from './asset-ticket-rules';
 
 const TYPES = ['Laptop', 'Mouse', 'Monitor'];
 const HELD = [
@@ -18,8 +18,35 @@ describe('planAssetTicket', () => {
     fails(() => plan({ kind: 'NEW', items: [{ assetType: 'Laptop' }] }), /Title is required/);
   });
 
-  it('accepts only the three kinds', () => {
-    fails(() => plan({ kind: 'REPAIR', title: 'Fix it', items: [{ assetId: 'a1' }] }), /New asset, Return or Replace/);
+  it('accepts only the five kinds', () => {
+    fails(() => plan({ kind: 'REPAIR', title: 'Fix it', items: [{ assetId: 'a1' }] }), /Give to a colleague or Lost or stolen/);
+  });
+
+  it('give to a colleague: one item the person holds, and the colleague', () => {
+    const result = plan({ kind: 'transfer', title: 'Give laptop', description: 'Why: Changing teams', items: [{ assetId: 'a1' }], transferToUserId: ' u-9 ' });
+    expect(result.kind).toBe('TRANSFER');
+    expect(result.items).toEqual([{ assetId: 'a1', assetCode: 'L-36', assetType: 'Laptop', brandModel: 'Lenovo' }]);
+    expect(result.transferToUserId).toBe('u-9');
+    expect(result.lostOn).toBeNull();
+    fails(() => plan({ kind: 'TRANSFER', title: 'x', items: [{ assetId: 'a1' }] }), /Choose the colleague/);
+    fails(() => plan({ kind: 'TRANSFER', title: 'x', items: [{ assetId: 'a1' }, { assetId: 'a2' }], transferToUserId: 'u-9' }), /one item at a time/);
+    fails(() => plan({ kind: 'TRANSFER', title: 'x', items: [{ assetId: 'not-mine' }], transferToUserId: 'u-9' }), /assigned to you now/);
+  });
+
+  it('lost or stolen: one held item, when it was last seen (not after the company date) and where', () => {
+    const lost = (body: any, companyToday = '2026-11-18') => planAssetTicket({ kind: 'LOST', title: 'Lost phone', items: [{ assetId: 'a2' }], ...body }, TYPES, HELD, TODAY, companyToday);
+    const result = lost({ lostOn: '2026-11-17', lostPlace: '  Client office ' });
+    expect(result.kind).toBe('LOST');
+    expect(result.lostOn?.toISOString()).toBe('2026-11-17T00:00:00.000Z');
+    expect(result.lostPlace).toBe('Client office');
+    expect(result.transferToUserId).toBeNull();
+    expect(lost({ lostOn: '2026-11-18' }).lostPlace).toBeNull();
+    fails(() => lost({}), /When did you last see it/);
+    fails(() => lost({ lostOn: '17/11/2026' }), /When did you last see it/);
+    fails(() => lost({ lostOn: '2026-11-19' }), /cannot be in the future/);
+    // The company date decides "today", not the UTC date.
+    expect(lost({ lostOn: '2026-11-19' }, '2026-11-19').lostOn?.toISOString()).toBe('2026-11-19T00:00:00.000Z');
+    fails(() => lost({ lostOn: '2026-11-17', lostPlace: 'x'.repeat(501) }), /at most 500/);
   });
 
   it('new asset: several types with a quantity each, matched to known types', () => {
@@ -133,6 +160,43 @@ describe('assetTicketStages', () => {
     expect(result.completed).toBe(true);
   });
 
+  it('a cancelled request ends at Cancelled', () => {
+    const result = assetTicketStages('NEW', request({ cancelledAt: at('2026-11-19T06:00:00Z') }), []);
+    expect(states(result)).toEqual(['Requested:done', 'Cancelled:rejected']);
+    expect(result.completed).toBe(true);
+    expect(result.completedAt?.toISOString()).toBe('2026-11-19T06:00:00.000Z');
+  });
+
+  it('give to a colleague: approved, ready to collect, handed over (done)', () => {
+    const approved = request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') });
+    expect(states(assetTicketStages('TRANSFER', request(), []))).toEqual(['Requested:done', 'Approved:current', 'Ready to collect:todo', 'Handed over:todo']);
+    expect(states(assetTicketStages('TRANSFER', approved, []))).toEqual(['Requested:done', 'Approved:done', 'Ready to collect:current', 'Handed over:todo']);
+    const ready = { ...approved, readyAt: at('2026-11-19T07:00:00Z') };
+    expect(states(assetTicketStages('TRANSFER', ready, []))).toEqual(['Requested:done', 'Approved:done', 'Ready to collect:done', 'Handed over:current']);
+    const done = assetTicketStages('TRANSFER', { ...ready, handedOverAt: at('2026-11-19T08:00:00Z') }, []);
+    expect(done.completed).toBe(true);
+    expect(done.completedAt?.toISOString()).toBe('2026-11-19T08:00:00.000Z');
+  });
+
+  it('lost or stolen completes at approval', () => {
+    const waiting = assetTicketStages('LOST', request(), []);
+    expect(states(waiting)).toEqual(['Requested:done', 'Approved:current']);
+    expect(waiting.completed).toBe(false);
+    const approved = assetTicketStages('LOST', request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') }), []);
+    expect(approved.completed).toBe(true);
+    expect(approved.completedAt?.toISOString()).toBe('2026-11-19T06:00:00.000Z');
+  });
+
+  it('new and replace show Ready to collect / Handed over once recorded, without holding up completion', () => {
+    const approved = request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') });
+    expect(states(assetTicketStages('NEW', approved, []))).not.toContain('Ready to collect:todo');
+    const marked = { ...approved, readyAt: at('2026-11-19T06:30:00Z'), handedOverAt: at('2026-11-19T07:30:00Z') };
+    expect(states(assetTicketStages('NEW', marked, []))).toEqual(['Requested:done', 'Approved:done', 'Ready to collect:done', 'Form sent:current', 'Form filled:todo', 'Handed over:done', 'Completed:todo']);
+    const done = assetTicketStages('NEW', marked, [form({ status: 'COMPLETED', submittedAt: at('2026-11-19T08:00:00Z'), verifiedAt: at('2026-11-19T09:00:00Z') })]);
+    expect(done.completed).toBe(true);
+    expect(done.completedAt?.toISOString()).toBe('2026-11-19T09:00:00.000Z');
+  });
+
   it('return and replace use their own stage names', () => {
     const approved = request({ decision: 'PARTIAL', decidedAt: at('2026-11-19T06:00:00Z') });
     expect(assetTicketStages('RETURN', approved, []).stages.map((stage) => stage.label)).toEqual(['Requested', 'Partly approved', 'Handover form sent', 'Handed over', 'Checked in']);
@@ -153,12 +217,21 @@ describe('describeItem and formPurposesFor', () => {
     expect(describeItem('NEW', { assetType: 'Mouse', quantity: 2, note: 'wireless' })).toBe('Mouse x2 (wireless)');
     expect(describeItem('RETURN', { assetType: 'Laptop', assetCode: 'L-36', brandModel: 'Lenovo', condition: 'DAMAGED', note: 'hinge' })).toBe('L-36 Laptop, Lenovo: Damaged (hinge)');
     expect(describeItem('REPLACE', { assetType: 'Mouse', assetCode: 'M-04', brandModel: null, problem: 'dead' })).toBe('M-04 Mouse: dead');
+    expect(describeItem('TRANSFER', { assetType: 'Laptop', assetCode: 'L-36', brandModel: 'Lenovo' })).toBe('L-36 Laptop, Lenovo');
+    expect(describeItem('LOST', { assetType: 'Mouse', assetCode: 'M-04', brandModel: null })).toBe('M-04 Mouse');
   });
 
   it('new issues, return takes back, replace does both', () => {
     expect(formPurposesFor('NEW')).toEqual(['ASSIGN']);
     expect(formPurposesFor('RETURN')).toEqual(['HANDOVER']);
     expect(formPurposesFor('REPLACE')).toEqual(['ASSIGN', 'HANDOVER']);
+    // A transfer moves the item on Handed over; lost or stolen is only marked missing: no forms.
+    expect(formPurposesFor('TRANSFER')).toEqual([]);
+    expect(formPurposesFor('LOST')).toEqual([]);
+  });
+
+  it('kinds that hand something over', () => {
+    expect((['NEW', 'RETURN', 'REPLACE', 'TRANSFER', 'LOST'] as const).filter((kind) => handsOver(kind))).toEqual(['NEW', 'REPLACE', 'TRANSFER']);
   });
 });
 
@@ -181,6 +254,8 @@ describe('issueNeeds: what HR still has to pick', () => {
     const items = [{ assetType: 'Laptop', assetCode: 'L-1', given: true }, { assetType: 'Laptop', assetCode: 'L-2', given: true }];
     expect(issueNeeds('REPLACE', items, new Map())).toEqual([{ key: 'LAPTOP', label: 'Laptop', approved: 2, picked: 0, remaining: 2 }]);
     expect(issueNeeds('RETURN', items, new Map())).toEqual([]);
+    expect(issueNeeds('TRANSFER', items, new Map())).toEqual([]);
+    expect(issueNeeds('LOST', items, new Map())).toEqual([]);
   });
 
   it('an undecided extra request is not picked yet', () => {

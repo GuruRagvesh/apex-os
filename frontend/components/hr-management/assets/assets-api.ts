@@ -15,6 +15,8 @@
 //   Back from repair   PATCH /assets/repairs/:id {status: COMPLETED} (admins)
 //   Decide a ticket    POST  /asset-tickets/:id/decide     (admins or an HR ticket handler)
 //   Decide an old row  PATCH /assets/requests/:id {status} (admins)
+//   Mark ready         POST  /asset-tickets/:id/ready       (the same people who decide; after approval)
+//   Handed over        POST  /asset-tickets/:id/handed-over (after Mark ready; a transfer moves the item)
 import { api, unwrap as r } from '@apex/shared-auth';
 import type { AssetCondition, AssetSpecs, AssetsRegisterData, AssetsRequestsData, AssetStory, AssetsTabData } from './assets-types';
 
@@ -150,4 +152,6 @@ export const assetsApi = {
   backFromRepair: (repairId: string, completedDate: string) => r(api.patch(`/assets/repairs/${encodeURIComponent(repairId)}`, { status: 'COMPLETED', completedDate })),
   decideTicket: (requestId: string, body: { decision: 'ACCEPTED' | 'REJECTED'; reason?: string; note?: string }) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/decide`, blank(body))),
   decideLegacy: (requestId: string, status: 'APPROVED' | 'REJECTED', adminRemark?: string) => r(api.patch(`/assets/requests/${encodeURIComponent(requestId)}`, blank({ status, adminRemark }))),
+  markReady: (requestId: string) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/ready`, {})),
+  handedOver: (requestId: string) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/handed-over`, {})),
 };

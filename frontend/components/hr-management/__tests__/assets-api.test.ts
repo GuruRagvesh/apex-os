@@ -58,6 +58,12 @@ describe('Assets actions call the Inventory endpoints', () => {
     await assetsApi.decideLegacy('rq-2', 'APPROVED');
     expect(patch).toHaveBeenLastCalledWith('/assets/requests/rq-2', { status: 'APPROVED' });
   });
+  it('after approval: Mark ready, then Handed over, on the ticket', async () => {
+    await assetsApi.markReady('rq-1');
+    expect(post).toHaveBeenLastCalledWith('/asset-tickets/rq-1/ready', {});
+    await assetsApi.handedOver('rq 1');
+    expect(post).toHaveBeenLastCalledWith('/asset-tickets/rq%201/handed-over', {});
+  });
 });
 
 describe('My assets uses the self-service endpoints only', () => {
@@ -69,5 +75,11 @@ describe('My assets uses the self-service endpoints only', () => {
     await myAssetsApi.raise({ title: 'New asset request', kind: 'NEW', items: [{ assetType: 'LAPTOP', quantity: 1 }] });
     expect(post).toHaveBeenLastCalledWith('/asset-tickets', { title: 'New asset request', kind: 'NEW', items: [{ assetType: 'LAPTOP', quantity: 1 }] });
     expect([...get.mock.calls, ...post.mock.calls].every(([url]) => !String(url).startsWith('/hr-analytics'))).toBe(true);
+  });
+  it('colleagues to give to, and cancelling with a reason', async () => {
+    await myAssetsApi.colleagues();
+    expect(get).toHaveBeenLastCalledWith('/asset-tickets/colleagues');
+    await myAssetsApi.cancel('rq-1', 'Got one from my team');
+    expect(post).toHaveBeenLastCalledWith('/asset-tickets/rq-1/cancel', { reason: 'Got one from my team' });
   });
 });

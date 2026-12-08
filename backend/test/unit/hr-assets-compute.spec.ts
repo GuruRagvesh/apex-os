@@ -237,6 +237,43 @@ describe('requests and movements', () => {
   it('movements of the last 4 months', () => {
     expect(data.movements.map((m) => [m.code, m.kind, m.on])).toEqual([['M-3', 'GIVEN', '2026-12-01']]);
   });
+  it('kind label, the next step and the header counts (Block 7 item 3a)', () => {
+    const base = { employeeId: 'p1', employeeName: 'Asha', department: null, items: 'L-1 Laptop', reason: 'x', raisedOn: '2026-12-01', ticketId: 't' };
+    const d = computeRequests(WORLD, {
+      can: CAN,
+      filters: {},
+      requests: [
+        { ...base, id: 'w', code: 'AR-W', kind: 'ASSET_REQUEST', status: 'SUBMITTED', decision: null },
+        { ...base, id: 't1', code: 'AR-T1', kind: 'GIVE_TO_COLLEAGUE', status: 'ACCEPTED', decision: 'ACCEPTED', transferTo: 'Bilal' },
+        { ...base, id: 't2', code: 'AR-T2', kind: 'GIVE_TO_COLLEAGUE', status: 'ACCEPTED', decision: 'ACCEPTED', transferTo: 'Bilal', readyOn: '2026-12-02' },
+        { ...base, id: 't3', code: 'AR-T3', kind: 'GIVE_TO_COLLEAGUE', status: 'COMPLETED', decision: 'ACCEPTED', transferTo: null, readyOn: '2026-12-02', handedOverOn: '2026-12-03' },
+        { ...base, id: 'l1', code: 'AR-L1', kind: 'LOST_OR_STOLEN', status: 'COMPLETED', decision: 'ACCEPTED', lostOn: '2026-11-30', lostPlace: 'Client office' },
+        { ...base, id: 'c1', code: 'AR-C1', kind: 'ASSET_REPLACEMENT', status: 'CANCELLED', decision: null, cancelledOn: '2026-12-02', cancelReason: 'Not needed' },
+        { ...base, id: 'n1', code: 'AR-N1', kind: 'ASSET_REQUEST', status: 'COMPLETED', decision: 'ACCEPTED' },
+        { ...base, id: 'g1', code: 'AR-G1', kind: 'ASSET_REQUEST', status: 'FULFILLED', decision: null, ticketId: null },
+      ],
+      forms: [],
+    });
+    const by = new Map(d.requests.map((r) => [r.code, r]));
+    expect(['AR-W', 'AR-T1', 'AR-T2', 'AR-T3', 'AR-L1', 'AR-C1', 'AR-N1', 'AR-G1'].map((c) => [c, by.get(c)!.kindLabel, by.get(c)!.next])).toEqual([
+      ['AR-W', 'New item', 'decide'],
+      ['AR-T1', 'Give to a colleague', 'ready'],
+      ['AR-T2', 'Give to a colleague', 'handover'],
+      ['AR-T3', 'Give to a colleague', null],
+      ['AR-L1', 'Lost or stolen', null],
+      ['AR-C1', 'Replacement', null],
+      ['AR-N1', 'New item', null],
+      ['AR-G1', 'New item', null],
+    ]);
+    expect(by.get('AR-T1')).toMatchObject({ transferTo: 'Bilal', readyOn: null, handedOverOn: null });
+    // A colleague who is gone shows as not recorded, never a made-up name.
+    expect(by.get('AR-T3')!.transferTo).toBeNull();
+    expect(by.get('AR-L1')).toMatchObject({ lostOn: '2026-11-30', lostPlace: 'Client office' });
+    expect(by.get('AR-C1')).toMatchObject({ open: false, cancelledOn: '2026-12-02', cancelReason: 'Not needed' });
+    expect(d.counts).toEqual({ waiting: 1, toHandOver: 2 });
+    // The rows with a button first.
+    expect(d.requests.slice(0, 3).map((r) => r.code).sort()).toEqual(['AR-T1', 'AR-T2', 'AR-W']);
+  });
   it('department filter on requests', () => {
     const d2 = computeRequests(WORLD, { can: CAN, filters: { departmentId: 'd2' }, requests: [{ id: 'q1', code: 'AR-1', kind: 'NEW', employeeId: 'p1', employeeName: 'Asha', department: null, items: 'Laptop', reason: 'x', raisedOn: '2026-11-28', status: 'SUBMITTED', decision: null, ticketId: 't1' }], forms: [] });
     expect(d2.requests).toHaveLength(0);
@@ -251,6 +288,10 @@ describe('one item\'s story', () => {
       ['2026-02-01', 'GIVEN', 'Given to Bilal'],
       ['2026-08-01', 'RETURNED', 'Returned by Bilal · Screen scratched'],
     ]);
+  });
+  it('a transfer from a request is written in the story', () => {
+    const s = computeStory(WORLD, 'a1', [], [{ actor: 'HR One', action: 'TRANSFERRED', entityType: 'ASSET', entityId: 'a1', on: '2026-12-04', after: { holder: 'Bilal' } }])!;
+    expect(s.events.find((e) => e.on === '2026-12-04')).toEqual({ on: '2026-12-04', kind: 'CHANGE', text: 'Given to Bilal (Give to a colleague)', by: 'HR One' });
   });
   it('unknown id gives null', () => {
     expect(computeStory(WORLD, 'nope', [], [])).toBeNull();
