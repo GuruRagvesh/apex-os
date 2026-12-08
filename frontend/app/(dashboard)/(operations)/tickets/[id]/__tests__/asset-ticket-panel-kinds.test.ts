@@ -7,7 +7,7 @@ jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), 
 jest.mock('../../../assets/send-asset-form-dialog', () => ({ SendAssetFormDialog: () => null }));
 jest.mock('../../../assets/waiting-form-dialog', () => ({ OpenAssetForm: () => null }));
 jest.mock('../issue-picker', () => ({ IssuePicker: () => null }));
-import { itemDetail, itemsTitle } from '../asset-ticket-panel';
+import { itemDetail, itemsTitle, managerSummary } from '../asset-ticket-panel';
 
 describe('asset ticket panel: headings and item lines per kind', () => {
   it('every kind has a heading, including the new ones; an unknown kind still gets one', () => {
@@ -30,5 +30,15 @@ describe('asset ticket panel: headings and item lines per kind', () => {
     expect(itemDetail({ kind: 'RETURN' }, { condition: 'DAMAGED', note: 'Cracked lid' })).toBe('Damaged · Cracked lid');
     expect(itemDetail({ kind: 'REPLACE' }, { problem: 'Battery dead' })).toBe('Battery dead');
     expect(itemDetail({ kind: 'REPAIR' }, { problem: 'Screen — flickers' })).toBe('Screen — flickers');
+  });
+});
+
+describe('asset ticket panel: the manager step (Block 7 item 8)', () => {
+  it('says who decided, when and the note; waiting names the manager; no manager says so', () => {
+    expect(managerSummary({ name: 'Mira Testname', decision: 'APPROVED', decidedAt: '2026-12-08T06:00:00.000Z', note: 'Fine by me', skipped: false })).toMatch(/^Manager approved · Mira Testname · .*8 Dec.* · Fine by me$/);
+    expect(managerSummary({ name: 'Mira Testname', decision: 'REJECTED', decidedAt: '2026-12-08T06:00:00.000Z', note: null, skipped: false })).toMatch(/^Not approved by the manager · Mira Testname · /);
+    expect(managerSummary({ name: null, decision: null, decidedAt: null, note: null, skipped: false })).toBe('Waiting for the manager (Not recorded)');
+    expect(managerSummary({ name: 'Mira Testname', decision: null, decidedAt: null, note: null, skipped: true })).toBe('No manager, sent to HR');
+    expect(managerSummary(null)).toBeNull();
   });
 });

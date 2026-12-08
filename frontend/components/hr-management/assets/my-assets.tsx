@@ -15,6 +15,9 @@
 //   Forms           GET  /asset-forms/mine: the form HR sent for a request (by assetRequestId)
 //   Download form   opens /asset-forms/:id?print=1 (the printable form on letterhead)
 //   Upload signed   POST /asset-forms/:id/documents (PDF or image, 10 MB; own form only)
+//   Manager step    New item, Replacement and Give to a colleague go to the manager first, then HR.
+//                   Waiting for you: GET /asset-tickets/manager-pending (managerId = me), then
+//                   POST /asset-tickets/:id/manager-decision {decision: APPROVED|REJECTED, note?}
 // Still greyed out, with a short note: signing the request itself (no place to store a
 // request signature; the employee signs the form HR sends), and Report problem / Replace /
 // Return on an item already in repair. Download / Upload need a form HR has sent.
@@ -44,6 +47,13 @@ interface MyRequestRow {
   transferToUserId?: string | null; lostOn?: string | null; lostPlace?: string | null;
   /** "Needed by" (New item / Replacement). */
   requiredByDate?: string | null;
+  /** Manager step (Block 7 item 8). */
+  managerId?: string | null; managerName?: string | null; managerDecision?: string | null; managerDecidedAt?: string | null; managerNote?: string | null; managerRemark?: string | null;
+}
+/** A request waiting for my decision as the manager (GET /asset-tickets/manager-pending). */
+export interface ManagerPending {
+  id: string; ticketId: string | null; code: string; kindLabel: string; requester: string | null; department: string | null;
+  items: string[]; reason: string | null; createdAt: string; neededBy: string | null; transferToName: string | null;
 }
 interface TicketOptions { types: string[]; held: Array<{ id: string; assetCode: string; assetType: string | null; brandModel: string | null }>; handlerName: string | null }
 export interface Colleague { id: string; name: string; department: string | null }
@@ -54,9 +64,15 @@ export const myAssetsApi = {
   forms: () => r<AssetForm[]>(api.get('/asset-forms/mine')),
   options: () => r<TicketOptions>(api.get('/asset-tickets/options')),
   colleagues: () => r<Colleague[]>(api.get('/asset-tickets/colleagues')),
-  raise: (body: Record<string, unknown>) => r<{ ticketId: string; ticketCode: string; requestId?: string }>(api.post('/asset-tickets', body)),
+  raise: (body: Record<string, unknown>) => r<{ ticketId: string; ticketCode: string; requestId?: string; nextStep?: 'MANAGER' | 'HR' }>(api.post('/asset-tickets', body)),
   cancel: (requestId: string, reason: string) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/cancel`, { reason })),
+  managerPending: () => r<ManagerPending[]>(api.get('/asset-tickets/manager-pending')),
+  managerDecide: (requestId: string, decision: 'APPROVED' | 'REJECTED', note?: string) =>
+    r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/manager-decision`, note ? { decision, note } : { decision })),
 };
+/** The stored request types that go to the manager first (the server's MANAGER_STEP_KINDS). */
+const MANAGER_TYPES: readonly string[] = ['ASSET_REQUEST', 'ASSET_REPLACEMENT', 'GIVE_TO_COLLEAGUE'];
+export const NO_MANAGER = 'No manager, sent to HR';
 
 /* ── what the page shows (the live page and the dev fixture fill the same shapes) ── */
 export interface MeInfo { name: string; designation: string | null; department: string | null; employeeCode: string | null; manager: string | null }
@@ -75,8 +91,10 @@ export interface MyReq {
   signed?: 'online' | 'copy' | null;
   /** "Needed by", as a date to read; null when not given. */
   neededBy?: string | null;
+  /** Manager step; absent for HR-only kinds and requests raised before it existed. */
+  manager?: { state: 'waiting' | 'approved' | 'rejected' | 'skipped'; name: string | null; at: string | null; note: string | null } | null;
 }
-export interface MyAssetsData { me: MeInfo; items: MyItem[]; types: string[]; handler: string | null; requests: MyReq[]; colleagues?: Colleague[] }
+export interface MyAssetsData { me: MeInfo; items: MyItem[]; types: string[]; handler: string | null; requests: MyReq[]; colleagues?: Colleague[]; pendingForMe?: ManagerPending[] }
 type Kind = 'new' | 'replace' | 'repair' | 'return' | 'transfer' | 'lost';
 
 const ico = (p: ReactNode) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{p}</svg>;
@@ -103,16 +121,35 @@ const SENDS: readonly string[] = ['new', 'replace', 'repair', 'return', 'transfe
 /** Kinds where HR gets something ready to collect after approving (the server's handsOver). */
 const HANDS_OVER_KINDS: readonly string[] = ['New', 'New item', 'Replacement', 'Give to a colleague'];
 export interface TrackerStep { label: string; state: 'on' | 'x' | '' }
+/** Request states where HR has approved (see MyReq.state). */
+const HR_DONE = ['a', 'y', 'd'];
 /**
- * The My requests tracker, from what actually happened: Submitted, HR approved, then
- * Ready to collect only for kinds HR hands over, then Done. A rejected or cancelled
- * request crosses out what it never reached.
+ * The My requests tracker, from what actually happened: Submitted, the manager step
+ * (only for kinds that have one: Manager approved, or "No manager, sent to HR"),
+ * HR approved, then Ready to collect only for kinds HR hands over, then Done.
+ * A rejected or cancelled request crosses out what it never reached.
  */
-export function trackerSteps(q: Pick<MyReq, 'kind' | 'state'>): TrackerStep[] {
-  const labels = ['Submitted', 'HR approved', ...(HANDS_OVER_KINDS.includes(q.kind) ? ['Ready to collect'] : []), 'Done'];
-  const reached = q.state === 'd' ? labels.length : q.state === 'y' ? labels.indexOf('Ready to collect') + 1 || 2 : q.state === 'a' ? 2 : 1;
+export function trackerSteps(q: Pick<MyReq, 'kind' | 'state' | 'manager'>): TrackerStep[] {
+  const m = q.manager;
+  const steps: Array<[string, boolean]> = [
+    ['Submitted', true],
+    ...(m ? [[m.state === 'skipped' ? NO_MANAGER : 'Manager approved', m.state === 'approved' || m.state === 'skipped'] as [string, boolean]] : []),
+    ['HR approved', HR_DONE.includes(q.state)],
+    ...(HANDS_OVER_KINDS.includes(q.kind) ? [['Ready to collect', q.state === 'y' || q.state === 'd'] as [string, boolean]] : []),
+    ['Done', q.state === 'd'],
+  ];
   const stopped = q.state === 'r' || q.state === 'c';
-  return labels.map((label, k) => ({ label, state: k < reached ? 'on' : stopped ? 'x' : '' }));
+  return steps.map(([label, done]) => ({ label, state: done ? 'on' : stopped ? 'x' : '' }));
+}
+
+/** One line on what the manager did, or who it waits for. */
+function managerLine(m: NonNullable<MyReq['manager']>): string {
+  const who = m.name ?? 'your manager';
+  if (m.state === 'skipped') return NO_MANAGER;
+  if (m.state === 'waiting') return `Waiting for ${who}`;
+  const when = m.at ? ` · ${m.at}` : '';
+  if (m.state === 'approved') return `Manager approved by ${who}${when}${m.note ? `: ${m.note}` : ''}`;
+  return `Not approved by ${who}${when}${m.note ? `: ${m.note}` : ''}`;
 }
 /** One item at a time for these kinds (the server refuses more). */
 const ONE_ITEM: readonly string[] = ['transfer', 'lost'];
@@ -169,10 +206,18 @@ function Locked({ children, className, note }: { children: ReactNode; className?
   return <button type="button" className={c(className, 'off')} disabled title={note} aria-disabled="true">{children}</button>;
 }
 
+/** `?tab=waiting` (the manager's notification link) opens Waiting for you; anything else opens Raise a request. */
+export function initialMyAssetsTab(): 'raise' | 'mgr' {
+  if (typeof window === 'undefined') return 'raise';
+  return new URLSearchParams(window.location.search).get('tab') === 'waiting' ? 'mgr' : 'raise';
+}
+
 /** The page itself. `top` (dev fixture only) adds the design's own top bar, for the pixel check. */
-export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onUploadSigned, top }: {
+export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onUploadSigned, onManagerDecide, top }: {
   data: MyAssetsData;
-  onSend: (body: Record<string, unknown>) => Promise<{ ticketCode: string; requestId?: string }>;
+  onSend: (body: Record<string, unknown>) => Promise<{ ticketCode: string; requestId?: string; nextStep?: 'MANAGER' | 'HR' }>;
+  /** As the manager: approve or not approve a request waiting for me (Waiting for you). Throws the server's message. */
+  onManagerDecide?: (requestId: string, decision: 'APPROVED' | 'REJECTED', note: string) => Promise<unknown>;
   /** Upload photos to the new request (after it is created); returns one line per photo that failed. No picker without it. */
   onPhotos?: (requestId: string, files: File[]) => Promise<string[]>;
   /** Cancel one of my waiting requests (the stored row id) with a reason. */
@@ -183,7 +228,22 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onU
   onUploadSigned?: (formId: string, file: File) => Promise<unknown>;
   top?: boolean;
 }) {
-  const [tab, setTab] = useState<'raise' | 'mine' | 'reqs'>('raise');
+  const [tab, setTab] = useState<'raise' | 'mine' | 'reqs' | 'mgr'>(initialMyAssetsTab);
+  const [mgrNotes, setMgrNotes] = useState<Record<string, string>>({});
+  const [mgrBusy, setMgrBusy] = useState('');
+  const pendingForMe = data.pendingForMe ?? [];
+  const managerDecide = async (p: ManagerPending, decision: 'APPROVED' | 'REJECTED') => {
+    if (!onManagerDecide) return;
+    setMgrBusy(p.id);
+    try {
+      await onManagerDecide(p.id, decision, (mgrNotes[p.id] ?? '').trim());
+      setToast(decision === 'APPROVED' ? `${p.code} approved. It is with HR now.` : `${p.code} not approved`);
+    } catch (e) {
+      setToast(httpMessage(e) || (e instanceof Error && e.message) || 'Could not save your decision. Try again.');
+    } finally {
+      setMgrBusy('');
+    }
+  };
   const [cancelling, setCancelling] = useState<{ rowId: string; reason: string; busy: boolean; err: string } | null>(null);
   const [kind, setKind] = useState<Kind | ''>('');
   const [sel, setSel] = useState<Record<string, boolean>>({});
@@ -268,7 +328,7 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onU
       if (failed.length) setPhotoNotice({ code: out.ticketCode, lines: failed });
       reset();
       setTab('reqs');
-      setToast(`Request ${out.ticketCode} sent to HR`);
+      setToast(`Request ${out.ticketCode} sent to ${out.nextStep === 'MANAGER' ? 'your manager' : 'HR'}`);
     } catch (e) {
       setErr(httpMessage(e) ?? 'Could not send the request. Try again.');
     } finally {
@@ -423,7 +483,7 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onU
               {(kind === 'new' || kind === 'replace') && <div><small>When</small><b>{`${d.urg === 'Urgent' ? 'Urgent' : 'Normal'}${d.by ? ` · by ${fd(d.by)}` : ''}`}</b></div>}
               {photos.length > 0 && <div><small>Photos</small><b>{photos.length === 1 ? '1 photo' : `${photos.length} photos`}</b></div>}
               {d.txt?.trim() && <div className={c('w')}><small>Note</small><b style={{ fontWeight: 500 }}>{d.txt.trim()}</b></div>}
-              <div className={c('w')}><small>Goes to</small><b>HR{handler ? ` (${handler})` : ''}</b></div>
+              <div className={c('w')}><small>Goes to</small><b>{`${kind === 'new' || kind === 'replace' || kind === 'transfer' ? 'Your manager, then ' : ''}HR${handler ? ` (${handler})` : ''}`}</b></div>
             </div>
             <div className={c('esig')}>
               <label className={c('el')}>Your signature</label>
@@ -464,10 +524,48 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onU
             <button type="button" className={c(tab === 'raise' && 'on')} aria-pressed={tab === 'raise'} onClick={() => setTab('raise')}>Raise a request</button>
             <button type="button" className={c(tab === 'mine' && 'on')} aria-pressed={tab === 'mine'} onClick={() => setTab('mine')}>What I have</button>
             <button type="button" className={c(tab === 'reqs' && 'on')} aria-pressed={tab === 'reqs'} onClick={() => setTab('reqs')}>My requests <span className={c('enum')}>{pending || ''}</span></button>
+            {(pendingForMe.length > 0 || tab === 'mgr') && (
+              <button type="button" className={c(tab === 'mgr' && 'on')} aria-pressed={tab === 'mgr'} onClick={() => setTab('mgr')}>Waiting for you <span className={c('enum')}>{pendingForMe.length}</span></button>
+            )}
           </nav>
         </section>
 
         {tab === 'raise' && raise()}
+
+        {tab === 'mgr' && pendingForMe.length === 0 && (
+          <section className={c('ecard')} aria-label="Waiting for you">
+            <div className={c('eh')}><h2>Waiting for you</h2></div>
+            <div className={c('eempty')}>Nothing is waiting for your decision.</div>
+          </section>
+        )}
+
+        {tab === 'mgr' && pendingForMe.length > 0 && (
+          <section className={c('ecard')} aria-label="Waiting for you">
+            <div className={c('eh')}><h2>Waiting for you</h2><span>As their manager, you decide first; HR decides after you approve.</span></div>
+            {pendingForMe.map((p) => (
+              <div key={p.id} className={c('ereq')}>
+                <div className={c('erh')}>
+                  <div>
+                    <b>{p.requester ?? 'Not recorded'}</b> · {p.kindLabel}{p.department ? ` · ${p.department}` : ''}
+                    <small>{p.code} · {fd(p.createdAt) ?? '—'}{p.neededBy ? ` · needed by ${fd(p.neededBy)}` : ''}</small>
+                  </div>
+                </div>
+                <div className={c('erm')}>
+                  {p.items.join('; ') || '—'}
+                  {p.transferToName ? <><br />{`To ${p.transferToName}`}</> : null}
+                  {p.reason ? <><br />{p.reason}</> : null}
+                </div>
+                <label className={c('el')}>Note (optional)
+                  <textarea aria-label={`Note for ${p.code}`} maxLength={1000} value={mgrNotes[p.id] ?? ''} onChange={(e) => setMgrNotes({ ...mgrNotes, [p.id]: e.target.value })} />
+                </label>
+                <div className={c('era')}>
+                  <button type="button" className={c('eb1')} disabled={!onManagerDecide || mgrBusy === p.id} aria-label={`Approve ${p.code}`} onClick={() => void managerDecide(p, 'APPROVED')}>Approve</button>
+                  <button type="button" className={c('eb2')} disabled={!onManagerDecide || mgrBusy === p.id} aria-label={`Not approve ${p.code}`} onClick={() => void managerDecide(p, 'REJECTED')}>Not approve</button>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
 
         {tab === 'mine' && (
           <section className={c('ecard')}>
@@ -513,16 +611,17 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onU
                           {q.to ? <small>{`to ${q.to}`}</small> : null}
                           <small>{q.id} · {q.daysAgo ? `${q.daysAgo} day${q.daysAgo === 1 ? '' : 's'} ago` : 'today'}{q.urgent ? <> · <b style={{ color: 'var(--alert)' }}>Urgent</b></> : null}</small>
                         </div>
-                        <span className={c('est', stopped ? 'r' : (q.state === 'y' || q.state === 'd') && 'd')}>{rej ? 'Not approved' : cancelled ? 'Cancelled' : reached[reached.length - 1]?.label ?? 'Submitted'}</span>
+                        <span className={c('est', stopped ? 'r' : (q.state === 'y' || q.state === 'd') && 'd')}>{rej ? 'Not approved' : cancelled ? 'Cancelled' : q.manager?.state === 'waiting' ? 'Waiting for manager' : reached[reached.length - 1]?.label ?? 'Submitted'}</span>
                       </div>
                       <div className={c('etl')}>
                         {steps.map((x) => <div key={x.label} className={c(x.state)}><i /><span>{x.label}</span></div>)}
                       </div>
-                      {(q.reason || q.detail || q.neededBy) && (
+                      {(q.reason || q.detail || q.neededBy || q.manager) && (
                         <div className={c('erm')}>
                           {q.reason}
                           {q.detail ? <>{q.reason ? <br /> : null}{q.detail}</> : null}
                           {q.neededBy ? <>{q.reason || q.detail ? <br /> : null}{`Needed by ${q.neededBy}`}</> : null}
+                          {q.manager ? <>{q.reason || q.detail || q.neededBy ? <br /> : null}<span>{managerLine(q.manager)}</span></> : null}
                           {rej && q.hrNote ? <><br /><b>HR:</b> {q.hrNote}</> : null}
                         </div>
                       )}
@@ -606,12 +705,18 @@ export function toMyReqs(rows: MyRequestRow[], now = Date.now(), colleagues: Col
       daysAgo: Math.max(0, Math.floor((now - new Date(q.createdAt).getTime()) / 86_400_000)),
       urgent: ['URGENT', 'HIGH'].includes((q.priority ?? '').toUpperCase()), state, reason: q.reason, hrNote: q.adminRemark,
       // Only asset tickets raised here, still waiting for HR (the server checks again).
-      canCancel: state === 'p' && !!q.ticketId && !q.decision,
+      canCancel: state === 'p' && !!q.ticketId && !q.decision && q.managerDecision !== 'REJECTED',
       to: transfer && q.transferToUserId ? colleagues.find((p) => p.id === q.transferToUserId)?.name ?? 'Not recorded' : null,
       detail,
       formId: form?.id ?? null,
       signed: !form?.signedAt ? null : form.signatureMethod === 'UPLOADED_COPY' ? 'copy' : 'online',
       neededBy: fd(q.requiredByDate),
+      manager: MANAGER_TYPES.includes(q.requestType) && (q.managerId || q.managerRemark === NO_MANAGER)
+        ? {
+          state: !q.managerId ? 'skipped' : q.managerDecision === 'APPROVED' ? 'approved' : q.managerDecision === 'REJECTED' ? 'rejected' : 'waiting',
+          name: q.managerName?.trim() || null, at: fd(q.managerDecidedAt), note: q.managerNote?.trim() || null,
+        }
+        : null,
     };
   });
 }
@@ -629,6 +734,8 @@ export function MyAssets() {
   const mates = useQuery({ ...base, staleTime: 300_000, queryKey: ['my-assets', 'colleagues'], queryFn: myAssetsApi.colleagues, enabled: hasHydrated });
   // The forms HR sent me (Download form / Upload signed form); the page still works without them.
   const myForms = useQuery({ ...base, queryKey: ['my-assets', 'forms'], queryFn: myAssetsApi.forms, enabled: hasHydrated });
+  // Requests waiting for my decision as someone's manager; the page still works without them.
+  const forMe = useQuery({ ...base, queryKey: ['my-assets', 'manager-pending'], queryFn: myAssetsApi.managerPending, enabled: hasHydrated });
 
   if (alloc.isLoading || reqs.isLoading || opts.isLoading || !hasHydrated) return <div className={c('emp')}><div className={c('emain')}><p className={c('ehint')}>Loading your assets…</p></div></div>;
   if (alloc.isError || reqs.isError) return <div className={c('emp')}><div className={c('emain')}><div className={c('eempty')}>Your assets could not load. Try again later.</div></div></div>;
@@ -643,6 +750,7 @@ export function MyAssets() {
     handler: opts.data?.handlerName ?? null,
     requests: toMyReqs(reqs.data ?? [], Date.now(), mates.data ?? [], myForms.data ?? []),
     colleagues: mates.data ?? [],
+    pendingForMe: forMe.data ?? [],
   };
   return (
     <MyAssetsView
@@ -664,6 +772,10 @@ export function MyAssets() {
       onOpenForm={(formId) => { window.open(`/asset-forms/${encodeURIComponent(formId)}?print=1`, '_blank', 'noopener'); }}
       onUploadSigned={async (formId, file) => {
         await uploadSignedCopy(formId, file);
+        await client.invalidateQueries({ queryKey: ['my-assets'] });
+      }}
+      onManagerDecide={async (requestId, decision, note) => {
+        await myAssetsApi.managerDecide(requestId, decision, note || undefined);
         await client.invalidateQueries({ queryKey: ['my-assets'] });
       }}
     />

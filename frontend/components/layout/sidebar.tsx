@@ -21,8 +21,8 @@ import { UserAvatar } from '@apex/shared-ui/components/user-avatar';
 import { markDeliberateSignOut } from '@/lib/return-path';
 import { useInsightsAccess } from '@/components/insights/use-insights-access';
 import { insightsNavItem } from '@/components/insights/insights-nav';
-import { useHrAccess } from '@/components/hr-management/use-hr-access';
-import { HR_BASE, hrManagementNavItem, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
+import { useHrAccess, useMyAssetsWaitingCount } from '@/components/hr-management/use-hr-access';
+import { HR_BASE, MY_ASSETS_HREF, hrManagementNavItem, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -146,6 +146,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // HR Management and My assets: shown only when their feature switches are on
   // (GET /hr-analytics/access). Off, unknown or failed: the sidebar is as before.
   const hrAccess = useHrAccess().data;
+  // Asset requests waiting for my decision as a manager: a count on My assets (only while it is switched on).
+  const myAssetsWaiting = useMyAssetsWaitingCount(hrAccess?.selfService?.myAssets === true);
   const hrItem = hrManagementNavItem(hrAccess);
   // Insights: one Main-section item for anyone whose role may open at least one tab.
   const insightsItem = insightsNavItem(useInsightsAccess().data);
@@ -266,7 +268,9 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   ];
 
   // ── Intern-style animated nav button ──────────────────────────────────────
-  function NavItem({ href, label, icon: Icon }: { href: string; label: string; icon: any }) {
+  function NavItem({ href, label, icon: Icon, count }: { href: string; label: string; icon: any; count?: number | null }) {
+    const badge = count && count > 0 ? (count > 99 ? '99+' : String(count)) : null;
+    const badgeTitle = badge ? `${label}: ${count} waiting for your decision` : label;
     // HR Management lives under /analytics/hr; there the ticket "Analytics" item is not the current page.
     const active = pathname === href
       || (pathname.startsWith(href + '/') && !(href === '/analytics' && pathname.startsWith(HR_BASE)))
@@ -276,14 +280,15 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
     // text; other items are light text on the navy rail.
     if (collapsed) {
       return (
-        <Link href={href} title={label} aria-current={active ? 'page' : undefined}>
+        <Link href={href} title={badgeTitle} aria-current={active ? 'page' : undefined}>
           <div
             className={cn(
-              'flex items-center justify-center py-2.5 rounded-[12px] transition-colors cursor-pointer',
+              'relative flex items-center justify-center py-2.5 rounded-[12px] transition-colors cursor-pointer',
               active ? 'bg-[var(--apex-nav-active-bg,#FFFFFF)] text-[var(--apex-nav-active-text,#0A1B42)]' : 'text-white/70 hover:bg-white/10 hover:text-white',
             )}
           >
             <Icon size={18} className="flex-shrink-0" />
+            {badge && <span className={cn('absolute right-1 top-1 min-w-[16px] rounded-full px-1 text-center text-[10px] font-bold leading-4', active ? 'bg-[var(--apex-nav-active-text,#0A1B42)] text-[var(--apex-nav-active-bg,#FFFFFF)]' : 'bg-white text-[#0A1B42]')} aria-hidden="true">{badge}</span>}
           </div>
         </Link>
       );
@@ -299,6 +304,11 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         >
           <Icon size={18} strokeWidth={1.8} className="flex-shrink-0" />
           <span className="flex-1 leading-none">{label}</span>
+          {badge && (
+            <span className={cn('ml-auto min-w-[20px] rounded-full px-1.5 text-center text-[12px] font-bold leading-5', active ? 'bg-[var(--apex-nav-active-text,#0A1B42)] text-[var(--apex-nav-active-bg,#FFFFFF)]' : 'bg-white text-[#0A1B42]')} title={badgeTitle}>
+              {badge}<span className="sr-only"> waiting for your decision</span>
+            </span>
+          )}
         </div>
       </Link>
     );
@@ -452,7 +462,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         {selfServiceNav.length > 0 && (
           <>
             <SectionLabel>Self-service</SectionLabel>
-            {selfServiceNav.map((item) => <NavItem key={item.href} {...item} />)}
+            {selfServiceNav.map((item) => <NavItem key={item.href} {...item} count={item.href === MY_ASSETS_HREF ? myAssetsWaiting : undefined} />)}
           </>
         )}
 

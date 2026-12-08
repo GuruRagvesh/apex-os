@@ -18,7 +18,10 @@ type Item = {
   /** Asked for later from the asset form; HR decides it on its own. */
   extra?: boolean; decisionNote?: string | null;
 };
-type Stage = { key: string; label: string; state: 'done' | 'current' | 'todo' | 'rejected'; at: string | null; hint?: string };
+/** `by` / `note`: the manager stage only. */
+type Stage = { key: string; label: string; state: 'done' | 'current' | 'todo' | 'rejected'; at: string | null; hint?: string; by?: string | null; note?: string | null };
+/** Manager step (Block 7 item 8): New item, Replacement and Give to a colleague; null for HR-only kinds and older requests. */
+export type ManagerStep = { name: string | null; decision: 'APPROVED' | 'REJECTED' | null; decidedAt: string | null; note: string | null; skipped: boolean };
 export type AssetTicket = {
   id: string; kind: 'NEW' | 'RETURN' | 'REPLACE' | 'TRANSFER' | 'LOST' | 'REPAIR'; kindLabel: string;
   /** Give to a colleague: who gets it. Lost or stolen: when and where it was last seen. */
@@ -34,6 +37,10 @@ export type AssetTicket = {
   forms: Array<{ id: string; formCode: string; purpose: 'ASSIGN' | 'HANDOVER'; status: string; isRecipient?: boolean }>;
   reasons: Record<string, string>;
   canDecide: boolean; canSendForms: boolean; formPurposes: Array<'ASSIGN' | 'HANDOVER'>;
+  manager?: ManagerStep | null;
+  /** Only the manager stored on the request, while it waits for them (the server checks again). */
+  canManagerDecide?: boolean;
+  cancelledAt?: string | null;
   /** HR only: how many of each kind are free now (new asset and replacement tickets). */
   stock?: Array<{ key: string; label: string; available: number; total: number }>;
   /** HR only: what is still to be picked from stock and issued, per type. */
@@ -86,6 +93,14 @@ const ticketAge = (value: string) => {
 /** Blue outline, for secondary buttons (Cancel). Main actions use the blue filled button. */
 export const BLUE_OUTLINE = `${BTN} ${OUTLINE}`;
 const titleCase = (value: string | null) => value ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : '';
+/** One line on the manager step: who decided, when and the note; or who it waits for; or that there was none. */
+export function managerSummary(m: ManagerStep | null | undefined): string | null {
+  if (!m) return null;
+  if (m.skipped) return 'No manager, sent to HR';
+  const who = m.name?.trim() || 'Not recorded';
+  if (!m.decision) return `Waiting for the manager (${who})`;
+  return [m.decision === 'APPROVED' ? 'Manager approved' : 'Not approved by the manager', who, m.decidedAt ? when(m.decidedAt) : null, m.note].filter(Boolean).join(' · ');
+}
 const formStatus = (status: string) => status === 'SENT' ? 'Waiting for employee' : status === 'SUBMITTED' ? 'Submitted' : status === 'COMPLETED' ? 'Completed' : titleCase(status);
 const stageState = (stage: Stage) => stage.state === 'done' ? 'done' : stage.state === 'current' ? 'current step' : stage.state === 'rejected' ? 'rejected' : 'not yet';
 const stageLabelClass = (stage: Stage) => stage.state === 'todo' ? 'text-[var(--text-secondary)]'
@@ -120,7 +135,8 @@ function Progress({ stages }: { stages: Stage[] }) {
               {!last && <span aria-hidden="true" className={`absolute top-[11px] h-0.5 ${nextReached ? 'bg-[var(--accent)]' : 'bg-[var(--border-primary)]'}`} style={{ left: 'calc(50% + 16px)', right: 'calc(-50% + 16px)' }} />}
               <StageDot stage={stage} />
               <span className={`text-[14px] font-semibold leading-5 [overflow-wrap:anywhere] ${stageLabelClass(stage)}`}>{stage.label}</span>
-              {(stage.at || stage.hint) && <span className="text-[12px] leading-4 text-[var(--text-secondary)] [overflow-wrap:anywhere]">{stage.at ? when(stage.at) : stage.hint}</span>}
+              {(stage.at || stage.hint) && <span className="text-[12px] leading-4 text-[var(--text-secondary)] [overflow-wrap:anywhere]">{stage.at ? [stage.by, when(stage.at)].filter(Boolean).join(' · ') : stage.hint}</span>}
+              {stage.note && <span className="text-[12px] leading-4 text-[var(--text-secondary)] [overflow-wrap:anywhere]">{stage.note}</span>}
               <span className="sr-only">{stageState(stage)}</span>
             </li>
           );
@@ -138,7 +154,8 @@ function Progress({ stages }: { stages: Stage[] }) {
               </div>
               <div className={`min-w-0 ${last ? '' : 'pb-4'}`}>
                 <p className={`text-[14px] font-semibold leading-6 [overflow-wrap:anywhere] ${stageLabelClass(stage)}`}>{stage.label}</p>
-                {(stage.at || stage.hint) && <p className="text-[12px] leading-4 text-[var(--text-secondary)]">{stage.at ? when(stage.at) : stage.hint}</p>}
+                {(stage.at || stage.hint) && <p className="text-[12px] leading-4 text-[var(--text-secondary)]">{stage.at ? [stage.by, when(stage.at)].filter(Boolean).join(' · ') : stage.hint}</p>}
+                {stage.note && <p className="text-[12px] leading-4 text-[var(--text-secondary)]">{stage.note}</p>}
                 <span className="sr-only">{stageState(stage)}</span>
               </div>
             </li>
@@ -171,6 +188,14 @@ export function AssetTicketView({ ticket, data, activity }: { ticket: any; data:
     onSuccess: async () => { toast.success('Approved'); await refresh(); },
     onError: (error: any) => toast.error(error?.response?.data?.message ?? error?.message ?? 'Could not approve'),
   });
+
+  const [managerNote, setManagerNote] = useState('');
+  const managerDecide = useMutation({
+    mutationFn: (decision: 'APPROVED' | 'REJECTED') => r(api.post(`/asset-tickets/${data.id}/manager-decision`, managerNote.trim() ? { decision, note: managerNote.trim() } : { decision })),
+    onSuccess: async (_out, decision) => { toast.success(decision === 'APPROVED' ? 'Approved. It is with HR now.' : 'Not approved'); setManagerNote(''); await refresh(); },
+    onError: (error: any) => toast.error(error?.response?.data?.message ?? error?.message ?? 'Could not save your decision'),
+  });
+  const managerLine = managerSummary(data.manager);
 
   const approveExtra = useMutation({
     mutationFn: (index: number) => r(api.post(`/asset-tickets/${data.id}/extra-decision`, { index, give: true })),
@@ -257,6 +282,23 @@ export function AssetTicketView({ ticket, data, activity }: { ticket: any; data:
             {ticket.description && <p className="mt-4 whitespace-pre-wrap break-words text-[14px] text-[var(--text-primary)]">{ticket.description}</p>}
           </div>
 
+          {(data.canManagerDecide || managerLine) && (
+            <div className="mt-5">
+              {data.canManagerDecide ? (
+                <div className="space-y-2">
+                  <span className="text-[14px] font-semibold text-[var(--text-primary)]">Your decision as {data.requester.name}&apos;s manager (HR decides after you approve)</span>
+                  <textarea aria-label="Note for the employee and HR" value={managerNote} onChange={(event) => setManagerNote(event.target.value)} rows={2} maxLength={1000} placeholder="Note (optional)" className="apex-input w-full resize-none rounded-[12px] text-[14px]" />
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button type="button" disabled={managerDecide.isPending} onClick={() => managerDecide.mutate('REJECTED')} className={`${BTN_SM} ${DANGER}`}>Not approve</button>
+                    <button type="button" disabled={managerDecide.isPending} onClick={() => managerDecide.mutate('APPROVED')} className={`${BTN_SM} ${PRIMARY}`}>Approve</button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[14px] text-[var(--text-secondary)]">{managerLine}</p>
+              )}
+            </div>
+          )}
+
           {showOutcome && (
             <div className="mt-5">
               {data.canDecide ? null : data.decision ? (
@@ -265,7 +307,7 @@ export function AssetTicketView({ ticket, data, activity }: { ticket: any; data:
                   <span className="text-[var(--text-secondary)]"> · {data.decidedByName} · {when(data.decidedAt)}</span>
                   {data.decisionNote && <p className="mt-1 break-words text-[var(--text-primary)]">{data.decisionNote}</p>}
                 </div>
-              ) : (
+              ) : data.manager && !data.manager.skipped && data.manager.decision !== 'APPROVED' ? null : (
                 <p className="text-[14px] text-[var(--text-secondary)]">Waiting for HR{data.handlerName ? ` (${data.handlerName})` : ''}</p>
               )}
 

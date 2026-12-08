@@ -4,6 +4,7 @@ import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { matchAllocationUser } from '../../../operations/assets/asset-allocation-user-match';
 import { ASSET_CONDITIONS, ASSET_ENTITIES, cleanSpecs } from '../../../operations/assets/asset-register-fields';
+import { KIND_OF_REQUEST_TYPE, managerWaiting } from '../../../operations/assets/asset-ticket-rules';
 import { HrAccessService } from '../hr-access.service';
 import { HrScopeService, type HrScope } from '../hr-scope.service';
 import { addMonths } from '../people/hr-people.compute';
@@ -116,6 +117,7 @@ export class HrAssetsService {
         select: {
           id: true, requestCode: true, requestType: true, employeeId: true, employeeName: true, department: true, requestedAssetType: true, requestedItems: true, reason: true, createdAt: true, status: true, decision: true, ticketId: true,
           transferToUserId: true, lostOn: true, lostPlace: true, readyAt: true, handedOverAt: true, cancelledAt: true, cancelReason: true,
+          managerId: true, managerName: true, managerDecision: true,
           _count: { select: { attachments: true } },
         },
         orderBy: { createdAt: 'desc' },
@@ -157,6 +159,7 @@ export class HrAssetsService {
         cancelledOn: r.cancelledAt ? this.dateOf(r.cancelledAt) : null,
         cancelReason: text(r.cancelReason),
         photos: r._count?.attachments ?? 0,
+        waitingForManager: managerWaiting(KIND_OF_REQUEST_TYPE[r.requestType], r) ? text(r.managerName) ?? 'Not recorded' : null,
       };
     });
     const formRows: FormIn[] = forms.map((f: any) => ({ id: f.id, code: f.formCode, purpose: f.purpose, status: f.status, recipient: f.recipientName, sentOn: this.dateOf(f.sentAt), items: f._count.items }));

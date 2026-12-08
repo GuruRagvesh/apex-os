@@ -254,6 +254,8 @@ export interface AssetRequestRow {
   cancelReason?: string | null;
   /** How many photos the request has; a "Photo" tag shows when any. */
   photos?: number;
+  /** Block 7 item 8: waiting for this manager before HR ("Not recorded" when unnamed); null otherwise. */
+  waitingForManager?: string | null;
 }
 
 export interface AssetsRequestsData {
