@@ -708,6 +708,8 @@ export interface RequestIn {
   handedOverOn?: string | null;
   cancelledOn?: string | null;
   cancelReason?: string | null;
+  /** How many photos the request has (Block 7 item 3b). */
+  photos?: number;
 }
 
 export interface FormIn {
@@ -776,6 +778,7 @@ export function computeRequests(world: AssetWorld, input: { requests: RequestIn[
         handedOverOn: r.handedOverOn ?? null,
         cancelledOn: r.cancelledOn ?? null,
         cancelReason: r.cancelReason ?? null,
+        photos: r.photos ?? 0,
         person: { id: p?.id ?? null, name: p?.name ?? r.employeeName, department: p?.departmentName ?? r.department },
         items: r.items,
         reason: r.reason,
