@@ -224,6 +224,65 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
     expect(t.noShow).toBe(2); // D only: the plain absence and the three-day-rule LWP
   });
 
+  // Staging check item 3 (owner, 7 Dec 2026): "On time 1.6%; late cut-off 780 vs 630?".
+  // Late is the report's rule: the evaluated row's lateMinutes > 0, i.e. punch-in after the
+  // shift start plus grace (09:30 + grace here). lateArrivalBoundaryMinutes (780 = 13:00) is
+  // not used. A punch-in at 11:00 is late even though it is before 13:00; a stored LATE status
+  // with lateMinutes 0 is on time. HR's late tile and On time % read the same column.
+  it('late follows the report (lateMinutes after shift start + grace), not the 13:00 boundary', async () => {
+    const SEP = '2026-09';
+    const E = seed.employees.E.id;
+    const [y, m] = SEP.split('-').map(Number);
+    const calendar = new BusinessCalendarService(h.prisma, h.moduleRef.get(TVAService));
+    const sepWorking = (await calendar.classifyMonth(y, m)).days.filter((d: any) => d.isWorkingDay).map((d: any) => d.businessDate);
+    const cases: Array<[string, Record<string, any>]> = [
+      [sepWorking[0], { status: 'PRESENT', lateMinutes: 30, punchInAt: T(sepWorking[0], '04:30') }], // 10:00 IST: late
+      [sepWorking[1], { status: 'PRESENT', lateMinutes: 90, punchInAt: T(sepWorking[1], '05:30') }], // 11:00 IST, before 13:00: late
+      [sepWorking[2], { status: 'LATE', lateMinutes: 0, punchInAt: T(sepWorking[2], '04:05') }], // stored LATE, 0 minutes: on time
+      [sepWorking[3], { status: 'PRESENT', lateMinutes: 0, punchInAt: T(sepWorking[3], '04:05') }], // 09:35 IST: on time
+    ];
+    for (const [date, fields] of cases) await givenAttendance(h.prisma, E, date, fields);
+
+    const actor = seed.actors.admin;
+    const report = await reports.build(actor, { month: SEP });
+    const reportLate = report.dailyRows.filter((r) => r.userId === E && r.values.lateArrival === 'Yes').map((r) => String(r.values.date ?? r.businessDate ?? ''));
+    expect(reportLate).toHaveLength(2);
+    const tab = await hr.analytics(actor, { from: SEP, to: SEP });
+    const col = (key: string) => report.monthlySummaryRows.reduce((n, r) => n + (typeof r.values[key] === 'number' ? (r.values[key] as number) : 0), 0);
+    expect(tab.kpis.total.late).toBe(col('lateDays'));
+    expect(tab.kpis.total.late).toBe(2);
+    // On time % on the card is 1 - late / days in; E's four days in give 50%.
+    const e = report.monthlySummaryRows.find((r) => r.userId === E)!.values;
+    expect(e.lateDays).toBe(2);
+  });
+
+  // Staging check item 5 (owner, 7 Dec 2026): "monthly trend 100% Apr-Sep, then 2.7/0/0".
+  // Each month's trend point is built from that month's report rows, so it equals the report for
+  // that month. A month with no evaluated days has nothing counted (eligible 0): the chart shows a
+  // gap there, never 0%.
+  it('the trend has one point per month, each equal to that month\'s report; an empty month counts nothing', async () => {
+    const actor = seed.actors.admin;
+    const tab = await hr.analytics(actor, { from: '2026-08', to: '2026-10' });
+    expect(tab.trend.buckets).toHaveLength(3);
+    for (const [i, month] of ['2026-08', '2026-09', '2026-10'].entries()) {
+      const report = await reports.build(actor, { month });
+      const col = (key: string) => report.monthlySummaryRows.reduce((n, r) => n + (typeof r.values[key] === 'number' ? (r.values[key] as number) : 0), 0);
+      const agg = tab.trend.buckets[i].agg;
+      expect({ eligible: agg.eligible, halfDays: agg.halfDays, noShow: agg.noShow, late: agg.late, toCheck: agg.toCheck }).toEqual({
+        eligible: col('eligibleWorkingDays'),
+        halfDays: col('halfDays'),
+        noShow: col('absentDays'),
+        late: col('lateDays'),
+        toCheck: col('unresolvedDays'),
+      });
+      const single = await hr.analytics(actor, { from: month, to: month });
+      expect(agg).toEqual(single.kpis.total);
+    }
+    // October has no evaluated rows for anyone: nothing is counted, so there is no attendance % to plot.
+    expect(tab.trend.buckets[2].agg.eligible).toBe(0);
+    expect(tab.trend.buckets[2].agg.inDays).toBe(0);
+  });
+
   it('unpaid leave is approved unpaid leave only; a three-day-rule LWP is a no-show and is not counted twice', async () => {
     const actor = seed.actors.admin;
     const { register, report } = await both(actor);
