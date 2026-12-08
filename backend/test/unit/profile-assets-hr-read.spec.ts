@@ -18,7 +18,7 @@ describe('profile assets: who may read a person\'s assets', () => {
       assetAllocation: { findMany: jest.fn(async () => []) },
       assetRequest: { findMany: jest.fn(async () => []) },
     };
-    return { prisma, assets: new AssetsService(prisma) };
+    return { prisma, assets: new AssetsService(prisma, {} as any) }; // the company-date service (#288) is not used by these reads
   };
 
   it('lets HR (isHR flag on a non-admin role) read allocations and history', async () => {
