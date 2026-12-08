@@ -13,8 +13,8 @@ import { computeStory, registerRows, type AssetWorld } from '../../platform/hr-a
 
 const HR = { id: 'hr-1', name: 'Hema Testname', email: 'hr@example.test', departmentId: 'dept-hr', role: { name: 'ADMIN' } };
 const EMPLOYEE = { id: 'emp-1', name: 'Shalini', role: { name: 'EMPLOYEE' } };
-/** HR by the isHR flag, without an admin role. */
-const HR_STAFF = { id: 'hr-2', name: 'Harini Testname', isHR: true, role: { name: 'EMPLOYEE' } };
+/** HR staff on an ordinary role. Ticket code never reads the HR flag (hr-authority.spec enforces that), so it is left off. */
+const HR_STAFF = { id: 'hr-2', name: 'Harini Testname', role: { name: 'EMPLOYEE' } };
 
 function setup() {
   const prisma: any = {
@@ -606,7 +606,7 @@ describe('manager step (Block 7 item 8)', () => {
       await expect(service.managerDecision(MANAGER, 'nope', { decision: 'APPROVED' })).rejects.toBeInstanceOf(NotFoundException);
     });
 
-    it('403 for anyone but the stored manager or an admin: the requester, HR (isHR flag, not an admin role) and other managers; nothing written', async () => {
+    it('403 for anyone but the stored manager or an admin: the requester, HR staff on an ordinary role and other managers; nothing written', async () => {
       const { service, prisma } = withManager();
       prisma.assetRequest.findUnique.mockResolvedValue(waiting);
       for (const who of [EMPLOYEE, HR_STAFF, { id: 'mgr-2', role: { name: 'MANAGER' } }, {}]) {
