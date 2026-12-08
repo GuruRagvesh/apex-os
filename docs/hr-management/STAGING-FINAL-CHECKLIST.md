@@ -7,7 +7,7 @@ Use test accounts only (made-up names, `@integration.invalid` emails). Do not us
 ## 0. Before you start
 
 1. **The staging backend and frontend run the latest staging commit.** Redeploy if the final report says a redeploy is needed.
-2. **The staging database has every migration.** In the staging backend Render Shell, run `npx prisma migrate status`. Expected: "Database schema is up to date". Block 7 items 3b–9 added no migration.
+2. **The staging database has every migration.** In the staging backend Render Shell, run `npx prisma migrate status`. Expected: "Database schema is up to date". The newest HR migration is `20261208120000_asset_form_statuses` (form statuses, already applied on staging). #287 also brought `20261130120000_department_photo`, `20261202120000_notification_categories` and `20261203120000_leave_rejection_reason`; `migrate status` shows whether they are applied.
 3. **You have four test accounts:**
    - **Super admin**
    - **HR**: the HR flag on, not an admin
@@ -28,7 +28,7 @@ Use test accounts only (made-up names, `@integration.invalid` emails). Do not us
    - The sidebar shows **My assets** under self-service.
    - **Inventory Management** has left the sidebar. It retires only when both the main switch and Assets are on.
 4. Open the old Inventory address `/assets`. Expected: you are sent to **HR Management → Assets → Register**.
-5. Open `/asset-forms`. Expected: it still opens. It is a self-service page and is never redirected.
+5. Open `/asset-forms`. Expected since #287: HR and admins are sent to the forms list (`/assets?tab=forms`, which with Assets on lands on HR Management → Assets); employees are sent to Tickets. A single form, `/asset-forms/<id>`, still opens for its employee and HR.
 
 ## 2. Super admin
 
@@ -52,16 +52,19 @@ Use test accounts only (made-up names, `@integration.invalid` emails). Do not us
 | 3.5 | Requests → a **New item** request still waiting for the manager | Shows "Waiting for manager". Approve/Reject are locked with "Waiting for the manager (name) first". Waiting days are not red. |
 | 3.6 | The same request after the manager approved | HR can now approve. Then **Mark ready**, then **Handed over**. The tracker moves through Ready to collect → Done. |
 | 3.7 | Send an asset form to **two people at once** | Two forms with the same batch code. The forms list can filter by that batch. |
-| 3.8 | Open any asset form you issued → print area → **Save your signature** (draw, save), then **Replace your saved signature** | The new signature is live. The old one is kept as revoked, not deleted. |
+| 3.8 | Open any asset form you issued → print area → **Save your signature** (draw, save), then **Replace your saved signature** with **Upload an image** (PNG or JPG, up to 200 KB) | The new signature is live. The old one is kept as revoked, not deleted. A GIF or a file over 200 KB is refused before sending. |
 | 3.9 | Open a form the employee signed → **Print** | A4 on the letterhead of the item's entity, showing the employee's signature. HR's saved signature appears if chosen. |
 | 3.10 | Open a request with photos | Photos open only through Apex. The address is not public. |
+| 3.11 | A form still waiting for the employee → **Mark as printed** | Status "Printed · waiting for signatures" (amber). No more "fill in your form" reminders. Marking it again changes nothing. |
+| 3.12 | Upload the signed paper copy to that form → **Check the signed copy** → complete | Status goes "Signed copy uploaded" → Completed. If HR-picked assets are still held, completing is refused with a reason. |
+| 3.13 | Print a form | One A4 page per form, no blank pages, the letterhead of the item's entity (items from two entities share one combined header), signatures shown. |
 
 ## 4. Manager
 
 | # | Click | Expected |
 |---|---|---|
-| 4.1 | Notification "asset request waiting for you" after the employee raises **New item** | The notification arrives. |
-| 4.2 | My assets → **Waiting for you** | The employee's request is listed. |
+| 4.1 | Notification "… needs your approval" after the employee raises **New item**; click it | It opens **My assets → Waiting for you**. |
+| 4.2 | The sidebar's **My assets** item, then **Waiting for you** | The menu item shows the number waiting (blue, not red). The employee's request is listed. After you decide, the count drops; at zero no number shows, and the tab says "Nothing is waiting for your decision." |
 | 4.3 | **Not approve** with a note | The request ends as "Not approved by manager". The employee is told and sees the note. HR never gets it. |
 | 4.4 | A second request → **Approve** | The employee and HR are told. The tracker shows "Manager approved", with your name and the date. |
 | 4.5 | Try to decide a request where you are not the manager (use another manager's request id) | Refused (403). |
@@ -80,7 +83,7 @@ Use test accounts only (made-up names, `@integration.invalid` emails). Do not us
 | 5.7 | Raise **Give to a colleague** | Your manager approves first, then HR. The item moves to the colleague when it is handed over. |
 | 5.8 | **Cancel** a request while it is still Submitted, with a reason | It is cancelled. HR (and the manager, if waiting) is told. |
 | 5.9 | Open an asset form HR sent → sign with **Draw** → Submit | The form shows the signature method and date. HR sees the drawn signature. |
-| 5.10 | Another form → **Download form**, sign on paper, **Upload signed form** (PDF) | The upload is listed. The form shows "Uploaded copy". The same file again is refused as a duplicate. |
+| 5.10 | Another form → **Download form**, sign on paper, **Upload signed form** (PDF) | The upload is listed. The form shows "Signed copy uploaded" until HR checks it. The same file again is refused as a duplicate. |
 | 5.11 | Try to open another person's form address | Refused or not found. |
 
 ## 6. Allocation backfill (dry run, owner only)
