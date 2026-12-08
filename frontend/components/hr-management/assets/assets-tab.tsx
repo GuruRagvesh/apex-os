@@ -264,6 +264,7 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
             onType={(typeId) => { setFilters({ ...filters, typeId }); show('register'); }}
             onAttention={() => { setAttention(true); setRegView('asset'); show('register'); }}
             onDepartment={(departmentId) => setFilters({ ...filters, departmentId })}
+            onSent={(m) => void done(m)}
           />
         )}
 

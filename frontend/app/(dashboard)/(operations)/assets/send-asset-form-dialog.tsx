@@ -17,16 +17,23 @@ const NO_DEPARTMENT = '__none__';
  * and the person. The employee fills in everything else on the form itself.
  */
 /** Opened from an accepted asset ticket: the person is fixed, only the fitting purposes show, and the form is linked to the ticket. */
-export type SendFormPreset = { recipientId: string; recipientName: string; purposes: AssetFormPurpose[]; scope: AssetFormScope; assetRequestId: string };
+export type SendFormPreset = { recipientId: string; recipientName: string; purposes: AssetFormPurpose[]; scope: AssetFormScope; assetRequestId?: string };
 
-export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () => void; onSent: (form: AssetForm) => void; preset?: SendFormPreset }) {
-  const [purpose, setPurpose] = useState<AssetFormPurpose>(preset?.purposes[0] ?? 'ASSIGN');
-  const [scope, setScope] = useState<AssetFormScope>(preset?.scope ?? 'SINGLE');
+/**
+ * Opened with people already chosen (HR Assets: joiners who need kit, people with returns due):
+ * only the fitting purposes show, the people are listed ticked, and HR can untick any.
+ * One person sends one form; several send one form each under a batch code.
+ */
+export type SendFormPrefill = { purposes: AssetFormPurpose[]; people: Array<{ id: string; name: string }>; note?: string };
+
+export function SendAssetFormDialog({ onClose, onSent, preset, prefill }: { onClose: () => void; onSent: (form: AssetForm) => void; preset?: SendFormPreset; prefill?: SendFormPrefill }) {
+  const [purpose, setPurpose] = useState<AssetFormPurpose>(preset?.purposes[0] ?? prefill?.purposes[0] ?? 'ASSIGN');
+  const [scope, setScope] = useState<AssetFormScope>(preset?.scope ?? (prefill ? 'MULTIPLE' : 'SINGLE'));
   const [departmentId, setDepartmentId] = useState('');
   const [recipientId, setRecipientId] = useState(preset?.recipientId ?? '');
   // Several people at once (forms builder): one form each, sharing a batch code.
-  const [several, setSeveral] = useState(false);
-  const [chosen, setChosen] = useState<string[]>([]);
+  const [several, setSeveral] = useState(!!prefill && prefill.people.length > 1);
+  const [chosen, setChosen] = useState<string[]>(() => prefill?.people.map((person) => person.id) ?? []);
   const [error, setError] = useState('');
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -37,7 +44,7 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const recipientsQuery = useQuery({ queryKey: ['asset-form-recipients'], queryFn: () => r<Recipient[]>(api.get('/asset-forms/recipients')), staleTime: 5 * 60_000, enabled: !preset });
+  const recipientsQuery = useQuery({ queryKey: ['asset-form-recipients'], queryFn: () => r<Recipient[]>(api.get('/asset-forms/recipients')), staleTime: 5 * 60_000, enabled: !preset && !prefill });
   const recipients = useMemo(() => recipientsQuery.data ?? [], [recipientsQuery.data]);
   const departments = useMemo(() => {
     const map = new Map<string, string>();
@@ -48,7 +55,7 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
   const recipient = recipients.find((person) => person.id === recipientId);
 
   const send = useMutation({
-    mutationFn: () => r<AssetForm>(api.post('/asset-forms', { purpose, scope, recipientId, assetRequestId: preset?.assetRequestId })),
+    mutationFn: () => r<AssetForm>(api.post('/asset-forms', { purpose, scope, recipientId: prefill ? chosen[0] : recipientId, ...(preset?.assetRequestId && { assetRequestId: preset.assetRequestId }) })),
     onSuccess: (form) => {
       toast.success(form.emailSentAt
         ? `Form ${form.formCode} sent to ${form.recipientName}'s email and Apex notifications`
@@ -72,6 +79,11 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (prefill) {
+      if (!chosen.length) return setError('Tick at least one person.');
+      setError('');
+      return chosen.length > 1 ? sendBatch.mutate() : send.mutate();
+    }
     if (several) {
       if (!chosen.length) return setError('Choose the employees to send the form to.');
       setError('');
@@ -96,7 +108,7 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
             <fieldset>
               <legend className="apex-label mb-2">Form purpose</legend>
               <div className="grid gap-2 sm:grid-cols-2">
-                {([['ASSIGN', 'Assign assets', 'The employee records the assets they received.'], ['HANDOVER', 'Handover', 'The employee records the assets they give back.']] as const).filter(([value]) => !preset || preset.purposes.includes(value)).map(([value, title, hint]) => (
+                {([['ASSIGN', 'Assign assets', 'The employee records the assets they received.'], ['HANDOVER', 'Handover', 'The employee records the assets they give back.']] as const).filter(([value]) => (!preset || preset.purposes.includes(value)) && (!prefill || prefill.purposes.includes(value))).map(([value, title, hint]) => (
                   <label key={value} className={`flex cursor-pointer gap-3 rounded-control border p-3 ${purpose === value ? 'border-[var(--accent)] bg-[var(--accent-subtle)]' : 'border-[var(--border-primary)]'}`}>
                     <input type="radio" name="purpose" value={value} checked={purpose === value} onChange={() => setPurpose(value)} className="mt-0.5 h-4 w-4 shrink-0 self-start accent-[var(--accent)]" />
                     <span><span className="block text-sm font-medium text-[var(--text-primary)]">{title}</span><span className="block text-xs text-[var(--text-secondary)]">{hint}</span></span>
@@ -117,7 +129,7 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
               </div>
             </fieldset>
 
-            {!preset && (
+            {!preset && !prefill && (
               <fieldset>
                 <legend className="apex-label mb-2">Send to</legend>
                 <div className="inline-flex rounded-control border border-[var(--border-primary)] p-0.5" role="radiogroup">
@@ -133,6 +145,22 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
 
             {preset ? (
               <p className="text-sm text-[var(--text-secondary)]">To <span className="font-medium text-[var(--text-primary)]">{preset.recipientName}</span></p>
+            ) : prefill ? (
+              <fieldset className="rounded-control border border-[var(--border-primary)]">
+                <legend className="apex-label px-1">Send to</legend>
+                {prefill.note && <p className="px-3 pt-1 text-xs text-[var(--text-secondary)]">{prefill.note}</p>}
+                <ul className="max-h-56 overflow-y-auto">
+                  {prefill.people.map((person) => (
+                    <li key={person.id}>
+                      <label className="flex items-center gap-2 px-3 py-1.5 text-sm text-[var(--text-primary)]">
+                        <input type="checkbox" checked={chosen.includes(person.id)} onChange={() => toggle(person.id)} className="h-4 w-4 accent-[var(--accent)]" />
+                        <span className="min-w-0 truncate">{person.name}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+                <p className="px-3 pb-2 text-xs text-[var(--text-secondary)]">{chosen.length > 1 ? `${chosen.length} chosen. Each gets their own form; all share one batch code.` : chosen.length ? '1 chosen.' : 'Nobody ticked.'}</p>
+              </fieldset>
             ) : several ? (
             <div className="grid gap-3">
               <label className="grid gap-1.5 sm:max-w-xs">
@@ -201,7 +229,7 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
           <div className="flex flex-col-reverse gap-2 border-t border-[var(--border-subtle)] px-6 py-4 sm:flex-row sm:items-center sm:justify-end">
             <button type="button" onClick={onClose} className="apex-btn border border-[var(--accent)] bg-transparent text-[var(--accent-text)] hover:bg-[var(--accent-subtle)] rounded-control">Cancel</button>
             <button type="submit" disabled={pending} className="apex-btn apex-btn-primary inline-flex items-center justify-center gap-2 rounded-control disabled:opacity-50">
-              <Send size={14} /> {pending ? 'Sending…' : several ? `Send ${chosen.length || ''} forms`.replace('  ', ' ') : 'Send form'}
+              <Send size={14} /> {pending ? 'Sending…' : (prefill ? chosen.length > 1 : several) ? `Send ${chosen.length || ''} forms`.replace('  ', ' ') : 'Send form'}
             </button>
           </div>
         </form>

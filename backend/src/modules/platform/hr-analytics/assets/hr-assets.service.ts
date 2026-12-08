@@ -217,7 +217,7 @@ export class HrAssetsService {
         select: {
           id: true, assetCode: true, assetTypeId: true, brandModel: true, specification: true, modelNumber: true, ownership: true, vendorName: true,
           brand: true, model: true, serialNumber: true, specs: true, warrantyEndsOn: true, condition: true, entityName: true,
-          acquisitionDate: true, vendorReturnDate: true, purchaseCost: true, monthlyRent: true, status: true, chargerIncluded: true, notes: true, createdAt: true, updatedAt: true,
+          acquisitionDate: true, vendorReturnDate: true, rentRenewsOn: true, purchaseCost: true, monthlyRent: true, status: true, chargerIncluded: true, notes: true, createdAt: true, updatedAt: true,
           missingSince: true, lastSeenNote: true, retiredAt: true, retiredById: true, retiredReason: true,
           assetType: { select: { name: true } },
         },
@@ -280,6 +280,7 @@ export class HrAssetsService {
       vendor: a.vendorName,
       acquiredOn: day(a.acquisitionDate),
       vendorReturnOn: day(a.vendorReturnDate),
+      rentRenewsOn: day(a.rentRenewsOn),
       cost: money(a.purchaseCost),
       rent: money(a.monthlyRent),
       status: a.status,
@@ -309,9 +310,9 @@ export class HrAssetsService {
   private async repairs(assetId?: string): Promise<RepairIn[]> {
     const rows = await this.prisma.assetRepair.findMany({
       where: assetId ? { assetId } : undefined,
-      select: { id: true, assetId: true, reportedDate: true, completedDate: true, finalCost: true, estimatedCost: true, status: true },
+      select: { id: true, assetId: true, reportedDate: true, completedDate: true, expectedCompletionDate: true, finalCost: true, estimatedCost: true, status: true },
     });
-    return rows.map((r: any) => ({ id: r.id, assetId: r.assetId, reportedOn: day(r.reportedDate)!, completedOn: day(r.completedDate), cost: money(r.finalCost ?? r.estimatedCost), status: r.status }));
+    return rows.map((r: any) => ({ id: r.id, assetId: r.assetId, reportedOn: day(r.reportedDate)!, completedOn: day(r.completedDate), cost: money(r.finalCost ?? r.estimatedCost), status: r.status, expectedOn: day(r.expectedCompletionDate) }));
   }
 
   private async audit(entityId?: string): Promise<AuditIn[]> {

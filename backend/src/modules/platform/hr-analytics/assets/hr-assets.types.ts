@@ -161,6 +161,15 @@ export interface AssetsTabData {
   next30: {
     joiners: Array<{ id: string; name: string; department: string | null; joinsOn: string; items: number }>;
     leavers: Array<{ id: string; name: string; department: string | null; leavesOn: string; items: number }>;
+    /** Items due back: an open allocation's return date in the window (RETURN_DATE), or the holder's last working day (LEAVING). Earliest per item. */
+    returns: Array<{ assetId: string; code: string; type: string; person: PersonRef; dueOn: string; why: 'RETURN_DATE' | 'LEAVING' }>;
+    warranties: Array<{ assetId: string; code: string; type: string; endsOn: string }>;
+    /** Rent renewal dates written on items. */
+    renewals: Array<{ assetId: string; code: string; type: string; renewsOn: string }>;
+    /** Open repairs with an expected completion date in the window. */
+    backFromRepair: Array<{ assetId: string; code: string; type: string; expectedOn: string }>;
+    /** One point per day from today to today + 30. joiners = joiners holding nothing. */
+    days: Array<{ day: string; returns: number; joiners: number; warranties: number; renewals: number; repairs: number }>;
   };
   byType: TypeLine[];
   byDepartment: DepartmentLine[];

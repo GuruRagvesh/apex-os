@@ -70,6 +70,8 @@ export interface AssetIn {
   vendor: string | null;
   acquiredOn: string | null;
   vendorReturnOn: string | null;
+  /** Rent renewal date (yyyy-MM-dd); absent or null when not recorded. */
+  rentRenewsOn?: string | null;
   cost: number | null;
   rent: number | null;
   status: string;
@@ -121,6 +123,8 @@ export interface RepairIn {
   completedOn: string | null;
   cost: number | null;
   status: string;
+  /** Expected completion (yyyy-MM-dd); absent or null when not recorded. */
+  expectedOn?: string | null;
 }
 
 export interface RentIn {
@@ -488,6 +492,36 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
     .filter((p) => p.leavesOn && p.leavesOn >= today && p.leavesOn <= horizon && (heldBy.get(p.id) ?? 0) > 0 && depOk(p))
     .map((p) => ({ id: p.id, name: p.name, department: p.departmentName, leavesOn: p.leavesOn!, items: heldBy.get(p.id) ?? 0 }))
     .sort((a, b) => a.leavesOn.localeCompare(b.leavesOn));
+  const inWindow = (d: string | null | undefined): d is string => !!d && d >= today && d <= horizon;
+  const allocById = new Map(input.allocations.map((x) => [x.id, x]));
+  const due = new Map<string, AssetsTabData['next30']['returns'][number]>();
+  for (const r of rows) {
+    if (!r.holder || !r.allocationId || (r.state !== 'IN_USE' && r.state !== 'WITH_LEAVER')) continue;
+    const back = allocById.get(r.allocationId)?.toDate ?? null;
+    const leaves = r.holder.id ? people.get(r.holder.id)?.leavesOn ?? null : null;
+    const picks = [inWindow(back) ? { dueOn: back, why: 'RETURN_DATE' as const } : null, inWindow(leaves) ? { dueOn: leaves, why: 'LEAVING' as const } : null].filter((x) => x !== null);
+    const first = picks.sort((a, b) => a.dueOn.localeCompare(b.dueOn))[0];
+    if (first) due.set(r.id, { assetId: r.id, code: r.code, type: r.type, person: r.holder, ...first });
+  }
+  const byDay = <T,>(xs: T[], on: (x: T) => string) => xs.sort((a, b) => on(a).localeCompare(on(b)));
+  const returnsDue = byDay([...due.values()], (x) => x.dueOn);
+  const warranties = byDay(rows.filter((r) => inWindow(r.warrantyEndsOn)).map((r) => ({ assetId: r.id, code: r.code, type: r.type, endsOn: r.warrantyEndsOn! })), (x) => x.endsOn);
+  const renewals = byDay(rows.filter((r) => inWindow(assetById.get(r.id)?.rentRenewsOn)).map((r) => ({ assetId: r.id, code: r.code, type: r.type, renewsOn: assetById.get(r.id)!.rentRenewsOn! })), (x) => x.renewsOn);
+  const rowById = new Map(rows.map((r) => [r.id, r]));
+  const backSeen = new Set<string>();
+  const backFromRepair = byDay(openRepairs.filter((r) => r.assetId && inWindow(r.expectedOn) && !backSeen.has(r.assetId) && backSeen.add(r.assetId)).map((r) => { const row = rowById.get(r.assetId!)!; return { assetId: row.id, code: row.code, type: row.type, expectedOn: r.expectedOn! }; }), (x) => x.expectedOn);
+  const needKit = joiners.filter((j) => j.items === 0);
+  const days = Array.from({ length: 31 }, (_, i) => {
+    const d = addDaysTo(today, i);
+    return {
+      day: d,
+      returns: returnsDue.filter((x) => x.dueOn === d).length,
+      joiners: needKit.filter((x) => x.joinsOn === d).length,
+      warranties: warranties.filter((x) => x.endsOn === d).length,
+      renewals: renewals.filter((x) => x.renewsOn === d).length,
+      repairs: backFromRepair.filter((x) => x.expectedOn === d).length,
+    };
+  });
 
   // By type
   const typeLines = new Map<string, AssetsTabData['byType'][number]>();
@@ -725,7 +759,7 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
       },
       repairCost: { ...repairCost, bars: repairsByMonth.map((r) => ({ month: r.month, label: r.label, amount: r.cost })) },
     },
-    next30: { joiners, leavers },
+    next30: { joiners, leavers, returns: returnsDue, warranties, renewals, backFromRepair, days },
     byType,
     byDepartment,
     topHolders,

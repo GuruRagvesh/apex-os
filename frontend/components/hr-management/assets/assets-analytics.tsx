@@ -6,12 +6,12 @@
 // the existing tables cannot answer show "Needs the approved schema change".
 // Clicking a type filters the page; "View in register" opens the register.
 import { useState, type ReactNode } from 'react';
+import { SendAssetFormDialog, type SendFormPrefill } from '@/app/(dashboard)/(operations)/assets/send-asset-form-dialog';
 import type { AssetsTabData } from './assets-types';
 import { Chart } from '../people/people-charts';
 import { rangeLabel } from '../people/people-range';
 import { TipBody, useTip } from '../people/people-ui';
-import { Card, Cols, DASH, Empty, HBars, Lg, Locked, NeedsSchema, cx, inrShort } from './assets-ui';
-import { FORMS_LATER } from './assets-register';
+import { Card, Cols, DASH, Empty, HBars, Lg, NeedsSchema, cx, inrShort } from './assets-ui';
 
 const DMG = '#E07A7E';
 const AGE_COLORS = ['#BFE6D3', 'var(--s3)', 'var(--s2)', 'var(--s1)', '#0B2E22', '#C9D3CE'];
@@ -26,25 +26,57 @@ function Sec({ title, right }: { title: string; right: ReactNode }) {
 const Sub = ({ children }: { children: ReactNode }) => <span className={cx('sub')}>{children}</span>;
 const nothing = (h = 150) => <Empty text="No data for these filters" h={h} />;
 
-/** The design's "Next 30 days" strip: a dot per event on a 30-day line. */
+/** What "Next 30 days" plots, in legend order: [key in days, legend label, colour]. */
+export const NEXT30_SERIES = [
+  ['returns', 'Returns due', 'var(--s4)'],
+  ['joiners', 'Joiners need kit', 'var(--s2)'],
+  ['warranties', 'Warranties ending', 'var(--s3)'],
+  ['renewals', 'Rent renewals', '#A9B4AF'],
+  ['repairs', 'Back from repair', 'var(--s5)'],
+] as const;
+type Next30Key = (typeof NEXT30_SERIES)[number][0];
+
+/** The people a Next 30 days form goes to: joiners holding nothing (assign), holders with items due back (handover). Unmatched holders cannot get a form. */
+export function next30People(data: AssetsTabData) {
+  const joiners = data.next30.joiners.filter((j) => j.items === 0).map((j) => ({ id: j.id, name: j.name }));
+  const seen = new Map<string, string>();
+  for (const r of data.next30.returns ?? []) if (r.person.id && !seen.has(r.person.id)) seen.set(r.person.id, r.person.name);
+  const returners = [...seen.entries()].map(([id, name]) => ({ id, name }));
+  const unmatched = (data.next30.returns ?? []).filter((r) => !r.person.id).length;
+  return { joiners, returners, unmatched };
+}
+
+/** The design's "Next 30 days" strip, one stacked column per day from today to today + 30. */
 function Next30({ data }: { data: AssetsTabData }) {
   const tipProps = useTip();
-  const today = Date.parse(data.range.today);
-  const off = (d: string) => Math.round((Date.parse(d) - today) / 86400000);
-  const ev: Array<[number, string, string, string]> = [
-    ...data.next30.leavers.map((l) => [off(l.leavesOn), 'var(--s4)', `Return due · ${l.name}`, `${l.items} item${l.items === 1 ? '' : 's'} held`] as [number, string, string, string]),
-    ...data.next30.joiners.map((j) => [off(j.joinsOn), 'var(--s2)', `Joiner needs kit · ${j.name}`, `${j.items} item${j.items === 1 ? '' : 's'} now`] as [number, string, string, string]),
-  ].filter((e) => e[0] >= 0 && e[0] <= 30);
-  const label = (dd: number) => { const d = new Date(today + dd * 86400000); return `${String(d.getUTCDate()).padStart(2, '0')} ${MONTHS[d.getUTCMonth()]}`; };
+  const days = data.next30.days ?? [];
+  if (!days.some((d) => NEXT30_SERIES.some(([k]) => d[k as Next30Key]))) return <Empty text={days.length ? 'Nothing falls due in the next 30 days' : 'Not available from the server yet'} h={54} />;
+  const label = (iso: string) => `${iso.slice(8, 10)} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
+  const mx = Math.max(1, ...days.map((d) => NEXT30_SERIES.reduce((s, [k]) => s + d[k as Next30Key], 0)));
   return (
     <Chart label="Next 30 days">
       {(W0) => {
-        const W = Math.max(300, Math.round(W0 || 500)), pl = 10, pr = 10, H = 54;
+        const W = Math.max(300, Math.round(W0 || 500)), pl = 10, pr = 10, H = 74, base = 52, top = 6;
+        const slot = (W - pl - pr) / days.length;
+        const bw = Math.max(3, Math.min(14, slot - 3));
         return (
           <svg className={cx('c')} viewBox={`0 0 ${W} ${H}`}>
-            <line x1={pl} x2={W - pr} y1={30} y2={30} stroke="var(--line)" strokeWidth={2} strokeLinecap="round" />
-            {[0, 7, 14, 21, 28].map((dd) => <text key={dd} className={cx('ax')} x={pl + ((W - pl - pr) * dd) / 30} y={52} textAnchor={dd ? 'middle' : 'start'}>{dd ? label(dd) : 'Today'}</text>)}
-            {ev.map((e, i) => <circle key={i} cx={pl + ((W - pl - pr) * e[0]) / 30} cy={30} r={8} fill={e[1]} stroke="#fff" strokeWidth={2} {...tipProps(<TipBody label={`${label(e[0])} · ${e[2]}`} text={e[3]} />)} />)}
+            <line x1={pl} x2={W - pr} y1={base} y2={base} stroke="var(--line)" strokeWidth={1} />
+            {[0, 7, 14, 21, 28].filter((i) => days[i]).map((i) => <text key={i} className={cx('ax')} x={pl + slot * i + slot / 2} y={H - 6} textAnchor={i ? 'middle' : 'start'}>{i ? label(days[i].day) : 'Today'}</text>)}
+            {days.map((d, i) => {
+              let y = base;
+              const parts = NEXT30_SERIES.filter(([k]) => d[k as Next30Key]);
+              if (!parts.length) return null;
+              return (
+                <g key={d.day} data-day={d.day} {...tipProps(<TipBody label={label(d.day)} rows={parts.map(([k, name]) => [String(d[k as Next30Key]), name] as [string, string])} />)}>
+                  {parts.map(([k, , color]) => {
+                    const h = (d[k as Next30Key] / mx) * (base - top);
+                    y -= h;
+                    return <rect key={k} x={pl + slot * i + (slot - bw) / 2} y={y} width={bw} height={Math.max(2, h)} rx={2} fill={color} />;
+                  })}
+                </g>
+              );
+            })}
           </svg>
         );
       }}
@@ -99,8 +131,22 @@ function TypeBoxes({ rows, onPick }: { rows: Array<{ key: string; name: string; 
   );
 }
 
-export function AssetsAnalytics({ data, onType, onAttention, onDepartment }: { data: AssetsTabData; onType: (typeId: string) => void; onAttention: () => void; onDepartment: (id: string) => void }) {
+/** `onSent`: a form went out (the tab shows the toast and reloads). */
+export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSent }: { data: AssetsTabData; onType: (typeId: string) => void; onAttention: () => void; onDepartment: (id: string) => void; onSent?: (message: string) => void }) {
   const [perPerson, setPerPerson] = useState(false);
+  const [forms, setForms] = useState<SendFormPrefill | null>(null);
+  const due = next30People(data);
+  const n30 = data.next30;
+  const count = (xs: unknown[] | undefined) => (xs ? xs.length : null);
+  const legend: Record<Next30Key, number | null> = {
+    returns: count(n30.returns),
+    joiners: due.joiners.length,
+    warranties: count(n30.warranties),
+    renewals: count(n30.renewals),
+    repairs: count(n30.backFromRepair),
+  };
+  const joinerWhy = due.joiners.length ? undefined : 'No joiner without kit starts in the next 30 days';
+  const returnWhy = due.returners.length ? undefined : due.unmatched ? 'The holders with items due back are not matched to Apex people' : 'No returns due in the next 30 days';
   const rng = rangeLabel(data.range.fromMonth, data.range.toMonth);
   const k = data.kpis;
   const L = data.lifecycle;
@@ -125,18 +171,17 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment }: { d
         title="Next 30 days"
         right={(
           <div className={cx('upk')}>
-            <span className={cx('uk')}><i style={{ background: 'var(--s4)' }} /><b>{data.next30.leavers.length}</b>Returns due</span>
-            <span className={cx('uk')}><i style={{ background: 'var(--s2)' }} /><b>{data.next30.joiners.length}</b>Joiners need kit</span>
-            <span className={cx('uk')}><i style={{ background: 'var(--s3)' }} /><b>{DASH}</b>Warranties ending</span>
-            <span className={cx('uk')}><i style={{ background: '#A9B4AF' }} /><b>{DASH}</b>Rent renewals</span>
-            <span className={cx('uk')}><i style={{ background: 'var(--s5)' }} /><b>{DASH}</b>Back from repair</span>
-            <Locked label="Joiner forms" why={FORMS_LATER} />
-            <Locked label="Return form" why={FORMS_LATER} />
+            {NEXT30_SERIES.map(([k, name, color]) => <span key={k} className={cx('uk')}><i style={{ background: color }} /><b>{legend[k] ?? DASH}</b>{name}</span>)}
+            <button type="button" className={cx('afb', !!joinerWhy && 'locked')} disabled={!!joinerWhy} title={joinerWhy ?? 'Send an assign form to each joiner who needs kit'} aria-label={joinerWhy ? `Joiner forms (${joinerWhy})` : 'Joiner forms'}
+              onClick={() => setForms({ purposes: ['ASSIGN'], people: due.joiners, note: 'Joiners starting in the next 30 days who hold nothing yet.' })}>Joiner forms</button>
+            <button type="button" className={cx('afb', !!returnWhy && 'locked')} disabled={!!returnWhy} title={returnWhy ?? 'Send a handover form to each person with items due back'} aria-label={returnWhy ? `Return form (${returnWhy})` : 'Return form'}
+              onClick={() => setForms({ purposes: ['HANDOVER'], people: due.returners, note: `People with items due back in the next 30 days.${due.unmatched ? ` ${due.unmatched} item${due.unmatched === 1 ? ' is' : 's are'} held by someone not matched to Apex and cannot get a form.` : ''}` })}>Return form</button>
           </div>
         )}
       >
         <div className={cx('bd2')} style={{ paddingTop: 4, paddingBottom: 6 }}><Next30 data={data} /></div>
       </Card>
+      {forms && <SendAssetFormDialog prefill={forms} onClose={() => setForms(null)} onSent={(form) => { setForms(null); onSent?.(`Form ${form.formCode} sent to ${form.recipientName}`); }} />}
 
       <Sec title="Inventory" right="what we own · tap any type to filter the page" />
       <div className={cx('g2')}>
