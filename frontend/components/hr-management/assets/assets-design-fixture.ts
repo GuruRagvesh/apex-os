@@ -1428,7 +1428,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Vostro 3520",
+    "specs": {
+     "cpu": "i5 12th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2028-12-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as1",
@@ -1456,7 +1467,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "22MP410",
+    "specs": null,
+    "warrantyEndsOn": "2027-09-01",
+    "condition": "GOOD",
+    "entityName": null
    },
    {
     "id": "as2",
@@ -1484,7 +1502,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "A14",
+    "specs": null,
+    "warrantyEndsOn": "2026-08-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as3",
@@ -1512,7 +1537,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Airtel",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2027-08-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as4",
@@ -1540,7 +1572,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": true,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2026-11-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as5",
@@ -1568,7 +1607,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "ZBook 17 G4",
+    "specs": {
+     "cpu": "i7 7th gen",
+     "ramGb": "32",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2029-03-01",
+    "condition": "GOOD",
+    "entityName": null
    },
    {
     "id": "as6",
@@ -1596,7 +1646,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2024-08-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as7",
@@ -1624,7 +1681,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2025-01-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as8",
@@ -1652,7 +1716,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "ProBook 440 G8",
+    "specs": {
+     "cpu": "i5 11th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2028-08-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as9",
@@ -1680,7 +1755,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "LG",
+    "model": "22MP410",
+    "specs": null,
+    "warrantyEndsOn": "2028-07-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as10",
@@ -1708,7 +1790,17 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 3410",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8"
+    },
+    "warrantyEndsOn": "2026-01-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as11",
@@ -1736,7 +1828,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": true,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2027-06-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as12",
@@ -1764,7 +1863,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "EliteBook 840 G6",
+    "specs": {
+     "cpu": "i7 8th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2026-04-01",
+    "condition": "DAMAGED",
+    "entityName": "Company"
    },
    {
     "id": "as13",
@@ -1792,7 +1902,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Samsung",
+    "model": "A14",
+    "specs": null,
+    "warrantyEndsOn": "2026-10-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as14",
@@ -1820,7 +1937,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": null,
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as15",
@@ -1848,7 +1972,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2024-12-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as16",
@@ -1876,7 +2007,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "EliteBook 840 G6",
+    "specs": {
+     "cpu": "i7 8th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2025-08-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as17",
@@ -1904,7 +2046,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Samsung",
+    "model": "8X",
+    "specs": null,
+    "warrantyEndsOn": "2028-07-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as18",
@@ -1932,7 +2081,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2024-07-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as19",
@@ -1960,7 +2116,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2024-10-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as20",
@@ -1988,7 +2151,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 5490",
+    "specs": {
+     "cpu": "i5 8th gen",
+     "ramGb": "8",
+     "storageGb": "1 TB HDD"
+    },
+    "warrantyEndsOn": "2024-12-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as21",
@@ -2016,7 +2190,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "A14",
+    "specs": null,
+    "warrantyEndsOn": "2024-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as22",
@@ -2044,7 +2225,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2026-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as23",
@@ -2072,7 +2260,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2025-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as24",
@@ -2100,7 +2295,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Vostro 3520",
+    "specs": {
+     "cpu": "i5 12th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2028-05-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as25",
@@ -2128,7 +2334,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2027-06-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as26",
@@ -2156,7 +2369,17 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": true,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 5490",
+    "specs": {
+     "cpu": "i5 8th gen",
+     "ramGb": "8"
+    },
+    "warrantyEndsOn": "2025-03-01",
+    "condition": "DAMAGED",
+    "entityName": "Company"
    },
    {
     "id": "as27",
@@ -2184,7 +2407,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "22MP410",
+    "specs": null,
+    "warrantyEndsOn": "2028-02-01",
+    "condition": null,
+    "entityName": null
    },
    {
     "id": "as28",
@@ -2212,7 +2442,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 3410",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2027-07-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as29",
@@ -2240,7 +2481,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2026-05-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as30",
@@ -2268,7 +2516,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2027-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as31",
@@ -2296,7 +2551,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Lenovo",
+    "model": "ThinkPad E14 G4",
+    "specs": {
+     "cpu": "i5 12th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2028-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as32",
@@ -2324,7 +2590,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "LG",
+    "model": "P2422H 24\"",
+    "specs": null,
+    "warrantyEndsOn": "2028-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as33",
@@ -2352,7 +2625,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "A14",
+    "specs": null,
+    "warrantyEndsOn": null,
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as34",
@@ -2380,7 +2660,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2028-01-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as35",
@@ -2408,7 +2695,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2024-12-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as36",
@@ -2436,7 +2730,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "EliteBook 840 G6",
+    "specs": {
+     "cpu": "i7 8th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2025-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as37",
@@ -2464,7 +2769,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Lenovo",
+    "model": "IdeaPad 3",
+    "specs": {
+     "cpu": "i3 11th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2028-08-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as38",
@@ -2492,7 +2808,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "P2422H 24\"",
+    "specs": null,
+    "warrantyEndsOn": "2028-01-01",
+    "condition": "GOOD",
+    "entityName": null
    },
    {
     "id": "as39",
@@ -2520,7 +2843,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2027-05-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as40",
@@ -2548,7 +2878,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": true,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "EliteBook 840 G6",
+    "specs": {
+     "cpu": "i7 8th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2025-01-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as41",
@@ -2576,7 +2917,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Samsung",
+    "model": "8X",
+    "specs": null,
+    "warrantyEndsOn": "2028-07-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as42",
@@ -2604,7 +2952,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2028-02-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as43",
@@ -2632,7 +2987,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2026-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as44",
@@ -2660,7 +3022,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2027-08-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as45",
@@ -2688,7 +3057,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Lenovo",
+    "model": "IdeaPad 3",
+    "specs": {
+     "cpu": "i3 11th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2027-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as46",
@@ -2716,7 +3096,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "A14",
+    "specs": null,
+    "warrantyEndsOn": "2024-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as47",
@@ -2744,7 +3131,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2026-12-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as48",
@@ -2772,7 +3166,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "EliteBook 840 G6",
+    "specs": {
+     "cpu": "i7 8th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2025-06-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as49",
@@ -2800,7 +3205,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "A14",
+    "specs": null,
+    "warrantyEndsOn": "2026-05-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as50",
@@ -2828,7 +3240,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2026-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as51",
@@ -2856,7 +3275,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2026-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as52",
@@ -2884,7 +3310,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Lenovo",
+    "model": "ThinkPad E14 G4",
+    "specs": {
+     "cpu": "i5 12th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2029-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as53",
@@ -2912,7 +3349,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "LG",
+    "model": "22MP410",
+    "specs": null,
+    "warrantyEndsOn": "2028-05-01",
+    "condition": "GOOD",
+    "entityName": null
    },
    {
     "id": "as54",
@@ -2940,7 +3384,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2028-07-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as55",
@@ -2968,7 +3419,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": true,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "K120",
+    "specs": null,
+    "warrantyEndsOn": "2028-07-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as56",
@@ -2996,7 +3454,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 3410",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2027-08-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as57",
@@ -3024,7 +3493,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2027-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as58",
@@ -3052,7 +3528,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 5490",
+    "specs": {
+     "cpu": "i5 8th gen",
+     "ramGb": "8",
+     "storageGb": "1 TB HDD"
+    },
+    "warrantyEndsOn": "2025-01-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as59",
@@ -3080,7 +3567,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "22MP410",
+    "specs": null,
+    "warrantyEndsOn": "2028-05-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as60",
@@ -3108,7 +3602,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2025-02-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as61",
@@ -3136,7 +3637,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "EliteBook 840 G6",
+    "specs": {
+     "cpu": "i7 8th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": null,
+    "condition": "DAMAGED",
+    "entityName": "Company"
    },
    {
     "id": "as62",
@@ -3164,7 +3676,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2027-09-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as63",
@@ -3192,7 +3711,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "ProBook 440 G8",
+    "specs": {
+     "cpu": "i5 11th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2028-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as64",
@@ -3220,7 +3750,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "P2422H 24\"",
+    "specs": null,
+    "warrantyEndsOn": "2027-09-01",
+    "condition": "FAIR",
+    "entityName": null
    },
    {
     "id": "as65",
@@ -3248,7 +3785,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Samsung",
+    "model": "8X",
+    "specs": null,
+    "warrantyEndsOn": "2027-07-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as66",
@@ -3276,7 +3820,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2027-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as67",
@@ -3304,7 +3855,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Lenovo",
+    "model": "ThinkPad E14 G4",
+    "specs": {
+     "cpu": "i5 12th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2029-05-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as68",
@@ -3332,7 +3894,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2028-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as69",
@@ -3360,7 +3929,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2027-09-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as70",
@@ -3388,7 +3964,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "ZBook 17 G4",
+    "specs": {
+     "cpu": "i7 7th gen",
+     "ramGb": "32",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2028-03-01",
+    "condition": "GOOD",
+    "entityName": null
    },
    {
     "id": "as71",
@@ -3416,7 +4003,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Samsung",
+    "model": "8X",
+    "specs": null,
+    "warrantyEndsOn": "2027-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as72",
@@ -3444,7 +4038,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2028-01-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as73",
@@ -3472,7 +4073,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2026-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as74",
@@ -3500,7 +4108,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Lenovo",
+    "model": "IdeaPad 3",
+    "specs": {
+     "cpu": "i3 11th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2027-08-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as75",
@@ -3528,7 +4147,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "8X",
+    "specs": null,
+    "warrantyEndsOn": "2026-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as76",
@@ -3556,7 +4182,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Airtel",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2028-01-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as77",
@@ -3584,7 +4217,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 3410",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2027-08-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as78",
@@ -3612,7 +4256,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Samsung",
+    "model": "A14",
+    "specs": null,
+    "warrantyEndsOn": "2027-12-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as79",
@@ -3640,7 +4291,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Airtel",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2024-11-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as80",
@@ -3668,7 +4326,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2024-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as81",
@@ -3696,7 +4361,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Lenovo",
+    "model": "IdeaPad 3",
+    "specs": {
+     "cpu": "i3 11th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2028-02-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as82",
@@ -3724,7 +4400,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Samsung",
+    "model": "8X",
+    "specs": null,
+    "warrantyEndsOn": "2024-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as83",
@@ -3752,7 +4435,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2025-03-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as84",
@@ -3780,7 +4470,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2027-04-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as85",
@@ -3808,7 +4505,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2026-12-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as86",
@@ -3836,7 +4540,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "EliteBook 840 G6",
+    "specs": {
+     "cpu": "i7 8th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2024-08-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as87",
@@ -3864,7 +4579,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "LG",
+    "model": "22MP410",
+    "specs": null,
+    "warrantyEndsOn": "2027-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as88",
@@ -3892,7 +4614,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "EliteBook 840 G6",
+    "specs": {
+     "cpu": "i7 8th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2025-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as89",
@@ -3920,7 +4653,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2028-02-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as90",
@@ -3948,7 +4688,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Lenovo",
+    "model": "ThinkPad E14 G4",
+    "specs": {
+     "cpu": "i5 12th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2029-05-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as91",
@@ -3976,7 +4727,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "P2422H 24\"",
+    "specs": null,
+    "warrantyEndsOn": "2027-03-01",
+    "condition": "GOOD",
+    "entityName": null
    },
    {
     "id": "as92",
@@ -4004,7 +4762,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2026-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as93",
@@ -4032,7 +4797,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "ProBook 440 G8",
+    "specs": {
+     "cpu": "i5 11th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2028-05-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as94",
@@ -4060,7 +4836,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2027-04-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as95",
@@ -4088,7 +4871,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 3410",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2026-03-01",
+    "condition": "DAMAGED",
+    "entityName": "Company"
    },
    {
     "id": "as96",
@@ -4116,7 +4910,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "LG",
+    "model": "P2422H 24\"",
+    "specs": null,
+    "warrantyEndsOn": "2028-02-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as97",
@@ -4144,7 +4945,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "8X",
+    "specs": null,
+    "warrantyEndsOn": "2027-10-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as98",
@@ -4172,7 +4980,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Airtel",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2026-05-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as99",
@@ -4200,7 +5015,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2026-07-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as100",
@@ -4228,7 +5050,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "EliteBook 840 G6",
+    "specs": {
+     "cpu": "i7 8th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2025-06-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as101",
@@ -4256,7 +5089,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "8X",
+    "specs": null,
+    "warrantyEndsOn": "2028-05-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as102",
@@ -4284,7 +5124,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Airtel",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2026-12-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as103",
@@ -4312,7 +5159,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2027-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as104",
@@ -4340,7 +5194,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 3410",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2025-12-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as105",
@@ -4368,7 +5233,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "8X",
+    "specs": null,
+    "warrantyEndsOn": "2027-06-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as106",
@@ -4396,7 +5268,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2026-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as107",
@@ -4424,7 +5303,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Lenovo",
+    "model": "IdeaPad 3",
+    "specs": {
+     "cpu": "i3 11th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2027-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as108",
@@ -4452,7 +5342,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "8X",
+    "specs": null,
+    "warrantyEndsOn": "2028-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as109",
@@ -4480,7 +5377,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2026-04-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as110",
@@ -4508,7 +5412,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2028-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as111",
@@ -4536,7 +5447,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2026-07-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as112",
@@ -4564,7 +5482,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "EliteBook 840 G6",
+    "specs": {
+     "cpu": "i7 8th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2024-08-01",
+    "condition": "DAMAGED",
+    "entityName": "Company"
    },
    {
     "id": "as113",
@@ -4592,7 +5521,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "LG",
+    "model": "22MP410",
+    "specs": null,
+    "warrantyEndsOn": "2028-02-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as114",
@@ -4620,7 +5556,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2027-01-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as115",
@@ -4648,7 +5591,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 3410",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2026-02-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as116",
@@ -4676,7 +5630,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "A14",
+    "specs": null,
+    "warrantyEndsOn": "2026-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as117",
@@ -4704,7 +5665,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Airtel",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2026-08-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as118",
@@ -4732,7 +5700,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 5490",
+    "specs": {
+     "cpu": "i5 8th gen",
+     "ramGb": "8",
+     "storageGb": "1 TB HDD"
+    },
+    "warrantyEndsOn": "2025-03-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as119",
@@ -4760,7 +5739,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "22MP410",
+    "specs": null,
+    "warrantyEndsOn": "2027-07-01",
+    "condition": "FAIR",
+    "entityName": null
    },
    {
     "id": "as120",
@@ -4788,7 +5774,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2027-12-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as121",
@@ -4816,7 +5809,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Apple",
+    "model": "MacBook Air M1",
+    "specs": {
+     "cpu": "Apple M1",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2027-05-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as122",
@@ -4844,7 +5848,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "8X",
+    "specs": null,
+    "warrantyEndsOn": "2026-08-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as123",
@@ -4872,7 +5883,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2028-05-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as124",
@@ -4900,7 +5918,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2028-01-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as125",
@@ -4928,7 +5953,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2026-08-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as126",
@@ -4956,7 +5988,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Zotac",
+    "model": "Gaming PC i5-14600K",
+    "specs": {
+     "cpu": "i5 14th gen",
+     "ramGb": "32",
+     "storageGb": "954"
+    },
+    "warrantyEndsOn": "2029-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as127",
@@ -4984,7 +6027,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Zotac",
+    "model": "Gaming PC i5-14600K",
+    "specs": {
+     "cpu": "i5 14th gen",
+     "ramGb": "32",
+     "storageGb": "954"
+    },
+    "warrantyEndsOn": "2029-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as128",
@@ -5008,7 +6062,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Zotac",
+    "model": "Gaming PC i5-14600K",
+    "specs": {
+     "cpu": "i5 14th gen",
+     "ramGb": "32",
+     "storageGb": "954"
+    },
+    "warrantyEndsOn": "2029-07-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as129",
@@ -5036,7 +6101,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "OptiPlex 3080",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2025-07-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as130",
@@ -5064,7 +6140,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "OptiPlex 3080",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2025-07-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as131",
@@ -5092,7 +6179,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 3410",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2026-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as132",
@@ -5120,7 +6218,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Honor",
+    "model": "8X",
+    "specs": null,
+    "warrantyEndsOn": "2027-01-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as133",
@@ -5148,7 +6253,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2027-01-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as134",
@@ -5176,7 +6288,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "ZBook 17 G4",
+    "specs": {
+     "cpu": "i7 7th gen",
+     "ramGb": "32",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2028-02-01",
+    "condition": "FAIR",
+    "entityName": null
    },
    {
     "id": "as135",
@@ -5204,7 +6327,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "P2422H 24\"",
+    "specs": null,
+    "warrantyEndsOn": "2027-01-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as136",
@@ -5232,7 +6362,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 3410",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2027-07-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as137",
@@ -5260,7 +6401,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 3410",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2026-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as138",
@@ -5288,7 +6440,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": true,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "P2422H 24\"",
+    "specs": null,
+    "warrantyEndsOn": "2027-01-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as139",
@@ -5312,7 +6471,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "HP",
+    "model": "ProBook 440 G8",
+    "specs": {
+     "cpu": "i5 11th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2028-02-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as140",
@@ -5336,7 +6506,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Dell",
+    "model": "Latitude 3410",
+    "specs": {
+     "cpu": "i5 10th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2027-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as141",
@@ -5360,7 +6541,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Lenovo",
+    "model": "ThinkPad E14 G4",
+    "specs": {
+     "cpu": "i5 12th gen",
+     "ramGb": "16",
+     "storageGb": "512"
+    },
+    "warrantyEndsOn": "2028-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as142",
@@ -5384,7 +6576,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": true,
+    "brand": "Lenovo",
+    "model": "IdeaPad 3",
+    "specs": {
+     "cpu": "i3 11th gen",
+     "ramGb": "8",
+     "storageGb": "256"
+    },
+    "warrantyEndsOn": "2027-08-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as143",
@@ -5408,7 +6611,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "P2422H 24\"",
+    "specs": null,
+    "warrantyEndsOn": "2028-05-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as144",
@@ -5432,7 +6642,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "P2422H 24\"",
+    "specs": null,
+    "warrantyEndsOn": "2026-10-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as145",
@@ -5456,7 +6673,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "P2422H 24\"",
+    "specs": null,
+    "warrantyEndsOn": "2027-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as146",
@@ -5480,7 +6704,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "P2422H 24\"",
+    "specs": null,
+    "warrantyEndsOn": "2026-12-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as147",
@@ -5504,7 +6735,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "K120",
+    "specs": null,
+    "warrantyEndsOn": "2026-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as148",
@@ -5528,7 +6766,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "K120",
+    "specs": null,
+    "warrantyEndsOn": "2027-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as149",
@@ -5552,7 +6797,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "K120",
+    "specs": null,
+    "warrantyEndsOn": "2026-09-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as150",
@@ -5576,7 +6828,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "K120",
+    "specs": null,
+    "warrantyEndsOn": "2028-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as151",
@@ -5600,7 +6859,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "K120",
+    "specs": null,
+    "warrantyEndsOn": "2027-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as152",
@@ -5624,7 +6890,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "K120",
+    "specs": null,
+    "warrantyEndsOn": "2028-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as153",
@@ -5648,7 +6921,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "K120",
+    "specs": null,
+    "warrantyEndsOn": "2027-03-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as154",
@@ -5672,7 +6952,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Dell",
+    "model": "K120",
+    "specs": null,
+    "warrantyEndsOn": "2026-08-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as155",
@@ -5696,7 +6983,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2028-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as156",
@@ -5720,7 +7014,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2028-06-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as157",
@@ -5744,7 +7045,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2028-07-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as158",
@@ -5768,7 +7076,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2027-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as159",
@@ -5792,7 +7107,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2026-10-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as160",
@@ -5816,7 +7138,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2026-06-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as161",
@@ -5840,7 +7169,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2027-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as162",
@@ -5864,7 +7200,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Logitech",
+    "model": "B100",
+    "specs": null,
+    "warrantyEndsOn": "2028-04-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as163",
@@ -5888,7 +7231,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2026-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as164",
@@ -5912,7 +7262,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2027-07-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as165",
@@ -5936,7 +7293,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2027-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as166",
@@ -5960,7 +7324,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2027-07-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as167",
@@ -5984,7 +7355,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2026-05-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as168",
@@ -6008,7 +7386,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jabra",
+    "model": "Evolve 20",
+    "specs": null,
+    "warrantyEndsOn": "2026-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as169",
@@ -6032,7 +7417,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HDMI",
+    "model": "+ power set",
+    "specs": null,
+    "warrantyEndsOn": "2028-07-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as170",
@@ -6056,7 +7448,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Zeb",
+    "model": "HDMI + power set",
+    "specs": null,
+    "warrantyEndsOn": "2027-02-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as171",
@@ -6080,7 +7479,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Zeb",
+    "model": "HDMI + power set",
+    "specs": null,
+    "warrantyEndsOn": "2026-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as172",
@@ -6104,7 +7510,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Zotex",
+    "model": "HDMI + power set",
+    "specs": null,
+    "warrantyEndsOn": "2027-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as173",
@@ -6128,7 +7541,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HDMI",
+    "model": "+ power set",
+    "specs": null,
+    "warrantyEndsOn": "2027-10-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as174",
@@ -6152,7 +7572,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Zotex",
+    "model": "HDMI + power set",
+    "specs": null,
+    "warrantyEndsOn": "2026-07-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as175",
@@ -6176,7 +7603,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Zeb",
+    "model": "HDMI + power set",
+    "specs": null,
+    "warrantyEndsOn": "2026-07-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as176",
@@ -6200,7 +7634,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Zeb",
+    "model": "HDMI + power set",
+    "specs": null,
+    "warrantyEndsOn": "2028-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as177",
@@ -6224,7 +7665,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Zeb",
+    "model": "HDMI + power set",
+    "specs": null,
+    "warrantyEndsOn": "2027-11-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as178",
@@ -6248,7 +7696,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Zeb",
+    "model": "HDMI + power set",
+    "specs": null,
+    "warrantyEndsOn": "2028-03-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as179",
@@ -6272,7 +7727,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Zeb",
+    "model": "HDMI + power set",
+    "specs": null,
+    "warrantyEndsOn": "2027-03-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as180",
@@ -6296,7 +7758,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Zeb",
+    "model": "HDMI + power set",
+    "specs": null,
+    "warrantyEndsOn": "2026-07-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as181",
@@ -6320,7 +7789,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Zotex",
+    "model": "HDMI + power set",
+    "specs": null,
+    "warrantyEndsOn": "2026-10-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as182",
@@ -6344,7 +7820,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Zotex",
+    "model": "HDMI + power set",
+    "specs": null,
+    "warrantyEndsOn": "2026-08-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as183",
@@ -6368,7 +7851,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2028-04-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as184",
@@ -6392,7 +7882,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2027-12-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as185",
@@ -6416,7 +7913,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2026-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as186",
@@ -6440,7 +7944,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "HP",
+    "model": "65W USB-C",
+    "specs": null,
+    "warrantyEndsOn": "2027-06-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as187",
@@ -6464,7 +7975,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Samsung",
+    "model": "A14",
+    "specs": null,
+    "warrantyEndsOn": "2026-09-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as188",
@@ -6488,7 +8006,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Samsung",
+    "model": "A14",
+    "specs": null,
+    "warrantyEndsOn": "2026-05-01",
+    "condition": null,
+    "entityName": "Company"
    },
    {
     "id": "as189",
@@ -6512,7 +8037,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2027-10-01",
+    "condition": "FAIR",
+    "entityName": "Company"
    },
    {
     "id": "as190",
@@ -6536,7 +8068,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2027-02-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as191",
@@ -6560,7 +8099,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2028-02-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as192",
@@ -6584,7 +8130,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2028-01-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    },
    {
     "id": "as193",
@@ -6608,7 +8161,14 @@ export const ASSETS_DESIGN_FIXTURE = {
     "unclear": false,
     "attention": false,
     "chargerIncluded": false,
-    "notes": null
+    "notes": null,
+    "hasSpecs": false,
+    "brand": "Jio",
+    "model": "Postpaid ₹399",
+    "specs": null,
+    "warrantyEndsOn": "2028-04-01",
+    "condition": "GOOD",
+    "entityName": "Company"
    }
   ],
   "people": [
@@ -8286,52 +9846,62 @@ export const ASSETS_DESIGN_FIXTURE = {
    {
     "id": "type-Laptop",
     "label": "Laptop",
-    "codePrefix": "LAP"
+    "codePrefix": "LAP",
+    "hasSpecs": true
    },
    {
     "id": "type-Desktop PC",
     "label": "Desktop PC",
-    "codePrefix": "PC"
+    "codePrefix": "PC",
+    "hasSpecs": true
    },
    {
     "id": "type-Monitor",
     "label": "Monitor",
-    "codePrefix": "MON"
+    "codePrefix": "MON",
+    "hasSpecs": false
    },
    {
     "id": "type-Keyboard",
     "label": "Keyboard",
-    "codePrefix": "KB"
+    "codePrefix": "KB",
+    "hasSpecs": false
    },
    {
     "id": "type-Mouse",
     "label": "Mouse",
-    "codePrefix": "MS"
+    "codePrefix": "MS",
+    "hasSpecs": false
    },
    {
     "id": "type-Headset",
     "label": "Headset",
-    "codePrefix": "HS"
+    "codePrefix": "HS",
+    "hasSpecs": false
    },
    {
     "id": "type-Cables",
     "label": "Cables",
-    "codePrefix": "CB"
+    "codePrefix": "CB",
+    "hasSpecs": false
    },
    {
     "id": "type-Charger",
     "label": "Charger",
-    "codePrefix": "CH"
+    "codePrefix": "CH",
+    "hasSpecs": false
    },
    {
     "id": "type-Mobile",
     "label": "Mobile",
-    "codePrefix": "MOB"
+    "codePrefix": "MOB",
+    "hasSpecs": false
    },
    {
     "id": "type-SIM",
     "label": "SIM",
-    "codePrefix": "SIM"
+    "codePrefix": "SIM",
+    "hasSpecs": false
    }
   ]
  },
