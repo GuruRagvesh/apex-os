@@ -41,7 +41,7 @@ const RESULT: RegisterResult = {
   employees: [
     {
       userId: 'u1',
-      name: 'Ajay Singh',
+      name: 'Anil Sampleson',
       daysPresent: 21,
       daysAbsent: 1,
       halfDays: 1,

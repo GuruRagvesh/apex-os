@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { BackButton } from "@apex/shared-ui";
 import { Lead, Activity } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import ActivityTab from "./ActivityTab";
@@ -101,9 +102,7 @@ export default function LeadTabs({ lead, onUpdate, onBack }: { lead: Lead, onUpd
             </button>
           </div>
         </div>
-        <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={onBack}>
-          &larr; Back
-        </button>
+        <BackButton to="Leads" onClick={onBack} />
       </div>
 
       {/* The tab's own scroll region (keyed by tab, so a newly opened tab starts at its top). Focusable for keyboard scrolling. */}

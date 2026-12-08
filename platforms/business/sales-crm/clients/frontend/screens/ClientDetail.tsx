@@ -1,10 +1,11 @@
 "use client";
 
+import { BackButton } from "@apex/shared-ui";
 import { useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, BriefcaseBusiness, Cpu, ExternalLink, Home, Link as LinkIcon, Mail, MapPin, Pencil, Phone, Plus, UserRound } from "lucide-react";
+import { BriefcaseBusiness, Cpu, ExternalLink, Home, Link as LinkIcon, Mail, MapPin, Pencil, Phone, Plus, UserRound } from "lucide-react";
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, NotFoundPanel, classifyCrmError, useAuth, type ClientDetail as ClientDetailData, type ClientFollowup } from "@apex/sales-crm-shared";
 import { salesCrmClientsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { NewRequirementDialog } from "@apex/sales-crm-requirements";
@@ -66,7 +67,7 @@ function ClientDetailContent({ userId, id }: { userId: string; id: string }) {
 
   if (!canView) return <div className={styles["clients-page"]}><ForbiddenPanel title="Clients are not part of your Sales CRM access" message="Ask your manager or an administrator if you need to see client accounts." /></div>;
 
-  const back = <Link className={styles["clients-link"]} href="/sales-crm/clients"><ArrowLeft size={14} aria-hidden="true" /> Back to clients</Link>;
+  const back = <BackButton to="clients" href="/sales-crm/clients" />;
   if (query.isPending) return <div className={styles["clients-page"]}>{back}<LoadingSkeleton rows={8} label="Loading client" /></div>;
   if (query.isError) {
     const failure = classifyCrmError(query.error);

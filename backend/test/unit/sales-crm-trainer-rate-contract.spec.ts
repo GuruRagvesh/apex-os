@@ -64,7 +64,7 @@ describe('Trainers: list and detail carry canViewRate', () => {
   it('create and update responses (the same view) carry it too', async () => {
     const ctx = buildTrainers({ trainer: trainerRow({ dailyRate: null }) });
     const creator = crmUser('owner1', { actions: ['trainers.view', 'trainers.manage'] });
-    const created: any = await ctx.service.create({ fullName: 'Meera Nair', email: 'meera@trainers.test', phone: '+91 90000 00020', technologies: ['Python'] } as any, creator);
+    const created: any = await ctx.service.create({ fullName: 'Meera Nova', email: 'meera@trainers.test', phone: '+91 90000 00020', technologies: ['Python'] } as any, creator);
     expect(created.canViewRate).toBe(true); // the creator owns the new trainer
   });
 

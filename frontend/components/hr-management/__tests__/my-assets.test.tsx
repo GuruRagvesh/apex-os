@@ -5,7 +5,8 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn() }, unwrap: (p: unknown) => p }));
 jest.mock('@apex/core-identity', () => ({ useAuthStore: () => ({ user: null, hasHydrated: false }) }));
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { IN_REPAIR_NOTE, MyAssetsView, NO_FORM_NOTE, SIGN_NOTE, ticketBody, toMyReqs, trackerSteps, typeName, type MyAssetsData, type MyReq } from '../assets/my-assets';
+import { chooseOption, selectedLabel } from '@/__tests__/helpers/select-helpers';
+import { IN_REPAIR_NOTE, initialMyAssetsTab, MyAssetsView, NO_FORM_NOTE, SIGN_NOTE, ticketBody, toMyReqs, trackerSteps, typeName, type MyAssetsData, type MyReq } from '../assets/my-assets';
 
 const DATA: MyAssetsData = {
   me: { name: 'Asha Test', designation: 'Trainer', department: 'Ops', employeeCode: 'E-1', manager: null },
@@ -69,7 +70,8 @@ describe('My assets page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Changing teams' }));
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Give to'), { target: { value: 'u-9' } });
+    chooseOption('Give to', 'Person One · Sales');
+    expect(selectedLabel('Give to')).toBe('Person One · Sales');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByText('Person One · Sales')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
@@ -364,6 +366,18 @@ describe('manager step on My assets (Block 7 item 8)', () => {
     expect(onManagerDecide).toHaveBeenCalledWith('rq-1', 'REJECTED', 'Use the spare');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Approve TKT-11' })); });
     expect(onManagerDecide).toHaveBeenLastCalledWith('rq-1', 'APPROVED', 'Use the spare');
+  });
+  it('the manager notification link ?tab=waiting opens Waiting for you, even when it is already empty', () => {
+    window.history.pushState({}, '', '/my-assets?tab=waiting');
+    try {
+      expect(initialMyAssetsTab()).toBe('mgr');
+      render(<MyAssetsView data={DATA} onSend={jest.fn()} />);
+      expect(screen.getByRole('button', { name: /Waiting for you/ })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByText('Nothing is waiting for your decision.')).toBeInTheDocument();
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+    expect(initialMyAssetsTab()).toBe('raise');
   });
   it('the toast says where the request went first', async () => {
     const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-9', nextStep: 'MANAGER' });

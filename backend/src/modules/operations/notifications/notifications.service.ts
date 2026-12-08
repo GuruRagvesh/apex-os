@@ -2,6 +2,7 @@
 import { PrismaService } from '../../../prisma/prisma.service';
 import { NotificationType } from '@prisma/client';
 import { PushNotificationService } from './push-notification.service';
+import { classifyNotification } from './notification-classifier';
 import { NOTIFICATION_VISIBILITY_FILTERS, NotificationVisibilityFilter } from './notification-visibility.port';
 
 const SALES_CRM_ENTITY_TYPE = 'sales_crm';
@@ -35,7 +36,8 @@ export class NotificationsService {
   async findByUser(userId: string, onlyUnread = false) {
     const where = { userId, ...(onlyUnread ? { isRead: false } : {}) };
     if (!this.visibilityFilters?.length) {
-      return this.prisma.notification.findMany({ where, orderBy: { createdAt: 'desc' }, take: LIST_PAGE });
+      const rows = await this.prisma.notification.findMany({ where, orderBy: { createdAt: 'desc' }, take: LIST_PAGE });
+      return rows.map((row) => ({ ...row, category: classifyNotification(row) }));
     }
     // WP-20 S3: hidden rows are dropped, then the page is refilled (bounded) so one hidden row does not shorten the list.
     const visible: any[] = [];
@@ -45,7 +47,8 @@ export class NotificationsService {
       for (const row of rows) if (!hidden.has(row.id) && visible.length < LIST_PAGE) visible.push(row);
       if (rows.length < LIST_PAGE) break;
     }
-    return visible;
+    // Old rows predate the category column: re-evaluate them so history is useful.
+    return visible.map((row) => ({ ...row, category: classifyNotification(row) }));
   }
 
   async markRead(id: string, userId: string) {

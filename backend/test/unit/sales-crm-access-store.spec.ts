@@ -43,9 +43,9 @@ const me = (u: EntitlementUserInput) => ({
   salesCrm: publicEntitlement(evaluateSalesCrmEntitlement(u, null, { managedDepartmentIds: [], ledTeamIds: [] }, NOW)),
 });
 
-const SUBRAT = person('subrat', { roleName: 'SUPER_ADMIN' });
+const SUDHIR = person('sudhir', { roleName: 'SUPER_ADMIN' });
 const ADMIN = person('admin', { roleName: 'ADMIN' });
-const KRUNAL = person('krunal', { roleName: 'MANAGER' }); // Corporate Training default is off, no grant
+const KUNAL = person('kunal', { roleName: 'MANAGER' }); // Corporate Training default is off, no grant
 const EMPLOYEE = person('emp');
 
 const user = (u: EntitlementUserInput) => ({ id: u.id, email: `${u.id}@example.test`, name: u.id, role: { id: u.roleName, name: u.roleName, level: 1 } });
@@ -76,11 +76,11 @@ beforeEach(() => {
 
 describe('Workspace menu follows the backend entitlement', () => {
   it('1. an active SUPER_ADMIN gets role access from the backend and sees Sales CRM', async () => {
-    answerFor(SUBRAT);
-    signIn(SUBRAT);
-    const e = await store().refresh('subrat');
+    answerFor(SUDHIR);
+    signIn(SUDHIR);
+    const e = await store().refresh('sudhir');
     expect(e).toMatchObject({ hasWorkspaceAccess: true, accessSource: 'ROLE' });
-    expect(menu('subrat')).toBe(true);
+    expect(menu('sudhir')).toBe(true);
   });
 
   it('2. an active ADMIN gets role access and sees Sales CRM', async () => {
@@ -90,33 +90,33 @@ describe('Workspace menu follows the backend entitlement', () => {
     expect(menu('admin')).toBe(true);
   });
 
-  it('3. a person without access does not see it (Krunal: department default off, no grant)', async () => {
-    answerFor(KRUNAL);
-    signIn(KRUNAL);
-    const e = await store().refresh('krunal');
+  it('3. a person without access does not see it (Kunal: department default off, no grant)', async () => {
+    answerFor(KUNAL);
+    signIn(KUNAL);
+    const e = await store().refresh('kunal');
     expect(e?.hasWorkspaceAccess).toBe(false);
-    expect(menu('krunal')).toBe(false);
+    expect(menu('kunal')).toBe(false);
   });
 
   it('12. department defaults being off does not affect ADMIN or SUPER_ADMIN role access', () => {
-    for (const u of [SUBRAT, ADMIN]) {
+    for (const u of [SUDHIR, ADMIN]) {
       expect(me({ ...u, crmMember: true, departmentDefaultAccess: false }).salesCrm).toMatchObject({ hasWorkspaceAccess: true, accessSource: 'ROLE' });
       expect(me({ ...u, departmentId: null as any }).salesCrm.hasWorkspaceAccess).toBe(true);
     }
     // An inactive Super Admin still gets nothing: the role is not a bypass.
-    expect(me({ ...SUBRAT, isActive: false }).salesCrm.hasWorkspaceAccess).toBe(false);
+    expect(me({ ...SUDHIR, isActive: false }).salesCrm.hasWorkspaceAccess).toBe(false);
   });
 
   it('nothing shows while loading, after an error, or for nobody signed in', async () => {
     const pending = deferred<any>();
     get.mockReturnValue(pending.promise);
-    signIn(SUBRAT);
-    const r = store().refresh('subrat');
+    signIn(SUDHIR);
+    const r = store().refresh('sudhir');
     expect(store().state).toBe('loading');
-    expect(menu('subrat')).toBe(false);
-    pending.resolve(me(SUBRAT));
+    expect(menu('sudhir')).toBe(false);
+    pending.resolve(me(SUDHIR));
     await r;
-    expect(menu('subrat')).toBe(true);
+    expect(menu('sudhir')).toBe(true);
     expect(menu(null)).toBe(false);
     expect(menu(undefined)).toBe(false);
   });
@@ -124,21 +124,21 @@ describe('Workspace menu follows the backend entitlement', () => {
 
 describe('Switching accounts', () => {
   it('4. employee → SUPER_ADMIN loads the Super Admin entitlement', async () => {
-    answerFor(EMPLOYEE, SUBRAT);
+    answerFor(EMPLOYEE, SUDHIR);
     signIn(EMPLOYEE);
     await store().refresh('emp');
     expect(menu('emp')).toBe(false);
     useAuthStore.getState().logout();
-    signIn(SUBRAT);
-    await store().refresh('subrat');
-    expect(menu('subrat')).toBe(true);
+    signIn(SUDHIR);
+    await store().refresh('sudhir');
+    expect(menu('sudhir')).toBe(true);
   });
 
   it('5. SUPER_ADMIN → employee removes Sales CRM at once, before the new answer arrives', async () => {
-    answerFor(SUBRAT);
-    signIn(SUBRAT);
-    await store().refresh('subrat');
-    expect(menu('subrat')).toBe(true);
+    answerFor(SUDHIR);
+    signIn(SUDHIR);
+    await store().refresh('sudhir');
+    expect(menu('sudhir')).toBe(true);
     useAuthStore.getState().logout();
     expect(store().entitlement).toBeNull();
     const pending = deferred<any>();
@@ -152,9 +152,9 @@ describe('Switching accounts', () => {
   });
 
   it('signing in as someone else without logging out also clears the previous account', async () => {
-    answerFor(SUBRAT);
-    signIn(SUBRAT);
-    await store().refresh('subrat');
+    answerFor(SUDHIR);
+    signIn(SUDHIR);
+    await store().refresh('sudhir');
     signIn(EMPLOYEE);
     expect(store().userId).toBeNull();
     expect(store().entitlement).toBeNull();
@@ -165,10 +165,10 @@ describe('Switching accounts', () => {
     const a = deferred<any>();
     const b = deferred<any>();
     get.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
-    const ra = store().refresh('subrat');
+    const ra = store().refresh('sudhir');
     const rb = store().refresh('emp');
     expect(get).toHaveBeenCalledTimes(2); // B did not reuse A's request
-    a.resolve(me(SUBRAT)); // A answers first, late
+    a.resolve(me(SUDHIR)); // A answers first, late
     expect(await ra).toBeNull();
     expect(store().userId).toBe('emp');
     expect(store().entitlement).toBeNull();
@@ -182,108 +182,108 @@ describe('Switching accounts', () => {
   it('7. a late answer for a signed-out account cannot bring back Sales CRM', async () => {
     const late = deferred<any>();
     get.mockReturnValue(late.promise);
-    signIn(SUBRAT);
-    const r = store().refresh('subrat');
+    signIn(SUDHIR);
+    const r = store().refresh('sudhir');
     useAuthStore.getState().logout();
-    late.resolve(me(SUBRAT));
+    late.resolve(me(SUDHIR));
     expect(await r).toBeNull();
     expect(store()).toMatchObject({ entitlement: null, userId: null, state: 'idle' });
-    expect(menu('subrat')).toBe(false);
+    expect(menu('sudhir')).toBe(false);
   });
 
   it('7b. the same late answer cannot land after signing back in either; the new sign-in reads again', async () => {
     const late = deferred<any>();
     get.mockReturnValueOnce(late.promise);
-    signIn(SUBRAT);
-    const old = store().refresh('subrat');
+    signIn(SUDHIR);
+    const old = store().refresh('sudhir');
     useAuthStore.getState().logout();
-    signIn(SUBRAT);
+    signIn(SUDHIR);
     const fresh = deferred<any>();
     get.mockReturnValueOnce(fresh.promise);
-    const now = store().refresh('subrat');
+    const now = store().refresh('sudhir');
     expect(get).toHaveBeenCalledTimes(2);
-    late.resolve({ ...me(SUBRAT), salesCrm: { ...me(SUBRAT).salesCrm, hasWorkspaceAccess: false } });
+    late.resolve({ ...me(SUDHIR), salesCrm: { ...me(SUDHIR).salesCrm, hasWorkspaceAccess: false } });
     await old;
     expect(store().state).toBe('loading'); // the old generation's answer was dropped
-    fresh.resolve(me(SUBRAT));
+    fresh.resolve(me(SUDHIR));
     await now;
-    expect(menu('subrat')).toBe(true);
+    expect(menu('sudhir')).toBe(true);
   });
 });
 
 describe('Sign-in and sign-out boundaries', () => {
   it('8. logout clears the entitlement, user, loading state and the read in flight', async () => {
-    answerFor(SUBRAT);
-    signIn(SUBRAT);
-    await store().refresh('subrat');
+    answerFor(SUDHIR);
+    signIn(SUDHIR);
+    await store().refresh('sudhir');
     const pending = deferred<any>();
     get.mockReturnValue(pending.promise);
     store().setNotice('x');
     // A re-check is in flight when the person logs out.
-    const r = store().refresh('subrat');
+    const r = store().refresh('sudhir');
     useAuthStore.getState().logout();
     expect(store()).toMatchObject({ entitlement: null, userId: null, state: 'idle', notice: null });
-    pending.resolve(me(SUBRAT));
+    pending.resolve(me(SUDHIR));
     await r;
     expect(store().entitlement).toBeNull();
     // The cleared read is not reused: the next refresh makes a new request.
     get.mockReset();
-    answerFor(SUBRAT);
-    signIn(SUBRAT);
-    await store().refresh('subrat');
+    answerFor(SUDHIR);
+    signIn(SUDHIR);
+    await store().refresh('sudhir');
     expect(get).toHaveBeenCalledTimes(1);
   });
 
   it('9. signing in again as the same person reads the entitlement afresh', async () => {
-    answerFor(SUBRAT);
-    signIn(SUBRAT);
-    await store().refresh('subrat');
+    answerFor(SUDHIR);
+    signIn(SUDHIR);
+    await store().refresh('sudhir');
     useAuthStore.getState().logout();
-    signIn(SUBRAT);
-    expect(menu('subrat')).toBe(false);
-    await store().refresh('subrat');
+    signIn(SUDHIR);
+    expect(menu('sudhir')).toBe(false);
+    await store().refresh('sudhir');
     expect(get).toHaveBeenCalledTimes(2);
-    expect(menu('subrat')).toBe(true);
+    expect(menu('sudhir')).toBe(true);
   });
 
   it('a password change (same account signing in again) keeps the current answer', async () => {
-    answerFor(SUBRAT);
-    signIn(SUBRAT);
-    await store().refresh('subrat');
-    signIn(SUBRAT);
-    expect(menu('subrat')).toBe(true);
+    answerFor(SUDHIR);
+    signIn(SUDHIR);
+    await store().refresh('sudhir');
+    signIn(SUDHIR);
+    expect(menu('sudhir')).toBe(true);
   });
 
   it('10. an /auth/me error fails closed', async () => {
     get.mockRejectedValue(new Error('network down'));
-    signIn(SUBRAT);
-    expect(await store().refresh('subrat')).toBeNull();
+    signIn(SUDHIR);
+    expect(await store().refresh('sudhir')).toBeNull();
     expect(store()).toMatchObject({ entitlement: null, state: 'error' });
-    expect(menu('subrat')).toBe(false);
+    expect(menu('sudhir')).toBe(false);
   });
 
   it('10b. an error after access was shown removes it', async () => {
-    answerFor(SUBRAT);
-    signIn(SUBRAT);
-    await store().refresh('subrat');
+    answerFor(SUDHIR);
+    signIn(SUDHIR);
+    await store().refresh('sudhir');
     get.mockRejectedValue(new Error('403'));
-    await store().refresh('subrat');
-    expect(menu('subrat')).toBe(false);
+    await store().refresh('sudhir');
+    expect(menu('sudhir')).toBe(false);
   });
 
   it('11. an answer for a different user than the one asked about is discarded', async () => {
-    get.mockResolvedValue(me(SUBRAT)); // e.g. another tab switched the token
+    get.mockResolvedValue(me(SUDHIR)); // e.g. another tab switched the token
     signIn(EMPLOYEE);
     expect(await store().refresh('emp')).toBeNull();
     expect(store()).toMatchObject({ entitlement: null, userId: 'emp', state: 'error' });
     expect(menu('emp')).toBe(false);
-    expect(menu('subrat')).toBe(false);
+    expect(menu('sudhir')).toBe(false);
   });
 
   it('refreshing for no one clears the store', async () => {
-    answerFor(SUBRAT);
-    signIn(SUBRAT);
-    await store().refresh('subrat');
+    answerFor(SUDHIR);
+    signIn(SUDHIR);
+    await store().refresh('sudhir');
     expect(await store().refresh(undefined)).toBeNull();
     expect(store()).toMatchObject({ entitlement: null, userId: null, state: 'idle' });
   });

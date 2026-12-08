@@ -2,15 +2,15 @@
  * Links imported asset assignments to the Apex account of the person who holds
  * them, so Inventory, profiles and the History rule stop guessing from names.
  *
- * The asset workbook only carried a name ("Aniket Dattatray Phapale"). This
+ * The asset workbook only carried a name ("Asha Rani Testname"). This
  * script stores the account's id in AssetAllocation.employeeId when the name
  * is a SURE match:
  *   - the same full name (display or legal name; text in brackets ignored), or
- *   - the same first and last name ("Aniket Dattatray Phapale" = "Aniket Phapale").
+ *   - the same first and last name ("Asha Rani Testname" = "Asha Testname").
  * When one person has two accounts, the ADMIN / SUPER_ADMIN one wins; a
  * manager login never takes the link. Anything still ambiguous is skipped.
  *
- * Near matches ("Sumedh Sadapal" vs "Sumedh Sadaphal") are only listed. HR
+ * Near matches ("Suresh Demopal" vs "Suresh Demophal") are only listed. HR
  * confirms them and they are linked with --link "Sheet name=email".
  *
  * Dry run by default; nothing is written without --apply. Rows that already
@@ -18,7 +18,7 @@
  *
  *   npx ts-node --transpile-only scripts/link-asset-holders.ts
  *   npx ts-node --transpile-only scripts/link-asset-holders.ts --apply
- *   npx ts-node --transpile-only scripts/link-asset-holders.ts --apply --link "Sumedh Sadapal=sumedh@x.com"
+ *   npx ts-node --transpile-only scripts/link-asset-holders.ts --apply --link "Suresh Demopal=suresh@integration.invalid"
  */
 
 import { PrismaClient } from '@prisma/client';

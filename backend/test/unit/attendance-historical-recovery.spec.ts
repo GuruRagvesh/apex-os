@@ -348,7 +348,7 @@ describe('H10 the existing payroll aggregation consumes a recovered day', () => 
     const d = b.dailyAttendance!;
     return { userId: 'u-24', date: d.date, status: d.status, evaluationState: d.evaluationState, punchInAt: d.punchInAt, punchOutAt: d.punchOutAt, punchInSource: null, punchOutSource: null, workedMinutes: d.workedMinutes, breakMinutes: d.breakMinutes, lateMinutes: d.lateMinutes, leaveDeducted: d.leaveDeducted, lwpDeducted: d.lwpDeducted, leaveType: null, exceptionFlags: d.exceptionFlags, regularizationId: d.lastRegularizationId, viaManualRecovery: false, sessionSpanMinutes: null };
   };
-  const meta = { id: 'u-24', employeeId: 'OWN0024', name: 'Charu Kadam', department: 'Sales' };
+  const meta = { id: 'u-24', employeeId: 'OWN0024', name: 'Chanda Fakename', department: 'Sales' };
 
   it('presence, punches, hours and present-count come out of the unchanged aggregation', () => {
     const f = factsOf(day());

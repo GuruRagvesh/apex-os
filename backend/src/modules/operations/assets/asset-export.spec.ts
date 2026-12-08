@@ -9,7 +9,7 @@ describe('Inventory export', () => {
       assetCode: 'L-01', assetType: { name: 'LAPTOP' }, brandModel: 'DELL', specification: 'i5/16GB', modelNumber: 'G155530',
       ownership: 'OWNED', vendorName: 'TL', acquisitionDate: '2026-04-27T00:00:00.000Z', vendorReturnDate: null,
       purchaseCost: '52000', monthlyRent: null, status: 'ALLOCATED',
-      employeeCode: 'OWN0012', allocations: [{ employeeName: 'Rajashree Solanki', fromDate: '2026-05-02T00:00:00.000Z', branch: 'PL.COM' }],
+      employeeCode: 'OWN0012', allocations: [{ employeeName: 'Rekha Sampledas', fromDate: '2026-05-02T00:00:00.000Z', branch: 'PL.COM' }],
     }], new Date('2026-11-26T10:00:00Z'));
 
     const sheet = workbook.getWorksheet('Asset Registry')!;
@@ -20,7 +20,7 @@ describe('Inventory export', () => {
     expect(row.getCell(2).value).toBe('LAPTOP');
     expect(row.getCell(6).value).toBe('Owned');
     expect(row.getCell(8).value).toEqual(new Date('2026-04-27T00:00:00.000Z'));
-    expect(row.getCell(9).value).toBe('Rajashree Solanki');
+    expect(row.getCell(9).value).toBe('Rekha Sampledas');
     expect(row.getCell(10).value).toBe('OWN0012');
     expect(row.getCell(12).value).toBe('PL.COM');
     expect(row.getCell(14).value).toBe(52000);
@@ -40,11 +40,11 @@ describe('Inventory export', () => {
 
   it('writes allocations with the asset ID and the employee', () => {
     const { workbook } = assetExportWorkbook('allocation-history', [{
-      asset: { assetCode: 'L-24', brandModel: 'Lenovo' }, employeeName: 'Aniket Phapale', employeeCode: 'OWN0031', branch: 'Content', fromDate: '2026-04-28', toDate: '2026-08-04',
+      asset: { assetCode: 'L-24', brandModel: 'Lenovo' }, employeeName: 'Asha Testname', employeeCode: 'OWN0031', branch: 'Content', fromDate: '2026-04-28', toDate: '2026-08-04',
       returned: true, workflowStatus: 'CLOSED', historyReason: 'Returned more than 3 months ago',
     }]);
     const sheet = workbook.getWorksheet('Allocation History')!;
-    expect(values(sheet.getRow(2)).slice(0, 4)).toEqual(['L-24', 'Lenovo', 'Aniket Phapale', 'OWN0031']);
+    expect(values(sheet.getRow(2)).slice(0, 4)).toEqual(['L-24', 'Lenovo', 'Asha Testname', 'OWN0031']);
     expect(sheet.getRow(2).getCell(8).value).toBe('Yes');
     expect(sheet.getRow(1).getCell(14).value).toBe('Why in history');
   });

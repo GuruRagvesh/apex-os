@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState, type FormEvent } from "react";
 import { X, PhoneCall } from "lucide-react";
 import { Lead, crmErrorMessage } from "@apex/sales-crm-shared";
@@ -96,16 +97,16 @@ export default function CallActionModal({ isOpen, onClose, lead, onLogCall, onSt
             <div className={styles["lead-activity-create-grid"]}>
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]} htmlFor="call-phone-used">Phone Number Used</label>
-                <select id="call-phone-used" className={ui["ui-select"]} value={phoneUsed} onChange={(e) => setPhoneUsed(e.target.value)} required>
+                <Select id="call-phone-used" className="w-full" triggerClassName={ui["ui-select"]} value={phoneUsed} onChange={(e) => setPhoneUsed(e.target.value)} required>
                   {lead.phone && <option value={lead.phone}>{lead.phone} (Primary)</option>}
                   {lead.alternateNumber && <option value={lead.alternateNumber}>{lead.alternateNumber} (Alternate)</option>}
                   {!lead.phone && !lead.alternateNumber && <option value="">No phone number available</option>}
-                </select>
+                </Select>
               </div>
 
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]} htmlFor="call-outcome">Call Outcome</label>
-                <select id="call-outcome" className={ui["ui-select"]} value={callOutcome} onChange={(e) => setCallOutcome(e.target.value as CallData["callOutcome"])} required>
+                <Select id="call-outcome" className="w-full" triggerClassName={ui["ui-select"]} value={callOutcome} onChange={(e) => setCallOutcome(e.target.value as CallData["callOutcome"])} required>
                   <option value="Connected">Connected</option>
                   <option value="Not answered">Not answered</option>
                   <option value="Busy">Busy</option>
@@ -113,7 +114,7 @@ export default function CallActionModal({ isOpen, onClose, lead, onLogCall, onSt
                   <option value="Callback requested">Callback requested</option>
                   <option value="Not interested">Not interested</option>
                   <option value="Converted to meeting">Converted to meeting</option>
-                </select>
+                </Select>
               </div>
 
               <div className={ui["ui-form-group"]}>

@@ -149,7 +149,7 @@ export function formatBalance(value: number | null): string {
 /**
  * RFC 4180 quoting.
  *
- * Employee names carry commas ("Singh, Ajay"), apostrophes and occasionally
+ * Employee names carry commas ("Sampleson, Anil"), apostrophes and occasionally
  * quotes; an unescaped one silently shifts every following column, which turns
  * a name into an attendance figure without anything looking broken.
  */

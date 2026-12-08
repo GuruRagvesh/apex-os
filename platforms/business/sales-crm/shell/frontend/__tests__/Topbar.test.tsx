@@ -369,11 +369,11 @@ describe("the injected bell slot and the account label", () => {
   it("shows the CRM display name together with the business position, and neither the Apex name nor the access role", () => {
     entitle([], ["SALES"]);
     // useAuth already resolves the CRM name server-side projection (see crm-display-name.test.tsx); the topbar just renders it.
-    mockUser = { ...mockUser, name: "Subrat Admin", role: "SUPER_ADMIN", designation: "Founder", position: "Founder" };
+    mockUser = { ...mockUser, name: "Sudhir Admin", role: "SUPER_ADMIN", designation: "Founder", position: "Founder" };
     renderTopbar();
-    expect(screen.getAllByText("Subrat Admin").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Sudhir Admin").length).toBeGreaterThan(0);
     expect(screen.getByText("Founder")).toBeInTheDocument();
-    expect(screen.queryByText(/Subrat SuperAdmin/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sudhir SuperAdmin/)).not.toBeInTheDocument();
     expect(screen.queryByText(/SUPER ADMIN|Super Admin/)).not.toBeInTheDocument();
   });
 

@@ -3,7 +3,7 @@ import { LeaveStatus, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { LeaveAccessService } from '../../../common/services/leave-access.service';
 import { TVAService } from '../../../common/services/tva.service';
-import { addDays } from '../analytics/analytics-period';
+import { addDays } from './analytics-period';
 import { LeaveService } from '../../operations/leave/leave.service';
 import { viewDepartmentOf } from '../../../common/services/view-scope';
 

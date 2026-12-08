@@ -87,7 +87,7 @@ describe('Review queue system alerts (screen)', () => {
     const systemTable = component.slice(tableStart, component.indexOf('      ) : (', tableStart));
     expect(systemTable).not.toMatch(/Employee ID|EmployeeIdentity|Transfer To|'APPROVE'|'REJECT'/);
     expect(systemTable).toContain('<AffectedEmployee item={item} />');
-    expect(subjectName(alert('a', 'Vivek Mehta'))).toBe('Vivek Mehta');
+    expect(subjectName(alert('a', 'Vivek Example'))).toBe('Vivek Example');
     // Existing requests keep their labels.
     expect(statusLabel({ origin: 'USER', status: 'PENDING' })).toBe('Pending');
     expect(actionLabels({ origin: 'USER' })).toEqual({ approve: 'Approve', reject: 'Reject' });
@@ -99,7 +99,7 @@ describe('Review queue system alerts (screen)', () => {
   });
 
   it('4, 9. filtering: system alerts never pass the default filter; the name search reads the affected employee', () => {
-    const items = [request('l-1', 'Asha Rao'), alert('p-1', 'Vivek Mehta'), alert('p-2', 'Asha Rao')];
+    const items = [request('l-1', 'Asha Rix'), alert('p-1', 'Vivek Example'), alert('p-2', 'Asha Rix')];
     expect(filterQueueItems(items, DEFAULT_FILTERS).map((i) => i.id)).toEqual(['l-1']);
     expect(filterQueueItems(items, { ...DEFAULT_FILTERS, status: '' }).map((i) => i.id)).toEqual(['l-1']);
     const system = { ...DEFAULT_FILTERS, type: SYSTEM_REQUESTS_FILTER };

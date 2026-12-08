@@ -148,3 +148,28 @@ describe('F-U10 UI preferences are not erased', () => {
     expect([...storage.data.keys()].sort()).toEqual(Object.keys(UI_PREFERENCES).sort());
   });
 });
+
+describe('asset data is never saved in the browser (owner, 7 Dec)', () => {
+  it('drops Inventory, profile Assets and asset-ticket queries but keeps the rest', () => {
+    const qc = client();
+    const storage = memoryStorage();
+    for (const key of [['asset-management', 'registry'], ['asset-forms'], ['user-assets', 'u1'], ['user-asset-requests', 'u1'], ['asset-ticket', 't1'], ['tickets'], ['users']]) {
+      qc.setQueryData(key, { ok: true });
+    }
+    expect(saveQueryCache(qc, storage, 'u1', NOW)).toBe(true);
+    const saved = JSON.parse(storage.getItem(cacheKeyFor('u1'))!);
+    expect(saved.state.queries.map((q: any) => q.queryKey[0]).sort()).toEqual(['tickets', 'users']);
+  });
+
+  it('removes asset queries an older version saved', () => {
+    const qc = client();
+    const old = client();
+    old.setQueryData(['asset-management', 'registry'], { stale: true });
+    old.setQueryData(['tickets'], { ok: true });
+    const { dehydrate } = jest.requireActual('@tanstack/react-query');
+    const storage = memoryStorage({ [cacheKeyFor('u1')]: JSON.stringify({ v: QUERY_CACHE_VERSION, userId: 'u1', savedAt: NOW, state: dehydrate(old) }) });
+    expect(restoreQueryCache(qc, storage, 'u1', NOW)).toBe(true);
+    expect(qc.getQueryData(['asset-management', 'registry'])).toBeUndefined();
+    expect(qc.getQueryData(['tickets'])).toEqual({ ok: true });
+  });
+});

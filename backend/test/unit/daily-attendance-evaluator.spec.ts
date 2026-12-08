@@ -441,6 +441,15 @@ describe('AE-1 leave integration', () => {
     },
   );
 
+  it('a second-half leave with four hours stays calculated and reports the 4.5-hour requirement', async () => {
+    const { service } = rig({
+      leaves: [approved({ isHalfDay: true, halfDaySession: 'SECOND_HALF' })],
+      evidence: [punch('PUNCH_IN', ist('14:30')), punch('PUNCH_OUT', ist('18:30'))],
+    });
+    const r = await service.evaluate('emp-1', DATE);
+    expect(r).toMatchObject({ status: 'HALF_DAY', evaluationState: 'CALCULATED', presenceMinutes: 240, requiredMinutes: 270 });
+  });
+
   it('10d. SECOND_HALF before 18:30 remains HALF_DAY but requires review', async () => {
     const { service } = rig({
       leaves: [approved({ isHalfDay: true, halfDaySession: 'SECOND_HALF' })],
@@ -1260,6 +1269,35 @@ describe('confirmed attendance rules (2026-10-31)', () => {
   it('leaving at or before 4:00 PM without nine hours is a half day', async () => {
     expect((await span('09:30', '16:00')).status).toBe('HALF_DAY');
     expect((await span('09:30', '16:01')).calculationReason).toBe('REFINED_SHORT_DAY');
+  });
+
+  // Owner's rule, 7 Dec 2026: a half day is complete at 4.5 hours (first or
+  // second half); fewer hours is a half day with short hours; over 5 and under
+  // 9 hours on a full day is short hours.
+  it('two to three hours is a half day judged against the 4.5-hour half-day requirement', async () => {
+    const r = await span('10:00', '12:30');
+    expect(r).toMatchObject({ status: 'HALF_DAY', calculationReason: 'REFINED_HALF_DAY', evaluationState: 'CALCULATED' });
+    expect(r.presenceMinutes).toBe(150);
+    expect(r.requiredMinutes).toBe(270);
+  });
+
+  it('four and a half to five hours is a complete half day', async () => {
+    const r = await span('10:00', '14:45');
+    expect(r).toMatchObject({ status: 'HALF_DAY', requiredMinutes: 270 });
+    expect(r.presenceMinutes).toBeGreaterThanOrEqual(270);
+  });
+
+  it('five hours is the half-day limit whatever the saved half-day setting says', async () => {
+    const { service } = rig({
+      evidence: [punch('PUNCH_IN', ist('11:30')), punch('PUNCH_OUT', ist('16:30'))],
+      ctx: context({ attendancePolicy: { halfDayMaximumMinutes: 270 } }),
+    });
+    expect((await service.evaluate('emp-1', DATE)).status).toBe('HALF_DAY');
+  });
+
+  it('six and a half hours on a full day is short hours against nine hours', async () => {
+    const r = await span('10:00', '16:30');
+    expect(r).toMatchObject({ status: 'PRESENT', calculationReason: 'REFINED_SHORT_DAY', requiredMinutes: 540, presenceMinutes: 390 });
   });
 
   it('a punch-in after the last punch-out leaves the departure unknown: Needs Review', async () => {

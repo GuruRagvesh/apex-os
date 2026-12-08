@@ -37,4 +37,6 @@ export const teamsApi = {
   updateMember: (id: string, userId: string, data: { role: string }) =>
     r(api.patch(`/teams/${id}/members/${userId}`, data)),
   removeMember: (id: string, userId: string) => r(api.delete(`/teams/${id}/members/${userId}`)),
+  /** Ask to make someone this team's lead (approved by the department's Manager or HR). */
+  requestLead: (id: string, data: { userId: string; reason?: string }) => r(api.post(`/teams/${id}/lead-requests`, data)),
 };

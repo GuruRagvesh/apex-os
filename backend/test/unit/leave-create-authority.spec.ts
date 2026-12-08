@@ -40,7 +40,7 @@ function rig(opts: { validate?: jest.Mock } = {}) {
           userId: args.data.userId,
           startDate: new Date('2026-09-28T00:00:00.000Z'),
           endDate: new Date('2026-09-29T00:00:00.000Z'),
-          user: { id: args.data.userId, name: 'Asha Rao', departmentId: null },
+          user: { id: args.data.userId, name: 'Asha Rix', departmentId: null },
         });
       }),
     },

@@ -3,20 +3,46 @@
 // Workforce Teams — teams managed inside their department (QC: Manage Teams
 // removed; New Team lives in Departments and each department lists its teams).
 //
-// Moved from the retired TeamsScreen / TeamDetailScreen. The dialogs, fields,
-// endpoints, validation and messages are the ones those screens used; only
-// where they appear has changed. The server still decides who may do what
-// (teams.controller: ADMIN, SUPER_ADMIN, MANAGER in scope).
+// Departments redesign (canvas page 20, agreed 2026-11-29/30): every pop-up is
+// the shared PeoplePopup (forms close only by × / Cancel), roles show in words,
+// the department page header has a "Teams" menu with each team's buttons, and a team-lead change is a request approved by the
+// department's Manager or HR (POST /teams/:id/lead-requests) instead of an
+// instant edit. The server still decides who may do what (teams.controller:
+// ADMIN, SUPER_ADMIN, MANAGER in scope).
 
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Plus, Users, Pencil, Trash2, Crown, ChevronDown, ChevronRight, UserMinus, UserPlus } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Pencil, Send, Star, Trash2, UserPlus, Users } from 'lucide-react';
+import { IconAction, PeoplePopup, RoleBadge, SearchableSelect, peopleBtn, roleWords } from '@apex/shared-ui';
 import { teamsApi } from '../api';
 import { usersApi } from '@apex/core-users/api';
 
 /** Roles the teams API accepts for create, edit, delete and membership. */
 export const TEAM_MANAGE_ROLES = ['ADMIN', 'SUPER_ADMIN', 'MANAGER'];
+
+const errorText = (err: any, fallback: string) => {
+  const message = err?.response?.data?.message ?? err?.message ?? err?.error;
+  return (Array.isArray(message) ? message.join(' ') : message) || fallback;
+};
+
+function PopupError({ children }: { children: ReactNode }) {
+  return (
+    <p role="alert" className="rounded-[12px] border border-[#F8DCDC] bg-[#FEF6F6] p-3 text-[14px] font-medium text-[#B91C1C] dark:border-[rgba(252,165,165,0.35)] dark:bg-[rgba(185,28,28,0.12)] dark:text-[#FCA5A5]">
+      {children}
+    </p>
+  );
+}
+
+function initialsOf(name?: string | null): string {
+  return String(name ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase() || 'U';
+}
+
+function SmallAvatar({ name, photoUrl }: { name: string; photoUrl?: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (photoUrl && !failed) return <img src={photoUrl} alt={`${name} profile photo`} onError={() => setFailed(true)} className="h-9 w-9 shrink-0 rounded-full object-cover" />;
+  return <span className="apex-user-initials grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[var(--border-primary)] bg-[var(--accent-subtle)] text-[12px] font-semibold text-[var(--accent-text)]">{initialsOf(name)}</span>;
+}
 
 function useDepartmentUsers(departmentId: string, enabled: boolean) {
   const { data } = useQuery({
@@ -56,7 +82,21 @@ export function duplicateTeamOf(teams: any[], memberIds: string[]): any | null {
   return teams.find((t) => t.membersLoaded && t.memberIds.length === wanted.size && t.memberIds.every((id: string) => wanted.has(id))) ?? null;
 }
 
-// ── New Team (the Manage Teams pop-up, unchanged) ───────────────────────────
+/** Remove a person from one team (asked first by the caller). Toast names the team. */
+export function useRemoveFromTeam() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ team, userId }: { team: any; userId: string }) => teamsApi.removeMember(team.id, userId),
+    onSuccess: (_data, vars) => {
+      toast.success(`Removed from ${vars.team.name}`);
+      qc.invalidateQueries({ queryKey: ['team', vars.team.id] });
+      qc.invalidateQueries({ queryKey: ['teams'] });
+    },
+    onError: (err: any) => toast.error(errorText(err, 'Failed to remove from team')),
+  });
+}
+
+// ── New team (fields and rules as before, in the shared pop-up) ─────────────
 
 export function NewTeamDialog({
   departments,
@@ -88,109 +128,114 @@ export function NewTeamDialog({
     },
     onError: (err: any) => toast.error(err?.message || 'Failed to create team'),
   });
+  const busy = createMutation.isPending;
 
   return (
-    <div className="apex-backdrop flex items-center justify-center p-4">
-      <div className="apex-modal w-full max-w-sm p-6 modal-enter max-h-[calc(100vh-2rem)] overflow-y-auto" role="dialog" aria-modal="true" aria-label="New Team">
-        <h3 className="font-bold text-lg mb-5" style={{ color: 'var(--text-primary)' }}>New Team</h3>
-        <div className="space-y-3">
-          <div>
-            <label className="apex-label">Name *</label>
-            <input
-              type="text"
-              value={form.name}
-              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-              className="apex-input"
-              placeholder="e.g., Frontend Squad"
-              autoFocus
-            />
-          </div>
-          <div>
-            <label className="apex-label">Department *</label>
-            <select
-              value={form.departmentId}
-              onChange={(e) => setForm((f) => ({ ...f, departmentId: e.target.value, teamLeadId: '', memberIds: [] }))}
-              className="apex-select"
-            >
-              <option value="">Select a department</option>
-              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="apex-label">Members (optional)</label>
-            <div className="max-h-44 overflow-y-auto rounded-lg border p-2 space-y-1" style={{ borderColor: 'var(--border-primary)' }}>
-              {!form.departmentId && (
-                <p className="text-xs p-2" style={{ color: 'var(--text-tertiary)' }}>Select a department first</p>
-              )}
-              {form.departmentId && deptUsers.length === 0 && (
-                <p className="text-xs p-2" style={{ color: 'var(--text-tertiary)' }}>No active department members found</p>
-              )}
-              {deptUsers.map((u) => (
-                <label key={u.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-                  <input
-                    type="checkbox"
-                    checked={form.memberIds.includes(u.id)}
-                    onChange={(e) => setForm((f) => ({
-                      ...f,
-                      memberIds: e.target.checked
-                        ? [...f.memberIds, u.id]
-                        : f.memberIds.filter((id) => id !== u.id),
-                    }))}
-                  />
-                  <span className="text-sm" style={{ color: 'var(--text-primary)' }}>{u.name}</span>
-                  <span className="text-xs ml-auto" style={{ color: 'var(--text-tertiary)' }}>{u.role?.name}</span>
-                </label>
-              ))}
-            </div>
-            <p className="text-xs mt-1" style={{ color: 'var(--text-tertiary)' }}>{form.memberIds.length} selected</p>
-            {duplicate && (
-              <p className="text-xs mt-1" role="alert" style={{ color: 'var(--danger-text)' }}>
-                {duplicate.name} already has exactly these members. Change at least one person to create a separate team.
-              </p>
-            )}
-          </div>
-          <div>
-            <label className="apex-label">Team Lead (optional)</label>
-            <select
-              value={form.teamLeadId}
-              onChange={(e) => setForm((f) => ({ ...f, teamLeadId: e.target.value }))}
-              className="apex-select"
-              disabled={!form.departmentId}
-            >
-              <option value="">No team lead</option>
-              {deptUsers.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.role?.name})</option>)}
-            </select>
-            {!form.departmentId && (
-              <p className="text-xs mt-1" style={{ color: 'var(--text-tertiary)' }}>Select a department first</p>
-            )}
-          </div>
-        </div>
-        <div className="flex gap-3 mt-5">
-          <button
-            onClick={() => form.name.trim() && form.departmentId && !duplicate && createMutation.mutate()}
-            disabled={createMutation.isPending || !form.name.trim() || !form.departmentId || Boolean(duplicate)}
-            className="apex-btn apex-btn-primary flex-1 justify-center py-2.5 disabled:opacity-50"
-          >
-            {createMutation.isPending ? 'Creating...' : 'Create'}
-          </button>
-          <button onClick={onClose} className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5">
-            Cancel
-          </button>
-        </div>
+    <PeoplePopup
+      title="New team"
+      icon={<Users size={18} />}
+      onClose={onClose}
+      busy={busy}
+      dismissPolicy="data-entry"
+      footer={<>
+        <button type="button" onClick={onClose} disabled={busy} className={peopleBtn.outline}>Cancel</button>
+        <button
+          type="button"
+          onClick={() => form.name.trim() && form.departmentId && !duplicate && createMutation.mutate()}
+          disabled={busy || !form.name.trim() || !form.departmentId || Boolean(duplicate)}
+          className={peopleBtn.primary}
+        >
+          <Check size={16} /> {busy ? 'Creating...' : 'Create'}
+        </button>
+      </>}
+    >
+      <label className="block">
+        <span className="apex-label">Name *</span>
+        <input
+          type="text"
+          value={form.name}
+          onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+          className="apex-input"
+          placeholder="e.g., Frontend Squad"
+          autoFocus
+        />
+      </label>
+      {/* A <div>, not a wrapping <label>: a label would re-click the trigger when an item in the open list is picked. */}
+      <div className="block">
+        <label htmlFor="team-form-department" className="apex-label">Department *</label>
+        <SearchableSelect
+          id="team-form-department"
+          value={form.departmentId}
+          onChange={(e) => setForm((f) => ({ ...f, departmentId: e.target.value, teamLeadId: '', memberIds: [] }))}
+          triggerClassName="apex-select"
+          searchPlaceholder="Type a department…"
+        >
+          <option value="">Select a department</option>
+          {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </SearchableSelect>
       </div>
-    </div>
+      <div>
+        <span className="apex-label">Members (optional)</span>
+        <div className="max-h-44 space-y-0.5 overflow-y-auto rounded-[12px] border border-[var(--border-primary)] p-1.5">
+          {!form.departmentId && (
+            <p className="p-2 text-[12px] text-[var(--text-tertiary)]">Select a department first</p>
+          )}
+          {form.departmentId && deptUsers.length === 0 && (
+            <p className="p-2 text-[12px] text-[var(--text-tertiary)]">No active department members found</p>
+          )}
+          {deptUsers.map((u) => (
+            <label key={u.id} className="flex cursor-pointer items-center gap-2 rounded-[10px] px-2 py-1.5 hover:bg-[var(--bg-tertiary)]">
+              <input
+                type="checkbox"
+                checked={form.memberIds.includes(u.id)}
+                onChange={(e) => setForm((f) => ({
+                  ...f,
+                  memberIds: e.target.checked
+                    ? [...f.memberIds, u.id]
+                    : f.memberIds.filter((id) => id !== u.id),
+                }))}
+              />
+              <span className="flex-1 text-[14px] text-[var(--text-primary)]">{u.name}</span>
+              <RoleBadge role={u.role?.name} />
+            </label>
+          ))}
+        </div>
+        <p className="mt-1 text-[12px] text-[var(--text-tertiary)]">{form.memberIds.length} selected</p>
+        {duplicate && (
+          <p className="mt-1 text-[12px]" role="alert" style={{ color: 'var(--danger-text)' }}>
+            {duplicate.name} already has exactly these members. Change at least one person to create a separate team.
+          </p>
+        )}
+      </div>
+      {/* A <div>, not a wrapping <label>: a label would re-click the trigger when a name in the open list is picked. */}
+      <div className="block">
+        <label htmlFor="team-form-lead" className="apex-label">Team lead (optional)</label>
+        <SearchableSelect
+          id="team-form-lead"
+          value={form.teamLeadId}
+          onChange={(e) => setForm((f) => ({ ...f, teamLeadId: e.target.value }))}
+          triggerClassName="apex-select"
+          disabled={!form.departmentId}
+        >
+          <option value="">No team lead</option>
+          {deptUsers.map((u) => <option key={u.id} value={u.id}>{u.name} ({roleWords(u.role?.name)})</option>)}
+        </SearchableSelect>
+        {!form.departmentId && (
+          <span className="mt-1 block text-[12px] text-[var(--text-tertiary)]">Select a department first</span>
+        )}
+      </div>
+    </PeoplePopup>
   );
 }
 
-// ── Edit Team (name and lead, unchanged) ────────────────────────────────────
+// ── Edit team (name only; the lead changes through a request) ───────────────
 
 function EditTeamDialog({ team, departmentName, onClose }: { team: any; departmentName: string; onClose: () => void }) {
   const qc = useQueryClient();
-  const [form, setForm] = useState({ name: team.name ?? '', teamLeadId: team.teamLeadId ?? team.teamLead?.id ?? '' });
-  const deptUsers = useDepartmentUsers(team.departmentId, true);
+  const [name, setName] = useState<string>(team.name ?? '');
 
   const updateMutation = useMutation({
-    mutationFn: () => teamsApi.update(team.id, { name: form.name.trim(), teamLeadId: form.teamLeadId || null }),
+    mutationFn: () => teamsApi.update(team.id, { name: name.trim() }),
     onSuccess: () => {
       toast.success('Team updated');
       qc.invalidateQueries({ queryKey: ['teams'] });
@@ -199,43 +244,36 @@ function EditTeamDialog({ team, departmentName, onClose }: { team: any; departme
     },
     onError: (err: any) => toast.error(err?.message || 'Failed to update team'),
   });
+  const busy = updateMutation.isPending;
 
   return (
-    <div className="apex-backdrop flex items-center justify-center p-4">
-      <div className="apex-modal w-full max-w-sm p-6 modal-enter max-h-[calc(100vh-2rem)] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Edit Team">
-        <h3 className="font-bold text-lg mb-1" style={{ color: 'var(--text-primary)' }}>Edit Team</h3>
-        <p className="text-xs mb-5" style={{ color: 'var(--text-tertiary)' }}>
-          Department: <span className="font-medium">{departmentName}</span> (cannot be changed here)
-        </p>
-        <div className="space-y-3">
-          <div>
-            <label className="apex-label">Name *</label>
-            <input type="text" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="apex-input" autoFocus />
-          </div>
-          <div>
-            <label className="apex-label">Team Lead</label>
-            <select value={form.teamLeadId} onChange={(e) => setForm((f) => ({ ...f, teamLeadId: e.target.value }))} className="apex-select">
-              <option value="">No team lead</option>
-              {deptUsers.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.role?.name})</option>)}
-            </select>
-          </div>
-        </div>
-        <div className="flex gap-3 mt-5">
-          <button
-            onClick={() => form.name.trim() && updateMutation.mutate()}
-            disabled={updateMutation.isPending || !form.name.trim()}
-            className="apex-btn apex-btn-primary flex-1 justify-center py-2.5 disabled:opacity-50"
-          >
-            {updateMutation.isPending ? 'Saving...' : 'Save'}
-          </button>
-          <button onClick={onClose} className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5">Cancel</button>
-        </div>
-      </div>
-    </div>
+    <PeoplePopup
+      title="Edit team"
+      subtitle="Changing the team lead is a request (the star on a person)"
+      icon={<Pencil size={18} />}
+      onClose={onClose}
+      busy={busy}
+      width={480}
+      dismissPolicy="data-entry"
+      footer={<>
+        <button type="button" onClick={onClose} disabled={busy} className={peopleBtn.outline}>Cancel</button>
+        <button type="button" onClick={() => name.trim() && updateMutation.mutate()} disabled={busy || !name.trim()} className={peopleBtn.primary}>
+          <Check size={16} /> {busy ? 'Saving...' : 'Save'}
+        </button>
+      </>}
+    >
+      <p className="text-[14px] text-[var(--text-secondary)]">
+        Department: <b className="text-[var(--text-primary)]">{departmentName}</b> (cannot be changed here)
+      </p>
+      <label className="block">
+        <span className="apex-label">Name *</span>
+        <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="apex-input" autoFocus />
+      </label>
+    </PeoplePopup>
   );
 }
 
-// ── Delete Team (unchanged, server reason shown inline) ─────────────────────
+// ── Delete team (server reason shown inside the pop-up) ─────────────────────
 
 function DeleteTeamDialog({ team, onClose }: { team: any; onClose: () => void }) {
   const qc = useQueryClient();
@@ -249,124 +287,37 @@ function DeleteTeamDialog({ team, onClose }: { team: any; onClose: () => void })
     },
     onError: (err: any) => setError(err?.message || 'This team cannot be deleted right now.'),
   });
+  const busy = deleteMutation.isPending;
 
   return (
-    <div className="apex-backdrop flex items-center justify-center p-4">
-      <div className="apex-modal w-full max-w-sm p-6 modal-enter max-h-[calc(100vh-2rem)] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Delete Team">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: 'var(--color-danger-bg)' }}>
-            <Trash2 size={18} style={{ color: 'var(--color-danger)' }} />
-          </div>
-          <div>
-            <h3 className="font-bold" style={{ color: 'var(--text-primary)' }}>Delete Team</h3>
-            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>This action cannot be undone.</p>
-          </div>
-        </div>
-        <p className="text-sm mb-3 rounded-lg p-3" style={{ color: 'var(--text-secondary)', backgroundColor: 'var(--bg-tertiary)' }}>
-          Delete <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{team.name}</span>?
-        </p>
-        {error && (
-          <p className="text-sm mb-3 rounded-lg p-3 font-medium" style={{ color: 'var(--color-danger)', backgroundColor: 'var(--color-danger-bg)' }}>
-            {error}
-          </p>
-        )}
-        <div className="flex gap-3">
-          <button onClick={() => deleteMutation.mutate()} disabled={deleteMutation.isPending} className="apex-btn apex-btn-danger flex-1 justify-center py-2.5 disabled:opacity-50">
-            {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-          </button>
-          <button onClick={onClose} className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5">Cancel</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── Members of one team (from the retired team page) ────────────────────────
-
-function TeamMembers({ team, canManage }: { team: any; canManage: boolean }) {
-  const qc = useQueryClient();
-  const [adding, setAdding] = useState(false);
-  const [selectedUserId, setSelectedUserId] = useState('');
-
-  const { data: detail, isLoading, isError } = useQuery({
-    queryKey: ['team', team.id],
-    queryFn: () => teamsApi.getOne(team.id) as Promise<any>,
-  });
-  const deptUsers = useDepartmentUsers(team.departmentId, canManage && adding);
-  const members: any[] = detail?.members ?? [];
-  const memberIds = new Set(members.map((m: any) => m.userId));
-  const nonMembers = deptUsers.filter((u: any) => !memberIds.has(u.id));
-
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: ['team', team.id] });
-    qc.invalidateQueries({ queryKey: ['teams'] }); // member counts
-  };
-  const addMutation = useMutation({
-    mutationFn: () => teamsApi.addMember(team.id, { userId: selectedUserId }),
-    onSuccess: () => { toast.success('Member added'); refresh(); setAdding(false); setSelectedUserId(''); },
-    onError: (err: any) => toast.error(err?.message || 'Failed to add member'),
-  });
-  const removeMutation = useMutation({
-    mutationFn: (userId: string) => teamsApi.removeMember(team.id, userId),
-    onSuccess: () => { toast.success('Member removed'); refresh(); },
-    onError: (err: any) => toast.error(err?.message || 'Failed to remove member'),
-  });
-
-  if (isLoading) return <p className="px-5 py-3 text-xs" style={{ color: 'var(--text-tertiary)' }}>Loading members…</p>;
-  if (isError) return <p className="px-5 py-3 text-xs" role="alert" style={{ color: 'var(--color-danger)' }}>Could not load this team's members.</p>;
-
-  return (
-    <div className="px-5 pb-4 pt-1 space-y-2" style={{ backgroundColor: 'var(--bg-tertiary)' }}>
-      {members.length === 0 && (
-        <p className="text-xs py-2" style={{ color: 'var(--text-tertiary)' }}>No members yet.</p>
-      )}
-      {members.map((m: any) => (
-        <div key={m.id ?? m.userId} className="flex items-center gap-3 py-1.5">
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium truncate flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
-              {m.user?.name}
-              {team.teamLeadId === m.userId && <Crown size={12} style={{ color: 'var(--color-warning)' }} aria-label="Team lead" />}
-            </p>
-            <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>{m.user?.email}</p>
-          </div>
-          <span className="text-xs flex-shrink-0" style={{ color: 'var(--text-tertiary)' }}>{m.user?.role?.name}</span>
-          {canManage && (
-            <button
-              onClick={() => { if (confirm(`Remove ${m.user?.name} from ${team.name}?`)) removeMutation.mutate(m.userId); }}
-              disabled={removeMutation.isPending}
-              className="p-1 rounded transition-colors text-slate-400 hover:text-red-500 disabled:opacity-50"
-              title="Remove from team"
-            >
-              <UserMinus size={13} />
-            </button>
-          )}
-        </div>
-      ))}
-      {canManage && (adding ? (
-        <div className="flex items-center gap-2 pt-1 flex-wrap">
-          <select value={selectedUserId} onChange={(e) => setSelectedUserId(e.target.value)} className="apex-select flex-1 min-w-[12rem]" aria-label="Member to add">
-            <option value="">Select a department member</option>
-            {nonMembers.map((u: any) => <option key={u.id} value={u.id}>{u.name} ({u.role?.name})</option>)}
-          </select>
-          <button onClick={() => selectedUserId && addMutation.mutate()} disabled={!selectedUserId || addMutation.isPending} className="apex-btn apex-btn-primary text-xs disabled:opacity-50">
-            {addMutation.isPending ? 'Adding...' : 'Add'}
-          </button>
-          <button onClick={() => { setAdding(false); setSelectedUserId(''); }} className="apex-btn apex-btn-secondary text-xs">Cancel</button>
-        </div>
-      ) : (
-        <button onClick={() => setAdding(true)} className="text-xs font-medium inline-flex items-center gap-1 pt-1" style={{ color: 'var(--accent)' }}>
-          <UserPlus size={12} /> Add member
+    <PeoplePopup
+      title="Delete team?"
+      icon={<Trash2 size={18} />}
+      onClose={onClose}
+      busy={busy}
+      width={460}
+      dismissPolicy="confirmation"
+      footer={<>
+        <button type="button" onClick={onClose} disabled={busy} className={peopleBtn.outline}>Cancel</button>
+        <button type="button" onClick={() => deleteMutation.mutate()} disabled={busy} className={peopleBtn.danger}>
+          <Trash2 size={16} /> {busy ? 'Deleting...' : 'Delete'}
         </button>
-      ))}
-    </div>
+      </>}
+    >
+      <p className="text-[14px] text-[var(--text-primary)]">Delete <b>{team.name}</b>? This cannot be undone.</p>
+      {error && <PopupError>{error}</PopupError>}
+    </PeoplePopup>
   );
 }
 
-// ── Add a department person to one team (department page strip) ────────────
+// ── Add a department person to one team ─────────────────────────────────────
 
-function AddToTeam({ team, onDone, flush = false }: { team: any; onDone: () => void; flush?: boolean }) {
+function AddToTeamDialog({ team, onClose }: { team: any; onClose: () => void }) {
   const qc = useQueryClient();
   const [selectedUserId, setSelectedUserId] = useState('');
+  // The old <select autoFocus>: focus the picker's trigger when the pop-up opens.
+  const memberPickRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { memberPickRef.current?.querySelector('button')?.focus(); }, []);
   const deptUsers = useDepartmentUsers(team.departmentId, true);
   const { data: detail } = useQuery({
     queryKey: ['team', team.id],
@@ -377,175 +328,196 @@ function AddToTeam({ team, onDone, flush = false }: { team: any; onDone: () => v
   const addMutation = useMutation({
     mutationFn: () => teamsApi.addMember(team.id, { userId: selectedUserId }),
     onSuccess: () => {
-      toast.success('Member added');
+      toast.success(`Added to ${team.name}`);
       qc.invalidateQueries({ queryKey: ['team', team.id] });
       qc.invalidateQueries({ queryKey: ['teams'] });
-      onDone();
+      onClose();
     },
     onError: (err: any) => toast.error(err?.message || 'Failed to add member'),
   });
+  const busy = addMutation.isPending;
   return (
-    <div className={`flex items-center gap-2 flex-wrap ${flush ? 'w-full' : 'px-5 pb-3'}`}>
-      <select value={selectedUserId} onChange={(e) => setSelectedUserId(e.target.value)} className="apex-select flex-1 min-w-[12rem]" aria-label={`Person to add to ${team.name}`}>
-        <option value="">{nonMembers.length ? 'Select a department member' : 'Everyone is already in this team'}</option>
-        {nonMembers.map((u: any) => <option key={u.id} value={u.id}>{u.name} ({u.role?.name})</option>)}
-      </select>
-      <button onClick={() => selectedUserId && addMutation.mutate()} disabled={!selectedUserId || addMutation.isPending} className="apex-btn apex-btn-primary text-xs disabled:opacity-50">
-        {addMutation.isPending ? 'Adding...' : 'Add'}
-      </button>
-      <button onClick={onDone} className="apex-btn apex-btn-secondary text-xs">Cancel</button>
-    </div>
-  );
-}
-
-// ── One team's actions as icons (Members header, single-team departments) ──
-
-export function TeamActionButtons({ team, departmentName }: { team: any; departmentName: string }) {
-  const [editing, setEditing] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  return (
-    <>
-      <div className="flex items-center gap-1">
-        <button onClick={() => setEditing(true)} className="p-1.5 rounded text-slate-500 hover:text-blue-500" title={`Edit ${team.name}`}><Pencil size={16} /></button>
-        <button onClick={() => setDeleting(true)} className="p-1.5 rounded text-slate-500 hover:text-red-500" title={`Delete ${team.name}`}><Trash2 size={16} /></button>
+    <PeoplePopup
+      title={`Add a person to ${team.name}`}
+      icon={<UserPlus size={18} />}
+      onClose={onClose}
+      busy={busy}
+      width={460}
+      dismissPolicy="data-entry"
+      footer={<>
+        <button type="button" onClick={onClose} disabled={busy} className={peopleBtn.outline}>Cancel</button>
+        <button type="button" onClick={() => selectedUserId && addMutation.mutate()} disabled={!selectedUserId || busy} className={peopleBtn.primary}>
+          <Check size={16} /> {busy ? 'Adding...' : 'Add'}
+        </button>
+      </>}
+    >
+      <div ref={memberPickRef} className="block">
+        <label htmlFor="team-add-member" className="apex-label">Department member</label>
+        <SearchableSelect id="team-add-member" value={selectedUserId} onChange={(e) => setSelectedUserId(e.target.value)} triggerClassName="apex-select" aria-label={`Person to add to ${team.name}`}>
+          <option value="">{nonMembers.length ? 'Select a department member' : 'Everyone is already in this team'}</option>
+          {nonMembers.map((u: any) => <option key={u.id} value={u.id}>{u.name} ({roleWords(u.role?.name)})</option>)}
+        </SearchableSelect>
       </div>
-      {editing && <EditTeamDialog team={team} departmentName={departmentName} onClose={() => setEditing(false)} />}
-      {deleting && <DeleteTeamDialog team={team} onClose={() => setDeleting(false)} />}
-    </>
+    </PeoplePopup>
   );
 }
 
-// ── The Teams container on a department page ────────────────────────────────
+// ── Request a team lead change (approved in Pending approvals) ──────────────
 
-export function DepartmentTeamsPanel({
+export function RequestTeamLeadDialog({ team, person, managerName, departmentId, onClose }: {
+  team: any; person: any; managerName?: string | null; departmentId: string; onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const current = team.teamLead?.name ?? null;
+  const request = useMutation({
+    mutationFn: () => teamsApi.requestLead(team.id, { userId: person.id, reason: reason.trim() }),
+    onSuccess: () => {
+      toast.success('Request sent for approval');
+      qc.invalidateQueries({ queryKey: ['department-pending', departmentId] });
+      qc.invalidateQueries({ queryKey: ['pending-approvals'] });
+      onClose();
+    },
+    onError: (err: any) => setError(errorText(err, 'The request could not be sent.')),
+  });
+  const busy = request.isPending;
+  const firstName = String(person.name ?? '').split(' ')[0] || person.name;
+  return (
+    <PeoplePopup
+      title="Request a team lead change"
+      subtitle="Nothing changes until it is approved"
+      icon={<Star size={18} />}
+      onClose={onClose}
+      busy={busy}
+      dismissPolicy="data-entry"
+      footer={<>
+        <button type="button" onClick={onClose} disabled={busy} className={peopleBtn.outline}>Cancel</button>
+        <button type="button" onClick={() => { setError(''); request.mutate(); }} disabled={busy || !reason.trim()} className={peopleBtn.primary}>
+          <Send size={16} /> {busy ? 'Sending...' : 'Send request'}
+        </button>
+      </>}
+    >
+      <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-[var(--border-primary)] px-3 py-2.5">
+        <SmallAvatar name={person.name} photoUrl={person.photoUrl} />
+        <span className="min-w-0 flex-1">
+          <b className="block truncate text-[14px] text-[var(--text-primary)]">{person.name}</b>
+          <span className="block text-[12px] text-[var(--text-secondary)]">{roleWords(person.role?.name)} · {team.name}</span>
+        </span>
+        <ArrowRight size={16} className="text-[var(--text-secondary)]" aria-hidden="true" />
+        <span className="text-right">
+          <b className="block text-[14px] text-[var(--text-primary)]">Team Lead of {team.name}</b>
+          <span className="block text-[12px] text-[var(--text-secondary)]">{current ? `replaces ${current}` : 'no team lead yet'}</span>
+        </span>
+      </div>
+      <div>
+        <span className="apex-label">Approval goes to</span>
+        <p className="text-[14px] text-[var(--text-primary)]">{[managerName ? `${managerName} (Manager)` : null, 'HR'].filter(Boolean).join(' · ')}</p>
+      </div>
+      <label className="block">
+        <span className="apex-label">Reason *</span>
+        <textarea className="apex-input w-full" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={`Why should ${firstName} lead ${team.name}?`} autoFocus />
+      </label>
+      {error && <PopupError>{error}</PopupError>}
+    </PeoplePopup>
+  );
+}
+
+// ── Team buttons in the department page header ──────────────────────────────
+// The separate "Teams" box was removed (owner, 2 Dec): the Teams count is a header tile and
+// each team's lead and people show in the People box. The per-team buttons (Add a person,
+// Edit, Delete) moved into a "Teams" menu beside New team in the header.
+
+export function DepartmentTeamActions({
   department,
   departments,
   canManage,
-  embedded = false,
   newOpen,
   onNewClose,
 }: {
   /** The department being viewed ({ id, name }). */
   department: { id: string; name: string };
-  /** For the New Team dialog's department select (pre-selected to this one). */
+  /** For the New team dialog's department select (pre-selected to this one). */
   departments: any[];
   canManage: boolean;
-  /**
-   * Shown as a tab inside the department's Members box: no card or header of
-   * its own, and the box's header button opens New Team (newOpen/onNewClose).
-   */
-  embedded?: boolean;
+  /** The page header's New team button opens the dialog here. */
   newOpen?: boolean;
   onNewClose?: () => void;
 }) {
-  const [ownShowNew, setShowNew] = useState(false);
-  const showNew = embedded ? Boolean(newOpen) : ownShowNew;
-  const closeNew = () => { if (embedded) onNewClose?.(); else setShowNew(false); };
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [addTarget, setAddTarget] = useState<any | null>(null);
   const [editTarget, setEditTarget] = useState<any | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isError, isFetching, refetch } = useQuery({
     queryKey: ['teams', department.id],
     queryFn: () => teamsApi.getAll(department.id) as Promise<any[]>,
-    enabled: !!department.id,
+    enabled: !!department.id && canManage,
   });
   const teams: any[] = Array.isArray(data) ? data : [];
+  // If the team list fails to load, the Teams button stays but greyed out, and its menu says so
+  // with a Retry (owner, 2 Dec), so a manager knows why the team buttons are missing.
+  const failed = isError && teams.length === 0;
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [menuOpen]);
+
+  const pick = (set: (t: any) => void, t: any) => { setMenuOpen(false); set(t); };
 
   return (
-    <div className={embedded ? (teams.length > 1 ? 'border-b' : undefined) : 'apex-card overflow-hidden'} style={embedded ? { borderColor: 'var(--border-subtle)' } : undefined}>
-      {!embedded && (
-        <div className="px-5 py-4 border-b flex items-center justify-between gap-3 flex-wrap" style={{ borderColor: 'var(--border-subtle)' }}>
-          <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-            Teams
-            <span className="ml-2 text-xs font-normal" style={{ color: 'var(--text-tertiary)' }}>({teams.length})</span>
-          </h2>
-          {canManage && (
-            <button onClick={() => setShowNew(true)} className="apex-btn apex-btn-primary text-xs">
-              <Plus size={14} /> New Team
-            </button>
+    <>
+      {canManage && (teams.length > 0 || failed) && (
+        <div ref={menuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-expanded={menuOpen}
+            aria-haspopup="true"
+            title={failed ? "Couldn't load teams" : undefined}
+            className={`${peopleBtn.outline} ${failed ? 'opacity-50' : ''}`}
+          >
+            <Users size={16} /> Teams <ChevronDown size={14} className={`transition-transform ${menuOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+          {menuOpen && (
+            <div role="menu" aria-label={`Teams in ${department.name}`} className="absolute right-0 top-[calc(100%+6px)] z-30 w-[min(360px,calc(100vw-32px))] space-y-1 rounded-[16px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-2 shadow-[0_10px_24px_rgba(0,11,43,0.14)]">
+              {failed && (
+                <div role="alert" className="flex items-center gap-3 px-2 py-1.5 text-[14px] font-medium" style={{ color: 'var(--danger-text)' }}>
+                  <span className="flex-1">Couldn&apos;t load teams.</span>
+                  <button type="button" onClick={() => refetch()} disabled={isFetching} className={`${peopleBtn.outline} ${peopleBtn.small}`}>
+                    {isFetching ? 'Retrying…' : 'Retry'}
+                  </button>
+                </div>
+              )}
+              {teams.map((t: any) => (
+                <div key={t.id} className="flex items-center gap-2 rounded-[12px] px-2 py-1.5 hover:bg-[var(--bg-tertiary)]">
+                  <span className="min-w-0 flex-1">
+                    <b className="block truncate text-[14px] text-[var(--text-primary)]">{t.name}</b>
+                    <span className="flex items-center gap-1 truncate text-[12px] text-[var(--text-secondary)]">
+                      <Star size={11} className="shrink-0 fill-current text-[var(--accent-text)]" aria-label="Team lead" />
+                      {t.teamLead?.name ?? 'No lead'} · {t.memberCount ?? 0} member{(t.memberCount ?? 0) === 1 ? '' : 's'}
+                    </span>
+                  </span>
+                  <IconAction label={`Add a person to ${t.name}`} onClick={() => pick(setAddTarget, t)}><UserPlus size={16} /></IconAction>
+                  <IconAction label={`Edit ${t.name}`} onClick={() => pick(setEditTarget, t)}><Pencil size={16} /></IconAction>
+                  <IconAction label={`Delete ${t.name}`} danger onClick={() => pick(setDeleteTarget, t)}><Trash2 size={16} /></IconAction>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}
 
-      {isLoading ? (
-        <p className="px-5 py-4 text-sm" style={{ color: 'var(--text-tertiary)' }}>Loading teams…</p>
-      ) : isError ? (
-        <div className="px-5 py-4 text-sm flex items-center gap-3" role="alert" style={{ color: 'var(--color-danger)' }}>
-          Could not load teams.
-          <button onClick={() => refetch()} className="apex-btn apex-btn-secondary text-xs">Retry</button>
-        </div>
-      ) : embedded && teams.length < 2 ? null : teams.length === 0 ? (embedded ? null : (
-        <div className="px-5 py-6 text-center">
-          <Users size={20} className="mx-auto mb-2" style={{ color: 'var(--text-tertiary)' }} />
-          {/* Without team management rights the teams API lists only the
-              teams you lead or belong to, so an empty list means exactly that. */}
-          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-            {canManage ? 'No teams in this department yet.' : 'You are not in any team in this department.'}
-          </p>
-        </div>
-      )) : (
-        <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-          {teams.map((t: any) => (
-            <div key={t.id}>
-              {embedded ? (
-                <div className="flex items-center gap-3 px-5 py-2.5 flex-wrap">
-                  <span className="flex items-center gap-2 flex-1 min-w-0 basis-full sm:basis-auto">
-                    <Users size={14} style={{ color: 'var(--text-tertiary)' }} />
-                    <span className="font-medium text-sm truncate" style={{ color: 'var(--text-primary)' }}>{t.name}</span>
-                  </span>
-                  <span className="text-xs flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
-                    <Crown size={12} style={{ color: 'var(--warning-text)' }} />
-                    {t.teamLead?.name ?? 'No lead'}
-                  </span>
-                  <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
-                    {t.memberCount ?? 0} member{(t.memberCount ?? 0) === 1 ? '' : 's'}
-                  </span>
-                  {canManage && (
-                    <div className="flex items-center gap-1">
-                      <button onClick={() => setExpanded(expanded === t.id ? null : t.id)} className="p-1 rounded text-slate-500 hover:text-blue-500" title={`Add a person to ${t.name}`} aria-expanded={expanded === t.id}><UserPlus size={14} /></button>
-                      <button onClick={() => setEditTarget(t)} className="p-1 rounded text-slate-500 hover:text-blue-500" title="Edit team"><Pencil size={14} /></button>
-                      <button onClick={() => setDeleteTarget(t)} className="p-1 rounded text-slate-500 hover:text-red-500" title="Delete team"><Trash2 size={14} /></button>
-                    </div>
-                  )}
-                </div>
-              ) : (
-              <div className="flex items-center gap-3 px-5 py-3 flex-wrap">
-                <button
-                  onClick={() => setExpanded(expanded === t.id ? null : t.id)}
-                  className="flex items-center gap-2 flex-1 min-w-0 basis-full sm:basis-auto text-left"
-                  aria-expanded={expanded === t.id}
-                  title="Show members"
-                >
-                  {expanded === t.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                  <span className="font-medium text-sm truncate" style={{ color: 'var(--text-primary)' }}>{t.name}</span>
-                </button>
-                <span className="text-xs flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
-                  <Crown size={11} style={{ color: 'var(--text-tertiary)' }} />
-                  {t.teamLead?.name ?? 'No lead'}
-                </span>
-                <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
-                  {t.memberCount ?? 0} member{(t.memberCount ?? 0) === 1 ? '' : 's'}
-                </span>
-                {canManage && (
-                  <div className="flex items-center gap-1">
-                    <button onClick={() => setEditTarget(t)} className="p-1 rounded text-slate-400 hover:text-blue-500" title="Edit team"><Pencil size={13} /></button>
-                    <button onClick={() => setDeleteTarget(t)} className="p-1 rounded text-slate-400 hover:text-red-500" title="Delete team"><Trash2 size={13} /></button>
-                  </div>
-                )}
-              </div>
-              )}
-              {expanded === t.id && (embedded
-                ? <AddToTeam team={t} onDone={() => setExpanded(null)} />
-                : <TeamMembers team={t} canManage={canManage} />)}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {showNew && <NewTeamDialog departments={departments} defaultDepartmentId={department.id} onClose={closeNew} />}
+      {newOpen && <NewTeamDialog departments={departments} defaultDepartmentId={department.id} onClose={() => onNewClose?.()} />}
+      {addTarget && <AddToTeamDialog team={addTarget} onClose={() => setAddTarget(null)} />}
       {editTarget && <EditTeamDialog team={editTarget} departmentName={department.name} onClose={() => setEditTarget(null)} />}
       {deleteTarget && <DeleteTeamDialog team={deleteTarget} onClose={() => setDeleteTarget(null)} />}
-    </div>
+    </>
   );
 }

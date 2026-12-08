@@ -2,6 +2,15 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SalesCrmLeads from "../SalesCrmLeads";
 import { ADMIN_ACTIONS, OWNER_ACTIONS, api, serverError } from "../../__tests__/test-utils";
+import { chooseOption, optionLabels, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
+// The type-to-search picker (SearchableSelect) takes the same <option> children and onChange(e.target.value) as a native select;
+// it is rendered as one here so these tests keep asserting the options, values and change behaviour they always did.
+jest.mock("@apex/shared-ui", () => {
+  const { createElement } = jest.requireActual("react");
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const SearchableSelect = ({ className, triggerClassName, searchPlaceholder, value, ...props }: Record<string, unknown>) => createElement("select", { ...props, value: value ?? "" });
+  return { ...jest.requireActual("@apex/shared-ui"), SearchableSelect };
+});
 
 const mockApi = api();
 let mockActions: string[] = OWNER_ACTIONS;
@@ -152,8 +161,9 @@ describe("Leads screen: loading and states", () => {
     expect(await screen.findByText("Company 1")).toBeInTheDocument();
     expect(screen.getByText("Company 2")).toBeInTheDocument();
     expect(screen.queryByText("Company 3")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Stage")).toHaveValue("__funnel_group__");
-    expect(screen.getByRole("option", { name: "Funnel: Created + Cold" })).toBeInTheDocument();
+    // Stage is the shared Select (not mocked above): the funnel-group option ("__funnel_group__") is the one shown.
+    expect(selectedLabel(screen.getByLabelText("Stage"))).toBe("Funnel: Created + Cold");
+    expect(optionLabels(screen.getByLabelText("Stage"))).toContain("Funnel: Created + Cold");
   });
 
   it("offers selection and bulk actions only with leads.bulk", async () => {
@@ -175,7 +185,8 @@ describe("Leads screen: composable filters", () => {
     row(4, { ownerId: "u2", owner: { id: "u2", name: "Olga Other" }, leadStage: "Cold", leadSource: "Website", nextFollowUpAt: null, createdAt: "2026-11-03T10:00:00Z" }),
   ];
   const visible = () => ["Company 1", "Company 2", "Company 3", "Company 4"].filter((name) => screen.queryByText(name));
-  const pick = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  // Stage is the shared Select (a button + listbox) whose option labels are the stage values; Owner and Source are mocked native selects.
+  const pick = (label: string, value: string) => (label === "Stage" ? chooseOption(screen.getByLabelText(label), value) : fireEvent.change(screen.getByLabelText(label), { target: { value } }));
   const lastUrl = () => (mockRouter.push.mock.calls.at(-1) as string[])[0];
   const setup = async (view = mount()) => { await screen.findByText("Company 1"); await screen.findByRole("option", { name: "Omar Owner" }); return view; };
   beforeEach(() => {
@@ -283,14 +294,14 @@ describe("Leads screen: composable filters", () => {
 
 describe("Leads screen: the Owner filter lists eligible people, not just current lead owners", () => {
   const optionNames = () => [...(screen.getByLabelText("Owner") as HTMLSelectElement).options].map((o) => o.textContent);
-  const eligible = [{ id: "u1", name: "Omar Owner" }, { id: "u3", name: "Mitali Kamble" }, { id: "u4", name: "Zara Zero" }];
+  const eligible = [{ id: "u1", name: "Omar Owner" }, { id: "u3", name: "Mina Sampleton" }, { id: "u4", name: "Zara Zero" }];
 
   it("offers an eligible member who owns no lead (and the owner of the only loaded leads) from the server list", async () => {
     mockApi.getOwnerFilterOptions.mockResolvedValue(eligible);
     mount();
     await screen.findByText("Company 1");
-    await screen.findByRole("option", { name: "Mitali Kamble" });
-    expect(optionNames()).toEqual(["All Owners", "Omar Owner", "Mitali Kamble", "Zara Zero"]);
+    await screen.findByRole("option", { name: "Mina Sampleton" });
+    expect(optionNames()).toEqual(["All Owners", "Omar Owner", "Mina Sampleton", "Zara Zero"]);
     expect(mockApi.getOwnerFilterOptions).toHaveBeenCalledTimes(1);
   });
 
@@ -298,8 +309,8 @@ describe("Leads screen: the Owner filter lists eligible people, not just current
     mockApi.getOwnerFilterOptions.mockResolvedValue(eligible);
     mockApi.getAll.mockResolvedValue([row(1), row(2, { ownerId: "u9", owner: { id: "u9", name: "Former Member" } })]);
     mount();
-    await screen.findByRole("option", { name: "Mitali Kamble" });
-    expect(optionNames()).toEqual(["All Owners", "Omar Owner", "Mitali Kamble", "Zara Zero"]);
+    await screen.findByRole("option", { name: "Mina Sampleton" });
+    expect(optionNames()).toEqual(["All Owners", "Omar Owner", "Mina Sampleton", "Zara Zero"]);
     expect(optionNames().filter((n) => n === "Omar Owner")).toHaveLength(1);
     expect(optionNames()).not.toContain("Former Member");
   });
@@ -308,20 +319,20 @@ describe("Leads screen: the Owner filter lists eligible people, not just current
     mockActions = ["leads.view"];
     mockApi.getOwnerFilterOptions.mockResolvedValue(eligible);
     mount();
-    await screen.findByRole("option", { name: "Mitali Kamble" });
+    await screen.findByRole("option", { name: "Mina Sampleton" });
     expect(mockApi.getEligibleOwners).not.toHaveBeenCalled();
   });
 
   it("selecting an owner with no matching leads keeps the selection and shows an empty table, not a reset filter", async () => {
     mockApi.getOwnerFilterOptions.mockResolvedValue(eligible);
     mount();
-    await screen.findByRole("option", { name: "Mitali Kamble" });
+    await screen.findByRole("option", { name: "Mina Sampleton" });
     fireEvent.change(screen.getByLabelText("Owner"), { target: { value: "u3" } });
     expect(screen.getByLabelText("Owner")).toHaveValue("u3");
     expect(screen.queryByText("Company 1")).not.toBeInTheDocument();
     expect((mockRouter.push.mock.calls.at(-1) as string[])[0]).toContain("owner=u3");
     // the selection survives other filter changes
-    fireEvent.change(screen.getByLabelText("Stage"), { target: { value: "Cold" } });
+    chooseOption(screen.getByLabelText("Stage"), "Cold");
     fireEvent.change(screen.getByLabelText("Source"), { target: { value: "Referral" } });
     fireEvent.click(screen.getByRole("button", { name: /Pending Follow-ups/ }));
     expect(screen.getByLabelText("Owner")).toHaveValue("u3");
@@ -336,7 +347,7 @@ describe("Leads screen: the Owner filter lists eligible people, not just current
     mockParams = new URLSearchParams("owner=u9");
     mockApi.getOwnerFilterOptions.mockResolvedValue(eligible);
     mount();
-    await screen.findByRole("option", { name: "Mitali Kamble" });
+    await screen.findByRole("option", { name: "Mina Sampleton" });
     expect(screen.getByLabelText("Owner")).toHaveValue("u9");
     expect(optionNames()).toContain("Selected owner");
     expect(optionNames()).not.toContain("Former Member");
@@ -347,7 +358,7 @@ describe("Leads screen: the Owner filter lists eligible people, not just current
     mockApi.getEligibleOwners.mockResolvedValue(eligible);
     mockApi.getOwnerFilterOptions.mockResolvedValue(eligible);
     const view = mount();
-    await screen.findByRole("option", { name: "Mitali Kamble" });
+    await screen.findByRole("option", { name: "Mina Sampleton" });
     await waitFor(() => expect(mockApi.getEligibleOwners).toHaveBeenCalled());
     const keys = view.client.getQueryCache().findAll({ queryKey: ["sales-crm", "lead-owners"] }).map((query) => JSON.stringify(query.queryKey)).sort();
     expect(keys).toEqual([JSON.stringify(["sales-crm", "lead-owners", "u1"]), JSON.stringify(["sales-crm", "lead-owners", "u1", "filter"])].sort());
@@ -361,7 +372,7 @@ describe("Leads screen: the Owner filter lists eligible people, not just current
     mount();
     await screen.findByText("Company 1");
     await waitFor(() => expect(mockApi.getEligibleOwners).toHaveBeenCalled());
-    await screen.findByRole("option", { name: "Mitali Kamble" });
+    await screen.findByRole("option", { name: "Mina Sampleton" });
   });
 });
 
@@ -448,7 +459,8 @@ describe("Leads screen: KPI cards follow the filters (server summary)", () => {
   const cards = () => [card("Total Leads"), card("Active Leads"), card("Pending Follow-ups"), card("Qualified Leads")].map(Number);
   const asCards = (s: typeof TOTALS) => [s.totalLeads, s.activeLeads, s.pendingFollowups, s.qualifiedLeads];
   const lastSummary = () => mockApi.getSummary.mock.calls.at(-1)?.[0];
-  const pick = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  // Stage is the shared Select (a button + listbox) whose option labels are the stage values; Owner and Source are mocked native selects.
+  const pick = (label: string, value: string) => (label === "Stage" ? chooseOption(screen.getByLabelText(label), value) : fireEvent.change(screen.getByLabelText(label), { target: { value } }));
   const setup = async (view = mount()) => {
     await screen.findByText("Company 1");
     await screen.findByRole("option", { name: "Olga Other" });

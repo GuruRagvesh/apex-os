@@ -23,7 +23,7 @@ const tva = new TVAService({ get: () => undefined } as unknown as ConfigService)
 const HEADER = 'Employee ID,Employee Name,Date,Status,Punch In,Punch Out,Half Day,Leave Type,Reason';
 const REASON = 'Office internet outage - attendance could not be recorded.';
 const csv = (...lines: string[]) => Buffer.from([HEADER, ...lines].join('\n'), 'utf8');
-const ROW = `TE-014,Ajay Singh,2026-08-14,PRESENT,09:38,18:42,,,${REASON}`;
+const ROW = `TE-014,Anil Sampleson,2026-08-14,PRESENT,09:38,18:42,,,${REASON}`;
 
 const HR = { id: 'hr-1', isHR: true, role: { name: 'ADMIN' } };
 const OPERATOR = { id: 'ops-1', isAttendanceDataOperator: true, role: { name: 'EMPLOYEE' } };
@@ -40,7 +40,7 @@ function rig(over: any = {}) {
     user: {
       findMany: jest.fn().mockResolvedValue(
         over.employees ?? [
-          { id: 'u1', employeeId: 'TE-014', name: 'Ajay Singh', joiningDate: new Date('2025-01-06T00:00:00.000Z'), lastWorkingDate: null },
+          { id: 'u1', employeeId: 'TE-014', name: 'Anil Sampleson', joiningDate: new Date('2025-01-06T00:00:00.000Z'), lastWorkingDate: null },
         ],
       ),
     },
@@ -176,7 +176,7 @@ describe('a row remembers raw, normalized and what it was compared against', () 
 
   it('7. persists the normalized proposal, including half day and leave type', async () => {
     const { rows } = await upload(
-      `TE-014,Ajay Singh,2026-08-14,HALF_DAY,09:38,13:40,FIRST_HALF,,${REASON}`,
+      `TE-014,Anil Sampleson,2026-08-14,HALF_DAY,09:38,13:40,FIRST_HALF,,${REASON}`,
     );
 
     expect(rows[0]).toMatchObject({
@@ -190,7 +190,7 @@ describe('a row remembers raw, normalized and what it was compared against', () 
 
   it('8. persists a leave type on a leave row', async () => {
     const { rows } = await upload(
-      `TE-014,Ajay Singh,2026-08-14,LEAVE,,,,CASUAL,${REASON}`,
+      `TE-014,Anil Sampleson,2026-08-14,LEAVE,,,,CASUAL,${REASON}`,
       'CURRENT_CORRECTION',
       { leave: { kind: 'PAID', leaveType: 'CASUAL' } },
     );
@@ -208,7 +208,7 @@ describe('a row remembers raw, normalized and what it was compared against', () 
   });
 
   it('10. persists codes rather than sentences', async () => {
-    const { rows } = await upload(`TE-014,Ajay Singh,01/02/26,PRESENT,09:38,18:42,,,${REASON}`);
+    const { rows } = await upload(`TE-014,Anil Sampleson,01/02/26,PRESENT,09:38,18:42,,,${REASON}`);
 
     // A reworded message must never invalidate a stored verdict.
     expect(rows[0].messages).toContain('DATE_AMBIGUOUS');
@@ -240,7 +240,7 @@ describe('a row remembers raw, normalized and what it was compared against', () 
 
   it('12. a historical present stays punchless', async () => {
     const { rows } = await upload(
-      `TE-014,Ajay Singh,2026-08-14,PRESENT,,,,,${REASON}`,
+      `TE-014,Anil Sampleson,2026-08-14,PRESENT,,,,,${REASON}`,
       'HISTORICAL_MIGRATION',
     );
 
@@ -256,7 +256,7 @@ describe('a row remembers raw, normalized and what it was compared against', () 
 
   it('13. leave with no authority is stored as a conflict, and no leave is created', async () => {
     const { rows, prisma } = await upload(
-      `TE-014,Ajay Singh,2026-08-14,LEAVE,,,,CASUAL,${REASON}`,
+      `TE-014,Anil Sampleson,2026-08-14,LEAVE,,,,CASUAL,${REASON}`,
     );
 
     expect(rows[0].classification).toBe('CONFLICT');
@@ -285,7 +285,7 @@ describe('a row remembers raw, normalized and what it was compared against', () 
   it('16. writes rows in bounded chunks, not one statement per row', async () => {
     const { service, prisma } = rig();
     await service.upload(HR, { buffer: csv(...Array.from({ length: 40 }, (_, i) =>
-      `TE-014,Ajay Singh,2026-08-${String((i % 28) + 1).padStart(2, '0')},PRESENT,09:38,18:42,,,${REASON}`)),
+      `TE-014,Anil Sampleson,2026-08-${String((i % 28) + 1).padStart(2, '0')},PRESENT,09:38,18:42,,,${REASON}`)),
       fileName: 'a.csv', mode: 'CURRENT_CORRECTION' });
 
     // 6,200 individual inserts is 6,200 round trips; one statement of 6,200 is

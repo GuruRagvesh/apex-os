@@ -9,6 +9,7 @@ import { api } from '@apex/shared-auth';
 import { AssetsRegister, chipSpec } from '../assets/assets-register';
 import { AssetFormDialog, ItemDetails } from '../assets/assets-dialogs';
 import { specsLine } from '../assets/assets-ui';
+import { chooseOption, optionLabels, selectedLabel } from '../../../__tests__/helpers/select-helpers';
 import type { AssetsCan, AssetsRegisterData, RegisterAssetRow } from '../assets/assets-types';
 
 // Synthetic rows only: invented item codes, brands and serials.
@@ -123,10 +124,10 @@ describe('Add asset dialog', () => {
 
   it('asks for specs only for a type that has them', () => {
     open();
-    fireEvent.change(field(/^Type/), { target: { value: 't-mon' } });
+    chooseOption('Type', 'MONITOR (M-)');
     expect(screen.queryByLabelText(/^Processor/)).not.toBeInTheDocument();
     expect(field(/^Specification/)).toBeInTheDocument();
-    fireEvent.change(field(/^Type/), { target: { value: 't-lap' } });
+    chooseOption('Type', 'LAPTOP (L-)');
     expect(field(/^Processor/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/^Specification/)).not.toBeInTheDocument();
   });
@@ -134,15 +135,15 @@ describe('Add asset dialog', () => {
   it('sends brand, model, serial, specs, warranty, condition and entity', async () => {
     const done = jest.fn();
     withQuery(<AssetFormDialog types={TYPES} onClose={noop} onDone={done} />);
-    fireEvent.change(field(/^Type/), { target: { value: 't-lap' } });
+    chooseOption('Type', 'LAPTOP (L-)');
     fireEvent.change(field(/^Brand/), { target: { value: ' Acme ' } });
     fireEvent.change(field(/^Model/), { target: { value: 'Book 14' } });
     fireEvent.change(field(/^Serial no/), { target: { value: 'SN-TEST-002' } });
     fireEvent.change(field(/^Processor/), { target: { value: 'Core X5' } });
     fireEvent.change(field(/^RAM/), { target: { value: '16' } });
     fireEvent.change(field(/^Warranty ends/), { target: { value: '2028-01-31' } });
-    fireEvent.change(field(/^Condition/), { target: { value: 'NEW' } });
-    fireEvent.change(field(/^Entity/), { target: { value: 'Dot & Dash' } });
+    chooseOption('Condition', 'New');
+    chooseOption('Entity', 'Dot & Dash');
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     const [url, body] = post.mock.calls[0];
@@ -157,16 +158,12 @@ describe('Add asset dialog', () => {
 
   it('entity is a select with exactly the three Company labels and "Not recorded"', () => {
     open();
-    const entity = field(/^Entity/);
-    expect(entity.tagName).toBe('SELECT');
-    expect(within(entity).getAllByRole('option').map((o) => [(o as HTMLOptionElement).value, o.textContent])).toEqual([
-      ['', 'Not recorded'], ['Company', 'Company'], ['VRN', 'VRN'], ['Dot & Dash', 'Dot & Dash'],
-    ]);
+    expect(optionLabels('Entity')).toEqual(['Not recorded', 'Company', 'VRN', 'Dot & Dash']);
   });
 
   it('needs a brand or a model', () => {
     open();
-    fireEvent.change(field(/^Type/), { target: { value: 't-mon' } });
+    chooseOption('Type', 'MONITOR (M-)');
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(screen.getByText('Add the brand or the model.')).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
@@ -182,9 +179,9 @@ describe('Edit asset dialog', () => {
     expect(field(/^Serial no/).value).toBe('SN-TEST-001');
     expect(field(/^Processor/).value).toBe('Core X5');
     expect(field(/^Warranty ends/).value).toBe('2027-03-31');
-    expect(field(/^Condition/).value).toBe('GOOD');
-    fireEvent.change(field(/^Condition/), { target: { value: 'DAMAGED' } });
-    fireEvent.change(field(/^Entity/), { target: { value: '' } });
+    expect(selectedLabel('Condition')).toBe('Good');
+    chooseOption('Condition', 'Damaged');
+    chooseOption('Entity', 'Not recorded');
     fireEvent.change(field(/^Storage/), { target: { value: '1024' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(patch).toHaveBeenCalled());
@@ -196,7 +193,7 @@ describe('Edit asset dialog', () => {
     const close = jest.fn();
     withQuery(<AssetFormDialog row={legacy} types={TYPES} onClose={close} onDone={noop} />);
     expect(screen.getByText(/Saved as “Old Typed Name”/)).toBeInTheDocument();
-    expect(within(field(/^Condition/)).getByRole('option', { name: 'Not recorded' })).toBeInTheDocument();
+    expect(optionLabels('Condition')).toContain('Not recorded');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(close).toHaveBeenCalled());
     expect(patch).not.toHaveBeenCalled();

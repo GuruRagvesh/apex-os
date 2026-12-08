@@ -17,6 +17,15 @@ export interface RefinedAttendanceInput {
 }
 export type RefinedAttendanceOutcome = 'FULL_DAY' | 'HALF_DAY' | 'SHORT_DAY';
 
+/** A day of 5 hours or less is a half day (company policy, 7 Dec 2026). */
+export const HALF_DAY_MAXIMUM_MINUTES = 5 * 60;
+
+/**
+ * A half day is complete at 4.5 hours, first half or second half alike. Fewer
+ * hours is still a half day, but with short working hours.
+ */
+export const HALF_DAY_REQUIRED_MINUTES = 4.5 * 60;
+
 /** 1:00 PM. Arriving at or after it is a half day whatever the hours. */
 export const DEFAULT_HALF_DAY_ARRIVAL_MINUTES = 13 * 60;
 
@@ -33,7 +42,7 @@ export function classifyRefinedAttendance(input: RefinedAttendanceInput): Refine
   const required = input.requiredMinutes ?? 540;
   if (input.presenceMinutes >= required) return 'FULL_DAY';
 
-  const halfDayMaximum = input.halfDayMaximumMinutes ?? 300;
+  const halfDayMaximum = input.halfDayMaximumMinutes ?? HALF_DAY_MAXIMUM_MINUTES;
   const lateArrival = input.halfDayArrivalMinutes ?? DEFAULT_HALF_DAY_ARRIVAL_MINUTES;
   const earlyCheckout = input.earlyCheckoutBoundaryMinutes ?? 960;
   if (

@@ -15,6 +15,7 @@ import { AssetsService } from './assets.service';
 import { loadStock } from './asset-stock';
 import { HR_REMINDER_LIMIT, hrReminderDue } from './asset-ticket-reminders';
 import { istDaysBetween } from './asset-form-reminders';
+import { isOpenForm } from './asset-form-statuses';
 import { photoRights } from './asset-request-photo-rules';
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
@@ -132,7 +133,8 @@ export class AssetTicketsService {
       await this.notifications.sendNotification(manager.id, 'assetForm', {
         title: `${requester.name.trim()} needs your approval: asset ticket ${ticket.ticketId}`,
         message: `${KIND_LABEL[plan.kind]}: ${lines.join('; ')}`,
-        type: NotificationType.WARNING, link: `/tickets/${ticket.id}`, entityId: ticket.id, entityType: 'Ticket', dedupeKey: `asset-ticket-manager:${requestId}`,
+        // My assets → Waiting for you: where the manager decides (they may not see the ticket itself).
+        type: NotificationType.WARNING, link: '/my-assets?tab=waiting', entityId: ticket.id, entityType: 'Ticket', dedupeKey: `asset-ticket-manager:${requestId}`,
       }).catch(() => undefined);
     }
     // requestId: so the form can add photos to the new request (POST /asset-tickets/:requestId/attachments).
@@ -148,9 +150,16 @@ export class AssetTicketsService {
     const kind = KIND_OF_REQUEST_TYPE[request.requestType];
     const forms = await this.prisma.assetForm.findMany({
       where: { assetRequestId: request.id }, orderBy: { sentAt: 'asc' },
-      select: { id: true, formCode: true, purpose: true, status: true, sentAt: true, submittedAt: true, verifiedAt: true },
+      select: { id: true, formCode: true, purpose: true, status: true, sentAt: true, submittedAt: true, verifiedAt: true, recipientId: true },
     });
     const canDecide = await this.canDecide(user);
+    // Asset forms are HR's record (owner, 2026-11-29): the people who decide asset tickets (Admin, Super Admin
+    // and the listed handlers) see every form on the ticket; the person a form was sent to sees their own; anyone else who
+    // can see the ticket sees none. (Ticket authority is never keyed off the HR flag — hr-authority.spec.)
+    const keepsRecords = canDecide;
+    const shownForms = forms
+      .filter((form) => keepsRecords || form.recipientId === user?.id)
+      .map(({ recipientId, ...form }) => ({ ...form, isRecipient: recipientId === user?.id }));
     const items = (request.requestedItems ?? []) as unknown as AssetTicketItem[];
     const { stages, completed } = assetTicketStages(kind, request, forms, extraWaiting(items, forms));
     const waitingForManager = managerWaiting(kind, request);
@@ -175,7 +184,7 @@ export class AssetTicketsService {
       lostOn: request.lostOn, lostPlace: request.lostPlace, neededBy: request.requiredByDate ?? null,
       readyAt: request.readyAt, handedOverAt: request.handedOverAt,
       cancelledAt: request.cancelledAt, cancelReason: request.cancelReason,
-      stages, completed, forms, reasons: DECISION_REASONS,
+      stages, completed, forms: shownForms, reasons: DECISION_REASONS,
       // Manager step: who, what and when (null for HR-only kinds and requests from before it).
       manager: hasManagerStep(kind) && (request.managerId || request.managerRemark === NO_MANAGER_REMARK)
         ? { name: request.managerName ?? null, decision: request.managerDecision ?? null, decidedAt: request.managerDecidedAt ?? null, note: request.managerNote ?? null, skipped: !request.managerId }
@@ -201,7 +210,7 @@ export class AssetTicketsService {
    * keeps it open until the asset forms are done (see syncStage).
    */
   async decide(user: any, requestId: string, body: any) {
-    if (!(await this.canDecide(user))) throw new ForbiddenException('Only HR can decide asset tickets.');
+    if (!(await this.canDecide(user))) throw new ForbiddenException('Only Admin (HR) can decide asset tickets.');
     const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
     if (!request?.ticketId) throw new NotFoundException('Asset ticket not found.');
     if (request.cancelledAt) throw new ConflictException('This request was cancelled by the employee.');
@@ -565,7 +574,7 @@ export class AssetTicketsService {
    * for the issuance form. `remaining` is how many are still to pick per type.
    */
   async freeAssets(user: any, requestId: string) {
-    if (!(await this.canDecide(user))) throw new ForbiddenException('Only HR can pick assets for an asset ticket.');
+    if (!(await this.canDecide(user))) throw new ForbiddenException('Only Admin (HR) can pick assets for an asset ticket.');
     const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
     if (!request?.ticketId) throw new NotFoundException('Asset ticket not found.');
     if (!['ACCEPTED', 'PARTIAL'].includes(request.decision ?? '')) throw new BadRequestException('Approve the asset ticket first.');
@@ -583,7 +592,7 @@ export class AssetTicketsService {
     const form = await this.prisma.assetForm.findUnique({ where: { id: formId }, select: { id: true, recipientId: true, recipientName: true, purpose: true, status: true, assetRequestId: true } });
     if (!form) throw new NotFoundException('Asset form not found.');
     if (form.recipientId !== user?.id) throw new ForbiddenException('Only the employee this form was sent to can ask for more.');
-    if (form.purpose !== 'ASSIGN' || form.status !== 'SENT' || !form.assetRequestId) throw new BadRequestException('You can ask for one more asset only while filling in an issuance form from your asset ticket.');
+    if (form.purpose !== 'ASSIGN' || !isOpenForm(form.status) || !form.assetRequestId) throw new BadRequestException('You can ask for one more asset only while filling in an issuance form from your asset ticket.');
     const request = await this.prisma.assetRequest.findUnique({ where: { id: form.assetRequestId } });
     if (!request?.ticketId || KIND_OF_REQUEST_TYPE[request.requestType] !== 'NEW' || request.status === 'COMPLETED' || !['ACCEPTED', 'PARTIAL'].includes(request.decision ?? '')) {
       throw new BadRequestException('This asset ticket can no longer take more requests. Raise a new asset ticket under Help.');
@@ -618,7 +627,7 @@ export class AssetTicketsService {
 
   /** HR approves or rejects one extra asset the employee asked for later. */
   async decideExtra(user: any, requestId: string, body: any) {
-    if (!(await this.canDecide(user))) throw new ForbiddenException('Only HR can decide asset tickets.');
+    if (!(await this.canDecide(user))) throw new ForbiddenException('Only Admin (HR) can decide asset tickets.');
     const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
     if (!request?.ticketId) throw new NotFoundException('Asset ticket not found.');
     if (request.status === 'COMPLETED') throw new BadRequestException('This asset ticket is already complete.');
@@ -651,9 +660,9 @@ export class AssetTicketsService {
     return this.forTicket(user, request.ticketId);
   }
 
-  /** The profile's "Requested assets": a person's asset tickets and where each one is. Admins, or the person. */
+  /** The profile's "Requested assets": a person's asset tickets and where each one is. Admins, HR, or the person. */
   async forUser(user: any, userId: string) {
-    if (!ADMIN_ROLES.includes(roleOf(user)) && user?.id !== userId) throw new ForbiddenException('You can only view your own asset requests.');
+    await this.assets.assertCanReadPersonAssets(user, userId, 'You can only view your own asset requests.');
     const requests = await this.prisma.assetRequest.findMany({ where: { employeeId: userId, ticketId: { not: null } }, orderBy: { createdAt: 'desc' }, take: 50 });
     if (!requests.length) return [];
     const transferIds = [...new Set(requests.map((request) => request.transferToUserId).filter((id): id is string => Boolean(id)))];

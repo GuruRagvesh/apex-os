@@ -6,6 +6,7 @@ import { Check, ChevronDown, Clock3, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { usersApi } from '@apex/core-users/api';
 import { useAuthStore } from '@apex/core-identity';
+import { Select } from '@apex/shared-ui';
 
 export type AvailabilityStatus = 'AUTO' | 'AVAILABLE' | 'BUSY' | 'DO_NOT_DISTURB' | 'BE_RIGHT_BACK' | 'AWAY' | 'APPEAR_OFFLINE';
 type Availability = {
@@ -107,17 +108,18 @@ export function AvailabilityControl({ compact = false, align = 'right' }: { comp
       </button>)}
       <div className="mt-1 border-t px-2 pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
         <label htmlFor={`availability-duration-${compact ? 'top' : 'profile'}`} className="mb-1.5 flex items-center gap-2 text-xs font-medium"><Clock3 size={14} /> Reset after</label>
-        <select
+        <Select
           id={`availability-duration-${compact ? 'top' : 'profile'}`}
           value={durationMinutes ?? 'never'}
           onChange={(event) => setDurationMinutes(event.target.value === 'never' ? null : Number(event.target.value))}
-          className="apex-input w-full text-sm"
+          className="w-full"
+          triggerClassName="apex-input w-full text-sm"
         >
           <option value={60}>1 hour</option>
           <option value={240}>4 hours</option>
           <option value={480}>8 hours</option>
           <option value="never">Until I reset it</option>
-        </select>
+        </Select>
         {selected !== 'AUTO' && <>
           <p className="mt-1 text-xs" style={{ color: 'var(--text-tertiary)' }}>{until ? `Current choice resets at ${until}.` : 'Current choice stays until you reset it.'}</p>
           <button type="button" disabled={update.isPending} onClick={() => update.mutate({ status: selected, duration: durationMinutes })} className="mt-2 rounded-lg px-2 py-1.5 text-xs font-semibold disabled:opacity-50" style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent-text)' }}>Apply duration</button>

@@ -2,6 +2,7 @@
 
 // SalesCRM — Add/Edit user modal
 
+import { Select } from "@apex/shared-ui";
 import { useState, useEffect } from "react";
 import { Role, ROLE_LABELS } from "@apex/sales-crm-shared";
 import { SettingsUser } from "../lib/types/settings";
@@ -82,7 +83,7 @@ export default function UserFormModal({ user, onSave, onClose }: UserFormModalPr
   };
 
   return (
-    <div className={ui["ui-modal-overlay"]} onClick={onClose}>
+    <div className={ui["ui-modal-overlay"]}>
       <div className={`${ui["ui-modal"]} ${styles["settings-user-modal"]}`} onClick={(e) => e.stopPropagation()}>
         <div className={ui["ui-modal-header"]}>
           <h3 className={ui["ui-modal-title"]}>{isEdit ? "Edit User" : "Add New User"}</h3>
@@ -134,18 +135,19 @@ export default function UserFormModal({ user, onSave, onClose }: UserFormModalPr
             <div className={styles["settings-form-row"]}>
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]}>Role</label>
-                <select className={ui["ui-select"]} value={form.role} onChange={(e) => updateField("role", e.target.value as Role)}>
+                <Select className="w-full" triggerClassName={ui["ui-select"]} value={form.role} onChange={(e) => updateField("role", e.target.value as Role)}>
                   {Object.values(Role).map((r) => (
                     <option key={r} value={r}>
                       {ROLE_LABELS[r]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]}>Department *</label>
-                <select
-                  className={`${ui["ui-select"]} ${errors.department ? "ui-input-error" : ""}`}
+                <Select
+                  className="w-full"
+                  triggerClassName={`${ui["ui-select"]} ${errors.department ? "ui-input-error" : ""}`}
                   value={form.department}
                   onChange={(e) => updateField("department", e.target.value)}
                 >
@@ -155,7 +157,7 @@ export default function UserFormModal({ user, onSave, onClose }: UserFormModalPr
                       {d}
                     </option>
                   ))}
-                </select>
+                </Select>
                 {errors.department && <span className={styles["settings-error-text"]}>{errors.department}</span>}
               </div>
             </div>
@@ -164,8 +166,9 @@ export default function UserFormModal({ user, onSave, onClose }: UserFormModalPr
             <div className={styles["settings-form-row"]}>
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]}>Team *</label>
-                <select
-                  className={`${ui["ui-select"]} ${errors.team_id ? "ui-input-error" : ""}`}
+                <Select
+                  className="w-full"
+                  triggerClassName={`${ui["ui-select"]} ${errors.team_id ? "ui-input-error" : ""}`}
                   value={form.team_id}
                   onChange={(e) => updateField("team_id", e.target.value)}
                 >
@@ -175,15 +178,15 @@ export default function UserFormModal({ user, onSave, onClose }: UserFormModalPr
                       {t}
                     </option>
                   ))}
-                </select>
+                </Select>
                 {errors.team_id && <span className={styles["settings-error-text"]}>{errors.team_id}</span>}
               </div>
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]}>Status</label>
-                <select className={ui["ui-select"]} value={form.status} onChange={(e) => updateField("status", e.target.value as "active" | "inactive")}>
+                <Select className="w-full" triggerClassName={ui["ui-select"]} value={form.status} onChange={(e) => updateField("status", e.target.value as "active" | "inactive")}>
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -201,12 +204,12 @@ export default function UserFormModal({ user, onSave, onClose }: UserFormModalPr
             <div className={styles["settings-form-row"]}>
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]}>User Type</label>
-                <select className={ui["ui-select"]} value={form.user_type || ""} onChange={(e) => updateField("user_type", e.target.value)}>
+                <Select className="w-full" triggerClassName={ui["ui-select"]} value={form.user_type || ""} onChange={(e) => updateField("user_type", e.target.value)}>
                   <option value="">Select type</option>
                   <option value="Full-Time">Full-Time</option>
                   <option value="Part-Time">Part-Time</option>
                   <option value="Contractor">Contractor</option>
-                </select>
+                </Select>
               </div>
               <div className={ui["ui-form-group"]}>{/* Empty placeholder to keep grid layout balanced */}</div>
             </div>

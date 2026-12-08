@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
@@ -92,15 +93,15 @@ export default function TemplateEditorDialog({ catalog, template, onClose, onSav
         </div>
         <div className={ui["ui-form-group"]}>
           <label className={ui["ui-label"]} htmlFor="tpl-channel">Channel</label>
-          <select id="tpl-channel" className={ui["ui-select"]} value={channel} onChange={(e) => changeChannel(e.target.value as SalesCrmTemplateChannel)}>
+          <Select id="tpl-channel" className="w-full" triggerClassName={ui["ui-select"]} value={channel} onChange={(e) => changeChannel(e.target.value as SalesCrmTemplateChannel)}>
             {catalog.channels.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-          </select>
+          </Select>
         </div>
         <div className={ui["ui-form-group"]}>
           <label className={ui["ui-label"]} htmlFor="tpl-category">Category</label>
-          <select id="tpl-category" className={ui["ui-select"]} value={category} onChange={(e) => setCategory(e.target.value)}>
+          <Select id="tpl-category" className="w-full" triggerClassName={ui["ui-select"]} value={category} onChange={(e) => setCategory(e.target.value)}>
             {channelInfo?.categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-          </select>
+          </Select>
         </div>
         {channelInfo?.hasSubject && (
           <div className={ui["ui-form-group"]}>

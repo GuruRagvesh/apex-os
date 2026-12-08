@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import { classifyCrmError, type ClientNote } from "@apex/sales-crm-shared";
 import { salesCrmClientsApi } from "@apex/sales-crm-shared/api";
@@ -60,10 +61,10 @@ export default function ClientNoteDialog({ clientId, onClose, onSaved }: ClientN
       </ClientField>
       <ClientField id="client-note-visibility" label="Who can see it" required>
         {(props) => (
-          <select {...props} className={ui["ui-select"]} value={visibility} onChange={(e) => setVisibility(e.target.value as typeof visibility)} disabled={saving}>
+          <Select id={props.id} aria-invalid={props["aria-invalid"]} aria-describedby={props["aria-describedby"]} className="w-full" triggerClassName={ui["ui-select"]} value={visibility} onChange={(e) => setVisibility(e.target.value as typeof visibility)} disabled={saving}>
             <option value="OWNER">Only me and administrators</option>
             <option value="ALL_AUTHORIZED_USERS">Everyone who can view this client</option>
-          </select>
+          </Select>
         )}
       </ClientField>
     </CrmDialog>

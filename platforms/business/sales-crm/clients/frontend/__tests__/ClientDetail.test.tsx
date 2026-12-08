@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ClientDetail from "../screens/ClientDetail";
 import { SALES_ACTIONS, VIEWER_ACTIONS, clientApi, makeDetail, renderWithQuery, serverError } from "./test-utils";
+import { chooseOption } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi = clientApi();
 let mockActions: string[] = SALES_ACTIONS;
@@ -176,7 +177,7 @@ describe("ClientDetail: activity, notes and follow-ups", () => {
     await user.click(screen.getByRole("tab", { name: /Activity/ }));
     await user.click(screen.getByRole("button", { name: /Log activity/ }));
     const dialog = screen.getByRole("dialog", { name: "Log activity" });
-    await user.selectOptions(within(dialog).getByLabelText(/Type/), "MEETING");
+    chooseOption(within(dialog).getByLabelText(/Type/), "Meeting"); // MEETING
     await user.type(within(dialog).getByLabelText(/What happened/), "Met the L&D head");
     await user.click(within(dialog).getByRole("button", { name: "Save activity" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("The server had a problem");
@@ -213,7 +214,7 @@ describe("ClientDetail: activity, notes and follow-ups", () => {
     await waitFor(() => expect(mockApi.addNote).toHaveBeenCalledWith("c1", { body: "Budget approved", category: undefined, visibility: "OWNER" }));
     await user.click(await screen.findByRole("button", { name: /Add note/ }));
     await user.type(screen.getByLabelText("Note (required)"), "Shared one");
-    await user.selectOptions(screen.getByLabelText(/Who can see it/), "ALL_AUTHORIZED_USERS");
+    chooseOption(screen.getByLabelText(/Who can see it/), "Everyone who can view this client"); // ALL_AUTHORIZED_USERS
     await user.click(screen.getByRole("button", { name: "Save note" }));
     await waitFor(() => expect(mockApi.addNote).toHaveBeenLastCalledWith("c1", { body: "Shared one", category: undefined, visibility: "ALL_AUTHORIZED_USERS" }));
   });

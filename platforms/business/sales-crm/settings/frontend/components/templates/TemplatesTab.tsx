@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton } from "@apex/sales-crm-shared";
@@ -69,18 +70,18 @@ export default function TemplatesTab({ userId }: { userId: string }) {
         </div>
         <div className={ui["ui-form-group"]}>
           <label className={ui["ui-label"]} htmlFor="tpl-filter-channel">Channel</label>
-          <select id="tpl-filter-channel" className={ui["ui-select"]} value={channel} onChange={(e) => { setChannel(e.target.value as any); setPage(1); }}>
+          <Select id="tpl-filter-channel" className="w-full" triggerClassName={ui["ui-select"]} value={channel} onChange={(e) => { setChannel(e.target.value as any); setPage(1); }}>
             <option value="">All channels</option>
             {catalog.data!.channels.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-          </select>
+          </Select>
         </div>
         <div className={ui["ui-form-group"]}>
           <label className={ui["ui-label"]} htmlFor="tpl-filter-status">Status</label>
-          <select id="tpl-filter-status" className={ui["ui-select"]} value={status} onChange={(e) => { setStatus(e.target.value as any); setPage(1); }}>
+          <Select id="tpl-filter-status" className="w-full" triggerClassName={ui["ui-select"]} value={status} onChange={(e) => { setStatus(e.target.value as any); setPage(1); }}>
             <option value="">Active and inactive</option>
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
-          </select>
+          </Select>
         </div>
       </div>
       {notice && <p role="status" className={`${ui["ui-notice"]} ${ui["ui-notice-success"]}`}>{notice}</p>}

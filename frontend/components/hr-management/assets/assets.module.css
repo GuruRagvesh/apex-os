@@ -29,7 +29,8 @@
   position:relative;
 }
 
-.as .sel select {
+.as .sel select,
+.as .sel button[aria-haspopup='listbox'] {
   appearance:none;
   -webkit-appearance:none;
   height:36px;
@@ -45,6 +46,16 @@
 
 .as .sel select option {
   color:var(--text);
+}
+
+/* The shared drop-down (Select / SearchableSelect) draws its own chevron at the right edge, so the
+   design's CSS chevron (.sel:after) is hidden for it and the right padding matches the left. */
+.as .sel button[aria-haspopup='listbox'] {
+  padding:0 12px;
+}
+
+.as .sel:has(button[aria-haspopup='listbox']):after {
+  display:none;
 }
 
 .as .sel:after {
@@ -651,7 +662,8 @@
 }
 
 @media (max-width:1024px) {
-  .as .sel select {
+  .as .sel select,
+  .as .sel button[aria-haspopup='listbox'] {
     max-width:150px;
     text-overflow:ellipsis;
   }
@@ -676,7 +688,8 @@
   .as .fr>.ctl {
     flex-basis:100%;
   }
-  .as .sel select {
+  .as .sel select,
+  .as .sel button[aria-haspopup='listbox'] {
     width:100%;
   }
   .as .search {
@@ -1346,7 +1359,8 @@
 }
 
 .as .fl textarea,
-.as .fl select {
+.as .fl select,
+.as .fl button[aria-haspopup='listbox'] {
   display:block;
   width:100%;
   margin-top:5px;
@@ -2134,7 +2148,8 @@
    Greyed-out actions and filters (role or schema change), with the reason in
    the tooltip; the design's sample page has every button live. */
 .as .locked,
-.as .later select {
+.as .later select,
+.as .later button[aria-haspopup='listbox'] {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -2187,12 +2202,14 @@
 }
 
 /* The greyed header filters keep the design's widths (its options set them). */
-.as .later select {
+.as .later select,
+.as .later button[aria-haspopup='listbox'] {
   width: var(--w);
 }
 
 @media (max-width: 720px) {
-  .as .later select {
+  .as .later select,
+  .as .later button[aria-haspopup='listbox'] {
     width: 100%;
   }
 }

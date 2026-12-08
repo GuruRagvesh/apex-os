@@ -6,6 +6,7 @@ import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { Settings2, RefreshCw } from "lucide-react";
 import { Lead, LeadStage, ColumnConfig, useAuth, classifyCrmError, LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { SearchableSelect, Select } from "@apex/shared-ui";
 import { filterAndSearchLeads, LeadFilterState, LeadKpiFilter, leadListFilters, leadSummaryFilters } from "../api/lead-calculations";
 import { EMPTY_LEAD_SELECTION, parseLeadFilters, sameLeadSelection, writeLeadFilters } from "../api/lead-filter-url";
 import { mapBackendLead, buildCreatePayload } from "../api/lead-adapter";
@@ -411,31 +412,34 @@ function LeadsPageContent() {
             <span className={styles["lead-text-medium"]}>{selectedIds.length} Selected</span>
             <div className={`${styles["lead-flex"]} ${styles["lead-gap-3"]} ${styles["lead-align-center"]}`}>
               {canReassign && (
-                <select
+                <SearchableSelect
                   aria-label="Bulk assign owner"
-                  className={`${ui["ui-select"]} ${styles["lead-bulk-select"]}`}
+                  className={styles["lead-bulk-select"]}
+                  triggerClassName={ui["ui-select"]}
+                  // Always back on the placeholder after a pick, like the old select that reset itself.
+                  value=""
                   onChange={(e) => {
                     const ownerId = e.target.value;
-                    e.target.value = "";
                     if (ownerId) void runBulk({ ownerId }, `Assigned ${selectedIds.length} lead(s)`);
                   }}
                 >
                   <option value="">Bulk Assign Owner...</option>
                   {eligibleOwners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                </select>
+                </SearchableSelect>
               )}
-              <select
+              <Select
                 aria-label="Bulk change stage"
-                className={`${ui["ui-select"]} ${styles["lead-bulk-select"]}`}
+                className={styles["lead-bulk-select"]}
+                triggerClassName={ui["ui-select"]}
+                value=""
                 onChange={(e) => {
                   const leadStage = e.target.value;
-                  e.target.value = "";
                   if (leadStage) void runBulk({ leadStage }, `Changed ${selectedIds.length} lead(s) to ${leadStage}`);
                 }}
               >
                 <option value="">Bulk Change Stage...</option>
                 {BULK_STAGES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
-              </select>
+              </Select>
             </div>
           </div>
         )}

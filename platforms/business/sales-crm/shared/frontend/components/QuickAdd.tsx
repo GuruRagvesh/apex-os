@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@apex/shared-ui";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
@@ -72,10 +73,10 @@ export default function QuickAdd({ userId, onClose }: { userId: string; onClose:
           ) : (
             <div>
               <label className={ui["ui-label"]} htmlFor="quick-add-lead">Select Lead *</label>
-              <select id="quick-add-lead" data-autofocus className={`${ui["ui-input"]} ${styles["dash-qa-select"]}`} value={selectedLeadId} onChange={(e) => setSelectedLeadId(e.target.value)} disabled={leads.isPending}>
+              <SearchableSelect id="quick-add-lead" data-autofocus searchPlaceholder="Type a company…" className={`w-full ${styles["dash-qa-select"]}`} triggerClassName={ui["ui-input"]} value={selectedLeadId} onChange={(e) => setSelectedLeadId(e.target.value)} disabled={leads.isPending}>
                 <option value="">{leads.isPending ? "Loading your leads…" : "-- Choose a lead --"}</option>
                 {(leads.data?.items ?? []).map((lead: { id: string; company: string }) => <option key={lead.id} value={lead.id}>{lead.company}</option>)}
-              </select>
+              </SearchableSelect>
               {failure && failure.kind !== "cancelled" && <div role="alert" className={`${ui["ui-notice"]} ${ui["ui-notice-error"]}`}>{failure.message} <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void leads.refetch()}>Try again</button></div>}
               {leads.data && leads.data.items.length === 0 && <p className={styles["dash-qa-text"]}>You have no leads to log an activity on yet.</p>}
             </div>
