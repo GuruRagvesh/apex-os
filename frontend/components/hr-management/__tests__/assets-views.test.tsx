@@ -13,7 +13,8 @@ const HR: AssetsCan = { register: true, stockActions: true, adminActions: false 
 const LOCKED: AssetsCan = { register: true, stockActions: false, adminActions: false };
 
 const row = (over: Partial<RegisterAssetRow> = {}): RegisterAssetRow => ({
-  id: 'a-1', code: 'L001', typeId: 't-1', type: 'LAPTOP', brandModel: 'Dell 5420', specification: null, serial: null, ownership: 'OWNED', vendor: null,
+  id: 'a-1', code: 'L001', typeId: 't-1', type: 'LAPTOP', hasSpecs: false, brandModel: 'Dell 5420', brand: null, model: null, specification: null, specs: null, serial: null,
+  warrantyEndsOn: null, condition: null, entityName: null, ownership: 'OWNED', vendor: null,
   acquiredOn: null, cost: null, rent: null, status: 'AVAILABLE', state: 'SPARE', holder: null, since: null, allocationId: null, openRepairId: null,
   unclear: false, attention: false, chargerIncluded: false, notes: null, ...over,
 });
@@ -40,7 +41,7 @@ describe('register row actions', () => {
 
 const REG: AssetsRegisterData = {
   view: 'asset', assets: [row(), row({ id: 'a-2', code: 'L002', state: 'IN_USE', allocationId: 'al-2', holder: { id: 'u-2', name: 'Ravi Test', department: 'Ops' }, since: '2026-11-02' })],
-  people: [], attentionCount: 0, total: 2, can: LOCKED, types: [{ id: 't-1', label: 'LAPTOP', codePrefix: 'L' }],
+  people: [], attentionCount: 0, total: 2, can: LOCKED, types: [{ id: 't-1', label: 'LAPTOP', codePrefix: 'L', hasSpecs: false }],
 };
 const noop = () => undefined;
 

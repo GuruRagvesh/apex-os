@@ -8,39 +8,76 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { httpMessage } from '../http-error';
 import { assetsApi, assetsKeys, type AssetFields } from './assets-api';
-import type { AssetRequestRow, AssetsRegisterData, RegisterAssetRow } from './assets-types';
-import { DASH, Dialog, Field, Foot, StatePill, cx, day, inr, todayIso } from './assets-ui';
+import type { AssetCondition, AssetRequestRow, AssetSpecs, AssetsRegisterData, RegisterAssetRow } from './assets-types';
+import { CONDITIONS, DASH, Dialog, Field, Foot, NOT_RECORDED, StatePill, conditionLabel, cx, day, inr, specsLine, todayIso } from './assets-ui';
 
 const err = (e: unknown, fallback = 'Could not save. Try again.') => httpMessage(e) ?? fallback;
 const NEW_TYPE = '__new__';
 
-/** Add asset (empty) or Edit (pre-filled from a register row). New type: name and ID prefix, as Inventory. */
-export function AssetFormDialog({ row, types, onClose, onDone }: { row?: RegisterAssetRow; types: AssetsRegisterData['types']; onClose: () => void; onDone: (msg: string) => void }) {
-  const edit = !!row;
-  const [f, setF] = useState<AssetFields>({
+/** The entities asset forms already use; any other name can be typed. */
+const ENTITY_SUGGESTIONS = ['Company', 'VRN', 'Dot & Dash'];
+const SPEC_FIELDS: Array<[keyof AssetSpecs, string, string]> = [['cpu', 'Processor', 'e.g. Intel i5 12th gen'], ['ramGb', 'RAM (GB)', 'e.g. 16'], ['storageGb', 'Storage (GB)', 'e.g. 512'], ['other', 'Other', 'e.g. Windows 11']];
+
+type FormState = Required<Pick<AssetFields, 'brand' | 'model' | 'serialNumber' | 'warrantyEndsOn' | 'entityName' | 'specification' | 'vendorName' | 'acquisitionDate' | 'purchaseCost' | 'monthlyRent' | 'notes'>> & {
+  assetCode: string;
+  assetTypeId: string;
+  ownership: 'OWNED' | 'RENTED';
+  condition: AssetCondition | '';
+  chargerIncluded: 'true' | 'false';
+};
+
+/** The form as a register row fills it (empty for Add). */
+function formOf(row?: RegisterAssetRow): FormState {
+  return {
     assetCode: '',
     assetTypeId: row?.typeId ?? '',
-    brandModel: row?.brandModel ?? '',
-    ownership: (row?.ownership?.toUpperCase() === 'RENTED' ? 'RENTED' : 'OWNED'),
+    brand: row?.brand ?? '',
+    model: row?.model ?? '',
+    serialNumber: row?.serial ?? '',
+    warrantyEndsOn: row?.warrantyEndsOn ?? '',
+    condition: row?.condition ?? '',
+    entityName: row?.entityName ?? '',
+    ownership: row?.ownership?.toUpperCase() === 'RENTED' ? 'RENTED' : 'OWNED',
     specification: row?.specification ?? '',
-    modelNumber: row?.serial ?? '',
     vendorName: row?.vendor ?? '',
     acquisitionDate: row?.acquiredOn ?? '',
     purchaseCost: row?.cost != null ? String(row.cost) : '',
     monthlyRent: row?.rent != null ? String(row.rent) : '',
     chargerIncluded: row?.chargerIncluded ? 'true' : 'false',
     notes: row?.notes ?? '',
-  });
+  };
+}
+
+/** Specs with empty values dropped; null when nothing is typed. */
+function specsOf(s: AssetSpecs): AssetSpecs | null {
+  const out = Object.fromEntries(Object.entries(s).map(([k, v]) => [k, (v ?? '').trim()]).filter(([, v]) => v)) as AssetSpecs;
+  return Object.keys(out).length ? out : null;
+}
+const sameSpecs = (a: AssetSpecs | null, b: AssetSpecs | null) => JSON.stringify(specsOf(a ?? {})) === JSON.stringify(specsOf(b ?? {}));
+
+/**
+ * Add asset (empty) or Edit (pre-filled from a register row). Brand, model,
+ * serial number, specs (types with specs only), warranty end, condition and
+ * entity; the server keeps the older brandModel / modelNumber / specification
+ * columns filled from them. New type: name and ID prefix, as Inventory.
+ */
+export function AssetFormDialog({ row, types, onClose, onDone }: { row?: RegisterAssetRow; types: AssetsRegisterData['types']; onClose: () => void; onDone: (msg: string) => void }) {
+  const edit = !!row;
+  const [f, setF] = useState<FormState>(() => formOf(row));
+  const [specs, setSpecs] = useState<AssetSpecs>(() => ({ ...(row?.specs ?? {}) }));
   const [typeName, setTypeName] = useState('');
   const [prefix, setPrefix] = useState('');
   const [busy, setBusy] = useState(false);
   const [e, setE] = useState('');
   const isNew = f.assetTypeId === NEW_TYPE;
+  const hasSpecs = !isNew && !!types.find((t) => t.id === f.assetTypeId)?.hasSpecs;
   const next = useQuery({ queryKey: ['asset-next-code', f.assetTypeId], queryFn: () => assetsApi.nextCode(f.assetTypeId!), enabled: !edit && !!f.assetTypeId && !isNew, retry: false, meta: { persist: false } });
-  const set = (k: keyof AssetFields) => (ev: { target: { value: string } }) => setF({ ...f, [k]: ev.target.value });
+  const set = (k: keyof FormState) => (ev: { target: { value: string } }) => setF({ ...f, [k]: ev.target.value });
+  // An older row keeps its typed "Brand / model" until brand or model is filled in.
+  const legacyName = edit && !row!.brand && !row!.model ? row!.brandModel : null;
 
   const go = async () => {
-    if (!f.brandModel.trim()) return setE('Add the brand / model.');
+    if (!f.brand.trim() && !f.model.trim() && !legacyName) return setE('Add the brand or the model.');
     if (!edit && !f.assetTypeId) return setE('Choose the type.');
     if (isNew && !typeName.trim()) return setE('Name the new type.');
     if (isNew && prefix && !/^[A-Za-z]{1,6}$/.test(prefix)) return setE('The ID prefix is 1 to 6 letters, like L or TAB.');
@@ -48,17 +85,23 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
     setE('');
     try {
       if (edit) {
-        const before: Record<string, string> = {
-          brandModel: row!.brandModel, ownership: row!.ownership.toUpperCase(), specification: row!.specification ?? '', modelNumber: row!.serial ?? '', vendorName: row!.vendor ?? '',
-          acquisitionDate: row!.acquiredOn ?? '', purchaseCost: row!.cost != null ? String(row!.cost) : '', monthlyRent: row!.rent != null ? String(row!.rent) : '',
-          chargerIncluded: row!.chargerIncluded ? 'true' : 'false', notes: row!.notes ?? '', assetTypeId: row!.typeId ?? '',
-        };
-        const changed = Object.fromEntries(Object.entries(f).filter(([k, v]) => k !== 'assetCode' && k in before && String(v ?? '') !== before[k]).map(([k, v]) => [k, v === '' ? null : v]));
+        const before = formOf(row);
+        const changed: Record<string, unknown> = Object.fromEntries(
+          (Object.keys(f) as Array<keyof FormState>)
+            .filter((k) => k !== 'assetCode' && String(f[k] ?? '').trim() !== String(before[k] ?? '').trim())
+            .map((k) => [k, String(f[k]).trim() === '' ? null : String(f[k]).trim()]),
+        );
+        if (hasSpecs && !sameSpecs(specs, row!.specs)) changed.specs = specsOf(specs);
         if (!Object.keys(changed).length) return onClose();
-        await assetsApi.editAsset(row!.id, changed);
+        await assetsApi.editAsset(row!.id, changed as Partial<AssetFields>);
         onDone(`${row!.code} saved.`);
       } else {
-        const body: AssetFields = { ...f, ...(isNew ? { assetTypeId: undefined, assetTypeName: typeName.trim(), codePrefix: prefix.trim() || undefined } : {}) };
+        const { assetTypeId, ...rest } = f;
+        const body: AssetFields = {
+          ...rest,
+          ...(isNew ? { assetTypeName: typeName.trim(), codePrefix: prefix.trim() || undefined } : { assetTypeId }),
+          ...(hasSpecs ? { specs: specsOf(specs) ?? undefined, specification: undefined } : {}),
+        };
         const out = await assetsApi.addAsset(body);
         onDone(out?.assetCode ? `Registered ${out.assetCode}. Write it on the sticker.` : 'Registered.');
       }
@@ -90,13 +133,28 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
               <input value={f.assetCode} maxLength={40} onChange={set('assetCode')} placeholder={next.data?.assetCode ?? 'Given automatically'} />
             </Field>
           )}
-          <Field label="Brand / model" required><input value={f.brandModel} maxLength={120} onChange={set('brandModel')} /></Field>
-          <Field label="Specification" hint="Processor, RAM, storage, OS. Structured specs come with the schema change."><input value={f.specification} maxLength={300} onChange={set('specification')} /></Field>
-          <Field label="Serial no."><input value={f.modelNumber} maxLength={120} onChange={set('modelNumber')} /></Field>
+          <Field label="Brand" required={!legacyName} hint={legacyName ? `Saved as “${legacyName}”. Fill in brand and model to replace it.` : undefined}>
+            <input value={f.brand} maxLength={80} onChange={set('brand')} placeholder="e.g. Dell" />
+          </Field>
+          <Field label="Model"><input value={f.model} maxLength={120} onChange={set('model')} placeholder="e.g. Latitude 5440" /></Field>
+          <Field label="Serial no."><input value={f.serialNumber} maxLength={120} onChange={set('serialNumber')} /></Field>
+          {hasSpecs ? (
+            <fieldset style={{ border: 0, padding: 0, margin: 0 }} aria-label="Specs">
+              {SPEC_FIELDS.map(([k, label, hint]) => (
+                <Field key={k} label={label}><input value={specs[k] ?? ''} maxLength={80} placeholder={hint} onChange={(x) => setSpecs({ ...specs, [k]: x.target.value })} /></Field>
+              ))}
+            </fieldset>
+          ) : (
+            <Field label="Specification" hint="Size, colour, plan or anything that tells items apart."><input value={f.specification} maxLength={300} onChange={set('specification')} /></Field>
+          )}
         </div>
         <div>
           <Field label="Owned or rented" required>
             <select value={f.ownership} onChange={set('ownership')}><option value="OWNED">Owned</option><option value="RENTED">Rented</option></select>
+          </Field>
+          <Field label="Entity" hint="The company that owns or rents it.">
+            <input value={f.entityName} maxLength={120} onChange={set('entityName')} list="as-entity-names" />
+            <datalist id="as-entity-names">{ENTITY_SUGGESTIONS.map((n) => <option key={n} value={n} />)}</datalist>
           </Field>
           <Field label="Vendor"><input value={f.vendorName} maxLength={120} onChange={set('vendorName')} /></Field>
           <Field label={rented ? 'Date rented' : 'Date bought'}><input type="date" value={f.acquisitionDate} max={todayIso()} onChange={set('acquisitionDate')} /></Field>
@@ -105,13 +163,20 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
           ) : (
             <Field label="Price (₹)"><input type="number" min={0} step="0.01" value={f.purchaseCost} onChange={set('purchaseCost')} /></Field>
           )}
+          <Field label="Warranty ends"><input type="date" value={f.warrantyEndsOn} onChange={set('warrantyEndsOn')} /></Field>
+          <Field label="Condition">
+            <select value={f.condition} onChange={set('condition')}>
+              <option value="">{NOT_RECORDED}</option>
+              {CONDITIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </Field>
           <Field label="Charger included">
             <select value={f.chargerIncluded} onChange={set('chargerIncluded')}><option value="false">No</option><option value="true">Yes</option></select>
           </Field>
           <Field label="Notes"><textarea rows={2} maxLength={500} value={f.notes} onChange={set('notes')} /></Field>
         </div>
       </div>
-      {!edit && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Many at once, structured specs and “Give to” come with the next approvals.</p>}
+      {!edit && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Many at once and “Give to” come with the next approvals.</p>}
     </Dialog>
   );
 }
@@ -279,6 +344,30 @@ export function DecideDialog({ row, action, onClose, onDone }: { row: AssetReque
   );
 }
 
+/** The register fields of one item; anything missing reads "Not recorded". */
+export function ItemDetails({ row }: { row: RegisterAssetRow }) {
+  const spec = specsLine(row.specs) ?? row.specification;
+  const items: Array<[string, string | null]> = [
+    ['Brand', row.brand],
+    ['Model', row.model],
+    ['Serial no.', row.serial],
+    ['Specs', spec],
+    ['Warranty ends', row.warrantyEndsOn ? day(row.warrantyEndsOn) : null],
+    ['Condition', conditionLabel(row.condition)],
+    ['Entity', row.entityName],
+  ];
+  return (
+    <dl aria-label="Item details" style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '3px 14px', margin: '0 0 12px', fontSize: 12.5 }}>
+      {items.map(([label, value]) => (
+        <div key={label} style={{ display: 'contents' }}>
+          <dt style={{ color: 'var(--muted)' }}>{label}</dt>
+          <dd style={{ margin: 0, color: value ? undefined : 'var(--muted)' }}>{value || NOT_RECORDED}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /** One item's story: registered, given, returned, repairs and changes, in date order. */
 export function StoryPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useQuery({ queryKey: assetsKeys.story(id), queryFn: () => assetsApi.story(id), retry: false, meta: { persist: false } });
@@ -289,10 +378,11 @@ export function StoryPanel({ id, onClose }: { id: string; onClose: () => void })
       {q.isError && <p role="alert">{err(q.error, 'Could not load this item.')}</p>}
       {s && (
         <>
-          <p style={{ margin: '0 0 6px' }}>{s.asset.brandModel}{s.asset.specification ? ` · ${s.asset.specification}` : ''} · <StatePill state={s.asset.state} unclear={s.asset.unclear} /></p>
-          <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--muted)' }}>
-            Serial {s.asset.serial ?? DASH} · {s.asset.ownership.toUpperCase() === 'RENTED' ? `Rented, ${inr(s.asset.rent)} a month` : `Owned, ${inr(s.asset.cost)}`} · {s.asset.vendor ?? 'No vendor'}
+          <p style={{ margin: '0 0 6px' }}>{s.asset.brandModel} · <StatePill state={s.asset.state} unclear={s.asset.unclear} /></p>
+          <p style={{ margin: '0 0 8px', fontSize: 12.5, color: 'var(--muted)' }}>
+            {s.asset.ownership.toUpperCase() === 'RENTED' ? `Rented, ${inr(s.asset.rent)} a month` : `Owned, ${inr(s.asset.cost)}`} · {s.asset.vendor ?? 'No vendor'}
           </p>
+          <ItemDetails row={s.asset} />
           <ol style={{ listStyle: 'none', margin: 0, padding: 0, borderLeft: '2px solid var(--line)' }}>
             {s.events.map((ev, i) => (
               <li key={i} style={{ padding: '6px 0 6px 14px', position: 'relative' }}>

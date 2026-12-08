@@ -143,14 +143,36 @@ export interface AssetsTabData {
   assumptions: { waitingAlertDays: number; unassignedDays: number; longRepairDays: number };
 }
 
+/** Structured specs (types with hasSpecs only). Text values; anything not recorded is absent. */
+export interface AssetSpecs {
+  cpu?: string;
+  ramGb?: string;
+  storageGb?: string;
+  other?: string;
+}
+
+/** The item's condition as last recorded. */
+export type AssetCondition = 'NEW' | 'GOOD' | 'FAIR' | 'DAMAGED';
+
 export interface RegisterAssetRow {
   id: string;
   code: string;
   typeId: string | null;
   type: string;
+  /** The type asks for structured specs (laptops, desktops). */
+  hasSpecs: boolean;
+  /** "Brand model" (older rows: as typed, brand and model may be null). */
   brandModel: string;
+  brand: string | null;
+  model: string | null;
   specification: string | null;
+  specs: AssetSpecs | null;
+  /** The serial number; older rows kept it in modelNumber. */
   serial: string | null;
+  warrantyEndsOn: string | null;
+  condition: AssetCondition | null;
+  /** The company / entity that owns or rents it. */
+  entityName: string | null;
   ownership: string;
   vendor: string | null;
   acquiredOn: string | null;
@@ -183,7 +205,7 @@ export interface AssetsRegisterData {
   attentionCount: number;
   total: number;
   can: AssetsCan;
-  types: Array<{ id: string; label: string; codePrefix: string | null }>;
+  types: Array<{ id: string; label: string; codePrefix: string | null; hasSpecs: boolean }>;
 }
 
 export interface AssetRequestRow {

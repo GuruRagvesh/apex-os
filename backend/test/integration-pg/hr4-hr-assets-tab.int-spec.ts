@@ -66,11 +66,14 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
         } as any,
       });
     }
-    await prisma.assetType.createMany({ data: [{ id: 't-hr4-l', name: 'Laptop', codePrefix: 'L' }, { id: 't-hr4-m', name: 'Monitor', codePrefix: 'M' }] as any });
+    await prisma.assetType.createMany({ data: [{ id: 't-hr4-l', name: 'Laptop', codePrefix: 'L', hasSpecs: true }, { id: 't-hr4-m', name: 'Monitor', codePrefix: 'M' }] as any });
     const asset = (id: string, code: string, typeId: string, status: string, extra: Record<string, unknown> = {}) =>
       prisma.companyAsset.create({ data: { id, assetCode: code, assetTypeId: typeId, brandModel: code === 'M-1' ? '=CMD()' : 'Model X', ownership: 'OWNED', status, acquisitionDate: d('2025-01-01'), purchaseCost: 1000, ...extra } as any });
-    await asset('a-hr4-l1', 'L-1', 't-hr4-l', 'ALLOCATED');
-    await asset('a-hr4-l2', 'L-2', 't-hr4-l', 'ALLOCATED');
+    // L-1 has the register fields (migration 20261205133846); L-2 is an older row with its serial in modelNumber.
+    await asset('a-hr4-l1', 'L-1', 't-hr4-l', 'ALLOCATED', {
+      brand: 'Acme', model: 'Book 14', serialNumber: 'SN-HR4-1', specs: { cpu: 'Core X5', ramGb: '16', gpu: 9 }, warrantyEndsOn: d('2027-03-31'), condition: 'GOOD', entityName: 'Company',
+    });
+    await asset('a-hr4-l2', 'L-2', 't-hr4-l', 'ALLOCATED', { modelNumber: 'MN-HR4-2', condition: 'typed elsewhere' });
     await asset('a-hr4-l3', 'L-3', 't-hr4-l', 'IN_REPAIR', { ownership: 'RENTED', purchaseCost: null, monthlyRent: 500 });
     await asset('a-hr4-m1', 'M-1', 't-hr4-m', 'AVAILABLE');
     await asset('a-hr4-m2', 'M-2', 't-hr4-m', 'SCRAPPED');
@@ -155,6 +158,20 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
   it('requests: the open ticket, decided through the ticket endpoint', async () => {
     const q = await svc.requests(viewer(P('adm')));
     expect(q.requests.map((r) => [r.code, r.open, r.via, r.waitingDays])).toEqual([['AR-HR4-1', true, 'ticket', 4]]);
+  });
+
+  it('register fields: read from the new columns, older rows fall back, unknown values read as not recorded', async () => {
+    const r = await svc.register(viewer(P('hr')), { view: 'asset' });
+    const byCode = new Map(r.assets.map((a) => [a.code, a]));
+    expect(byCode.get('L-1')).toMatchObject({
+      hasSpecs: true, brand: 'Acme', model: 'Book 14', serial: 'SN-HR4-1', specs: { cpu: 'Core X5', ramGb: '16' },
+      warrantyEndsOn: '2027-03-31', condition: 'GOOD', entityName: 'Company',
+    });
+    expect(byCode.get('L-2')).toMatchObject({ serial: 'MN-HR4-2', brand: null, model: null, specs: null, warrantyEndsOn: null, condition: null, entityName: null });
+    expect(byCode.get('M-1')).toMatchObject({ hasSpecs: false });
+    expect(r.types.find((t) => t.id === 't-hr4-l')?.hasSpecs).toBe(true);
+    const s = await svc.story(viewer(P('adm')), 'a-hr4-l1');
+    expect(s.asset).toMatchObject({ serial: 'SN-HR4-1', warrantyEndsOn: '2027-03-31' });
   });
 
   it("one item's story", async () => {
