@@ -19,6 +19,8 @@
 import { LEFT_COMPANY_STATUSES } from '../../../operations/assets/asset-states';
 import type {
   AssetCondition,
+  AssetsFilterOptions,
+  FilterOption,
   AssetRequestRow,
   AssetsCan,
   AssetSpecs,
@@ -28,8 +30,6 @@ import type {
   AssetStory,
   AssetsTabData,
   AttentionRow,
-  AssetsFilterOptions,
-  FilterOption,
   MonthAmount,
   PersonRef,
   RegisterAssetRow,
