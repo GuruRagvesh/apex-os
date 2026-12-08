@@ -21,8 +21,19 @@ const OLD = 'Not available from the server yet';
 const Sub = ({ children }: { children: ReactNode }) => <span className={cx('sub')}>{children}</span>;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
+/** More choices than this show as a dropdown. */
+const MAX_BUTTONS = 4;
+
 function Toggle<T extends string>({ items, value, onPick, label }: { items: Array<[T, string]>; value: T; onPick: (v: T) => void; label: string }) {
   if (items.length < 2) return null;
+  // A row of buttons only fits a few choices; with more it wrapped under the chart (audit, 9 Dec 2026).
+  if (items.length > MAX_BUTTONS) {
+    return (
+      <select className={cx('tgsel')} aria-label={label} value={value} onChange={(e) => onPick(e.target.value as T)}>
+        {items.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select>
+    );
+  }
   return (
     <div className={cx('tg')} role="group" aria-label={label}>
       {items.map(([id, name]) => <button key={id} type="button" className={cx(id === value && 'on')} aria-pressed={id === value} onClick={() => onPick(id)}>{name}</button>)}
