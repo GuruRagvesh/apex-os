@@ -44,6 +44,10 @@ describe('Assets actions call the Inventory endpoints', () => {
     await assetsApi.editAsset('a-1', { vendorName: null as unknown as string });
     expect(patch).toHaveBeenCalledWith('/asset-registry/a-1', { vendorName: null });
   });
+  it('bulk add goes to /asset-registry/bulk with count and the serial list, empty values dropped', async () => {
+    await assetsApi.addAssets({ assetTypeId: 't-1', brand: 'Acme', ownership: 'OWNED', notes: '', count: 2, serialNumbers: ['SN-T-1', 'SN-T-2'] });
+    expect(post).toHaveBeenLastCalledWith('/asset-registry/bulk', { assetTypeId: 't-1', brand: 'Acme', ownership: 'OWNED', count: 2, serialNumbers: ['SN-T-1', 'SN-T-2'] });
+  });
   it('issue, return, repair and back from repair use /assets/*', async () => {
     await assetsApi.issue({ assetId: 'a-1', employeeId: 'u-1', employeeName: 'Asha Test', fromDate: '2026-12-05', conditionAtIssue: 'Good' });
     expect(post).toHaveBeenLastCalledWith('/assets/allocations', { assetId: 'a-1', employeeId: 'u-1', employeeName: 'Asha Test', fromDate: '2026-12-05', conditionAtIssue: 'Good' });

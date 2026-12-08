@@ -35,6 +35,16 @@ export class AssetRegistryController {
     return this.assets.createAsset(actor, body);
   }
 
+  /**
+   * Add 1–50 identical items at once, each with its own automatic Asset ID:
+   * register's body plus count and an optional serialNumbers list. All or
+   * nothing. Same check as register (HR or admin). Returns the ids and codes.
+   */
+  @Post('bulk') async registerMany(@CurrentUser() user: any, @Body() body: any) {
+    const actor = await this.assets.assertCanRegister(user);
+    return this.assets.createAssets(actor, body);
+  }
+
   /** Correct an asset's details from its row in the Registry. */
   @Patch(':id') async update(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
     const actor = await this.assets.assertCanRegister(user, 'edit assets');
