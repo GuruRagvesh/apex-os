@@ -1,13 +1,13 @@
 'use client';
 
-// DEV ONLY. The design's sample employee (invented names and items, copied from
+// DEV ONLY. The design's sample employee (synthetic names; items copied from
 // the design file), shown with the design's own top bar so the whole page can be
 // compared pixel for pixel. Sending does nothing.
 import { hrFont } from '@/components/hr-management/hr-font';
 import { MyAssetsView, type MyAssetsData } from '@/components/hr-management/assets/my-assets';
 
 const DATA: MyAssetsData = {
-  me: { name: 'Aarav S.', designation: 'Trainer', department: 'Corporate Training', employeeCode: 'OWN0010', manager: 'Meera J.' },
+  me: { name: 'Alda T.', designation: 'Trainer', department: 'Corporate Training', employeeCode: 'EMP0010', manager: 'Vero T.' },
   items: [
     { assetId: 'f1', tag: 'TE-LAP-001', type: 'Laptop', brandModel: 'Dell Vostro 3520', spec: 'i5 12th gen · 16 GB · 512 GB SSD', since: '13 Jan 2026', inRepair: false },
     { assetId: 'f2', tag: 'TE-MON-001', type: 'Monitor', brandModel: 'Dell 22MP410', spec: '27" · QHD', since: '08 Dec 2025', inRepair: false },

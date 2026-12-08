@@ -1711,10 +1711,11 @@
   border-style:dashed;
 }
 
+/* Damaged: amber, not red. Red is kept for owner thresholds (missing, repair out > 14 days). */
 .as .ac.dm {
-  background:#FDECEC;
-  border-color:#F2B8BA;
-  color:#8E1F23;
+  background:#FFF6E0;
+  border-color:#F1D28A;
+  color:#6B4A00;
 }
 
 .as .no {

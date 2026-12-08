@@ -31,9 +31,11 @@ const PRINT_CSS = `
 .apex-print-only { display: none; }
 @media print {
   @page { size: A4; margin: 14mm; }
-  body * { visibility: hidden !important; }
+  /* Take the screen page out of the flow (hidden but still laid out, it printed as blank pages). */
+  body *:not(.apex-print-only):not(.apex-print-only *):not(:has(.apex-print-only)) { display: none !important; }
+  body *:has(.apex-print-only) { visibility: hidden !important; min-height: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; overflow: visible !important; }
   .apex-print-only, .apex-print-only * { visibility: visible !important; }
-  .apex-print-only { display: block !important; position: absolute; left: 0; top: 0; width: 100%; color: #111827; background: #fff; }
+  .apex-print-only { display: block !important; position: static; width: 100%; color: #111827; background: #fff; }
 }`;
 
 export function useCompanyInfo() {
