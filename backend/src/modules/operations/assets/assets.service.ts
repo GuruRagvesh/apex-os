@@ -320,7 +320,10 @@ export class AssetsService {
    */
   async createAssets(user: any, body: any): Promise<{ batchId: string | null; count: number; assets: Array<{ id: string; assetCode: string }> }> {
     const count = readBulkCount(body?.count);
-    const { count: _count, serialNumbers: rawSerials, ...single } = body ?? {};
+    const rawSerials = body?.serialNumbers;
+    const single = { ...(body ?? {}) };
+    delete single.count;
+    delete single.serialNumbers;
     if (count === 1) {
       if (rawSerials !== undefined && rawSerials !== null) single.serialNumber = readSerialNumbers(rawSerials, 1)[0];
       const row = await this.createAsset(user, single);
