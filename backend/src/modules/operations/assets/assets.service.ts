@@ -7,6 +7,7 @@ import { CHECK_WITH_HR, checkStatusChange, hasLeftCompany, leftCompanyMessage, s
 import { dateColumn, MarkMissingDto, readStatusBody, RetireAssetDto } from './asset-status-actions';
 import { assetIssuers, saveAssetIssuers } from './asset-issuers';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { TVAService } from '../../../common/services/tva.service';
 import { matchAllocationUser } from './asset-allocation-user-match';
 import { loadStock } from './asset-stock';
 import { joinBrandModel, readRegisterFields, specsColumn, specsText, type RegisterFieldValues } from './asset-register-fields';
@@ -51,7 +52,7 @@ const required = (label: string) => (value: unknown) => {
 
 @Injectable()
 export class AssetsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly tva: TVAService) {}
 
   /**
    * Inventory as the requester may see it. With an admin's top-bar department
@@ -361,7 +362,8 @@ export class AssetsService {
    */
   async markMissing(actor: { id: string; name: string }, id: string, body: unknown) {
     const dto = readStatusBody(MarkMissingDto, body);
-    if (dto.missingSince > new Date().toISOString().slice(0, 10)) throw new BadRequestException('The date it went missing can’t be in the future.');
+    // "Today" is the company's business date (TVAService), not the UTC date: at 00:30 IST it is already the new day.
+    if (dto.missingSince > this.tva.companyToday()) throw new BadRequestException('The date it went missing can’t be in the future.');
     const before = await this.prisma.companyAsset.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Asset not found.');
     if (hasLeftCompany(before.status)) throw new ConflictException(`${before.assetCode} has already left the company (${statusWords(before.status)}).`);

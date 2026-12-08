@@ -1,5 +1,8 @@
 import { AssetsService } from './assets.service';
 
+/** The company clock (TVAService); only Mark missing reads it, and these suites do not. */
+const TVA = { companyToday: () => '2026-12-08' } as any;
+
 describe('AssetsService overview loading', () => {
   const prisma = {
     companyAsset: { findMany: jest.fn() },
@@ -13,7 +16,7 @@ describe('AssetsService overview loading', () => {
     assetAuditEvent: { findMany: jest.fn() },
   } as any;
 
-  const service = new AssetsService(prisma);
+  const service = new AssetsService(prisma, TVA);
   // Every tab also asks for the HR reminders (open rows marked CHECK_WITH_HR); leave that query out.
   const sectionCalls = () => prisma.assetAllocation.findMany.mock.calls.filter((c: any[]) => c[0]?.where?.workflowStatus !== 'CHECK_WITH_HR');
 
@@ -97,7 +100,7 @@ describe('AssetsService allocation lifecycle', () => {
     user: { findUnique: jest.fn(), findMany: jest.fn() },
     $transaction: jest.fn((work: any) => work(tx)),
   } as any;
-  const service = new AssetsService(prisma);
+  const service = new AssetsService(prisma, TVA);
   const actor = { id: 'admin-1', name: 'Admin', role: { name: 'ADMIN' } };
   const allocation = {
     id: 'allocation-1', assetId: 'asset-1', returned: false,
@@ -182,7 +185,7 @@ describe('AssetsService allocation lifecycle', () => {
 describe('AssetsService main list and History', () => {
   it('asks for the main list and History with complementary rules', async () => {
     const findMany = jest.fn((q: any) => Promise.resolve(q?.where?.workflowStatus === 'CHECK_WITH_HR' ? [] : [{ id: 'a', returned: true, fromDate: new Date('2026-01-10'), toDate: new Date('2026-02-01'), employeeId: 'u' }]));
-    const service = new AssetsService({ assetAllocation: { findMany }, assetRequest: { count: jest.fn().mockResolvedValue(0) } } as any);
+    const service = new AssetsService({ assetAllocation: { findMany }, assetRequest: { count: jest.fn().mockResolvedValue(0) } } as any, TVA);
 
     await service.overview('allocations');
     const calls = () => findMany.mock.calls.filter((c: any[]) => c[0]?.where?.workflowStatus !== 'CHECK_WITH_HR');
@@ -205,7 +208,7 @@ describe('AssetsService registering new stock', () => {
       },
       assetAuditEvent: { create: jest.fn() },
     };
-    return { prisma, service: new AssetsService(prisma) };
+    return { prisma, service: new AssetsService(prisma, TVA) };
   };
 
   it('lets HR (a flag, not a role) register assets', async () => {
@@ -240,7 +243,7 @@ describe('AssetsService editing a record from its row', () => {
     assetMobileSubscription: { findUnique: jest.fn(), update: jest.fn() },
     assetAuditEvent: { create: jest.fn() },
   } as any;
-  const service = new AssetsService(prisma);
+  const service = new AssetsService(prisma, TVA);
   const admin = { id: 'admin-1', name: 'Admin', role: { name: 'ADMIN' } };
 
   beforeEach(() => {
@@ -314,7 +317,7 @@ describe('AssetsService register fields and the older columns', () => {
       },
       assetAuditEvent: { create: jest.fn() },
     };
-    return { prisma, service: new AssetsService(prisma) };
+    return { prisma, service: new AssetsService(prisma, TVA) };
   };
 
   it('saves every new field and still fills brandModel, modelNumber and specification', async () => {

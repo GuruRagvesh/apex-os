@@ -40,6 +40,7 @@ const PEOPLE: Record<string, { name: string; role: string; dept: string; isHR?: 
 describe('HR Management Assets tab (real PostgreSQL)', () => {
   let prisma: PrismaService;
   let svc: HrAssetsService;
+  let tva: any;
   const viewer = (id: string) => ({ id, role: { name: PEOPLE[id].role }, isHR: PEOPLE[id].isHR === true, departmentId: PEOPLE[id].dept });
   const rowCounts = async () => ({
     assets: await prisma.companyAsset.count(),
@@ -100,7 +101,7 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     const hierarchy = new OperationalHierarchyScopeService(prisma);
     const scope = new HrScopeService(hierarchy);
     const access = new HrAccessService(new FeatureFlagsService(prisma), scope, prisma);
-    const tva = {
+    tva = {
       companyToday: () => TODAY,
       companyTimezone: () => 'Asia/Kolkata',
       financialYearBounds: () => ({ start: d('2026-04-01') }),
@@ -188,7 +189,7 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
 
   // Ported from #284: Add and Edit write through to PostgreSQL and the HR reads show it. Writes, so it runs last.
   it('register fields: Add and Edit store them, keep the older columns filled, and the register and story show them (writes; last)', async () => {
-    const inventory = new AssetsService(prisma);
+    const inventory = new AssetsService(prisma, tva);
     const hr = { id: P('hr'), name: 'Person Hr' };
     const made: any = await inventory.createAsset(hr, {
       assetTypeId: 't-hr4-l', ownership: 'OWNED', brand: 'Acme', model: 'Book 14', serialNumber: 'SN-HR4-9',
@@ -214,7 +215,7 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
 
   // Block 7 item 2. Writes; runs after the test above (which left one DAMAGED spare item, SN-HR4-9).
   it('statuses: damaged and missing count as unhealthy, retire refuses a held item (409) and keeps who, when and why (writes; last)', async () => {
-    const inventory = new AssetsService(prisma);
+    const inventory = new AssetsService(prisma, tva);
     const hr = { id: P('hr'), name: 'Person Hr' };
     const LEFT = `('RETURNED_TO_VENDOR','SCRAPPED','SOLD','LOST')`;
     const sqlCount = async (where: string) => ((await prisma.$queryRawUnsafe(`SELECT count(*)::int AS n FROM company_assets WHERE status NOT IN ${LEFT} AND ${where}`)) as any[])[0].n as number;

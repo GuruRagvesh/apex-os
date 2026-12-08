@@ -22,6 +22,7 @@ import {
 import { AssetsService } from '../../src/modules/operations/assets/assets.service';
 import { stockLines } from '../../src/modules/operations/assets/asset-stock';
 import { JwtAuthGuard } from '../../src/shared/guards/jwt-auth.guard';
+import { TVAService } from '../../src/common/services/tva.service';
 import {
   computeAssetsTab,
   computeRegister,
@@ -97,13 +98,19 @@ describe('status whitelist and transitions (code only, no CHECK constraint)', ()
 // ---------- the service actions ----------
 
 const HR = { id: 'u-hr', name: 'Test Hr' };
-function service() {
+/** The real company clock (Asia/Kolkata), stopped at a chosen instant. */
+function clockAt(iso: string): TVAService {
+  const tva = new TVAService({ get: () => 'Asia/Kolkata' } as any);
+  jest.spyOn(tva, 'now').mockReturnValue(new Date(iso));
+  return tva;
+}
+function service(tva: TVAService = clockAt('2026-12-08T06:00:00Z')) {
   const prisma: any = {
     companyAsset: { findUnique: jest.fn(), update: jest.fn(async ({ data }: any) => ({ id: 'a-1', ...data })), updateMany: jest.fn(async () => ({ count: 1 })), create: jest.fn() },
     assetFormItem: { findFirst: jest.fn(async () => null) },
     assetAuditEvent: { create: jest.fn() },
   };
-  return { svc: new AssetsService(prisma), prisma };
+  return { svc: new AssetsService(prisma, tva), prisma };
 }
 const spare = (over: Record<string, unknown> = {}) => ({ id: 'a-1', assetCode: 'TST-1', status: 'AVAILABLE', missingSince: null, lastSeenNote: null, vendorReturnDate: null, retiredAt: null, allocations: [], ...over });
 
@@ -197,6 +204,24 @@ describe('Mark missing and found', () => {
       await expect(svc.markMissing(HR, 'a-1', body)).rejects.toBeInstanceOf(BadRequestException);
     }
     expect(prisma.companyAsset.update).not.toHaveBeenCalled();
+  });
+
+  it('"not in the future" uses the company date: at 00:30 IST on day D (still D−1 in UTC) a missingSince of D is accepted', async () => {
+    // 2026-12-09 00:30 IST = 2026-12-08 19:00 UTC.
+    const { svc, prisma } = service(clockAt('2026-12-08T19:00:00Z'));
+    prisma.companyAsset.findUnique.mockResolvedValue(spare());
+    await svc.markMissing(HR, 'a-1', { missingSince: '2026-12-09' });
+    expect(prisma.companyAsset.update.mock.calls[0][0].data.missingSince.toISOString()).toBe('2026-12-09T00:00:00.000Z');
+    // The next company day is still refused.
+    await expect(svc.markMissing(HR, 'a-1', { missingSince: '2026-12-10' })).rejects.toThrow('can’t be in the future');
+  });
+
+  it('just before midnight IST, the next company day is still the future', async () => {
+    // 2026-12-08 23:50 IST = 2026-12-08 18:20 UTC.
+    const { svc, prisma } = service(clockAt('2026-12-08T18:20:00Z'));
+    prisma.companyAsset.findUnique.mockResolvedValue(spare());
+    await expect(svc.markMissing(HR, 'a-1', { missingSince: '2026-12-09' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.markMissing(HR, 'a-1', { missingSince: '2026-12-08' })).resolves.toBeDefined();
   });
 
   it('a retired item cannot be marked missing (409)', async () => {
