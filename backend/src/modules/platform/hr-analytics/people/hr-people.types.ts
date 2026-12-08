@@ -30,17 +30,27 @@ export interface PeopleKpis {
   employmentMix: Record<EmploymentBucket, number>;
   genderMix: Record<GenderBucket, MaybeHidden>;
   attrition: {
-    /** Leavers in the range ÷ average headcount over it; null when average headcount is 0. */
+    /**
+     * Leavers in the 12 months up to the end of the selected dates ÷ average
+     * headcount over those months; null when average headcount is 0.
+     */
     rate: number | null;
     leavers: number;
     averageHeadcount: number;
+    /** The 12-month window, YYYY-MM. */
+    fromMonth: string;
+    toMonth: string;
+    /** Same as rate; kept for older clients. */
     last12Months: number | null;
     /** True when last12Months is above ATTRITION_FLAG_LEVEL. */
     flagged: boolean;
   };
   tenure: { averageYears: number | null; medianYears: number | null; longestYears: number | null };
   age: {
+    /** Null when fewer than SMALL_GROUP_MIN people have a date of birth. */
     averageYears: number | null;
+    /** People in headcount with a date of birth. */
+    known: number;
     notRecorded: number;
     largestGroup: { key: string; label: string; count: number } | null;
   };

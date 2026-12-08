@@ -6,7 +6,7 @@
   "private": true,
   "license": "MIT",
   "engines": {
-    "node": ">=20.19.0"
+    "node": "26.14.0"
   },
   "scripts": {
     "postinstall": "npx prisma generate",

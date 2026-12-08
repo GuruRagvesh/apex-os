@@ -8,7 +8,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Chart } from '../people/people-charts';
 import { TipBody, useTip } from '../people/people-ui';
 import s from './assets.module.css';
-import type { AssetState } from './assets-types';
+import type { AssetCondition, AssetSpecs, AssetState } from './assets-types';
 
 /** Class names from the Assets design module; unknown names are dropped. */
 export function cx(...names: Array<string | false | null | undefined>): string {
@@ -39,6 +39,24 @@ export const day = (d: string | null | undefined) => (d ? `${d.slice(8, 10)} ${M
 /** 'yyyy-MM-dd' or 'yyyy-MM' -> "Nov 2026". */
 export const monthOf = (d: string | null | undefined) => (d ? `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : DASH);
 export const todayIso = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+
+/** A labelled detail with nothing saved (the item's story); table cells use DASH. */
+export const NOT_RECORDED = 'Not recorded';
+
+/** The item's condition, in the design's words. */
+export const CONDITIONS: Array<[AssetCondition, string]> = [['NEW', 'New'], ['GOOD', 'Good'], ['FAIR', 'Fair'], ['DAMAGED', 'Damaged']];
+/** The company / entity on an item: the same three labels asset forms use. The label is stored. */
+export const ENTITIES = ['Company', 'VRN', 'Dot & Dash'] as const;
+export const entityLabel = (e: string | null | undefined) => ENTITIES.find((x) => x === e) ?? null;
+export const conditionLabel = (c: AssetCondition | null | undefined) => CONDITIONS.find(([k]) => k === c)?.[1] ?? null;
+
+/** The specs on one line, "Intel i5 · 16 GB RAM · 512 GB"; null when none is recorded. */
+export function specsLine(specs: AssetSpecs | null | undefined): string | null {
+  if (!specs) return null;
+  const gb = (v: string | undefined, suffix: string) => (v ? (/^\d+(\.\d+)?$/.test(v) ? `${v} GB${suffix}` : v) : null);
+  const parts = [specs.cpu || null, gb(specs.ramGb, ' RAM'), gb(specs.storageGb, ''), specs.other || null].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
+}
 
 /** Item states with the design's names and colours (With people, Spare, In repair, With leavers). */
 export const STATE: Record<AssetState, [string, string]> = {

@@ -263,7 +263,11 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
     mix[typeOn(x, until, true)] += 1;
     genderCounts[genderOf(x.p.gender)] += 1;
   }
-  const genderMix = Object.fromEntries(GENDERS.map((g) => [g, hidden(genderCounts[g], headcount)])) as Record<GenderBucket, MaybeHidden>;
+  // "Not recorded" is missing data, not a group of people, so it is never hidden:
+  // the card can always account for everyone in headcount.
+  const genderMix = Object.fromEntries(
+    GENDERS.map((g) => [g, g === 'notRecorded' ? { count: genderCounts[g], share: headcount > 0 ? genderCounts[g] / headcount : null, hidden: false } : hidden(genderCounts[g], headcount)]),
+  ) as Record<GenderBucket, MaybeHidden>;
 
   // Joined and left.
   const joinedIn = (x: Prepared, a: string, b: string) => x.spans.filter((s) => s.start >= a && s.start <= b);
@@ -277,7 +281,6 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
     const values = months.map((m) => (headcountOn(addDays(monthStart(m), -1)) + headcountOn(minDate(monthEnd(m), toDay))) / 2);
     return avg(values) ?? 0;
   };
-  const avgHc = averageHeadcount(input.fromMonth, until);
   const last12From = addMonths(monthOf(until), -11);
   const left12 = people.reduce((n, x) => n + leftIn(x, monthStart(last12From), leaveUntil).length, 0);
   const avg12 = averageHeadcount(last12From, until);
@@ -298,6 +301,10 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
   }
   const groupCounts = AGE_GROUPS.map((g) => ({ key: g.key, label: g.label, count: ages.filter((a) => a >= g.min && a <= g.max).length }));
   const largest = groupCounts.reduce<(typeof groupCounts)[number] | null>((best, g) => (g.count > 0 && (!best || g.count > best.count) ? g : best), null);
+  // With fewer than SMALL_GROUP_MIN dates of birth, an average would point at
+  // the few people who have one, so it is not shown; the card says how many are known.
+  const agesShown = ages.length >= SMALL_GROUP_MIN;
+  const averageAge = agesShown ? r1(avg(ages)) : null;
 
   // Departments (today's department of each person).
   const deptRows = new Map<string, { ref: DepartmentRef; people: Prepared[] }>();
@@ -500,9 +507,18 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
       headcount,
       employmentMix: mix,
       genderMix,
-      attrition: { rate: avgHc > 0 ? left / avgHc : null, leavers: left, averageHeadcount: round1(avgHc), last12Months: last12, flagged: last12 !== null && last12 > ATTRITION_FLAG_LEVEL },
+      // One definition: the 12 months up to the end of the selected dates, the same window the flag uses.
+      attrition: {
+        rate: last12,
+        leavers: left12,
+        averageHeadcount: round1(avg12),
+        fromMonth: last12From,
+        toMonth: monthOf(until),
+        last12Months: last12,
+        flagged: last12 !== null && last12 > ATTRITION_FLAG_LEVEL,
+      },
       tenure: { averageYears: r1(avg(tenures)), medianYears: r1(median(tenures)), longestYears: tenures.length ? round1(Math.max(...tenures)) : null },
-      age: { averageYears: r1(avg(ages)), notRecorded: noDob, largestGroup: largest },
+      age: { averageYears: averageAge, known: ages.length, notRecorded: noDob, largestGroup: agesShown ? largest : null },
       newJoiners: { count: newJoiners, share: headcount > 0 ? newJoiners / headcount : null },
       netChange: { joined, left, net: joined - left },
     },
@@ -518,7 +534,7 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
     },
     makeup: {
       byDepartment,
-      ageGroups: { averageYears: r1(avg(ages)), notRecorded: noDob, groups: groupCounts },
+      ageGroups: { averageYears: averageAge, notRecorded: noDob, groups: groupCounts },
       genderByDepartment,
       tenureAgeByDepartment: { rows: tenureAgeRows, company: { averageTenureYears: r1(avg(tenures)), averageAgeYears: r1(avg(ages)) } },
     },

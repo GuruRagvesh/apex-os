@@ -256,3 +256,39 @@ describe('one item\'s story', () => {
     expect(computeStory(WORLD, 'nope', [], [])).toBeNull();
   });
 });
+
+describe('register fields on register rows and the story', () => {
+  const world: AssetWorld = {
+    ...WORLD,
+    types: [{ id: 'tl', name: 'Laptop', codePrefix: 'L', hasSpecs: true }, { id: 'tm', name: 'Monitor', codePrefix: 'M' }],
+    assets: [
+      asset('r1', 'L-9', 'tl', {
+        brandModel: 'Acme Book 14', brand: 'Acme', model: 'Book 14', serial: 'SN-TEST-9', specs: { cpu: 'Core X5', ramGb: '16' },
+        warrantyEndsOn: '2027-03-31', condition: 'FAIR', entityName: 'Company',
+      }),
+      asset('r2', 'M-9', 'tm'),
+    ],
+    allocations: [],
+  };
+  it('carries brand, model, specs, warranty, condition, entity and whether the type has specs', () => {
+    const [laptop, monitor] = computeRegister(world, {}, 'asset', false, CAN).assets;
+    expect(laptop).toMatchObject({
+      hasSpecs: true, brandModel: 'Acme Book 14', brand: 'Acme', model: 'Book 14', serial: 'SN-TEST-9', specs: { cpu: 'Core X5', ramGb: '16' },
+      warrantyEndsOn: '2027-03-31', condition: 'FAIR', entityName: 'Company',
+    });
+    // Not recorded stays null (the page shows "—" / "Not recorded"), never 0 or empty text.
+    expect(monitor).toMatchObject({ hasSpecs: false, brand: null, model: null, specs: null, warrantyEndsOn: null, condition: null, entityName: null });
+  });
+  it('lists which types have specs for the Add form', () => {
+    expect(computeRegister(world, {}, 'asset', false, CAN).types).toEqual([
+      { id: 'tl', label: 'Laptop', codePrefix: 'L', hasSpecs: true },
+      { id: 'tm', label: 'Monitor', codePrefix: 'M', hasSpecs: false },
+    ]);
+  });
+  it('the story carries the same fields', () => {
+    expect(computeStory(world, 'r1', [], [])!.asset).toMatchObject({ serial: 'SN-TEST-9', condition: 'FAIR', warrantyEndsOn: '2027-03-31' });
+  });
+  it('search finds the serial number', () => {
+    expect(computeRegister(world, { search: 'sn-test-9' }, 'asset', false, CAN).assets.map((r) => r.code)).toEqual(['L-9']);
+  });
+});

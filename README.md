@@ -107,7 +107,7 @@ Versions are the ones locked in `package-lock.json`.
 | Files | Cloudinary 2.10.0 for ticket attachments and punch photos; Google Drive for archived-user records; Cloudflare R2 for attendance-import archive copies |
 | Errors | Sentry (`backend/src/instrument.ts`) |
 | End-to-end tests | Playwright, in `e2e/` |
-| Node.js | 20.19 or newer (`backend/package.json` `engines`); CI uses Node 20 |
+| Node.js | 26.14.0, pinned in `.nvmrc` and `backend/package.json` `engines`; CI reads `.nvmrc` |
 
 Roles in code (`backend/src/shared/constants/roles.ts`): `SUPER_ADMIN`, `ADMIN`, `MANAGER`, `TEAM_LEAD`, `EMPLOYEE`, `INTERN`. HR is a flag on the user (`isHR`), not a role.
 

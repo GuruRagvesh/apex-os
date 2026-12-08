@@ -85,9 +85,10 @@ describe('People: KPIs on the hand-counted set', () => {
     expect(Object.values(k.employmentMix).reduce((a, b) => a + b, 0)).toBe(k.headcount);
   });
 
-  it('gender groups under 5 are hidden, missing gender is Not recorded', () => {
+  it('gender groups under 5 are hidden; Not recorded is always shown, so the card adds up to headcount', () => {
     expect(k.genderMix.women).toEqual({ count: null, share: null, hidden: true });
-    expect(k.genderMix.notRecorded.hidden).toBe(true);
+    expect(k.genderMix.notRecorded.hidden).toBe(false);
+    expect(k.genderMix.notRecorded.count).toBeGreaterThan(0);
     expect(k.genderMix.nonBinary).toEqual({ count: 0, share: 0, hidden: false });
   });
 
@@ -96,6 +97,12 @@ describe('People: KPIs on the hand-counted set', () => {
     expect(k.attrition.leavers).toBe(1);
     expect(k.attrition.rate).toBeCloseTo(1 / k.attrition.averageHeadcount, 1);
     expect(k.attrition.flagged).toBe(k.attrition.last12Months! > 0.15);
+  });
+
+  it('attrition has one definition: the 12 months to the last day counted, and says which months', () => {
+    expect(k.attrition.rate).toBe(k.attrition.last12Months);
+    expect(k.attrition.fromMonth).toBe('2026-01');
+    expect(k.attrition.toMonth).toBe('2026-12');
   });
 
   it('new joiners: under 6 months of tenure (B C D)', () => {
@@ -107,6 +114,15 @@ describe('People: KPIs on the hand-counted set', () => {
     expect(k.age.notRecorded).toBe(1);
     expect(k.age.averageYears).toBe(34.2);
     expect(k.age.largestGroup).toEqual({ key: '35to44', label: '35–44', count: 2 });
+    expect(k.age.known).toBe(5);
+    expect(k.age.known + k.age.notRecorded).toBe(k.headcount);
+  });
+
+  it('average age and the largest group are not shown when fewer than 5 ages are known', () => {
+    const fewDob = computePeopleTab(input({ people: PEOPLE.map((p, i) => (i < 3 ? p : { ...p, dateOfBirth: null })) })).kpis;
+    expect(fewDob.age.known).toBeLessThan(5);
+    expect(fewDob.age.averageYears).toBeNull();
+    expect(fewDob.age.largestGroup).toBeNull();
   });
 
   it('tenure: average, median and longest of current employees', () => {

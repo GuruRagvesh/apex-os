@@ -13,7 +13,7 @@
 //   Decide a ticket    POST  /asset-tickets/:id/decide     (admins or an HR ticket handler)
 //   Decide an old row  PATCH /assets/requests/:id {status} (admins)
 import { api, unwrap as r } from '@apex/shared-auth';
-import type { AssetsRegisterData, AssetsRequestsData, AssetStory, AssetsTabData } from './assets-types';
+import type { AssetCondition, AssetSpecs, AssetsRegisterData, AssetsRequestsData, AssetStory, AssetsTabData } from './assets-types';
 
 export interface AssetsFilters {
   from: string;
@@ -43,7 +43,17 @@ export interface AssetFields {
   assetTypeId?: string;
   assetTypeName?: string;
   codePrefix?: string;
-  brandModel: string;
+  /** Older screens send this; the HR form sends brand and model and the server joins them into it. */
+  brandModel?: string;
+  brand?: string;
+  model?: string;
+  serialNumber?: string;
+  /** Types with hasSpecs only. Text values. */
+  specs?: AssetSpecs | null;
+  /** yyyy-MM-dd */
+  warrantyEndsOn?: string;
+  condition?: AssetCondition | '';
+  entityName?: string;
   ownership: 'OWNED' | 'RENTED';
   specification?: string;
   modelNumber?: string;

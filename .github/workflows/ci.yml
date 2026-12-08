@@ -9,12 +9,33 @@ name: CI
 #
 # Every step runs the same npm script a developer runs locally.
 
+# Docs-only changes (docs/** and Markdown) do not run CI, except the two
+# documents unit tests read. There are no required status checks on this
+# repository, so a skipped workflow never blocks a merge.
+#
+# Draft PRs run only the typechecks; the full suites run when the PR is marked
+# ready for review (ready_for_review re-triggers this workflow).
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      # Read by unit tests, so a change to them still runs CI.
+      - 'docs/sales-crm-migration/**'
+      - 'backend/scripts/sales-crm-migration/README.md'
   push:
     branches:
       - main
       - staging
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      # Read by unit tests, so a change to them still runs CI.
+      - 'docs/sales-crm-migration/**'
+      - 'backend/scripts/sales-crm-migration/README.md'
 
 permissions:
   contents: read
@@ -29,6 +50,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NEXT_TELEMETRY_DISABLED: '1'
+      # true only for a pull request that is still a draft.
+      IS_DRAFT: ${{ github.event.pull_request.draft == true }}
 
     steps:
       - name: Checkout
@@ -49,7 +72,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install
@@ -70,18 +93,23 @@ jobs:
       # CI-ONLY: this changes GitHub Actions test resources, not production
       # runtime behaviour or local developer defaults.
       - name: Backend unit tests
+        if: env.IS_DRAFT != 'true'
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npm run test:unit --workspace backend -- --runInBand
 
       - name: Backend build
+        if: env.IS_DRAFT != 'true'
         run: npm run build --workspace backend
 
       - name: Frontend build
+        if: env.IS_DRAFT != 'true'
         run: npm run build --workspace frontend
 
   database:
     name: PostgreSQL integration tests
+    # Not on draft PRs; it runs once the PR is marked ready for review.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     env:
       DATABASE_URL: postgresql://apex_test@127.0.0.1:55432/apex_os_attendance_integration?schema=public
@@ -119,7 +147,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install
