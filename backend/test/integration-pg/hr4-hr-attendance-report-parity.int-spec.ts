@@ -12,7 +12,8 @@
  *   A  present every working day; an ABSENT row stored on Sunday 9 Aug (a day off)
  *   B  present every working day, and worked Sunday 16 Aug (weekly-off row, punches)
  *   C  present every working day except Thursday 13 Aug, which has no row
- *   D  a mixed month: late, half day, paid leave, unpaid leave, absent, missing punch
+ *   D  a mixed month: late, half day, paid leave, unpaid leave, absent, missing punch,
+ *      and one LWP from the three-day unreported-absence rule (an absence, not leave)
  *   E, F and the actors: no stored rows at all
  */
 import * as ExcelJS from 'exceljs';
@@ -94,6 +95,7 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
       [working[3]]: { status: 'LWP', calculationReason: 'APPROVED_UNPAID_LEAVE', lwpDeducted: 1, ...noPunch },
       [working[4]]: { status: 'ABSENT', calculationReason: 'NO_ATTENDANCE', ...noPunch },
       [working[5]]: { status: 'MISSING_PUNCH', punchOutAt: null },
+      [working[6]]: { status: 'LWP', calculationReason: 'UNREPORTED_ABSENCE_3_DAYS', lwpDeducted: 1, ...noPunch },
     };
     for (const date of working) await givenAttendance(h.prisma, D.id, date, mixed[date] ?? { status: 'PRESENT' });
   });
@@ -101,6 +103,16 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
   afterAll(async () => {
     await h?.close();
   });
+
+  // HR's "Unpaid leave" is approved unpaid leave only (owner, 7 Dec 2026). The
+  // report's "LWP / Unpaid Days" is the deduction count and also holds three-day-rule
+  // LWP, which the report already counts as Absent; HR counts that day once, as a no-show.
+  const approvedUnpaid = (daily: Array<{ values: Record<string, unknown> }>) =>
+    daily.reduce((n, r) => {
+      const v = r.values;
+      const unpaid = v.attendanceStatus === 'LWP / Unpaid Leave' || v.leaveType === 'Unpaid Leave';
+      return n + (unpaid && typeof v.leave === 'number' ? v.leave : 0);
+    }, 0);
 
   async function both(actor: any) {
     const register = await hr.monthly(actor, { month: MONTH });
@@ -123,7 +135,6 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
         present: row.present,
         halfDays: row.halfDays,
         noShow: row.noShow,
-        unpaidLeave: row.unpaidLeave,
         leaveTotal: row.paidLeave + row.unpaidLeave,
         holidays: row.holidays,
         weeklyOffs: row.weeklyOffs,
@@ -137,7 +148,6 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
         present: v.presentDays,
         halfDays: v.halfDays,
         noShow: v.absentDays,
-        unpaidLeave: v.lwpDays,
         leaveTotal: v.leaveDays,
         holidays: v.holidayDays,
         weeklyOffs: v.weeklyOffDays,
@@ -147,6 +157,7 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
         attendancePct: pct,
       });
       const daily = report.dailyRows.filter((r) => r.userId === row.personId);
+      expect(row.unpaidLeave).toBe(approvedUnpaid(daily));
       expect(row.codes).toEqual(register.days.map((x) => dayCodeOf(daily.find((r) => r.businessDate === `${MONTH}-${String(x.day).padStart(2, '0')}`)?.values.attendanceStatus)));
     }
   });
@@ -193,7 +204,7 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
       eligible: col('eligibleWorkingDays'),
       halfDays: col('halfDays'),
       noShow: col('absentDays'),
-      unpaidLeave: col('lwpDays'),
+      unpaidLeave: approvedUnpaid(report.dailyRows),
       leaveTotal: col('leaveDays'),
       late: col('lateDays'),
       shortDays: col('daysBelowNineHours'),
@@ -210,7 +221,21 @@ describe('HR4 HR monthly register = monthly attendance report (PostgreSQL)', () 
       }
     }
     // A's off-day absence, C's missing day and everyone with no rows are to check, not no-shows.
-    expect(t.noShow).toBe(1); // D only
+    expect(t.noShow).toBe(2); // D only: the plain absence and the three-day-rule LWP
+  });
+
+  it('unpaid leave is approved unpaid leave only; a three-day-rule LWP is a no-show and is not counted twice', async () => {
+    const actor = seed.actors.admin;
+    const { register, report } = await both(actor);
+    const D = seed.employees.D.id;
+    const row = register.rows.find((r) => r.personId === D)!;
+    const v = report.monthlySummaryRows.find((r) => r.userId === D)!.values;
+    expect({ noShow: row.noShow, unpaidLeave: row.unpaidLeave, paidLeave: row.paidLeave }).toEqual({ noShow: 2, unpaidLeave: 1, paidLeave: 1 });
+    expect(v.absentDays).toBe(2); // the report counts the three-day-rule day as Absent too
+    expect(v.lwpDays).toBe(2); // and also as an LWP deduction, which is why HR does not use lwpDays
+    const t = (await hr.analytics(actor, { from: MONTH, to: MONTH })).kpis.total;
+    expect(t.unpaidLeave).toBe(1);
+    expect(t.noShow).toBe(2);
   });
 
   it.each(['admin', 'hr', 'operator'] as const)("%s: the HR monthly download lists exactly the register's people, with the report's figures", async (who) => {
