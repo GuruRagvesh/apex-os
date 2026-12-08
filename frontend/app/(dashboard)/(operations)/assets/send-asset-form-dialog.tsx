@@ -23,6 +23,9 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
   const [scope, setScope] = useState<AssetFormScope>(preset?.scope ?? 'SINGLE');
   const [departmentId, setDepartmentId] = useState('');
   const [recipientId, setRecipientId] = useState(preset?.recipientId ?? '');
+  // Several people at once (forms builder): one form each, sharing a batch code.
+  const [several, setSeveral] = useState(false);
+  const [chosen, setChosen] = useState<string[]>([]);
   const [error, setError] = useState('');
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -53,9 +56,26 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
     },
     onError: (failure: any) => setError(failure?.response?.data?.message ?? 'The form could not be sent. Try again.'),
   });
+  const sendBatch = useMutation({
+    mutationFn: () => r<{ batchId: string; forms: AssetForm[] }>(api.post('/asset-forms', { purpose, scope, recipientIds: chosen })),
+    onSuccess: (result) => {
+      const notEmailed = result.forms.filter((form) => !form.emailSentAt).length;
+      toast.success(`${result.forms.length} forms sent as batch ${result.batchId}.${notEmailed ? ` ${notEmailed} could not be emailed; they are in Apex notifications.` : ''}`);
+      if (result.forms[0]) onSent(result.forms[0]);
+    },
+    onError: (failure: any) => setError(failure?.response?.data?.message ?? 'The forms could not be sent. Try again.'),
+  });
+  const pending = send.isPending || sendBatch.isPending;
+  const toggle = (id: string) => setChosen((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
+  const allShown = people.length > 0 && people.every((person) => chosen.includes(person.id));
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (several) {
+      if (!chosen.length) return setError('Choose the employees to send the form to.');
+      setError('');
+      return sendBatch.mutate();
+    }
     if (!recipientId) return setError('Choose the department and the employee.');
     setError('');
     send.mutate();
@@ -96,8 +116,54 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
               </div>
             </fieldset>
 
+            {!preset && (
+              <fieldset>
+                <legend className="apex-label mb-2">Send to</legend>
+                <div className="inline-flex rounded-control border border-[var(--border-primary)] p-0.5" role="radiogroup">
+                  {([[false, 'One person'], [true, 'Several people']] as const).map(([value, title]) => (
+                    <button key={title} type="button" role="radio" aria-checked={several === value} onClick={() => { setSeveral(value); setError(''); }}
+                      className={`min-h-8 rounded-control px-3 text-sm font-medium ${several === value ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>
+                      {title}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+
             {preset ? (
               <p className="text-sm text-[var(--text-secondary)]">To <span className="font-medium text-[var(--text-primary)]">{preset.recipientName}</span></p>
+            ) : several ? (
+            <div className="grid gap-3">
+              <label className="grid gap-1.5 sm:max-w-xs">
+                <span className="apex-label">Department <span className="text-[var(--danger-text)]">*</span></span>
+                <select value={departmentId} onChange={(event) => setDepartmentId(event.target.value)} className="apex-input h-9 rounded-control px-3 text-sm" disabled={recipientsQuery.isLoading}>
+                  <option value="">{recipientsQuery.isLoading ? 'Loading…' : 'Choose a department'}</option>
+                  {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+                </select>
+              </label>
+              {departmentId && (
+                <fieldset className="rounded-control border border-[var(--border-primary)]">
+                  <legend className="sr-only">Employees</legend>
+                  <label className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-2 text-sm font-medium text-[var(--text-primary)]">
+                    <input type="checkbox" checked={allShown} onChange={() => setChosen((current) => allShown
+                      ? current.filter((id) => !people.some((person) => person.id === id))
+                      : [...new Set([...current, ...people.map((person) => person.id)])])} className="h-4 w-4 accent-[var(--accent)]" />
+                    Select all shown ({people.length})
+                  </label>
+                  <ul className="max-h-56 overflow-y-auto">
+                    {people.map((person) => (
+                      <li key={person.id}>
+                        <label className="flex items-center gap-2 px-3 py-1.5 text-sm text-[var(--text-primary)]">
+                          <input type="checkbox" checked={chosen.includes(person.id)} onChange={() => toggle(person.id)} className="h-4 w-4 accent-[var(--accent)]" />
+                          <span className="min-w-0 truncate">{person.name}{person.employeeCode ? <span className="text-[var(--text-tertiary)]"> · {person.employeeCode}</span> : null}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </fieldset>
+              )}
+              <p className="text-xs text-[var(--text-secondary)]">{chosen.length ? `${chosen.length} chosen. Each gets their own form; all share one batch code so you can find them together.` : 'Choose people from one or more departments.'}</p>
+            </div>
             ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="grid gap-1.5">
@@ -132,8 +198,8 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
 
           <div className="flex flex-col-reverse gap-2 border-t border-[var(--border-subtle)] px-6 py-4 sm:flex-row sm:items-center sm:justify-end">
             <button type="button" onClick={onClose} className="apex-btn border border-[var(--accent)] bg-transparent text-[var(--accent-text)] hover:bg-[var(--accent-subtle)] rounded-control">Cancel</button>
-            <button type="submit" disabled={send.isPending} className="apex-btn apex-btn-primary inline-flex items-center justify-center gap-2 rounded-control disabled:opacity-50">
-              <Send size={14} /> {send.isPending ? 'Sending…' : 'Send form'}
+            <button type="submit" disabled={pending} className="apex-btn apex-btn-primary inline-flex items-center justify-center gap-2 rounded-control disabled:opacity-50">
+              <Send size={14} /> {pending ? 'Sending…' : several ? `Send ${chosen.length || ''} forms`.replace('  ', ' ') : 'Send form'}
             </button>
           </div>
         </form>

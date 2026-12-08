@@ -28,8 +28,24 @@ export type AssetForm = {
   adminRemark: string | null; cancelledByName: string | null; cancelledAt: string | null; cancelReason: string | null;
   /** The asset ticket this form was sent from, if any. */
   assetRequestId?: string | null;
+  /** Forms sent to several people at once share one batch code. */
+  batchId?: string | null;
+  /** How the employee signed (null on forms from before signatures). */
+  signatureMethod?: SignatureMethod | null;
+  signedAt?: string | null;
   items: AssetFormItem[];
 };
+
+export type SignatureMethod = 'DRAWN' | 'TYPED' | 'UPLOADED_COPY' | 'TICK_BOX';
+/** A stored signature or signed copy as the server lists it (never a storage key). */
+export type FormSignatureFile = { id: string; kind: string; mimeType: string; sizeBytes: number; createdAt: string };
+export type FormDocument = { id: string; fileName: string; mimeType: string; sizeBytes: number; uploadedBy: string | null; createdAt: string };
+
+const SIGNATURE_LABEL: Record<SignatureMethod, string> = {
+  DRAWN: 'Drawn signature', TYPED: 'Typed name', UPLOADED_COPY: 'Signed copy uploaded', TICK_BOX: 'Tick box',
+};
+/** "Not recorded" for forms from before signatures, never a blank. */
+export const signatureMethodLabel = (method?: SignatureMethod | null) => (method ? SIGNATURE_LABEL[method] ?? method : 'Not recorded');
 
 export const CONDITIONS = ['Good', 'Fair', 'Damaged'] as const;
 

@@ -5,7 +5,7 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn() }, unwrap: (p: unknown) => p }));
 jest.mock('@apex/core-identity', () => ({ useAuthStore: () => ({ user: null, hasHydrated: false }) }));
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MyAssetsView, SCHEMA_NOTE, ticketBody, toMyReqs, typeName, type MyAssetsData } from '../assets/my-assets';
+import { MyAssetsView, NO_FORM_NOTE, SCHEMA_NOTE, ticketBody, toMyReqs, typeName, type MyAssetsData } from '../assets/my-assets';
 
 const DATA: MyAssetsData = {
   me: { name: 'Asha Test', designation: 'Trainer', department: 'Ops', employeeCode: 'E-1', manager: null },
@@ -168,7 +168,7 @@ describe('request bodies and rows', () => {
   });
   it('stored requests map to the steps; type names read as words', () => {
     const [q] = toMyReqs([{ id: 'x', requestCode: 'TKT-9', requestType: 'ASSET_REQUEST', requestedAssetType: 'LAPTOP', requestedItems: [{ assetType: 'LAPTOP', quantity: 2 }], reason: 'Why: Work', status: 'REJECTED', priority: 'HIGH', adminRemark: 'Not in stock', createdAt: '2026-12-01T00:00:00Z' }], Date.parse('2026-12-05T06:00:00Z'));
-    expect(q).toEqual({ id: 'TKT-9', rowId: 'x', kind: 'New', items: ['2 × Laptop'], daysAgo: 4, urgent: true, state: 'r', reason: 'Why: Work', hrNote: 'Not in stock', canCancel: false, to: null, detail: null });
+    expect(q).toEqual({ id: 'TKT-9', rowId: 'x', kind: 'New', items: ['2 × Laptop'], daysAgo: 4, urgent: true, state: 'r', reason: 'Why: Work', hrNote: 'Not in stock', canCancel: false, to: null, detail: null, formId: null, signed: null });
     expect([typeName('DESKTOP PC'), typeName('SIM'), typeName('Monitor')]).toEqual(['Desktop PC', 'SIM', 'Monitor']);
   });
   it('transfer, lost, ready and cancelled rows read from the new steps', () => {
@@ -196,5 +196,37 @@ describe('request bodies and rows', () => {
     expect(ticketBody('lost', ['a1'], {}, { why: 'Stolen', when: '2026-12-01', where: ' Client office ' }))
       .toEqual({ title: 'Lost or stolen', description: 'Why: Stolen', priority: 'MEDIUM', kind: 'LOST', items: [{ assetId: 'a1' }], lostOn: '2026-12-01', lostPlace: 'Client office' });
     expect(ticketBody('lost', ['a1'], {}, { why: 'Stolen', when: '2026-12-01' })).not.toHaveProperty('lostPlace', expect.anything());
+  });
+});
+
+describe('My requests: the form HR sent (Block 7 item 4)', () => {
+  const req = (over: Record<string, unknown> = {}) => ({ id: 'TKT-7', rowId: 'r7', kind: 'New', items: ['Laptop'], daysAgo: 1, urgent: false, state: 'a' as const, reason: '', hrNote: null, ...over });
+  it('Download form opens the form; Upload signed form sends the file; without a form both wait', async () => {
+    const onOpenForm = jest.fn();
+    const onUploadSigned = jest.fn().mockResolvedValue({});
+    const { rerender } = render(<MyAssetsView data={{ ...DATA, requests: [req({ formId: 'f-7' })] }} onSend={jest.fn()} onOpenForm={onOpenForm} onUploadSigned={onUploadSigned} />);
+    fireEvent.click(screen.getByRole('button', { name: /My requests/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download form' }));
+    expect(onOpenForm).toHaveBeenCalledWith('f-7');
+    const file = new File(['%PDF-1.7'], 'signed.pdf', { type: 'application/pdf' });
+    await act(async () => { fireEvent.change(screen.getByLabelText('Upload signed form'), { target: { files: [file] } }); });
+    expect(onUploadSigned).toHaveBeenCalledWith('f-7', file);
+    expect(await screen.findByText('Signed form uploaded')).toBeInTheDocument();
+
+    rerender(<MyAssetsView data={{ ...DATA, requests: [req({ formId: 'f-7', signed: 'online' })] }} onSend={jest.fn()} onOpenForm={onOpenForm} onUploadSigned={onUploadSigned} />);
+    expect(screen.getByText('Signed in Apex')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Upload signed form')).not.toBeInTheDocument();
+
+    rerender(<MyAssetsView data={{ ...DATA, requests: [req()] }} onSend={jest.fn()} onOpenForm={onOpenForm} onUploadSigned={onUploadSigned} />);
+    expect(screen.getByRole('button', { name: 'Download form' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download form' })).toHaveAttribute('title', NO_FORM_NOTE);
+  });
+  it('toMyReqs links the newest live form for the request and how it was signed', () => {
+    const row = { id: 'q1', requestCode: 'TKT-1', requestType: 'ASSET_REQUEST', requestedAssetType: null, requestedItems: [], reason: '', status: 'ACCEPTED', priority: 'MEDIUM', adminRemark: null, createdAt: '2026-12-01T00:00:00Z', ticketId: 't', decision: 'ACCEPTED' };
+    const form = (over: Record<string, unknown>) => ({ id: 'f', assetRequestId: 'q1', status: 'SENT', signedAt: null, signatureMethod: null, ...over }) as any;
+    expect(toMyReqs([row], 0, [], [form({ id: 'f-c', status: 'CANCELLED' }), form({ id: 'f-2' })])[0]).toMatchObject({ formId: 'f-2', signed: null });
+    expect(toMyReqs([row], 0, [], [form({ id: 'f-3', signedAt: '2026-12-02T00:00:00Z', signatureMethod: 'UPLOADED_COPY' })])[0]).toMatchObject({ formId: 'f-3', signed: 'copy' });
+    expect(toMyReqs([row], 0, [], [form({ id: 'f-4', signedAt: '2026-12-02T00:00:00Z', signatureMethod: 'DRAWN' })])[0]).toMatchObject({ signed: 'online' });
+    expect(toMyReqs([row], 0, [], [form({ id: 'f-5', assetRequestId: 'other' })])[0]).toMatchObject({ formId: null });
   });
 });
