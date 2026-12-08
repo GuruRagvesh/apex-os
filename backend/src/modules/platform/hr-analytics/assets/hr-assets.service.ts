@@ -18,6 +18,7 @@ import {
   type AssetIn,
   type AssetWorld,
   type AuditIn,
+  type Filters,
   type FormIn,
   type PersonIn,
   type RepairIn,
@@ -192,8 +193,22 @@ export class HrAssetsService {
     return { register: true, stockActions: true, adminActions: ADMIN_ROLES.includes(role) };
   }
 
-  private filters(q: AssetsFilterDto) {
-    return { departmentId: q.departmentId || undefined, typeId: q.typeId || undefined, search: q.search || undefined };
+  /** Every header filter; an empty value means "all". */
+  private filters(q: AssetsFilterDto): Filters {
+    return {
+      departmentId: q.departmentId || undefined,
+      typeId: q.typeId || undefined,
+      search: q.search || undefined,
+      category: q.category || undefined,
+      entity: q.entity || undefined,
+      model: q.model || undefined,
+      status: q.status || undefined,
+      ownership: q.ownership || undefined,
+      year: q.year || undefined,
+      warranty: q.warranty || undefined,
+      age: q.age || undefined,
+      rent: q.rent || undefined,
+    };
   }
 
   private async world(scope: Scope, today: string): Promise<AssetWorld> {
@@ -202,7 +217,7 @@ export class HrAssetsService {
         select: {
           id: true, assetCode: true, assetTypeId: true, brandModel: true, specification: true, modelNumber: true, ownership: true, vendorName: true,
           brand: true, model: true, serialNumber: true, specs: true, warrantyEndsOn: true, condition: true, entityName: true,
-          acquisitionDate: true, vendorReturnDate: true, purchaseCost: true, monthlyRent: true, status: true, chargerIncluded: true, notes: true, createdAt: true, updatedAt: true,
+          acquisitionDate: true, vendorReturnDate: true, rentRenewsOn: true, purchaseCost: true, monthlyRent: true, status: true, chargerIncluded: true, notes: true, createdAt: true, updatedAt: true,
           missingSince: true, lastSeenNote: true, retiredAt: true, retiredById: true, retiredReason: true,
           assetType: { select: { name: true } },
         },
@@ -214,7 +229,7 @@ export class HrAssetsService {
         where: this.scopes.userWhere(scope),
         select: { id: true, name: true, employeeId: true, isActive: true, joiningDate: true, lastWorkingDate: true, department: { select: { id: true, name: true } } },
       }),
-      this.prisma.assetType.findMany({ select: { id: true, name: true, codePrefix: true, hasSpecs: true } }),
+      this.prisma.assetType.findMany({ select: { id: true, name: true, codePrefix: true, hasSpecs: true, category: true } }),
       this.prisma.department.findMany({ select: { id: true, name: true } }),
       this.prisma.assetRepair.findMany({ where: { completedDate: null, status: { notIn: ['COMPLETED', 'CANCELLED'] }, assetId: { not: null } }, select: { id: true, assetId: true }, orderBy: { reportedDate: 'desc' } }),
     ]);
@@ -265,6 +280,7 @@ export class HrAssetsService {
       vendor: a.vendorName,
       acquiredOn: day(a.acquisitionDate),
       vendorReturnOn: day(a.vendorReturnDate),
+      rentRenewsOn: day(a.rentRenewsOn),
       cost: money(a.purchaseCost),
       rent: money(a.monthlyRent),
       status: a.status,
@@ -288,15 +304,15 @@ export class HrAssetsService {
     }
     const repairOf = new Map<string, string>();
     for (const r of openRepairs as any[]) if (r.assetId && !repairOf.has(r.assetId)) repairOf.set(r.assetId, r.id);
-    return { today, assets: assetRows, allocations: allocs, people, types, departments, openRepairs: repairOf };
+    return { today, fyStartMonth: this.tva.financialYearStartMonth(), assets: assetRows, allocations: allocs, people, types, departments, openRepairs: repairOf };
   }
 
   private async repairs(assetId?: string): Promise<RepairIn[]> {
     const rows = await this.prisma.assetRepair.findMany({
       where: assetId ? { assetId } : undefined,
-      select: { id: true, assetId: true, reportedDate: true, completedDate: true, finalCost: true, estimatedCost: true, status: true },
+      select: { id: true, assetId: true, reportedDate: true, completedDate: true, expectedCompletionDate: true, finalCost: true, estimatedCost: true, status: true },
     });
-    return rows.map((r: any) => ({ id: r.id, assetId: r.assetId, reportedOn: day(r.reportedDate)!, completedOn: day(r.completedDate), cost: money(r.finalCost ?? r.estimatedCost), status: r.status }));
+    return rows.map((r: any) => ({ id: r.id, assetId: r.assetId, reportedOn: day(r.reportedDate)!, completedOn: day(r.completedDate), cost: money(r.finalCost ?? r.estimatedCost), status: r.status, expectedOn: day(r.expectedCompletionDate) }));
   }
 
   private async audit(entityId?: string): Promise<AuditIn[]> {

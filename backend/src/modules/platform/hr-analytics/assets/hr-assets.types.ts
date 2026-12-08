@@ -17,9 +17,27 @@ export interface AssetsRange {
   fyStartMonth: number;
 }
 
+export interface FilterOption {
+  id: string;
+  label: string;
+}
+
+/** The header filters' choices. Categories, companies, models and years come from the items in stock; the rest are fixed lists. */
 export interface AssetsFilterOptions {
-  departments: Array<{ id: string; label: string }>;
-  types: Array<{ id: string; label: string }>;
+  departments: FilterOption[];
+  types: FilterOption[];
+  /** The asset type's category; "none" = a type with no category. */
+  categories: FilterOption[];
+  /** The company (entity) that owns or rents the item; "none" = not recorded. */
+  entities: FilterOption[];
+  /** Brand and model as written; "none" = not recorded. */
+  models: FilterOption[];
+  statuses: FilterOption[];
+  ownerships: FilterOption[];
+  /** Financial year of the date bought or rented, else of the day it was registered ("fy2025"). */
+  years: FilterOption[];
+  warranties: FilterOption[];
+  ages: FilterOption[];
 }
 
 /**
@@ -63,10 +81,32 @@ export interface AssetsKpis {
   };
   /** Items needing nothing ÷ all items: in repair, with a leaver, unclear, damaged and missing are not healthy. */
   healthRate: { pct: number | null; healthy: number; total: number };
+  /** Distinct current holders of the items in use: by person, else by the holder's name (trimmed, any case) when it matches no one. */
+  inUseHolders: number;
   unassigned90: number;
-  /** null when no rent is recorded for this month yet. */
-  monthlyRent: { amount: number | null; bars: MonthAmount[] };
-  repairCost: { amount: number; bars: MonthAmount[] };
+  /** Purchase price of the unassigned 90+ days items (owned ones; rented have no price). null when none has a price. */
+  unassignedValue: ItemsWorth;
+  /** Purchase price of the spare items, as above. */
+  spareValue: ItemsWorth;
+  /**
+   * Sum of the monthly rent of the rented items in stock (null when none has a rent written down);
+   * items = rented items, missing = rented items with no rent. Bars = rent payments of the last 6 months.
+   */
+  monthlyRent: { amount: number | null; items: number; missing: number; bars: MonthAmount[] };
+  /**
+   * Repairs reported in the dates picked on the items shown: sum of the final cost, else the estimate
+   * (null when repairs exist but none has a cost; 0 when there are none). avgDaysOut: back date
+   * (or today while open) minus the reported date, cancelled left out; null when none counts.
+   */
+  repairCost: { amount: number | null; bars: MonthAmount[]; count: number; missingCost: number; avgDaysOut: number | null; completed: number; open: number };
+}
+
+export interface ItemsWorth {
+  amount: number | null;
+  /** Owned items with no purchase price. */
+  missing: number;
+  /** Rented items (no purchase price to add). */
+  rented: number;
 }
 
 export interface PersonRef {
@@ -121,6 +161,15 @@ export interface AssetsTabData {
   next30: {
     joiners: Array<{ id: string; name: string; department: string | null; joinsOn: string; items: number }>;
     leavers: Array<{ id: string; name: string; department: string | null; leavesOn: string; items: number }>;
+    /** Items due back: an open allocation's return date in the window (RETURN_DATE), or the holder's last working day (LEAVING). Earliest per item. */
+    returns: Array<{ assetId: string; code: string; type: string; person: PersonRef; dueOn: string; why: 'RETURN_DATE' | 'LEAVING' }>;
+    warranties: Array<{ assetId: string; code: string; type: string; endsOn: string }>;
+    /** Rent renewal dates written on items. */
+    renewals: Array<{ assetId: string; code: string; type: string; renewsOn: string }>;
+    /** Open repairs with an expected completion date in the window. */
+    backFromRepair: Array<{ assetId: string; code: string; type: string; expectedOn: string }>;
+    /** One point per day from today to today + 30. joiners = joiners holding nothing. */
+    days: Array<{ day: string; returns: number; joiners: number; warranties: number; renewals: number; repairs: number }>;
   };
   byType: TypeLine[];
   byDepartment: DepartmentLine[];

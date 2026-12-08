@@ -1,8 +1,11 @@
 import { Transform } from 'class-transformer';
 import { IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { ASSET_ENTITIES } from '../../../operations/assets/asset-register-fields';
+import { AGE_FILTERS, OWNERSHIP_FILTERS, STATUS_FILTERS, WARRANTY_FILTERS } from './hr-assets.compute';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 /** The filters every Assets view shares. Every field only narrows. */
 export class AssetsFilterDto {
@@ -17,10 +20,56 @@ export class AssetsFilterDto {
   typeId?: string;
 
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(trim)
   @IsString()
   @MaxLength(100)
   search?: string;
+
+  /** The asset type's category as written, or "none" for types with no category. */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(80)
+  category?: string;
+
+  /** The company (entity) on the item, or "none" for not recorded. */
+  @IsOptional()
+  @IsIn([...ASSET_ENTITIES, 'none'], { message: `entity must be one of ${ASSET_ENTITIES.join(', ')} or none` })
+  entity?: string;
+
+  /** Brand and model as written (any case), or "none" for not recorded. */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(200)
+  model?: string;
+
+  /** Where the item is today, or the damaged / missing flag. */
+  @IsOptional()
+  @IsIn([...STATUS_FILTERS])
+  status?: (typeof STATUS_FILTERS)[number];
+
+  @IsOptional()
+  @IsIn([...OWNERSHIP_FILTERS])
+  ownership?: (typeof OWNERSHIP_FILTERS)[number];
+
+  /** Financial year added: "fy" + the year it starts in. */
+  @IsOptional()
+  @Matches(/^fy\d{4}$/, { message: 'year must be written fyYYYY' })
+  year?: string;
+
+  @IsOptional()
+  @IsIn([...WARRANTY_FILTERS])
+  warranty?: (typeof WARRANTY_FILTERS)[number];
+
+  @IsOptional()
+  @IsIn([...AGE_FILTERS])
+  age?: (typeof AGE_FILTERS)[number];
+
+  /** "missing" = rented items with no monthly rent written down (from the Monthly rent card). */
+  @IsOptional()
+  @IsIn(['missing'])
+  rent?: 'missing';
 }
 
 /** GET /hr-analytics/assets. Missing dates = this financial year so far. */
