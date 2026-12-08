@@ -88,7 +88,7 @@ export function AttendanceMonthly({
         <div className={cx('stp')}>
           <button type="button" className={cx('ib')} aria-label="Previous" disabled={!canPrev} onClick={onPrev}><IconPrev /></button>
           <b>{data.label}</b>
-          <button type="button" className={cx('ib')} aria-label="Next" disabled={data.month >= data.thisMonth} onClick={onNext}><IconNext /></button>
+          <button type="button" className={cx('ib')} aria-label="Next" disabled={data.month >= data.thisMonth} title={data.month >= data.thisMonth ? 'This is this month: there are no later months yet' : undefined} onClick={onNext}><IconNext /></button>
         </div>
         <div className={cx('meta')}>
           {data.processed && (

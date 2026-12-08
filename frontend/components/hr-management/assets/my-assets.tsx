@@ -286,6 +286,11 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onU
     && (kind !== 'transfer' || !!d.to)
     && (kind !== 'lost' || (!!d.when && d.when <= todayKey()));
   const valid = step === 0 ? !!kind : step === 1 ? picked.length > 0 : step === 2 ? detailsOk : true;
+  // A disabled Next says what is missing (owner rule, 8 Dec 2026).
+  const nextWhy = step === 0 ? 'Pick what you need first'
+    : step === 1 ? (kind === 'new' ? 'Pick at least one item type first' : 'Pick at least one of your items first')
+    : kind === 'repair' && !(d.prob ?? []).length ? 'Pick what is wrong first'
+    : 'Fill in the required details first: reason, dates and, if asked, the colleague';
   const label = (k: string) => (kind === 'new' ? `${(qty[k] ?? 1) > 1 ? `${qty[k]} × ` : ''}${typeName(k)}` : (() => { const i = items.find((x) => x.assetId === k); return i ? `${typeName(i.type)} ${i.tag}` : k; })());
   const colleagueLabel = (p: Colleague) => `${p.name}${p.department ? ` · ${p.department}` : ''}`;
 
@@ -504,7 +509,7 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onU
         <div className={c('enav')}>
           {navNote && <span className={c('enote')} style={{ margin: '0 auto 0 0', alignSelf: 'center' }}>{navNote}</span>}
           {step > 0 && <button type="button" className={c('eb2')} onClick={() => setStep(step - 1)}>Back</button>}
-          <button type="button" className={c('eb1')} disabled={!valid || busy} onClick={() => (step === 3 ? send() : setStep(step + 1))}>{step === 3 ? (busy ? 'Sending…' : 'Send request') : 'Next'}</button>
+          <button type="button" className={c('eb1')} disabled={!valid || busy} title={!valid ? nextWhy : undefined} onClick={() => (step === 3 ? send() : setStep(step + 1))}>{step === 3 ? (busy ? 'Sending…' : 'Send request') : 'Next'}</button>
         </div>
       </section>
     );
