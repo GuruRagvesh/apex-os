@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { assetTicketStages, describeItem, extraWaiting, formPurposesFor, handsOver, issueNeeds, planAssetTicket, planDecision } from './asset-ticket-rules';
+import { assetTicketStages, describeItem, extraWaiting, formPurposesFor, handsOver, issueNeeds, KIND_LABEL, KIND_OF_REQUEST_TYPE, planAssetTicket, planDecision, REQUEST_TYPE_OF } from './asset-ticket-rules';
 
 const TYPES = ['Laptop', 'Mouse', 'Monitor'];
 const HELD = [
@@ -18,8 +18,27 @@ describe('planAssetTicket', () => {
     fails(() => plan({ kind: 'NEW', items: [{ assetType: 'Laptop' }] }), /Title is required/);
   });
 
-  it('accepts only the five kinds', () => {
-    fails(() => plan({ kind: 'REPAIR', title: 'Fix it', items: [{ assetId: 'a1' }] }), /Give to a colleague or Lost or stolen/);
+  it('accepts only the six kinds', () => {
+    fails(() => plan({ kind: 'BORROW', title: 'Lend it', items: [{ assetId: 'a1' }] }), /Repair or damage/);
+  });
+
+  it('repair or damage: held assets, each with what is wrong, stored as ASSET_REPAIR', () => {
+    const result = plan({ kind: 'repair', title: 'Fix it', items: [{ assetId: 'a1', problem: ' Battery — drains fast ' }] });
+    expect(result.kind).toBe('REPAIR');
+    expect(REQUEST_TYPE_OF.REPAIR).toBe('ASSET_REPAIR');
+    expect(KIND_OF_REQUEST_TYPE.ASSET_REPAIR).toBe('REPAIR');
+    expect(result.items).toEqual([{ assetId: 'a1', assetCode: 'L-36', assetType: 'Laptop', brandModel: 'Lenovo', problem: 'Battery — drains fast' }]);
+    fails(() => plan({ kind: 'REPAIR', title: 'Fix it', items: [{ assetId: 'a1' }] }), /Say what is wrong with L-36/);
+    fails(() => plan({ kind: 'REPAIR', title: 'Fix it', items: [{ assetId: 'zz', problem: 'x' }] }), /assigned to you now/);
+  });
+
+  it('needed by: optional on new and replace, a real date, not in the past; ignored elsewhere', () => {
+    expect(plan({ kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }] }).neededBy).toBeNull();
+    expect(plan({ kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }], neededBy: '2026-11-25' }).neededBy?.toISOString()).toBe('2026-11-25T00:00:00.000Z');
+    expect(plan({ kind: 'REPLACE', title: 'Swap', items: [{ assetId: 'a1', problem: 'slow' }], neededBy: '2026-11-18' }).neededBy?.toISOString()).toBe('2026-11-18T00:00:00.000Z');
+    fails(() => plan({ kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }], neededBy: '2026-11-17' }), /Needed by cannot be in the past/);
+    fails(() => plan({ kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }], neededBy: '25/11/2026' }), /Needed by/);
+    expect(plan({ kind: 'RETURN', title: 'Back', returnReason: 'NOT_NEEDED', items: [{ assetId: 'a1', condition: 'GOOD' }], neededBy: '2026-11-25' }).neededBy).toBeNull();
   });
 
   it('give to a colleague: one item the person holds, and the colleague', () => {
@@ -187,6 +206,13 @@ describe('assetTicketStages', () => {
     expect(approved.completedAt?.toISOString()).toBe('2026-11-19T06:00:00.000Z');
   });
 
+  it('repair or damage completes at HR approval (HR then logs the repair), never with forms', () => {
+    const waiting = assetTicketStages('REPAIR', request(), []);
+    expect(states(waiting)).toEqual(['Requested:done', 'Approved:current']);
+    const approved = assetTicketStages('REPAIR', request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') }), []);
+    expect(approved.completed).toBe(true);
+  });
+
   it('new and replace show Ready to collect / Handed over once recorded, without holding up completion', () => {
     const approved = request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') });
     expect(states(assetTicketStages('NEW', approved, []))).not.toContain('Ready to collect:todo');
@@ -219,6 +245,8 @@ describe('describeItem and formPurposesFor', () => {
     expect(describeItem('REPLACE', { assetType: 'Mouse', assetCode: 'M-04', brandModel: null, problem: 'dead' })).toBe('M-04 Mouse: dead');
     expect(describeItem('TRANSFER', { assetType: 'Laptop', assetCode: 'L-36', brandModel: 'Lenovo' })).toBe('L-36 Laptop, Lenovo');
     expect(describeItem('LOST', { assetType: 'Mouse', assetCode: 'M-04', brandModel: null })).toBe('M-04 Mouse');
+    expect(describeItem('REPAIR', { assetType: 'Mouse', assetCode: 'M-04', brandModel: null, problem: 'Keys stuck' })).toBe('M-04 Mouse: Keys stuck');
+    expect(KIND_LABEL.REPAIR).toBe('Repair or damage');
   });
 
   it('new issues, return takes back, replace does both', () => {
@@ -228,10 +256,11 @@ describe('describeItem and formPurposesFor', () => {
     // A transfer moves the item on Handed over; lost or stolen is only marked missing: no forms.
     expect(formPurposesFor('TRANSFER')).toEqual([]);
     expect(formPurposesFor('LOST')).toEqual([]);
+    expect(formPurposesFor('REPAIR')).toEqual([]);
   });
 
   it('kinds that hand something over', () => {
-    expect((['NEW', 'RETURN', 'REPLACE', 'TRANSFER', 'LOST'] as const).filter((kind) => handsOver(kind))).toEqual(['NEW', 'REPLACE', 'TRANSFER']);
+    expect((['NEW', 'RETURN', 'REPLACE', 'TRANSFER', 'LOST', 'REPAIR'] as const).filter((kind) => handsOver(kind))).toEqual(['NEW', 'REPLACE', 'TRANSFER']);
   });
 });
 
