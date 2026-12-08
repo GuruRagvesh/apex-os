@@ -9,6 +9,8 @@
 //                   (New, Replacement, Return, Give to a colleague, Lost or stolen)
 //   Choose a colleague GET /asset-tickets/colleagues (id, name, department only)
 //   Cancel          POST /asset-tickets/:id/cancel {reason} (own request, while waiting)
+//   Photos          POST /asset-tickets/:requestId/attachments, after the ticket is created
+//                   (optional; images only, up to 5, 5 MB each; a failed photo never loses the ticket)
 // Repair, "Needed by", signing in Apex, downloading the form, uploading a signed
 // copy and the manager step are not built yet: they stay visible, greyed out,
 // with a short note.
@@ -18,6 +20,7 @@ import { api, unwrap as r } from '@apex/shared-auth';
 import { useAuthStore } from '@apex/core-identity';
 import { SearchableSelect } from '@apex/shared-ui';
 import { httpMessage } from '../http-error';
+import { PHOTO_MAX_COUNT, PHOTO_TYPES, photoProblem, photoSize, uploadPhotos } from './assets-api';
 import type { AssetForm } from '@/app/(dashboard)/(operations)/assets/asset-form-shared';
 import s from './my-assets.module.css';
 
@@ -40,7 +43,7 @@ export const myAssetsApi = {
   forms: () => r<AssetForm[]>(api.get('/asset-forms/mine')),
   options: () => r<TicketOptions>(api.get('/asset-tickets/options')),
   colleagues: () => r<Colleague[]>(api.get('/asset-tickets/colleagues')),
-  raise: (body: Record<string, unknown>) => r<{ ticketId: string; ticketCode: string }>(api.post('/asset-tickets', body)),
+  raise: (body: Record<string, unknown>) => r<{ ticketId: string; ticketCode: string; requestId?: string }>(api.post('/asset-tickets', body)),
   cancel: (requestId: string, reason: string) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/cancel`, { reason })),
 };
 
@@ -131,9 +134,11 @@ function Locked({ children, className }: { children: ReactNode; className?: stri
 }
 
 /** The page itself. `top` (dev fixture only) adds the design's own top bar, for the pixel check. */
-export function MyAssetsView({ data, onSend, onCancel, top }: {
+export function MyAssetsView({ data, onSend, onCancel, onPhotos, top }: {
   data: MyAssetsData;
-  onSend: (body: Record<string, unknown>) => Promise<{ ticketCode: string }>;
+  onSend: (body: Record<string, unknown>) => Promise<{ ticketCode: string; requestId?: string }>;
+  /** Upload photos to the new request (after it is created); returns one line per photo that failed. No picker without it. */
+  onPhotos?: (requestId: string, files: File[]) => Promise<string[]>;
   /** Cancel one of my waiting requests (the stored row id) with a reason. */
   onCancel?: (rowId: string, reason: string) => Promise<unknown>;
   top?: boolean;
@@ -148,6 +153,9 @@ export function MyAssetsView({ data, onSend, onCancel, top }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [toast, setToast] = useState('');
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [photoErrs, setPhotoErrs] = useState<string[]>([]);
+  const [photoNotice, setPhotoNotice] = useState<{ code: string; lines: string[] } | null>(null);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(''), 2800);
@@ -158,7 +166,7 @@ export function MyAssetsView({ data, onSend, onCancel, top }: {
   const colleagues = data.colleagues ?? [];
   const held = items.filter((i) => i.assetId && !i.inRepair);
   const picked = Object.keys(sel).filter((k) => sel[k]);
-  const reset = () => { setKind(''); setSel({}); setQty({}); setD({}); setStep(0); setErr(''); };
+  const reset = () => { setKind(''); setSel({}); setQty({}); setD({}); setStep(0); setErr(''); setPhotos([]); setPhotoErrs([]); };
   const detailsOk = !!d.why
     && (d.why !== 'Leaving the company' || kind !== 'return' || !!d.lwd)
     && (kind !== 'transfer' || !!d.to)
@@ -179,12 +187,31 @@ export function MyAssetsView({ data, onSend, onCancel, top }: {
     }
   };
 
+  /** Adds picked photos that pass the same checks as the server; one line for each that does not. */
+  const pickPhotos = (files: File[]) => {
+    const next = [...photos];
+    const problems: string[] = [];
+    for (const file of files) {
+      const problem = photoProblem(file) ?? (next.length >= PHOTO_MAX_COUNT ? `At most ${PHOTO_MAX_COUNT} photos per request.` : null);
+      if (problem) problems.push(`${file.name}: ${problem}`);
+      else next.push(file);
+    }
+    setPhotos(next);
+    setPhotoErrs(problems);
+  };
+
   const send = async () => {
     if (!SENDS.includes(kind)) return;
     setBusy(true);
     setErr('');
+    setPhotoNotice(null);
     try {
       const out = await onSend(ticketBody(kind as SendKind, picked, qty, d));
+      // The ticket exists now; photos go one by one, and a failed one is reported, never undoing the ticket.
+      const failed = photos.length && onPhotos && out.requestId
+        ? await onPhotos(out.requestId, photos).catch(() => photos.map((p) => `${p.name}: Could not upload this photo. Try again from the ticket.`))
+        : [];
+      if (failed.length) setPhotoNotice({ code: out.ticketCode, lines: failed });
       reset();
       setTab('reqs');
       setToast(`Request ${out.ticketCode} sent to HR`);
@@ -259,6 +286,23 @@ export function MyAssetsView({ data, onSend, onCancel, top }: {
           <label className={c('el')}>Why?</label>
           <div className={c('echips')}>{R.map((x) => <button key={x} type="button" className={c('ec', d.why === x && 'on')} onClick={() => setD({ ...d, why: x })}>{x}</button>)}</div>
           <label className={c('el')}>Anything else (optional)<textarea placeholder="Add a note for HR" maxLength={1000} value={d.txt ?? ''} onChange={(e) => setD({ ...d, txt: e.target.value })} /></label>
+          {onPhotos && (
+            <>
+              <label className={c('el')}>Photo (optional)<input type="file" accept={PHOTO_TYPES.join(',')} multiple onChange={(e) => { pickPhotos(Array.from(e.target.files ?? [])); e.target.value = ''; }} /></label>
+              <p className={c('ehint')}>JPEG, PNG or WebP, up to {PHOTO_MAX_COUNT} photos, 5 MB each. Only you and HR can see them.</p>
+              {photos.length > 0 && (
+                <ul style={{ listStyle: 'none', padding: 0, margin: '4px 0' }}>
+                  {photos.map((p, k) => (
+                    <li key={`${p.name}-${k}`} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5 }}>
+                      <span>{p.name}</span><small>{photoSize(p.size)}</small>
+                      <button type="button" className={c('eb2')} aria-label={`Remove ${p.name}`} onClick={() => setPhotos(photos.filter((_, i) => i !== k))}>Remove</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {photoErrs.map((line) => <p key={line} className={c('enote')} style={{ color: 'var(--alert)' }}>{line}</p>)}
+            </>
+          )}
           {kind === 'return' && (
             <>
               {picked.map((id) => (
@@ -312,6 +356,7 @@ export function MyAssetsView({ data, onSend, onCancel, top }: {
               {kind === 'transfer' && <div><small>Give to</small><b>{(() => { const p = colleagues.find((x) => x.id === d.to); return p ? colleagueLabel(p) : '—'; })()}</b></div>}
               {kind === 'lost' && <div><small>Last seen</small><b>{`${fd(d.when) ?? '—'}${d.where?.trim() ? ` · ${d.where.trim()}` : ''}`}</b></div>}
               {(kind === 'new' || kind === 'replace') && <div><small>When</small><b>{d.urg === 'Urgent' ? 'Urgent' : 'Normal'}</b></div>}
+              {photos.length > 0 && <div><small>Photos</small><b>{photos.length === 1 ? '1 photo' : `${photos.length} photos`}</b></div>}
               {d.txt?.trim() && <div className={c('w')}><small>Note</small><b style={{ fontWeight: 500 }}>{d.txt.trim()}</b></div>}
               <div className={c('w')}><small>Goes to</small><b>HR{handler ? ` (${handler})` : ''}</b></div>
             </div>
@@ -448,6 +493,13 @@ export function MyAssetsView({ data, onSend, onCancel, top }: {
 
         <p className={c('efoot')}>Requests sent here appear for HR in Assets → Requests and movements; HR’s decisions show up here under My requests.</p>
       </div>
+      {photoNotice && (
+        <div role="alert" className={c('eToast', 'on')} style={{ bottom: 72, pointerEvents: 'auto', maxWidth: 520 }}>
+          Request {photoNotice.code} was sent, but some photos were not added. You can add them from the ticket.
+          {photoNotice.lines.map((line) => <div key={line}>{line}</div>)}
+          <button type="button" className={c('eb2')} onClick={() => setPhotoNotice(null)}>Dismiss</button>
+        </div>
+      )}
       <div className={c('eToast', !!toast && 'on')} role="status">{toast}</div>
     </div>
   );
@@ -520,6 +572,11 @@ export function MyAssets() {
         const out = await myAssetsApi.raise(body);
         await client.invalidateQueries({ queryKey: ['my-assets'] });
         return out;
+      }}
+      onPhotos={async (requestId, files) => {
+        const failed = await uploadPhotos(requestId, files);
+        await client.invalidateQueries({ queryKey: ['my-assets'] });
+        return failed;
       }}
       onCancel={async (rowId, reason) => {
         await myAssetsApi.cancel(rowId, reason);

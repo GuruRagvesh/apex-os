@@ -15,6 +15,7 @@ import { AssetsService } from './assets.service';
 import { loadStock } from './asset-stock';
 import { HR_REMINDER_LIMIT, hrReminderDue } from './asset-ticket-reminders';
 import { istDaysBetween } from './asset-form-reminders';
+import { photoRights } from './asset-request-photo-rules';
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 const roleOf = (user: any) => user?.role?.name ?? user?.role ?? '';
@@ -93,8 +94,9 @@ export class AssetTicketsService {
       assignedToId: handler.id, assigneeIds: [handler.id],
     }, requester.id, user);
 
+    let requestId: string;
     try {
-      await this.prisma.assetRequest.create({ data: {
+      ({ id: requestId } = await this.prisma.assetRequest.create({ data: {
         requestCode: ticket.ticketId, requestType: REQUEST_TYPE_OF[plan.kind], ticketId: ticket.id,
         employeeId: requester.id, employeeName: requester.name.trim(), department: requester.department?.name ?? null,
         branch: requester.workLocation ?? null, managerName: requester.reportingManager ?? null,
@@ -103,7 +105,7 @@ export class AssetTicketsService {
         reason: plan.description ?? plan.title, priority: plan.priority, status: 'SUBMITTED',
         returnReason: plan.returnReason, lastWorkingDay: plan.lastWorkingDay, adminOwner: handler.name,
         transferToUserId: colleague?.id ?? null, lostOn: plan.lostOn, lostPlace: plan.lostPlace,
-      } });
+      }, select: { id: true } }));
     } catch (error) {
       // Never leave an asset ticket without its details.
       await this.prisma.ticket.delete({ where: { id: ticket.id } }).catch(() => undefined);
@@ -114,7 +116,8 @@ export class AssetTicketsService {
       requesterId: requester.id, requesterName: requester.name.trim(), ticketCode: ticket.ticketId, ticketId: ticket.id,
       kindLabel: KIND_LABEL[plan.kind], title: plan.title, lines,
     }).catch((error) => this.logger.warn(`Asset ticket ${ticket.ticketId} emails failed: ${error?.message}`));
-    return { ticketId: ticket.id, ticketCode: ticket.ticketId };
+    // requestId: so the form can add photos to the new request (POST /asset-tickets/:requestId/attachments).
+    return { ticketId: ticket.id, ticketCode: ticket.ticketId, requestId };
   }
 
   /** The asset part of a ticket, for whoever may see the ticket. Null when the ticket is not an asset ticket. */
@@ -143,6 +146,7 @@ export class AssetTicketsService {
     // For HR deciding a new asset or a replacement: how many of each requested kind are free now.
     const stock = canDecide && issues ? await loadStock(this.prisma).catch(() => []) : [];
     const handover = canDecide && approved && handsOver(kind) && !request.cancelledAt && request.status !== 'COMPLETED';
+    const photos = photoRights(user?.id, request, canDecide);
     const transferTo = request.transferToUserId
       ? await this.prisma.user.findUnique({ where: { id: request.transferToUserId }, select: { id: true, name: true } })
       : null;
@@ -162,6 +166,8 @@ export class AssetTicketsService {
       canHandOver: handover && Boolean(request.readyAt) && !request.handedOverAt,
       canCancel: user?.id === request.employeeId && !request.decision && !request.cancelledAt,
       canSendForms,
+      // Photos: the requester and HR (deciders, admins) see them; they add while the request is open.
+      canSeePhotos: photos.canView, canAddPhotos: photos.canAdd,
       // What HR still has to pick from stock and send pre-filled on an issuance form.
       needs: canSendForms && issues ? await loadIssueNeeds(this.prisma, request) : [],
       formPurposes: formPurposesFor(kind),
@@ -648,13 +654,8 @@ export class AssetTicketsService {
     if (changedById) await this.prisma.ticketHistory.create({ data: { ticketId, field: 'status', oldValue: existing.status, newValue: status, changedById } }).catch(() => undefined);
   }
 
-  /**
-   * Asset decisions and forms: Admin and Super Admin only (product owner, 2026-11-25, board 12).
-   * HR works from the Admin login. The handler emails setting still decides who RECEIVES new
-   * asset tickets; it no longer grants decision rights to a non-admin account.
-   */
-  /** Admin / Super Admin, or anyone on the asset-ticket handler list in Settings (owner, 8 Dec 2026). */
-  private async canDecide(user: any) {
+  /** The asset-ticket decision right: admins and the HR asset-ticket handlers. Also used for request photos. */
+  async canDecide(user: any) {
     if (ADMIN_ROLES.includes(roleOf(user))) return true;
     const handlers = await this.mail.handlers();
     return handlers.some((handler) => handler.id === user?.id);

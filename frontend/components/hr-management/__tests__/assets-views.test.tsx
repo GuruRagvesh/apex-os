@@ -84,6 +84,15 @@ describe('requests', () => {
     expect(screen.getByRole('button', { name: 'Approve AR-1' })).toBeEnabled();
     expect(screen.getAllByRole('button', { name: `Approve (${ADMIN_ONLY})` })[0]).toBeDisabled();
   });
+  it('a request with photos shows a "Photo" tag; one without does not (Block 7 item 3b)', () => {
+    const data: AssetsRequestsData = {
+      requests: [req({ id: 'rq-p', code: 'AR-P', photos: 2 }), req({ id: 'rq-n', code: 'AR-N', photos: 0 })],
+      counts: { waiting: 2, toHandOver: 0 }, forms: [], movements: [], can: HR, alertDays: 3,
+    };
+    render(<AssetsRequests data={data} onDone={jest.fn()} />);
+    expect(screen.getAllByText('Photo')).toHaveLength(1);
+    expect(screen.getByText('Photo').closest('tr')!.textContent).toContain('AR-P');
+  });
   it('after approval: Mark ready, then Handed over, with the design toasts; a transfer shows who it goes to', async () => {
     const post = api.post as jest.Mock;
     post.mockReset().mockResolvedValue({});

@@ -41,7 +41,7 @@ describe('AssetTicketsService.create', () => {
     const { service, tickets, prisma, mail } = setup();
     const result = await service.create(EMPLOYEE, { kind: 'NEW', title: 'Joining kit', items: [{ assetType: 'Laptop' }, { assetType: 'Mouse', quantity: 2 }] });
 
-    expect(result).toEqual({ ticketId: 't-1', ticketCode: 'TKT-101' });
+    expect(result).toEqual({ ticketId: 't-1', ticketCode: 'TKT-101', requestId: 'req-1' });
     const [ticketData, creatorId] = tickets.create.mock.calls[0];
     expect(creatorId).toBe('emp-1');
     expect(ticketData).toMatchObject({ type: 'HELP', category: 'HR', title: 'Joining kit', departmentId: 'dept-ai', targetDepartmentId: 'dept-hr', assignedToId: 'hr-1', assigneeIds: ['hr-1'] });
@@ -461,5 +461,19 @@ describe('AssetTicketsService.forUser: the steps', () => {
     const rows = await service.forUser(EMPLOYEE, 'emp-1');
     expect(rows[0]).toMatchObject({ kind: 'TRANSFER', kindLabel: 'Give to a colleague', transferToName: 'Asha Test', readyAt: t, handedOverAt: null, status: { state: 'OPEN', label: 'Ready to collect' } });
     expect(rows[1]).toMatchObject({ cancelledAt: t, cancelReason: 'Not needed', canCancel: false, status: { state: 'CANCELLED', label: 'Cancelled' } });
+  });
+});
+
+describe('AssetTicketsService.forTicket: photo flags (Block 7 item 3b)', () => {
+  const request = { id: 'req-1', ticketId: 't-1', requestCode: 'TKT-101', requestType: 'ASSET_RETURN', employeeId: 'emp-1', employeeName: 'Asha Test', status: 'SUBMITTED', decision: null, cancelledAt: null, requestedItems: [{ assetId: 'a1', condition: 'GOOD' }], createdAt: new Date('2026-12-08T05:00:00Z') };
+
+  it('the requester and HR may see and add while open; someone else who can see the ticket may not', async () => {
+    const { service, prisma } = setup();
+    prisma.assetRequest.findUnique.mockResolvedValue(request);
+    expect(await service.forTicket(EMPLOYEE, 't-1')).toMatchObject({ canSeePhotos: true, canAddPhotos: true });
+    expect(await service.forTicket(HR, 't-1')).toMatchObject({ canSeePhotos: true, canAddPhotos: true });
+    expect(await service.forTicket({ id: 'oth-1', role: { name: 'EMPLOYEE' } }, 't-1')).toMatchObject({ canSeePhotos: false, canAddPhotos: false });
+    prisma.assetRequest.findUnique.mockResolvedValue({ ...request, status: 'CANCELLED', cancelledAt: new Date() });
+    expect(await service.forTicket(EMPLOYEE, 't-1')).toMatchObject({ canSeePhotos: true, canAddPhotos: false });
   });
 });

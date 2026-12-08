@@ -11,6 +11,7 @@ import { OpenAssetForm } from '../../assets/waiting-form-dialog';
 import { IssueNeed, IssuePicker } from './issue-picker';
 import { FreeAssetsButton, freePillClass } from './free-assets-popover';
 import { BOX, BOX_TITLE, BTN, BTN_SM, DANGER, FIELD_LABEL, OUTLINE, Popup, PRIMARY } from './asset-ui';
+import { AssetTicketPhotos } from './asset-ticket-photos';
 
 type Item = {
   assetType: string | null; quantity?: number; note?: string | null; assetId?: string; assetCode?: string; brandModel?: string | null; condition?: string; problem?: string; given?: boolean;
@@ -35,6 +36,8 @@ export type AssetTicket = {
   stock?: Array<{ key: string; label: string; available: number; total: number }>;
   /** HR only: what is still to be picked from stock and issued, per type. */
   needs?: IssueNeed[];
+  /** Photos: the requester, HR and admins see them; the requester and HR add while the request is open. */
+  canSeePhotos?: boolean; canAddPhotos?: boolean;
 };
 const undecided = (item: Item) => item.given === undefined || item.given === null;
 
@@ -293,6 +296,7 @@ export function AssetTicketView({ ticket, data, activity }: { ticket: any; data:
             </div>
           )}
 
+          {data.canSeePhotos && <AssetTicketPhotos requestId={data.id} canAdd={Boolean(data.canAddPhotos)} />}
           <div className="my-5 border-t border-[var(--border-primary)]" />
           <section aria-label="Progress">
             <h2 className={BOX_TITLE}>Progress</h2>
