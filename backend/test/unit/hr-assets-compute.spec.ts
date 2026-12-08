@@ -188,8 +188,8 @@ describe('analytics', () => {
   it('data completeness', () => {
     expect(Object.fromEntries(t.completeness.map((c) => [c.field, `${c.filled}/${c.total}`]))).toEqual({ type: '6/6', serial: '2/6', acquiredOn: '5/6', vendor: '2/6', price: '5/6', holder: '6/6' });
   });
-  it('lists the parts that need the schema change', () => {
-    expect(t.needsSchema.length).toBeGreaterThan(0);
+  it('no part waits for a schema change any more (company, problem and specs are recorded fields)', () => {
+    expect(t.needsSchema).toEqual([]);
   });
 });
 
@@ -355,5 +355,95 @@ describe('register fields on register rows and the story', () => {
   });
   it('search finds the serial number', () => {
     expect(computeRegister(world, { search: 'sn-test-9' }, 'asset', false, CAN).assets.map((r) => r.code)).toEqual(['L-9']);
+  });
+});
+
+/**
+ * Asset health by company (brand), repairs by problem, the configuration
+ * explorer and the two holder figures. Hand-counted on the set above, with:
+ *   Laptop (has specs): L-1 Dell in use {i5, 16, 512}, L-2 " dell " with a leaver {16 GB}, L-3 HP in repair (no specs), L-4 Dell scrapped (left out)
+ *   Monitor: M-1 no brand, spare; M-2 LG damaged; M-3 LG missing
+ *   Repairs in Apr–Dec: r1 L-3 "Battery" 3000, r3 L-1 "battery " 500, r4 M-1 no problem, no cost (r2 in March is outside)
+ */
+describe('asset health, problems, configurations and holders', () => {
+  const HEALTH_ASSETS: AssetIn[] = ASSETS.map((a) => {
+    const over: Record<string, Partial<AssetIn>> = {
+      a1: { brand: 'Dell', specs: { cpu: 'i5', ramGb: '16', storageGb: '512' } },
+      a2: { brand: ' dell ', specs: { ramGb: '16 GB' } },
+      a3: { brand: 'HP' },
+      a6: { brand: 'Dell' },
+      a5: { brand: 'LG', condition: 'DAMAGED' },
+      a7: { brand: 'LG', missingSince: '2026-12-02' },
+    };
+    return { ...a, ...(over[a.id] ?? {}) };
+  });
+  const healthTab = (over: Partial<TabInput> = {}) => tab({
+    assets: HEALTH_ASSETS,
+    types: [{ id: 'tl', name: 'Laptop', codePrefix: 'L', hasSpecs: true }, { id: 'tm', name: 'Monitor', codePrefix: 'M' }],
+    repairs: [
+      { id: 'r1', assetId: 'a3', reportedOn: '2026-11-01', completedOn: null, cost: 3000, status: 'IN_PROGRESS', problemCategory: 'Battery' },
+      { id: 'r2', assetId: 'a1', reportedOn: '2026-03-15', completedOn: '2026-03-20', cost: 1500, status: 'COMPLETED', problemCategory: 'Screen' },
+      { id: 'r3', assetId: 'a1', reportedOn: '2026-06-10', completedOn: '2026-06-12', cost: 500, status: 'COMPLETED', problemCategory: 'battery ' },
+      { id: 'r4', assetId: 'a4', reportedOn: '2026-07-01', completedOn: null, cost: null, status: 'IN_PROGRESS', problemCategory: null },
+    ],
+    ...over,
+  }).health;
+
+  it('health by company: one row per type and company, each item in one state, no brand = "Not recorded" (never dropped)', () => {
+    const rows = healthTab().byCompany.map((r) => [r.type, r.brand, r.items, r.healthy, r.inRepair, r.damaged, r.missing, r.withLeavers]);
+    expect(rows).toEqual([
+      ['Laptop', 'Dell', 2, 1, 0, 0, 0, 1],
+      ['Laptop', 'HP', 1, 0, 1, 0, 0, 0],
+      ['Monitor', 'LG', 2, 0, 0, 1, 1, 0],
+      ['Monitor', null, 1, 1, 0, 0, 0, 0],
+    ]);
+  });
+
+  it('repair rate by company: repairs in the dates picked per 10 items', () => {
+    const rate = Object.fromEntries(healthTab().byCompany.map((r) => [`${r.type}|${r.brand ?? 'none'}`, [r.repairs, r.per10]]));
+    expect(rate).toEqual({ 'Laptop|Dell': [1, 5], 'Laptop|HP': [1, 10], 'Monitor|LG': [0, 0], 'Monitor|none': [1, 10] });
+  });
+
+  it('health follows the page filters', () => {
+    expect(healthTab({ filters: { typeId: 'tm' } }).byCompany.map((r) => r.brand)).toEqual(['LG', null]);
+    expect(healthTab({ filters: { departmentId: 'd1' } }).byCompany.map((r) => [r.brand, r.items])).toEqual([['Dell', 1], ['LG', 1]]);
+  });
+
+  it('repairs by problem: in the dates picked, same text in any case grouped, null = "Not recorded"; cost null when none is written', () => {
+    const p = healthTab().byProblem;
+    expect(p.types).toEqual(['Laptop', 'Monitor']);
+    expect(p.rows).toEqual([
+      { problem: 'Battery', repairs: 2, byType: [2, 0], cost: 3500 },
+      { problem: null, repairs: 1, byType: [0, 1], cost: null },
+    ]);
+    expect(healthTab({ fromMonth: '2026-12', toMonth: '2026-12' }).byProblem.rows).toEqual([]);
+  });
+
+  it('configuration explorer: spec types only, values as recorded, missing specs counted, never dropped', () => {
+    const c = healthTab().configurations;
+    expect(c.map((t) => [t.type, t.items, t.specsRecorded])).toEqual([['Laptop', 3, 2]]);
+    const dim = (key: string) => c[0].dims.find((d) => d.key === key)!.values.map((v) => [v.value, v.items, v.attention]);
+    expect(dim('ramGb')).toEqual([['16 GB', 2, 1], ['Specs not recorded', 1, 1]]);
+    expect(dim('storageGb')).toEqual([['512 GB', 1, 0], ['Not recorded', 1, 1], ['Specs not recorded', 1, 1]]);
+    expect(dim('cpu')).toEqual([['i5', 1, 0], ['Not recorded', 1, 1], ['Specs not recorded', 1, 1]]);
+  });
+
+  it('no laptop or PC: current people (not leavers, not future joiners) with no open laptop or desktop allocation', () => {
+    const h = healthTab().holders;
+    // Current: Asha (holds L-1), Bilal (nothing), Ela (a monitor only). Chen left, Dev has not joined.
+    expect([h.activePeople, h.noComputer, h.noComputerWhy]).toEqual([3, 2, null]);
+    // Whatever type is picked, the count looks at every item the person holds.
+    expect(healthTab({ filters: { typeId: 'tm' } }).holders.noComputer).toBe(2);
+    expect(healthTab({ filters: { departmentId: 'd2' } }).holders).toMatchObject({ activePeople: 0, noComputer: null });
+    expect(healthTab({ filters: { departmentId: 'd2' } }).holders.noComputerWhy).toMatch(/no current employees/i);
+  });
+
+  it('items per holder: in-use items with a holder ÷ distinct holders, 1 decimal; "—" with a reason when nobody holds one', () => {
+    expect(healthTab().holders).toMatchObject({ inUseItems: 2, holders: 2, itemsPerHolder: 1, itemsPerHolderWhy: null });
+    const more = healthTab({ allocations: [...ALLOCS, alloc('x5', 'a5', 'p1', '2026-11-01')] }).holders;
+    expect(more).toMatchObject({ inUseItems: 3, holders: 2, itemsPerHolder: 1.5 });
+    const none = healthTab({ allocations: [] }).holders;
+    expect(none.itemsPerHolder).toBeNull();
+    expect(none.itemsPerHolderWhy).toMatch(/nobody holds/i);
   });
 });

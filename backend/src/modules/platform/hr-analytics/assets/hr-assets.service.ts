@@ -310,9 +310,9 @@ export class HrAssetsService {
   private async repairs(assetId?: string): Promise<RepairIn[]> {
     const rows = await this.prisma.assetRepair.findMany({
       where: assetId ? { assetId } : undefined,
-      select: { id: true, assetId: true, reportedDate: true, completedDate: true, expectedCompletionDate: true, finalCost: true, estimatedCost: true, status: true },
+      select: { id: true, assetId: true, reportedDate: true, completedDate: true, expectedCompletionDate: true, finalCost: true, estimatedCost: true, status: true, problemCategory: true },
     });
-    return rows.map((r: any) => ({ id: r.id, assetId: r.assetId, reportedOn: day(r.reportedDate)!, completedOn: day(r.completedDate), cost: money(r.finalCost ?? r.estimatedCost), status: r.status, expectedOn: day(r.expectedCompletionDate) }));
+    return rows.map((r: any) => ({ id: r.id, assetId: r.assetId, reportedOn: day(r.reportedDate)!, completedOn: day(r.completedDate), cost: money(r.finalCost ?? r.estimatedCost), status: r.status, expectedOn: day(r.expectedCompletionDate), problemCategory: typeof r.problemCategory === 'string' && r.problemCategory.trim() ? r.problemCategory.trim() : null }));
   }
 
   private async audit(entityId?: string): Promise<AuditIn[]> {

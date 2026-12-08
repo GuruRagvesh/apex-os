@@ -17,6 +17,7 @@
  * attention and are not healthy (Block 7 item 2).
  */
 import { LEFT_COMPANY_STATUSES } from '../../../operations/assets/asset-states';
+import { computeAssetsHealth } from './hr-assets-health.compute';
 import type {
   AssetCondition,
   AssetsFilterOptions,
@@ -42,11 +43,8 @@ export const WAITING_ALERT_DAYS = 3;
 export const UNASSIGNED_DAYS = 90;
 export const LONG_REPAIR_DAYS = 14;
 export const MOVEMENT_MONTHS = 4;
-export const NEEDS_SCHEMA = [
-  'Health by company and repair rate by company (company entity)',
-  'Repairs by problem (problem category)',
-  'Right laptop for the job (laptop tiers)',
-];
+/** Every design part now reads recorded fields; "Right laptop for the job" waits for an owner decision (speed levels per role), not a schema change. */
+export const NEEDS_SCHEMA: string[] = [];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const AGE_BUCKETS = ['Under 1 y', '1–2 y', '2–3 y', '3–4 y', '4+ y', 'Unknown'] as const;
@@ -125,6 +123,8 @@ export interface RepairIn {
   status: string;
   /** Expected completion (yyyy-MM-dd); absent or null when not recorded. */
   expectedOn?: string | null;
+  /** What broke (AssetRepair.problemCategory); absent or null when not recorded. */
+  problemCategory?: string | null;
 }
 
 export interface RentIn {
@@ -779,6 +779,7 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
     handledByAdmin,
     completeness,
     needsSchema: NEEDS_SCHEMA,
+    health: computeAssetsHealth({ world: input, filters, rows, rangeRepairs }),
     assumptions: { waitingAlertDays: WAITING_ALERT_DAYS, unassignedDays: UNASSIGNED_DAYS, longRepairDays: LONG_REPAIR_DAYS },
   };
 }

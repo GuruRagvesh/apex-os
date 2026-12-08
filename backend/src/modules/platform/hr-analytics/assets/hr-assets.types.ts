@@ -196,7 +196,43 @@ export interface AssetsTabData {
   completeness: Array<{ field: string; label: string; filled: number; total: number }>;
   /** Design parts shown as "Needs the approved schema change". */
   needsSchema: string[];
+  /** Health by company, repair rate by company, repairs by problem, configuration explorer, holder figures. */
+  health: AssetsHealth;
   assumptions: { waitingAlertDays: number; unassignedDays: number; longRepairDays: number };
+}
+
+/**
+ * Asset health by company (brand), repairs by problem, the configuration
+ * explorer (structured specs) and two holder figures. brand / problem null =
+ * "Not recorded": such items are counted in their own row, never dropped.
+ */
+export interface AssetsHealth {
+  /** One row per type and company, items shown today. Each item in one state: missing, in repair, damaged, with a leaver, else healthy (working or spare). */
+  byCompany: Array<{
+    typeId: string; type: string; brand: string | null; items: number;
+    healthy: number; inRepair: number; damaged: number; missing: number; withLeavers: number;
+    /** Repairs reported in the dates picked on these items, and per 10 items. */
+    repairs: number; per10: number | null;
+  }>;
+  /** Repairs reported in the dates picked, by problem; byType follows types. cost null when no repair in the row has a cost. */
+  byProblem: { types: string[]; rows: Array<{ problem: string | null; repairs: number; byType: number[]; cost: number | null }> };
+  /** Types that ask for specs. value "Not recorded" = specs without this value; "Specs not recorded" = no specs on the item. attention = items needing attention. */
+  configurations: Array<{
+    typeId: string; type: string; items: number; specsRecorded: number;
+    dims: Array<{ key: 'ramGb' | 'storageGb' | 'cpu'; label: string; values: Array<{ value: string; items: number; attention: number }> }>;
+  }>;
+  holders: {
+    /** Current people in the department picked (not left, not joining later). */
+    activePeople: number;
+    /** Of them, holding no laptop or desktop (any open allocation of a type with specs, or named laptop / desktop / PC). null with a reason when there is nobody to count. */
+    noComputer: number | null;
+    noComputerWhy: string | null;
+    /** Items in use with a holder ÷ distinct holders, 1 decimal; null with a reason when nobody holds one. */
+    inUseItems: number;
+    holders: number;
+    itemsPerHolder: number | null;
+    itemsPerHolderWhy: string | null;
+  };
 }
 
 /** Structured specs (types with hasSpecs only). Text values; anything not recorded is absent. */
