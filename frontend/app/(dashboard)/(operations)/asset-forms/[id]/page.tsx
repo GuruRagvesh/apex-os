@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
@@ -8,11 +8,13 @@ import { useAuthStore } from '@apex/core-identity';
 import { PageHeader } from '@apex/shared-ui';
 import { SearchableSelect } from '@apex/shared-ui/components/searchable-select';
 import toast from 'react-hot-toast';
-import { AlertCircle, AlertTriangle, CheckCircle2, Info, Plus, RotateCcw, Trash2, XCircle } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, Plus, Printer, RotateCcw, Trash2, XCircle } from 'lucide-react';
 import {
-  AssetForm, AssetFormItem, AssetFormStatusBadge, CONDITIONS, ENTITIES, ReadField, TypeCircle, liveItems,
-  formTitle, formatDay, formatMoment, isLaptopType, itemLabel, outcomeLabel, typeLabel,
+  AssetForm, AssetFormItem, AssetFormStatusBadge, CONDITIONS, ENTITIES, FormDocument, FormSignatureFile, ReadField, TypeCircle, liveItems,
+  formTitle, formatDay, formatMoment, isLaptopType, itemLabel, outcomeLabel, signatureMethodLabel, typeLabel,
 } from '../../assets/asset-form-shared';
+import { EMPTY_SIGNATURE, SignatureChoice, SignatureFields, SignedCopies, signatureBody, signatureProblem, useAuthedFile } from '../../assets/asset-form-signature';
+import { PrintableAssetForm, SavedSignatureControl, useCompanyInfo, useSavedSignatureUrl } from '../../assets/asset-form-print';
 import { formatCompanyDate } from '@/lib/company-date';
 import { AssetPicker, RegistryAsset, availabilityNote } from './asset-picker';
 
@@ -23,6 +25,9 @@ type Detail = AssetForm & {
   prefill: { [K in keyof Details]: string | null } | null;
   /** The employee may ask HR for one more asset on the same ticket. */
   canAskMore?: boolean;
+  /** The employee's drawn signature and the signed copies (no storage keys). */
+  signatures?: FormSignatureFile[];
+  documents?: FormDocument[];
 };
 /** The employee's answer for an asset HR picked: correct, or what is wrong with it. */
 type Answer = { ok: boolean; remark: string };
@@ -111,6 +116,20 @@ export default function AssetFormPage() {
   // The HR person who sent the form is the usual issuer; the employee can change it.
   const issuedById = chosenIssuer || (form && (issuersQuery.data ?? []).some((person) => person.id === form.sentById) ? form.sentById : '');
   const [acknowledged, setAcknowledged] = useState(false);
+  const [signature, setSignature] = useState<SignatureChoice>(EMPTY_SIGNATURE);
+  // HR printing: put their saved signature in the admin box (only when they are that admin).
+  const [useSavedSignature, setUseSavedSignature] = useState(false);
+  const adminSignatureUrl = useSavedSignatureUrl(useSavedSignature && Boolean(form?.viewer.canManage));
+  const company = useCompanyInfo();
+  const drawn = form?.signatureMethod === 'DRAWN' ? form.signatures?.find((sig) => sig.kind === 'EMPLOYEE_FORM') ?? null : null;
+  const drawnUrl = useAuthedFile(drawn ? `/asset-forms/${id}/signatures/${drawn.id}/image` : null);
+  // My assets "Download form" opens the form with ?print=1: print once it has loaded.
+  const loaded = Boolean(form);
+  useEffect(() => {
+    if (!loaded || typeof window === 'undefined' || new URLSearchParams(window.location.search).get('print') !== '1') return undefined;
+    const timer = window.setTimeout(() => window.print(), 600);
+    return () => window.clearTimeout(timer);
+  }, [loaded]);
   const [formError, setFormError] = useState('');
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [checks, setChecks] = useState<Record<string, Check>>({});
@@ -124,10 +143,10 @@ export default function AssetFormPage() {
   };
   const submit = useMutation({
     mutationFn: () => r<AssetForm>(api.post(`/asset-forms/${id}/submit`, hasPicked ? {
-      acknowledged, details, issuedById,
+      acknowledged, details, issuedById, signature: signatureBody(signature),
       confirm: picked.map((item) => ({ itemId: item.id, ok: answerOf(item.id).ok, remark: answerOf(item.id).ok ? undefined : answerOf(item.id).remark })),
     } : {
-      acknowledged, details, issuedById,
+      acknowledged, details, issuedById, signature: signatureBody(signature),
       items: blocks.map((block) => ({
         ...(block.unlisted
           ? { unregistered: true, assetType: block.type, enteredAssetCode: block.stickerCode }
@@ -224,6 +243,8 @@ export default function AssetFormPage() {
       if (!block.date) return setFormError(`Enter the ${isAssign ? 'issue' : 'return'} date for ${label}.`);
     }
     if (!issuedById) return setFormError(isAssign ? 'Choose the admin who issued the asset.' : 'Choose the admin you handed the asset to.');
+    const signGap = signatureProblem(signature, details.name);
+    if (signGap) return setFormError(signGap);
     if (!acknowledged) return setFormError('Tick the confirmation box to submit the form.');
     setFormError('');
     submit.mutate();
@@ -247,12 +268,15 @@ export default function AssetFormPage() {
         breadcrumb={[{ label: 'Asset forms', href: form.viewer.canManage ? '/assets' : '/asset-forms' }, { label: form.formCode }]}
         title={formTitle(form.purpose, form.scope)}
         description={<span className="inline-flex flex-wrap items-center gap-2">{form.formCode} <AssetFormStatusBadge status={form.status} /> <span>{statusLine}</span></span>}
-        actions={form.viewer.canManage && form.status === 'SENT' ? (
+        actions={(
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setConfirmCancel(true)} className="apex-btn apex-btn-ghost inline-flex items-center gap-2 rounded-control"><XCircle size={14} /> Cancel form</button>
-            <button type="button" disabled={resend.isPending} onClick={() => resend.mutate()} className="apex-btn apex-btn-secondary inline-flex items-center gap-2 rounded-control disabled:opacity-50"><RotateCcw size={14} /> {resend.isPending ? 'Sending…' : 'Send again'}</button>
+            <button type="button" onClick={() => window.print()} className="apex-btn apex-btn-secondary inline-flex items-center gap-2 rounded-control"><Printer size={14} /> Download / print form</button>
+            {form.viewer.canManage && form.status === 'SENT' && <>
+              <button type="button" onClick={() => setConfirmCancel(true)} className="apex-btn apex-btn-ghost inline-flex items-center gap-2 rounded-control"><XCircle size={14} /> Cancel form</button>
+              <button type="button" disabled={resend.isPending} onClick={() => resend.mutate()} className="apex-btn apex-btn-secondary inline-flex items-center gap-2 rounded-control disabled:opacity-50"><RotateCcw size={14} /> {resend.isPending ? 'Sending…' : 'Send again'}</button>
+            </>}
           </div>
-        ) : undefined}
+        )}
       />
 
       {form.status === 'CANCELLED' && (
@@ -460,15 +484,19 @@ export default function AssetFormPage() {
 
           <Section number={5} title="Employee acknowledgement">
             {form.acknowledgedAt ? (
-              <div className="flex items-start gap-3">
-                <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-[var(--success-text)]" />
-                <div>
-                  <p className="text-sm text-[var(--text-primary)]">{form.acknowledgementText}</p>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">Ticked by {form.recipientName}&apos;s Apex account on {formatMoment(form.acknowledgedAt)}</p>
+              <div className="space-y-4">
+                <div className="flex items-start gap-3">
+                  <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-[var(--success-text)]" />
+                  <div>
+                    <p className="text-sm text-[var(--text-primary)]">{form.acknowledgementText}</p>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">Ticked by {form.recipientName}&apos;s Apex account on {formatMoment(form.acknowledgedAt)}</p>
+                  </div>
                 </div>
+                <SignatureRecord form={form} drawnUrl={drawnUrl} />
               </div>
             ) : (
               <div className="space-y-4">
+                <SignatureFields choice={signature} enteredName={details.name} onChange={(next) => { setSignature(next); setFormError(''); }} />
                 <label className="flex cursor-pointer items-start gap-3 rounded-control border border-[var(--border-primary)] p-3">
                   <input type="checkbox" checked={acknowledged} onChange={(event) => { setAcknowledged(event.target.checked); if (event.target.checked) setFormError(''); }} className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]" />
                   <span className="text-sm text-[var(--text-primary)]">{form.acknowledgementPreview.replace('___', details.name.trim() || '(your name)')}</span>
@@ -612,6 +640,24 @@ export default function AssetFormPage() {
         </Section>
       )}
 
+      <Section number={7} title="Signed copies">
+        {form.status !== 'CANCELLED' && !form.acknowledgedAt && form.viewer.isRecipient && (
+          <p className="mb-3 text-sm text-[var(--text-secondary)]">Prefer paper? Use “Download / print form”, sign it, and upload a photo or scan here.</p>
+        )}
+        <SignedCopies formId={form.id} documents={form.documents ?? []} canUpload={form.status !== 'CANCELLED'} onChanged={refresh} />
+        {!form.acknowledgedAt && form.signedAt && <p className="mt-3 text-xs text-[var(--text-secondary)]">Signed: {signatureMethodLabel(form.signatureMethod)} on {formatMoment(form.signedAt)}</p>}
+      </Section>
+
+      {form.viewer.canManage && (
+        <section className="apex-card rounded-card p-4 sm:p-6">
+          <h2 className="mb-3 text-base font-semibold text-[var(--text-primary)]">Your signature on printed forms</h2>
+          <SavedSignatureControl use={useSavedSignature} onUse={setUseSavedSignature}
+            canUse={form.status === 'SENT' || Boolean(user?.id && form.issuedById === user.id)} />
+        </section>
+      )}
+
+      <PrintableAssetForm form={form} company={company.data ?? null} employeeSignatureUrl={drawnUrl} adminSignatureUrl={adminSignatureUrl} adminName={form.status === 'SENT' ? user?.name ?? null : null} />
+
       {askMore && <AskMoreDialog formId={form.id} types={typesQuery.data ?? []} onClose={() => setAskMore(false)} />}
 
       {confirmCancel && (
@@ -627,6 +673,29 @@ export default function AssetFormPage() {
         </div>
       )}
     </div>
+  );
+}
+
+/** How a submitted form was signed: method, when, and the drawn picture or typed name. Missing data says so. */
+function SignatureRecord({ form, drawnUrl }: { form: Detail; drawnUrl: string | null }) {
+  return (
+    <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <ReadField label="Signed with" value={signatureMethodLabel(form.signatureMethod)} />
+      <ReadField label="Signed on" value={form.signedAt ? formatMoment(form.signedAt) : 'Not recorded'} />
+      {form.signatureMethod === 'DRAWN' && (
+        <div className="sm:col-span-2">
+          <dt className="text-xs font-medium text-[var(--text-secondary)]">Signature</dt>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <dd className="mt-1">{drawnUrl ? <img src={drawnUrl} alt={`Signature of ${form.enteredName ?? form.recipientName}`} className="h-16 max-w-[260px] rounded-control border border-[var(--border-subtle)] bg-white object-contain" /> : <span className="text-sm text-[var(--text-secondary)]">Not recorded</span>}</dd>
+        </div>
+      )}
+      {form.signatureMethod === 'TYPED' && (
+        <div className="sm:col-span-2">
+          <dt className="text-xs font-medium text-[var(--text-secondary)]">Signature</dt>
+          <dd className="mt-1 font-serif text-xl italic text-[var(--text-primary)]">{form.enteredName ?? 'Not recorded'}</dd>
+        </div>
+      )}
+    </dl>
   );
 }
 

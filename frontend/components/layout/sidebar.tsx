@@ -11,7 +11,7 @@ import { workdayApi } from '@/lib/api';
 import {
   LayoutDashboard, Ticket, Kanban, FolderKanban,
   Users, Building2, LogOut, Settings,
-  Activity, ChevronDown, Handshake,
+  Activity, ChevronDown, Handshake, BarChart3,
   CalendarCheck,
   PanelLeftClose, PanelLeftOpen, X,
   Package,
@@ -19,6 +19,8 @@ import {
 import { useRouter } from 'next/navigation';
 import { UserAvatar } from '@apex/shared-ui/components/user-avatar';
 import { markDeliberateSignOut } from '@/lib/return-path';
+import { useInsightsAccess } from '@/components/insights/use-insights-access';
+import { insightsNavItem } from '@/components/insights/insights-nav';
 import { useHrAccess } from '@/components/hr-management/use-hr-access';
 import { HR_BASE, hrManagementNavItem, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
 
@@ -76,6 +78,12 @@ const BASE_NAV = [
 // My Team is removed from the menu (owner, 7 Dec 2026).
 // Departments is its own item right below Users & Roles for admins (owner, 7 Dec 2026), no
 // longer a branch under it. Managers and HR keep it in the main group.
+// Analytics, Attendance Console (monthly report download) and Insights stay in the menu until
+// the HR Management switch retires them; never hard-removed (staging's switch rule).
+const MANAGER_NAV   = [
+  { href: '/analytics',        label: 'Analytics',          icon: BarChart3     },
+  { href: '/attendance/admin', label: 'Attendance Console', icon: CalendarCheck },
+];
 const ADMIN_NAV     = [
   { href: '/users',       label: 'Users & Roles',  icon: Users     },
   { href: '/departments', label: 'Departments',    icon: Building2 },
@@ -139,6 +147,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // (GET /hr-analytics/access). Off, unknown or failed: the sidebar is as before.
   const hrAccess = useHrAccess().data;
   const hrItem = hrManagementNavItem(hrAccess);
+  // Insights: one Main-section item for anyone whose role may open at least one tab.
+  const insightsItem = insightsNavItem(useInsightsAccess().data);
 
   const handleLogout = () => {
     if (['WORKING', 'ON_BREAK', 'IDLE'].includes(workStatus)) {
@@ -230,6 +240,11 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   const { main: mainNav, selfService: selfServiceNav } = splitSelfService(scopedMainNav, hrAccess);
   // analytics.hrManagement on: Inventory Management leaves the Admin section (its URL redirects). Off: unchanged.
   const adminNav      = withoutRetired(ADMIN_NAV, hrAccess);
+  // analytics.hrManagement on: Analytics, Attendance Console and Insights leave the sidebar (their URLs redirect). Off: unchanged.
+  const isTeamLead    = role === 'TEAM_LEAD' || isManager;
+  const managerNav    = withoutRetired(MANAGER_NAV, hrAccess);
+  const mainExtra     = insightsItem ? withoutRetired([insightsItem], hrAccess) : [];
+  const showReports   = isTeamLead && managerNav.length > 0;
   const showAdminSect = isAdmin;
 
   // Workspace module switcher (HRMS / Sales CRM) — separate "rooms" from the main
@@ -422,13 +437,14 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
       <nav className="flex-1 px-3.5 py-1.5 space-y-0.5 overflow-y-auto">
         <SectionLabel>Main</SectionLabel>
 
-        {mainNav.map((item) => <NavItem key={item.href} {...item} />)}
+        {[...mainNav, ...mainExtra].map((item) => <NavItem key={item.href} {...item} />)}
 
-        {/* HR Management — only when its feature switch is on */}
-        {hrItem && (
+        {/* Analytics — team leads and above; HR Management when its feature switch is on */}
+        {(showReports || hrItem) && (
           <>
             <SectionLabel>Analytics</SectionLabel>
-            <NavItem key={hrItem.href} {...hrItem} />
+            {hrItem && <NavItem key={hrItem.href} {...hrItem} />}
+            {showReports && managerNav.map((item) => <NavItem key={item.href} {...item} />)}
           </>
         )}
 
