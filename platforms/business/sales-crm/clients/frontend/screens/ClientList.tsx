@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -112,9 +113,9 @@ function ClientListContent({ userId }: { userId: string }) {
             </div>
             <div>
               <label className={styles["clients-sr-only"]} htmlFor="client-sort">Sort clients</label>
-              <select id="client-sort" className={ui["ui-select"]} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+              <Select id="client-sort" className="w-full" triggerClassName={ui["ui-select"]} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
                 {SORTS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-              </select>
+              </Select>
             </div>
             <div className={styles["clients-view-toggle"]} role="group" aria-label="Client directory view">
               <button type="button" aria-pressed={view === "list"} aria-label="List view" onClick={() => setView("list")}><List size={15} aria-hidden="true" /></button>

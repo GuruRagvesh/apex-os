@@ -1,21 +1,16 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { useRouter } from 'next/navigation';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
+import { Bell } from 'lucide-react';
 import { notificationsApi } from '@/lib/api';
-import { formatRelativeTime } from '@apex/shared-utilities';
+import { pollWhileHealthy } from '@apex/shared-auth';
 import { useAuthStore } from '@apex/core-identity';
 
 const SHOWN_KEY = 'apex-login-unread-shown';
-
-/** Where a notification leads (same rules as the bell). */
-const hrefOf = (n: any): string | null =>
-  n.entityType === 'TICKET' && n.entityId ? `/tickets/${n.entityId}`
-    : n.entityType === 'PROJECT' && n.entityId ? `/projects/${n.entityId}`
-      : n.entityType === 'LEAVE' ? '/leave'
-        : n.link || null;
+/** How long the note stays before it fades by itself (owner: 3–5 s). */
+const NOTE_MS = 4000;
 
 /** Identifies this sign-in without keeping the token itself. */
 const sessionMark = () => {
@@ -28,89 +23,56 @@ const sessionMark = () => {
 };
 
 const readShown = () => {
-  try { return localStorage.getItem(SHOWN_KEY) ?? ''; } catch { return ''; /* private mode: show it */ }
+  try { return localStorage.getItem(SHOWN_KEY) ?? ''; } catch { return ''; }
 };
 const noSubscription = () => () => {};
 
 /**
- * Right after signing in, every unread notification is listed one below the other so
- * nothing is missed. Shown once per sign-in (a page refresh does not reopen it) and only
- * when something is unread. The bell keeps working as before.
+ * After signing in: a small note "You have N unread notifications" that fades by itself
+ * after a few seconds — nothing to close, nothing blocking Start Work (owner, 2026-11-29).
+ * It replaced the pop-up that listed every unread notification on each sign-in; the full
+ * list stays in the bell. Shown once per sign-in (a refresh does not repeat it) and only
+ * when something is unread. It reads the bell's own count, so it adds no server call.
  */
-export function LoginUnreadPanel() {
-  const router = useRouter();
-  const qc = useQueryClient();
+export function LoginUnreadNote() {
   const { user } = useAuthStore();
-  // Storage is read only in the browser (the server render has none), so the first render matches.
   const inBrowser = useSyncExternalStore(noSubscription, () => true, () => false);
-  const [closedMark, setClosedMark] = useState('');
   const mark = inBrowser && user?.id ? sessionMark() : '';
-  // Once per sign-in, across every tab: the mark is kept in localStorage.
-  const open = Boolean(mark) && mark !== closedMark && mark !== readShown();
+  const due = Boolean(mark) && mark !== readShown();
 
-  const { data, isSuccess } = useQuery({
-    queryKey: ['notifications', 'unread-on-login'],
-    queryFn: () => notificationsApi.getAll(true) as Promise<any>,
-    enabled: open,
-    staleTime: 0,
+  const { data } = useQuery({
+    queryKey: ['notifications-count'],
+    queryFn: () => notificationsApi.getUnreadCount() as Promise<{ count: number }>,
+    refetchInterval: pollWhileHealthy(15000),
+    enabled: due,
   });
-  const unread: any[] = (Array.isArray(data) ? data : (data as any)?.notifications ?? (data as any)?.data?.notifications ?? []).filter((n: any) => !n.isRead);
+  const count = typeof data?.count === 'number' ? data.count : null;
 
-  const close = () => {
-    try { localStorage.setItem(SHOWN_KEY, mark); } catch { /* ignore */ }
-    setClosedMark(mark);
-  };
   useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
+    if (!due || count === null) return;
+    try { localStorage.setItem(SHOWN_KEY, mark); } catch { /* private mode: it may show again */ }
+    if (count <= 0) return;
+    toast(`You have ${count} unread notification${count === 1 ? '' : 's'}`, {
+      id: 'login-unread-note',
+      icon: <span className="grid h-7 w-7 place-items-center rounded-full" style={{ background: '#F0F7FF', color: '#18468B' }}><Bell size={15} aria-hidden="true" /></span>,
+      duration: NOTE_MS,
+      position: 'top-right',
+      // Below the top bar, so it never covers the bell (owner, 2026-11-29). White with a blue bar
+      // on the left (owner's final pick, 2026-11-30, canvas page 20 board 6, option B).
+      style: {
+        marginTop: 56,
+        background: '#FFFFFF',
+        color: '#0A1B42',
+        border: '1.5px solid #C9D6EA',
+        borderLeft: '5px solid #18468B',
+        borderRadius: '14px',
+        padding: '10px 14px',
+        fontSize: '14px',
+        fontWeight: 600,
+        boxShadow: '0 10px 24px rgba(0,11,43,0.14)',
+      },
+    });
+  }, [due, count, mark]);
 
-  const refreshCounts = () => Promise.all([
-    qc.invalidateQueries({ queryKey: ['notifications-count'] }),
-    qc.invalidateQueries({ queryKey: ['notifications'] }),
-  ]);
-  const openOne = async (n: any) => {
-    await notificationsApi.markRead(n.id).catch(() => undefined);
-    await refreshCounts();
-    const href = hrefOf(n);
-    close();
-    if (href) router.push(href);
-  };
-  const markAll = async () => {
-    await notificationsApi.markAllRead().catch(() => undefined);
-    await refreshCounts();
-    close();
-  };
-
-  if (!open || !isSuccess || unread.length === 0) return null;
-  return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="login-unread-title" className="apex-modal flex max-h-[85dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-panel">
-        <div className="flex items-center justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
-          <h2 id="login-unread-title" className="text-base font-semibold text-[var(--text-primary)]">Unread notifications <span className="text-[var(--text-secondary)]">({unread.length})</span></h2>
-          <button type="button" aria-label="Close" onClick={close} className="apex-btn apex-btn-ghost apex-btn-icon rounded-control"><X size={16} /></button>
-        </div>
-        <ul className="min-h-0 flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto">
-          {unread.map((n) => (
-            <li key={n.id}>
-              <button type="button" onClick={() => openOne(n)} className="flex w-full gap-3 px-6 py-3 text-left transition-colors hover:bg-[var(--bg-secondary)]">
-                <span aria-hidden="true" className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium text-[var(--text-primary)]">{n.title}</span>
-                  {n.message && <span className="mt-0.5 block text-sm text-[var(--text-secondary)]">{n.message}</span>}
-                  <span className="mt-1 block text-xs text-[var(--text-tertiary)]">{formatRelativeTime(n.createdAt)}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
-          <button type="button" onClick={close} className="apex-btn apex-btn-secondary rounded-control">Close</button>
-          <button type="button" onClick={markAll} className="apex-btn apex-btn-primary rounded-control">Mark all read</button>
-        </div>
-      </div>
-    </div>
-  );
+  return null;
 }

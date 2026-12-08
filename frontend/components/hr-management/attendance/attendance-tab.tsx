@@ -9,6 +9,7 @@
 // cards sit in the green header, as on People.
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { SearchableSelect, Select } from '@apex/shared-ui';
 import p from '../people/people.module.css';
 import { HrHero } from '../hr-shell';
 import { httpStatus } from '../http-error';
@@ -224,16 +225,16 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
         <div className={p.fr} role="search" aria-label="Attendance filters">
           <DatePicker data={{ range: { ...data.range, earliestMonth: null } }} value={range} preset={shownPreset} maxMonths={ATTENDANCE_MAX_MONTHS} onApply={(r, pr) => { setFilters({ ...filters, ...r }); setPreset(pr); }} />
           <div className={p.sel}>
-            <select aria-label="Department" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
+            <SearchableSelect aria-label="Department" searchPlaceholder="Type a department…" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
               <option value="">All departments</option>
               {data.filters.departments.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-            </select>
+            </SearchableSelect>
           </div>
           <div className={p.sel}>
-            <select aria-label="Employment type" value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value as EmploymentBucket | '' })}>
+            <Select aria-label="Employment type" value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value as EmploymentBucket | '' })}>
               <option value="">All employment types</option>
               {data.filters.types.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-            </select>
+            </Select>
           </div>
           <div className={p.search}>
             <IconSearch />

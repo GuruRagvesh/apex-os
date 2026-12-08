@@ -25,6 +25,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
 import { useAuthStore } from '@apex/core-identity';
+import { SearchableSelect } from '@apex/shared-ui';
 import { httpMessage } from '../http-error';
 import { PHOTO_MAX_COUNT, PHOTO_TYPES, photoProblem, photoSize, uploadPhotos } from './assets-api';
 import type { AssetForm } from '@/app/(dashboard)/(operations)/assets/asset-form-shared';
@@ -438,12 +439,12 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onU
             </>
           )}
           {kind === 'transfer' && (
-            <label className={c('el')}>Give to
-              <select aria-label="Give to" value={d.to ?? ''} onChange={(e) => setD({ ...d, to: e.target.value || undefined })}>
+            <div className={c('el')}>Give to
+              <SearchableSelect aria-label="Give to" searchPlaceholder="Type a name…" value={d.to ?? ''} onChange={(e) => setD({ ...d, to: e.target.value || undefined })}>
                 <option value="">Choose a colleague</option>
                 {colleagues.map((p) => <option key={p.id} value={p.id}>{colleagueLabel(p)}</option>)}
-              </select>
-            </label>
+              </SearchableSelect>
+            </div>
           )}
           {kind === 'lost' && (
             <div className={c('e2')}>

@@ -4,6 +4,7 @@
 // component-internal and deliberately not re-exported.
 
 export { default as DashboardScreen } from './screens/DashboardScreen';
-export { PersonalHighlightsTopbar } from './screens/PersonalHighlightsSection';
+export { AchievementsList } from './screens/AchievementsList';
+export { QuickAccessTopbar } from './screens/QuickAccessTopbar';
 export { DEFAULT_TEAM_PREFERENCES, readTeamPreferences } from '../team-preferences';
 export type { TeamPreferences } from '../team-preferences';

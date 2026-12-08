@@ -33,7 +33,7 @@ const DATA: AssetTicket = {
 };
 const show = (data: AssetTicket) => render(
   <QueryClientProvider client={new QueryClient()}>
-    <AssetTicketView ticket={{ id: 't-1', ticketId: 'TKT-1', title: 'Laptop', priority: 'MEDIUM' }} data={data} />
+    <AssetTicketView ticket={{ id: 't-1', ticketId: 'TKT-1', title: 'Laptop', priority: 'MEDIUM' }} data={data} activity={null} />
   </QueryClientProvider>,
 );
 
@@ -65,6 +65,7 @@ describe('asset ticket panel: manager step', () => {
     });
     expect(screen.getByText(/^Manager approved · Mira Testname · .* · Fine by me$/)).toBeInTheDocument();
     expect(screen.getByText('Waiting for HR (Hema Testname)')).toBeInTheDocument();
-    expect(screen.getByText(/^Mira Testname · /)).toBeInTheDocument();
+    // The progress has a wide and a phone layout (one hidden by CSS), so the step shows twice.
+    expect(screen.getAllByText(/^Mira Testname · /).length).toBeGreaterThan(0);
   });
 });

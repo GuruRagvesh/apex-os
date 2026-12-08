@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import SourcingQueue from "../screens/SourcingQueue";
 import FulfilledRequirements from "../screens/FulfilledRequirements";
 import { MANAGER_ACTIONS, SOURCER_ACTIONS, VIEWER_ACTIONS, makeDetail, makeQueueItem, makeQueuePage, renderWithQuery, requirementsApi, serverError } from "./test-utils";
+import { chooseOption, getSelect, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi = requirementsApi();
 const mockTrainersApi = { options: jest.fn(async () => []) };
@@ -58,9 +59,9 @@ describe("SourcingQueue", () => {
     const user = userEvent.setup();
     renderWithQuery(<SourcingQueue />);
     await screen.findByRole("link", { name: "AWS bootcamp" });
-    await user.selectOptions(screen.getByLabelText("Status"), "unsourced");
+    chooseOption(screen.getByLabelText("Status"), "Needs trainers");
     await waitFor(() => expect(mockApi.queue).toHaveBeenLastCalledWith({ view: "unsourced", search: "", page: 1, pageSize: 25 }, expect.anything()));
-    expect(screen.getByLabelText("Status")).toHaveValue("unsourced");
+    expect(selectedLabel(screen.getByLabelText("Status"))).toBe("Needs trainers");
     await user.type(screen.getByLabelText("Search"), "aws");
     await waitFor(() => expect(mockApi.queue).toHaveBeenLastCalledWith({ view: "unsourced", search: "aws", page: 1, pageSize: 25 }, expect.anything()));
   });
@@ -157,8 +158,8 @@ describe("FulfilledRequirements", () => {
     expect(within(dialog).getByText("Choose the client")).toBeInTheDocument();
     expect(within(dialog).getByText("Give the requirement a title")).toBeInTheDocument();
     expect(mockApi.createDirect).not.toHaveBeenCalled();
-    await user.selectOptions(await within(dialog).findByLabelText(/^Client \(required\)/), "c1");
-    await user.selectOptions(await within(dialog).findByRole("combobox", { name: /Client contact/ }), "p1");
+    await waitFor(() => chooseOption(within(dialog).getByLabelText(/^Client \(required\)/), "Acme Corp"));
+    await waitFor(() => chooseOption(getSelect(/Client contact/, dialog), "Priya Shah"));
     await user.type(within(dialog).getByLabelText(/^Title/), "Kafka basics");
     await user.type(within(dialog).getByLabelText(/^Training category/), "Technical");
     await user.type(within(dialog).getByLabelText(/^Technologies \/ tools/), "Kafka");

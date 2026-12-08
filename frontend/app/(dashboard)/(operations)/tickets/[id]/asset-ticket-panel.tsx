@@ -1,13 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
+import { Select, TicketTag } from '@apex/shared-ui';
 import toast from 'react-hot-toast';
 import { Check, Send, X } from 'lucide-react';
 import { SendAssetFormDialog, type SendFormPreset } from '../../assets/send-asset-form-dialog';
 import { OpenAssetForm } from '../../assets/waiting-form-dialog';
 import { IssueNeed, IssuePicker } from './issue-picker';
+import { FreeAssetsButton, freePillClass } from './free-assets-popover';
+import { BOX, BOX_TITLE, BTN, BTN_SM, DANGER, FIELD_LABEL, OUTLINE, Popup, PRIMARY } from './asset-ui';
 import { AssetTicketPhotos } from './asset-ticket-photos';
 
 type Item = {
@@ -30,7 +33,8 @@ export type AssetTicket = {
   requester: { id: string | null; name: string; department: string | null };
   decision: 'ACCEPTED' | 'PARTIAL' | 'REJECTED' | null; decisionNote: string | null; decidedByName: string | null; decidedAt: string | null;
   stages: Stage[]; completed: boolean;
-  forms: Array<{ id: string; formCode: string; purpose: 'ASSIGN' | 'HANDOVER'; status: string }>;
+  /** HR, Admin and Super Admin get every form; the employee only the forms sent to them. */
+  forms: Array<{ id: string; formCode: string; purpose: 'ASSIGN' | 'HANDOVER'; status: string; isRecipient?: boolean }>;
   reasons: Record<string, string>;
   canDecide: boolean; canSendForms: boolean; formPurposes: Array<'ASSIGN' | 'HANDOVER'>;
   manager?: ManagerStep | null;
@@ -46,18 +50,27 @@ export type AssetTicket = {
 };
 const undecided = (item: Item) => item.given === undefined || item.given === null;
 
-/** "3 free" beside a requested item, red when there aren't enough. HR only. */
-function FreeCount({ stock, type, needed }: { stock?: AssetTicket['stock']; type: string | null | undefined; needed: number }) {
+/**
+ * "3 free" beside a requested item, red when there aren't enough. HR only.
+ * A button that lists the free assets once the free-assets list can serve that type
+ * (approved, not complete, type still on the ticket's issue list); plain pill otherwise.
+ */
+function FreeCount({ data, type, needed }: { data: AssetTicket; type: string | null | undefined; needed: number }) {
+  const stock = data.stock;
   if (!stock?.length || !type) return null;
-  const line = stock.find((entry) => entry.key === type.trim().toUpperCase());
+  const key = type.trim().toUpperCase();
+  const line = stock.find((entry) => entry.key === key);
   const free = line?.available ?? 0;
-  return <span title={line ? `${free} free of ${line.total} ${line.label}` : 'None in the registry'} className={`rounded px-1.5 text-xs font-semibold tabular-nums ${free < needed ? 'bg-[var(--danger-bg)] text-[var(--danger-text)]' : 'bg-[var(--accent-subtle)] text-[var(--accent-text)]'}`}>{free} free</span>;
+  const title = line ? `${free} free of ${line.total} ${line.label}` : 'None in the registry';
+  const short = free < needed;
+  const canList = data.canSendForms && data.kind !== 'RETURN' && (data.needs ?? []).some((need) => need.key === key);
+  if (canList) return <FreeAssetsButton requestId={data.id} typeKey={key} label={titleCase(type)} free={free} short={short} title={title} />;
+  return <span title={title} className={freePillClass(short)}>{free} free</span>;
 }
 
 const REASON: Record<string, string> = { LEAVING: 'Leaving the company', VENDOR: 'Vendor wants it back', NOT_NEEDED: 'Not needed any more' };
 const DECISION_LABEL: Record<string, string> = { ACCEPTED: 'Approved', PARTIAL: 'Partly approved', REJECTED: 'Rejected' };
 const FORM_LABEL = { ASSIGN: 'Issuance form', HANDOVER: 'Handover form' } as const;
-const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
 const ITEMS_TITLE = { NEW: 'Assets requested', RETURN: 'Assets to return', REPLACE: 'Assets to replace', TRANSFER: 'Asset to give', LOST: 'Asset lost or stolen', REPAIR: 'Assets to repair' } as const;
 /** The heading over the items; a kind this page doesn't know yet still gets one. */
 export const itemsTitle = (kind: string) => (ITEMS_TITLE as Record<string, string>)[kind] ?? 'Assets';
@@ -73,8 +86,12 @@ export function itemDetail(data: Pick<AssetTicket, 'kind' | 'transferTo' | 'lost
 }
 const dayOnly = (value: string) => new Date(value).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 const timeOnly = (value: string) => new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
-/** Blue outline, for secondary buttons (Cancel). Main actions use apex-btn-primary. */
-export const BLUE_OUTLINE = 'apex-btn border border-[var(--accent)] bg-transparent text-[var(--accent-text)] hover:bg-[var(--accent-subtle)]';
+const ticketAge = (value: string) => {
+  const days = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 86_400_000));
+  return days === 0 ? 'Today' : days === 1 ? '1 day' : `${days} days`;
+};
+/** Blue outline, for secondary buttons (Cancel). Main actions use the blue filled button. */
+export const BLUE_OUTLINE = `${BTN} ${OUTLINE}`;
 const titleCase = (value: string | null) => value ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : '';
 /** One line on the manager step: who decided, when and the note; or who it waits for; or that there was none. */
 export function managerSummary(m: ManagerStep | null | undefined): string | null {
@@ -85,13 +102,76 @@ export function managerSummary(m: ManagerStep | null | undefined): string | null
   return [m.decision === 'APPROVED' ? 'Manager approved' : 'Not approved by the manager', who, m.decidedAt ? when(m.decidedAt) : null, m.note].filter(Boolean).join(' · ');
 }
 const formStatus = (status: string) => status === 'SENT' ? 'Waiting for employee' : status === 'SUBMITTED' ? 'Submitted' : status === 'COMPLETED' ? 'Completed' : titleCase(status);
+const stageState = (stage: Stage) => stage.state === 'done' ? 'done' : stage.state === 'current' ? 'current step' : stage.state === 'rejected' ? 'rejected' : 'not yet';
+const stageLabelClass = (stage: Stage) => stage.state === 'todo' ? 'text-[var(--text-secondary)]'
+  : stage.state === 'rejected' ? 'text-[var(--danger-text)]'
+  : stage.state === 'current' ? 'text-[var(--accent-text)]'
+  : 'text-[var(--text-primary)]';
+
+/** Stage circle: done = blue filled + check, current = blue ring, rejected = red + ×, future = grey ring. */
+function StageDot({ stage }: { stage: Stage }) {
+  return (
+    <span aria-hidden="true" className={`relative z-[1] flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+      stage.state === 'done' ? 'bg-[var(--accent)] text-white'
+        : stage.state === 'rejected' ? 'bg-[var(--danger-text)] text-white'
+        : stage.state === 'current' ? 'border-2 border-[var(--accent)] bg-[var(--surface-card)]'
+        : 'border-[1.5px] border-[var(--border-primary)] bg-[var(--surface-card)]'}`}>
+      {stage.state === 'done' && <Check size={14} strokeWidth={2.2} />}
+      {stage.state === 'rejected' && <X size={14} strokeWidth={2.2} />}
+    </span>
+  );
+}
+
+/** Progress: a horizontal stepper; on phones the same steps run top to bottom so no label is cut. */
+function Progress({ stages }: { stages: Stage[] }) {
+  return (
+    <>
+      <ol className="mt-4 hidden sm:grid" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
+        {stages.map((stage, index) => {
+          const last = index === stages.length - 1;
+          const nextReached = !last && stages[index + 1].state !== 'todo';
+          return (
+            <li key={stage.key} className="relative flex min-w-0 flex-col items-center gap-1.5 px-1 text-center">
+              {!last && <span aria-hidden="true" className={`absolute top-[11px] h-0.5 ${nextReached ? 'bg-[var(--accent)]' : 'bg-[var(--border-primary)]'}`} style={{ left: 'calc(50% + 16px)', right: 'calc(-50% + 16px)' }} />}
+              <StageDot stage={stage} />
+              <span className={`text-[14px] font-semibold leading-5 [overflow-wrap:anywhere] ${stageLabelClass(stage)}`}>{stage.label}</span>
+              {(stage.at || stage.hint) && <span className="text-[12px] leading-4 text-[var(--text-secondary)] [overflow-wrap:anywhere]">{stage.at ? [stage.by, when(stage.at)].filter(Boolean).join(' · ') : stage.hint}</span>}
+              {stage.note && <span className="text-[12px] leading-4 text-[var(--text-secondary)] [overflow-wrap:anywhere]">{stage.note}</span>}
+              <span className="sr-only">{stageState(stage)}</span>
+            </li>
+          );
+        })}
+      </ol>
+      <ol className="mt-4 sm:hidden">
+        {stages.map((stage, index) => {
+          const last = index === stages.length - 1;
+          const nextReached = !last && stages[index + 1].state !== 'todo';
+          return (
+            <li key={stage.key} className="flex gap-3">
+              <div className="flex flex-col items-center">
+                <StageDot stage={stage} />
+                {!last && <span aria-hidden="true" className={`my-1 w-0.5 flex-1 ${nextReached ? 'bg-[var(--accent)]' : 'bg-[var(--border-primary)]'}`} />}
+              </div>
+              <div className={`min-w-0 ${last ? '' : 'pb-4'}`}>
+                <p className={`text-[14px] font-semibold leading-6 [overflow-wrap:anywhere] ${stageLabelClass(stage)}`}>{stage.label}</p>
+                {(stage.at || stage.hint) && <p className="text-[12px] leading-4 text-[var(--text-secondary)]">{stage.at ? [stage.by, when(stage.at)].filter(Boolean).join(' · ') : stage.hint}</p>}
+                {stage.note && <p className="text-[12px] leading-4 text-[var(--text-secondary)]">{stage.note}</p>}
+                <span className="sr-only">{stageState(stage)}</span>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}
 
 /**
- * The asset ticket page: its own header, the stages (worked out by the server from what
- * actually happened), what was asked, HR's decision and the forms. Comments, attachments
- * and history come from the normal ticket page underneath.
+ * The asset ticket body under the title row: the asked-for assets with HR's decision and the
+ * forms, the progress (worked out by the server from what actually happened), the activity
+ * the page passes in, and on the right the details and anything the employee asked for later.
  */
-export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTicket }) {
+export function AssetTicketView({ ticket, data, activity }: { ticket: any; data: AssetTicket; activity: ReactNode }) {
   const qc = useQueryClient();
   const [dialog, setDialog] = useState<null | 'PARTIAL' | 'REJECTED'>(null);
   const [preset, setPreset] = useState<SendFormPreset | null>(null);
@@ -107,11 +187,6 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
     mutationFn: () => r(api.post(`/asset-tickets/${data.id}/decide`, { decision: 'ACCEPTED' })),
     onSuccess: async () => { toast.success('Approved'); await refresh(); },
     onError: (error: any) => toast.error(error?.response?.data?.message ?? error?.message ?? 'Could not approve'),
-  });
-  const priority = useMutation({
-    mutationFn: (value: string) => r(api.patch(`/tickets/${ticket.id}`, { priority: value })),
-    onSuccess: async () => { toast.success('Priority updated'); await qc.invalidateQueries({ queryKey: ['ticket'] }); },
-    onError: (error: any) => toast.error(error?.response?.data?.message ?? 'Could not change the priority'),
   });
 
   const [managerNote, setManagerNote] = useState('');
@@ -139,182 +214,187 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
     assetRequestId: data.id,
   });
 
+  const extrasCount = data.items.filter((item) => item.extra).length;
+  const baseCount = data.items.length - extrasCount;
   const details: Array<[string, string]> = [
     ['Employee', data.requester.name],
     ['Department', data.requester.department ?? '—'],
     ['Date', dayOnly(data.createdAt)],
     ['Time', timeOnly(data.createdAt)],
-    ['To', data.handlerName ? `${data.handlerName} (HR)` : 'HR'],
+    ['Sent to', data.handlerName ? `${data.handlerName} (HR)` : 'HR'],
     ['Request', data.returnReason ? `${data.kindLabel} · ${REASON[data.returnReason] ?? data.returnReason}` : data.kindLabel],
+    ['Ticket age', ticketAge(data.createdAt)],
+    ['Items', extrasCount ? `${baseCount} + ${extrasCount} extra` : String(baseCount)],
     ...(data.lastWorkingDay ? [['Last working day', when(data.lastWorkingDay, false)] as [string, string]] : []),
     ...(data.neededBy ? [['Needed by', when(data.neededBy, false)] as [string, string]] : []),
   ];
 
+  const showOutcome = !data.canDecide || data.forms.length > 0 || data.canSendForms || picking;
+
   return (
-    <div className="space-y-4">
-      {/* Title in the shared title spot, then the header box */}
-      <h1 className="apex-page-title">{ticket.title}</h1>
-      <section className="apex-card px-5 py-4">
-        <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
-          <span className="tabular-nums">{ticket.ticketId}</span>
-          <span className="rounded-md bg-[var(--accent-subtle)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent-text)]">Asset request · {data.kindLabel}</span>
-          <span className="ml-auto flex items-center gap-2">
-            Priority
-            {data.canDecide || data.canSendForms ? (
-              <select aria-label="Priority" value={ticket.priority} disabled={priority.isPending} onChange={(event) => priority.mutate(event.target.value)} className="apex-input h-8 w-auto py-0 text-sm">
-                {PRIORITIES.map((value) => <option key={value} value={value}>{titleCase(value)}</option>)}
-              </select>
-            ) : <span className="font-medium text-[var(--text-primary)]">{titleCase(ticket.priority)}</span>}
-          </span>
-        </div>
-        {/* Wide screens: Time is narrow, To (the HR name) gets the most room. */}
-        <dl className={`mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3 ${details.length > 6 ? "lg:grid-cols-[1fr_1fr_1.25fr_0.55fr_1.7fr_1fr_1.2fr]" : "lg:grid-cols-[1fr_1fr_1.25fr_0.55fr_1.7fr_1fr]"}`}>
-          {details.map(([label, value]) => (
-            <div key={label} className="bg-[var(--surface-card)] px-3 py-2">
-              <dt className="text-xs text-[var(--text-tertiary)]">{label}</dt>
-              <dd className="mt-0.5 truncate text-sm font-medium text-[var(--text-primary)]" title={value}>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-        {/* What was asked, and HR's decision, in one box */}
-        <section className="apex-card px-5 py-4">
-          <h2 className="mb-3 text-sm font-medium text-[var(--text-secondary)]">{itemsTitle(data.kind)}</h2>
-          {data.kind === 'NEW' ? (
-            <div className="flex flex-wrap gap-2">
-              {data.items.map((item, index) => (
-                <span key={index} title={[item.extra ? 'Asked for later' : null, item.note, item.given === false ? item.decisionNote : null].filter(Boolean).join(' · ') || undefined} className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-sm ${item.given === false ? 'border-dashed border-[var(--border-primary)] text-[var(--text-tertiary)] line-through' : item.extra && undecided(item) ? 'border-dashed border-[var(--accent)] text-[var(--text-primary)]' : 'border-[var(--border-primary)] text-[var(--text-primary)]'}`}>
-                  {titleCase(item.assetType)}{(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ''}
-                  {item.extra && <span className="text-xs text-[var(--text-tertiary)]">· added later</span>}
-                  {!data.completed && item.given !== false && <FreeCount stock={data.stock} type={item.assetType} needed={item.quantity ?? 1} />}
-                  {item.given === true && (data.decision === 'PARTIAL' || item.extra) && <Check size={13} className="text-emerald-600" aria-label="approved" />}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {data.items.map((item, index) => (
-                <li key={index} className={`rounded-md border border-[var(--border-subtle)] px-3 py-2 text-sm ${item.given === false ? 'opacity-60' : ''}`}>
-                  <span className="font-medium text-[var(--text-primary)]">{item.assetCode}</span>
-                  <span className="text-[var(--text-secondary)]">{[titleCase(item.assetType), item.brandModel].filter(Boolean).map((part) => ` · ${part}`).join('')}</span>
-                  {data.kind === 'REPLACE' && !data.completed && item.given !== false && <span className="ml-2"><FreeCount stock={data.stock} type={item.assetType} needed={1} /></span>}
-                  <span className="block text-xs text-[var(--text-secondary)]">
-                    {itemDetail(data, item)}
-                    {item.given === false ? ' · not taken' : ''}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {ticket.description && <p className="mt-3 whitespace-pre-wrap break-words text-sm text-[var(--text-primary)]">{ticket.description}</p>}
-
-          <div className="mt-4 border-t border-[var(--border-subtle)] pt-4">
-            {data.canManagerDecide ? (
-              <div className="mb-3 space-y-2">
-                <span className="text-sm font-medium text-[var(--text-secondary)]">Your decision as {data.requester.name}&apos;s manager (HR decides after you approve)</span>
-                <textarea aria-label="Note for the employee and HR" value={managerNote} onChange={(event) => setManagerNote(event.target.value)} rows={2} maxLength={1000} placeholder="Note (optional)" className="apex-input w-full resize-none" />
-                <div className="flex flex-wrap justify-end gap-2">
-                  <button type="button" disabled={managerDecide.isPending} onClick={() => managerDecide.mutate('APPROVED')} className="apex-btn apex-btn-primary rounded-control disabled:opacity-50">Approve</button>
-                  <button type="button" disabled={managerDecide.isPending} onClick={() => managerDecide.mutate('REJECTED')} className={`${BLUE_OUTLINE} rounded-control disabled:opacity-50`}>Not approve</button>
-                </div>
-              </div>
-            ) : managerLine ? (
-              <p className="mb-2 text-sm text-[var(--text-secondary)]">{managerLine}</p>
-            ) : null}
-            {data.canDecide ? (
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(360px,1fr)]">
+      {/* Left: what was asked, HR's decision, the forms and the progress; then activity */}
+      <div className="grid min-w-0 gap-4">
+        <section className={BOX}>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <h2 className={BOX_TITLE}>{itemsTitle(data.kind)}</h2>
+            {data.canDecide && (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="mr-auto text-sm font-medium text-[var(--text-secondary)]">HR decision</span>
-                <button type="button" disabled={approve.isPending} onClick={() => approve.mutate()} className="apex-btn apex-btn-primary rounded-control">{approve.isPending ? 'Approving…' : 'Approve'}</button>
-                {data.items.length > 1 && <button type="button" onClick={() => setDialog('PARTIAL')} className="apex-btn apex-btn-primary rounded-control">Partially approve</button>}
-                <button type="button" onClick={() => setDialog('REJECTED')} className="apex-btn apex-btn-primary rounded-control">Reject</button>
+                <button type="button" onClick={() => setDialog('REJECTED')} className={`${BTN_SM} ${DANGER}`}>Reject</button>
+                {data.items.length > 1 && <button type="button" onClick={() => setDialog('PARTIAL')} className={`${BTN_SM} ${OUTLINE}`}>Partially approve</button>}
+                <button type="button" disabled={approve.isPending} onClick={() => approve.mutate()} className={`${BTN_SM} ${PRIMARY}`}>{approve.isPending ? 'Approving…' : 'Approve'}</button>
               </div>
-            ) : data.decision ? (
-              <div className="text-sm">
-                <span className={`font-medium ${data.decision === 'REJECTED' ? 'text-[var(--danger-text)]' : 'text-[var(--text-primary)]'}`}>{DECISION_LABEL[data.decision]}</span>
-                <span className="text-[var(--text-secondary)]"> · {data.decidedByName} · {when(data.decidedAt)}</span>
-                {data.decisionNote && <p className="mt-1 text-[var(--text-primary)]">{data.decisionNote}</p>}
-              </div>
-            ) : data.manager && !data.manager.skipped && data.manager.decision !== 'APPROVED' ? null : (
-              <p className="text-sm text-[var(--text-secondary)]">Waiting for HR{data.handlerName ? ` (${data.handlerName})` : ''}</p>
-            )}
-
-            {(data.forms.length > 0 || data.canSendForms) && (
-              <div className="mt-3 space-y-1">
-                {data.forms.map((form) => (
-                  <OpenAssetForm key={form.id} form={form} manage={data.canSendForms} className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-[var(--bg-secondary)]">
-                    <span className="text-[var(--text-primary)]">{FORM_LABEL[form.purpose]} <span className="tabular-nums text-[var(--text-secondary)]">{form.formCode}</span></span>
-                    <span className="shrink-0 text-xs text-[var(--text-secondary)]">{formStatus(form.status)}</span>
-                  </OpenAssetForm>
-                ))}
-                {data.canSendForms && data.requester.id && sendPurposes.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-2">
-                    {sendPurposes.map((purpose) => (
-                      <button key={purpose} type="button" onClick={() => openForm(purpose)} className="apex-btn apex-btn-primary inline-flex items-center gap-2 rounded-control">
-                        <Send size={14} /> Send {FORM_LABEL[purpose].toLowerCase()}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {data.canSendForms && waitingExtras.length > 0 && (
-              <div className="mt-4 space-y-2">
-                <h3 className="text-sm font-medium text-[var(--text-primary)]">{data.requester.name} asked for more</h3>
-                {waitingExtras.map(({ item, index }) => (
-                  <div key={index} className="flex flex-wrap items-center gap-3 rounded-md border border-dashed border-[var(--accent)] px-3 py-2">
-                    <div className="min-w-0 flex-1 text-sm">
-                      <span className="font-medium text-[var(--text-primary)]">{titleCase(item.assetType)}{(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ''}</span>
-                      <FreeCount stock={data.stock} type={item.assetType} needed={item.quantity ?? 1} />
-                      {item.note && <span className="block text-xs text-[var(--text-secondary)]">{item.note}</span>}
-                    </div>
-                    <button type="button" disabled={approveExtra.isPending} onClick={() => approveExtra.mutate(index)} className="apex-btn apex-btn-primary rounded-control disabled:opacity-50">Approve</button>
-                    <button type="button" onClick={() => setRejectExtra(index)} className={`${BLUE_OUTLINE} rounded-control`}>Reject</button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {picking && (
-              <IssuePicker requestId={data.id} recipientId={data.requester.id!} onSent={refresh} onEmptyForm={() => openForm('ASSIGN')} />
             )}
           </div>
-          {data.canSeePhotos && <AssetTicketPhotos requestId={data.id} canAdd={Boolean(data.canAddPhotos)} />}
-        </section>
 
-        {/* Progress, top to bottom */}
-        <section className="apex-card px-5 py-4" aria-label="Progress">
-          <h2 className="mb-3 text-sm font-medium text-[var(--text-secondary)]">Progress</h2>
-          <ol>
-            {data.stages.map((stage, index) => {
-              const last = index === data.stages.length - 1;
-              const nextReached = !last && data.stages[index + 1].state !== 'todo';
-              return (
-                <li key={stage.key} className="flex gap-3">
-                  <div className="flex flex-col items-center">
-                    <span aria-hidden="true" className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${
-                      stage.state === 'done' ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
-                        : stage.state === 'rejected' ? 'border-[var(--danger-text)] bg-[var(--danger-text)] text-white'
-                        : stage.state === 'current' ? 'border-[var(--accent)] bg-[var(--surface-card)]'
-                        : 'border-[var(--border-primary)] bg-[var(--surface-card)]'}`}>
-                      {stage.state === 'done' && <Check size={12} />}
-                      {stage.state === 'rejected' && <X size={12} />}
+          <div className="mt-6">
+            {data.kind === 'NEW' ? (
+              <div className="flex flex-wrap gap-2">
+                {data.items.map((item, index) => (
+                  <span key={index} title={[item.extra ? 'Asked for later' : null, item.note, item.given === false ? item.decisionNote : null].filter(Boolean).join(' · ') || undefined}
+                    className={`inline-flex min-h-9 max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-full border bg-[var(--surface-card)] py-1 pl-3 pr-1.5 text-[12px] font-semibold ${item.given === false ? 'border-dashed border-[var(--border-primary)] text-[var(--text-secondary)] line-through' : item.extra && undecided(item) ? 'border-dashed border-[var(--accent)] text-[var(--text-primary)]' : 'border-[var(--border-primary)] text-[var(--text-primary)]'}`}>
+                    <span className="[overflow-wrap:anywhere]">{titleCase(item.assetType)}{(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ''}</span>
+                    {item.extra && <span className="font-normal text-[var(--text-secondary)]">· added later</span>}
+                    {!data.completed && item.given !== false && <FreeCount data={data} type={item.assetType} needed={item.quantity ?? 1} />}
+                    {item.given === true && (data.decision === 'PARTIAL' || item.extra) && <Check size={16} strokeWidth={1.8} className="mr-1 text-[var(--accent)]" aria-label="approved" />}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {data.items.map((item, index) => (
+                  <li key={index} className={`min-w-0 rounded-[14px] border border-[var(--border-primary)] px-3 py-2.5 text-[14px] ${item.given === false ? 'opacity-60' : ''}`}>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="[overflow-wrap:anywhere]">
+                        <span className="font-semibold text-[var(--text-primary)]">{item.assetCode}</span>
+                        <span className="text-[var(--text-secondary)]">{[titleCase(item.assetType), item.brandModel].filter(Boolean).map((part) => ` · ${part}`).join('')}</span>
+                      </span>
+                      {data.kind === 'REPLACE' && !data.completed && item.given !== false && <FreeCount data={data} type={item.assetType} needed={1} />}
+                    </div>
+                    <span className="mt-0.5 block text-[12px] leading-4 text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+                      {itemDetail(data, item)}
+                      {item.given === false ? ' · not taken' : ''}
                     </span>
-                    {!last && <span className={`my-1 w-0.5 flex-1 ${nextReached ? 'bg-[var(--accent)]' : 'bg-[var(--border-primary)]'}`} />}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {ticket.description && <p className="mt-4 whitespace-pre-wrap break-words text-[14px] text-[var(--text-primary)]">{ticket.description}</p>}
+          </div>
+
+          {(data.canManagerDecide || managerLine) && (
+            <div className="mt-5">
+              {data.canManagerDecide ? (
+                <div className="space-y-2">
+                  <span className="text-[14px] font-semibold text-[var(--text-primary)]">Your decision as {data.requester.name}&apos;s manager (HR decides after you approve)</span>
+                  <textarea aria-label="Note for the employee and HR" value={managerNote} onChange={(event) => setManagerNote(event.target.value)} rows={2} maxLength={1000} placeholder="Note (optional)" className="apex-input w-full resize-none rounded-[12px] text-[14px]" />
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button type="button" disabled={managerDecide.isPending} onClick={() => managerDecide.mutate('REJECTED')} className={`${BTN_SM} ${DANGER}`}>Not approve</button>
+                    <button type="button" disabled={managerDecide.isPending} onClick={() => managerDecide.mutate('APPROVED')} className={`${BTN_SM} ${PRIMARY}`}>Approve</button>
                   </div>
-                  <div className={`min-w-0 ${last ? '' : 'pb-4'}`}>
-                    <p className={`text-sm leading-6 ${stage.state === 'todo' ? 'text-[var(--text-tertiary)]' : stage.state === 'rejected' ? 'font-medium text-[var(--danger-text)]' : stage.state === 'current' ? 'font-medium text-[var(--accent-text)]' : 'text-[var(--text-primary)]'}`}>{stage.label}</p>
-                    {(stage.at || stage.hint) && <p className="text-xs text-[var(--text-tertiary)]">{stage.at ? [stage.by, when(stage.at)].filter(Boolean).join(' · ') : stage.hint}</p>}
-                    {stage.note && <p className="text-xs text-[var(--text-secondary)]">{stage.note}</p>}
-                    <span className="sr-only">{stage.state === 'done' ? 'done' : stage.state === 'current' ? 'current step' : stage.state === 'rejected' ? 'rejected' : 'not yet'}</span>
-                  </div>
-                </li>
+                </div>
+              ) : (
+                <p className="text-[14px] text-[var(--text-secondary)]">{managerLine}</p>
+              )}
+            </div>
+          )}
+
+          {showOutcome && (
+            <div className="mt-5">
+              {data.canDecide ? null : data.decision ? (
+                <div className="text-[14px]">
+                  <span className={`font-semibold ${data.decision === 'REJECTED' ? 'text-[var(--danger-text)]' : 'text-[var(--text-primary)]'}`}>{DECISION_LABEL[data.decision]}</span>
+                  <span className="text-[var(--text-secondary)]"> · {data.decidedByName} · {when(data.decidedAt)}</span>
+                  {data.decisionNote && <p className="mt-1 break-words text-[var(--text-primary)]">{data.decisionNote}</p>}
+                </div>
+              ) : data.manager && !data.manager.skipped && data.manager.decision !== 'APPROVED' ? null : (
+                <p className="text-[14px] text-[var(--text-secondary)]">Waiting for HR{data.handlerName ? ` (${data.handlerName})` : ''}</p>
+              )}
+
+              {(data.forms.length > 0 || data.canSendForms) && (
+                <div className="mt-3 space-y-2">
+                  {data.forms.map((form) => (
+                    <OpenAssetForm key={form.id} form={form} manage={data.canSendForms} className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[14px] border border-[var(--border-primary)] px-3 py-2.5 text-left text-[14px] hover:bg-[var(--bg-tertiary)]">
+                      <span className="min-w-0 text-[var(--text-primary)]">{FORM_LABEL[form.purpose]} <span className="tabular-nums text-[var(--text-secondary)]">{form.formCode}</span></span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        <TicketTag>{formStatus(form.status)}</TicketTag>
+                        {/* The employee fills an open form here, and can look back at it once it is done. */}
+                        {!data.canSendForms && <span className="inline-flex h-8 items-center rounded-[10px] border border-[var(--accent)] px-3 text-[12px] font-semibold text-[var(--accent-text)]">{form.isRecipient && form.status === 'SENT' ? 'Fill in form' : 'View form'}</span>}
+                      </span>
+                    </OpenAssetForm>
+                  ))}
+                  {data.canSendForms && data.requester.id && sendPurposes.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {sendPurposes.map((purpose) => (
+                        <button key={purpose} type="button" onClick={() => openForm(purpose)} className={`${BTN} ${PRIMARY}`}>
+                          <Send size={16} strokeWidth={1.8} /> Send {FORM_LABEL[purpose].toLowerCase()}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {picking && (
+                <IssuePicker requestId={data.id} recipientId={data.requester.id!} onSent={refresh} onEmptyForm={() => openForm('ASSIGN')} />
+              )}
+            </div>
+          )}
+
+          {data.canSeePhotos && <AssetTicketPhotos requestId={data.id} canAdd={Boolean(data.canAddPhotos)} />}
+          <div className="my-5 border-t border-[var(--border-primary)]" />
+          <section aria-label="Progress">
+            <h2 className={BOX_TITLE}>Progress</h2>
+            <Progress stages={data.stages} />
+          </section>
+        </section>
+      </div>
+
+      {/* Right: details, what the employee asked for later, then Activity (owner, 2026-11-25:
+          the assets box can be long, so Activity sits here instead of far down the left). */}
+      <div className="grid min-w-0 gap-4">
+        <section className={BOX}>
+          <h2 className={BOX_TITLE}>Details</h2>
+          <dl className="mt-4 grid grid-cols-2 overflow-hidden rounded-[14px] border border-[var(--border-primary)]">
+            {details.map(([label, value], index) => {
+              const lastOdd = index === details.length - 1 && details.length % 2 === 1;
+              return (
+                <div key={label} className={`min-w-0 px-3 py-2.5 ${index % 2 === 1 ? 'border-l border-[var(--border-primary)]' : ''} ${index >= 2 ? 'border-t border-[var(--border-primary)]' : ''} ${lastOdd ? 'col-span-2' : ''}`}>
+                  <dt className="text-[12px] leading-4 text-[var(--text-secondary)]">{label}</dt>
+                  <dd className="mt-0.5 text-[14px] font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{value}</dd>
+                </div>
               );
             })}
-          </ol>
+          </dl>
         </section>
+
+        {data.canSendForms && waitingExtras.length > 0 && (
+          <section className={BOX} aria-label={`${data.requester.name} asked for more`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className={BOX_TITLE}>Asked for more</h2>
+              <TicketTag>Added later</TicketTag>
+            </div>
+            <div className="mt-4 space-y-2">
+              {waitingExtras.map(({ item, index }) => (
+                <div key={index} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] border border-[var(--border-primary)] px-3 py-2.5">
+                  <div className="min-w-0 flex-1 text-[14px]">
+                    <span className="inline-flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{titleCase(item.assetType)}{(item.quantity ?? 1) > 1 ? ` ×${item.quantity}` : ''}</span>
+                      <FreeCount data={data} type={item.assetType} needed={item.quantity ?? 1} />
+                    </span>
+                    {item.note && <span className="mt-0.5 block text-[12px] leading-4 text-[var(--text-secondary)] [overflow-wrap:anywhere]">{item.note}</span>}
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <button type="button" onClick={() => setRejectExtra(index)} className={`${BTN_SM} ${DANGER}`}>Reject</button>
+                    <button type="button" disabled={approveExtra.isPending} onClick={() => approveExtra.mutate(index)} className={`${BTN_SM} ${PRIMARY}`}>Approve</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {activity}
       </div>
 
       {dialog && <DecisionDialog mode={dialog} ticketCode={ticket.ticketId} data={data} onClose={() => setDialog(null)} onDone={async () => { setDialog(null); await refresh(); }} />}
@@ -324,6 +404,8 @@ export function AssetTicketView({ ticket, data }: { ticket: any; data: AssetTick
   );
 
 }
+
+const INPUT = 'apex-input h-10 w-full rounded-[12px] text-[14px]';
 
 /** Reject one extra asset the employee asked for later: a reason from the list (Other needs a note). */
 function RejectExtraDialog({ data, index, onClose, onDone }: { data: AssetTicket; index: number; onClose: () => void; onDone: () => void }) {
@@ -351,32 +433,25 @@ function RejectExtraDialog({ data, index, onClose, onDone }: { data: AssetTicket
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="reject-extra-title" className="apex-modal w-full max-w-[440px] rounded-panel">
-        <div className="border-b border-[var(--border-subtle)] px-6 py-4">
-          <h2 id="reject-extra-title" className="text-base font-semibold text-[var(--text-primary)]">Reject {titleCase(item?.assetType ?? '')}{(item?.quantity ?? 1) > 1 ? ` ×${item?.quantity}` : ''}</h2>
-          <p className="mt-0.5 text-sm text-[var(--text-secondary)]">{data.requester.name} will see the reason.</p>
-        </div>
-        <div className="space-y-4 px-6 py-5">
-          <label className="grid gap-1.5">
-            <span className="apex-label">Reason</span>
-            <select value={reason} onChange={(event) => setReason(event.target.value)} className="apex-input">
-              <option value="">Select…</option>
-              {Object.entries(data.reasons).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-            </select>
-          </label>
-          <label className="grid gap-1.5">
-            <span className="apex-label">Note{reason === 'OTHER' ? '' : ' (optional)'}</span>
-            <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} maxLength={500} className="apex-input resize-none" />
-          </label>
-          {error && <p role="alert" className="text-sm text-[var(--danger-text)]">{error}</p>}
-        </div>
-        <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
-          <button type="button" onClick={onClose} className={`${BLUE_OUTLINE} rounded-control`}>Cancel</button>
-          <button type="button" disabled={save.isPending} onClick={submit} className="apex-btn apex-btn-primary rounded-control disabled:opacity-50">{save.isPending ? 'Saving…' : 'Reject'}</button>
-        </div>
-      </div>
-    </div>
+    <Popup titleId="reject-extra-title" onClose={onClose} titleHint={`${data.requester.name} will see the reason.`}
+      title={<>Reject {titleCase(item?.assetType ?? '')}{(item?.quantity ?? 1) > 1 ? ` ×${item?.quantity}` : ''}</>}
+      footer={<>
+        <button type="button" onClick={onClose} className={`${BTN} ${OUTLINE}`}>Cancel</button>
+        <button type="button" disabled={save.isPending} onClick={submit} className={`${BTN} ${DANGER}`}>{save.isPending ? 'Saving…' : 'Reject'}</button>
+      </>}>
+      <label className="grid gap-1.5">
+        <span className={FIELD_LABEL}>Reason</span>
+        <Select value={reason} onChange={(event) => setReason(event.target.value)} className="w-full" triggerClassName={INPUT}>
+          <option value="">Select…</option>
+          {Object.entries(data.reasons).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+        </Select>
+      </label>
+      <label className="grid gap-1.5">
+        <span className={FIELD_LABEL}>Note{reason === 'OTHER' ? '' : ' (optional)'}</span>
+        <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} maxLength={500} className="apex-input w-full resize-none rounded-[12px] text-[14px]" />
+      </label>
+      {error && <p role="alert" className="text-[14px] text-[var(--danger-text)]">{error}</p>}
+    </Popup>
   );
 }
 
@@ -412,46 +487,39 @@ function DecisionDialog({ mode, ticketCode, data, onClose, onDone }: { mode: 'PA
     : [item.assetCode, titleCase(item.assetType)].filter(Boolean).join(' · ');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="asset-decision-title" className="apex-modal w-full max-w-[440px] rounded-panel">
-        <div className="border-b border-[var(--border-subtle)] px-6 py-4">
-          <h2 id="asset-decision-title" className="text-base font-semibold text-[var(--text-primary)]">{partial ? 'Partially approve' : 'Reject'} {ticketCode}</h2>
-          <p className="mt-0.5 text-sm text-[var(--text-secondary)]">{data.requester.name} will see the reason.</p>
-        </div>
-        <div className="space-y-4 px-6 py-5">
-          {partial && (
-            <fieldset>
-              <legend className="apex-label mb-2">Items you are giving</legend>
-              <div className="space-y-1.5">
-                {data.items.map((item, index) => (
-                  <label key={index} className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-primary)]">
-                    <input type="checkbox" checked={given[index]} onChange={() => setGiven((current) => current.map((value, i) => (i === index ? !value : value)))} className="h-4 w-4 shrink-0" />
-                    {label(item)}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          )}
-          <label className="grid gap-1.5">
-            <span className="apex-label">{partial ? 'Reason for the rest' : 'Reason'}</span>
-            <select value={reason} onChange={(event) => setReason(event.target.value)} className="apex-input">
-              <option value="">Select…</option>
-              {Object.entries(data.reasons).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-            </select>
-          </label>
-          <label className="grid gap-1.5">
-            <span className="apex-label">Note{reason === 'OTHER' ? '' : ' (optional)'}</span>
-            <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} maxLength={1000} className="apex-input resize-none" />
-          </label>
-          {error && <p role="alert" className="text-sm text-[var(--danger-text)]">{error}</p>}
-        </div>
-        <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
-          <button type="button" onClick={onClose} className={`${BLUE_OUTLINE} rounded-control`}>Cancel</button>
-          <button type="button" disabled={save.isPending} onClick={submit} className="apex-btn apex-btn-primary rounded-control disabled:opacity-50">
-            {save.isPending ? 'Saving…' : partial ? 'Approve ticked items' : 'Reject'}
-          </button>
-        </div>
-      </div>
-    </div>
+    <Popup titleId="asset-decision-title" onClose={onClose} titleHint={`${data.requester.name} will see the reason.`}
+      title={<>{partial ? 'Partially approve' : 'Reject'} {ticketCode}</>}
+      footer={<>
+        <button type="button" onClick={onClose} className={`${BTN} ${OUTLINE}`}>Cancel</button>
+        <button type="button" disabled={save.isPending} onClick={submit} className={`${BTN} ${partial ? PRIMARY : DANGER}`}>
+          {save.isPending ? 'Saving…' : partial ? 'Approve ticked items' : 'Reject'}
+        </button>
+      </>}>
+      {partial && (
+        <fieldset>
+          <legend className="mb-2 text-[12px] font-bold uppercase leading-4 tracking-[0.06em] text-[var(--text-secondary)]">Items you are giving</legend>
+          <div className="space-y-2">
+            {data.items.map((item, index) => (
+              <label key={index} className="flex cursor-pointer items-center gap-2 text-[14px] text-[var(--text-primary)]">
+                <input type="checkbox" checked={given[index]} onChange={() => setGiven((current) => current.map((value, i) => (i === index ? !value : value)))} className="h-[18px] w-[18px] shrink-0 accent-[var(--accent)]" />
+                <span className="min-w-0 [overflow-wrap:anywhere]">{label(item)}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <label className="grid gap-1.5">
+        <span className={FIELD_LABEL}>{partial ? 'Reason for the rest' : 'Reason'}</span>
+        <Select value={reason} onChange={(event) => setReason(event.target.value)} className="w-full" triggerClassName={INPUT}>
+          <option value="">Select…</option>
+          {Object.entries(data.reasons).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+        </Select>
+      </label>
+      <label className="grid gap-1.5">
+        <span className={FIELD_LABEL}>Note{reason === 'OTHER' ? '' : ' (optional)'}</span>
+        <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} maxLength={1000} className="apex-input w-full resize-none rounded-[12px] text-[14px]" />
+      </label>
+      {error && <p role="alert" className="text-[14px] text-[var(--danger-text)]">{error}</p>}
+    </Popup>
   );
 }

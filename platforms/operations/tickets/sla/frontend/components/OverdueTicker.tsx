@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { Clock, Ban } from 'lucide-react';
 import { computeClientTimingState, computeWorkBudget, dueCountdownText, getTimingColorClasses, workBudgetBadge } from '../../shared/ticket-timing';
 
 // ── TimingTicker ─────────────────────────────────────────────────────────────
@@ -36,10 +37,11 @@ export function TimingTicker({ ticket, showLabel = false, className = '' }: Timi
   // ticket keeps its frozen work budget; "blocked" only changes the state text.
   const badge = budget ? workBudgetBadge(ticket, now) : null;
   if (badge) {
-    const color = badge.tone === 'over' ? 'text-red-600' : badge.tone === 'running' ? 'text-green-600' : 'text-amber-600';
+    // Flat icons and DESIGN.md colours (Kanban redesign, 2026-11-25): red only when over.
+    const color = badge.tone === 'over' ? 'text-[#C25555] font-semibold' : badge.tone === 'running' ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]';
     return (
       <span className={`inline-flex items-center gap-1 text-xs font-medium ${color} ${className}`} title={badge.tooltip}>
-        <span>{badge.icon}</span>
+        <Clock size={14} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
         <span>{badge.text}</span>
       </span>
     );
@@ -50,17 +52,14 @@ export function TimingTicker({ ticket, showLabel = false, className = '' }: Timi
   // Blocked state — amber pill, no timer
   if (state.phase === 'blocked') {
     return (
-      <span className={`inline-flex items-center gap-1 text-xs font-bold text-amber-700 dark:text-amber-400 ${className}`}>
-        <span>🚫</span>
+      <span className={`inline-flex items-center gap-1 text-xs font-semibold text-[#8F2F2F] ${className}`}>
+        <Ban size={14} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
         <span>Blocked</span>
       </span>
     );
   }
 
   const colors = getTimingColorClasses(state.overdueSeverity);
-  const icon = state.isOverdue
-    ? (state.overdueSeverity === 'red' ? '🔥' : '⏱')
-    : '⏳';
 
   // Prefer the backend's own label (e.g. "Due date", "Execution SLA", "Review SLA") —
   // it correctly distinguishes "counting down to the due date" from "counting down an
@@ -81,7 +80,7 @@ export function TimingTicker({ ticket, showLabel = false, className = '' }: Timi
       className={`inline-flex items-center gap-1 text-xs font-medium ${colors.text} ${className}`}
       title="Time until the due time. It keeps running during breaks; add an estimate to track work time left."
     >
-      <span>{icon}</span>
+      <Clock size={14} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
       <span>{phaseLabel}{showLabel ? state.countdownLabel : dueCountdownText(state)}</span>
     </span>
   );

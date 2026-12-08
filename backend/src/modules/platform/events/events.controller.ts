@@ -7,6 +7,7 @@ import { AccessPolicyService } from '../../../common/services/access-policy.serv
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
+import { createdFilterRanges } from '../../../common/services/ticket-access.service';
 
 const ACTION_DESCRIPTIONS: Record<string, string> = {
   TICKET_CREATED: 'created a ticket',
@@ -226,6 +227,12 @@ export class EventsController {
       where.timestamp = {};
       if (query.from && !Number.isNaN(new Date(query.from).getTime())) where.timestamp.gte = new Date(query.from);
       if (query.to && !Number.isNaN(new Date(query.to).getTime())) where.timestamp.lte = new Date(query.to);
+    }
+    // Several date ranges (owner, 2026-11-26): e.g. 1–10 and 15–20 Nov, leaving 11–14 out.
+    // Same rule as the tickets list: each end is a whole company day.
+    const dateRanges = createdFilterRanges(query.ranges);
+    if (dateRanges.length) {
+      where.AND = [...(where.AND ?? []), { OR: dateRanges.map((range) => ({ timestamp: range })) }];
     }
 
     const viewDept = viewDepartmentOf(user);

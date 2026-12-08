@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { BackButton } from '@apex/shared-ui';
 
 export default function TermsScreen() {
   return (
@@ -37,7 +38,7 @@ export default function TermsScreen() {
         </div>
 
         <div className="mt-8 text-center text-sm text-gray-400 flex items-center justify-center gap-4">
-          <Link href="/login" className="text-blue-600 hover:underline">← Back to Login</Link>
+          <BackButton to="sign in" href="/login" />
           <span>·</span>
           <Link href="/privacy" className="text-blue-600 hover:underline">Privacy Policy</Link>
         </div>

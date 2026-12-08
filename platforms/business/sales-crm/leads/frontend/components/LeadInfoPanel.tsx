@@ -3,6 +3,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { Lead, LeadStage, Activity, Role, classifyCrmError } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { SearchableSelect, Select } from "@apex/shared-ui";
 import ActivityModal from "./ActivityModal";
 import CallActionModal, { CallData } from "./CallActionModal";
 import { Phone, Mail, MoreHorizontal, Activity as ActivityIcon, Edit3, PhoneCall, MessageSquare } from "lucide-react";
@@ -320,14 +321,15 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
             <div className={styles["lead-field-grid"]}>
               <div className={styles["lead-field-row"]}>
                 <span className={styles["lead-field-label"]}>Stage</span>
-                <select
-                  className={`${ui["ui-select"]} ui-select-sm ${styles["lead-flex-1"]}`}
+                <Select
+                  className={`min-w-0 ${styles["lead-flex-1"]}`}
+                  triggerClassName={`${ui["ui-select"]} ui-select-sm max-md:min-h-[44px]`}
                   disabled={!canChangeStage}
                   value={editLead.leadStage}
                   onChange={e => handleStageChangeClick(e.target.value as LeadStage)}
                 >
                   {STAGE_OPTIONS.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
-                </select>
+                </Select>
               </div>
 
               <div className={styles["lead-field-row"]}>
@@ -397,10 +399,10 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
               <div className={styles["lead-field-row"]}>
                 <span className={styles["lead-field-label"]}>Owner</span>
                 {isEditingPrimary && canChangeOwner ? (
-                  <select aria-label="Lead owner" className={`${ui["ui-select"]} ui-select-sm ${styles["lead-flex-1"]}`} value={editLead.leadOwner} onChange={e => setEditLead({...editLead, leadOwner: e.target.value})}>
+                  <SearchableSelect aria-label="Lead owner" className={`min-w-0 ${styles["lead-flex-1"]}`} triggerClassName={`${ui["ui-select"]} ui-select-sm`} value={editLead.leadOwner} onChange={e => setEditLead({...editLead, leadOwner: e.target.value})}>
                     {!ownerDirectory.some(u => u.id === editLead.leadOwner) && <option value={editLead.leadOwner}>{ownerName(editLead.leadOwner)}</option>}
                     {ownerDirectory.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-                  </select>
+                  </SearchableSelect>
                 ) : (
                   <span className={styles["lead-field-value"]}>{ownerName(editLead.leadOwner)}</span>
                 )}
@@ -517,7 +519,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
                 </div>
                 <div className={styles["lead-field-row"]}>
                   <span className={styles["lead-field-label"]}>Priority</span>
-                  {isEditingSecondary ? <select className={`${ui["ui-select"]} ${styles["lead-field-edit-sm"]}`} value={editLead.priority} onChange={e => setEditLead({...editLead, priority: e.target.value as "High" | "Medium" | "Low"})}><option>High</option><option>Medium</option><option>Low</option></select> : <span className={styles["lead-field-value"]}>{editLead.priority}</span>}
+                  {isEditingSecondary ? <Select className="w-full" triggerClassName={`${ui["ui-select"]} ${styles["lead-field-edit-sm"]} max-md:min-h-[44px]`} value={editLead.priority} onChange={e => setEditLead({...editLead, priority: e.target.value as "High" | "Medium" | "Low"})}><option>High</option><option>Medium</option><option>Low</option></Select> : <span className={styles["lead-field-value"]}>{editLead.priority}</span>}
                 </div>
                 <div className={styles["lead-field-row"]}>
                   <span className={styles["lead-field-label"]}>Qualification Result</span>

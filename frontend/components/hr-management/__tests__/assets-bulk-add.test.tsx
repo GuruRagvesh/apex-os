@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@apex/shared-auth';
 import { AssetFormDialog } from '../assets/assets-dialogs';
+import { chooseOption } from '../../../__tests__/helpers/select-helpers';
 import type { AssetsRegisterData, RegisterAssetRow } from '../assets/assets-types';
 
 // jsdom has no ResizeObserver.
@@ -27,7 +28,7 @@ beforeEach(() => {
 });
 
 const fillBasics = () => {
-  fireEvent.change(field(/^Type/), { target: { value: 't-mon' } });
+  chooseOption('Type', 'MONITOR (M-)');
   fireEvent.change(field(/^Brand/), { target: { value: 'Acme' } });
   fireEvent.change(field(/^Model/), { target: { value: 'View 24' } });
 };

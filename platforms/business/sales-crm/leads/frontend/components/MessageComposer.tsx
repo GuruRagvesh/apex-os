@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { MessageSquare, Info } from "lucide-react";
 import { classifyCrmError, type CrmError } from "@apex/sales-crm-shared";
@@ -379,11 +380,11 @@ export default function MessageComposer({ leadId, leadName, onClose, onLogged }:
                     <div key={i} className={styles.recipientRow}>
                       <div className={ui["ui-form-group"]}>
                         <label className={ui["ui-label"]} htmlFor={id(`rtype-${i}`)}>Recipient {i + 1} type</label>
-                        <select id={id(`rtype-${i}`)} className={ui["ui-select"]} value={r.type} onChange={(e) => setRecipients((all) => all.map((x, j) => (j === i ? { ...x, type: e.target.value as SalesCrmTeamsRecipient["type"] } : x)))}>
+                        <Select id={id(`rtype-${i}`)} className="w-full" triggerClassName={ui["ui-select"]} value={r.type} onChange={(e) => setRecipients((all) => all.map((x, j) => (j === i ? { ...x, type: e.target.value as SalesCrmTeamsRecipient["type"] } : x)))}>
                           <option value="user">User</option>
                           <option value="team">Team</option>
                           <option value="department">Department</option>
-                        </select>
+                        </Select>
                       </div>
                       <div className={ui["ui-form-group"]}>
                         <label className={ui["ui-label"]} htmlFor={id(`rid-${i}`)}>Recipient {i + 1} Apex id</label>
@@ -399,12 +400,12 @@ export default function MessageComposer({ leadId, leadName, onClose, onLogged }:
               ) : (
                 <div className={ui["ui-form-group"]}>
                   <label className={ui["ui-label"]} htmlFor={id("dest")}>{channel === "email" ? "Lead email" : "WhatsApp number"}</label>
-                  <select id={id("dest")} className={ui["ui-select"]} value={destinationRef} onChange={(e) => setDestinationChoice(e.target.value)}>
+                  <Select id={id("dest")} className="w-full" triggerClassName={ui["ui-select"]} value={destinationRef} onChange={(e) => setDestinationChoice(e.target.value)}>
                     {destinations.length === 0 && <option value="">No destination available</option>}
                     {destinations.map((d) => (
                       <option key={d.ref} value={d.ref} disabled={!d.valid}>{d.label}{d.masked ? ` — ${d.masked}` : ""}{d.valid ? "" : " (not valid)"}</option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               )}
             </section>

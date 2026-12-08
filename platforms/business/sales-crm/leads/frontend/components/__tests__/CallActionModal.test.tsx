@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import CallActionModal from "../CallActionModal";
 import { makeLead, serverError } from "../../__tests__/test-utils";
+import { chooseOption, optionLabels } from "@apex/shared-ui/testing/select-helpers";
 
 function setup(onLogCall = jest.fn(async () => undefined), lead = makeLead()) {
   const onClose = jest.fn();
@@ -18,8 +19,8 @@ describe("CallActionModal", () => {
 
   it("offers the primary and alternate numbers and needs notes before it can save", () => {
     setup(jest.fn(), makeLead({ alternateNumber: "+919000000002" }));
-    const phone = screen.getByLabelText("Phone Number Used") as HTMLSelectElement;
-    expect([...phone.options].map((o) => o.value)).toEqual(["+919000000001", "+919000000002"]);
+    const phone = screen.getByLabelText("Phone Number Used");
+    expect(optionLabels(phone)).toEqual(["+919000000001 (Primary)", "+919000000002 (Alternate)"]);
     expect(screen.getByRole("button", { name: "Save Call Log" })).toBeDisabled();
     fillNotes();
     expect(screen.getByRole("button", { name: "Save Call Log" })).toBeEnabled();
@@ -37,7 +38,7 @@ describe("CallActionModal", () => {
 
   it("sends the outcome, duration, notes and follow-up with a key, then closes", async () => {
     const { onLogCall, onClose } = setup();
-    fireEvent.change(screen.getByLabelText("Call Outcome"), { target: { value: "Callback requested" } });
+    chooseOption(screen.getByLabelText("Call Outcome"), "Callback requested");
     fireEvent.change(screen.getByLabelText("Duration (Minutes)"), { target: { value: "7" } });
     fillNotes("Wants a callback");
     fireEvent.change(screen.getByLabelText(/Follow-up Date/), { target: { value: "2099-01-01" } });

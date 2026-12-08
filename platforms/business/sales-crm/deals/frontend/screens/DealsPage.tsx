@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -80,24 +81,24 @@ function DealsContent({ userId }: { userId: string }) {
           </div>
           <div>
             <label className={ui["ui-label"]} htmlFor="deal-filter-stage">Stage</label>
-            <select id="deal-filter-stage" className={ui["ui-select"]} value={stage} onChange={(e) => setStage(e.target.value)}>
+            <Select id="deal-filter-stage" className="w-full" triggerClassName={`${ui["ui-select"]} max-lg:min-h-[44px]`} value={stage} onChange={(e) => setStage(e.target.value)}>
               <option value="">All stages</option>
               {DEAL_STAGES.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
+            </Select>
           </div>
           <div>
             <label className={ui["ui-label"]} htmlFor="deal-filter-payment">Payment</label>
-            <select id="deal-filter-payment" className={ui["ui-select"]} value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value)}>
+            <Select id="deal-filter-payment" className="w-full" triggerClassName={`${ui["ui-select"]} max-lg:min-h-[44px]`} value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value)}>
               <option value="">All payments</option>
               {DEAL_PAYMENT_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
+            </Select>
           </div>
           <div>
             <label className={ui["ui-label"]} htmlFor="deal-filter-status">Status</label>
-            <select id="deal-filter-status" className={ui["ui-select"]} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <Select id="deal-filter-status" className="w-full" triggerClassName={`${ui["ui-select"]} max-lg:min-h-[44px]`} value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">Any status</option>
               {DEAL_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
+            </Select>
           </div>
         </div>
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle, AlertCircle, CalendarClock, Pencil, Trash2 } from "lucide-react";
@@ -116,11 +117,11 @@ function AddFollowupDialog({ lead, onClose, onSaved }: { lead: Lead; onClose: ()
         </div>
         <div className={ui["ui-form-group"]} style={{ marginBottom: 0 }}>
           <label className={ui["ui-label"]} htmlFor="followup-type">Follow-up type</label>
-          <select id="followup-type" className={ui["ui-select"]} value={type} onChange={(e) => setType(e.target.value)} disabled={saving}>
+          <Select id="followup-type" className="w-full" triggerClassName={ui["ui-select"]} value={type} onChange={(e) => setType(e.target.value)} disabled={saving}>
             <option value="Email">Email</option>
             <option value="Call">Call</option>
             <option value="Meeting">Meeting</option>
-          </select>
+          </Select>
         </div>
       </div>
       <div className={ui["ui-form-group"]}>

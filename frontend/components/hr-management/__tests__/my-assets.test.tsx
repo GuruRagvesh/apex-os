@@ -5,6 +5,7 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn() }, unwrap: (p: unknown) => p }));
 jest.mock('@apex/core-identity', () => ({ useAuthStore: () => ({ user: null, hasHydrated: false }) }));
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { chooseOption, selectedLabel } from '@/__tests__/helpers/select-helpers';
 import { IN_REPAIR_NOTE, initialMyAssetsTab, MyAssetsView, NO_FORM_NOTE, SIGN_NOTE, ticketBody, toMyReqs, trackerSteps, typeName, type MyAssetsData, type MyReq } from '../assets/my-assets';
 
 const DATA: MyAssetsData = {
@@ -69,7 +70,8 @@ describe('My assets page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Changing teams' }));
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Give to'), { target: { value: 'u-9' } });
+    chooseOption('Give to', 'Person One · Sales');
+    expect(selectedLabel('Give to')).toBe('Person One · Sales');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByText('Person One · Sales')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));

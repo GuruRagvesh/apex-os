@@ -10,6 +10,7 @@ import { BusinessCalendarService } from '../attendance/calendar/business-calenda
 import { OperationalHierarchyScopeService } from '../../../common/services/operational-hierarchy-scope.service';
 import { MyAttendanceV2Service } from '../attendance/v2/my-attendance-v2.service';
 import type { MyAttendanceDayV2 } from '../attendance/v2/my-attendance-v2.contract';
+import { HALF_DAY_REQUIRED_MINUTES } from '../attendance/evaluation/refined-attendance-policy';
 import { viewDepartmentOf } from '../../../common/services/view-scope';
 
 const LEADER_ROLES = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
@@ -605,7 +606,12 @@ export class TeamInsightsService {
         userId: { in: userIds },
         date: { gte: databaseDay(scheduledDates[0]), lte: databaseDay(scheduledDates[scheduledDates.length - 1]) },
       },
-      select: { userId: true, date: true, status: true, evaluationState: true, exceptionFlags: true, lateMinutes: true, calculationReason: true },
+      select: {
+        userId: true, date: true, status: true, evaluationState: true,
+        exceptionFlags: true, lateMinutes: true, calculationReason: true,
+        lastRegularizationId: true, leaveRequestId: true,
+        punchInAt: true, punchOutAt: true,
+      },
     });
     const applicable = rows.filter((row) => {
       const date = isoDay(row.date);
@@ -620,11 +626,30 @@ export class TeamInsightsService {
     // advertised as verified present/half-day/absent/leave.
     const resolved = applicable.filter((row) => row.evaluationState !== 'NEEDS_REVIEW');
     const presentDays = resolved.filter((row) => attendedStatuses.has(row.status)).length;
+    // Half day = approved half-day leave or the policy half day (5 hours or
+    // less, punch-in at/after 1:00 PM, punch-out at/before 4:00 PM).
     const halfDays = resolved.filter((row) => row.status === 'HALF_DAY').length;
     const lateDays = resolved.filter((row) => row.status === 'LATE' || row.status === 'LATE_EXEMPTED' || row.lateMinutes > 0).length;
-    const lessWorkingHoursDays = resolved.filter((row) => (row.exceptionFlags ?? []).some((flag) =>
-      flag === 'INSUFFICIENT_PRESENCE_SPAN' || flag === 'INSUFFICIENT_EFFECTIVE_WORK',
-    ) || row.calculationReason === 'REFINED_SHORT_DAY').length;
+    const lessWorkingHoursDays = resolved.filter((row) => {
+      const flags = row.exceptionFlags ?? [];
+      // Less working hours follows the policy for the kind of day: a half day
+      // is short only when it misses the half-day requirement; a full day when
+      // it is under the full-day span. A regularized day is judged on its
+      // corrected times (the evaluator re-ran with them). Leave/absent: no hours.
+      if (row.status === 'HALF_DAY') {
+        // A half day is complete at 4.5 hours (first or second half); fewer
+        // hours is a half day with short working hours.
+        if (flags.includes('HALF_DAY_INSUFFICIENT_PRESENCE')) return true;
+        const span = row.punchInAt && row.punchOutAt
+          ? Math.floor((row.punchOutAt.getTime() - row.punchInAt.getTime()) / 60_000)
+          : null;
+        return span !== null && span < HALF_DAY_REQUIRED_MINUTES;
+      }
+      if (!fullDayPresentStatuses.has(row.status)) return false;
+      return flags.some((flag) =>
+        flag === 'INSUFFICIENT_PRESENCE_SPAN' || flag === 'INSUFFICIENT_EFFECTIVE_WORK',
+      ) || row.calculationReason === 'REFINED_SHORT_DAY';
+    }).length;
     const absentDays = resolved.filter((row) => row.status === 'ABSENT').length;
     const leaveDays = resolved.filter((row) => row.status === 'LEAVE' || row.status === 'LWP').length;
     const unresolvedDays = applicable.filter((row) => row.evaluationState === 'NEEDS_REVIEW').length;
@@ -634,7 +659,7 @@ export class TeamInsightsService {
     // uses only verified attendance outcomes; completeness reports how much of
     // the scheduled population is trustworthy enough to analyse.
     const resolvedPresent = resolved.filter((row) => fullDayPresentStatuses.has(row.status)).length;
-    const resolvedHalfDays = resolved.filter((row) => row.status === 'HALF_DAY').length;
+    const resolvedHalfDays = halfDays;
     // Every employment-eligible company working day stays in the denominator:
     // absence, leave, half-day and missing data do not silently disappear.
     const coverageRate = expectedEmployeeDays ? Math.round(((uniqueEvaluated - unresolvedDays) / expectedEmployeeDays) * 1000) / 10 : null;
@@ -817,6 +842,14 @@ export class TeamInsightsService {
         // break-excluded worked minutes so calendar averages do not silently
         // change meaning between the owner and a manager viewing that person.
         presenceMinutes: canonical?.presenceMinutes ?? (sessionIntervals.length ? derivedPresenceMinutes : null),
+        // The policy requirement this day was judged against (full day 9 h, or
+        // the half-day requirement) and the evaluator's raw flags, so a manager
+        // viewing this person sees the same "Less working hours" as the owner.
+        requiredMinutes: canonical?.requiredMinutes ?? null,
+        sourceFlags: canonical?.sourceFlags ?? row?.exceptionFlags ?? [],
+        // True for approved half-day leave and for the policy half day alike.
+        approvedHalfDay: canonical?.outcome === 'HALF_DAY',
+        reason: canonical?.reason ?? row?.calculationReason ?? null,
         workingMinutes: canonical?.workedMinutes ?? (sessionIntervals.length ? derivedWorkingMinutes : row?.workedMinutes ?? null),
         productiveMinutes: unionMinutes([...ticketIntervals, ...meetingIntervals]),
         meetingMinutes: unionMinutes(meetingIntervals),

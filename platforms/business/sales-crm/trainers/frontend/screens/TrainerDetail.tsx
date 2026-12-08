@@ -1,10 +1,11 @@
 "use client";
 
+import { BackButton } from "@apex/shared-ui";
 import { useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ExternalLink, Mail, MapPin, Pencil, Phone, Plus } from "lucide-react";
+import { ExternalLink, Mail, MapPin, Pencil, Phone, Plus } from "lucide-react";
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, NotFoundPanel, classifyCrmError, useAuth, type TrainerDetail as TrainerDetailData } from "@apex/sales-crm-shared";
 import { salesCrmTrainersApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate, formatDateTime, initialsOf, personName } from "@apex/sales-crm-shared/lib/crm-format";
@@ -81,7 +82,7 @@ function TrainerDetailContent({ userId, id }: { userId: string; id: string }) {
 
   if (!canView) return <div className={styles["trainers-page"]}><ForbiddenPanel title="Trainers are not part of your Sales CRM access" message="Ask your manager or an administrator if you need to see trainer profiles." /></div>;
 
-  const back = <Link className={styles["trainers-back-link"]} href="/sales-crm/trainers"><ArrowLeft size={14} aria-hidden="true" /> Back to trainers</Link>;
+  const back = <BackButton to="trainers" href="/sales-crm/trainers" />;
   if (query.isPending) return <div className={styles["trainers-page"]}>{back}<LoadingSkeleton rows={8} label="Loading trainer" /></div>;
   if (query.isError) {
     const failure = classifyCrmError(query.error);
