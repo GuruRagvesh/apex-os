@@ -297,6 +297,42 @@ describe('requests and movements', () => {
     expect(by.get('AR-R1')).toMatchObject({ kindLabel: 'Repair or damage', next: 'decide' });
     expect(d.counts.waiting).toBe(2);
   });
+  it('the Form button per row: open the linked form, send one when it fits, or say why not', () => {
+    const base = { employeeId: 'p1', employeeName: 'Asha', department: null, items: 'Laptop', reason: 'x', raisedOn: '2026-12-01', ticketId: 't' };
+    const ok = { status: 'ACCEPTED', decision: 'ACCEPTED' };
+    const d = computeRequests(WORLD, {
+      can: CAN,
+      filters: {},
+      requests: [
+        { ...base, ...ok, id: 'f1', code: 'AR-F1', kind: 'ASSET_REQUEST', formPurposes: ['ASSIGN'], linkedForm: { id: 'form-1', code: 'AF-7', status: 'SENT' } },
+        { ...base, ...ok, id: 'f2', code: 'AR-F2', kind: 'ASSET_REQUEST', formPurposes: ['ASSIGN'] },
+        { ...base, ...ok, id: 'f3', code: 'AR-F3', kind: 'ASSET_REPLACEMENT', formPurposes: ['ASSIGN', 'HANDOVER'] },
+        { ...base, ...ok, id: 'f4', code: 'AR-F4', kind: 'GIVE_TO_COLLEAGUE', formPurposes: [] },
+        { ...base, id: 'f5', code: 'AR-F5', kind: 'ASSET_REQUEST', status: 'SUBMITTED', decision: null, formPurposes: ['ASSIGN'], waitingForManager: 'Mira Testname' },
+        { ...base, id: 'f6', code: 'AR-F6', kind: 'ASSET_REQUEST', status: 'SUBMITTED', decision: null, formPurposes: ['ASSIGN'] },
+        { ...base, id: 'f7', code: 'AR-F7', kind: 'ASSET_REQUEST', status: 'REJECTED', decision: 'REJECTED', formPurposes: ['ASSIGN'] },
+        { ...base, id: 'f8', code: 'AR-F8', kind: 'ASSET_REQUEST', status: 'CANCELLED', decision: null, cancelledOn: '2026-12-02', formPurposes: ['ASSIGN'] },
+        { ...base, id: 'f9', code: 'AR-F9', kind: 'ASSET_REQUEST', status: 'APPROVED', decision: 'APPROVED', ticketId: null },
+        { ...base, ...ok, id: 'f10', code: 'AR-F10', kind: 'ASSET_REQUEST', employeeId: null, formPurposes: ['ASSIGN'] },
+        { ...base, ...ok, id: 'f11', code: 'AR-F11', kind: 'ASSET_REQUEST', status: 'COMPLETED', formPurposes: ['ASSIGN'] },
+        { ...base, id: 'f12', code: 'AR-F12', kind: 'ASSET_REQUEST', status: 'SUBMITTED', decision: null, formPurposes: ['ASSIGN'], waitingForManager: 'Not recorded' },
+      ],
+      forms: [],
+    });
+    const form = new Map(d.requests.map((r) => [r.code, r.form]));
+    expect(form.get('AR-F1')).toEqual({ kind: 'open', id: 'form-1', code: 'AF-7', status: 'SENT' });
+    expect(form.get('AR-F2')).toEqual({ kind: 'send', purposes: ['ASSIGN'] });
+    expect(form.get('AR-F3')).toEqual({ kind: 'send', purposes: ['ASSIGN', 'HANDOVER'] });
+    expect(form.get('AR-F4')).toEqual({ kind: 'none', why: 'No asset form for Give to a colleague: Handed over moves the item' });
+    expect(form.get('AR-F5')).toEqual({ kind: 'none', why: 'Waiting for Mira Testname (manager) first' });
+    expect(form.get('AR-F6')).toEqual({ kind: 'none', why: 'Approve the request first' });
+    expect(form.get('AR-F7')).toEqual({ kind: 'none', why: 'Not approved: no form' });
+    expect(form.get('AR-F8')).toEqual({ kind: 'none', why: 'Cancelled: no form' });
+    expect(form.get('AR-F9')).toEqual({ kind: 'none', why: 'Old Inventory request: use + New asset forms' });
+    expect(form.get('AR-F10')).toEqual({ kind: 'none', why: 'The employee is not an active Apex user' });
+    expect(form.get('AR-F11')).toEqual({ kind: 'none', why: 'Request complete' });
+    expect(form.get('AR-F12')).toEqual({ kind: 'none', why: 'Waiting for the manager first' });
+  });
   it('department filter on requests', () => {
     const d2 = computeRequests(WORLD, { can: CAN, filters: { departmentId: 'd2' }, requests: [{ id: 'q1', code: 'AR-1', kind: 'NEW', employeeId: 'p1', employeeName: 'Asha', department: null, items: 'Laptop', reason: 'x', raisedOn: '2026-11-28', status: 'SUBMITTED', decision: null, ticketId: 't1' }], forms: [] });
     expect(d2.requests).toHaveLength(0);

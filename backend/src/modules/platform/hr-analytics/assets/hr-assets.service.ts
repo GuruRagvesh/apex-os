@@ -4,7 +4,7 @@ import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { matchAllocationUser } from '../../../operations/assets/asset-allocation-user-match';
 import { ASSET_CONDITIONS, ASSET_ENTITIES, cleanSpecs } from '../../../operations/assets/asset-register-fields';
-import { KIND_OF_REQUEST_TYPE, managerWaiting } from '../../../operations/assets/asset-ticket-rules';
+import { formPurposesFor, KIND_OF_REQUEST_TYPE, managerWaiting } from '../../../operations/assets/asset-ticket-rules';
 import { HrAccessService } from '../hr-access.service';
 import { HrScopeService, type HrScope } from '../hr-scope.service';
 import { addMonths } from '../people/hr-people.compute';
@@ -132,6 +132,21 @@ export class HrAssetsService {
       }),
     ]);
     const users = world.people.map((p) => ({ id: p.id, name: p.name }));
+    // The form sent for each request (asset_forms.assetRequestId): the newest open one, else the newest not cancelled.
+    const requestIds = requests.map((r: any) => r.id);
+    const linked = requestIds.length
+      ? await this.prisma.assetForm.findMany({
+          where: { assetRequestId: { in: requestIds }, status: { not: 'CANCELLED' } },
+          select: { id: true, formCode: true, status: true, assetRequestId: true, sentAt: true },
+          orderBy: { sentAt: 'desc' },
+        })
+      : [];
+    const formOf = new Map<string, { id: string; code: string; status: string }>();
+    for (const f of linked as any[]) {
+      const have = formOf.get(f.assetRequestId);
+      const open = ACTIVE_FORM_STATUSES.includes(f.status);
+      if (!have || (open && !ACTIVE_FORM_STATUSES.includes(have.status))) formOf.set(f.assetRequestId, { id: f.id, code: f.formCode, status: f.status });
+    }
     // Give to a colleague: the colleague's name from any account; null ("Not recorded") when gone.
     const transferIds = [...new Set(requests.map((r: any) => r.transferToUserId).filter((x: unknown): x is string => typeof x === 'string' && x.length > 0))];
     const colleagues = transferIds.length ? await this.prisma.user.findMany({ where: { id: { in: transferIds } }, select: { id: true, name: true } }) : [];
@@ -161,6 +176,8 @@ export class HrAssetsService {
         cancelReason: text(r.cancelReason),
         photos: r._count?.attachments ?? 0,
         waitingForManager: managerWaiting(KIND_OF_REQUEST_TYPE[r.requestType], r) ? text(r.managerName) ?? 'Not recorded' : null,
+        formPurposes: r.ticketId ? formPurposesFor(KIND_OF_REQUEST_TYPE[r.requestType]) : [],
+        linkedForm: formOf.get(r.id) ?? null,
       };
     });
     const formRows: FormIn[] = forms.map((f: any) => ({ id: f.id, code: f.formCode, purpose: f.purpose, status: f.status, recipient: f.recipientName, sentOn: this.dateOf(f.sentAt), items: f._count.items }));

@@ -28,10 +28,12 @@ import type {
   AssetStory,
   AssetsTabData,
   AttentionRow,
+  FormPurpose,
   MonthAmount,
   PersonRef,
   RegisterAssetRow,
   RegisterPersonRow,
+  RequestForm,
 } from './hr-assets.types';
 
 export const GONE_STATUSES: readonly string[] = LEFT_COMPANY_STATUSES;
@@ -712,6 +714,30 @@ export interface RequestIn {
   photos?: number;
   /** Manager step (Block 7 item 8): the manager it waits for ("Not recorded" when unnamed); null when not waiting. */
   waitingForManager?: string | null;
+  /** The asset forms that fit this kind (formPurposesFor on the server); [] when none do. */
+  formPurposes?: FormPurpose[];
+  /** The form sent for this request (asset_forms.assetRequestId): the newest open one, else the newest not cancelled. */
+  linkedForm?: { id: string; code: string; status: string } | null;
+}
+
+/**
+ * The Form button on a request row: open the form already sent for it, send one when the
+ * request is at a stage where a form fits, or say why not. Exported for the tests.
+ */
+export function requestForm(r: Pick<RequestIn, 'kind' | 'status' | 'decision' | 'ticketId' | 'employeeId' | 'cancelledOn' | 'waitingForManager' | 'formPurposes' | 'linkedForm'>): RequestForm {
+  if (r.linkedForm) return { kind: 'open', ...r.linkedForm };
+  const status = r.status.toUpperCase();
+  const none = (why: string): RequestForm => ({ kind: 'none', why });
+  if (r.cancelledOn || status === 'CANCELLED') return none('Cancelled: no form');
+  if (!r.ticketId) return none('Old Inventory request: use + New asset forms');
+  if (r.waitingForManager) return none(r.waitingForManager === 'Not recorded' ? 'Waiting for the manager first' : `Waiting for ${r.waitingForManager} (manager) first`);
+  if ((r.decision ?? '').toUpperCase() === 'REJECTED' || status === 'REJECTED') return none('Not approved: no form');
+  if (!r.decision) return none('Approve the request first');
+  const purposes = r.formPurposes ?? [];
+  if (!purposes.length) return none(`No asset form for ${requestKindLabel(r.kind)}${HANDS_OVER.has(r.kind.toUpperCase()) ? ': Handed over moves the item' : ''}`);
+  if (CLOSED_REQUEST.includes(status)) return none('Request complete');
+  if (!r.employeeId) return none('The employee is not an active Apex user');
+  return { kind: 'send', purposes };
 }
 
 export interface FormIn {
@@ -784,6 +810,7 @@ export function computeRequests(world: AssetWorld, input: { requests: RequestIn[
         cancelReason: r.cancelReason ?? null,
         photos: r.photos ?? 0,
         waitingForManager: r.waitingForManager ?? null,
+        form: requestForm(r),
         person: { id: p?.id ?? null, name: p?.name ?? r.employeeName, department: p?.departmentName ?? r.department },
         items: r.items,
         reason: r.reason,

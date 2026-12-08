@@ -69,6 +69,27 @@ export function planManagerDecision(body: any): { decision: ManagerDecision; not
   return { decision, note: raw || null };
 }
 
+/** An admin deciding for the manager: the reason is required (at most this many characters). */
+export const ON_BEHALF_REASON_MAX = 500;
+
+/**
+ * Admins (ADMIN, SUPER_ADMIN) may decide the manager step on the manager's behalf, with a
+ * required reason (owner's default rule, 8 Dec 2026, to be confirmed). HR without an admin
+ * role may not. Returns the trimmed reason; 400 when missing, blank or too long.
+ */
+export function planOnBehalfReason(body: any, managerName: string): string {
+  const raw = typeof body?.reason === 'string' ? body.reason.trim() : '';
+  if (!raw) throw new BadRequestException(`Give the reason for deciding on behalf of ${managerName}.`);
+  if (raw.length > ON_BEHALF_REASON_MAX) throw new BadRequestException(`The reason can be at most ${ON_BEHALF_REASON_MAX} characters.`);
+  return raw;
+}
+
+/** What managerNote says when an admin decided for the manager (no schema change: the note carries it). */
+export function onBehalfNote(decision: ManagerDecision, actorName: string, managerName: string, reason: string, note: string | null): string {
+  const verb = decision === 'APPROVED' ? 'Approved' : 'Not approved';
+  return `${verb} by ${actorName} on behalf of manager ${managerName}. Reason: ${reason}${note ? `. Note: ${note}` : ''}`;
+}
+
 /** Kinds where HR hands something over after approving: Mark ready, then Handed over. */
 export const handsOver = (kind: AssetTicketKind | undefined) => kind === 'NEW' || kind === 'REPLACE' || kind === 'TRANSFER';
 

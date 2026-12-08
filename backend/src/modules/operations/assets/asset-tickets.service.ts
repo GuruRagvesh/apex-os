@@ -7,7 +7,7 @@ import { AssetMailService } from './asset-mail.service';
 import { hasLeftCompany } from './asset-states';
 import {
   ASSET_TICKET_TEXT_MAX, assetTicketStages, AssetTicketItem, AssetTicketKind, DECISION_REASONS, describeItem, extraWaiting, formPurposesFor, handsOver, hasManagerStep, HeldAsset, KIND_LABEL, KIND_OF_REQUEST_TYPE,
-  managerWaiting, NO_MANAGER_REMARK, planAssetTicket, planDecision, planManagerDecision, REQUEST_TYPE_OF, RETURN_REASON_LABEL, Stage,
+  managerWaiting, NO_MANAGER_REMARK, onBehalfNote, planAssetTicket, planDecision, planManagerDecision, planOnBehalfReason, REQUEST_TYPE_OF, RETURN_REASON_LABEL, Stage,
 } from './asset-ticket-rules';
 import { dateColumn } from './asset-status-actions';
 import { loadFreeAssets, loadIssueNeeds } from './asset-ticket-picks';
@@ -289,54 +289,78 @@ export class AssetTicketsService {
 
   /**
    * The manager approves or does not approve a New item, Replacement or Give to a colleague
-   * request before HR (owner's rule, Block 7 item 8). Only the manager stored on the request
-   * (managerId, set at submit from the reporting hierarchy) may call this: 403 for anyone else,
-   * HR and admins included. Only while it waits for them: 409 once decided, cancelled or closed.
+   * request before HR (owner's rule, Block 7 item 8). The manager stored on the request
+   * (managerId, set at submit from the reporting hierarchy) decides. An admin (ADMIN or
+   * SUPER_ADMIN) may decide ON BEHALF of that manager with a required reason (owner's default
+   * rule, 8 Dec 2026, to be confirmed): managerName stays the manager's, managerNote records
+   * "Approved by X on behalf of manager Y. Reason: ...", and the audit event carries
+   * onBehalfOfManagerId / onBehalfOfManagerName / reason. HR without an admin role cannot skip
+   * the step: 403 for anyone else. Only while it waits: 409 once decided, cancelled or closed.
    * Not approved ends the request (status REJECTED) and closes the ticket the way HR's
    * rejection does; approved hands it to HR. Logged in the ticket history and the asset audit.
    */
   async managerDecision(user: any, requestId: string, body: any) {
     const request = await this.prisma.assetRequest.findUnique({ where: { id: requestId } });
     if (!request?.ticketId) throw new NotFoundException('Asset ticket not found.');
-    if (!user?.id || !request.managerId || request.managerId !== user.id) throw new ForbiddenException('Only the manager this request is waiting for can decide it.');
+    const isManager = Boolean(user?.id) && Boolean(request.managerId) && request.managerId === user.id;
+    const onBehalf = !isManager && Boolean(user?.id) && ADMIN_ROLES.includes(roleOf(user));
+    if (!isManager && !onBehalf) {
+      throw new ForbiddenException('Only the manager this request is waiting for can decide it. Admins may decide on their behalf with a reason; HR cannot skip the manager step.');
+    }
     const kind = KIND_OF_REQUEST_TYPE[request.requestType];
     if (!hasManagerStep(kind)) throw new ConflictException('This kind of request goes to HR only.');
+    if (!request.managerId) throw new ConflictException('This request does not wait for a manager.');
     if (request.cancelledAt) throw new ConflictException('This request was cancelled by the employee.');
-    if (request.managerDecision) throw new ConflictException('You have already decided this request.');
-    if (request.decision || request.status !== 'SUBMITTED') throw new ConflictException('This request is no longer waiting for you.');
+    if (request.managerDecision) throw new ConflictException(onBehalf ? 'The manager step is already decided.' : 'You have already decided this request.');
+    if (request.decision || request.status !== 'SUBMITTED') throw new ConflictException(onBehalf ? 'This request is no longer waiting for the manager.' : 'This request is no longer waiting for you.');
     const { decision, note } = planManagerDecision(body);
+    const managerName = String(request.managerName ?? '').trim() || 'the manager';
+    const reason = onBehalf ? planOnBehalfReason(body, managerName) : null;
     const actor = await this.prisma.user.findUnique({ where: { id: user.id }, select: { id: true, name: true } });
-    const actorName = String(actor?.name ?? request.managerName ?? '').trim() || null;
+    const actorName = String(actor?.name ?? (onBehalf ? user?.name : request.managerName) ?? '').trim() || null;
+    const storedNote = reason ? onBehalfNote(decision, actorName ?? 'an admin', managerName, reason, note) : note;
     const decidedAt = new Date();
 
     await this.prisma.$transaction(async (tx: any) => {
       const claimed = await tx.assetRequest.updateMany({
-        where: { id: request.id, managerId: user.id, managerDecision: null, decision: null, cancelledAt: null, status: 'SUBMITTED' },
+        where: { id: request.id, managerId: request.managerId, managerDecision: null, decision: null, cancelledAt: null, status: 'SUBMITTED' },
         data: {
-          managerDecision: decision, managerDecidedAt: decidedAt, managerNote: note, managerName: actorName ?? request.managerName,
+          managerDecision: decision, managerDecidedAt: decidedAt, managerNote: storedNote,
+          // On behalf: the manager stays the manager on the request; the note and the audit name the admin.
+          managerName: onBehalf ? request.managerName : actorName ?? request.managerName,
           ...(decision === 'REJECTED' && { status: 'REJECTED' }),
         },
       });
       if (!claimed.count) throw new ConflictException('This request just changed (decided or cancelled). Refresh to see it.');
       await tx.assetAuditEvent.create({ data: {
         actorId: user.id, actorName, entityType: 'REQUEST', entityId: request.id, action: decision === 'APPROVED' ? 'MANAGER_APPROVED' : 'MANAGER_REJECTED',
-        before: { managerDecision: null, status: request.status }, after: { managerDecision: decision, managerNote: note },
-        metadata: { requestCode: request.requestCode },
+        before: { managerDecision: null, status: request.status }, after: { managerDecision: decision, managerNote: storedNote },
+        metadata: reason
+          ? { requestCode: request.requestCode, onBehalfOfManagerId: request.managerId, onBehalfOfManagerName: request.managerName ?? null, reason }
+          : { requestCode: request.requestCode },
       } });
     });
 
     // A history line on the ticket, best effort like moveTicket's (the ticket may have been removed).
     await this.prisma.ticketHistory.create({ data: { ticketId: request.ticketId, field: 'managerDecision', oldValue: null, newValue: decision, changedById: user.id } }).catch(() => undefined);
     if (decision === 'REJECTED') await this.moveTicket(request.ticketId, 'CLOSED', user);
-    const who = actorName ?? 'Your manager';
+    const who = onBehalf ? `${actorName ?? 'An admin'} (on behalf of ${managerName})` : actorName ?? 'Your manager';
     await this.notifications.sendNotification(request.employeeId!, 'assetForm', {
       title: decision === 'APPROVED' ? `${who} approved your asset ticket ${request.requestCode}` : `${who} did not approve your asset ticket ${request.requestCode}`,
       message: decision === 'APPROVED' ? `It is with HR now.${note ? ` Note: ${note}` : ''}` : `Not approved.${note ? ` ${note}` : ''}`,
       type: decision === 'APPROVED' ? NotificationType.SUCCESS : NotificationType.WARNING,
       link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket', dedupeKey: `asset-ticket-manager-decided:${request.id}`,
     }).catch(() => undefined);
+    // The manager learns that someone decided for them, and why.
+    if (onBehalf && request.managerId) {
+      await this.notifications.sendNotification(request.managerId, 'assetForm', {
+        title: `${actorName ?? 'An admin'} ${decision === 'APPROVED' ? 'approved' : 'did not approve'} ${request.requestCode} on your behalf`,
+        message: `Reason: ${reason}`, type: NotificationType.INFO,
+        link: `/tickets/${request.ticketId}`, entityId: request.ticketId, entityType: 'Ticket', dedupeKey: `asset-ticket-manager-on-behalf:${request.id}`,
+      }).catch(() => undefined);
+    }
     if (decision === 'APPROVED') await this.notifyHrOfManagerApproval(request, user, who);
-    return this.forTicket(user, request.ticketId).catch(() => ({ id: request.id, managerDecision: decision, managerDecidedAt: decidedAt, managerNote: note }));
+    return this.forTicket(user, request.ticketId).catch(() => ({ id: request.id, managerDecision: decision, managerDecidedAt: decidedAt, managerNote: storedNote }));
   }
 
   /** In-app notice to HR (the ticket's assignee and every handler, once each) that a request is theirs now. */
