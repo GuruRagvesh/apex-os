@@ -73,14 +73,15 @@ const EXPECTED_ACTIONS: SalesCrmAction[] = [
   'clients.manage', 'trainers.view', 'trainers.manage', 'database.view',
   'database.manage', 'database.archive', 'database.import', 'database.export',
   'crm.audit.view',
-  'dashboard.analytics.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
+  // dashboard.reports.view: Analytics and Reports (#274, owner approval 8 Dec 2026).
+  'dashboard.analytics.view', 'dashboard.reports.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
 ];
 
 describe('WP-02 action catalogue and entitlement matrix', () => {
-  it('contains exactly the approved 40 unique actions', () => {
+  it('contains exactly the approved 41 unique actions', () => {
     expect(SALES_CRM_ACTIONS).toEqual(EXPECTED_ACTIONS);
-    expect(SALES_CRM_ACTIONS).toHaveLength(40);
-    expect(new Set(SALES_CRM_ACTIONS).size).toBe(40);
+    expect(SALES_CRM_ACTIONS).toHaveLength(41);
+    expect(new Set(SALES_CRM_ACTIONS).size).toBe(41);
   });
 
   it.each(EXPECTED_ACTIONS)('recognizes the typed action %s', (action) => {
@@ -89,7 +90,7 @@ describe('WP-02 action catalogue and entitlement matrix', () => {
     expect(actionsFor('SUPER_ADMIN', [])).toContain(action);
   });
 
-  it('ADMIN and SUPER_ADMIN receive all 40 actions and COMPANY scope', () => {
+  it('ADMIN and SUPER_ADMIN receive all 41 actions and COMPANY scope', () => {
     for (const roleName of ['ADMIN', 'SUPER_ADMIN']) {
       const result = evaluate(baseUser({ roleName }), null);
       expect(result.actions).toEqual(EXPECTED_ACTIONS);
