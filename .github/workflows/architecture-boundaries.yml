@@ -10,15 +10,29 @@ name: Architecture Boundaries
 # Scope: apps/, platforms/, database/, shared/. The legacy-active roots
 # (frontend/, backend/, e2e/) are excluded until their modules migrate.
 
+# Docs-only changes do not run this check (the validator reads no Markdown).
 on:
   pull_request:
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
   push:
     branches:
       - main
       - staging
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
 
 permissions:
   contents: read
+
+# A newer push to the same branch or PR cancels the run still in progress.
+concurrency:
+  group: architecture-boundaries-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   boundaries:
@@ -31,7 +45,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
 
       - name: Validator self-tests
         run: node scripts/architecture/validate-boundaries.test.mjs
