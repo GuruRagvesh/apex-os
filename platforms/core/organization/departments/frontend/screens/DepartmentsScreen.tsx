@@ -1,22 +1,35 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+// Departments list (canvas page 20, board 1, agreed 2026-11-29/30): no back link (its own
+// menu item since 8 Dec 2026), the blue page hero with New
+// department / New team and four tiles, then one white box with the count, a
+// search and the cards. No department colours: each card shows the
+// department's profile photo (or initials) with its name and Manager beside it.
+
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { usersApi } from '@apex/core-users/api';
+import { useQuery } from '@tanstack/react-query';
 import { departmentsApi } from '../api';
 import { useAuthStore } from '@apex/core-identity';
-import { Plus, UserCheck, UserX, FolderKanban, MoreVertical, Trash2, UserCircle2, ShieldAlert } from 'lucide-react';
-import Link from 'next/link';
+import { AlertTriangle, Building2, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2, Users } from 'lucide-react';
+import { IconAction, TicketsHero, peopleBtn, usePageCrumbs, type HeroTone } from '@apex/shared-ui';
 import { NewTeamDialog, TEAM_MANAGE_ROLES } from '@apex/workforce-teams/components/DepartmentTeams';
-import toast from 'react-hot-toast';
+import { DeleteDepartmentDialog, DepartmentFormDialog, DepartmentPhoto, NoAccessCard, Spinner, StateCard } from '../components/department-ui';
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
+
+const DEPARTMENT_TONES: Record<string, HeroTone> = {
+  ALL: { label: 'Departments', short: 'All', text: 'var(--apex-ink, #0A1B42)', fill: '#FFFFFF', border: 'var(--apex-line, #E3E7EE)', dot: 'var(--apex-ink, #0A1B42)', hint: 'Every department you can see.' },
+  ACTIVE: { label: 'Active members', short: 'Active', text: '#2E7D4F', fill: 'rgba(108,192,139,.12)', border: 'rgba(108,192,139,.5)', dot: '#6CC08B', hint: 'People who are active in these departments.' },
+  INACTIVE: { label: 'Inactive members', short: 'Inactive', text: '#646C7C', fill: 'rgba(154,170,192,.14)', border: 'rgba(154,170,192,.6)', dot: '#9AAAC0', hint: 'People in these departments who are not active.' },
+  NO_MANAGER: { label: 'Without a manager', short: 'No mgr', text: '#977428', fill: '#FFFCEB', border: '#F3E6B3', dot: '#E6C35C', hint: 'Departments that have no Manager yet.' },
+};
+
+const heroBtn = 'inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-[12px] border border-[var(--apex-line,#E3E7EE)] bg-[#FFFFFF] px-4 text-[14px] font-semibold text-[var(--apex-ink,#0A1B42)] transition-colors hover:bg-[var(--apex-wash,#F0F7FF)]';
 
 export default function DepartmentsScreen() {
   const router = useRouter();
   const { user, hasHydrated } = useAuthStore();
-  const qc = useQueryClient();
 
   const isAdmin = ADMIN_ROLES.includes(user?.role?.name ?? '');
   const roleName = user?.role?.name ?? '';
@@ -28,267 +41,176 @@ export default function DepartmentsScreen() {
   const [showNewTeam, setShowNewTeam] = useState(false);
 
   const [showNew, setShowNew] = useState(false);
-  const [form, setForm] = useState({ name: '', description: '', color: '#6366f1' });
+  const [editTarget, setEditTarget] = useState<any | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // Close menu on outside click
+  // Departments is its own menu item for everyone now (owner, 7–8 Dec 2026), so no "Back to Users & Roles".
+  usePageCrumbs(null);
+
+  // Close the ⋯ menu on an outside click
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(null);
-      }
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(null);
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  const { data: departments, isLoading } = useQuery({
+  const { data: departments, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['departments'],
     queryFn: () => departmentsApi.getAll() as Promise<any[]>,
     enabled: hasHydrated && canView,
   });
+  const list: any[] = Array.isArray(departments) ? departments : [];
 
-  const { data: usersData } = useQuery({
-    queryKey: ['users'],
-    queryFn: () => usersApi.getAll() as Promise<any>,
-    enabled: hasHydrated && isAdmin && showNew,
-  });
-  const userList: any[] = usersData?.users ?? (Array.isArray(usersData) ? usersData : []);
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((d) => String(d.name ?? '').toLowerCase().includes(q) || String(d.manager?.name ?? '').toLowerCase().includes(q));
+  }, [list, query]);
 
-  const createMutation = useMutation({
-    mutationFn: (data: any) => departmentsApi.create(data),
-    onSuccess: () => {
-      toast.success('Department created!');
-      qc.invalidateQueries({ queryKey: ['departments'] });
-      setShowNew(false);
-      setForm({ name: '', description: '', color: '#6366f1' });
-    },
-    onError: (err: any) => toast.error(err?.message || 'Failed to create department'),
-  });
+  const totals = useMemo(() => ({
+    active: list.reduce((n, d) => n + Number(d.activeMembers ?? d._count?.users ?? 0), 0),
+    inactive: list.reduce((n, d) => n + Number(d.inactiveMembers ?? 0), 0),
+    noManager: list.filter((d) => !d.manager).length,
+  }), [list]);
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => departmentsApi.remove(id),
-    onSuccess: () => {
-      toast.success('Department deleted');
-      qc.invalidateQueries({ queryKey: ['departments'] });
-      setDeleteTarget(null);
-    },
-    onError: (err: any) =>
-      toast.error(err?.message || err?.error || 'Cannot delete department'),
-  });
+  if (!hasHydrated) return <Spinner height="h-64" />;
 
-  if (!hasHydrated) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: 'var(--accent)' }} />
-      </div>
-    );
-  }
+  if (!canView) return <NoAccessCard title="Departments is for admins, managers and HR" roleName={roleName} />;
 
-  if (!canView) {
-    return (
-      <div className="max-w-xl mx-auto apex-card p-8 text-center space-y-4">
-        <div className="mx-auto w-12 h-12 rounded-full flex items-center justify-center" style={{ backgroundColor: 'var(--accent-subtle)' }}>
-          <ShieldAlert size={24} style={{ color: 'var(--accent)' }} />
-        </div>
-        <div>
-          <h1 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Departments is for admins, managers and HR</h1>
-          <p className="text-sm mt-2" style={{ color: 'var(--text-secondary)' }}>
-            Use Team for your role-specific department and roster view.
-          </p>
-        </div>
-        <Link href="/dashboard" className="apex-btn apex-btn-primary inline-flex justify-center">
-          Back to Dashboard
-        </Link>
-      </div>
-    );
-  }
+  const loaded = !isLoading && !isError;
+  const kpis = [
+    { key: 'ALL', count: loaded ? list.length : null },
+    { key: 'ACTIVE', count: loaded ? totals.active : null },
+    { key: 'INACTIVE', count: loaded ? totals.inactive : null },
+    { key: 'NO_MANAGER', count: loaded ? totals.noManager : null },
+  ];
 
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Departments</h2>
-          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-            {Array.isArray(departments) ? departments.length : 0} departments
-          </p>
-        </div>
-        {/* New Department, then New Team right after it (QC: Sonali 3). */}
-        <div className="flex items-center gap-3 flex-wrap justify-end">
+    <div className="space-y-3">
+      <TicketsHero
+        title="Departments"
+        kpis={kpis}
+        kpiLabel="Departments at a glance"
+        tones={DEPARTMENT_TONES}
+        kpiColumns={4}
+        actions={(isAdmin || canManageTeams) ? <>
           {isAdmin && (
-            <button onClick={() => setShowNew(true)} className="apex-btn-new-ticket">
-              <Plus size={16} /> New Department
-            </button>
+            <button type="button" onClick={() => setShowNew(true)} className={`${heroBtn} apex-btn-new-ticket`}><Plus size={16} /> New department</button>
           )}
           {canManageTeams && (
-            <button onClick={() => setShowNewTeam(true)} className="apex-btn-new-ticket">
-              <Plus size={16} /> New Team
-            </button>
+            <button type="button" onClick={() => setShowNewTeam(true)} className={heroBtn}><Users size={16} /> New team</button>
           )}
-        </div>
-      </div>
+        </> : undefined}
+      />
 
-      {/* Cards */}
       {isLoading ? (
-        <div className="flex items-center justify-center h-40">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: 'var(--accent)' }} />
-        </div>
+        <Spinner height="h-40" label="Loading departments" />
+      ) : isError ? (
+        <StateCard
+          icon={<AlertTriangle size={24} />}
+          title="The departments could not load."
+          action={<button type="button" className={peopleBtn.primary} onClick={() => refetch()} disabled={isFetching}><RefreshCw size={16} /> Try again</button>}
+        />
+      ) : list.length === 0 ? (
+        <StateCard
+          icon={<Building2 size={24} />}
+          title="No departments yet"
+          body={isAdmin ? 'Create the first one to start grouping people.' : undefined}
+          action={isAdmin ? <button type="button" className={peopleBtn.primary} onClick={() => setShowNew(true)}><Plus size={16} /> New department</button> : undefined}
+        />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {Array.isArray(departments) &&
-            departments.map((d: any) => (
-              <div
-                key={d.id}
-                className="apex-card-clickable p-5 group relative"
-                onClick={() => router.push(`/departments/${d.id}`)}
-              >
-                {/* Card header */}
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-                      style={{ backgroundColor: (d.color || '#6366f1') + '20' }}
-                    >
-                      <div className="w-5 h-5 rounded-full" style={{ backgroundColor: d.color || '#6366f1' }} />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>{d.name}</h3>
-                    </div>
-                  </div>
-
-                  {/* Actions menu */}
-                  <div className="flex items-center gap-1" ref={menuOpen === d.id ? menuRef : undefined}>
-                    {isAdmin && (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); setMenuOpen(menuOpen === d.id ? null : d.id); }}
-                        className="p-1 rounded-md transition-colors"
-                        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
-                        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                      >
-                        <MoreVertical size={15} style={{ color: 'var(--text-tertiary)' }} />
-                      </button>
-                    )}
-                    {menuOpen === d.id && (
-                      <div
-                        className="absolute top-12 right-4 rounded-lg shadow-lg z-10 min-w-[140px] p-1"
-                        style={{
-                          backgroundColor: 'var(--surface-elevated)',
-                          border: '1px solid var(--border-primary)',
-                          boxShadow: 'var(--shadow-lg)',
-                        }}
-                      >
-                        <button
-                          onClick={(e) => { e.stopPropagation(); setDeleteTarget({ id: d.id, name: d.name }); setMenuOpen(null); }}
-                          className="flex items-center gap-2 w-full px-3 py-2 text-sm rounded-lg transition-colors"
-                          style={{ color: 'var(--color-danger)' }}
-                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-danger-bg)')}
-                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                        >
-                          <Trash2 size={14} /> Delete
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Team lead */}
-                {d.teamLead && (
-                  <div className="flex items-center gap-2 mb-3 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    <UserCircle2 size={13} style={{ color: 'var(--text-tertiary)' }} />
-                    <span>Lead: <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{d.teamLead.name}</span></span>
-                  </div>
-                )}
-
-                {/* Stats */}
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  {[
-                    { icon: UserCheck, val: d.activeMembers ?? d._count?.users ?? 0, label: 'Active members' },
-                    { icon: UserX, val: d.inactiveMembers ?? 0, label: 'Inactive members' },
-                    { icon: FolderKanban, val: d.activeProjects ?? 0, label: 'Active projects' },
-                  ].map(({ icon: Icon, val, label }) => (
-                    <div key={label} className="rounded-lg p-2" style={{ backgroundColor: 'var(--bg-tertiary)' }}>
-                      <div className="flex items-center justify-center mb-1">
-                        <Icon size={13} style={{ color: 'var(--text-tertiary)' }} />
-                      </div>
-                      <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{val}</p>
-                      <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{label}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-        </div>
-      )}
-
-      {/* New Department Modal */}
-      {showNew && (
-        <div className="apex-backdrop flex items-center justify-center p-4">
-          <div className="apex-modal w-full max-w-sm p-6 modal-enter">
-            <h3 className="font-bold text-lg mb-5" style={{ color: 'var(--text-primary)' }}>New Department</h3>
-            <div className="space-y-3">
-              <div>
-                <label className="apex-label">Name *</label>
-                <input type="text" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="apex-input" placeholder="e.g., Finance" autoFocus />
-              </div>
-              <div>
-                <label className="apex-label">Description</label>
-                <input type="text" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} className="apex-input" placeholder="Brief description" />
-              </div>
-              <div>
-                <label className="apex-label">Color</label>
-                <div className="flex items-center gap-3">
-                  <input type="color" value={form.color} onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))} className="w-10 h-10 rounded-lg cursor-pointer" style={{ border: '1px solid var(--border-primary)' }} />
-                  <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>{form.color}</span>
-                </div>
-              </div>
-            </div>
-            <div className="flex gap-3 mt-5">
-              <button onClick={() => form.name && createMutation.mutate(form)} disabled={createMutation.isPending || !form.name.trim()} className="apex-btn apex-btn-primary flex-1 justify-center py-2.5 disabled:opacity-50">
-                {createMutation.isPending ? 'Creating...' : 'Create'}
-              </button>
-              <button onClick={() => setShowNew(false)} className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5">Cancel</button>
-            </div>
+        <section className="space-y-3 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-[14px] text-[var(--text-secondary)]">{shown.length} department{shown.length === 1 ? '' : 's'}</span>
+            <label className="relative block w-full sm:w-64">
+              <span className="sr-only">Search departments</span>
+              <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search departments…" className="apex-input h-10 w-full rounded-[12px] py-2 pr-3 text-sm" style={{ paddingLeft: '2.5rem' }} />
+            </label>
           </div>
-        </div>
+
+          {shown.length === 0 ? (
+            <p className="py-8 text-center text-[14px] text-[var(--text-secondary)]">No department matches “{query.trim()}”.</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {shown.map((d: any) => (
+                <article
+                  key={d.id}
+                  role="link"
+                  tabIndex={0}
+                  aria-label={`Open ${d.name}`}
+                  onClick={() => router.push(`/departments/${d.id}`)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') router.push(`/departments/${d.id}`); }}
+                  className="group relative grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)] gap-3.5 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-4 shadow-[0_1px_2px_rgba(0,11,43,.05)] transition-[border-color,box-shadow] hover:border-[var(--accent)] hover:shadow-[0_8px_20px_rgba(0,11,43,.12)] focus-visible:border-[var(--accent)] focus-visible:outline-none"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <DepartmentPhoto name={d.name} photoUrl={d.photoUrl} size={72} />
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <h3 className="line-clamp-2 break-words text-[18px] font-bold leading-6 text-[var(--text-primary)] group-hover:text-[var(--accent-text)] group-hover:underline">{d.name}</h3>
+                      <span className="truncate text-[12px] text-[var(--text-secondary)]">
+                        {d.manager
+                          ? <>Manager: <b className="text-[var(--text-primary)]">{d.manager.name}</b></>
+                          : <b className="text-[#977428] dark:text-[#E6C35C]">No manager yet</b>}
+                      </span>
+                    </div>
+                    {isAdmin && (
+                      <div className="relative self-start" ref={menuOpen === d.id ? menuRef : undefined}>
+                        <IconAction label={`More actions for ${d.name}`} onClick={() => setMenuOpen(menuOpen === d.id ? null : d.id)}>
+                          <MoreHorizontal size={16} />
+                        </IconAction>
+                        {menuOpen === d.id && (
+                          <div role="menu" onClick={(e) => e.stopPropagation()} className="absolute right-0 top-10 z-20 w-56 rounded-[14px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-1.5 shadow-[0_16px_40px_rgba(0,11,43,0.16)]">
+                            <button type="button" role="menuitem" onClick={() => { setEditTarget(d); setMenuOpen(null); }}
+                              className="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[14px] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]">
+                              <Pencil size={16} className="text-[var(--accent-text)]" /> Edit department
+                            </button>
+                            <div className="my-1 h-px bg-[var(--border-subtle)]" />
+                            <button type="button" role="menuitem" onClick={() => { setDeleteTarget({ id: d.id, name: d.name }); setMenuOpen(null); }}
+                              className="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[14px] text-[#B91C1C] hover:bg-[rgba(185,28,28,0.08)] dark:text-[#FCA5A5]">
+                              <Trash2 size={16} /> Delete
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid min-w-0 grid-cols-[repeat(3,minmax(0,1fr))] rounded-[14px] border border-[var(--border-primary)] bg-[var(--bg-secondary)]">
+                    {[
+                      { val: d.activeMembers ?? d._count?.users ?? 0, label: 'Active members' },
+                      { val: d.inactiveMembers ?? 0, label: 'Inactive members' },
+                      { val: d.activeProjects ?? 0, label: 'Active projects' },
+                    ].map(({ val, label }, i) => (
+                      <div key={label} className={`min-w-0 px-2.5 py-2 ${i ? 'border-l border-[var(--border-primary)]' : ''}`}>
+                        <div className="text-[20px] font-bold leading-7 tabular-nums text-[var(--accent-text)]">{val}</div>
+                        <div className="text-[11px] text-[var(--text-secondary)]">{label}</div>
+                      </div>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
-      {/* New Team: the Manage Teams pop-up, opened from Departments */}
+      {showNew && <DepartmentFormDialog onClose={() => setShowNew(false)} />}
+      {editTarget && <DepartmentFormDialog department={editTarget} onClose={() => setEditTarget(null)} />}
+
+      {/* New team, opened from Departments */}
       {showNewTeam && (
         <NewTeamDialog
-          departments={Array.isArray(departments) ? departments : []}
+          departments={list}
           onClose={() => setShowNewTeam(false)}
         />
       )}
 
-      {/* Delete Confirm Dialog */}
-      {deleteTarget && (
-        <div className="apex-backdrop flex items-center justify-center p-4">
-          <div className="apex-modal w-full max-w-sm p-6 modal-enter">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: 'var(--color-danger-bg)' }}>
-                <Trash2 size={18} style={{ color: 'var(--color-danger)' }} />
-              </div>
-              <div>
-                <h3 className="font-bold" style={{ color: 'var(--text-primary)' }}>Delete Department</h3>
-                <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>This action cannot be undone.</p>
-              </div>
-            </div>
-            <p className="text-sm mb-5 rounded-lg p-3" style={{ color: 'var(--text-secondary)', backgroundColor: 'var(--bg-tertiary)' }}>
-              Delete <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{deleteTarget.name}</span>?
-              Members will be unassigned from this department.
-            </p>
-            <div className="flex gap-3">
-              <button onClick={() => deleteMutation.mutate(deleteTarget.id)} disabled={deleteMutation.isPending} className="apex-btn apex-btn-danger flex-1 justify-center py-2.5 disabled:opacity-50">
-                {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-              </button>
-              <button onClick={() => setDeleteTarget(null)} className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5">Cancel</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {deleteTarget && <DeleteDepartmentDialog department={deleteTarget} onClose={() => setDeleteTarget(null)} />}
     </div>
   );
 }

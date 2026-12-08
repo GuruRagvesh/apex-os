@@ -37,4 +37,15 @@ export const departmentsApi = {
   getManagers: (id: string) => r(api.get(`/departments/${id}/managers`)),
   addManager: (id: string, userId: string) => r(api.post(`/departments/${id}/managers`, { userId })),
   removeManager: (id: string, userId: string) => r(api.delete(`/departments/${id}/managers/${userId}`)),
+  /** Profile photo (JPG, PNG or WebP, at most 5 MB), multipart field `file`. Returns { photoUrl }. */
+  uploadPhoto: (id: string, file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return r(api.post(`/departments/${id}/photo`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }));
+  },
+  removePhoto: (id: string) => r(api.delete(`/departments/${id}/photo`)),
+  /** Ask to move someone from another department into this one (approved in Pending approvals). */
+  requestMove: (id: string, data: { userId: string; reason?: string }) => r(api.post(`/departments/${id}/move-requests`, data)),
+  /** Pending team-lead and move requests touching this department. */
+  getPendingRequests: (id: string) => r(api.get(`/departments/${id}/pending-requests`)),
 };

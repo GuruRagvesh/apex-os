@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState, useEffect } from "react";
 import { ColumnConfig } from "@apex/sales-crm-shared";
 import { X, ArrowUp, ArrowDown, Plus, Trash2 } from "lucide-react";
@@ -116,7 +117,7 @@ export default function ColumnManager({
   };
 
   return (
-    <div className={ui["ui-modal-overlay"]} onClick={onClose}>
+    <div className={ui["ui-modal-overlay"]}>
       <div
         className={`${ui["ui-modal"]} ${styles["lead-colmgr-modal"]}`}
         onClick={(e) => e.stopPropagation()}
@@ -223,8 +224,9 @@ export default function ColumnManager({
               </div>
               <div className="lead-field">
                 <label className={styles["lead-field-label"]}>Data Type</label>
-                <select
-                  className={ui["ui-select"]}
+                <Select
+                  className="w-full"
+                  triggerClassName={ui["ui-select"]}
                   value={newColType}
                   onChange={(e) =>
                     setNewColType(
@@ -240,7 +242,7 @@ export default function ColumnManager({
                   <option value="number">Number</option>
                   <option value="date">Date</option>
                   <option value="select">Dropdown / Select</option>
-                </select>
+                </Select>
               </div>
             </div>
 

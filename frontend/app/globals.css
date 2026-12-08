@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap');
 
 @font-face {
   font-family: 'Hyperlegible Sans';
@@ -158,7 +158,7 @@
 /* DEFAULT: TechnoEdge Light */
 :root {
   --font-sans: 'Hyperlegible Sans', Arial, sans-serif;
-  --font-navigation: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  --font-navigation: var(--font-sans); /* one font everywhere (DESIGN.md) */
   --radius: 16px;
   --radius-sm: 8px;
   --radius-lg: 24px;
@@ -189,13 +189,13 @@
   --shadow-md:   0 4px 6px rgba(0,0,0,0.07);
   --shadow-card: 0 1px 3px rgba(0,0,0,0.08), 0 0 0 1px rgba(0,0,0,0.04);
 
-  /* Accent — default Royal Blue */
-  --accent:        #2563eb;
-  --accent-hover:  #1d4ed8;
-  --accent-subtle: rgba(37,99,235,0.08);
-  --accent-border: rgba(37,99,235,0.25);
-  --accent-text:   #1e40af;
-  --accent-ring:   rgba(37,99,235,0.35);
+  /* Accent — default Blue: the button blue #18468B (owner, 2026-11-26) */
+  --accent:        #18468B;
+  --accent-hover:  #000B2B;
+  --accent-subtle: rgba(24,70,139,0.08);
+  --accent-border: rgba(24,70,139,0.25);
+  --accent-text:   #18468B;
+  --accent-ring:   rgba(24,70,139,0.35);
 
   /* Semantic — NEVER changes with theme */
   --color-success:     #10b981;
@@ -237,9 +237,11 @@ html[data-theme="john-wick-dark"] {
 }
 
 /* ── ACCENT THEMES ────────────────────── */
-html[data-accent="royal-blue"] { --accent:#2563eb;--accent-hover:#1d4ed8;--accent-subtle:rgba(37,99,235,0.08);--accent-border:rgba(37,99,235,0.25);--accent-text:#1e40af;--accent-ring:rgba(37,99,235,0.35); }
+/* "royal-blue" id kept for saved choices; it is now the button blue #18468B (owner, 2026-11-26). */
+html[data-accent="royal-blue"] { --accent:#18468B;--accent-hover:#000B2B;--accent-subtle:rgba(24,70,139,0.08);--accent-border:rgba(24,70,139,0.25);--accent-text:#18468B;--accent-ring:rgba(24,70,139,0.35); }
 html[data-accent="emerald"]    { --accent:#047857;--accent-hover:#065f46;--accent-subtle:rgba(4,120,87,0.08);--accent-border:rgba(4,120,87,0.25);--accent-text:#065f46;--accent-ring:rgba(4,120,87,0.35); }
-html[data-accent="violet"]     { --accent:#7c3aed;--accent-hover:#6d28d9;--accent-subtle:rgba(124,58,237,0.08);--accent-border:rgba(124,58,237,0.25);--accent-text:#5b21b6;--accent-ring:rgba(124,58,237,0.35); }
+/* "violet" id kept for saved choices; shown as Sky blue (owner, 2026-11-26). */
+html[data-accent="violet"]     { --accent:#2E7FC4;--accent-hover:#18468B;--accent-subtle:rgba(46,127,196,0.08);--accent-border:rgba(46,127,196,0.25);--accent-text:#18468B;--accent-ring:rgba(46,127,196,0.35); }
 html[data-accent="gold"]       { --accent:#8a6900;--accent-hover:#715600;--accent-subtle:rgba(138,105,0,0.08);--accent-border:rgba(138,105,0,0.25);--accent-text:#715600;--accent-ring:rgba(138,105,0,0.35); }
 html[data-accent="crimson"]    { --accent:#dc2626;--accent-hover:#b91c1c;--accent-subtle:rgba(220,38,38,0.08);--accent-border:rgba(220,38,38,0.25);--accent-text:#991b1b;--accent-ring:rgba(220,38,38,0.35); }
 html[data-accent="slate"]      { --accent:#475569;--accent-hover:#334155;--accent-subtle:rgba(71,85,105,0.08);--accent-border:rgba(71,85,105,0.25);--accent-text:#1e293b;--accent-ring:rgba(71,85,105,0.35); }
@@ -256,7 +258,7 @@ code, pre, .mono, .font-mono, [data-mono] {
   font-family: var(--font-sans);
 }
 
-/* The left navigation is the sole typography exception requested for Apex OS. */
+/* The left navigation uses the same font as the app (DESIGN.md: one font). */
 .apex-navigation-font,
 .apex-navigation-font * {
   font-family: var(--font-navigation);
@@ -649,6 +651,10 @@ code, pre, .mono, .font-mono, [data-mono] {
 .apex-hero-quick-action-break:hover { background: #0f7052; border-color: rgba(209, 250, 229, 0.90); box-shadow: 0 8px 20px rgba(5, 76, 55, 0.32); }
 .apex-hero-quick-action-break:disabled,
 .apex-hero-quick-action-break:disabled:hover { background: #168763; border-color: rgba(167, 243, 208, 0.52); box-shadow: none; }
+.apex-hero-quick-action-call { background: #B54848; border-color: #E6A5A5; color: #ffffff; }
+.apex-hero-quick-action-call:hover { background: #9C3B3B; border-color: #F2C4C4; box-shadow: 0 7px 18px rgba(110, 30, 30, 0.24); }
+.apex-hero-quick-action-call:disabled,
+.apex-hero-quick-action-call:disabled:hover { background: #B54848; border-color: rgba(230, 165, 165, 0.6); box-shadow: none; }
 .apex-hero-quick-action-meeting { background: #d98a00; border-color: #f8c55b; color: #ffffff; }
 .apex-hero-quick-action-meeting:hover { background: #bb7300; border-color: #ffd780; box-shadow: 0 7px 18px rgba(120, 69, 0, 0.24); }
 /* A meeting is still running after "Back to Apex": red, blinking, with rings, so it can't be missed. */
@@ -661,7 +667,7 @@ code, pre, .mono, .font-mono, [data-mono] {
 @keyframes apex-meeting-live-ring { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.32); } }
 /* Meeting invite: flickers so a collaborator notices it straight away. */
 .apex-meeting-invite-card { animation: apex-meeting-invite-flicker 1.2s ease-in-out infinite; }
-@keyframes apex-meeting-invite-flicker { 0%, 100% { box-shadow: 0 30px 80px rgba(2, 6, 23, 0.45), 0 0 0 0 rgba(37, 99, 235, 0.62); } 50% { box-shadow: 0 30px 80px rgba(2, 6, 23, 0.45), 0 0 0 10px rgba(37, 99, 235, 0); } }
+@keyframes apex-meeting-invite-flicker { 0%, 100% { box-shadow: 0 30px 80px rgba(2, 6, 23, 0.45), 0 0 0 0 rgba(24, 70, 139, 0.55); } 50% { box-shadow: 0 30px 80px rgba(2, 6, 23, 0.45), 0 0 0 10px rgba(24, 70, 139, 0); } }
 .apex-meeting-invite-dot { animation: apex-meeting-live-blink 0.9s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
   .apex-hero-quick-action-meeting-live, .apex-hero-quick-action-meeting-live::before, .apex-hero-quick-action-meeting-live::after, .apex-meeting-invite-card, .apex-meeting-invite-dot { animation: none; }
@@ -712,6 +718,200 @@ code, pre, .mono, .font-mono, [data-mono] {
   .apex-workspace-drawer { animation: none; }
 }
 
+/* ═══════════════════════════════════════
+   HOME — Blue & white redesign (2026-11)
+   Shared hover tooltip: the parent gets .apex-tip-host, the text sits in
+   .apex-tip. Shows on hover and keyboard focus; never blocks clicks.
+═══════════════════════════════════════ */
+.apex-tip-host { position: relative; }
+/* Hidden tips are display:none (not just transparent) so they never widen the
+   page or cause sideways scrolling; long tips wrap instead of running off-screen. */
+.apex-tip {
+  position: absolute; left: 50%; bottom: calc(100% + 8px); z-index: 40;
+  display: none; width: max-content; max-width: min(240px, 80vw);
+  transform: translate(-50%, 0); pointer-events: none;
+  padding: 7px 12px; border-radius: 10px; white-space: normal; text-align: center;
+  background: #0C0F0E; color: #fff; font-size: 12px; line-height: 16px; font-weight: 500;
+  letter-spacing: 0; text-transform: none;
+  box-shadow: 0 8px 24px rgba(12, 15, 14, 0.2);
+}
+.apex-tip::after { content: ''; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: #0C0F0E; }
+.apex-tip-host:hover > .apex-tip, .apex-tip-host:focus-within > .apex-tip { display: block; animation: apex-tip-in 150ms ease-out; }
+/* Some panels style every `span` inside them (e.g. Leave Analysis tiles, timeline
+   ledger icons). These guards keep a tip hidden and tip-shaped regardless. */
+.apex-tip-host > .apex-tip { display: none !important; width: max-content !important; height: auto !important; min-width: 0 !important; margin: 0 !important; place-items: initial; background: #0C0F0E !important; color: #fff !important; }
+.apex-tip-host:hover > .apex-tip, .apex-tip-host:focus-within > .apex-tip { display: block !important; }
+/* Touch screens have no hover: never leave a tip stuck open after a tap. */
+@media (hover: none) { .apex-tip-host > .apex-tip, .apex-tip-host:hover > .apex-tip, .apex-tip-host:focus-within > .apex-tip { display: none !important; } }
+/* Home hero only: KPI hover tips use the wash colour with navy text. */
+/* Hover boxes are black with white text everywhere (owner, 8 Dec 2026); on the Home hero only the night sky
+   gets a white box with black text. These follow the green theme rules below, so they win there too. */
+.apex-dashboard-hero .apex-tip-host > .apex-tip { background: #0C0F0E !important; color: #FFFFFF !important; }
+.apex-dashboard-hero .apex-tip::after { border-top-color: #0C0F0E; }
+@keyframes apex-tip-in { from { opacity: 0; transform: translate(-50%, 4px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .apex-tip-host:hover > .apex-tip, .apex-tip-host:focus-within > .apex-tip { animation: none; } }
+.apex-tip-host:hover, .apex-tip-host:focus-within { z-index: 20; }
+
+/* Hero: rounded 20px box; KPI tiles show label + number only (12px / 28px). */
+.apex-dashboard-hero { border-radius: 20px; }
+.apex-hero-kpi { min-height: 0; padding: 14px 16px; }
+.apex-hero-kpi-label { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
+.apex-hero-kpi-value { font-size: 28px; line-height: 36px; font-weight: 700; letter-spacing: 0; }
+.apex-hero-quick-action { min-height: 40px; padding: 0 16px; border-radius: 12px; font-weight: 600; }
+.apex-hero-quick-action-primary { background: #fff; color: #0A1B42; }
+
+/* Quick access drawer: rounded 20px panel; the content is a column so the
+   Personal notes box can fill down to the end of the drawer. */
+.apex-workspace-drawer { border-radius: 20px; border-color: var(--apex-line, #E3E7EE); }
+.apex-workspace-drawer-header { border-bottom-color: var(--apex-line, #E3E7EE); }
+.apex-workspace-drawer-content { flex: 1; display: flex; flex-direction: column; }
+/* Notes: calm white cards instead of coloured sticky notes; the open note gets a blue edge. */
+.apex-sticky-note, .apex-sticky-note[data-tone] { --note-bg: #ffffff; --note-edge: var(--apex-line, #E3E7EE); --note-accent: var(--apex-brand, #18468B); border-radius: 12px; border-color: var(--apex-line, #E3E7EE); background: #fff; box-shadow: none; }
+.apex-sticky-note::before, .apex-sticky-note::after { display: none; }
+.apex-sticky-note.is-collapsed { max-height: 72px; opacity: 1; transform: none; }
+.apex-sticky-note.is-collapsed:hover { transform: none; border-color: var(--apex-line, #E3E7EE); }
+.apex-sticky-note.is-active { border-color: var(--apex-brand, #18468B); box-shadow: 0 0 0 3px var(--apex-brand-soft, rgba(24,70,139,.15)); transform: none; }
+.apex-sticky-note-heading { min-height: 0; padding: 10px 12px; }
+.apex-sticky-note-body { border-top-color: var(--apex-line, #E3E7EE); padding: 10px 12px 12px; }
+html[data-theme="john-wick-dark"] .apex-sticky-note, html[data-theme="john-wick-dark"] .apex-sticky-note[data-tone] { background: var(--surface-card); border-color: var(--border-primary); }
+/* Get Things Done: four equal tiles, a blue icon square above each label (always visible). */
+.apex-workspace-actions-box { width: 100%; }
+.apex-workspace-actions-title { margin: 0 0 10px; color: var(--text-primary); font-size: 14px; font-weight: 700; }
+.apex-workspace-action-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; width: 100%; padding: 0; overflow: visible; border: 0; background: none; box-shadow: none; }
+.apex-workspace-action, .apex-workspace-action-project, .apex-workspace-action-leave, .apex-workspace-action-edit {
+  height: 76px; max-width: none; flex-direction: column; justify-content: center; gap: 8px;
+  border: 1px solid var(--apex-line, #E3E7EE); border-radius: 14px; background: #fff; color: var(--apex-ink, #0A1B42);
+}
+.apex-workspace-action:hover, .apex-workspace-action:focus-visible { max-width: none; border-color: var(--apex-brand, #18468B); background: var(--apex-wash, #F0F7FF); box-shadow: none; transform: none; }
+.apex-workspace-action-icon { width: 32px; min-width: 32px; height: 32px; border-radius: 10px; background: var(--apex-brand, #18468B); color: #fff; }
+.apex-workspace-action-label { padding: 0 4px; opacity: 1; font-size: 12px; font-weight: 700; white-space: normal; text-align: center; line-height: 14px; }
+/* Phones: Get Things Done becomes two tiles per row so labels are never cut. */
+@media (max-width: 480px) { .apex-workspace-action-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* DESIGN.md on Home (light theme only): 7-colour palette, 4 corner sizes,
+   3 shadow levels. Scoped to the page that shows Home (and its shell and
+   pop-ups) so other pages keep their look until they are redesigned. */
+html[data-theme="technoedge-light"] body:has(.apex-home),
+/* Tickets (list, create, details) use the same DESIGN.md palette; body-level so pop-ups in portals get it too. */
+html[data-theme="technoedge-light"] body:has(.apex-tickets) {
+  --bg-primary: #F0F7FF; --bg-secondary: #FFFFFF; --bg-tertiary: #F0F7FF;
+  --surface-card: #FFFFFF; --surface-elevated: #FFFFFF; --surface-sunken: #F0F7FF;
+  --border-primary: #E3E7EE; --border-secondary: #E3E7EE; --border-subtle: #E3E7EE;
+  --section-border: #E3E7EE; --section-border-subtle: #E3E7EE;
+  --text-primary: #0A1B42; --text-secondary: #646C7C; --text-tertiary: #646C7C;
+  --accent: #18468B; --accent-hover: #000B2B; --accent-text: #18468B;
+  --accent-subtle: rgba(24,70,139,.08); --accent-border: rgba(24,70,139,.25); --accent-ring: rgba(24,70,139,.35);
+  --radius: 14px; --radius-sm: 12px; --radius-lg: 20px;
+  --shadow-sm: 0 1px 2px rgba(0,11,43,.04), 0 8px 24px rgba(0,11,43,.05);
+  --shadow-card: 0 1px 2px rgba(0,11,43,.04), 0 8px 24px rgba(0,11,43,.05);
+  --shadow-md: 0 8px 20px rgba(0,11,43,.10);
+}
+/* Every drop-down list, menu and small pop-up has rounded corners (owner, 8 Dec 2026). :where() keeps the
+   weight at zero, so any component that sets its own rounding still wins. The open list of a browser-native
+   <select> is drawn by the browser and cannot be rounded, so the app uses the shared <Select> instead. */
+:where([role="menu"], [role="listbox"], [role="tooltip"], .apex-dropdown-panel, select) { border-radius: 12px; }
+
+/* Green theme sidebar on every page (owner, 8 Dec 2026): green is the default theme, so the side menu is the green one
+   everywhere, also on pages not yet redesigned. The rest of each page turns green page by page (.apex-green-section). */
+html[data-palette="green"] { --apex-sidebar: #000000; --apex-nav-active-bg: #0B7A58; --apex-nav-active-text: #FFFFFF; }
+/* Text that differs by theme: .apex-only-green shows only in the green theme, .apex-only-blue everywhere else. */
+.apex-only-green { display: none; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-only-green { display: inline; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-only-blue { display: none; }
+/* TechnoEdge Green (owner, 2026-12-04): a separate theme = the light theme with a green and black
+   colour set; DESIGN.md font, sizes and spacing stay. Built page by page, Tickets first, so it is
+   scoped to the Tickets pages (list, new, details) and their pop-ups. Status and priority colours
+   (incl. Medium / In progress blue) stay as they are. --apex-* feed the few hard-coded colours. */
+html[data-palette="green"] body:has(.apex-green-section) {
+  --bg-primary: #F8FCFA; --bg-secondary: #FFFFFF; --bg-tertiary: #F8FCFA;
+  --surface-card: #FFFFFF; --surface-elevated: #FFFFFF; --surface-sunken: #F8FCFA;
+  --border-primary: #E4EAE6; --border-secondary: #E4EAE6; --border-subtle: #E4EAE6;
+  --section-border: #E4EAE6; --section-border-subtle: #E4EAE6;
+  --text-primary: #0C0F0E; --text-secondary: #565E5A; --text-tertiary: #565E5A;
+  --accent: #0B7A58; --accent-hover: #054A37; --accent-text: #0B7A58;
+  --accent-subtle: rgba(11,122,88,.08); --accent-border: rgba(11,122,88,.25); --accent-ring: rgba(11,122,88,.35);
+  --shadow-sm: 0 1px 2px rgba(5,74,55,.04), 0 8px 24px rgba(5,74,55,.05);
+  --shadow-card: 0 1px 2px rgba(5,74,55,.04), 0 8px 24px rgba(5,74,55,.05);
+  --shadow-md: 0 8px 20px rgba(5,74,55,.10);
+  --apex-brand: #0B7A58; --apex-brand-border: rgba(11,122,88,.35); --apex-brand-soft: rgba(11,122,88,.12);
+  --apex-ink: #0C0F0E; --apex-wash: #F8FCFA; --apex-line: #E4EAE6;
+  --apex-sidebar: #000000; --apex-nav-active-bg: #0B7A58; --apex-nav-active-text: #FFFFFF;
+  --apex-hero: linear-gradient(105deg, #070A09 0%, #053F30 45%, #0B7A58 80%, #3FB58C 100%);
+  --apex-hero-sub: rgba(255,255,255,.8); --apex-hero-action: #054A37;
+  --apex-muted-text: #9AA39F;
+}
+/* Green Home (canvas page 35, option A, owner 7 Dec 2026): the time-of-day sky stays; only the white Start Work turns dark green. */
+html[data-palette="green"] body:has(.apex-green-section) .apex-hero-workday-action { color: #054A37; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-hero-workday-action:hover { background: #E7F4EE; }
+/* Green theme on Users & Roles (canvas page 30, owner-approved 7 Dec 2026): profile hero, the
+   profile tab chips and initials circles. Role and status pills keep their colours. */
+html[data-palette="green"] body:has(.apex-green-section) .apex-profile-hero { background: var(--apex-hero); border-color: transparent; box-shadow: 0 1px 2px rgba(5,74,55,.04), 0 8px 24px rgba(5,74,55,.05); }
+html[data-palette="green"] body:has(.apex-green-section) .inv-chips { background: #F8FCFA; }
+html[data-palette="green"] body:has(.apex-green-section) .inv-chip[aria-selected="true"] { background: #0B7A58; }
+html[data-palette="green"] body:has(.apex-green-section) .inv-chip-count { background: #0B7A58; }
+html[data-palette="green"] body:has(.apex-green-section) .inv-chip[aria-selected="true"] .inv-chip-count { color: #0B7A58; }
+html[data-palette="green"] body:has(.apex-green-section) .ui-initials-light { background: #F8FCFA; color: #0C0F0E; }
+/* Hero "More" menus are <summary>, not <button>: see-through like the other hero controls. */
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero details > summary { background: rgba(255,255,255,.08) !important; color: #FFFFFF !important; border: 1px solid rgba(255,255,255,.16) !important; box-shadow: none !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero details > summary:hover { background: rgba(255,255,255,.14) !important; border-color: rgba(255,255,255,.28) !important; }
+/* Green theme on Tickets: the few shared rules that name navy / blue-grey directly. */
+html[data-palette="green"] body:has(.apex-green-section) .apex-tip, html[data-palette="green"] body:has(.apex-green-section) .apex-tip-host > .apex-tip { background: #0C0F0E !important; box-shadow: 0 8px 24px rgba(12,15,14,.2); }
+html[data-palette="green"] body:has(.apex-green-section) .apex-tip::after { border-top-color: #0C0F0E; }
+html body .apex-dashboard-hero[data-hero-daypart="night"] .apex-tip-host > .apex-tip, html body .apex-dashboard-hero[data-hero-daypart="night"] .apex-tip { background: #FFFFFF !important; color: #0C0F0E !important; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+html body .apex-dashboard-hero[data-hero-daypart="night"] .apex-tip::after { border-top-color: #FFFFFF; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero .apex-btn-new-ticket { color: #0C0F0E; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero .apex-btn-new-ticket:hover { background-color: #F8FCFA; }
+html[data-palette="green"] body:has(.apex-green-section) :is(.apex-page-hero > div > div > button, .apex-page-hero > div > button, .apex-page-hero .apex-btn-new-ticket, .apex-page-hero input, .apex-page-hero select, .apex-page-hero [role="group"] > *) { border-color: #D3E3DB !important; box-shadow: 0 1px 2px rgba(5,63,48,.22), 0 4px 12px rgba(5,63,48,.16) !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero label > button { border: 0 !important; box-shadow: none !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero [role="group"] > [aria-pressed="true"] { border-color: rgba(11,122,88,.6) !important; }
+/* Green hero controls: see-through on the gradient, white text (owner 4 Dec: match the HTML templates). KPI tiles stay white. */
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero :is(input, select, button:not([role="group"] > *):not(label > button):not(.apex-btn-new-ticket):not([aria-pressed="true"])) { background: rgba(255,255,255,.08) !important; color: #FFFFFF !important; border: 1px solid rgba(255,255,255,.16) !important; box-shadow: none !important; transition: background .2s, border-color .2s; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero :is(input, select, button:not([role="group"] > *):not(label > button):not(.apex-btn-new-ticket):not([aria-pressed="true"])):hover { background: rgba(255,255,255,.14) !important; border-color: rgba(255,255,255,.28) !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero :is(input, select):focus { background: rgba(255,255,255,.16) !important; border-color: rgba(255,255,255,.35) !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero input::placeholder { color: rgba(255,255,255,.6); }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero select option { color: #0C0F0E; background: #FFFFFF; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero :has(> :is(input, select)) svg, html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero button:not([role="group"] > *):not(.apex-btn-new-ticket):not([aria-pressed="true"]) :is(svg, span) { color: rgba(255,255,255,.85) !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero .apex-btn-new-ticket :is(svg, span) { color: #054A37 !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero [role="group"] svg { color: inherit !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero label > button { color: rgba(255,255,255,.85) !important; background: transparent !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero button[aria-pressed="true"]:not([role="group"] > *) { background: #FFFFFF !important; color: #054A37 !important; border-color: #FFFFFF !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero button[aria-pressed="true"]:not([role="group"] > *) :is(svg, span) { color: #054A37 !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero .apex-btn-new-ticket { background: #FFFFFF !important; color: #054A37 !important; border-color: #FFFFFF !important; box-shadow: none !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero .apex-btn-new-ticket:hover { background: #E7F4EE !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero .apex-btn-new-ticket:has(+ .apex-btn-new-ticket) { background: rgba(255,255,255,.08) !important; color: #FFFFFF !important; border: 1px solid rgba(255,255,255,.16) !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero .apex-btn-new-ticket:has(+ .apex-btn-new-ticket) :is(svg, span) { color: #FFFFFF !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero .apex-btn-new-ticket:has(+ .apex-btn-new-ticket):hover { background: rgba(255,255,255,.14) !important; }
+/* Dropdown items inside the hero (e.g. Users & Roles > More) keep the normal menu look. */
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero details > :not(summary) button { background: transparent !important; color: var(--text-primary, #0C0F0E) !important; border: 0 !important; box-shadow: none !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero details > :not(summary) button:hover:not(:disabled) { background: var(--bg-tertiary, #F0F4F2) !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero details > :not(summary) button :is(svg) { color: var(--apex-brand, #0B7A58) !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero details > :not(summary) button :is(span) { color: inherit !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero details > :not(summary) button.apex-menu-danger, html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero details > :not(summary) button.apex-menu-danger :is(svg, span) { color: #B91C1C !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero.apex-page-hero details > :not(summary) button:disabled { opacity: .5; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-back-btn:not(.on-dark) { border-color: #0B7A58; color: #0B7A58; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-back-btn:not(.on-dark):hover { background: rgba(11,122,88,.08); }
+html[data-palette="green"] body:has(.apex-green-section) .apex-back-btn:focus-visible { box-shadow: 0 0 0 3px rgba(11,122,88,.35); }
+/* Tailwind here maps lg/xl to 24/16px; on Home controls are 12px, cards 14px, pop-ups 20px. */
+html[data-theme="technoedge-light"] body:has(.apex-home) :is(.rounded-lg, .rounded-xl) { border-radius: 12px; }
+html[data-theme="technoedge-light"] body:has(.apex-home) :is(.rounded, .rounded-2xl) { border-radius: 14px; }
+html[data-theme="technoedge-light"] body:has(.apex-home) .rounded-3xl { border-radius: 20px; }
+/* Tailwind text-sm/text-2xs are 13/10px here; Home allows only 12·14·16·20·28. */
+html[data-theme="technoedge-light"] body:has(.apex-home) .apex-home .text-sm { font-size: 14px; }
+html[data-theme="technoedge-light"] body:has(.apex-home) .apex-home :is(.text-2xs, .text-[10px], .text-[11px], .text-caption) { font-size: 12px; }
+html[data-theme="technoedge-light"] body:has(.apex-home) .apex-home .text-md { font-size: 16px; }
+/* Hero: white text on the sky, 28px title, 14px inner tiles, 40px actions. */
+html[data-theme="technoedge-light"] body:has(.apex-home) .apex-dashboard-hero-title { font-size: 40px; line-height: 48px; }
+/* Daily essentials on the hero: the large 48px button size. */
+html[data-theme="technoedge-light"] body:has(.apex-home) :is(.apex-hero-quick-action, .apex-hero-workday-action) { min-height: 48px; height: 48px; padding: 0 20px; font-size: 16px; }
+html[data-theme="technoedge-light"] body:has(.apex-home) :is(.apex-hero-workday-eyebrow, .apex-hero-workday-metric, .apex-hero-workday-punch, .apex-hero-kpi-label) { color: #FFFFFF; }
+html[data-theme="technoedge-light"] body:has(.apex-home) .apex-hero-workday-eyebrow { font-size: 12px; }
+html[data-theme="technoedge-light"] body:has(.apex-home) .apex-hero-kpi { border-radius: 14px; border-color: rgba(255,255,255,.64); }
+html[data-theme="technoedge-light"] body:has(.apex-home) .apex-hero-workday-bar { border-radius: 14px; }
+html[data-theme="technoedge-light"] body:has(.apex-home) .apex-hero-workday-action { color: #0A1B42; }
+html[data-theme="technoedge-light"] body:has(.apex-home) .apex-hero-workday-primary strong { font-size: 16px; }
+
+
+
 .apex-news-ticker-viewport {
   -webkit-mask-image: linear-gradient(to right, transparent, black 3%, black 97%, transparent);
   mask-image: linear-gradient(to right, transparent, black 3%, black 97%, transparent);
@@ -731,8 +931,6 @@ code, pre, .mono, .font-mono, [data-mono] {
 @media (prefers-reduced-motion: reduce) {
   .apex-hero-mesh-layer path { filter: none; }
   .apex-hero-mesh-layer animate { display: none; }
-  .apex-news-ticker-viewport { -webkit-mask-image: none; mask-image: none; }
-  .apex-news-ticker-track { animation: none; transform: none; will-change: auto; }
 }
 
 .apex-profile-hero {
@@ -1070,7 +1268,7 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
   height: 0;
 }
 .inventory-table-scroll::-webkit-scrollbar-track:vertical {
-  margin-top: 46px;
+  margin-top: 40px;
   margin-bottom: 6px;
   background: transparent;
 }
@@ -1094,8 +1292,7 @@ html[data-theme="john-wick-dark"] .inventory-table-scroll::-webkit-scrollbar-thu
   /* Extend a few pixels over the final header cell so browser scrollbar
      gutters cannot create a visible split at different zoom levels. */
   box-shadow:
-    -3px 0 0 #0b2f64,
-    0 2px 5px rgba(15, 23, 42, 0.28);
+    -3px 0 0 var(--inv-head-bg, #F0F7FF);
 }
 
 /* ═══════════════════════════════════════
@@ -1363,12 +1560,31 @@ html[data-theme="john-wick-dark"] {
  * Attribute selectors also cover CSS-module overlays across the CRM and
  * attendance workspaces without coupling this rule to generated class names.
  */
+/*
+ * Pop-up rule: the blur covers the WHOLE screen. A full-screen layer never
+ * takes a margin — a pop-up written inside a `space-y-*` stack otherwise
+ * inherits the stack's top margin and leaves an unblurred strip along the
+ * top of the screen (seen on Inventory → Send asset form).
+ */
 :where(
+  [data-apex-modal-backdrop="true"],
+  .fixed.inset-0,
+  [class*="ui-modal-overlay"],
+  [class*="modal-overlay"],
+  [class*="modalOverlay"],
+  [class*="ModalBackdrop"],
+  [class*="modalBackdrop"]
+) {
+  margin: 0 !important;
+}
+
+:where(
+  [data-apex-modal-backdrop="true"],
   div.fixed.inset-0:has(> [role="dialog"]),
+  div.fixed.inset-0:has(> [role="alertdialog"]),
+  div.fixed.inset-0:has(> div > [role="dialog"]),
   section.fixed.inset-0[role="dialog"],
   div.fixed.inset-0[role="dialog"],
-  body > div.fixed.inset-0,
-  body > section.fixed.inset-0,
   [class*="ui-modal-overlay"],
   [class*="modal-overlay"],
   [class*="modalOverlay"],
@@ -1383,9 +1599,8 @@ html[data-theme="john-wick-dark"] {
 }
 :where(
   .apex-backdrop,
+  [data-apex-modal-backdrop="true"],
   div.fixed.inset-0:has(> [role="dialog"]),
-  body > div.fixed.inset-0,
-  body > section.fixed.inset-0,
   [class*="ui-modal-overlay"],
   [class*="modal-overlay"],
   [class*="modalOverlay"],
@@ -1513,6 +1728,14 @@ html[data-theme="john-wick-dark"] .divide-slate-100 > * + * { border-color: var(
   cursor: pointer;
 }
 .apex-btn-new-ticket:hover { background-color: var(--accent-hover); }
+/* Ticket pages (list, Kanban): New ticket is a 40px primary button (DESIGN.md 4.2). */
+/* Leave page in Dark: the accent blue is too dark on black, so its numbers and links use the
+   same light blue as My Attendance's Dark numbers (owner check, 3 Dec). */
+html[data-theme="john-wick-dark"] .apex-leave-page { --accent-text: #93c5fd; }
+.apex-tickets .apex-btn-new-ticket { height: 40px; padding: 0 16px; gap: 8px; border-radius: 12px; font-size: 14px; font-weight: 600; line-height: 20px; white-space: nowrap; }
+/* On the ticket hero (light → dark) buttons use the DESIGN.md "on hero" style: white, navy text. */
+.apex-page-hero .apex-btn-new-ticket { background-color: #FFFFFF; color: #0A1B42; border: 1px solid #E3E7EE; }
+.apex-page-hero .apex-btn-new-ticket:hover { background-color: #F0F7FF; }
 
 /* ═══════════════════════════════════════
    APEX OS — MOTION SYSTEM
@@ -1881,15 +2104,105 @@ html[data-theme="john-wick-dark"] {
 
 /* One page frame (app/(dashboard)/layout.tsx): a breadcrumb row of fixed height above every
    page, then the title, always at the same spot and size. */
-.apex-page-breadcrumb { height: 1.5rem; margin-bottom: 0.5rem; display: flex; align-items: center; overflow: hidden; }
+/* The page's way back (canvas page 23, owner 3 Dec): one Back button where the grey trail was. */
+.apex-page-breadcrumb { min-height: 32px; margin-bottom: 12px; display: flex; align-items: center; }
 .apex-page-breadcrumb nav { margin-bottom: 0; }
+.apex-back-btn {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
+  height: 32px; padding: 0 12px; border-radius: 12px;
+  border: 1px solid #18468B; background: var(--surface-card, #fff); color: #18468B;
+  font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; cursor: pointer;
+  transition: background-color .15s ease;
+}
+.apex-back-btn:hover { background: rgba(24,70,139,.08); }
+.apex-back-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(24,70,139,.35); }
+html[data-theme="john-wick-dark"] .apex-back-btn { border-color: #93C5FD; color: #93C5FD; background: transparent; }
+html[data-theme="john-wick-dark"] .apex-back-btn:hover { background: rgba(147,197,253,.12); }
+/* On a dark page background (sign-in screens): white outline, any theme. */
+html .apex-back-btn.on-dark { border-color: #FFFFFF; color: #FFFFFF; background: transparent; }
+@media (max-width: 639px) { .apex-back-btn { max-width: calc(100vw - 32px); } }
+/* No breadcrumb on this page (e.g. Home): drop the row so the page starts right under the top bar. */
+.apex-page-breadcrumb:not(:has(*)) { display: none; }
 .apex-page-title { margin: 0; }
 
 /* Inventory → Requests: asset tickets still waiting for HR's decision. A blue a shade
    deeper than the page's light blue, and a light blue tint on dark. */
-.inventory-row-attention > td { background-color: #cfe1fb; }
-.inventory-row-attention:hover > td { background-color: #bcd5f8; }
-.inventory-row-attention > td:first-child { box-shadow: inset 4px 0 0 #2563eb; font-weight: 600; }
+.inventory-row-attention > td { background-color: #F0F7FF; }
+.inventory-row-attention:hover > td { background-color: #E3EEFB; }
+.inventory-row-attention > td:first-child { box-shadow: inset 4px 0 0 #18468B; font-weight: 600; }
 html[data-theme="john-wick-dark"] .inventory-row-attention > td { background-color: rgba(96, 165, 250, 0.34); }
 html[data-theme="john-wick-dark"] .inventory-row-attention:hover > td { background-color: rgba(96, 165, 250, 0.44); }
 html[data-theme="john-wick-dark"] .inventory-row-attention > td:first-child { box-shadow: inset 4px 0 0 #93c5fd; }
+
+/* Ticket hero (Tickets, Kanban): controls and KPI tiles get a defined edge and a small lift so they
+   sit ON the gradient instead of looking cut out of it (owner, 2026-11-25). */
+.apex-page-hero > div > div > button,
+.apex-page-hero > div > button,
+.apex-page-hero .apex-btn-new-ticket,
+.apex-page-hero input,
+.apex-page-hero select,
+.apex-page-hero [role="group"] > * {
+  border: 1px solid #C9D6EA !important;
+  box-shadow: 0 1px 2px rgba(0,11,43,.22), 0 4px 12px rgba(0,11,43,.16) !important;
+}
+.apex-page-hero label > button { border: 0 !important; box-shadow: none !important; }
+.apex-page-hero [role="group"] > [aria-pressed="true"] { border-color: rgba(24,70,139,.6) !important; }
+.apex-page-hero > div > button[aria-pressed="true"] { border-color: #18468B !important; }
+
+/* ═══ Inventory redesign (canvas page 18, 2026-11-26): light table header, status badges
+   with a dot, chip tabs, the Check with HR banner. Dark versions below. ═══ */
+.inventory-management, .inventory-modal { --inv-head-bg: #F0F7FF; --inv-head-text: #0A1B42; }
+html[data-theme="john-wick-dark"] .inventory-management, html[data-theme="john-wick-dark"] .inventory-modal { --inv-head-bg: #1B2638; --inv-head-text: #E2E8F0; }
+.inv-thead th { background: var(--inv-head-bg); color: var(--inv-head-text); }
+.inv-badge { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 9999px; border: 1px solid; font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.inv-badge::before { content: ""; width: 6px; height: 6px; border-radius: 9999px; background: currentColor; flex-shrink: 0; }
+.inv-tone-green { background: #E9F7EF; color: #2E7D4F; border-color: #CDEBD8; }
+.inv-tone-blue { background: #F0F7FF; color: #18468B; border-color: #C9D6EA; }
+.inv-tone-sky { background: #EAF5FC; color: #1F6FA8; border-color: #C6E2F4; }
+.inv-tone-yellow { background: #FFFCEB; color: #977428; border-color: #F3E6B3; }
+.inv-tone-red { background: #FDF1F1; color: #B91C1C; border-color: #F3C9C9; }
+.inv-tone-grey { background: #F2F4F7; color: #646C7C; border-color: #E3E7EE; }
+html[data-theme="john-wick-dark"] .inv-tone-green { background: rgba(46,125,79,.22); color: #86EFAC; border-color: rgba(134,239,172,.3); }
+html[data-theme="john-wick-dark"] .inv-tone-blue { background: rgba(96,165,250,.16); color: #93C5FD; border-color: rgba(147,197,253,.3); }
+html[data-theme="john-wick-dark"] .inv-tone-sky { background: rgba(56,189,248,.14); color: #7DD3FC; border-color: rgba(125,211,252,.3); }
+html[data-theme="john-wick-dark"] .inv-tone-yellow { background: rgba(234,179,8,.15); color: #FDE68A; border-color: rgba(253,230,138,.3); }
+html[data-theme="john-wick-dark"] .inv-tone-red { background: rgba(239,68,68,.16); color: #FCA5A5; border-color: rgba(252,165,165,.3); }
+html[data-theme="john-wick-dark"] .inv-tone-grey { background: rgba(148,163,184,.14); color: #CBD5E1; border-color: rgba(203,213,225,.25); }
+.inv-chips { display: flex; gap: 2px; padding: 3px; border-radius: 14px; border: 1px solid var(--border-primary); background: #F0F7FF; overflow-x: auto; max-width: 100%; }
+.inv-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 700; white-space: nowrap; color: var(--text-secondary); flex-shrink: 0; }
+.inv-chip:hover { color: var(--text-primary); }
+.inv-chip[aria-selected="true"] { background: #18468B; color: #fff; }
+.inv-chip-count { min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9999px; display: inline-grid; place-items: center; font-size: 12px; background: #18468B; color: #fff; }
+.inv-chip[aria-selected="true"] .inv-chip-count { background: #fff; color: #18468B; }
+html[data-theme="john-wick-dark"] .inv-chips { background: var(--bg-secondary); }
+html[data-theme="john-wick-dark"] .inv-chip[aria-selected="true"] { background: #2E7FC4; }
+.inv-check-banner { border: 1px solid #F3C9C9; background: #FDF1F1; }
+.inv-check-row { border: 1px solid #F3C9C9; background: #fff; }
+html[data-theme="john-wick-dark"] .inv-check-banner { border-color: rgba(252,165,165,.3); background: rgba(239,68,68,.1); }
+html[data-theme="john-wick-dark"] .inv-check-row { border-color: rgba(252,165,165,.25); background: var(--surface-card); }
+
+/* ═══ People UI (Users & Roles, canvas page 19, 2026-11-27): role / status pills in words with
+   one colour set, and the soft red button (red border, light red fill, red text). ═══ */
+.ui-pill { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 9999px; border: 1px solid; font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.ui-pill.ui-dot::before { content: ""; width: 6px; height: 6px; border-radius: 9999px; background: currentColor; flex-shrink: 0; }
+.ui-tone-green { background: #E9F7EF; color: #2E7D4F; border-color: #CDEBD8; }
+.ui-tone-blue { background: #F0F7FF; color: #18468B; border-color: #C9D6EA; }
+.ui-tone-sky { background: #EAF5FC; color: #1F6FA8; border-color: #C6E2F4; }
+.ui-tone-yellow { background: #FFFCEB; color: #977428; border-color: #F3E6B3; }
+.ui-tone-red { background: #FDF1F1; color: #B91C1C; border-color: #F3C9C9; }
+.ui-tone-grey { background: #F2F4F7; color: #646C7C; border-color: #E3E7EE; }
+/* Super Admin badge (owner, 3 Dec): the solid navy pill read too dark, so it is the lightest
+   palette grey with navy text and a mid-grey border (still different from Employee's grey). */
+.ui-tone-navy { background: #E3E7EE; color: #0A1B42; border-color: #646C7C; }
+html[data-theme="john-wick-dark"] .ui-tone-green { background: rgba(46,125,79,.22); color: #86EFAC; border-color: rgba(134,239,172,.3); }
+html[data-theme="john-wick-dark"] .ui-tone-blue { background: rgba(96,165,250,.16); color: #93C5FD; border-color: rgba(147,197,253,.3); }
+html[data-theme="john-wick-dark"] .ui-tone-sky { background: rgba(56,189,248,.14); color: #7DD3FC; border-color: rgba(125,211,252,.3); }
+html[data-theme="john-wick-dark"] .ui-tone-yellow { background: rgba(234,179,8,.15); color: #FDE68A; border-color: rgba(253,230,138,.3); }
+html[data-theme="john-wick-dark"] .ui-tone-red { background: rgba(239,68,68,.16); color: #FCA5A5; border-color: rgba(252,165,165,.3); }
+html[data-theme="john-wick-dark"] .ui-tone-grey { background: rgba(148,163,184,.14); color: #CBD5E1; border-color: rgba(203,213,225,.25); }
+html[data-theme="john-wick-dark"] .ui-tone-navy { background: #E2E8F0; color: #0A1B42; border-color: #E2E8F0; }
+.ui-soft-danger { background: #FDF1F1; color: #B91C1C; border-color: #B91C1C; }
+.ui-soft-danger:hover:not(:disabled) { background: #FBE3E3; }
+html[data-theme="john-wick-dark"] .ui-soft-danger { background: rgba(239,68,68,.14); color: #FCA5A5; border-color: #FCA5A5; }
+/* Profile header initials (option A): white-wash fill, navy-black initials. */
+.ui-initials-light { background: #F0F7FF; color: #0A1B42; border: 2px solid #FFFFFF; }

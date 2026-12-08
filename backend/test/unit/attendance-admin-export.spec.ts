@@ -10,7 +10,7 @@ import {
 import type { DayFacts } from '../../src/modules/platform/attendance/reports/payroll-aggregation';
 
 const TZ = 'Asia/Kolkata';
-const emp = (over: Partial<AdminEmployee> = {}): AdminEmployee => ({ id: 'u1', employeeId: 'OWN0024', name: 'Charu Kadam', department: 'Sales', designation: 'Executive', employeeType: 'Full-time', ...over });
+const emp = (over: Partial<AdminEmployee> = {}): AdminEmployee => ({ id: 'u1', employeeId: 'OWN0024', name: 'Chanda Fakename', department: 'Sales', designation: 'Executive', employeeType: 'Full-time', ...over });
 const facts = (over: Partial<DayFacts> = {}): DayFacts => ({
   userId: 'u1', date: '2026-04-03', status: 'PRESENT', evaluationState: 'FINALIZED', punchInAt: '2026-04-03T04:43:00.000Z', punchOutAt: '2026-04-03T13:37:00.000Z',
   punchInSource: null, punchOutSource: null, workedMinutes: 535, breakMinutes: 0, lateMinutes: 0, leaveDeducted: 0, lwpDeducted: 0, leaveType: null,

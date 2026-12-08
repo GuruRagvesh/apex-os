@@ -437,7 +437,7 @@ export default function DatabaseSection({
       </div>
 
       {archiveConfirm && (
-        <div className={ui["ui-modal-overlay"]}>
+        <div className={ui["ui-modal-overlay"]} onMouseDown={(e) => { if (e.target === e.currentTarget) setArchiveConfirm(null); }}>
           <div className={`${ui["ui-modal"]} ${styles["db-modal-sm"]} ${styles["db-modal-center"]}`}>
             <h3 className={ui["ui-modal-header"]}>{archiveConfirm.archived ? "Confirm Archive" : "Confirm Restore"}</h3>
             <div className={ui["ui-modal-body"]}>

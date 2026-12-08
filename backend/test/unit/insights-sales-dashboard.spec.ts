@@ -28,8 +28,8 @@ const owner = (id: string, name: string, extra: Record<string, unknown> = {}) =>
   department: { id: 'd-1', name: 'Sales' },
   ...extra,
 });
-const zara = owner('u-1', 'Zara Khan');
-const arjun = owner('u-2', 'arjun Mehta', { isActive: false, department: null });
+const zara = owner('u-1', 'Zara Sample');
+const arjun = owner('u-2', 'arjun Example', { isActive: false, department: null });
 const L = (createdAt: Date, o: DashboardLead['owner'], leadSource: string | null = null): DashboardLead => ({ createdAt, leadSource, owner: o });
 const F = (followupDate: string, o: { id: string } | null) => ({ followupDate, lead: { owner: o } });
 
@@ -153,8 +153,8 @@ describe('sales dashboard: counting (pure)', () => {
       { source: null, label: 'No source', leads: 2 },
     ]);
     expect(data.charts.leadsAndWonByOwner.map((o) => [o.name, o.leads, o.hasLeft, o.department.name])).toEqual([
-      ['arjun Mehta', 1, true, null],
-      ['Zara Khan', 2, false, 'Sales'],
+      ['arjun Example', 1, true, null],
+      ['Zara Sample', 2, false, 'Sales'],
       ['No owner', 1, false, null],
     ]);
     expect(data.charts.followupsVsWonByOwner).toBeNull();
@@ -291,7 +291,7 @@ describe('GET /insights/sales/dashboard', () => {
     expect(narrowed).toMatchObject({ isSystemAccount: false, departmentId: 'd-9', id: 'u-1' });
     expect(narrowed.OR).toEqual([{ departmentId: 'd-1' }, { managedDepts: { some: { departmentId: 'd-1' } } }, { id: 'a-2' }]);
     expect(calls.find((c: any) => c.distinct).where.owner).not.toHaveProperty('id');
-    expect(data!.filters.people.map((p) => p.name)).toEqual(['arjun Mehta', 'Zara Khan']);
+    expect(data!.filters.people.map((p) => p.name)).toEqual(['arjun Example', 'Zara Sample']);
     expect(data!.filters.departments).toEqual([{ id: 'd-1', name: 'Sales' }, { id: NO_DEPARTMENT_FILTER, name: 'No department' }]);
     expect(data!.filters).toMatchObject({ departmentId: 'd-9', personId: 'u-1' });
   });

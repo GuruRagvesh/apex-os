@@ -26,6 +26,43 @@ export type Announcement = {
   creatorName?: string;
 };
 
+type CompanyUpdate = {
+  id: string;
+  kind: 'TICKET_LEADER' | 'HOURS_LEADER' | 'BIRTHDAY' | 'WORK_ANNIVERSARY';
+  category: string;
+  title: string;
+  summary: string;
+};
+
+function addBusinessDays(date: string, amount: number): string {
+  const value = new Date(`${date}T00:00:00.000Z`);
+  value.setUTCDate(value.getUTCDate() + amount);
+  return value.toISOString().slice(0, 10);
+}
+
+function occurrenceInWindow(source: Date, today: string, days: number) {
+  const todayDate = new Date(`${today}T00:00:00.000Z`);
+  for (let offset = 0; offset <= days; offset += 1) {
+    const candidate = new Date(todayDate);
+    candidate.setUTCDate(candidate.getUTCDate() + offset);
+    if (candidate.getUTCMonth() === source.getUTCMonth() && candidate.getUTCDate() === source.getUTCDate()) {
+      return { offset, date: candidate.toISOString().slice(0, 10) };
+    }
+  }
+  return null;
+}
+
+function calendarLabel(date: string): string {
+  return new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+    .format(new Date(`${date}T00:00:00.000Z`));
+}
+
+function hoursLabel(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
+}
+
 @Injectable()
 export class HomeCarouselService {
   constructor(
@@ -66,10 +103,10 @@ export class HomeCarouselService {
 
   async getCarousel(user: any) {
     const now = this.tva.now();
-    const [announcements, spotlight, recognition] = await Promise.all([
+    const [announcements, spotlight, companyUpdates] = await Promise.all([
       this.announcements(),
       this.getPunctualitySpotlight(user),
-      this.getRecognition(user, now),
+      this.getCompanyUpdates(),
     ]);
     const visible = announcements.filter((item) => this.isLive(item, now) && this.visibleTo(item, user))
       .sort((a, b) => Number(b.priority === 'IMPORTANT') - Number(a.priority === 'IMPORTANT') ||
@@ -80,7 +117,8 @@ export class HomeCarouselService {
       announcement: visible.find((item) => item.priority !== 'CRITICAL') ?? null,
       criticalAnnouncements: visible.filter((item) => item.priority === 'CRITICAL'),
       spotlight,
-      recognition,
+      recognition: [],
+      companyUpdates,
     };
   }
 
@@ -210,28 +248,97 @@ export class HomeCarouselService {
       .sort((a, b) => new Date(b.createdAt ?? b.startsAt).getTime() - new Date(a.createdAt ?? a.startsAt).getTime());
   }
 
-  private async getRecognition(user: any, now: Date) {
-    const scope = await this.ticketAccess.buildTicketWhereForUser({}, user);
-    const tickets = await this.prisma.ticket.findMany({
-      where: {
-        AND: [
-          scope,
-          { status: { in: [TicketStatus.DONE, TicketStatus.CLOSED] } },
-          { resolvedAt: { gte: new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000) } },
-        ],
-      },
-      select: { id: true, ticketId: true, title: true, resolvedAt: true, assignedTo: { select: { name: true } } },
-      orderBy: { resolvedAt: 'desc' },
-      take: 5,
-    });
-    return tickets.map((ticket) => ({
-      id: ticket.id,
-      person: ticket.assignedTo?.name ?? 'Team member',
-      title: ticket.title,
-      ticketId: ticket.ticketId,
-      date: ticket.resolvedAt,
-      url: `/tickets/${ticket.id}`,
-    }));
+  private async getCompanyUpdates(): Promise<CompanyUpdate[]> {
+    const today = this.tva.companyToday();
+    const todayDate = new Date(`${today}T00:00:00.000Z`);
+    const monday = addBusinessDays(today, -((todayDate.getUTCDay() + 6) % 7));
+    const weekStart = this.tva.companyInstantAt(monday, '00:00') as Date;
+    const tomorrowStart = this.tva.companyInstantAt(addBusinessDays(today, 1), '00:00') as Date;
+
+    const [tickets, attendance, people] = await Promise.all([
+      this.prisma.ticket.findMany({
+        where: {
+          status: { in: [TicketStatus.DONE, TicketStatus.CLOSED] },
+          assignedToId: { not: null },
+          OR: [
+            { actualCompletedAt: { gte: weekStart, lt: tomorrowStart } },
+            { resolvedAt: { gte: weekStart, lt: tomorrowStart } },
+          ],
+          assignedTo: { isActive: true, isSystemAccount: false, organizationParticipation: 'WORKFORCE' },
+        },
+        select: { id: true, assignedToId: true, assignedTo: { select: { name: true } } },
+      }),
+      this.prisma.dailyAttendance.findMany({
+        where: {
+          date: { gte: new Date(`${monday}T00:00:00.000Z`), lte: todayDate },
+          workedMinutes: { gt: 0 },
+          user: { isActive: true, isSystemAccount: false, organizationParticipation: 'WORKFORCE' },
+        },
+        select: { userId: true, workedMinutes: true, user: { select: { name: true } } },
+      }),
+      this.prisma.user.findMany({
+        where: { isActive: true, isSystemAccount: false, organizationParticipation: 'WORKFORCE' },
+        select: { id: true, name: true, dateOfBirth: true, joiningDate: true },
+      }),
+    ]);
+
+    const updates: CompanyUpdate[] = [];
+    const ticketCounts = new Map<string, { name: string; count: number }>();
+    for (const ticket of tickets) {
+      if (!ticket.assignedToId || !ticket.assignedTo) continue;
+      const current = ticketCounts.get(ticket.assignedToId) ?? { name: ticket.assignedTo.name, count: 0 };
+      current.count += 1;
+      ticketCounts.set(ticket.assignedToId, current);
+    }
+    const highestTicketCount = Math.max(0, ...[...ticketCounts.values()].map((entry) => entry.count));
+    [...ticketCounts.entries()]
+      .filter(([, entry]) => entry.count === highestTicketCount && highestTicketCount > 0)
+      .sort((a, b) => a[1].name.localeCompare(b[1].name)).slice(0, 3)
+      .forEach(([id, entry]) => updates.push({
+        id: `ticket-leader-${monday}-${id}`, kind: 'TICKET_LEADER', category: 'Weekly achievement',
+        title: `${entry.name} leads ticket completions this week`,
+        summary: `${entry.count} ${entry.count === 1 ? 'ticket' : 'tickets'} completed — highest across the company`,
+      }));
+
+    const workedMinutes = new Map<string, { name: string; minutes: number }>();
+    for (const row of attendance) {
+      const current = workedMinutes.get(row.userId) ?? { name: row.user.name, minutes: 0 };
+      current.minutes += row.workedMinutes;
+      workedMinutes.set(row.userId, current);
+    }
+    const highestMinutes = Math.max(0, ...[...workedMinutes.values()].map((entry) => entry.minutes));
+    [...workedMinutes.entries()]
+      .filter(([, entry]) => entry.minutes === highestMinutes && highestMinutes > 0)
+      .sort((a, b) => a[1].name.localeCompare(b[1].name)).slice(0, 3)
+      .forEach(([id, entry]) => updates.push({
+        id: `hours-leader-${monday}-${id}`, kind: 'HOURS_LEADER', category: 'Weekly achievement',
+        title: `${entry.name} has the highest recorded hours this week`,
+        summary: `${hoursLabel(entry.minutes)} recorded from Monday through today`,
+      }));
+
+    const reminders: Array<CompanyUpdate & { offset: number }> = [];
+    for (const person of people) {
+      if (person.dateOfBirth) {
+        const occurrence = occurrenceInWindow(person.dateOfBirth, today, 7);
+        if (occurrence) reminders.push({
+          id: `birthday-${occurrence.date}-${person.id}`, kind: 'BIRTHDAY', category: 'Birthday reminder',
+          title: occurrence.offset === 0 ? `It is ${person.name}'s birthday today` : `${person.name}'s birthday is coming up`,
+          summary: calendarLabel(occurrence.date), offset: occurrence.offset,
+        });
+      }
+      if (person.joiningDate) {
+        const occurrence = occurrenceInWindow(person.joiningDate, today, 7);
+        const years = Number(occurrence?.date.slice(0, 4)) - person.joiningDate.getUTCFullYear();
+        if (occurrence && years > 0) reminders.push({
+          id: `anniversary-${occurrence.date}-${person.id}`, kind: 'WORK_ANNIVERSARY', category: 'Work anniversary',
+          title: occurrence.offset === 0 ? `${person.name}'s work anniversary is today` : `${person.name}'s work anniversary is coming up`,
+          summary: `${calendarLabel(occurrence.date)} · ${years} ${years === 1 ? 'year' : 'years'} with the company`, offset: occurrence.offset,
+        });
+      }
+    }
+    updates.push(...reminders.sort((a, b) => a.offset - b.offset || a.title.localeCompare(b.title)).slice(0, 8)
+      .map(({ offset: _offset, ...reminder }) => reminder));
+    return updates;
   }
 
   /** The current company week, Monday through the last completed business day. */

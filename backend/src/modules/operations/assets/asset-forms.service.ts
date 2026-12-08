@@ -1,7 +1,9 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NotificationType, Prisma } from '@prisma/client';
-import { randomUUID } from 'crypto';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { createHash, randomUUID } from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { EmailService } from '../../platform/email/email.service';
 import { NotificationEventService } from '../notifications/notification-event.service';
@@ -9,10 +11,15 @@ import { nextAssetCode, typePrefix } from './asset-codes';
 import { hasLeftCompany, LEFT_COMPANY_STATUSES, leftCompanyMessage } from './asset-states';
 import { assetIssuers } from './asset-issuers';
 import { REMINDER_LIMIT, reminderDue } from './asset-form-reminders';
+import { isOpenForm, RESENDABLE_FORM_STATUSES } from './asset-form-statuses';
 import { AssetMailService } from './asset-mail.service';
 import { AssetTicketsService } from './asset-tickets.service';
 import { formPurposesFor, KIND_OF_REQUEST_TYPE } from './asset-ticket-rules';
 import { loadFreeAssets, loadIssueNeeds } from './asset-ticket-picks';
+import { sniffImageOrPdf } from '../../../shared/storage/private-file.storage';
+import { AssetFormFileStorage } from './asset-form-file.storage';
+import { decodePngDataUrl, sameName, typedSignatureLine } from './asset-form-file-rules';
+import { AssetFormSignatureDto } from './dto/asset-form-signature.dto';
 
 /**
  * Online asset forms (replace the paper issuance / handover forms).
@@ -44,6 +51,8 @@ export const ENTITIES = ['Company', 'VRN', 'Dot & Dash'] as const;
 /** Rental entity on the form → vendor code in the registry (the reverse of entity()). */
 const VENDOR_CODES: Record<string, string> = { VRN: 'VRN', 'Dot & Dash': 'DAD' };
 const MAX_ITEMS = 25;
+/** People in one batch send (forms builder: "several people at once"). */
+const MAX_BATCH = 100;
 const text = (value: unknown, max = 500) => {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
@@ -75,6 +84,8 @@ export class AssetFormsService {
     private readonly config: ConfigService,
     @Optional() private readonly mail?: AssetMailService,
     @Optional() private readonly assetTickets?: AssetTicketsService,
+    /** Private store for drawn signatures. Absent (tests, or wired without it): a drawn signature fails closed. */
+    @Optional() private readonly signatureStorage?: AssetFormFileStorage,
   ) {}
 
   // ── Access ────────────────────────────────────────────────────────────────
@@ -120,6 +131,7 @@ export class AssetFormsService {
     const actor = await this.manager(user);
     const purpose = this.purpose(body?.purpose);
     const scope = this.scope(body?.scope);
+    if (Array.isArray(body?.recipientIds)) return this.sendBatch(actor, purpose, scope, body);
     const recipientId = text(body?.recipientId, 64);
     if (!recipientId) throw new BadRequestException('Choose the employee to send the form to.');
     const recipient = await this.prisma.user.findUnique({
@@ -165,10 +177,59 @@ export class AssetFormsService {
     return this.find(form.id);
   }
 
+  /**
+   * Forms builder, several people at once: one form each, all sharing one batchId
+   * (one print run), so the list can group them. Every person is checked before
+   * any form is created; all forms are created in one transaction.
+   */
+  private async sendBatch(actor: Actor, purpose: FormPurpose, scope: FormScope, body: any) {
+    if (body?.assetRequestId || (Array.isArray(body?.assetIds) && body.assetIds.length)) {
+      throw new BadRequestException('A form sent to several people cannot be linked to an asset ticket or carry picked assets.');
+    }
+    const ids: string[] = body.recipientIds.map((value: unknown) => text(value, 64)).filter(Boolean);
+    if (!ids.length) throw new BadRequestException('Choose the employees to send the form to.');
+    if (ids.length > MAX_BATCH) throw new BadRequestException(`Send to at most ${MAX_BATCH} people at once.`);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException('The same employee is chosen twice.');
+    const people = await this.prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true, email: true, employeeId: true, designation: true, reportingManager: true, isActive: true, isSystemAccount: true, department: { select: { name: true } } },
+    });
+    const byId = new Map(people.map((person) => [person.id, person]));
+    const recipients = ids.map((id) => {
+      const person = byId.get(id);
+      if (!person || !person.isActive || person.isSystemAccount) throw new BadRequestException(`${person?.name?.trim() ?? 'One of the people chosen'} is not an active Apex user.`);
+      if (!person.email) throw new BadRequestException(`${person.name.trim()} has no email address in Apex.`);
+      return person;
+    });
+    const managers = await Promise.all(recipients.map((person) => this.managerName(person.reportingManager)));
+    const day = todayUtc().toISOString().slice(0, 10).replaceAll('-', '');
+    const batchId = `AFB-${day}-${randomUUID().slice(0, 6).toUpperCase()}`;
+    const created = await this.prisma.$transaction(async (tx) => {
+      const rows: any[] = [];
+      for (const [index, recipient] of recipients.entries()) {
+        const formCode = `AF-${day}-${randomUUID().slice(0, 6).toUpperCase()}`;
+        const form = await tx.assetForm.create({
+          data: {
+            batchId, formCode, purpose, scope, recipientId: recipient.id, recipientName: recipient.name.trim(), recipientEmployeeCode: recipient.employeeId,
+            recipientEmail: recipient.email, recipientDepartment: recipient.department?.name ?? null, recipientDesignation: recipient.designation,
+            recipientManager: managers[index], sentById: actor.id, sentByName: actor.name,
+          },
+          include: { items: true },
+        });
+        await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: form.id, action: 'SENT', after: { formCode, purpose, scope, recipientId: recipient.id, batchId } } });
+        rows.push(form);
+      }
+      return rows;
+    });
+    for (const form of created) await this.deliver(form);
+    const forms = await this.prisma.assetForm.findMany({ where: { batchId }, include: { items: { orderBy: { position: 'asc' } } }, orderBy: { sentAt: 'asc' } });
+    return { batchId, forms };
+  }
+
   async resend(user: any, id: string) {
     await this.manager(user);
     const form = await this.find(id);
-    if (form.status !== 'SENT') throw new BadRequestException('Only a form that is still waiting for the employee can be sent again.');
+    if (!RESENDABLE_FORM_STATUSES.includes(form.status)) throw new BadRequestException('Only a form that is still waiting for the employee can be sent again.');
     const emailed = await this.deliver(form);
     return { ...(await this.find(id)), emailed };
   }
@@ -231,14 +292,32 @@ export class AssetFormsService {
     return { sent, failed };
   }
 
+  /**
+   * HR printed the form for a paper signature: SENT -> PRINTED. Marking a printed form
+   * again changes nothing; any other status is a 409. Reminders stop (they only chase SENT).
+   */
+  async markPrinted(user: any, id: string) {
+    const actor = await this.manager(user);
+    const form = await this.prisma.assetForm.findUnique({ where: { id }, select: { id: true, formCode: true, status: true } });
+    if (!form) throw new NotFoundException('Asset form not found.');
+    if (form.status === 'PRINTED') return this.find(id);
+    if (form.status !== 'SENT') throw new ConflictException(form.status === 'CANCELLED' ? 'This form was cancelled.' : 'Only a form still waiting for the employee can be marked printed.');
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.assetForm.updateMany({ where: { id, status: 'SENT' }, data: { status: 'PRINTED' } });
+      if (!claimed.count) throw new ConflictException('This form changed while you were marking it printed. Refresh and check it.');
+      await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: id, action: 'PRINTED', metadata: { formCode: form.formCode } } });
+    });
+    return this.find(id);
+  }
+
   async cancel(user: any, id: string, body: any) {
     const actor = await this.manager(user);
     const reason = text(body?.reason, 300);
     const result = await this.prisma.$transaction(async (tx) => {
       const form = await tx.assetForm.findUnique({ where: { id }, include: { items: true } });
       if (!form) throw new NotFoundException('Asset form not found.');
-      if (form.status !== 'SENT') throw new BadRequestException('Only a form the employee has not submitted yet can be cancelled.');
-      const claimed = await tx.assetForm.updateMany({ where: { id, status: 'SENT' }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: actor.id, cancelledByName: actor.name, cancelReason: reason } });
+      if (!isOpenForm(form.status)) throw new BadRequestException('Only a form the employee has not submitted yet can be cancelled.');
+      const claimed = await tx.assetForm.updateMany({ where: { id, status: form.status }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: actor.id, cancelledByName: actor.name, cancelReason: reason } });
       if (!claimed.count) throw new ConflictException('This form changed while you were cancelling it. Refresh and check it.');
       // Forms sent before employees filled them in could already hold reserved assets.
       for (const item of form.items) {
@@ -257,9 +336,14 @@ export class AssetFormsService {
 
   // ── Lists and detail ────────────────────────────────────────────────────
 
-  async list(user: any) {
+  /** HR's list; `batchId` (validated by ListAssetFormsQueryDto) narrows it to one batch send. */
+  async list(user: any, query: { batchId?: string } = {}) {
     await this.manager(user);
-    return this.prisma.assetForm.findMany({ include: { items: { orderBy: { position: 'asc' } } }, orderBy: { sentAt: 'desc' }, take: 300 });
+    const batchId = text(query?.batchId, 64);
+    return this.prisma.assetForm.findMany({
+      ...(batchId && { where: { batchId } }),
+      include: { items: { orderBy: { position: 'asc' } } }, orderBy: { sentAt: 'desc' }, take: 300,
+    });
   }
 
   async mine(user: any) {
@@ -270,7 +354,7 @@ export class AssetFormsService {
     const { actor, form } = await this.viewer(user, id);
     const isRecipient = form.recipientId === actor.id;
     // "Ask for one more asset": an issuance form from the employee's own new-asset ticket, still open.
-    const ticket = isRecipient && form.status === 'SENT' && form.purpose === 'ASSIGN' && form.assetRequestId
+    const ticket = isRecipient && isOpenForm(form.status) && form.purpose === 'ASSIGN' && form.assetRequestId
       ? await this.prisma.assetRequest.findUnique({ where: { id: form.assetRequestId }, select: { requestType: true, status: true, decision: true } })
       : null;
     return {
@@ -279,7 +363,34 @@ export class AssetFormsService {
       acknowledgementPreview: ACKNOWLEDGEMENT[form.purpose as FormPurpose]('___'),
       viewer: { isRecipient, canManage: actor.isManager },
       // Only the person filling the form needs their profile; read it fresh, not from the send-time snapshot.
-      prefill: isRecipient && form.status === 'SENT' ? await this.prefill(form.recipientId) : null,
+      prefill: isRecipient && isOpenForm(form.status) ? await this.prefill(form.recipientId) : null,
+      ...(await this.formFiles(id)),
+    };
+  }
+
+  /**
+   * The employee's signature(s) and the signed copies on a form, for the detail
+   * page and the print view. Never the storage key or the hash; the files
+   * themselves are served by AssetFormFilesService after the same access check.
+   */
+  private async formFiles(formId: string) {
+    const [signatures, documents] = await Promise.all([
+      this.prisma.assetSignature.findMany({
+        where: { formId, kind: 'EMPLOYEE_FORM' }, orderBy: { createdAt: 'asc' },
+        select: { id: true, kind: true, mimeType: true, sizeBytes: true, createdAt: true },
+      }),
+      this.prisma.assetFormDocument.findMany({
+        where: { formId }, orderBy: { createdAt: 'asc' },
+        select: { id: true, fileName: true, mimeType: true, sizeBytes: true, uploadedById: true, createdAt: true },
+      }),
+    ]);
+    const ids = [...new Set<string>(documents.map((row: any) => row.uploadedById).filter(Boolean))];
+    const names = new Map<string, string>(ids.length
+      ? (await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((u: any) => [u.id, String(u.name ?? '').trim()])
+      : []);
+    return {
+      signatures: signatures.map((row: any) => ({ id: row.id, kind: row.kind, mimeType: row.mimeType, sizeBytes: row.sizeBytes, createdAt: row.createdAt })),
+      documents: documents.map((row: any) => ({ id: row.id, fileName: row.fileName, mimeType: row.mimeType, sizeBytes: row.sizeBytes, uploadedBy: names.get(row.uploadedById) || null, createdAt: row.createdAt })),
     };
   }
 
@@ -368,11 +479,23 @@ export class AssetFormsService {
   async submit(user: any, id: string, body: any) {
     if (body?.acknowledged !== true) throw new BadRequestException('Tick the confirmation box before you submit the form.');
     const details = this.details(body?.details);
+    const signature = this.signature(body?.signature, details.name);
     // Section 4's date is the day the form is filled in; each asset keeps its own issue / return date.
     const issuedDate = todayUtc();
     const issuedById = text(body?.issuedById, 64);
     const entries = Array.isArray(body?.items) ? body.items : [];
     if (entries.length > MAX_ITEMS) throw new BadRequestException(`A form can hold at most ${MAX_ITEMS} assets.`);
+
+    // A drawn signature is stored before the transaction (as request photos are) and removed again if the submit fails.
+    let stored: { storageKey: string; sha256: string; sizeBytes: number } | null = null;
+    if (signature.png) {
+      if (!this.signatureStorage) throw new ServiceUnavailableException('Signature storage is not configured. Sign by typing your name or with the tick box instead.');
+      stored = {
+        storageKey: await this.signatureStorage.upload(user.id, signature.png, 'image/png'),
+        sha256: createHash('sha256').update(signature.png).digest('hex'),
+        sizeBytes: signature.png.length,
+      };
+    }
 
     let outcome: { form: any; pending: string[]; assigned: string[] };
     try {
@@ -380,26 +503,35 @@ export class AssetFormsService {
         const form = await tx.assetForm.findUnique({ where: { id }, include: { items: { where: { active: true }, orderBy: { position: 'asc' } } } });
         if (!form) throw new NotFoundException('Asset form not found.');
         if (form.recipientId !== user.id) throw new ForbiddenException('Only the employee this form was sent to can submit it.');
-        if (form.status !== 'SENT') throw new BadRequestException(form.status === 'CANCELLED' ? 'HR withdrew this form.' : 'You already submitted this form.');
+        // Printed or with a signed copy, it can still be filled in online (the paper copy does not record the assets).
+        if (!isOpenForm(form.status)) throw new BadRequestException(form.status === 'CANCELLED' ? 'HR withdrew this form.' : 'You already submitted this form.');
         const purpose = form.purpose as FormPurpose;
         if (!issuedById) throw new BadRequestException(purpose === 'ASSIGN' ? 'Choose the admin who issued the asset.' : 'Choose the admin you handed the asset to.');
         const issuer = (await assetIssuers(tx)).find((person) => person.id === issuedById);
         if (!issuer) throw new BadRequestException(purpose === 'ASSIGN' ? 'Choose who issued the asset from the list.' : 'Choose who took the asset back from the list.');
 
         const now = new Date();
-        const acknowledgementText = ACKNOWLEDGEMENT[purpose](details.name);
+        const acknowledgement = ACKNOWLEDGEMENT[purpose](details.name);
+        const acknowledgementText = signature.typedName ? `${acknowledgement} ${typedSignatureLine(signature.typedName)}` : acknowledgement;
         const finish = async (pending: string[], assigned: string[]) => {
           const claimed = await tx.assetForm.updateMany({
-            where: { id, status: 'SENT' },
+            where: { id, status: form.status },
             data: {
               status: pending.length ? 'SUBMITTED' : 'COMPLETED', submittedAt: now, acknowledgedAt: now, acknowledgementText,
               enteredName: details.name, enteredEmployeeCode: details.employeeCode, enteredDepartment: details.department,
               enteredDesignation: details.designation, enteredManager: details.manager,
               issuedById: issuer.id, issuedByName: issuer.name.trim(), issuedDate,
+              signatureMethod: signature.method, signedAt: now,
             },
           });
           if (!claimed.count) throw new ConflictException('This form changed while you were submitting it. Refresh and check it.');
-          await tx.assetAuditEvent.create({ data: { actorId: user.id, actorName: form.recipientName, entityType: 'ASSET_FORM', entityId: id, action: 'SUBMITTED', metadata: { assigned, pending, acknowledgementText } } });
+          if (stored) {
+            await tx.assetSignature.create({ data: {
+              ownerUserId: user.id, kind: 'EMPLOYEE_FORM', formId: id, fileName: `signature-${form.formCode}.png`, mimeType: 'image/png',
+              sizeBytes: stored.sizeBytes, sha256: stored.sha256, storageKey: stored.storageKey,
+            } });
+          }
+          await tx.assetAuditEvent.create({ data: { actorId: user.id, actorName: form.recipientName, entityType: 'ASSET_FORM', entityId: id, action: 'SUBMITTED', metadata: { assigned, pending, acknowledgementText, signatureMethod: signature.method } } });
           return { form, pending, assigned };
         };
 
@@ -501,6 +633,10 @@ export class AssetFormsService {
         return finish(pending, assigned);
       });
     } catch (error) {
+      if (stored) {
+        const key = stored.storageKey;
+        await this.signatureStorage!.remove(key).catch(() => this.logger.warn(`A drawn signature for asset form ${id} could not be removed after a failed submit.`));
+      }
       if (uniqueViolation(error)) throw new ConflictException('One of these assets was just put on another form. Refresh and try again.');
       throw error;
     }
@@ -596,6 +732,7 @@ export class AssetFormsService {
     const form = await this.prisma.$transaction(async (tx) => {
       const current = await tx.assetForm.findUnique({ where: { id }, include: { items: { orderBy: { position: 'asc' } } } });
       if (!current) throw new NotFoundException('Asset form not found.');
+      if (current.status === 'SIGNED_COPY_RECEIVED') return this.completeFromSignedCopy(tx, current, actor, adminRemark);
       if (current.purpose !== 'HANDOVER' || current.status !== 'SUBMITTED') throw new BadRequestException('Only a submitted handover form can be checked in.');
       const claimed = await tx.assetForm.updateMany({ where: { id, status: 'SUBMITTED' }, data: { status: 'COMPLETED', verifiedAt: new Date(), verifiedById: actor.id, verifiedByName: actor.name, adminRemark } });
       if (!claimed.count) throw new ConflictException('Someone else just checked this form in. Refresh to see it.');
@@ -631,13 +768,39 @@ export class AssetFormsService {
       await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: id, action: 'VERIFIED', metadata: { adminRemark } } });
       return current;
     });
+    const fromPaper = form.status === 'SIGNED_COPY_RECEIVED';
     await this.notifications.sendNotification(form.recipientId, 'assetForm', {
-      title: `Handover ${form.formCode} is complete`, message: `${actor.name} checked in the assets you returned.`,
+      title: fromPaper ? `Asset form ${form.formCode} is complete` : `Handover ${form.formCode} is complete`,
+      message: fromPaper ? `${actor.name} checked your signed copy.` : `${actor.name} checked in the assets you returned.`,
       type: NotificationType.SUCCESS, link: `/asset-forms/${id}`, entityId: id, entityType: 'AssetForm', dedupeKey: `asset-form-verified:${id}`,
     }).catch(() => undefined);
     await this.mail?.formCompleted(id).catch(() => undefined);
     await this.syncAssetTicket(form, user);
     return this.find(id);
+  }
+
+  /**
+   * HR checked the signed paper copy: SIGNED_COPY_RECEIVED -> COMPLETED, on either purpose.
+   * The paper is the record, so nothing moves in the registry here. A form with assets HR
+   * picked and holds for it (still active) cannot be closed this way: the employee confirms
+   * them online (submit stays open) or HR cancels the form, which frees them.
+   * acknowledgedAt (required by asset_forms_acknowledged_check) is when it was signed:
+   * signedAt when the employee uploaded the copy, otherwise when the first copy arrived.
+   */
+  private async completeFromSignedCopy(tx: Prisma.TransactionClient, current: any, actor: Actor, adminRemark: string | null) {
+    const waiting = (current.items ?? []).filter((item: any) => item.active);
+    if (waiting.length) {
+      throw new ConflictException(`Assets on this form are still held for ${current.recipientName} (${waiting.map((item: any) => item.assetCode ?? 'asset').join(', ')}). Ask them to confirm them online, or cancel the form.`);
+    }
+    const firstCopy = await tx.assetFormDocument.findFirst({ where: { formId: current.id }, orderBy: { createdAt: 'asc' }, select: { createdAt: true } });
+    if (!firstCopy) throw new ConflictException('There is no signed copy on this form. Upload it first.');
+    const claimed = await tx.assetForm.updateMany({
+      where: { id: current.id, status: 'SIGNED_COPY_RECEIVED' },
+      data: { status: 'COMPLETED', acknowledgedAt: current.signedAt ?? firstCopy.createdAt, verifiedAt: new Date(), verifiedById: actor.id, verifiedByName: actor.name, adminRemark },
+    });
+    if (!claimed.count) throw new ConflictException('Someone else just completed this form. Refresh to see it.');
+    await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: current.id, action: 'VERIFIED', metadata: { adminRemark, signedCopy: true } } });
+    return current;
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────────
@@ -719,6 +882,35 @@ export class AssetFormsService {
     const scope = String(value ?? '').toUpperCase();
     if (scope !== 'SINGLE' && scope !== 'MULTIPLE') throw new BadRequestException('Choose a single-asset or multiple-asset form.');
     return scope;
+  }
+
+  /**
+   * How the employee signs (optional; the tick box alone when absent). DRAWN is a
+   * canvas PNG, decoded and sniffed here; TYPED must be the name from section 1.
+   * The acknowledgement tick box is still required for every method.
+   */
+  private signature(raw: unknown, enteredName: string): { method: 'DRAWN' | 'TYPED' | 'TICK_BOX'; typedName?: string; png?: Buffer } {
+    if (raw === undefined || raw === null) return { method: 'TICK_BOX' };
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw new BadRequestException('Choose how you sign: draw, type your name, or the tick box.');
+    const dto = plainToInstance(AssetFormSignatureDto, raw);
+    const errors = validateSync(dto, { whitelist: true, forbidNonWhitelisted: true });
+    if (errors.length) {
+      const first = errors[0];
+      throw new BadRequestException(first.constraints ? Object.values(first.constraints)[0] : 'The signature is not valid.');
+    }
+    if (dto.method === 'DRAWN') {
+      if (!dto.image) throw new BadRequestException('Draw your signature before you submit, or choose another way to sign.');
+      const png = decodePngDataUrl(dto.image);
+      if (sniffImageOrPdf(png) !== 'image/png') throw new BadRequestException('Draw your signature again: it did not arrive as a picture.');
+      return { method: 'DRAWN', png };
+    }
+    if (dto.method === 'TYPED') {
+      const typedName = text(dto.typedName, 120);
+      if (!typedName) throw new BadRequestException('Type your name to sign.');
+      if (!sameName(typedName, enteredName)) throw new BadRequestException('Type your name exactly as you entered it in section 1 to sign.');
+      return { method: 'TYPED', typedName };
+    }
+    return { method: 'TICK_BOX' };
   }
 
   /** Sections 1-2 exactly as the employee typed them. */

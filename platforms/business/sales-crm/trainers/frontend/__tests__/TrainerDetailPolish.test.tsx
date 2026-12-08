@@ -41,14 +41,15 @@ describe("Trainer detail: back link", () => {
     renderWithQuery(<TrainerDetail />);
     const link = await screen.findByRole("link", { name: "Back to trainers" });
     expect(link).toHaveAttribute("href", "/sales-crm/trainers");
-    expect(link.className).toContain("trainers-back-link");
+    // The shared Back button (canvas page 23, 3 Dec 2026) replaced the trainers-only back link.
+    expect(link.className).toContain("apex-back-btn");
     expect(link.querySelector("svg")).toBeInTheDocument();
     expect(link.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-    const back = rule(".trainers-back-link");
+    const globals = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "..", "frontend", "app", "globals.css"), "utf8");
+    const back = /\n\.apex-back-btn\s*\{([^}]*)\}/.exec(globals.replace(/\r\n/g, "\n"))?.[1] ?? "";
     expect(back).toMatch(/display: inline-flex/);
     expect(back).toMatch(/align-items: center/);
     expect(back).toMatch(/white-space: nowrap/);
-    expect(back).toMatch(/flex: 0 0 auto/);
   });
 
   it("shows a visible keyboard focus and uses the primary token", () => {
@@ -59,7 +60,7 @@ describe("Trainer detail: back link", () => {
   it("is reachable by keyboard and is the same link while loading and on an error", async () => {
     const user = userEvent.setup();
     renderWithQuery(<TrainerDetail />);
-    expect(screen.getByRole("link", { name: "Back to trainers" }).className).toContain("trainers-back-link");
+    expect(screen.getByRole("link", { name: "Back to trainers" }).className).toContain("apex-back-btn");
     await screen.findByRole("heading", { name: "Ravi Kumar" });
     await user.tab();
     expect(screen.getByRole("link", { name: "Back to trainers" })).toHaveFocus();

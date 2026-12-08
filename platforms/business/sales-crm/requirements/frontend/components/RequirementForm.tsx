@@ -6,6 +6,7 @@ import { classifyCrmError, type RequirementDetail } from "@apex/sales-crm-shared
 import { salesCrmClientsApi, salesCrmLeadsApi, salesCrmRequirementsApi } from "@apex/sales-crm-shared/api";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
 import { isStaleRecordError, newRequestKey } from "@apex/sales-crm-shared/lib/crm-format";
+import { SearchableSelect, Select } from "@apex/shared-ui";
 import RequirementField from "./RequirementField";
 import {
   EMPTY_REQUIREMENT_FORM, PRIORITIES, REQUIREMENT_STATUS_OPTIONS, changesFromForm, createFieldsFromForm, formFromRequirement, validateRequirementForm,
@@ -179,12 +180,12 @@ export default function RequirementForm(props: CreateProps | EditProps) {
                     disabled={saving}
                     onChange={(e) => setClientSearch(e.target.value)}
                   />
-                  <select
-                    {...field}
-                    style={{ marginTop: 8 }}
-                    className={ui["ui-select"]}
+                  <div aria-busy={clients.isFetching}>
+                  <SearchableSelect
+                    id={field.id} aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]}
+                    className="mt-2 w-full"
+                    triggerClassName={ui["ui-select"]}
                     value={clientId}
-                    aria-busy={clients.isFetching}
                     disabled={saving || (clients.isPending && !clientId)}
                     onChange={(e) => {
                       const picked = clientOptions.find((client) => client.id === e.target.value) ?? null;
@@ -197,7 +198,8 @@ export default function RequirementForm(props: CreateProps | EditProps) {
                     <option value="">{clients.isPending ? "Loading clients…" : "Choose a client"}</option>
                     {chosenMissing ? <option value={clientId}>{chosenClient!.companyName}</option> : null}
                     {clientOptions.map((client) => <option key={client.id} value={client.id}>{client.companyName}</option>)}
-                  </select>
+                  </SearchableSelect>
+                  </div>
                   <div aria-live="polite" data-testid="client-picker-status">
                     {clients.isError ? (
                       <div className={styles["req-hint"]} data-testid="client-picker-error">
@@ -211,10 +213,10 @@ export default function RequirementForm(props: CreateProps | EditProps) {
             </RequirementField>
             <RequirementField id={`${id}-f-poc`} label="Client contact" required error={errors.poc}>
               {(field) => (
-                <select {...field} className={ui["ui-select"]} value={effectivePoc} disabled={saving || !clientId || contacts.isPending} onChange={(e) => { setPocId(e.target.value); setErrors((c) => ({ ...c, poc: undefined })); }}>
+                <SearchableSelect id={field.id} aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} className="w-full" triggerClassName={ui["ui-select"]} value={effectivePoc} disabled={saving || !clientId || contacts.isPending} onChange={(e) => { setPocId(e.target.value); setErrors((c) => ({ ...c, poc: undefined })); }}>
                   <option value="">{clientId ? "Choose a contact" : "Choose a client first"}</option>
                   {(contacts.data ?? []).map((contact) => <option key={contact.id} value={contact.id}>{`${contact.firstName} ${contact.lastName}`.trim()}</option>)}
-                </select>
+                </SearchableSelect>
               )}
             </RequirementField>
           </div>
@@ -226,10 +228,10 @@ export default function RequirementForm(props: CreateProps | EditProps) {
             </RequirementField>
             <RequirementField id={`${id}-f-poc`} label="Client contact">
               {(field) => leadContext.companyId ? (
-                <select {...field} className={ui["ui-select"]} value={effectivePoc} disabled={saving || contacts.isPending} onChange={(e) => setPocId(e.target.value)}>
+                <SearchableSelect id={field.id} aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} className="w-full" triggerClassName={ui["ui-select"]} value={effectivePoc} disabled={saving || contacts.isPending} onChange={(e) => setPocId(e.target.value)}>
                   <option value="">{contacts.isPending ? "Loading contacts…" : "No linked contact"}</option>
                   {(contacts.data ?? []).map((contact) => <option key={contact.id} value={contact.id}>{`${contact.firstName} ${contact.lastName}`.trim()}</option>)}
-                </select>
+                </SearchableSelect>
               ) : <input {...field} type="text" readOnly aria-readonly="true" value={leadContext.pocName || "Not linked to a client contact"} />}
             </RequirementField>
           </div>
@@ -245,17 +247,17 @@ export default function RequirementForm(props: CreateProps | EditProps) {
         <div className={styles["req-form-grid"]}>
           <RequirementField id={`${id}-f-priority`} label="Priority">
             {(field) => (
-              <select {...field} className={ui["ui-select"]} value={form.priority} onChange={(e) => set("priority", e.target.value)} disabled={saving}>
+              <Select id={field.id} aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} className="w-full" triggerClassName={ui["ui-select"]} value={form.priority} onChange={(e) => set("priority", e.target.value)} disabled={saving}>
                 {PRIORITIES.map((item) => <option key={item} value={item}>{item}</option>)}
-              </select>
+              </Select>
             )}
           </RequirementField>
           {editing && (
             <RequirementField id={`${id}-f-status`} label="Status">
               {(field) => (
-                <select {...field} className={ui["ui-select"]} value={form.status} onChange={(e) => set("status", e.target.value)} disabled={saving}>
+                <Select id={field.id} aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} className="w-full" triggerClassName={ui["ui-select"]} value={form.status} onChange={(e) => set("status", e.target.value)} disabled={saving}>
                   {REQUIREMENT_STATUS_OPTIONS.map((item) => <option key={item} value={item}>{item}</option>)}
-                </select>
+                </Select>
               )}
             </RequirementField>
           )}
@@ -284,7 +286,7 @@ export default function RequirementForm(props: CreateProps | EditProps) {
             {(field) => <input {...field} type="text" inputMode="decimal" value={form.trainingDuration} onChange={(e) => set("trainingDuration", e.target.value)} disabled={saving} />}
           </RequirementField>
           <RequirementField id={`${id}-f-cost-mode`} label="Cost mode">
-            {(field) => <select {...field} className={ui["ui-select"]} value={form.costMode} onChange={(e) => set("costMode", e.target.value)} disabled={saving}><option value="PER_DAY">Per day</option><option value="PER_HOUR">Per hour</option></select>}
+            {(field) => <Select id={field.id} aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} className="w-full" triggerClassName={ui["ui-select"]} value={form.costMode} onChange={(e) => set("costMode", e.target.value)} disabled={saving}><option value="PER_DAY">Per day</option><option value="PER_HOUR">Per hour</option></Select>}
           </RequirementField>
           <RequirementField id={`${id}-f-unit-cost`} label={form.costMode === "PER_HOUR" ? "Cost per hour" : "Cost per day"} error={errors.costPerUnit}>
             {(field) => <input {...field} type="text" inputMode="decimal" value={form.costPerUnit} onChange={(e) => set("costPerUnit", e.target.value)} disabled={saving} />}
@@ -307,7 +309,7 @@ export default function RequirementForm(props: CreateProps | EditProps) {
           )}
           {!editing && (
             <RequirementField id={`${id}-f-sourcing-lead`} label="Sourcing lead">
-              {(field) => <select {...field} className={ui["ui-select"]} value={form.sourcingLeadId} onChange={(e) => set("sourcingLeadId", e.target.value)} disabled={saving || sourcingOwners.isPending}><option value="">Select sourcing lead</option>{(sourcingOwners.data ?? []).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select>}
+              {(field) => <SearchableSelect id={field.id} aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} className="w-full" triggerClassName={ui["ui-select"]} value={form.sourcingLeadId} onChange={(e) => set("sourcingLeadId", e.target.value)} disabled={saving || sourcingOwners.isPending}><option value="">Select sourcing lead</option>{(sourcingOwners.data ?? []).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</SearchableSelect>}
             </RequirementField>
           )}
         </div>

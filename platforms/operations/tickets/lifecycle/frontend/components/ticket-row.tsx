@@ -1,22 +1,60 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { PRIORITY_COLORS, PRIORITY_LABELS } from '@apex/shared-configuration';
-import { STATUS_COLORS, STATUS_LABELS, DEPT_COLORS } from '../../shared/ticket-vocabulary';
-import { cn, formatDate, getInitials, formatRelativeTime } from '@apex/shared-utilities';
-import { getTicketVisibility, PRIORITY_DOT } from '../../shared/ticket-visibility';
-import { TimingTicker } from '@apex/operations-tickets-sla/components/OverdueTicker';
-import { Clock, Copy, AlertTriangle } from 'lucide-react';
+import { TicketStatus, TicketPriority, TicketTag, ticketStatusLabel, ticketTypeLabel } from '@apex/shared-ui';
+import { cn, getInitials, formatRelativeTime } from '@apex/shared-utilities';
+import {
+  computeClientTimingState,
+  computeWorkBudget,
+  dueCountdownText,
+  workBudgetBadge,
+} from '@apex/operations-tickets-sla';
+import { Clock, Copy, CalendarClock, MessageSquare } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 // Request Type (Task / Query / Help) replaces the old internal Category in the UI.
-const REQUEST_TYPE_LABELS: Record<string, string> = { TASK: 'Task', QUERY: 'Query', HELP: 'Help' };
+const requestTypeLabel = (type?: string | null) => ticketTypeLabel(type) || 'Task';
+
+/** DESIGN.md overdue text colour. */
+const OVERDUE_RED = '#C25555';
 
 interface TicketRowProps {
   ticket: any;
   compact?: boolean;
   onStatusChange?: (id: string, status: string) => void;
   href?: string;
+}
+
+/*
+ * Table layout. Each row (and the header) is its own inline-size container, so
+ * the six columns appear only when the row itself is wide enough (the tickets
+ * list on a desktop) and the row stacks everywhere narrower (phones, tablets,
+ * the project page's side-by-side column). Nothing overlaps or gets cut.
+ * Columns: Ticket · Type · Priority · Status · Assignee · Due.
+ */
+const ROW_LAYOUT =
+  'flex flex-wrap items-center gap-x-3 gap-y-2 '
+  + '[@container(min-width:880px)]:grid [@container(min-width:880px)]:grid-cols-[minmax(0,2.9fr)_minmax(64px,0.7fr)_minmax(84px,0.8fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_minmax(96px,1fr)] [@container(min-width:880px)]:gap-x-4';
+const HEAD_LAYOUT =
+  'hidden [@container(min-width:880px)]:grid [@container(min-width:880px)]:grid-cols-[minmax(0,2.9fr)_minmax(64px,0.7fr)_minmax(84px,0.8fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_minmax(96px,1fr)] [@container(min-width:880px)]:gap-x-4';
+
+/** Column captions for a list of full TicketRows. Hidden wherever the rows stack. */
+export function TicketTableHeader() {
+  return (
+    <div className="[container-type:inline-size]">
+      <div
+        className={cn(HEAD_LAYOUT, 'rounded-t-[14px] border-b border-[var(--border-primary)] bg-[var(--bg-tertiary)] px-3 py-2.5 text-[12px] font-bold uppercase leading-4 tracking-[0.06em] text-[var(--text-secondary)]')}
+      >
+        <div>Ticket</div>
+        <div>Type</div>
+        <div>Priority</div>
+        <div>Status</div>
+        <div>Assignee</div>
+        <div>Due</div>
+      </div>
+    </div>
+  );
 }
 
 function CopyId({ ticketId, className }: { ticketId: string; className?: string }) {
@@ -30,195 +68,220 @@ function CopyId({ ticketId, className }: { ticketId: string; className?: string 
 
   return (
     <button
+      type="button"
       onClick={handleCopy}
-      className={cn('group flex items-center gap-0.5 font-mono hover:text-slate-600 transition-colors', className)}
+      className={cn('group inline-flex items-center gap-1 text-[12px] leading-4 text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)]', className)}
       title="Copy ticket ID"
     >
       {ticketId}
-      <Copy size={10} className="opacity-0 group-hover:opacity-60 transition-opacity ml-0.5" />
+      <Copy size={12} strokeWidth={1.8} className="opacity-60 transition-opacity group-hover:opacity-100" aria-hidden="true" />
     </button>
   );
 }
 
-function SlaBar({ slaPercent, isOverdue }: { slaPercent: number; isOverdue: boolean }) {
-  const pct = Math.min(slaPercent, 100);
-  const color = isOverdue || pct >= 100
-    ? 'bg-red-500'
-    : pct >= 80
-    ? 'bg-orange-400'
-    : 'bg-emerald-400';
+/**
+ * Due column: everything the row used to show about time, in one place — the
+ * work-budget "Time left" or the due countdown (what TimingTicker shows), the
+ * Overdue flag and the SLA percentage (the old bar under the title). Same data,
+ * same rules; overdue is the DESIGN.md red, everything else secondary text.
+ */
+function DueCell({ ticket, isDone }: { ticket: any; isDone: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  const state = computeClientTimingState(ticket);
+  const budget = computeWorkBudget(ticket, now);
+
+  useEffect(() => {
+    // Only a running work budget changes between refetches.
+    if (!budget?.running) return;
+    const interval = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(interval);
+  }, [budget?.running]);
+
+  const badge = budget ? workBudgetBadge(ticket, now) : null;
+  let text: string | null = null;
+  let tooltip: string | undefined;
+  let late = false;
+  if (badge) {
+    text = badge.text;
+    tooltip = badge.tooltip;
+    late = badge.tone === 'over';
+  } else if (state.countdownLabel) {
+    if (state.phase === 'blocked') {
+      text = 'Blocked';
+    } else {
+      text = dueCountdownText(state);
+      late = state.isOverdue;
+      tooltip = 'Time until the due time. It keeps running during breaks; add an estimate to track work time left.';
+    }
+  }
+
+  const flaggedOverdue = !!ticket.isOverdue;
+  const sla = !isDone && typeof ticket.slaPercent === 'number' ? Math.min(ticket.slaPercent, 100) : null;
+  const slaLate = sla !== null && (flaggedOverdue || sla >= 100);
+
+  if (!text && !flaggedOverdue && sla === null) return null;
 
   return (
-    <div className="w-14 h-1.5 bg-slate-100 rounded-full overflow-hidden" title={`SLA: ${pct}%`}>
-      <div className={cn('h-full rounded-full transition-all', color)} style={{ width: `${pct}%` }} />
+    <div className="flex min-w-0 flex-col gap-0.5 text-[12px] leading-4">
+      {flaggedOverdue && !late && (
+        <span className="inline-flex items-center gap-1 font-semibold" style={{ color: OVERDUE_RED }}>
+          <Clock size={14} strokeWidth={1.8} aria-hidden="true" />
+          Overdue
+        </span>
+      )}
+      {text && (
+        <span
+          className={cn('inline-flex items-center gap-1 break-words', late ? 'font-semibold' : 'text-[var(--text-secondary)]')}
+          style={late ? { color: OVERDUE_RED } : undefined}
+          title={tooltip}
+        >
+          {late && <Clock size={14} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />}
+          <span className="min-w-0">{text}</span>
+        </span>
+      )}
+      {sla !== null && (
+        <span
+          className={cn(slaLate ? 'font-semibold' : 'text-[var(--text-secondary)]')}
+          style={slaLate ? { color: OVERDUE_RED } : undefined}
+          title={`SLA: ${sla}%`}
+        >
+          SLA {sla}%
+        </span>
+      )}
     </div>
   );
 }
 
-export function TicketRow({ ticket, compact, onStatusChange, href }: TicketRowProps) {
+function Assignee({ ticket }: { ticket: any }) {
+  return ticket.assignedTo ? (
+    <span className="flex min-w-0 items-center gap-2" title={ticket.assignedTo.name}>
+      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[12px] font-bold text-white">
+        {getInitials(ticket.assignedTo.name)}
+      </span>
+      <span className="min-w-0 break-words text-[14px] leading-5 text-[var(--text-primary)]">{ticket.assignedTo.name}</span>
+    </span>
+  ) : (
+    <span className="flex min-w-0 items-center gap-2" title="Unassigned">
+      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border-primary)] bg-[var(--bg-tertiary)] text-[12px] font-bold text-[var(--text-secondary)]">?</span>
+      <span className="text-[14px] leading-5 text-[var(--text-secondary)]">Unassigned</span>
+    </span>
+  );
+}
+
+export function TicketRow({ ticket, compact, onStatusChange: _onStatusChange, href }: TicketRowProps) {
   const isDone = ticket.status === 'DONE' || ticket.status === 'CLOSED';
-  const deptColor = ticket.department?.color || DEPT_COLORS[ticket.department?.name] || '#e2e8f0';
   const ticketHref = href ?? `/tickets/${ticket.id}`;
+  const blocked = !!ticket.isBlocked || ticket.timing?.timerType === 'blocked';
 
   if (compact) {
     return (
-      <Link href={ticketHref} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition-colors">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-0.5">
-            <CopyId ticketId={ticket.ticketId} className="text-xs text-slate-400" />
-            <span className="text-xs px-1.5 py-0.5 rounded font-medium bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-              {REQUEST_TYPE_LABELS[ticket.type] ?? 'Task'}
-            </span>
+      <Link href={ticketHref} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--bg-tertiary)]">
+        <div className="min-w-0 flex-1">
+          <div className="mb-0.5 flex flex-wrap items-center gap-2">
+            <CopyId ticketId={ticket.ticketId} />
+            <TicketTag>{requestTypeLabel(ticket.type)}</TicketTag>
             {ticket.isOverdue && (
-              <span className="flex items-center gap-0.5 text-[10px] font-semibold text-red-600 bg-red-50 px-1.5 py-0.5 rounded">
-                <AlertTriangle size={9} />
-                OVERDUE
+              <span className="inline-flex items-center gap-1 text-[12px] font-semibold" style={{ color: OVERDUE_RED }}>
+                <Clock size={12} strokeWidth={1.8} aria-hidden="true" />
+                Overdue
               </span>
             )}
           </div>
-          <p className="text-sm font-medium text-slate-700 truncate">{ticket.title}</p>
+          <p className="break-words text-[14px] font-semibold leading-5 text-[var(--text-primary)]">{ticket.title}</p>
         </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', PRIORITY_COLORS[ticket.priority])}>
-            {PRIORITY_LABELS[ticket.priority] ?? ticket.priority}
-          </span>
-          <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', STATUS_COLORS[ticket.status])}>
-            {STATUS_LABELS[ticket.status] ?? ticket.status}
-          </span>
+        <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
+          <TicketPriority priority={ticket.priority} />
+          <TicketStatus status={ticket.status} />
         </div>
       </Link>
     );
   }
 
-  const vis = getTicketVisibility({
-    status: ticket.status,
-    isOverdue: ticket.isOverdue,
-    overdueSeverity: ticket.overdueSeverity,
-  });
-
   return (
-    // One column on phones, the 12-column table from md up. These md: classes
-    // are generated because the tickets page header uses the same ones
-    // (Tailwind does not scan platforms/).
     <Link
       href={ticketHref}
-      className={cn(
-        'grid grid-cols-1 md:grid-cols-12 items-center gap-2 md:gap-4 px-4 py-3.5 transition-all border-b last:border-0',
-        'hover:bg-slate-50 dark:hover:bg-slate-800/40',
-        vis.borderClass, vis.bgClass,
-      )}
-      style={{ borderColor: 'var(--border-subtle)' }}
+      className="block border-b border-[var(--border-primary)] transition-colors [container-type:inline-size] last:border-0 hover:bg-[var(--bg-tertiary)]"
     >
-      {/* Ticket col-span-5 */}
-      <div className="md:col-span-5 min-w-0">
-        <div className="flex items-center gap-2 mb-1 flex-wrap">
-          <CopyId ticketId={ticket.ticketId} className="text-xs text-slate-400 font-medium" />
-          {ticket.project && (
-            <span className="text-xs text-slate-400 font-medium">· Project: {ticket.project.projectId}</span>
+      <div className={cn(ROW_LAYOUT, 'px-3 py-3')}>
+        {/* Ticket */}
+        <div className="min-w-0 basis-full [@container(min-width:880px)]:basis-auto">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <CopyId ticketId={ticket.ticketId} />
+            {ticket.project && (
+              <span className="text-[12px] leading-4 text-[var(--text-secondary)]">· Project: {ticket.project.projectId}</span>
+            )}
+          </div>
+          <p className="mt-0.5 break-words text-[14px] font-semibold leading-5 text-[var(--text-primary)]">{ticket.title}</p>
+
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] leading-4 text-[var(--text-secondary)]">
+            {ticket.createdBy && <span>By {ticket.createdBy.name}</span>}
+            {ticket.department && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{ticket.department.name}</span>
+              </>
+            )}
+            {ticket.updatedAt && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Updated {formatRelativeTime(ticket.updatedAt)}</span>
+              </>
+            )}
+          </div>
+
+          {/* Latest comment preview */}
+          {ticket.comments?.[0] && (
+            <p className="mt-1 flex min-w-0 items-start gap-1 break-words text-[12px] leading-4 text-[var(--text-secondary)]">
+              <MessageSquare size={12} strokeWidth={1.8} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="font-semibold text-[var(--text-primary)]">{ticket.comments[0].author?.name}:</span> &ldquo;{ticket.comments[0].content}&rdquo;
+              </span>
+            </p>
           )}
-          {ticket.isOverdue && (
-            <span className="flex items-center gap-0.5 text-[10px] font-semibold text-red-600 bg-red-50 px-1.5 py-0.5 rounded">
-              <AlertTriangle size={9} />
-              OVERDUE
+
+          {ticket.scheduledStartAt && ticket.scheduledEndAt && (
+            <p className="mt-1 inline-flex items-center gap-1 text-[12px] leading-4 text-[var(--text-secondary)]">
+              <CalendarClock size={12} strokeWidth={1.8} aria-hidden="true" />
+              {new Date(ticket.scheduledStartAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} → {new Date(ticket.scheduledEndAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            </p>
+          )}
+        </div>
+
+        {/* Type — Request Type + Task Type */}
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <TicketTag>{requestTypeLabel(ticket.type)}</TicketTag>
+          {ticket.taskType?.name && (
+            <span className="break-words text-[12px] leading-4 text-[var(--text-secondary)]" title={ticket.taskType.name}>
+              {ticket.taskType.name}
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <span className={cn('inline-block w-2 h-2 rounded-full flex-shrink-0', PRIORITY_DOT[ticket.priority] ?? 'bg-gray-400')} />
-          <p className="text-sm font-semibold text-slate-800 dark:text-gray-200 truncate">{ticket.title}</p>
-        </div>
-        
-        {/* Richer Operational Subtitle */}
-        <div className="flex items-center gap-1.5 text-xs text-slate-400 dark:text-gray-500 mt-1 flex-wrap font-medium">
-          {ticket.createdBy && (
-            <span>By {ticket.createdBy.name}</span>
-          )}
-          {ticket.department && (
-            <>
-              <span>·</span>
-              <span>{ticket.department.name}</span>
-            </>
-          )}
-          {ticket.updatedAt && (
-            <>
-              <span>·</span>
-              <span>Updated {formatRelativeTime(ticket.updatedAt)}</span>
-            </>
-          )}
+
+        {/* Priority */}
+        <div className="min-w-0">
+          <TicketPriority priority={ticket.priority} />
         </div>
 
-        {/* Latest Comment Preview */}
-        {ticket.comments?.[0] && (
-          <p className="text-xs text-slate-500 dark:text-gray-400 italic mt-1.5 truncate border-l-2 border-slate-200 dark:border-slate-700 pl-2">
-            💬 <span className="font-semibold not-italic text-slate-600 dark:text-gray-300">{ticket.comments[0].author?.name}:</span> "{ticket.comments[0].content}"
-          </p>
-        )}
+        {/* Status — dot + word */}
+        <div className="min-w-0" title={blocked && ticket.status ? `${ticketStatusLabel(ticket.status)} · blocked` : undefined}>
+          <TicketStatus status={ticket.status} blocked={blocked} className="!whitespace-normal" />
+        </div>
 
-        {ticket.scheduledStartAt && ticket.scheduledEndAt && (
-          <p className="text-xs text-slate-400 dark:text-gray-500 mt-1 font-medium">
-            📅 {new Date(ticket.scheduledStartAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} → {new Date(ticket.scheduledEndAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-          </p>
-        )}
-        {!isDone && typeof ticket.slaPercent === 'number' && (
-          <div className="mt-2">
-            <SlaBar slaPercent={ticket.slaPercent} isOverdue={ticket.isOverdue} />
-          </div>
-        )}
-      </div>
-
-      {/* Type col-span-2 — Request Type + Task Type (replaces old Category) */}
-      <div className="md:col-span-2 space-y-1">
-        <span className="text-xs px-1.5 py-0.5 rounded font-medium bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300 inline-block">
-          {REQUEST_TYPE_LABELS[ticket.type] ?? 'Task'}
-        </span>
-        {ticket.taskType?.name && (
-          <div className="text-xs text-slate-500 dark:text-gray-400 truncate" title={ticket.taskType.name}>
-            {ticket.taskType.name}
-          </div>
-        )}
-      </div>
-
-      {/* Priority col-span-1 */}
-      <div className="md:col-span-1">
-        <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', PRIORITY_COLORS[ticket.priority])}>
-          {PRIORITY_LABELS[ticket.priority] ?? ticket.priority}
-        </span>
-      </div>
-
-      {/* Status col-span-2 */}
-      <div className="md:col-span-2 space-y-1">
-        {/* One status badge: the old extra "Waiting for Review" chip repeated it. */}
-        <span className={cn('text-xs px-2 py-1 rounded-lg font-medium inline-block', vis.badgeClass)}>
-          {vis.badgeText}
-        </span>
-        <TimingTicker ticket={ticket} />
-      </div>
-
-      {/* Assignee col-span-2 */}
-      <div className="md:col-span-2 flex items-center gap-2 min-w-0">
-        {ticket.assignedTo ? (
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 bg-blue-600 rounded-full flex items-center justify-center flex-shrink-0" title={ticket.assignedTo.name}>
-              <span className="text-white text-xs font-semibold">{getInitials(ticket.assignedTo.name)}</span>
-            </div>
-            <span className="text-xs font-semibold text-slate-700 dark:text-gray-300 truncate" title={ticket.assignedTo.name}>
-              {ticket.assignedTo.name}
+        {/* Assignee */}
+        <div className="flex min-w-0 items-center gap-2">
+          <Assignee ticket={ticket} />
+          {(ticket.estimatedMinutes || ticket.estimatedTime) && (
+            <span className="hidden shrink-0 items-center gap-1 text-[12px] text-[var(--text-secondary)] xl:flex">
+              <Clock size={12} strokeWidth={1.8} aria-hidden="true" />
+              {ticket.estimatedMinutes ? `${ticket.estimatedMinutes}m` : `${ticket.estimatedTime}h`}
             </span>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 bg-slate-200 dark:bg-gray-700 rounded-full flex items-center justify-center flex-shrink-0" title="Unassigned">
-              <span className="text-slate-400 text-xs font-semibold">?</span>
-            </div>
-            <span className="text-xs text-slate-400 font-medium">Unassigned</span>
-          </div>
-        )}
-        {(ticket.estimatedMinutes || ticket.estimatedTime) && (
-          <div className="flex items-center gap-1 text-xs text-slate-400 hidden xl:flex flex-shrink-0 ml-1">
-            <Clock size={11} />
-            {ticket.estimatedMinutes ? `${ticket.estimatedMinutes}m` : `${ticket.estimatedTime}h`}
-          </div>
-        )}
+          )}
+        </div>
+
+        {/* Due */}
+        <div className="min-w-0">
+          <DueCell ticket={ticket} isDone={isDone} />
+        </div>
       </div>
     </Link>
   );

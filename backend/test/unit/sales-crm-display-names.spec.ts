@@ -23,19 +23,19 @@ import { UsersController } from '../../src/modules/core/users/users.controller';
 import { AuthController } from '../../src/modules/core/auth/auth.controller';
 
 const member = (displayName: string | null) => ({ displayName });
-const SUBRAT = { id: 'u-subrat', name: 'Subrat SuperAdmin', salesCrmMember: member('Subrat Admin') };
-const SNEHAL = { id: 'u-snehal', name: 'Snehal P', salesCrmMember: member('Snehal Pokharkar') };
-const VAISHNAVI = { id: 'u-vaishnavi', name: 'Vaishnavi', salesCrmMember: member('Vaishnavi Bhandarkawthekar') };
-const HARSHAL = { id: 'u-harshal', name: 'Harshal Tilekar', salesCrmMember: member(null) };
+const SUDHIR = { id: 'u-sudhir', name: 'Sudhir SuperAdmin', salesCrmMember: member('Sudhir Admin') };
+const SMITA = { id: 'u-smita', name: 'Smita M', salesCrmMember: member('Smita Mockwell') };
+const VARSHA = { id: 'u-varsha', name: 'Varsha', salesCrmMember: member('Varsha Longsamplenameton') };
+const HEMANT = { id: 'u-hemant', name: 'Hemant Exemplar', salesCrmMember: member(null) };
 
 describe('the one CRM name rule', () => {
   it('shows the CRM display name instead of the Apex name', () => {
-    expect(crmDisplayName(SUBRAT)).toBe('Subrat Admin');
-    expect(crmDisplayName(SNEHAL)).toBe('Snehal Pokharkar');
-    expect(crmDisplayName(VAISHNAVI)).toBe('Vaishnavi Bhandarkawthekar');
+    expect(crmDisplayName(SUDHIR)).toBe('Sudhir Admin');
+    expect(crmDisplayName(SMITA)).toBe('Smita Mockwell');
+    expect(crmDisplayName(VARSHA)).toBe('Varsha Longsamplenameton');
   });
   it('falls back to the canonical Apex name when there is no member, no display name, or only blanks', () => {
-    expect(crmDisplayName(HARSHAL)).toBe('Harshal Tilekar');
+    expect(crmDisplayName(HEMANT)).toBe('Hemant Exemplar');
     expect(crmDisplayName({ name: 'No Member' })).toBe('No Member');
     expect(crmDisplayName({ name: 'Blank', salesCrmMember: member('   ') })).toBe('Blank');
     expect(crmDisplayName({ name: 'Null member', salesCrmMember: null })).toBe('Null member');
@@ -54,20 +54,20 @@ describe('the one CRM name rule', () => {
 describe('applyCrmNames (the canonical response mapper)', () => {
   it('rewrites names in lead rows, activities, follow-ups and requirements, and removes the helper field', () => {
     const body = {
-      id: 'l1', owner: { ...SUBRAT, email: 'subrat@technoedgels.com' },
-      activities: [{ id: 'a1', createdBy: { ...SNEHAL } }, { id: 'a2', createdBy: { ...HARSHAL } }],
-      followups: [{ id: 'f1', createdBy: { ...VAISHNAVI } }],
-      requirements: [{ id: 'r1', owner: { ...SUBRAT } }],
+      id: 'l1', owner: { ...SUDHIR, email: 'sudhir@integration.invalid' },
+      activities: [{ id: 'a1', createdBy: { ...SMITA } }, { id: 'a2', createdBy: { ...HEMANT } }],
+      followups: [{ id: 'f1', createdBy: { ...VARSHA } }],
+      requirements: [{ id: 'r1', owner: { ...SUDHIR } }],
     };
     const out: any = applyCrmNames(body);
-    expect(out.owner).toEqual({ id: 'u-subrat', name: 'Subrat Admin', email: 'subrat@technoedgels.com' });
-    expect(out.activities.map((a: any) => a.createdBy.name)).toEqual(['Snehal Pokharkar', 'Harshal Tilekar']);
-    expect(out.followups[0].createdBy.name).toBe('Vaishnavi Bhandarkawthekar');
-    expect(out.requirements[0].owner.name).toBe('Subrat Admin');
-    expect(JSON.stringify(out)).not.toMatch(/salesCrmMember|Subrat SuperAdmin|Snehal P"|"Vaishnavi"/);
+    expect(out.owner).toEqual({ id: 'u-sudhir', name: 'Sudhir Admin', email: 'sudhir@integration.invalid' });
+    expect(out.activities.map((a: any) => a.createdBy.name)).toEqual(['Smita Mockwell', 'Hemant Exemplar']);
+    expect(out.followups[0].createdBy.name).toBe('Varsha Longsamplenameton');
+    expect(out.requirements[0].owner.name).toBe('Sudhir Admin');
+    expect(JSON.stringify(out)).not.toMatch(/salesCrmMember|Sudhir SuperAdmin|Smita M"|"Varsha"/);
   });
   it('leaves historical, unmapped and legacy actor names exactly as stored', () => {
-    const body: any = { legacyActor: { kind: 'legacy', label: 'Former CRM user' }, createdBy: null, createdByName: 'Free Text Person', actor: { id: null, name: 'Snehal P' }, owner: { id: 'x', name: 'Plain Owner' } };
+    const body: any = { legacyActor: { kind: 'legacy', label: 'Former CRM user' }, createdBy: null, createdByName: 'Free Text Person', actor: { id: null, name: 'Smita M' }, owner: { id: 'x', name: 'Plain Owner' } };
     const copy = JSON.parse(JSON.stringify(body));
     expect(applyCrmNames(body)).toEqual(copy);
   });
@@ -81,14 +81,14 @@ describe('applyCrmNames (the canonical response mapper)', () => {
     expect(out.nested.when).toBe(when);
   });
   it('does not touch the Apex name anywhere else: only objects that carry the helper change', () => {
-    const body: any = { user: { id: 'u', name: 'Apex Name Only' }, other: { name: 'Snehal P', salesCrmMember: member('Snehal Pokharkar') } };
+    const body: any = { user: { id: 'u', name: 'Apex Name Only' }, other: { name: 'Smita M', salesCrmMember: member('Smita Mockwell') } };
     const out = applyCrmNames(body);
     expect(out.user.name).toBe('Apex Name Only');
-    expect(out.other.name).toBe('Snehal Pokharkar');
+    expect(out.other.name).toBe('Smita Mockwell');
   });
   it('the interceptor applies the same mapper to whatever a controller returns', async () => {
-    const result: any = await lastValueFrom(new SalesCrmPersonNameInterceptor().intercept({} as any, { handle: () => of({ items: [{ owner: { ...SNEHAL } }] }) } as any));
-    expect(result.items[0].owner.name).toBe('Snehal Pokharkar');
+    const result: any = await lastValueFrom(new SalesCrmPersonNameInterceptor().intercept({} as any, { handle: () => of({ items: [{ owner: { ...SMITA } }] }) } as any));
+    expect(result.items[0].owner.name).toBe('Smita Mockwell');
   });
 });
 
@@ -109,23 +109,23 @@ describe('the projection is attached to every Sales CRM controller, and to nothi
 describe('server projections that build names themselves', () => {
   it('analytics filter options: owners are ACTIVE members only, shown by CRM name', async () => {
     const owners = [
-      { owner: { id: 'u-snehal', name: 'Snehal P', salesCrmMember: member('Snehal Pokharkar'), department: { id: 'd1', name: 'Sales & Delivery' } } },
-      { owner: { id: 'u-komal', name: 'Komal', salesCrmMember: null, department: { id: 'd2', name: 'Accounts' } } },
+      { owner: { id: 'u-smita', name: 'Smita M', salesCrmMember: member('Smita Mockwell'), department: { id: 'd1', name: 'Sales & Delivery' } } },
+      { owner: { id: 'u-kavita', name: 'Kavita', salesCrmMember: null, department: { id: 'd2', name: 'Accounts' } } },
       { owner: null },
     ];
     const prisma: any = {
       lead: { findMany: jest.fn().mockResolvedValue(owners), groupBy: jest.fn().mockResolvedValue([]) },
-      user: { findMany: jest.fn().mockResolvedValue([{ id: 'u-snehal', name: 'Snehal P', salesCrmMember: member('Snehal Pokharkar'), departmentId: 'd1', department: { name: 'Sales & Delivery' }, role: { name: 'EMPLOYEE' } }]) },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: 'u-smita', name: 'Smita M', salesCrmMember: member('Smita Mockwell'), departmentId: 'd1', department: { name: 'Sales & Delivery' }, role: { name: 'EMPLOYEE' } }]) },
       team: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const access: any = { resolveEffectiveScope: jest.fn().mockResolvedValue({ level: 'COMPANY', departmentIds: [], userIds: [] }), buildLeadWhereForUser: jest.fn().mockResolvedValue({}) };
     const authz: any = { snapshot: jest.fn().mockResolvedValue({ hasWorkspaceAccess: true, status: 'ACTIVE', actions: ['leads.view', 'leads.update'] }) };
     const svc = new AnalyticsService(prisma, access, new LeadOwnerEligibilityService(prisma, authz, access));
     jest.spyOn(svc as any, 'scopedLeadWhere').mockResolvedValue({});
-    const options: any = await svc.filterOptions({} as any, { id: 'u-subrat' });
-    expect(options.owners).toEqual([{ id: 'u-snehal', name: 'Snehal Pokharkar' }]);
+    const options: any = await svc.filterOptions({} as any, { id: 'u-sudhir' });
+    expect(options.owners).toEqual([{ id: 'u-smita', name: 'Smita Mockwell' }]);
     expect(options.departments).toEqual([{ id: 'd1', name: 'Sales & Delivery' }]);
-    expect(options.employees).toEqual([{ id: 'u-snehal', name: 'Snehal Pokharkar' }]);
+    expect(options.employees).toEqual([{ id: 'u-smita', name: 'Smita Mockwell' }]);
   });
 
   it('the audit reader labels actors with the CRM name in both the current and the legacy log, falling back to the Apex name', () => {
@@ -141,8 +141,8 @@ describe('server projections that build names themselves', () => {
     const row = (state: string, displayName: string | null) => ({ state, displayName });
     const lookup = jest.fn();
     const svc = new SalesCrmAuthorizationService({ salesCrmMember: { findUnique: lookup } } as any, {} as any, {} as any, {} as any);
-    lookup.mockResolvedValueOnce(row('ACTIVE', ' Subrat Admin '));
-    expect(await svc.crmDisplayNameOf('u1')).toBe('Subrat Admin');
+    lookup.mockResolvedValueOnce(row('ACTIVE', ' Sudhir Admin '));
+    expect(await svc.crmDisplayNameOf('u1')).toBe('Sudhir Admin');
     lookup.mockResolvedValueOnce(row('REMOVED', 'Old Name'));
     expect(await svc.crmDisplayNameOf('u1')).toBeNull();
     lookup.mockResolvedValueOnce(row('ACTIVE', '   '));
@@ -155,19 +155,19 @@ describe('server projections that build names themselves', () => {
   });
 
   it('/auth/me returns the CRM name with the CRM summary only, and the Apex profile unchanged', async () => {
-    const profile = { id: 'u-subrat', name: 'Subrat SuperAdmin', email: 'subrat@technoedgels.com' };
+    const profile = { id: 'u-sudhir', name: 'Sudhir SuperAdmin', email: 'sudhir@integration.invalid' };
     const authService: any = { getProfile: jest.fn().mockResolvedValue({ ...profile }) };
     const authz: any = {
       snapshot: jest.fn().mockResolvedValue({ hasWorkspaceAccess: true, status: 'ACTIVE', accessSource: 'ROLE', startsAt: null, expiresAt: null, functions: [], actions: ['crm.workspace.open'], scope: { level: 'COMPANY', overridden: false }, evaluatedAt: 'now' }),
-      crmDisplayNameOf: jest.fn().mockResolvedValue('Subrat Admin'),
+      crmDisplayNameOf: jest.fn().mockResolvedValue('Sudhir Admin'),
     };
     const controller: any = new (AuthController as any)(authService, authz);
-    const me = await controller.getProfile({ id: 'u-subrat' });
-    expect(me.name).toBe('Subrat SuperAdmin'); // Apex identity untouched
-    expect(me.salesCrm.displayName).toBe('Subrat Admin');
+    const me = await controller.getProfile({ id: 'u-sudhir' });
+    expect(me.name).toBe('Sudhir SuperAdmin'); // Apex identity untouched
+    expect(me.salesCrm.displayName).toBe('Sudhir Admin');
     authz.snapshot.mockResolvedValue({ hasWorkspaceAccess: false, status: 'NOT_GRANTED', accessSource: 'NONE', startsAt: null, expiresAt: null, functions: [], actions: [], scope: { level: 'OWN', overridden: false }, evaluatedAt: 'now' });
-    const denied = await controller.getProfile({ id: 'u-subrat' });
+    const denied = await controller.getProfile({ id: 'u-sudhir' });
     expect(denied.salesCrm.displayName).toBeNull();
-    expect(denied.name).toBe('Subrat SuperAdmin');
+    expect(denied.name).toBe('Sudhir SuperAdmin');
   });
 });

@@ -1,28 +1,33 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, ChevronDown, History, Palmtree } from 'lucide-react';
+import { AlertCircle, History, RefreshCw } from 'lucide-react';
 import { useAuthStore } from '@apex/core-identity';
+import { leaveApi } from '@apex/workforce-leave/api';
 import { getMyAttendanceTodayV2, getMyAttendanceV2 } from './my-attendance-v2-api';
 import { getMyRegularizations, stageLabel } from '../attendance/regularization-api';
+import { monthLabel } from './status-presentation';
+import { financialYearTitle } from './insights-presentation';
 import { AttendanceDialog } from './AttendanceDialog';
 import { DayDetailDrawer } from './DayDetailDrawer';
 import { CorrectionDialog } from './CorrectionDialog';
 import { TodaySummaryCard } from './TodaySummaryCard';
-import { AttendanceCalendarSection, type CalendarScope } from './AttendanceCalendarSection';
+import { AttendanceHero } from './AttendanceHero';
+import { LeaveBox } from './AttendanceSideBoxes';
+import { AttendanceCalendarSection, useAnnualAttendance, type CalendarScope } from './AttendanceCalendarSection';
 import s from './my-attendance.module.css';
 
 /**
- * The employee attendance surface has two primary sections: the live workday
- * and the attendance calendar. Detailed evidence, requests and annual context
- * remain available on demand instead of competing with those two questions.
+ * My Attendance (canvas page 21, board 1): the blue hero with the month tiles, then Today beside
+ * Leave, then the attendance calendar.
+ * Day details, corrections and every rule are unchanged.
  */
 export function MyAttendanceV2() {
   const [month, setMonth] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [calendarScope, setCalendarScope] = useState<CalendarScope>('month');
+  const [filter, setFilter] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [correctionDate, setCorrectionDate] = useState<string | null>(null);
   const [correctionsOpen, setCorrectionsOpen] = useState(false);
@@ -49,6 +54,14 @@ export function MyAttendanceV2() {
     enabled: correctionsOpen,
     retry: false,
   });
+  // Same request (and cache key) as the Leave page's "Needs Action" count.
+  const leaveStats = useQuery({
+    queryKey: ['leave', 'stats', user?.id ?? 'anonymous', role ?? ''],
+    queryFn: () => leaveApi.getStats() as Promise<{ pending?: number } | null>,
+    enabled: !!user && canReviewLeave,
+    retry: false,
+  });
+  const { financialYear, effectiveScope, annual } = useAnnualAttendance(overview.data, calendarScope);
 
   const seed = useMemo(
     () => overview.data?.month.days.find(day => day.date === selectedDate),
@@ -57,7 +70,13 @@ export function MyAttendanceV2() {
   const displayedMonth = overview.data
     ? `${overview.data.month.year}-${String(overview.data.month.month).padStart(2, '0')}`
     : month;
-  const canGoNext = !!displayedMonth && displayedMonth < (overview.data?.today.date.slice(0, 7) ?? displayedMonth);
+  const yearMode = effectiveScope === 'year';
+  const period = yearMode && financialYear
+    ? financialYearTitle(financialYear)
+    : overview.data
+      ? monthLabel(overview.data.month.year, overview.data.month.month)
+      : displayedMonth ? monthLabel(Number(displayedMonth.slice(0, 4)), Number(displayedMonth.slice(5, 7))) : null;
+  const pendingLeave = leaveStats.data?.pending;
 
   const openDay = (date: string, correction = false) => {
     if (correction) {
@@ -71,67 +90,69 @@ export function MyAttendanceV2() {
   };
 
   return (
-    <div className={[s.page, drawerOpen ? s.withDrawer : ''].join(' ')}>
-      <header className={s.pageHeader}>
-        <div>
-          <h1 className="apex-page-title">My Attendance</h1>
-          <p>Your recorded attendance for each day, and why it looks the way it does.</p>
-        </div>
-        <div className={s.headerActions}>
-          <button type="button" className={s.textAction} onClick={() => setCorrectionsOpen(true)}>
-            <History aria-hidden="true" />My Corrections
-          </button>
-          <details className={s.leaveMenu}>
-            <summary><Palmtree aria-hidden="true" />Leave &amp; Balance<ChevronDown aria-hidden="true" /></summary>
-            <nav aria-label="Leave and balance options">
-              <Link href="/leave">Apply for leave and view balance</Link>
-              {canReviewLeave && <Link href="/leave">Review leave requests</Link>}
-            </nav>
-          </details>
-        </div>
-      </header>
+    <div className={`apex-tickets apex-green-section ${s.page}`}>
+      <AttendanceHero
+        period={period}
+        yearMode={yearMode}
+        summary={yearMode ? annual.data?.summary : overview.data?.month.summary}
+        loading={yearMode ? annual.isPending : overview.isPending}
+        activeFilter={filter}
+        onFilter={value => setFilter(current => (current === value ? null : value))}
+        onOpenCorrections={() => setCorrectionsOpen(true)}
+        leaveRequests={canReviewLeave
+          ? { count: typeof pendingLeave === 'number' && Number.isFinite(pendingLeave) ? pendingLeave : null }
+          : undefined}
+      />
 
-      <main className={s.content}>
-        {today ? (
-          <TodaySummaryCard
-            today={today}
-            onViewDetails={() => openDay(today.date)}
-            onRequestCorrection={() => openDay(today.date, true)}
-          />
-        ) : !overview.isError && (todayQuery.isLoading || overview.isLoading) ? (
-          <Skeleton className={s.todaySkeleton} />
-        ) : null}
+      <div className={s.columns}>
+        <div className={s.column}>
+          {today ? (
+            <TodaySummaryCard
+              today={today}
+              onViewDetails={() => openDay(today.date)}
+              onRequestCorrection={() => openDay(today.date, true)}
+            />
+          ) : !overview.isError && (todayQuery.isLoading || overview.isLoading) ? (
+            <BoxSkeleton label="Loading today" />
+          ) : null}
+          {/* Needs a second look removed (owner, 5 Dec): the same days show on the calendar as Needs review. */}
+        </div>
+        <div className={s.column}>
+          <LeaveBox />
+          {/* Upcoming holidays removed (owner, 3 Dec); holidays still show on the calendar. */}
+        </div>
+      </div>
+
       {overview.isError ? (
-        <div role="alert" className={s.errorState}>
+        <div role="alert" className={`${s.box} ${s.errorState}`}>
           <AlertCircle aria-hidden="true" />
-          <div>
-            <strong>Your attendance could not be loaded</strong>
-            <p>This view is unavailable. No attendance value has been replaced with zero.</p>
-            <button type="button" onClick={() => overview.refetch()}>Try again</button>
-          </div>
+          <strong>Your attendance could not be loaded</strong>
+          <p>This view is unavailable. No attendance value has been replaced with zero.</p>
+          <button type="button" className={s.outlineButton} onClick={() => overview.refetch()}>
+            <RefreshCw aria-hidden="true" />Try again
+          </button>
         </div>
       ) : overview.isLoading ? (
-        <div className={s.loadingStack} aria-label="Loading attendance calendar">
-          <Skeleton className={s.calendarSkeleton} />
+        <div className={s.box} aria-label="Loading attendance calendar" aria-busy="true">
+          <div className={`${s.skeleton} ${s.skeletonLine}`} style={{ width: '30%' }} />
+          <div className={`${s.skeleton} ${s.calendarSkeleton}`} />
         </div>
       ) : overview.data ? (
-          <AttendanceCalendarSection
-            overview={overview.data}
-            month={displayedMonth as string}
-            scope={calendarScope}
-            selectedDate={selectedDate}
-            canGoNext={canGoNext}
-            onScopeChange={setCalendarScope}
-            onMonthChange={setMonth}
-            onSelect={openDay}
-            onPrevMonth={() => displayedMonth && setMonth(shiftMonth(displayedMonth, -1))}
-            onNextMonth={() => displayedMonth && setMonth(shiftMonth(displayedMonth, 1))}
-          />
+        <AttendanceCalendarSection
+          overview={overview.data}
+          month={displayedMonth as string}
+          scope={calendarScope}
+          selectedDate={selectedDate}
+          filter={filter}
+          onFilterChange={setFilter}
+          onScopeChange={setCalendarScope}
+          onMonthChange={setMonth}
+          onSelect={openDay}
+        />
       ) : null}
-      </main>
 
       {correctionsOpen && (
-        <AttendanceDialog title="My Corrections" onClose={() => setCorrectionsOpen(false)}>
+        <AttendanceDialog title="My Corrections" onClose={() => setCorrectionsOpen(false)} dismissPolicy="informational">
           <div className={s.correctionList}>
             {corrections.isError ? (
               <p role="alert">Correction requests could not be loaded. <button onClick={() => corrections.refetch()}>Try again</button></p>
@@ -147,7 +168,9 @@ export function MyAttendanceV2() {
                   <span>{stageLabel(request.status)}</span>
                 </button>
               ))
-            ) : <p>No correction requests were found.</p>}
+            ) : (
+              <p className={s.emptyNote}><History aria-hidden="true" />No correction requests yet</p>
+            )}
           </div>
         </AttendanceDialog>
       )}
@@ -164,12 +187,13 @@ export function MyAttendanceV2() {
   );
 }
 
-function Skeleton({ className }: { className: string }) {
-  return <div className={`${s.skeleton} ${className}`} aria-hidden="true" />;
-}
-
-function shiftMonth(month: string, delta: number): string {
-  const [year, monthNumber] = month.split('-').map(Number);
-  const date = new Date(Date.UTC(year, monthNumber - 1 + delta, 1));
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+function BoxSkeleton({ label }: { label: string }) {
+  return (
+    <div className={s.box} aria-label={label} aria-busy="true">
+      <div className={`${s.skeleton} ${s.skeletonLine}`} style={{ width: '40%' }} />
+      <div className={`${s.skeleton} ${s.skeletonLine}`} style={{ width: '90%' }} />
+      <div className={`${s.skeleton} ${s.skeletonLine}`} style={{ width: '75%' }} />
+      <div className={`${s.skeleton} ${s.skeletonBlock}`} />
+    </div>
+  );
 }

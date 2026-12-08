@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { Plus, Trash2 } from "lucide-react";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import styles from "../../styles/settings.module.css";
@@ -39,9 +40,9 @@ export default function RuleListEditor({ kind, rules, disabled, onChange }: Rule
                 <div key={field.key} className={`${ui["ui-form-group"]} ${styles["wp18-field"]}`}>
                   <label className={ui["ui-label"]} htmlFor={id}>{field.label}</label>
                   {field.type === "select" ? (
-                    <select id={id} className={ui["ui-select"]} value={String(value ?? "")} onChange={(event) => update(index, field.key, event.target.value)}>
+                    <Select id={id} className="w-full" triggerClassName={ui["ui-select"]} value={String(value ?? "")} onChange={(event) => update(index, field.key, event.target.value)}>
                       {field.options?.map((option) => <option key={option} value={option}>{option}</option>)}
-                    </select>
+                    </Select>
                   ) : field.type === "number" ? (
                     <input id={id} type="number" className={ui["ui-input"]} min={field.min} max={field.max} value={Number(value ?? 0)} onChange={(event) => update(index, field.key, event.target.value === "" ? 0 : Number(event.target.value))} />
                   ) : field.type === "list" ? (

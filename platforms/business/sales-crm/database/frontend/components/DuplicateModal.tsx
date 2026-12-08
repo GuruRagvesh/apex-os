@@ -12,7 +12,7 @@ interface DuplicateModalProps {
 
 export default function DuplicateModal({ collection, duplicates, onClose }: DuplicateModalProps) {
   return (
-    <div className={ui["ui-modal-overlay"]}>
+    <div className={ui["ui-modal-overlay"]} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`${ui["ui-modal"]} ${styles["db-modal-md"]}`}>
         <div className={ui["ui-modal-header"]}>
           <h3 className={styles["db-danger-text"]}>Possible Duplicates Found</h3>

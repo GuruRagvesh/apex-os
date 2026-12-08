@@ -7,12 +7,12 @@ import { useRouter } from 'next/navigation';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@apex/core-identity';
 import { dashboardApi } from '@apex/intelligence-dashboard/api';
-import { workdayApi } from '@/lib/api';
+import { celebrationsApi, workdayApi } from '@/lib/api';
 import { formatCompanyDate } from '@/lib/company-date';
 import { shouldRetryTransientQuery, transientQueryRetryDelay, pollWhileHealthy } from '@apex/shared-auth';
 import {
-  ArrowRight, CalendarCheck, CalendarDays, Check, ChevronDown,
-  ChevronLeft, ChevronRight, Gauge, GitFork, LogIn, LogOut, PencilLine, Search, Timer, X,
+  ArrowRight, CalendarCheck, CalendarDays, CalendarX, Check, ChevronDown,
+  ChevronLeft, ChevronRight, GitFork, LogIn, LogOut, PencilLine, Search, Timer, X,
 } from 'lucide-react';
 import { getMyAttendanceV2, type AttendanceModifier, type MyAttendanceDayV2 } from '../my-attendance-v2-api';
 import { getMyPunchEvidence, type OwnPunchEvidence } from '../../attendance/punch-api';
@@ -26,10 +26,11 @@ import {
   shiftMonth,
 } from './home-week';
 import s from './home-calendar.module.css';
-import { ProductivityTimelinePanel } from './ProductivityTimelinePanel';
+import { BirthdayDayArt, birthdayDayClasses } from '../../celebrations/BirthdayDayArt';
+import { ProductivityTimelineV2Panel } from './timeline-v2/ProductivityTimelineV2Panel';
 import { useActiveViewDepartment } from '../../layout/DefaultDepartment';
 
-type AttendanceKpiFilter = 'Total late marks' | 'Total present days' | 'Less working hours';
+type AttendanceKpiFilter = 'Total late marks' | 'Total present days' | 'Less working hours' | 'Total absent days';
 
 const ATTENDANCE_LEGEND = [
   { label: 'Present', color: '#0D8A62' },
@@ -55,6 +56,13 @@ type PersonAttendanceDay = {
   punchOutAt: string | null;
   presenceMinutes: number | null;
   workingMinutes: number | null;
+  /** Policy requirement for the day (full or half day); absent on older servers. */
+  requiredMinutes?: number | null;
+  sourceFlags?: string[];
+  /** True when the backend's canonical outcome is HALF_DAY (leave or policy). */
+  approvedHalfDay?: boolean;
+  /** Evaluator reason, e.g. APPROVED_HALF_DAY_LEAVE or REFINED_HALF_DAY. */
+  reason?: string | null;
   productiveMinutes: number;
   meetingMinutes: number;
   meetingCount: number;
@@ -103,8 +111,11 @@ function photoId(e: OwnPunchEvidence | null | undefined): string | null {
 
 function personDayToCalendarDay(day: PersonAttendanceDay): MyAttendanceDayV2 {
   const sourceOutcome = day.outcome ?? day.status;
+  const unsubstantiatedHalfDay = sourceOutcome === 'HALF_DAY' && !day.leaveType && day.approvedHalfDay !== true;
   const outcome = day.status === 'NEEDS_REVIEW'
     ? 'UNRESOLVED'
+    : unsubstantiatedHalfDay
+      ? 'PRESENT'
     : ['LATE', 'LATE_EXEMPTED', 'SHORT_HOURS', 'PRODUCTIVE', 'OVERTIME'].includes(sourceOutcome)
       ? 'PRESENT'
       : ['PRESENT', 'HALF_DAY', 'ABSENT', 'LEAVE', 'LWP', 'HOLIDAY', 'WEEKLY_OFF', 'EXEMPT', 'IN_PROGRESS'].includes(sourceOutcome)
@@ -120,6 +131,7 @@ function personDayToCalendarDay(day: PersonAttendanceDay): MyAttendanceDayV2 {
       'WORKED_ON_WEEKLY_OFF',
     ].includes(modifier)) modifiers.push(modifier as AttendanceModifier);
   }
+  if (unsubstantiatedHalfDay && !modifiers.includes('REGULARIZED')) modifiers.push('INSUFFICIENT_PRESENCE');
   const isFuture = day.status === 'FUTURE' || day.date > localToday();
   const calendarStatus = day.status === 'HOLIDAY' ? 'HOLIDAY' : day.status === 'WEEKLY_OFF' ? 'WEEKLY_OFF' : 'WORKING';
   return {
@@ -134,7 +146,7 @@ function personDayToCalendarDay(day: PersonAttendanceDay): MyAttendanceDayV2 {
     isFuture,
     isInProgress: day.date === localToday() && !!day.punchInAt && !day.punchOutAt,
     presenceMinutes: day.presenceMinutes ?? day.workingMinutes,
-    requiredMinutes: null,
+    requiredMinutes: day.requiredMinutes ?? null,
     workedMinutes: day.workingMinutes,
     breakMinutes: day.breakMinutes,
     lateMinutes: day.lateMinutes,
@@ -142,10 +154,10 @@ function personDayToCalendarDay(day: PersonAttendanceDay): MyAttendanceDayV2 {
     punchOutAt: day.punchOutAt,
     leaveDeducted: null,
     lwpDeducted: null,
-    reason: null,
+    reason: day.reason ?? null,
     explanation: null,
     sourceStatus: day.status,
-    sourceFlags: day.modifiers,
+    sourceFlags: day.sourceFlags ?? day.modifiers,
     unmappedSourceFlags: [],
     unavailable: [],
     dataSource: 'APEX_OS',
@@ -158,6 +170,7 @@ export function HomeCalendarPanel() {
   const userId = useAuthStore((state) => state.user?.id ?? '');
   const userName = useAuthStore((state) => state.user?.name ?? 'My attendance');
   const role = useAuthStore((state) => (state.user?.role as any)?.name ?? state.user?.role ?? '');
+  const userPhoto = useAuthStore((state) => (state.user as any)?.photoUrl || (state.user as any)?.avatar || null) as string | null;
   const normalizedRole = String(role).toUpperCase();
   const isIntern = normalizedRole === 'INTERN';
   const canViewTeamAttendance = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(normalizedRole);
@@ -190,6 +203,19 @@ export function HomeCalendarPanel() {
     retry: false,
   });
 
+  const birthdayQuery = useQuery({
+    queryKey: ['birthday-celebrations-month', month],
+    queryFn: () => celebrationsApi.getBirthdaysForMonth(month) as Promise<Array<{ date: string; person: { id: string; name: string } }>>,
+    staleTime: 5 * 60_000,
+    retry: shouldRetryTransientQuery,
+    retryDelay: transientQueryRetryDelay,
+  });
+  const birthdaysByDate = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const row of birthdayQuery.data ?? []) map.set(row.date, [...(map.get(row.date) ?? []), row.person.name]);
+    return map;
+  }, [birthdayQuery.data]);
+
   // Attendance: the displayed month, plus the months the weekly figures and
   // streak need (this month and the one before it). Same cache keys as the
   // My Attendance page, so moving between the two does not refetch.
@@ -212,8 +238,8 @@ export function HomeCalendarPanel() {
     return map;
   }, [attendance]);
   const correctionAllowed = attendance.find((q) => q.data)?.data?.today.correctionAllowed ?? false;
-  // The server decides per day: only after punch-out, and only when the day has a problem.
-  const canCorrect = (date: string) => date === today ? correctionAllowed : attendanceByDate.get(date)?.correctionAllowed ?? false;
+  // Every past day, and today once punched out (same as production).
+  const canCorrect = (date: string) => date < today || (date === today && correctionAllowed);
   const monthQuery = attendance[months.indexOf(month)];
 
   const selectedPersonQuery = useQuery({
@@ -260,7 +286,6 @@ export function HomeCalendarPanel() {
   const punches = useMemo(() => evidenceByDate(evidence.data), [evidence.data]);
 
   const latestCalendarMonth = shiftMonth(monthOf(today), 12);
-  const canGoNext = month < latestCalendarMonth;
   const [y, m] = month.split('-').map(Number);
 
   const openDay = (date: string, anchor: HTMLElement) => setPopup({ date, anchor });
@@ -284,7 +309,19 @@ export function HomeCalendarPanel() {
     <section className={s.panel} aria-label="Attendance">
       <div ref={calendarCardRef} className={`${s.card} ${s.calendar}`}>
         <header className={s.header}>
+          {/* Title row holds the title only; filters and actions go on the row under it (DESIGN.md 7). */}
           <h2 className={s.title}>Attendance</h2>
+          {canViewTeamAttendance && <AttendancePersonFilter
+            currentUser={{ id: userId, name: userName, role: normalizedRole.replaceAll('_', ' '), photo: userPhoto }}
+            selectedId={selectedPersonId || userId}
+            today={today}
+            onSelect={(id) => { setSelectedPersonId(id); setPopup(null); }}
+          />}
+          {/* One month box (no side arrows): it opens the month grid, which
+              keeps the same range as before (up to 12 months ahead). */}
+          <div className={s.monthControls}>
+            <MonthPickerControl selected={month} today={today} maxMonth={latestCalendarMonth} onSelect={(value) => { setMonth(value); setPopup(null); }} />
+          </div>
           <button
             type="button"
             className={s.leaveAnalysisHeaderButton}
@@ -294,22 +331,10 @@ export function HomeCalendarPanel() {
             <CalendarDays size={15} aria-hidden="true" />
             <span>Leave Analysis</span>
           </button>
-          {canViewTeamAttendance && <AttendancePersonFilter
-            currentUser={{ id: userId, name: userName, role: normalizedRole.replaceAll('_', ' ') }}
-            selectedId={selectedPersonId || userId}
-            today={today}
-            onSelect={(id) => { setSelectedPersonId(id); setPopup(null); }}
-          />}
-          <div className={s.monthControls}>
-            <button type="button" onClick={() => { setMonth(shiftMonth(month, -1)); setPopup(null); }} aria-label="Previous month"><ChevronLeft size={16} /></button>
-            <MonthPickerControl selected={month} today={today} maxMonth={latestCalendarMonth} onSelect={(value) => { setMonth(value); setPopup(null); }} />
-            <button type="button" onClick={() => { setMonth(shiftMonth(month, 1)); setPopup(null); }} disabled={!canGoNext} aria-label="Next month"><ChevronRight size={16} /></button>
-          </div>
         </header>
 
         <div className={s.attendanceCalendarLayout}>
           <aside className={s.attendanceLegend} aria-label="Attendance colour guide">
-              <span className={s.legendTitle}>Day colours</span>
               {ATTENDANCE_LEGEND.map((item) => (
                 <button
                   key={item.label}
@@ -338,6 +363,7 @@ export function HomeCalendarPanel() {
                 punches={viewingAnotherPerson ? new Map() : punches}
                 showPunchPhotos={!viewingAnotherPerson}
                 emphasizeNeedsReview={!viewingAnotherPerson}
+                birthdaysByDate={birthdaysByDate}
                 onOpen={openDay}
                 leaveRange={leaveRange}
                 onSelectLeaveRange={selectLeaveRangeDate}
@@ -368,7 +394,7 @@ export function HomeCalendarPanel() {
         onSelectMetric={selectAttendanceKpi}
       />
 
-      <ProductivityTimelinePanel />
+      <ProductivityTimelineV2Panel />
 
       {leaveAnalysisOpen && <PersonalLeaveUsageModal
         userId={viewingAnotherPerson ? selectedPersonId : userId}
@@ -436,7 +462,7 @@ type TeamMember = {
 };
 
 function AttendancePersonFilter({ currentUser, hideCurrentUser = false, selectedId, today, onSelect }: {
-  currentUser: { id: string; name: string; role: string };
+  currentUser: { id: string; name: string; role: string; photo?: string | null };
   /** Top-bar department selected: list only that department's people, not the admin. */
   hideCurrentUser?: boolean;
   selectedId: string;
@@ -474,7 +500,12 @@ function AttendancePersonFilter({ currentUser, hideCurrentUser = false, selected
     const byId = new Map<string, { id: string; name: string; role?: string; department?: string; photo?: string | null }>();
     if (currentUser.id && !hideCurrentUser) byId.set(currentUser.id, currentUser);
     for (const member of peopleQuery.data ?? []) {
-      if (member.id === currentUser.id) continue;
+      if (member.id === currentUser.id) {
+        // Same rule as the Productivity Timeline: show the photo when there is one.
+        const own = byId.get(currentUser.id);
+        if (own && !own.photo) byId.set(currentUser.id, { ...own, photo: member.photoUrl || member.avatar });
+        continue;
+      }
       const role = typeof member.role === 'string' ? member.role : member.role?.name;
       byId.set(member.id, {
         id: member.id,
@@ -502,8 +533,11 @@ function AttendancePersonFilter({ currentUser, hideCurrentUser = false, selected
         aria-haspopup="listbox"
         aria-expanded={open}
       >
-        <span className={s.personFilterAvatar}>{initials(selected?.name ?? currentUser.name)}</span>
-        <span><small>{selected?.role ?? 'Employee'}</small><strong>{selected?.name ?? currentUser.name}</strong></span>
+        <span className={s.personFilterAvatar}>{selected?.photo ? <img src={selected.photo} alt="" /> : initials(selected?.name ?? currentUser.name)}</span>
+        {/* Same look as the Productivity Timeline's person filter: avatar +
+            name in normal weight. The role stays for screen readers and is
+            still shown inside the dropdown list. */}
+        <span><small className="sr-only">{selected?.role ?? 'Employee'}</small><strong>{selected?.name ?? currentUser.name}</strong></span>
         <ChevronDown size={15} aria-hidden="true" />
       </button>
       {open && <div className={s.personFilterPopover}>
@@ -575,7 +609,7 @@ function MonthPickerControl({ selected, today, maxMonth, onSelect }: { selected:
         aria-haspopup="dialog"
         aria-expanded={open}
       >
-        <CalendarDays size={14} aria-hidden="true" />
+        <span className={s.monthPickerLabel}>Month</span>
         <span>{monthLabel(Number(selected.slice(0, 4)), selectedNumber)}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </button>
@@ -607,7 +641,7 @@ function MonthPickerControl({ selected, today, maxMonth, onSelect }: { selected:
 
 function CalendarGrid({
   month, today, attendanceFilter, selected, attendanceByDate, punches, showPunchPhotos, emphasizeNeedsReview, onOpen,
-  leaveRange, onSelectLeaveRange,
+  leaveRange, onSelectLeaveRange, birthdaysByDate,
 }: {
   month: string;
   today: string;
@@ -617,6 +651,7 @@ function CalendarGrid({
   punches: Map<string, { in: OwnPunchEvidence | null; out: OwnPunchEvidence | null }>;
   showPunchPhotos: boolean;
   emphasizeNeedsReview: boolean;
+  birthdaysByDate: Map<string, string[]>;
   onOpen: (date: string, el: HTMLElement) => void;
   leaveRange: { startDate: string; endDate: string } | null;
   onSelectLeaveRange: (date: string, el: HTMLElement) => void;
@@ -643,7 +678,7 @@ function CalendarGrid({
           const inLeaveRange = !!leaveRange && date >= leaveRange.startDate && date <= leaveRange.endDate;
           const cls = [s.day, date === today ? s.today : '', selected === date ? s.selected : '', inLeaveRange ? s.leaveSelectedDay : ''];
           const day = attendanceByDate.get(date);
-          const punch = punches.get(date);
+          const birthdayNames = birthdaysByDate.get(date) ?? [];
           const hasLateOrShortType = !!day?.modifiers.some((value) =>
             ['LATE', 'LATE_EXEMPTED', 'INSUFFICIENT_PRESENCE', 'INSUFFICIENT_EFFECTIVE_WORK'].includes(value),
           );
@@ -659,6 +694,8 @@ function CalendarGrid({
           const matchesFilter = !!attendanceFilter && !!day && matchesHomeAttendanceFilter(day, attendanceFilter);
           if (attendanceFilter && !matchesFilter) cls.push(s.dimmedDay);
           if (matchesFilter) cls.push(s.highlightedDay);
+          const birthdayLabel = birthdayNames.length > 0 ? `Birthday: ${birthdayNames.join(', ')}` : null;
+          if (birthdayLabel) cls.push(birthdayDayClasses(date === today || selected === date || matchesFilter || inLeaveRange));
           return (
             <button key={date} type="button" className={cls.join(' ')}
               data-status={status?.label}
@@ -669,7 +706,9 @@ function CalendarGrid({
               } as CSSProperties}
               onClick={(e) => onOpen(date, e.currentTarget)}
               onContextMenu={future ? (event) => { event.preventDefault(); onSelectLeaveRange(date, event.currentTarget); } : undefined}
-              aria-label={`${date}: ${status?.label ?? (future ? 'future working day, apply leave available' : 'no attendance result')}${needsReview && status?.label !== 'Needs review' ? ' · needs review' : ''}`}>
+              aria-label={`${date}: ${status?.label ?? (future ? 'future working day, apply leave available' : 'no attendance result')}${needsReview && status?.label !== 'Needs review' ? ' · needs review' : ''}${birthdayLabel ? ` · ${birthdayLabel}` : ''}`}
+              title={birthdayLabel ?? undefined}>
+              {birthdayLabel && <BirthdayDayArt />}
               <div className={s.dayTop}>
                 <span className={s.dayNumber}>{dayNum}</span>
                 {status && displayOutcome && <span className={s.statusDot} style={{ background: status.color }} title={day?.calendar?.holidayName ?? `${status.label}${needsReview && status.label !== 'Needs review' ? ' · needs review' : ''}`} />}
@@ -677,17 +716,17 @@ function CalendarGrid({
               {displayOutcome && ['WEEKLY_OFF', 'HOLIDAY'].includes(displayOutcome) && (
                 <span className={s.plannedDayLabel}>{day?.calendar?.holidayName ?? status?.label}</span>
               )}
+              {/* Punch in / out as two plain times joined by a thin line in the
+                  day's colour. The punch photos are on the day pop-up's punch
+                  cards (click the day), so nothing is lost from the cell. */}
               {day?.punchInAt ? (
-                <>
-                  <span className={s.punchRow}>
-                    {showPunchPhotos ? <TinyPunchPhoto evidenceId={photoId(punch?.in)} label={`Punch in ${formatTime(day.punchInAt)}`} /> : <LogIn size={13} aria-hidden="true" />}
-                    <span className={s.punchTime}>{formatTime(day.punchInAt)}</span>
+                <span className={s.punchTimes} style={{ '--punch-rail': status?.color ?? 'var(--border-primary)' } as CSSProperties}>
+                  <span className={s.punchIn} aria-label={`Punch in ${formatTime(day.punchInAt)}`}>{formatTime(day.punchInAt)}</span>
+                  <span className={`${s.punchOut} ${!day.punchOutAt && day.isInProgress ? s.punchWorking : ''}`}
+                    aria-label={day.punchOutAt ? `Punch out ${formatTime(day.punchOutAt)}` : (day.isInProgress ? 'Still working' : 'Not punched out')}>
+                    {day.punchOutAt ? formatTime(day.punchOutAt) : (day.isInProgress ? 'Working' : '—')}
                   </span>
-                  <span className={s.punchRow}>
-                    {showPunchPhotos ? <TinyPunchPhoto evidenceId={photoId(punch?.out)} label={day.punchOutAt ? `Punch out ${formatTime(day.punchOutAt)}` : 'Not punched out'} /> : <LogOut size={13} aria-hidden="true" />}
-                    <span className={s.punchTime}>{day.punchOutAt ? formatTime(day.punchOutAt) : (day.isInProgress ? 'Working' : '—')}</span>
-                  </span>
-                </>
+                </span>
               ) : null}
             </button>
           );
@@ -704,9 +743,9 @@ function matchesHomeAttendanceFilter(day: MyAttendanceDayV2, filter: AttendanceF
   const effectiveOutcome = day.outcome ?? (day.calendar?.status !== 'WORKING' ? day.calendar?.status ?? null : null);
   const lateOrShort = day.modifiers.some((value) => ['LATE', 'LATE_EXEMPTED', 'INSUFFICIENT_PRESENCE', 'INSUFFICIENT_EFFECTIVE_WORK'].includes(value));
   if (filter === 'Total late marks') return day.modifiers.includes('LATE');
-  if (filter === 'Total present days') return effectiveOutcome === 'PRESENT';
-  if (filter === 'Less working hours') return day.modifiers.includes('INSUFFICIENT_EFFECTIVE_WORK')
-    || (day.presenceMinutes !== null && day.requiredMinutes !== null && day.presenceMinutes < day.requiredMinutes);
+  if (filter === 'Total present days') return isAttendedDay(day);
+  if (filter === 'Less working hours') return isShortWorkingHoursDay(day);
+  if (filter === 'Total absent days') return isAbsentDay(day);
   if (filter === 'Needs review') return day.evaluationState === 'NEEDS_REVIEW' || effectiveOutcome === 'UNRESOLVED';
   if (filter === 'Late / Short hours') return lateOrShort;
   if (filter === 'Regularized') return day.modifiers.includes('REGULARIZED');
@@ -720,6 +759,54 @@ function matchesHomeAttendanceFilter(day: MyAttendanceDayV2, filter: AttendanceF
   if (filter === 'Holiday') return effectiveOutcome === 'HOLIDAY';
   if (filter === 'Weekly off') return effectiveOutcome === 'WEEKLY_OFF';
   return false;
+}
+
+/**
+ * Present = the person punched in that day, however briefly: short days,
+ * half days and days still waiting for review all count. Only days with no
+ * punch-in (absent, full-day leave, not yet worked) are left out.
+ */
+export function isAttendedDay(day: MyAttendanceDayV2): boolean {
+  return !day.isFuture && !!day.punchInAt;
+}
+
+/**
+ * Absent = a past working day with no punch-in and no approved leave: the
+ * evaluator's ABSENT, or the unpaid day the unreported-absence rule made.
+ * Approved leave (paid, unpaid or half day), holidays and weekly offs are not
+ * absences; today is not judged until it is over.
+ */
+export function isAbsentDay(day: MyAttendanceDayV2): boolean {
+  if (day.isFuture || day.isToday || day.punchInAt) return false;
+  return day.outcome === 'ABSENT'
+    || (day.outcome === 'LWP' && day.reason === 'UNREPORTED_ABSENCE_LWP');
+}
+
+/** Evaluator flag: an approved half day had under 4.5 hours of presence. */
+const HALF_DAY_SHORTFALL_FLAGS = ['HALF_DAY_INSUFFICIENT_PRESENCE'];
+
+/**
+ * Less working hours follows the attendance policy for the kind of day:
+ * - full day: punch-in to punch-out below the required span (9 h);
+ * - half day (approved half-day leave, or the policy half day: 5 h or less,
+ *   in at/after 1:00 PM, out at/before 4:00 PM): below the 4.5 h half-day
+ *   requirement, first or second half. It stays a half day as well.
+ * Counted whether or not the day is still under review, as long as both
+ * punches exist so the hours can be measured (a day missing a punch stays in
+ * Needs review). A regularized day is judged on the times set by the
+ * regularization, like any other day. Leave / absent days have no hours.
+ */
+export function isShortWorkingHoursDay(day: MyAttendanceDayV2): boolean {
+  if (day.isFuture || day.isInProgress) return false;
+  const measured = !!day.punchInAt && !!day.punchOutAt && day.presenceMinutes !== null;
+  const belowRequirement = measured && day.requiredMinutes !== null && day.presenceMinutes! < day.requiredMinutes;
+  if (day.outcome === 'HALF_DAY') {
+    // The evaluator reports the half-day requirement (4.5 h) in requiredMinutes.
+    return (day.sourceFlags ?? []).some((flag) => HALF_DAY_SHORTFALL_FLAGS.includes(flag)) || belowRequirement;
+  }
+  if (day.outcome !== 'PRESENT' && day.outcome !== 'UNRESOLVED') return false;
+  if (day.modifiers.includes('INSUFFICIENT_PRESENCE') || day.modifiers.includes('INSUFFICIENT_EFFECTIVE_WORK')) return true;
+  return belowRequirement;
 }
 
 type PersonalLeaveRecord = {
@@ -847,7 +934,7 @@ function PersonalLeaveUsageModal({ userId, personName, today, isIntern, isOwn, o
       <section className={s.leaveAnalysisModal} role="dialog" aria-modal="true" aria-labelledby="leave-analysis-title" onMouseDown={(event) => event.stopPropagation()}>
         <header className={s.leaveAnalysisModalHeader}>
           <span className={s.leaveAnalysisIcon} aria-hidden="true"><CalendarDays size={22} /></span>
-          <div><h2 id="leave-analysis-title">Leave Analysis</h2><p>{isOwn ? 'Your' : `${personName}’s`} allocation, approved usage and submitted requests.</p></div>
+          <div><h2 id="leave-analysis-title">Leave Analysis</h2><p className="sr-only">{isOwn ? 'Your' : `${personName}’s`} allocation, approved usage and submitted requests.</p></div>
           <span className={s.leavePeriod}>Leave year · Apr {leaveYearStart}–Mar {leaveYearStart + 1}</span>
           <button type="button" className={s.leaveAnalysisModalClose} onClick={onClose} aria-label="Close leave analysis"><X size={20} /></button>
         </header>
@@ -855,10 +942,10 @@ function PersonalLeaveUsageModal({ userId, personName, today, isIntern, isOwn, o
           : unavailable ? <div className={s.leaveAnalysisState}>Leave analysis could not be loaded. Refresh to try again.</div>
           : <>
             <div className={s.leaveAnalysisModalKpis}>
-              <article><span>Allocated days</span><strong>{allocated}<small> days</small></strong><p>Total leave assigned for this leave year.</p></article>
-              <article data-tone="remaining"><span>Used days</span><strong>{used}<small> days</small></strong><p>Approved leave charged against allocation.</p></article>
+              <article className="apex-tip-host"><span>Allocated days</span><strong>{allocated}<small> days</small></strong><span className="apex-tip" aria-hidden="true">Total leave assigned for this leave year.</span><p className="sr-only">Total leave assigned for this leave year.</p></article>
+              <article className="apex-tip-host" data-tone="remaining"><span>Used days</span><strong>{used}<small> days</small></strong><span className="apex-tip" aria-hidden="true">Approved leave charged against allocation.</span><p className="sr-only">Approved leave charged against allocation.</p></article>
               <button type="button" data-tone="used" aria-expanded={expanded === 'taken'} aria-controls="leave-analysis-records" onClick={() => setExpanded((value) => value === 'taken' ? null : 'taken')}>
-                <span>Leaves taken</span><strong>{approvedRecords.length}<small> request{approvedRecords.length === 1 ? '' : 's'}</small></strong><p>Approved leave types and exact dates.</p><em>{expanded === 'taken' ? 'Hide details' : 'View details'} <ChevronDown size={15} /></em>
+                <span>Leaves taken</span><strong>{approvedRecords.length}<small> request{approvedRecords.length === 1 ? '' : 's'}</small></strong><p className="sr-only">Approved leave types and exact dates.</p><em className={s.leaveMoreChip}>{expanded === 'taken' ? 'Less' : 'More'} <ChevronDown size={13} /></em>
               </button>
             </div>
             <div className={s.leaveAnalysisRequestSummary}>
@@ -897,20 +984,23 @@ function KpiScoreMetric({ label, value, icon, detail, full = false, onClick, sel
   onClick?: () => void;
   selected?: boolean;
 }) {
+  // Label with the number below it; the detail line ("Daily average",
+  // "… · Click to view days") moves into a hover/focus tooltip. Clickable
+  // tiles still toggle their calendar filter exactly as before.
   const content = (
     <>
-      <span className={s.kpiScoreMetricIcon} aria-hidden="true">{icon}</span>
+      <span className="sr-only">{icon}</span>
       <div className={s.kpiScoreMetricCopy}>
         <span>{label}</span>
         <strong>{value}</strong>
-        {detail && <small>{detail}</small>}
       </div>
+      {detail && <span className="apex-tip" aria-hidden="true">{detail}</span>}
     </>
   );
-  const className = `${s.kpiScoreMetric} ${full ? s.kpiScoreMetricFull : ''} ${onClick ? s.kpiScoreMetricButton : ''}`;
+  const className = `apex-tip-host ${s.kpiScoreMetric} ${full ? s.kpiScoreMetricFull : ''} ${onClick ? s.kpiScoreMetricButton : ''}`;
   return onClick
-    ? <button type="button" className={className} onClick={onClick} aria-pressed={selected} aria-label={`${label}: ${value}. Highlight contributing days`}>{content}</button>
-    : <article className={className}>{content}</article>;
+    ? <button type="button" className={className} onClick={onClick} aria-pressed={selected} aria-label={`${label}: ${value}. ${detail ?? ''}. Highlight contributing days`}>{content}</button>
+    : <article className={className} aria-label={`${label}: ${value}. ${detail ?? ''}`}>{content}</article>;
 }
 
 function AttendanceKpiScore({ current, averageBreakMinutes, monthLabel: selectedMonthLabel, monthDays, monthLoading, monthFailed, selectedMetric, onSelectMetric }: {
@@ -924,25 +1014,17 @@ function AttendanceKpiScore({ current, averageBreakMinutes, monthLabel: selected
   onSelectMetric: (filter: AttendanceKpiFilter) => void;
 }) {
   const completedDays = monthDays.filter((day) => !day.isFuture && !day.isInProgress);
-  const presentDays = completedDays.filter((day) => {
-    const lateOrShort = day.modifiers.some((value) =>
-      ['LATE', 'LATE_EXEMPTED', 'INSUFFICIENT_PRESENCE', 'INSUFFICIENT_EFFECTIVE_WORK'].includes(value),
-    );
-    return !['ABSENT', 'LEAVE', 'LWP'].includes(day.outcome ?? '')
-      && (['PRESENT', 'HALF_DAY'].includes(day.outcome ?? '') || lateOrShort);
-  }).length;
+  // Same rule as the calendar highlight, so the number always matches the lit days.
+  const presentDays = monthDays.filter(isAttendedDay).length;
   const lateMarks = completedDays.filter((day) => day.modifiers.includes('LATE')).length;
-  const shortDays = completedDays.filter((day) =>
-    day.modifiers.includes('INSUFFICIENT_EFFECTIVE_WORK')
-      || (day.presenceMinutes !== null && day.requiredMinutes !== null && day.presenceMinutes < day.requiredMinutes),
-  ).length;
+  const shortDays = completedDays.filter(isShortWorkingHoursDay).length;
+  const absentDays = monthDays.filter(isAbsentDay).length;
   const attendanceValue = (value: number) => monthLoading ? '—' : monthFailed ? 'Unavailable' : String(value);
 
   return (
     <section className={`${s.card} ${s.kpiScore}`} aria-label="The Trailer">
       <header className={s.kpiScoreHead}>
         <div><h2>The Trailer</h2></div>
-        <span className={s.kpiIcon} aria-hidden="true"><Gauge size={16} /></span>
       </header>
       <div className={s.kpiScoreGrid}>
         <KpiScoreMetric label="Avg working hours" value={hoursLabel(current.avgWorkMinutes)} icon={<Timer size={15} />} detail="Daily average" />
@@ -952,6 +1034,7 @@ function AttendanceKpiScore({ current, averageBreakMinutes, monthLabel: selected
         <KpiScoreMetric label="Total late marks" value={attendanceValue(lateMarks)} icon={<LogIn size={15} />} detail={`${selectedMonthLabel} · Click to view days`} onClick={() => onSelectMetric('Total late marks')} selected={selectedMetric === 'Total late marks'} />
         <KpiScoreMetric label="Total present days" value={attendanceValue(presentDays)} icon={<CalendarCheck size={15} />} detail={`${selectedMonthLabel} · Click to view days`} onClick={() => onSelectMetric('Total present days')} selected={selectedMetric === 'Total present days'} />
         <KpiScoreMetric label="Less working hours" value={attendanceValue(shortDays)} icon={<Timer size={15} />} detail={`Below required hours · ${selectedMonthLabel}`} onClick={() => onSelectMetric('Less working hours')} selected={selectedMetric === 'Less working hours'} />
+        <KpiScoreMetric label="Total absent days" value={attendanceValue(absentDays)} icon={<CalendarX size={15} />} detail={`No punch-in, no approved leave · ${selectedMonthLabel}`} onClick={() => onSelectMetric('Total absent days')} selected={selectedMetric === 'Total absent days'} />
       </div>
     </section>
   );
@@ -1126,7 +1209,7 @@ function DayPopup({
               <button type="button" className={s.secondaryAction} onClick={onCorrection}><PencilLine size={13} aria-hidden="true" />Request correction</button>
             )}
             {future && canUsePersonalActions && !plannedOff && <button type="button" className={s.primaryAction} onClick={() => onApplyLeave()}>Apply leave</button>}
-            {future && canUsePersonalActions && !plannedOff && availableCompOff > 0 && <button type="button" className={s.secondaryAction} onClick={() => onApplyLeave('COMP_OFF')}>Use comp-off ({availableCompOff})</button>}
+            {future && canUsePersonalActions && !plannedOff && availableCompOff >= 1 && <button type="button" className={s.secondaryAction} onClick={() => onApplyLeave('COMP_OFF')}>Use comp-off ({Number(availableCompOff.toFixed(2))})</button>}
           </div>
       </>
     </div>,

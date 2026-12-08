@@ -131,7 +131,7 @@ describe('assets rules: who holds it', () => {
     expect(holderLink(' u-2 ', people)).toEqual({ kind: 'LINKED', userId: 'u-2' });
     expect(holderLink(null, people)).toEqual({ kind: 'TYPED_NAME' });
     expect(holderLink('  ', people)).toEqual({ kind: 'TYPED_NAME' });
-    expect(holderLink('Asha Rao', people)).toEqual({ kind: 'LINK_NOT_FOUND' });
+    expect(holderLink('Asha Rix', people)).toEqual({ kind: 'LINK_NOT_FOUND' });
     expect(holderLink('[deleted-user]', people)).toEqual({ kind: 'LINK_NOT_FOUND' });
     // One value pointing at two different people is not trusted.
     expect(holderLink('TE-009', people)).toEqual({ kind: 'LINK_NOT_FOUND' });

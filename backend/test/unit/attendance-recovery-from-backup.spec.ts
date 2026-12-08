@@ -241,7 +241,7 @@ describe('September reconciliation — every employee-day lands in exactly one b
 describe('Monthly Register comparison — the same summarise() the register uses', () => {
   const side = (bundles: AttendanceDayBundle[]) => ({
     bundles: new Map(bundles.map((b) => [`${b.employeeId}|${b.businessDate}`, b])),
-    users: [{ id: 'u0', employeeId: 'E1', name: 'Aniket Phapale', departmentId: 'd1' }],
+    users: [{ id: 'u0', employeeId: 'E1', name: 'Asha Testname', departmentId: 'd1' }],
     departmentNameById: new Map([['d1', 'Sales']]),
     leaveTypeById: new Map<string, string>(),
   });
@@ -254,7 +254,7 @@ describe('Monthly Register comparison — the same summarise() the register uses
     expect(source.get('E1')!.absent).toBe(3);
     expect(target.get('E1')!.present).toBe(6);
     const [delta] = compareRegisters(source, target);
-    expect(delta.name).toBe('Aniket Phapale');
+    expect(delta.name).toBe('Asha Testname');
     expect(delta.mismatchedFields).toEqual(expect.arrayContaining(['present', 'absent', 'workingDays', 'presenceMinutes']));
   });
 

@@ -37,7 +37,7 @@ const entitle = (roleName: string, functions: string[] = ['SALES'], overrides: E
 const REPORTS = ['leads-followup', 'activity', 'requirements-clients', 'revenue', 'trainers'];
 const MATRIX: Record<string, { sections: string[]; filters: boolean; export: boolean; import: boolean; scope: string }> = {
   EMPLOYEE: { sections: ['dashboard'], filters: false, export: false, import: false, scope: 'OWN' },
-  // Team Leads can view Trainers; Revenue remains restricted.
+  // Team Leads read Trainers since #274 (owner approval 8 Dec 2026); they still hold no Revenue action.
   TEAM_LEAD: { sections: ['leads-followup', 'activity', 'requirements-clients', 'trainers'], filters: true, export: true, import: false, scope: 'TEAM' },
   MANAGER: { sections: REPORTS, filters: true, export: true, import: false, scope: 'DEPARTMENT' },
   ADMIN: { sections: REPORTS, filters: true, export: true, import: true, scope: 'COMPANY' },
@@ -131,7 +131,8 @@ describe('Leads with No Task: exact rule', () => {
 describe('calls, connected calls and meetings', () => {
   it('a completed call is only an explicit Call activity', () => {
     expect(isCompletedCall('Call')).toBe(true);
-    for (const other of ['Follow-up', 'Status Changed', 'Meeting', 'Follow-up Done']) expect(isCompletedCall(other)).toBe(false);
+    expect(isCompletedCall('Teams Call')).toBe(true);
+    for (const other of ['Follow-up', 'Status Changed', 'Meeting', 'Follow-up Done', 'Missed Call', 'Call Dropped', 'Reconnected']) expect(isCompletedCall(other)).toBe(false);
   });
   it('connected is only an explicit two-way outcome, never inferred from a stage', () => {
     expect(isConnectedCall({ callOutcome: 'Connected' })).toBe(true);

@@ -4,7 +4,7 @@
  *   F1-F4   the financial year is April to March, from ONE backend definition
  *   R1-R5   a recovered historical day is shown as stored, honestly, and never replaces a native day
  *   C1-C8   correction requests: future dates, stored values, review-only OTHER, duplicates, RBAC
- *   L0-L14  monthly limit: one combined bucket of 10 for punch and status corrections together
+ *   L1-L14  monthly limits: one combined bucket of 10 punch corrections, a separate bucket of 4 status corrections
  *   H1-H4   history includes former employees who have records; operational views do not
  *   M1-M4   an older backend that sends no financial year does not break the page
  *   S1      the read surfaces write nothing
@@ -16,7 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { TVAService } from '../../src/common/services/tva.service';
 import { financialYearV2, mapRecoveredDay, summarizeAttendanceDays, type StoredRecoveredDay } from '../../src/modules/platform/attendance/v2/my-attendance-v2.contract';
 import { MyAttendanceV2Service } from '../../src/modules/platform/attendance/v2/my-attendance-v2.service';
-import { CORRECTION_MONTHLY_LIMIT, RegularizationService } from '../../src/modules/platform/attendance/regularization/regularization.service';
+import { PUNCH_CORRECTION_MONTHLY_LIMIT, RegularizationService, STATUS_CORRECTION_MONTHLY_LIMIT } from '../../src/modules/platform/attendance/regularization/regularization.service';
 import { AttendanceConsoleService } from '../../src/modules/platform/attendance/console/attendance-console.service';
 import { MonthlyAttendanceReportService } from '../../src/modules/platform/attendance/console/export/monthly-attendance-report.service';
 import { makeRawSqlDouble } from '../helpers/raw-sql-double';
@@ -312,7 +312,8 @@ describe('C9 recovered historical days are protected from punch corrections', ()
 
 // An in-memory regularization table. count() evaluates the service's own where
 // clause, so these tests also pin the employee, month, bucket and legacy filters.
-const LIMIT_MSG = 'The monthly limit of ten correction requests has been reached.';
+const PUNCH_MSG = 'The monthly limit of ten missing/incorrect punch correction requests has been reached.';
+const STATUS_MSG = 'The monthly limit of four attendance-status correction requests has been reached.';
 const PUNCH_TYPES = ['MISSING_PUNCH_IN', 'MISSING_PUNCH_OUT', 'INCORRECT_PUNCH_IN', 'INCORRECT_PUNCH_OUT'] as const;
 
 const matchesValue = (value: any, cond: any): boolean => {
@@ -351,79 +352,106 @@ function limitRig(rows: any[] = []) {
 }
 // Distinct past days in August 2026, so the one-open-request-per-day rule never interferes.
 const aug = (day: number) => `2026-08-${String(day).padStart(2, '0')}`;
+const punchRows = (n: number, over: any = {}) => Array.from({ length: n }, (_, i) => ({ userId: 'emp-1', date: aug(i + 1), requestType: 'MISSING_PUNCH', policyCorrectionType: PUNCH_TYPES[i % 4], ...over }));
 const statusRows = (n: number, over: any = {}) => Array.from({ length: n }, (_, i) => ({ userId: 'emp-1', date: aug(i + 11), requestType: 'OTHER', policyCorrectionType: 'INCORRECT_ATTENDANCE_STATUS', ...over }));
-// Alternating punch and status corrections on distinct days.
-const mixedRows = (n: number, over: any = {}) => Array.from({ length: n }, (_, i) => ({ userId: 'emp-1', date: aug(i + 1), requestType: i % 2 ? 'OTHER' : 'MISSING_PUNCH', policyCorrectionType: i % 2 ? 'INCORRECT_ATTENDANCE_STATUS' : PUNCH_TYPES[i % 4], ...over }));
 
 describe('L monthly correction limits', () => {
-  it('L0. one combined limit of ten covers every correction type', () => {
-    expect(CORRECTION_MONTHLY_LIMIT).toBe(10);
+  it('L0. the named limits are ten punch and four status corrections', () => {
+    expect(PUNCH_CORRECTION_MONTHLY_LIMIT).toBe(10);
+    expect(STATUS_CORRECTION_MONTHLY_LIMIT).toBe(4);
   });
 
-  it.each(Array.from({ length: 10 }, (_, used) => [used]))('L1. with %i corrections used, the next one is accepted', async (used) => {
-    const { submit, table } = limitRig(mixedRows(used));
+  it.each(Array.from({ length: 10 }, (_, used) => [used]))('L1. with %i punch corrections used, the next one is accepted', async (used) => {
+    const { submit, table } = limitRig(punchRows(used));
     await expect(submit('MISSING_PUNCH_IN', aug(25))).resolves.toBeDefined();
     expect(table).toHaveLength(used + 1);
     expect(table.at(-1)).toMatchObject({ requestType: 'MISSING_PUNCH', policyCorrectionType: 'MISSING_PUNCH_IN', status: 'PENDING' });
   });
 
-  it.each([...PUNCH_TYPES, 'INCORRECT_ATTENDANCE_STATUS'].map((t) => [t]))('L2. with 10 corrections used, an 11th %s is refused', async (type) => {
-    const { submit, prisma } = limitRig(mixedRows(10));
-    await expect(submit(type, aug(25))).rejects.toThrow(new BadRequestException(LIMIT_MSG));
+  it.each(PUNCH_TYPES.map((t) => [t]))('L2. with 10 punch corrections used, an 11th %s is refused with the ten-request message', async (type) => {
+    const { submit, prisma } = limitRig(punchRows(10));
+    await expect(submit(type, aug(25))).rejects.toThrow(new BadRequestException(PUNCH_MSG));
     expect(prisma.attendanceRegularization.create).not.toHaveBeenCalled();
   });
 
-  it('L3. punch and status corrections share the same ten', async () => {
+  it('L3. the four punch types share ONE combined bucket of ten, not ten each', async () => {
     const { submit, table } = limitRig();
-    for (let i = 0; i < 6; i++) await submit(PUNCH_TYPES[i % 4], aug(i + 1));
-    for (let i = 0; i < 4; i++) await submit('INCORRECT_ATTENDANCE_STATUS', aug(i + 11));
-    await expect(submit('MISSING_PUNCH_OUT', aug(25))).rejects.toThrow(LIMIT_MSG);
-    await expect(submit('INCORRECT_ATTENDANCE_STATUS', aug(26))).rejects.toThrow(LIMIT_MSG);
+    for (let i = 0; i < 10; i++) await submit(PUNCH_TYPES[i % 4], aug(i + 1));
+    expect(new Set(table.map((r) => r.policyCorrectionType))).toEqual(new Set(PUNCH_TYPES));
+    for (const type of PUNCH_TYPES) await expect(submit(type, aug(25))).rejects.toThrow(PUNCH_MSG);
     expect(table).toHaveLength(10);
   });
 
-  it('L4. ten status corrections alone also use up the month', async () => {
-    const { submit } = limitRig(statusRows(10));
-    await expect(submit('MISSING_PUNCH_IN', aug(25))).rejects.toThrow(LIMIT_MSG);
+  it.each([[0], [1], [2], [3]])('L4. with %i status corrections used, the next one is accepted', async (used) => {
+    const { submit, table } = limitRig(statusRows(used));
+    await expect(submit('INCORRECT_ATTENDANCE_STATUS', aug(25))).resolves.toBeDefined();
+    expect(table).toHaveLength(used + 1);
+    expect(table.at(-1)).toMatchObject({ requestType: 'OTHER', policyCorrectionType: 'INCORRECT_ATTENDANCE_STATUS', status: 'PENDING' });
   });
 
-  it("L8. the limit is per employee: another employee's requests do not count", async () => {
-    const { submit, prisma } = limitRig(mixedRows(10, { userId: 'emp-2' }));
+  it('L5. with 4 status corrections used, a 5th is refused with the four-request message', async () => {
+    const { submit, prisma } = limitRig(statusRows(4));
+    await expect(submit('INCORRECT_ATTENDANCE_STATUS', aug(25))).rejects.toThrow(new BadRequestException(STATUS_MSG));
+    expect(prisma.attendanceRegularization.create).not.toHaveBeenCalled();
+  });
+
+  it('L6. ten punch corrections do not consume the status bucket', async () => {
+    const { submit } = limitRig(punchRows(10));
+    for (let i = 0; i < 4; i++) await submit('INCORRECT_ATTENDANCE_STATUS', aug(i + 11));
+    await expect(submit('INCORRECT_ATTENDANCE_STATUS', aug(25))).rejects.toThrow(STATUS_MSG);
+  });
+
+  it('L7. four status corrections do not consume the punch bucket', async () => {
+    const { submit } = limitRig(statusRows(4));
+    for (let i = 0; i < 10; i++) await submit(PUNCH_TYPES[i % 4], aug(i + 1));
+    await expect(submit('MISSING_PUNCH_OUT', aug(25))).rejects.toThrow(PUNCH_MSG);
+  });
+
+  it('L8. the limit is per employee: another employee\'s full buckets do not count', async () => {
+    const { submit, prisma } = limitRig([...punchRows(10, { userId: 'emp-2' }), ...statusRows(4, { userId: 'emp-2' })]);
     await expect(submit('MISSING_PUNCH_IN', aug(25))).resolves.toBeDefined();
+    await expect(submit('INCORRECT_ATTENDANCE_STATUS', aug(26))).resolves.toBeDefined();
     expect(prisma.attendanceRegularization.count.mock.calls.every(([{ where }]: any) => where.userId === 'emp-1')).toBe(true);
-    await expect(submit('MISSING_PUNCH_IN', aug(27), 'emp-2')).rejects.toThrow(LIMIT_MSG);
+    await expect(submit('MISSING_PUNCH_IN', aug(27), 'emp-2')).rejects.toThrow(PUNCH_MSG);
   });
 
   it('L9. the limit resets at the next calendar month, bounded by company dates', async () => {
-    const { submit, prisma } = limitRig(mixedRows(10));
-    await expect(submit('MISSING_PUNCH_IN', '2026-08-31')).rejects.toThrow(LIMIT_MSG);
+    const { submit, prisma } = limitRig([...punchRows(10), ...statusRows(4)]);
+    await expect(submit('MISSING_PUNCH_IN', '2026-08-31')).rejects.toThrow(PUNCH_MSG);
     await expect(submit('MISSING_PUNCH_IN', '2026-09-01')).resolves.toBeDefined();
+    await expect(submit('INCORRECT_ATTENDANCE_STATUS', '2026-09-02')).resolves.toBeDefined();
     const where = prisma.attendanceRegularization.count.mock.calls.at(-1)[0].where;
     expect(where.date).toEqual({ gte: tva().companyDateOnly(new Date(Date.UTC(2026, 8, 1))), lt: tva().companyDateOnly(new Date(Date.UTC(2026, 9, 1))) });
   });
 
-  it('L10. rejected requests still count as submissions', async () => {
-    const { submit } = limitRig(mixedRows(10, { status: 'REJECTED' }));
-    await expect(submit('INCORRECT_ATTENDANCE_STATUS', aug(25))).rejects.toThrow(LIMIT_MSG);
+  it('L10. rejected requests still count as submissions in both buckets', async () => {
+    const { submit } = limitRig([...punchRows(10, { status: 'REJECTED' }), ...statusRows(4, { status: 'REJECTED' })]);
+    await expect(submit('MISSING_PUNCH_IN', aug(25))).rejects.toThrow(PUNCH_MSG);
+    await expect(submit('INCORRECT_ATTENDANCE_STATUS', aug(25))).rejects.toThrow(STATUS_MSG);
   });
 
-  it('L11. legacy rows without a policy type count toward the same ten', async () => {
-    const legacy = ['MISSING_PUNCH', 'LATE_CORRECTION', 'HALF_DAY_CORRECTION', 'OTHER'];
-    const { submit } = limitRig(Array.from({ length: 10 }, (_, i) => ({ userId: 'emp-1', date: aug(i + 1), requestType: legacy[i % 4], policyCorrectionType: null })));
-    await expect(submit('INCORRECT_PUNCH_IN', aug(25))).rejects.toThrow(LIMIT_MSG);
+  it('L11. legacy rows without a policy type are counted in their own bucket only', async () => {
+    const legacyPunch = ['MISSING_PUNCH', 'LATE_CORRECTION', 'HALF_DAY_CORRECTION'];
+    const punch = limitRig(Array.from({ length: 10 }, (_, i) => ({ userId: 'emp-1', date: aug(i + 1), requestType: legacyPunch[i % 3], policyCorrectionType: null })));
+    await expect(punch.submit('INCORRECT_PUNCH_IN', aug(25))).rejects.toThrow(PUNCH_MSG);
+    await expect(punch.submit('INCORRECT_ATTENDANCE_STATUS', aug(25))).resolves.toBeDefined();
+
+    const status = limitRig(statusRows(4, { policyCorrectionType: null }));
+    await expect(status.submit('INCORRECT_ATTENDANCE_STATUS', aug(25))).rejects.toThrow(STATUS_MSG);
+    await expect(status.submit('MISSING_PUNCH_OUT', aug(25))).resolves.toBeDefined();
   });
 
-  it('L12. one open request per day still applies below the monthly limit', async () => {
+  it('L12. one open request per day still applies below the monthly limits', async () => {
     const { submit, prisma } = limitRig([{ userId: 'emp-1', date: aug(25), requestType: 'MISSING_PUNCH', policyCorrectionType: 'MISSING_PUNCH_IN', status: 'PENDING' }]);
     await expect(submit('INCORRECT_ATTENDANCE_STATUS', aug(25))).rejects.toThrow(new ForbiddenException('A correction for this date is already under review'));
     expect(prisma.attendanceRegularization.create).not.toHaveBeenCalled();
   });
 
-  it('L13. submitting up to the limit writes correction requests only, never attendance', async () => {
+  it('L13. submitting up to the limits writes correction requests only, never attendance', async () => {
     const { submit, prisma, evaluator } = limitRig();
-    for (let i = 0; i < 6; i++) await submit(PUNCH_TYPES[i % 4], aug(i + 1));
+    for (let i = 0; i < 10; i++) await submit(PUNCH_TYPES[i % 4], aug(i + 1));
     for (let i = 0; i < 4; i++) await submit('INCORRECT_ATTENDANCE_STATUS', aug(i + 11));
-    expect(prisma.attendanceRegularization.create).toHaveBeenCalledTimes(10);
+    expect(prisma.attendanceRegularization.create).toHaveBeenCalledTimes(14);
     expect(prisma.dailyAttendance.update).not.toHaveBeenCalled();
     expect(prisma.dailyAttendance.upsert).not.toHaveBeenCalled();
     expect(prisma.dailyAttendance.create).not.toHaveBeenCalled();
@@ -474,7 +502,7 @@ function consoleRig(users: any[], stored: any[] = []) {
   return { service, reports, userFinds };
 }
 const HR = { id: 'hr-1', isHR: true, role: { name: 'ADMIN' } };
-const former = { id: 'u-old', name: 'Gunjan Ranglani', employeeId: 'OWN0048', isActive: false, department: null };
+const former = { id: 'u-old', name: 'Gauri Rangename', employeeId: 'OWN0048', isActive: false, department: null };
 const storedRow = (userId: string, date: string) => ({ userId, date: new Date(`${date}T00:00:00.000Z`), status: 'PRESENT', evaluationState: 'FINALIZED', punchInAt: new Date(`${date}T04:30:00.000Z`), punchOutAt: new Date(`${date}T13:30:00.000Z`) });
 
 describe('H history includes former employees who have records', () => {
@@ -493,7 +521,7 @@ describe('H history includes former employees who have records', () => {
     const { reports } = consoleRig([former], [storedRow('u-old', '2026-08-03'), storedRow('u-old', '2026-08-04')]);
     const out = await reports.register(HR, { from: '2026-08-01', to: '2026-08-31' });
     expect(out.employees).toHaveLength(1);
-    expect(out.employees[0]).toMatchObject({ name: 'Gunjan Ranglani', isActive: false, daysPresent: 2 });
+    expect(out.employees[0]).toMatchObject({ name: 'Gauri Rangename', isActive: false, daysPresent: 2 });
   });
 
   it('H3. today is operational: only active people', async () => {

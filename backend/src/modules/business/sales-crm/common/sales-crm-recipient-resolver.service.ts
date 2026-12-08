@@ -24,7 +24,10 @@ export class SalesCrmRecipientResolverService {
     private readonly access: SalesAccessService,
   ) {}
 
-  /** Dashboard observers receive only a refresh hint, never a bell notification or popup. */
+  /**
+   * Dashboard observers receive only a refresh hint, never a bell notification or popup. Called after commit
+   * with the plain client (SalesCrmEventsService.deliverAfterCommit), never inside a write transaction.
+   */
   async dashboardObservers(tx: Prisma.TransactionClient, input: SalesCrmRecipientInput): Promise<string[]> {
     const candidates = await tx.user.findMany({
       where: { isActive: true, isSystemAccount: false,

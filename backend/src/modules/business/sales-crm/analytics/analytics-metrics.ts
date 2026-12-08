@@ -124,9 +124,15 @@ export function isConnectedCall(stageDetails: unknown): boolean {
   return CONNECTED_CALL_OUTCOMES.has(rawOutcome.trim().toLowerCase());
 }
 
-/** A completed call: only an explicit `Call` activity. Scheduled callbacks are follow-ups and stage changes are not calls. */
+/**
+ * Activity types that record a call that took place: `Call` and a `Teams Call` (Add Activity). `Missed Call` and `Call Dropped`
+ * are attempts, not completed calls. Scheduled callbacks are follow-ups and stage changes are not calls.
+ */
+export const COMPLETED_CALL_ACTIVITY_TYPES: ReadonlySet<string> = new Set(['Call', 'Teams Call']);
+
+/** A completed call: an explicit `Call` or `Teams Call` activity. */
 export function isCompletedCall(activityType: string): boolean {
-  return activityType.trim() === 'Call';
+  return COMPLETED_CALL_ACTIVITY_TYPES.has(activityType.trim());
 }
 
 /**

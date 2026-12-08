@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { AttendanceConsole } from './AttendanceConsole';
 import { AttendanceReviewsPanel } from './AttendanceReviewsPanel';
 import { AttendanceAnalytics } from './analytics/AttendanceAnalytics';
+import { useReviewsHandOff } from '@/components/hr-management/reviews-hand-off';
 
 type ConsoleTab = 'analytics' | 'reviews' | 'attendance';
 
@@ -17,6 +18,9 @@ function initialTab(): ConsoleTab {
 
 export function AttendanceConsoleWorkspace() {
   const [tab, setTab] = useState<ConsoleTab>(initialTab);
+  // Review links open HR Attendance → Requests when that is switched on for this person.
+  const [openedOn] = useState<ConsoleTab>(tab);
+  useReviewsHandOff(openedOn);
 
   const selectTab = (next: ConsoleTab) => {
     setTab(next);

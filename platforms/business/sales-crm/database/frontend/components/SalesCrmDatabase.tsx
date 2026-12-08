@@ -169,7 +169,7 @@ function DatabasePageContent() {
       ) : <DatabaseSection title={selectedDataset} records={selectedRecords} linked={linked[selectedDataset]} canAdd={canManage && !mutationBusy} canEditRecord={() => canManage && !mutationBusy} canArchive={canArchive && !mutationBusy} onAdd={handleAdd} onUpdate={handleUpdate} onArchive={(collection, id, archived) => void handleArchive(collection, id, archived)} />}
       {modalCollection && <DatabaseModal collection={modalCollection} record={modalRecord} onClose={() => { if (!mutationBusy) { setModalCollection(null); setModalRecord(null); } }} onSave={(record) => void handleSave(record)} />}
       {importOpen && <ImportDataModal initialCollection={selectedDataset} onClose={() => setImportOpen(false)} onApplied={(collection) => void refreshCollection(collection)} />}
-      {notice && <div className={ui["ui-modal-overlay"]}><div className={`${ui["ui-modal"]} ${styles["db-modal-sm"]} ${styles["db-modal-center"]}`}><h3 className={ui["ui-modal-header"]}>Notice</h3><div className={ui["ui-modal-body"]}><p>{notice}</p></div><div className={ui["ui-modal-footer"]}><button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setNotice(null)}>Close</button></div></div></div>}
+      {notice && <div className={ui["ui-modal-overlay"]} onMouseDown={(e) => { if (e.target === e.currentTarget) setNotice(null); }}><div className={`${ui["ui-modal"]} ${styles["db-modal-sm"]} ${styles["db-modal-center"]}`}><h3 className={ui["ui-modal-header"]}>Notice</h3><div className={ui["ui-modal-body"]}><p>{notice}</p></div><div className={ui["ui-modal-footer"]}><button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setNotice(null)}>Close</button></div></div></div>}
     </div>
   );
 }

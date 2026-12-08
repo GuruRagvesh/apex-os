@@ -1,0 +1,35 @@
+/* Tickets list (DESIGN.md). The light theme gets the DESIGN.md palette, scoped
+   to this page the same way Home scopes it, so every control on the page reads
+   the same CSS variables. Dark themes keep their own variables untouched. */
+:global(html[data-theme="technoedge-light"]) .root {
+  --bg-primary: #F0F7FF; --bg-secondary: #FFFFFF; --bg-tertiary: #F0F7FF;
+  --surface-card: #FFFFFF; --surface-elevated: #FFFFFF; --surface-sunken: #F0F7FF;
+  --border-primary: #E3E7EE; --border-secondary: #E3E7EE; --border-subtle: #E3E7EE;
+  --text-primary: #0A1B42; --text-secondary: #646C7C; --text-tertiary: #646C7C;
+  --accent: #18468B; --accent-hover: #000B2B; --accent-text: #18468B;
+  --accent-subtle: rgba(24,70,139,.08); --accent-border: rgba(24,70,139,.25); --accent-ring: rgba(24,70,139,.35);
+}
+
+/* TechnoEdge Green: the same variables in the green and black colour set (see globals.css). */
+:global(html[data-palette="green"]) .root {
+  --bg-primary: #F8FCFA; --bg-secondary: #FFFFFF; --bg-tertiary: #F8FCFA;
+  --surface-card: #FFFFFF; --surface-elevated: #FFFFFF; --surface-sunken: #F8FCFA;
+  --border-primary: #E4EAE6; --border-secondary: #E4EAE6; --border-subtle: #E4EAE6;
+  --section-border: #E4EAE6; --section-border-subtle: #E4EAE6;
+  --text-primary: #0C0F0E; --text-secondary: #565E5A; --text-tertiary: #565E5A;
+  --accent: #0B7A58; --accent-hover: #054A37; --accent-text: #0B7A58;
+  --accent-subtle: rgba(11,122,88,.08); --accent-border: rgba(11,122,88,.25); --accent-ring: rgba(11,122,88,.35);
+}
+
+/* The header's New ticket (the gated CreateTicketLink keeps its class name):
+   40px primary button, 12px corners, 14px semibold. */
+.root :global(.apex-btn-new-ticket) {
+  height: 40px;
+  padding: 0 16px;
+  gap: 8px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}

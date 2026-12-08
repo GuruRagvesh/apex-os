@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ROLES } from '../../shared/constants/roles';
 import { viewDepartmentOf } from './view-scope';
+import { USER_ROW_WITH_ROLE_AND_DEPARTMENT } from '../prisma/user-row-select';
 
 type UserLike = {
   id: string;
@@ -74,7 +75,7 @@ export class AccessPolicyService {
     const id = typeof user === 'string' ? user : user.id;
     return this.prisma.user.findUnique({
       where: { id },
-      include: { role: true, department: true },
+      select: USER_ROW_WITH_ROLE_AND_DEPARTMENT,
     });
   }
 

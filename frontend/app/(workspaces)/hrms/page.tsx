@@ -11,6 +11,7 @@ import { usersApi } from '@apex/core-users/api';
 import { transitionsApi } from '@/components/transitions/transitions-api';
 
 import { cn, formatRelativeTime } from '@apex/shared-utilities';
+import { BackButton } from '@apex/shared-ui';
 import { motion } from 'motion/react';
 import {
   type LucideIcon,
@@ -27,7 +28,7 @@ import {
 // Every HRMS sidebar item stays inside /hrms (internal ?section= navigation only).
 // HR-management data is fetched directly from the same APIs the main Apex OS pages
 // use — verified section by section (see notes below) — never by navigating the
-// user out to /leave, /users, /analytics, /admin/activity, or /admin/approvals.
+// user out to /leave, /users, /admin/activity, or /admin/approvals.
 // Where a real Apex OS page is relevant, it is offered only as a clearly secondary
 // "Open ..." link/button, never as the primary HRMS navigation.
 
@@ -195,9 +196,7 @@ function HRMSPageInner() {
               HRMS is available to HR and Admin roles. Use Team, Leave, or Profile for your own HR-related actions.
             </p>
           </div>
-          <Link href="/dashboard" className="inline-flex justify-center px-4 py-2 rounded-lg text-sm font-semibold text-white transition-colors" style={{ backgroundColor: '#2563eb' }}>
-            Back to Apex OS Home
-          </Link>
+          <BackButton to="Home" href="/dashboard" />
         </div>
       </div>
     );
@@ -318,9 +317,7 @@ function HRMSPageInner() {
               <PlannedPanel
                 title="HR Reports" icon={BarChart3}
                 desc="Leave trends, attendance trends, employee workload, workday compliance, and HR approval aging."
-                note="No HR-specific report exists yet. Apex OS Analytics exists separately as its own live page — this is not a live HR reports module."
-                secondaryLink={{ href: '/analytics', label: 'Open Apex OS Analytics' }}
-                onBack={() => router.push('/hrms')}
+                note="No HR-specific report exists yet."                onBack={() => router.push('/hrms')}
               />
             )}
           </div>
@@ -403,16 +400,11 @@ function OverviewCardTile({ card, index, onOpen }: { card: OverviewCard; index: 
 
 // ── Shared section chrome ──────────────────────────────────────────────────────
 
-function BackButton({ onBack }: { onBack: () => void }) {
+function PanelBackButton({ onBack }: { onBack: () => void }) {
   return (
-    <button
-      onClick={onBack}
-      className="flex items-center gap-1.5 text-xs font-medium mb-6 transition-colors"
-      style={{ color: '#64748b' }}
-    >
-      <ArrowLeft size={12} />
-      Back to HRMS Overview
-    </button>
+    <div className="mb-6">
+      <BackButton to="HRMS overview" onClick={onBack} />
+    </div>
   );
 }
 
@@ -457,7 +449,7 @@ function PanelShell({
       className="rounded-2xl overflow-hidden border p-6"
       style={{ backgroundColor: '#0F172A', borderColor: '#1E293B' }}
     >
-      <BackButton onBack={onBack} />
+      <PanelBackButton onBack={onBack} />
 
       <div className="flex items-start justify-between gap-4 mb-5 flex-wrap">
         <div className="flex items-start gap-4">

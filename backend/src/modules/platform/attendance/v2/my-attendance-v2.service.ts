@@ -134,7 +134,7 @@ export class MyAttendanceV2Service {
       anySessionAutoClosed: sessions.autoClosed.has(date),
       hasWorkEvidence: sessions.present.has(date),
       calendar,
-      // Offered only after punch-out and only when the day has a problem; see
+      // Offered on every past day and today after punch-out; see
       // correction-eligibility.ts. Whether the request would be ACCEPTED remains
       // the regularization route's decision; this is only whether to show it.
       ...this.correctionFacts(result, date, date, sessions.spans.get(date) ?? []),
@@ -417,7 +417,7 @@ export class MyAttendanceV2Service {
     return { autoClosed, present, spans };
   }
 
-  /** Whether "Request correction" shows for the day, plus the session record it was judged on. */
+  /** Whether "Request correction" shows for the day, plus the day's work-session record. */
   private correctionFacts(
     result: Parameters<typeof correctionNeeded>[0]['result'],
     date: string,
@@ -425,7 +425,7 @@ export class MyAttendanceV2Service {
     spans: WorkSessionSpan[],
   ) {
     return {
-      correctionAllowed: correctionNeeded({ date, companyToday, result, sessions: spans, timeZone: this.tva.companyTimezone() }),
+      correctionAllowed: correctionNeeded({ date, companyToday, result }),
       sessionRecord: spans.length > 0 ? sessionRecord(spans) : null,
     };
   }

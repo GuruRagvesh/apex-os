@@ -275,7 +275,7 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
   ) : null;
 
   const dotCls = `w-2.5 h-2.5 rounded-full flex-shrink-0 ${STATUS_COLORS[status] ?? 'bg-gray-400'}`;
-  const workdayLabel = openBreak?.breakType === 'MEETING' ? 'In meeting' : ({
+  const workdayLabel = openBreak?.breakType === 'MEETING' ? 'In meeting' : openBreak?.breakType === 'CALL' ? 'On a call' : ({
     WORKING: 'Working', ON_BREAK: 'On break', IDLE: 'Paused', ON_LEAVE: 'On leave',
     LOGGED_OUT: 'Day ended', LOGGED_IN: 'Ready to start', AUTO_CLOSED: 'Auto-closed', OFFLINE: 'Not started',
   } as Record<string, string>)[status] ?? 'Not started';

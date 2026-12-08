@@ -1,5 +1,5 @@
 /**
- * Local-only reactivation runner for the two approved Sales CRM people (ajay.singh@ and gunjan.ranglani@technoedgels.com).
+ * Local-only reactivation runner for the two approved Sales CRM people listed in TARGET_EMAILS.
  *
  * DRY RUN IS THE DEFAULT. Nothing is written unless --execute is passed.
  *

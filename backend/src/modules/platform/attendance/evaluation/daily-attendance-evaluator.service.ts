@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
 import type { DailyAttendanceStatus } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
@@ -24,8 +24,35 @@ import {
   type EvaluationState,
   type LeaveDayFacts,
 } from './daily-attendance.types';
-import { classifyRefinedAttendance, DEFAULT_HALF_DAY_ARRIVAL_MINUTES } from './refined-attendance-policy';
+import {
+  classifyRefinedAttendance,
+  DEFAULT_HALF_DAY_ARRIVAL_MINUTES,
+  HALF_DAY_MAXIMUM_MINUTES,
+  HALF_DAY_REQUIRED_MINUTES,
+} from './refined-attendance-policy';
 import { ATTENDANCE_V2_SETTING_KEY } from '../punch/punch-evidence.types';
+
+/**
+ * An approved correction was applied to a day the evaluator cannot make
+ * official: setup incomplete (CONTEXT_BLOCKED), attendance exempt, or not
+ * employed. Such a day has no official status (an older row written before the
+ * setup broke may still exist), so there is nothing the correction can settle.
+ * A 409, so callers inside a transaction roll back and the reviewer is told why
+ * instead of receiving a 500.
+ */
+export class AttendanceNotOfficialError extends ConflictException {
+  constructor(businessDate: string, calculationReason: string) {
+    super({
+      code: 'ATTENDANCE_NOT_OFFICIAL',
+      message:
+        calculationReason === 'CONTEXT_BLOCKED'
+          ? `Attendance setup for this employee on ${businessDate} is incomplete, so the correction cannot be applied yet. Fix the employee's attendance setup, then decide again.`
+          : `Attendance does not apply to this employee on ${businessDate}, so there is no attendance day to correct.`,
+      businessDate,
+      calculationReason,
+    });
+  }
+}
 
 /**
  * The Daily Attendance Evaluator (AE-1).
@@ -218,6 +245,14 @@ export class DailyAttendanceEvaluatorService {
     // correction. The corrected day stays explainable by the ordinary rules
     // rather than being hand-patched into shape.
     const result = await this.evaluate(userId, businessDate, tx);
+
+    // Same rule as evaluateAndPersist(): a day with no official result gets no
+    // official record. Writing it would put status null into a NOT NULL column,
+    // which Prisma rejects as a validation error (a 500 for the reviewer).
+    if (!result.official || result.status === null) {
+      throw new AttendanceNotOfficialError(businessDate, result.calculationReason);
+    }
+
     const data = this.toRow(result);
 
     const after = await tx.dailyAttendance.upsert({
@@ -725,6 +760,9 @@ export class DailyAttendanceEvaluatorService {
     // Resolved once, above the early returns. Aliased rather than recomputed so
     // this file keeps a single resolution of the requirement.
     const requiredSpan = requiredPresenceMinutes;
+    // What this day is judged against: the full-day span, or the half-day
+    // requirement once the policy classifies it as a half day.
+    let requiredForDay = requiredSpan;
     const permittedBreak = policy?.permittedBreakMinutes ?? 60;
     const minimumEffectiveWork = policy?.minimumEffectiveWorkMinutes ?? null;
 
@@ -765,7 +803,10 @@ export class DailyAttendanceEvaluatorService {
         punchInMinutes: localTimeMinutes(punchInAt),
         punchOutMinutes: localTimeMinutes(punchOutAt),
         requiredMinutes: requiredSpan,
-        halfDayMaximumMinutes: policy?.halfDayMaximumMinutes ?? 300,
+        // Policy: 5 hours or less is a half day. The saved halfDayMaximumMinutes
+        // setting (4.5 h by default) is the half day's completion figure, not
+        // this boundary, so the boundary is the policy constant.
+        halfDayMaximumMinutes: HALF_DAY_MAXIMUM_MINUTES,
         halfDayArrivalMinutes: (policy as any)?.halfDayArrivalMinutes ?? DEFAULT_HALF_DAY_ARRIVAL_MINUTES,
         lateArrivalBoundaryMinutes: policy?.lateArrivalBoundaryMinutes ?? 630,
         fullHalfDayCompletionMinutes: policy?.fullHalfDayCompletionMinutes ?? 1110,
@@ -780,6 +821,9 @@ export class DailyAttendanceEvaluatorService {
         status = 'HALF_DAY';
         reason = 'REFINED_HALF_DAY';
         lwpDeducted = 0.5;
+        // A half day is judged against the half-day requirement (4.5 h): under
+        // it, the day is a half day with short working hours.
+        requiredForDay = HALF_DAY_REQUIRED_MINUTES;
       } else {
         // Short presence and late arrival are independent facts. Keep the day
         // present and let the V2 contract expose the short-hours modifier;
@@ -860,7 +904,7 @@ export class DailyAttendanceEvaluatorService {
       // the same requirement, so a consumer can never disagree with the
       // judgment that produced the status.
       presenceMinutes: presenceSpanMinutes,
-      requiredMinutes: requiredSpan,
+      requiredMinutes: requiredForDay,
       leaveDeducted,
       lwpDeducted,
       punchInEvidenceId: punchIn?.id ?? null,
@@ -1207,6 +1251,9 @@ export class DailyAttendanceEvaluatorService {
           0,
           Math.floor((punchOutAt.getTime() - punchInAt.getTime()) / 60_000),
         );
+        // The leave policy's own first-half presence rule decides review.
+        // Whether the half day is also short (under 4.5 h, either half) is
+        // read from requiredMinutes below, without forcing a review.
         if (
           session === 'FIRST_HALF' &&
           presenceMinutes < policy.firstHalfRequiredPresenceMinutes
@@ -1241,12 +1288,9 @@ export class DailyAttendanceEvaluatorService {
       // punches exist, so it is reported only in that case. Forwarding the
       // initial 0 would publish a measurement that was never taken.
       presenceMinutes: punchInAt && punchOutAt ? presenceMinutes : null,
-      // A half day has its own requirement, and only the first half expresses
-      // it as a duration. The second half is governed by a required punch-out
-      // TIME, which is not a minutes figure, so there is nothing truthful to
-      // report there and no full-day bar is substituted.
-      requiredMinutes:
-        policy && session === 'FIRST_HALF' ? policy.firstHalfRequiredPresenceMinutes : null,
+      // A half day is complete at 4.5 hours, either half; under it the day is
+      // a half day with short working hours.
+      requiredMinutes: HALF_DAY_REQUIRED_MINUTES,
       leaveDeducted: leave.kind === 'HALF_DAY_PAID' ? 0.5 : 0,
       lwpDeducted: leave.kind === 'HALF_DAY_UNPAID' ? 0.5 : 0,
       punchInEvidenceId: input.punchInEvidenceId,

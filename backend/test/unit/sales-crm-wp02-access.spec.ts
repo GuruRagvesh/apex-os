@@ -73,6 +73,7 @@ const EXPECTED_ACTIONS: SalesCrmAction[] = [
   'clients.manage', 'trainers.view', 'trainers.manage', 'database.view',
   'database.manage', 'database.archive', 'database.import', 'database.export',
   'crm.audit.view',
+  // dashboard.reports.view: Analytics and Reports (#274, owner approval 8 Dec 2026).
   'dashboard.analytics.view', 'dashboard.reports.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
 ];
 

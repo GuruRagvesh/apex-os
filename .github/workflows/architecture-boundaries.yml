@@ -10,19 +10,68 @@ name: Architecture Boundaries
 # Scope: apps/, platforms/, database/, shared/. The legacy-active roots
 # (frontend/, backend/, e2e/) are excluded until their modules migrate.
 
+# Docs-only changes start this workflow but skip the check: the `changes` job
+# decides, and a job skipped by its `if:` reports success to the required
+# status check (see ci.yml).
 on:
   pull_request:
+  push:
+    branches:
+      - main
+      - staging
 
 permissions:
   contents: read
+  pull-requests: read
 
+# A newer push to the same branch or PR cancels the run still in progress.
 concurrency:
   group: architecture-boundaries-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Runs on every change. The required jobs below need it and are skipped by
+  # their `if:` when only documentation changed; a job skipped that way reports
+  # success, so a docs-only PR is not left waiting for required checks.
+  # If this job fails, `code` is empty and the full suite runs (never skipped).
+  changes:
+    name: Detect docs-only change
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Classifier self-tests
+        run: node scripts/ci/docs-only.test.mjs
+
+      - name: Classify the changed paths
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -uo pipefail
+          files="$RUNNER_TEMP/changed-files.txt"
+          ok=false
+          if [ "$EVENT" = pull_request ]; then
+            gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$files" && ok=true
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            if git fetch --no-tags --depth=1 origin "$BEFORE"; then
+              git diff --name-only "$BEFORE" "$GITHUB_SHA" > "$files" && ok=true
+            fi
+          fi
+          if [ "$ok" = true ]; then result=$(node scripts/ci/docs-only.mjs < "$files"); else result=code=true; fi
+          echo "$result" | tee -a "$GITHUB_OUTPUT"
+
   boundaries:
     name: Validate architecture boundaries
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -31,7 +80,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
 
       - name: Validator self-tests
         run: node scripts/architecture/validate-boundaries.test.mjs

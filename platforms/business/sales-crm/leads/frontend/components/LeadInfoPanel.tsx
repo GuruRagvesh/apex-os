@@ -3,6 +3,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { Lead, LeadStage, Activity, Role, classifyCrmError } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
+import { SearchableSelect, Select } from "@apex/shared-ui";
 import ActivityModal from "./ActivityModal";
 import CallActionModal, { CallData } from "./CallActionModal";
 import { Phone, Mail, MoreVertical, Activity as ActivityIcon, Edit3, PhoneCall, MessageSquare, UserRound, Briefcase, MapPin, CalendarClock, Gauge, Clock3 } from "lucide-react";
@@ -509,7 +510,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
                 </div>
                 <div className={styles["lead-field-row"]}>
                   <span className={styles["lead-field-label"]}>Priority</span>
-                  {isEditingSecondary ? <select className={`${ui["ui-select"]} ${styles["lead-field-edit-sm"]}`} value={editLead.priority} onChange={e => setEditLead({...editLead, priority: e.target.value as "High" | "Medium" | "Low"})}><option>High</option><option>Medium</option><option>Low</option></select> : <span className={styles["lead-field-value"]}>{editLead.priority}</span>}
+                  {isEditingSecondary ? <Select className="w-full" triggerClassName={`${ui["ui-select"]} ${styles["lead-field-edit-sm"]} max-md:min-h-[44px]`} value={editLead.priority} onChange={e => setEditLead({...editLead, priority: e.target.value as "High" | "Medium" | "Low"})}><option>High</option><option>Medium</option><option>Low</option></Select> : <span className={styles["lead-field-value"]}>{editLead.priority}</span>}
                 </div>
                 <div className={styles["lead-field-row"]}>
                   <span className={styles["lead-field-label"]}>Qualification Result</span>

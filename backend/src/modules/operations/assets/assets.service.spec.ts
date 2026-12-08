@@ -1,5 +1,8 @@
 import { AssetsService } from './assets.service';
 
+/** The company clock (TVAService); only Mark missing reads it, and these suites do not. */
+const TVA = { companyToday: () => '2026-12-08' } as any;
+
 describe('AssetsService overview loading', () => {
   const prisma = {
     companyAsset: { findMany: jest.fn() },
@@ -13,7 +16,7 @@ describe('AssetsService overview loading', () => {
     assetAuditEvent: { findMany: jest.fn() },
   } as any;
 
-  const service = new AssetsService(prisma);
+  const service = new AssetsService(prisma, TVA);
   // Every tab also asks for the HR reminders (open rows marked CHECK_WITH_HR); leave that query out.
   const sectionCalls = () => prisma.assetAllocation.findMany.mock.calls.filter((c: any[]) => c[0]?.where?.workflowStatus !== 'CHECK_WITH_HR');
 
@@ -97,7 +100,7 @@ describe('AssetsService allocation lifecycle', () => {
     user: { findUnique: jest.fn(), findMany: jest.fn() },
     $transaction: jest.fn((work: any) => work(tx)),
   } as any;
-  const service = new AssetsService(prisma);
+  const service = new AssetsService(prisma, TVA);
   const actor = { id: 'admin-1', name: 'Admin', role: { name: 'ADMIN' } };
   const allocation = {
     id: 'allocation-1', assetId: 'asset-1', returned: false,
@@ -139,14 +142,14 @@ describe('AssetsService allocation lifecycle', () => {
   });
 
   it('loads active allocations for an employee profile by user id, employee id, or imported name', async () => {
-    prisma.user.findUnique.mockResolvedValue({ id: 'user-1', employeeId: 'EMP-001', name: 'Asha Rao' });
+    prisma.user.findUnique.mockResolvedValue({ id: 'user-1', employeeId: 'EMP-001', name: 'Asha Rix' });
     prisma.user.findMany.mockResolvedValue([
-      { id: 'user-1', employeeId: 'EMP-001', name: 'Asha Rao' },
-      { id: 'user-2', employeeId: 'EMP-002', name: 'Aniket Phapale' },
+      { id: 'user-1', employeeId: 'EMP-001', name: 'Asha Rix' },
+      { id: 'user-2', employeeId: 'EMP-002', name: 'Asha Testname' },
     ]);
     prisma.assetAllocation.findMany.mockResolvedValue([
-      { id: 'allocation-1', employeeId: null, employeeName: 'Asha Kumari Rao' },
-      { id: 'allocation-2', employeeId: null, employeeName: 'Aniket Dattatray Phapale' },
+      { id: 'allocation-1', employeeId: null, employeeName: 'Asha Kumari Rix' },
+      { id: 'allocation-2', employeeId: null, employeeName: 'Asha Rani Testname' },
     ]);
 
     const result = await service.listUserAllocations(actor, 'user-1');
@@ -159,9 +162,9 @@ describe('AssetsService allocation lifecycle', () => {
   });
 
   it('loads returned assets for the profile\'s Past assets list', async () => {
-    prisma.user.findUnique.mockResolvedValue({ id: 'user-1', employeeId: null, name: 'Asha Rao' });
-    prisma.user.findMany.mockResolvedValue([{ id: 'user-1', employeeId: null, name: 'Asha Rao' }]);
-    prisma.assetAllocation.findMany.mockResolvedValue([{ id: 'allocation-9', employeeId: 'user-1', employeeName: 'Asha Rao', returned: true }]);
+    prisma.user.findUnique.mockResolvedValue({ id: 'user-1', employeeId: null, name: 'Asha Rix' });
+    prisma.user.findMany.mockResolvedValue([{ id: 'user-1', employeeId: null, name: 'Asha Rix' }]);
+    prisma.assetAllocation.findMany.mockResolvedValue([{ id: 'allocation-9', employeeId: 'user-1', employeeName: 'Asha Rix', returned: true }]);
 
     const result = await service.listUserAssetHistory(actor, 'user-1');
 
@@ -173,8 +176,8 @@ describe('AssetsService allocation lifecycle', () => {
     prisma.assetAllocation.findFirst = jest.fn().mockResolvedValue(null);
     prisma.companyAsset = { findUnique: jest.fn().mockResolvedValue({ assetCode: 'L-02', status: 'RETURNED_TO_VENDOR' }) };
 
-    await expect(service.createAllocation(actor, { assetId: 'asset-2', employeeName: 'Asha Rao', fromDate: '2026-11-16' }))
-      .rejects.toThrow('L-02 is no longer with the company (returned to the vendor or scrapped).');
+    await expect(service.createAllocation(actor, { assetId: 'asset-2', employeeName: 'Asha Rix', fromDate: '2026-11-16' }))
+      .rejects.toThrow('L-02 is no longer with the company (returned to the vendor, scrapped, sold or lost).');
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });
@@ -182,7 +185,7 @@ describe('AssetsService allocation lifecycle', () => {
 describe('AssetsService main list and History', () => {
   it('asks for the main list and History with complementary rules', async () => {
     const findMany = jest.fn((q: any) => Promise.resolve(q?.where?.workflowStatus === 'CHECK_WITH_HR' ? [] : [{ id: 'a', returned: true, fromDate: new Date('2026-01-10'), toDate: new Date('2026-02-01'), employeeId: 'u' }]));
-    const service = new AssetsService({ assetAllocation: { findMany }, assetRequest: { count: jest.fn().mockResolvedValue(0) } } as any);
+    const service = new AssetsService({ assetAllocation: { findMany }, assetRequest: { count: jest.fn().mockResolvedValue(0) } } as any, TVA);
 
     await service.overview('allocations');
     const calls = () => findMany.mock.calls.filter((c: any[]) => c[0]?.where?.workflowStatus !== 'CHECK_WITH_HR');
@@ -205,27 +208,27 @@ describe('AssetsService registering new stock', () => {
       },
       assetAuditEvent: { create: jest.fn() },
     };
-    return { prisma, service: new AssetsService(prisma) };
+    return { prisma, service: new AssetsService(prisma, TVA) };
   };
 
   it('lets HR (a flag, not a role) register assets', async () => {
-    const { service } = setup({ id: 'hr-1', name: 'Shubham Suryawanshi ', isActive: true, isHR: true, role: { name: 'EMPLOYEE' } });
-    await expect(service.assertCanRegister({ id: 'hr-1' })).resolves.toMatchObject({ id: 'hr-1', name: 'Shubham Suryawanshi' });
+    const { service } = setup({ id: 'hr-1', name: 'Hema Testname ', isActive: true, isHR: true, role: { name: 'EMPLOYEE' } });
+    await expect(service.assertCanRegister({ id: 'hr-1' })).resolves.toMatchObject({ id: 'hr-1', name: 'Hema Testname' });
   });
 
   it('lets admins and super admins register assets', async () => {
-    const { service } = setup({ id: 'sa-1', name: 'Subrat', isActive: true, isHR: false, role: { name: 'SUPER_ADMIN' } });
+    const { service } = setup({ id: 'sa-1', name: 'Sudhir', isActive: true, isHR: false, role: { name: 'SUPER_ADMIN' } });
     await expect(service.assertCanRegister({ id: 'sa-1' })).resolves.toMatchObject({ id: 'sa-1' });
   });
 
   it('refuses anyone else', async () => {
-    const { service } = setup({ id: 'emp-1', name: 'Shama', isActive: true, isHR: false, role: { name: 'INTERN' } });
+    const { service } = setup({ id: 'emp-1', name: 'Shalini', isActive: true, isHR: false, role: { name: 'INTERN' } });
     await expect(service.assertCanRegister({ id: 'emp-1' })).rejects.toThrow('Only HR and admins can register assets.');
   });
 
   it('gives a new asset the next Asset ID for its type when none is typed', async () => {
     const { prisma, service } = setup(null);
-    const row: any = await service.createAsset({ id: 'hr-1', name: 'Shubham' }, { assetTypeId: 'type-laptop', brandModel: 'Lenovo E14', ownership: 'OWNED' });
+    const row: any = await service.createAsset({ id: 'hr-1', name: 'Hema' }, { assetTypeId: 'type-laptop', brandModel: 'Lenovo E14', ownership: 'OWNED' });
     expect(row.assetCode).toBe('L-58');
     expect(prisma.companyAsset.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ assetCode: 'L-58', status: 'AVAILABLE' }) }));
   });
@@ -240,7 +243,7 @@ describe('AssetsService editing a record from its row', () => {
     assetMobileSubscription: { findUnique: jest.fn(), update: jest.fn() },
     assetAuditEvent: { create: jest.fn() },
   } as any;
-  const service = new AssetsService(prisma);
+  const service = new AssetsService(prisma, TVA);
   const admin = { id: 'admin-1', name: 'Admin', role: { name: 'ADMIN' } };
 
   beforeEach(() => {
@@ -276,10 +279,10 @@ describe('AssetsService editing a record from its row', () => {
 
   it('edits every rental column and moves the month to its first day', async () => {
     prisma.assetRentalPayment.findUnique.mockResolvedValue({ id: 'r1' });
-    await service.updateRental(admin, 'r1', { periodMonth: '2026-10-01', employeeName: 'Shama', monthlyRent: '950', paid: 'true' });
+    await service.updateRental(admin, 'r1', { periodMonth: '2026-10-01', employeeName: 'Shalini', monthlyRent: '950', paid: 'true' });
     const data = prisma.assetRentalPayment.update.mock.calls[0][0].data;
     expect(data.periodMonth.toISOString().slice(0, 10)).toBe('2026-10-01');
-    expect(data).toMatchObject({ employeeName: 'Shama', monthlyRent: 950, paid: true });
+    expect(data).toMatchObject({ employeeName: 'Shalini', monthlyRent: 950, paid: true });
     await expect(service.updateRental(admin, 'r1', { monthlyRent: '' })).rejects.toThrow('Monthly rent');
   });
 
@@ -297,5 +300,89 @@ describe('AssetsService editing a record from its row', () => {
     expect(prisma.assetMobileSubscription.update.mock.calls[0][0].data).toEqual({ simProvider: 'Jio', amount: 299, status: 'INACTIVE' });
     prisma.assetMobileSubscription.update.mockRejectedValue(P2002());
     await expect(service.updateMobile(admin, 'm1', { phoneNumber: '999' })).rejects.toThrow('already on another');
+  });
+});
+
+describe('AssetsService register fields and the older columns', () => {
+  const { Prisma } = require('@prisma/client');
+  const hr = { id: 'hr-test', name: 'Test Keeper' };
+  const setup = (type: { codePrefix: string | null; hasSpecs?: boolean } = { codePrefix: 'L', hasSpecs: true }, before: any = null) => {
+    const prisma: any = {
+      assetType: { findUnique: jest.fn().mockResolvedValue(type), update: jest.fn() },
+      companyAsset: {
+        findMany: jest.fn().mockResolvedValue([{ assetCode: 'L-7' }]),
+        findUnique: jest.fn().mockResolvedValue(before),
+        create: jest.fn(({ data }: any) => Promise.resolve({ id: 'asset-new', ...data })),
+        update: jest.fn(({ data }: any) => Promise.resolve({ id: 'a1', ...data })),
+      },
+      assetAuditEvent: { create: jest.fn() },
+    };
+    return { prisma, service: new AssetsService(prisma, TVA) };
+  };
+
+  it('saves every new field and still fills brandModel, modelNumber and specification', async () => {
+    const { prisma, service } = setup();
+    await service.createAsset(hr, {
+      assetTypeId: 'type-laptop', ownership: 'OWNED', brand: ' Acme ', model: 'Book 14', serialNumber: 'SN-TEST-1',
+      specs: { cpu: 'Core X5', ramGb: '16', storageGb: '512' }, warrantyEndsOn: '2027-03-31', condition: 'good', entityName: 'Company',
+    });
+    const data = prisma.companyAsset.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      brand: 'Acme', model: 'Book 14', serialNumber: 'SN-TEST-1', specs: { cpu: 'Core X5', ramGb: '16', storageGb: '512' },
+      condition: 'GOOD', entityName: 'Company',
+      brandModel: 'Acme Book 14', modelNumber: 'SN-TEST-1', specification: 'Core X5 · 16 GB RAM · 512 GB',
+    });
+    expect(data.warrantyEndsOn.toISOString().slice(0, 10)).toBe('2027-03-31');
+  });
+
+  it('keeps working for older screens that send only brandModel', async () => {
+    const { prisma, service } = setup();
+    await service.createAsset(hr, { assetTypeId: 'type-laptop', ownership: 'OWNED', brandModel: 'Typed Name', specification: 'Typed spec', modelNumber: 'MN-1' });
+    expect(prisma.companyAsset.create.mock.calls[0][0].data).toMatchObject({
+      brandModel: 'Typed Name', specification: 'Typed spec', modelNumber: 'MN-1',
+      brand: null, model: null, serialNumber: null, specs: Prisma.DbNull, warrantyEndsOn: null, condition: null, entityName: null,
+    });
+  });
+
+  it('needs a brand, a model or a brandModel', async () => {
+    const { service } = setup();
+    await expect(service.createAsset(hr, { assetTypeId: 'type-laptop', ownership: 'OWNED', brand: ' ' })).rejects.toThrow('Brand/model');
+  });
+
+  it('refuses specs for a type without specs, and bad values', async () => {
+    const { prisma, service } = setup({ codePrefix: 'M', hasSpecs: false });
+    await expect(service.createAsset(hr, { assetTypeId: 'type-monitor', ownership: 'OWNED', brand: 'Acme', specs: { cpu: 'Core X5' } })).rejects.toThrow('has no specs');
+    await expect(service.createAsset(hr, { assetTypeId: 'type-monitor', ownership: 'OWNED', brand: 'Acme', condition: 'BROKEN' })).rejects.toThrow('condition must be one of');
+    await expect(service.createAsset(hr, { assetTypeId: 'type-monitor', ownership: 'OWNED', brand: 'Acme', warrantyEndsOn: 'soon' })).rejects.toThrow('yyyy-MM-dd');
+    expect(prisma.companyAsset.create).not.toHaveBeenCalled();
+  });
+
+  it('an edit of brand alone joins it with the saved model into brandModel', async () => {
+    const { prisma, service } = setup(undefined, { id: 'a1', status: 'AVAILABLE', assetTypeId: 'type-laptop', brand: 'Acme', model: 'Book 14', brandModel: 'Acme Book 14' });
+    await service.updateAsset(hr, 'a1', { brand: 'Zenith' });
+    expect(prisma.companyAsset.update.mock.calls[0][0].data).toEqual({ brand: 'Zenith', brandModel: 'Zenith Book 14' });
+  });
+
+  it('an edit of serial and specs fills modelNumber and specification; clearing them stores nulls', async () => {
+    const { prisma, service } = setup(undefined, { id: 'a1', status: 'AVAILABLE', assetTypeId: 'type-laptop', brand: null, model: null, brandModel: 'Typed Name' });
+    await service.updateAsset(hr, 'a1', { serialNumber: 'SN-TEST-2', specs: { ramGb: '32' }, condition: 'DAMAGED', warrantyEndsOn: '', entityName: null });
+    const data = prisma.companyAsset.update.mock.calls[0][0].data;
+    expect(data).toEqual({ serialNumber: 'SN-TEST-2', modelNumber: 'SN-TEST-2', specs: { ramGb: '32' }, specification: '32 GB RAM', condition: 'DAMAGED', warrantyEndsOn: null, entityName: null });
+    expect(data).not.toHaveProperty('brandModel');
+    await service.updateAsset(hr, 'a1', { specs: null, serialNumber: '' });
+    expect(prisma.companyAsset.update.mock.calls[1][0].data).toEqual({ specs: Prisma.DbNull, serialNumber: null, modelNumber: null });
+  });
+
+  it('a typed older value still wins over the derived one', async () => {
+    const { prisma, service } = setup(undefined, { id: 'a1', status: 'AVAILABLE', assetTypeId: 'type-laptop', brand: null, model: null, brandModel: 'Old' });
+    await service.updateAsset(hr, 'a1', { brand: 'Acme', brandModel: 'Acme Custom Name', serialNumber: 'SN-3', modelNumber: 'MN-3' });
+    expect(prisma.companyAsset.update.mock.calls[0][0].data).toMatchObject({ brand: 'Acme', brandModel: 'Acme Custom Name', serialNumber: 'SN-3', modelNumber: 'MN-3' });
+  });
+
+  it('checks specs against the type the edit moves the item to', async () => {
+    const { prisma, service } = setup({ codePrefix: 'M', hasSpecs: false }, { id: 'a1', status: 'AVAILABLE', assetTypeId: 'type-laptop' });
+    await expect(service.updateAsset(hr, 'a1', { assetTypeId: 'type-monitor', specs: { cpu: 'Core X5' } })).rejects.toThrow('has no specs');
+    expect(prisma.assetType.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'type-monitor' } }));
+    expect(prisma.companyAsset.update).not.toHaveBeenCalled();
   });
 });

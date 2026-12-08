@@ -62,7 +62,7 @@ describe('Sales CRM navigation from the backend entitlement', () => {
     expect(routeForPath('/sales-crm/requirements-sourcing/r1')?.href).toBe('/sales-crm/requirements-sourcing');
     expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Trainers', 'Deals', 'Analytics and Reports', 'Database', 'Settings']);
   });
-  it('the Dashboard, Analytics and Reports and other migrated pages are live without a flag', () => {
+  it('Dashboard, Leads, Requirements & Sourcing, Deals, Clients, Trainers, Analytics and Reports, Database and Settings are live without any flag (Analytics and Reports since #274); the other pages are still unmigrated', () => {
     const before = process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
     try {
       delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
@@ -75,7 +75,7 @@ describe('Sales CRM navigation from the backend entitlement', () => {
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Dashboard')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Settings')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Analytics and Reports')!)).toBe(true);
-      expect(CRM_ROUTES.filter((r) => !['Dashboard', 'Leads', 'Requirements & Sourcing', 'Deals', 'Clients', 'Trainers', 'Database', 'Settings', 'Analytics and Reports'].includes(r.label)).some(isRouteLive)).toBe(false);
+      expect(CRM_ROUTES.filter((r) => !['Dashboard', 'Leads', 'Requirements & Sourcing', 'Deals', 'Clients', 'Trainers', 'Analytics and Reports', 'Database', 'Settings'].includes(r.label)).some(isRouteLive)).toBe(false);
     } finally {
       if (before !== undefined) process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;
     }

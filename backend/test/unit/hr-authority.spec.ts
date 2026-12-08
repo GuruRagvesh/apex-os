@@ -177,7 +177,7 @@ describe('an administrator can appoint HR through the supported path', () => {
 
   it('still calls an ordinary edit an edit', async () => {
     const { service, audit } = build();
-    await service.update('u-1', { name: 'Shubham' }, 'admin-1');
+    await service.update('u-1', { name: 'Hema' }, 'admin-1');
 
     expect(audit[0].action).toBe('USER_UPDATED');
   });
@@ -191,7 +191,7 @@ describe('an administrator can appoint HR through the supported path', () => {
     await service.update(
       'u-1',
       {
-        name: 'Shubham',
+        name: 'Hema',
         isHR: true,
         password: 'not-through-here',
         ctcAnnual: 9_999_999,
@@ -202,7 +202,7 @@ describe('an administrator can appoint HR through the supported path', () => {
       'admin-1',
     );
 
-    expect(updates[0]).toEqual({ name: 'Shubham', isHR: true });
+    expect(updates[0]).toEqual({ name: 'Hema', isHR: true });
     for (const forbidden of ['password', 'ctcAnnual', 'basicSalary', 'joiningDate', 'id']) {
       expect(updates[0]).not.toHaveProperty(forbidden);
     }

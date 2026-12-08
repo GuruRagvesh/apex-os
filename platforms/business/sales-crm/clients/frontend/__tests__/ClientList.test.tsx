@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ClientList from "../screens/ClientList";
 import { SALES_ACTIONS, VIEWER_ACTIONS, clientApi, makeListItem, makeListPage, renderWithQuery, serverError } from "./test-utils";
+import { chooseOption } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi = clientApi();
 let mockActions: string[] = SALES_ACTIONS;
@@ -46,7 +47,7 @@ describe("ClientList: loading, data and states", () => {
     expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, pageSize: 25, search: "", sortBy: "companyName", sortDirection: "asc" }), expect.anything());
     await user.type(screen.getByLabelText("Search clients"), "acme");
     await waitFor(() => expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ search: "acme", page: 1 }), expect.anything()));
-    await user.selectOptions(screen.getByLabelText("Sort clients"), "createdAt:desc");
+    chooseOption(screen.getByLabelText("Sort clients"), "Newest first"); // createdAt:desc
     await waitFor(() => expect(mockApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ sortBy: "createdAt", sortDirection: "desc" }), expect.anything()));
   });
 

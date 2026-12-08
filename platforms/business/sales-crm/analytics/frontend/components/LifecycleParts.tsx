@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useMemo, useState } from "react";
 import type { LifecycleAnalytics } from "@apex/sales-crm-shared";
 import styles from "../styles/analytics-production.module.css";
@@ -444,8 +445,9 @@ export function LifecycleNumbers({
           <div className={styles.tableControls}>
             <label>
               Sort by
-              <select
+              <Select
                 value={sortBy}
+                triggerClassName="!min-h-[34px] !rounded-[8px] !border !border-solid !border-[color:var(--an-border)] !bg-[var(--an-panel)] !px-[10px] !py-[7px] !text-[10px] !font-bold !text-[color:var(--an-text)]"
                 onChange={(event) =>
                   setSortBy(event.target.value as LifecycleSort)
                 }
@@ -454,7 +456,7 @@ export function LifecycleNumbers({
                 <option value="share">Highest share</option>
                 <option value="from">Previous stage</option>
                 <option value="to">New stage</option>
-              </select>
+              </Select>
             </label>
             {derived.transitions.length > 10 ? (
               <button

@@ -7,4 +7,4 @@
 // Deliberately separate from the component root barrel so consumers that want
 // only a screen never load the authenticated client.
 
-export { usersApi } from './users-api';
+export { usersApi, saveBlob, zipFiles } from './users-api';

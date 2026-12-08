@@ -10,12 +10,13 @@ import { MeetingV2Service } from './meeting-v2.service';
 import { MeetingV2Controller } from './meeting-v2.controller';
 import { LeaveModule } from '../../operations/leave/leave.module';
 import { ProductivityTimelineService } from './productivity-timeline.service';
+import { ProductivityTimelineV2Service } from './productivity-timeline-v2.service';
 import { BusinessCalendarModule } from '../attendance/calendar/business-calendar.module';
 
 @Module({
   imports: [NotificationsModule, TicketsModule, LeaveModule, BusinessCalendarModule],
   controllers: [WorkdayController, WorkdayNotesController, MeetingV2Controller],
-  providers: [WorkdayService, WorkdayNotesService, MeetingService, MeetingV2Service, ProductivityTimelineService],
+  providers: [WorkdayService, WorkdayNotesService, MeetingService, MeetingV2Service, ProductivityTimelineService, ProductivityTimelineV2Service],
   exports: [WorkdayService, MeetingService, MeetingV2Service],
 })
 export class WorkdayModule {}

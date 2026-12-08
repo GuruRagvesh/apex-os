@@ -53,9 +53,11 @@ import { AttendanceRecoveryModule } from './modules/platform/attendance/recovery
 import { AttendanceExceptionModule } from './modules/platform/attendance/exceptions/attendance-exception.module';
 import { AttendanceProcessingModule } from './modules/platform/attendance/processing/attendance-processing.module';
 import { EventsModule } from './modules/platform/events/events.module';
-import { AnalyticsModule } from './modules/platform/analytics/analytics.module';
 import { ReviewQueueModule } from './modules/platform/review-queue/review-queue.module';
+import { CelebrationsModule } from './modules/platform/celebrations/celebrations.module';
 import { InsightsModule } from './modules/platform/insights/insights.module';
+import { FeatureFlagsModule } from './modules/platform/feature-flags/feature-flags.module';
+import { HrAnalyticsModule } from './modules/platform/hr-analytics/hr-analytics.module';
 
 import { AppThrottlerGuard } from './shared/guards/app-throttler.guard';
 
@@ -117,9 +119,11 @@ const isTest = process.env.NODE_ENV === 'test';
     AttendanceProcessingModule,
     AttendanceExceptionModule,
     EventsModule,
-    AnalyticsModule,
     ReviewQueueModule,
+    CelebrationsModule,
     InsightsModule,
+    FeatureFlagsModule,
+    HrAnalyticsModule,
   ],
 })
 export class AppModule {}

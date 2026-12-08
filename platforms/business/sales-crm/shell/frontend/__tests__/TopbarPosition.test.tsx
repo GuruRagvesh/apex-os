@@ -26,7 +26,7 @@ function rule(selector: string): string {
   const all = [...css.matchAll(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`, "g"))];
   return all.length ? all[all.length - 1][1] : "";
 }
-const person = (over: Record<string, unknown> = {}) => ({ id: "u1", name: "Pavan Lalwani", email: "p@x.test", role: "ADMIN", designation: "Chief Executive Officer", position: "Chief Executive Officer", ...over });
+const person = (over: Record<string, unknown> = {}) => ({ id: "u1", name: "Paresh Placeman", email: "p@x.test", role: "ADMIN", designation: "Chief Executive Officer", position: "Chief Executive Officer", ...over });
 const pill = () => document.querySelector('[class*="topbar-user-role"]') as HTMLElement;
 const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
 
@@ -68,7 +68,7 @@ describe("the top-right position line", () => {
 
   it("keeps the profile name and the account menu unchanged", () => {
     render(<Topbar onToggleMobile={jest.fn()} />);
-    expect(screen.getAllByText("Pavan Lalwani").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Paresh Placeman").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Account menu" })).toHaveAttribute("aria-haspopup", "menu");
   });
 });

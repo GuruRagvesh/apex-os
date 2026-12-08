@@ -176,7 +176,7 @@
 
 @media (min-width: 1024px) {
   .lead-detail-layout {
-    grid-template-columns: minmax(360px, 420px) minmax(0, 1fr);
+    grid-template-columns: minmax(360px, 0.6fr) minmax(0, 1fr);
   }
 }
 

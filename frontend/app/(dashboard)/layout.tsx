@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth.store';
 import { useTheme } from '@apex/shared-utilities/use-theme';
-import { applyDisplayPreferences, readAppearancePreference, resolveTheme } from '@apex/shared-utilities/appearance-preferences';
+import { applyDisplayPreferences } from '@apex/shared-utilities/appearance-preferences';
 import { settingsApi } from '@/lib/api';
 import { loginUrlFor } from '@/lib/return-path';
 import { Sidebar } from '@/components/layout/sidebar';
+import { RetiredPageRedirect } from '@/components/hr-management/retired-page-redirect';
 import { TopBar } from '@/components/layout/topbar';
 import { PageCrumbProvider } from '@apex/shared-ui';
-import { LoginUnreadPanel } from '@/components/notifications/LoginUnreadPanel';
+import { LoginUnreadNote } from '@/components/notifications/LoginUnreadPanel';
 import { ColdStartBanner } from '@apex/apps-web/components/cold-start-banner';
 import { QuickActionPalette } from '@apex/shared-ui/components/QuickActionPalette';
 import { useTicketCreationGate } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
@@ -21,6 +22,7 @@ import { MeetingInviteCenter } from '@/components/workday/MeetingInviteCenter';
 import { QuickMeetingCenter } from '@/components/workday/QuickMeetingCenter';
 import { AnnouncementOverlayGuard } from '@/components/announcements/AnnouncementOverlayGuard';
 import { BreakWarningCenter } from '@/components/notifications/BreakWarningCenter';
+import { BirthdayCelebrationCenter } from '@/components/celebrations/BirthdayCelebrationCenter';
 import { PhoneWorkdayPrompt } from '@/components/workday/PhoneWorkdayPrompt';
 import { WorkdayWidget } from '@/components/workday/widget/WorkdayWidget';
 import { syncStoredOwner } from '@apex/operations-tickets-lifecycle/shared/ticket-nav-state';
@@ -60,17 +62,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }).catch(() => { /* A saved device preference still works offline. */ });
   }, [hasHydrated, isAuthenticated, setCompanyDefaults, user?.id]);
 
-  useEffect(() => {
-    if (!hasHydrated || !isAuthenticated || !user?.id) return;
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const syncDeviceTheme = () => {
-      if (readAppearancePreference(user.id, 'theme') === 'system') {
-        document.documentElement.setAttribute('data-theme', resolveTheme('system'));
-      }
-    };
-    media.addEventListener('change', syncDeviceTheme);
-    return () => media.removeEventListener('change', syncDeviceTheme);
-  }, [hasHydrated, isAuthenticated, user?.id]);
+  // Follow device was removed (owner, 8 Dec 2026), so nothing follows the device's light/dark switch.
 
   // Saved page state (filters, scroll, New Ticket draft) belongs to one user:
   // keep only the signed-in user's fresh entries; with nobody signed in, none.
@@ -162,14 +154,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       category: 'projects',
       onClick: () => router.push('/projects'),
     },
-    ...(isLeadOrAbove ? [{
-      id: 'team',
-      label: 'Check Team Availability',
-      description: 'Open roster and live team status',
-      icon: <Activity size={15} />,
-      category: 'team',
-      onClick: () => router.push('/team'),
-    }] : []),
+    // "Check Team Availability" (My Team) removed with the My Team menu item (owner, 7 Dec 2026).
     ...(isLeadOrAbove ? [{
       id: 'activity',
       label: isManagerOrAbove ? 'Activity Log' : 'Team Activity Log',
@@ -190,13 +175,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex h-screen overflow-hidden" style={{ backgroundColor: 'var(--bg-primary)' }}>
+      <RetiredPageRedirect />
       <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         <TopBar onOpenMenu={() => setMobileNavOpen(true)} menuOpen={mobileNavOpen} />
         {/* While the viewer's own review timer runs (from the ledger), on every page */}
         <ActiveReviewBanner />
         {/* One frame for every page: the same side margins (16 / 24 / 32px) and the same left edge; content stops growing at 1600px. */}
-        <main id="apex-main-content" className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-6"><div className="apex-page-frame w-full max-w-[1600px]"><PageCrumbProvider>{children}</PageCrumbProvider></div></main>
+        <main id="apex-main-content" className="relative flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-6"><div className="apex-page-frame w-full max-w-[1600px]"><PageCrumbProvider>{children}</PageCrumbProvider></div></main>
       </div>
       <ColdStartBanner />
       {/* New command palette — Alt+K */}
@@ -211,10 +197,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <WorkPauseGuard />
       <MeetingInviteCenter />
       <QuickMeetingCenter />
-      {/* Right after sign-in: every unread notification, one below the other. */}
-      <LoginUnreadPanel />
+      {/* Right after sign-in: a short note with the unread count that fades by itself; the list is in the bell. */}
+      <LoginUnreadNote />
       <AnnouncementOverlayGuard />
       <BreakWarningCenter />
+      <BirthdayCelebrationCenter />
       {/* Phones only. Mounted last and waits while any dialog above is open. */}
       <PhoneWorkdayPrompt />
     </div>

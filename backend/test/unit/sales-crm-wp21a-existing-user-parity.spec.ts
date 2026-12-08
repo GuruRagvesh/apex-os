@@ -122,7 +122,7 @@ describe('WP-21A secure adaptations and additions', () => {
     for (const marker of ['Profile', 'User Management', 'Role Permissions', 'Activity Logs', 'Integrations', 'Import Data', 'Advanced Configuration', 'Communication Templates']) expect(source.settings).toContain(marker);
     expect(source.settings).toContain('Search settings');
     expect(source.settings).not.toMatch(/<UserManagement|<RolePermissions|<ProfileSettings/);
-    expect(source.apexSettings).toContain('Change Password');
+    expect(source.apexSettings).toContain('Change password');
     expect(source.users).toContain('createMutation');
   });
 

@@ -47,7 +47,7 @@ describe('WP-13 clients API: validation and wiring (the access guard has its own
   beforeEach(() => jest.clearAllMocks());
 
   const http = () => request(app.getHttpServer());
-  const valid = { companyName: ' Beta Labs ', industry: 'IT', classification: 'SMB', status: 'Active', pocFullName: 'Ravi Singh', pocDesignation: 'CTO', pocEmail: ' ravi@beta.test ' };
+  const valid = { companyName: ' Beta Labs ', industry: 'IT', classification: 'SMB', status: 'Active', pocFullName: 'Ravi Sample', pocDesignation: 'CTO', pocEmail: ' ravi@beta.test ' };
 
   describe('GET /sales-crm/clients', () => {
     it('applies the defaults (page 1, 25 per page, by name ascending)', async () => {

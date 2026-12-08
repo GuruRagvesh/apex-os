@@ -13,6 +13,7 @@ import { WorkdayService } from '../workday/workday.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { COMPANY_CRON_TIMEZONE } from '../../../common/constants/company-time.constants';
 import { AttendanceAuthorityService } from '../../../common/services/attendance-authority.service';
+import { USER_ROW_SELECT } from '../../../common/prisma/user-row-select';
 
 const EARLY_WARNING_MS = 5 * 60_000;
 
@@ -363,7 +364,7 @@ export class SchedulerService {
 
       const openSessions = await this.prisma.workSession.findMany({
         where: { logoutAt: null },
-        include: { breakLogs: true, user: { include: { role: true } } },
+        include: { breakLogs: true, user: { select: { ...USER_ROW_SELECT, role: true } } },
       });
 
       const nowGlobal = this.tva.now();
@@ -494,6 +495,7 @@ export class SchedulerService {
     const dateKey = formatInTimeZone(now, timezone, 'yyyy-MM-dd');
     const stillWorking = await this.prisma.user.findMany({
       where: { currentStatus: { in: ['WORKING', 'ON_BREAK', 'IDLE'] }, isActive: true },
+      select: USER_ROW_SELECT,
     });
 
     for (const user of stillWorking) {
@@ -525,6 +527,7 @@ export class SchedulerService {
 
     const idleUsers = await this.prisma.user.findMany({
       where: { currentStatus: 'IDLE', lastActiveAt: { lte: cutoff }, isActive: true },
+      select: USER_ROW_SELECT,
     });
 
     for (const user of idleUsers) {

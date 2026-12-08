@@ -1,5 +1,6 @@
 "use client";
 
+import { BackButton } from "@apex/shared-ui";
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -104,7 +105,7 @@ function RequirementDetailContent({ userId, requirementId, embedded }: { userId:
     <div className={styles["req-page"]}>
       <div className={styles["req-header"]}>
         <div>
-          {!embedded && <Link className={styles["req-back-link"]} href="/sales-crm/requirements-sourcing">← Back to sourcing queue</Link>}
+          {!embedded && <BackButton to="sourcing queue" href="/sales-crm/requirements-sourcing" />}
           <h1 className={styles["req-title"]}>{requirement.title}</h1>
           <p className={styles["req-subtitle"]}>{requirement.code ?? "No code"} · {requirement.client?.companyName ?? "No client"} · {requirement.status}</p>
         </div>

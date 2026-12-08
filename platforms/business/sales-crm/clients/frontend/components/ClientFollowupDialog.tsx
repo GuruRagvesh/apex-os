@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useRef, useState } from "react";
 import { classifyCrmError, type ClientFollowup } from "@apex/sales-crm-shared";
 import { salesCrmClientsApi } from "@apex/sales-crm-shared/api";
@@ -68,9 +69,9 @@ export default function ClientFollowupDialog({ clientId, onClose, onSaved }: Cli
       {serverError && <div role="alert" className={`${ui["ui-notice"]} ${ui["ui-notice-error"]}`}>{serverError}</div>}
       <ClientField id="client-followup-type" label="Type" required>
         {(props) => (
-          <select {...props} data-autofocus className={ui["ui-select"]} value={type} onChange={(e) => setType(e.target.value)} disabled={saving}>
+          <Select id={props.id} aria-invalid={props["aria-invalid"]} aria-describedby={props["aria-describedby"]} data-autofocus className="w-full" triggerClassName={ui["ui-select"]} value={type} onChange={(e) => setType(e.target.value)} disabled={saving}>
             {TYPES.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
+          </Select>
         )}
       </ClientField>
       <ClientField id="client-followup-action" label="Next action" required error={errors.nextAction}>

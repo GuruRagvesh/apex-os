@@ -129,7 +129,20 @@
   text-shadow: 0 0 4px #33445c, 0 0 10px #51688a;
 }
 .smoke > span { font-size: clamp(1.1rem, 2.2vw, 2rem); }
-.plainStatus { font-size: calc(var(--w) / 8); font-weight: 600; color: var(--text-secondary); text-shadow: 0 0 6px var(--surface-elevated), 0 0 2px var(--surface-elevated); }
+/* No time running (Not started, Day ended, On leave): a small pill, not the
+   smoke-sized text, which read as a large unstyled label over every page. */
+.plainStatus {
+  font-size: clamp(.75rem, calc(var(--w) / 16), 1rem);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-primary);
+  border-radius: 999px;
+  padding: .35em .9em;
+  box-shadow: 0 .4em 1.2em rgba(2, 8, 23, .15);
+}
 
 .restore { position: absolute; inset: 0; border-radius: .75rem; cursor: grab; touch-action: none; pointer-events: auto; }
 .restore:active { cursor: grabbing; }

@@ -307,15 +307,15 @@ describe('Sales CRM entitlement — visibility scope', () => {
     expect(e.scope.level).toBe('OWN');
   });
 
-  it('Tejas case: Company / Operations Manager with a Sales & Delivery DEPARTMENT scope override', () => {
-    const tejas = user({ id: 'tejas', roleName: 'MANAGER', departmentId: OPS_DEPT, crmMember: true, departmentDefaultAccess: false });
-    const e = evalFor(tejas, profile({ functions: ['LEADERSHIP'], scopeLevel: 'DEPARTMENT', scopeDepartmentIds: [SALES_DEPT] }), { managedDepartmentIds: [], ledTeamIds: [] });
+  it('Tarun case: Company / Operations Manager with a Sales & Delivery DEPARTMENT scope override', () => {
+    const tarun = user({ id: 'tarun', roleName: 'MANAGER', departmentId: OPS_DEPT, crmMember: true, departmentDefaultAccess: false });
+    const e = evalFor(tarun, profile({ functions: ['LEADERSHIP'], scopeLevel: 'DEPARTMENT', scopeDepartmentIds: [SALES_DEPT] }), { managedDepartmentIds: [], ledTeamIds: [] });
     expect(e.hasWorkspaceAccess).toBe(true);
     expect(e.scope).toEqual({ level: 'DEPARTMENT', departmentIds: [SALES_DEPT], teamIds: [], overridden: true });
     expect(e.actions).toEqual(expect.arrayContaining(['leads.view', 'analytics.view', 'leads.reassign', 'leads.bulk']));
     // The evaluator never changes the Apex identity it was given.
-    expect(tejas.departmentId).toBe(OPS_DEPT);
-    expect(tejas.roleName).toBe('MANAGER');
+    expect(tarun.departmentId).toBe(OPS_DEPT);
+    expect(tarun.roleName).toBe('MANAGER');
   });
 });
 

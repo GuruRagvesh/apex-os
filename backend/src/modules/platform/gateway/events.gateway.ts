@@ -12,6 +12,7 @@ import { ConfigService } from '@nestjs/config';
 import { Server, Socket } from 'socket.io';
 import { resolveCorsOrigins } from '../../../shared/config/cors-origins';
 import { TicketAccessService } from '../../../common/services/ticket-access.service';
+import { USER_ROW_WITH_ROLE_AND_DEPARTMENT } from '../../../common/prisma/user-row-select';
 
 // Keep Socket.IO and HTTP on the same exact-origin policy. A separate list
 // previously omitted the dedicated staging frontend, so ordinary API calls
@@ -140,10 +141,11 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
       if (!this.prisma || !this.ticketAccess) return [];
       const userIds = this.connectedUserIds();
       if (userIds.length === 0) return [];
-      // Same shape AccessPolicyService.hydrateUser loads for the API.
+      // Same shape AccessPolicyService.hydrateUser loads for the API, without
+      // the base64 photo: this runs for every connected user on every event.
       const users = await this.prisma.user.findMany({
         where: { id: { in: userIds } },
-        include: { role: true, department: true },
+        select: USER_ROW_WITH_ROLE_AND_DEPARTMENT,
       });
       const allowed: string[] = [];
       // shortcut: one canViewTicket query per connected user per event; batch the scope check if live users reach several hundred.

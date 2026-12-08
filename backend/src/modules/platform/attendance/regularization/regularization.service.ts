@@ -55,10 +55,25 @@ const REQUEST_TYPES = [
   'INCORRECT_ATTENDANCE_STATUS',
 ] as const;
 
-// Monthly submission allowance, per employee per calendar month: ONE combined
-// bucket of ten for every correction type (the four punch types and attendance
-// status together).
-export const CORRECTION_MONTHLY_LIMIT = 10;
+const PUNCH_CORRECTION_TYPES = REQUEST_TYPES.filter((type) => type !== 'INCORRECT_ATTENDANCE_STATUS');
+
+// Monthly submission allowances, per employee per calendar month. The four
+// punch types share ONE combined bucket; attendance-status corrections have
+// their own, independent bucket.
+export const PUNCH_CORRECTION_MONTHLY_LIMIT = 10;
+export const STATUS_CORRECTION_MONTHLY_LIMIT = 4;
+type CorrectionBucket = 'punch' | 'status';
+const CORRECTION_MONTHLY_LIMITS: Record<CorrectionBucket, number> = {
+  punch: PUNCH_CORRECTION_MONTHLY_LIMIT,
+  status: STATUS_CORRECTION_MONTHLY_LIMIT,
+};
+
+export interface CorrectionUsage {
+  /** yyyy-MM: the calendar month of the corrected dates being counted. */
+  month: string;
+  punch: { used: number; limit: number };
+  status: { used: number; limit: number };
+}
 const CORRECTION_LIMIT_TRANSACTION = { maxWait: 10_000, timeout: 20_000 };
 
 export interface CreateRegularizationInput {
@@ -150,6 +165,54 @@ export class RegularizationService {
     }
   }
 
+  /**
+   * THE count behind the monthly correction limits. Both the submission check in
+   * create() and the read-only usage shown to the employee call this, so the
+   * number on screen can never differ from the rule that refuses a request.
+   *
+   * Counts every request in the bucket for the employee whose CORRECTED date
+   * falls in calendar month `monthKey` (yyyy-MM), whatever its status: rejected
+   * requests still count because the limit controls submissions, not approvals.
+   */
+  private countCorrectionsInMonth(db: any, userId: string, monthKey: string, bucket: CorrectionBucket): Promise<number> {
+    const [year, month] = monthKey.split('-').map(Number);
+    const monthStart = this.tva.companyDateOnly(new Date(Date.UTC(year, month - 1, 1)));
+    const monthEnd = this.tva.companyDateOnly(new Date(Date.UTC(year, month, 1)));
+    return db.attendanceRegularization.count({
+      where: {
+        userId,
+        date: { gte: monthStart, lt: monthEnd },
+        OR: bucket === 'status'
+          ? [{ policyCorrectionType: 'INCORRECT_ATTENDANCE_STATUS' }, { policyCorrectionType: null, requestType: 'OTHER' }]
+          : [
+              { policyCorrectionType: { in: PUNCH_CORRECTION_TYPES as any } },
+              { policyCorrectionType: null, requestType: { in: ['MISSING_PUNCH', 'LATE_CORRECTION', 'HALF_DAY_CORRECTION'] as any } },
+            ],
+      },
+    });
+  }
+
+  /**
+   * Read-only: how much of each monthly allowance the AUTHENTICATED employee has
+   * used for corrected dates in `month` (yyyy-MM; default: the company's current
+   * month). Uses the same count as the submission check.
+   */
+  async usageForMonth(userId: string, month?: string): Promise<CorrectionUsage> {
+    const monthKey = month || this.tva.companyToday().slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) {
+      throw new BadRequestException('month must be a yyyy-MM month');
+    }
+    const [punch, status] = await Promise.all([
+      this.countCorrectionsInMonth(this.prisma, userId, monthKey, 'punch'),
+      this.countCorrectionsInMonth(this.prisma, userId, monthKey, 'status'),
+    ]);
+    return {
+      month: monthKey,
+      punch: { used: punch, limit: CORRECTION_MONTHLY_LIMITS.punch },
+      status: { used: status, limit: CORRECTION_MONTHLY_LIMITS.status },
+    };
+  }
+
   // ───────────────────────────────────────────────────────────────────────
   // Employee
   // ───────────────────────────────────────────────────────────────────────
@@ -179,32 +242,29 @@ export class RegularizationService {
 
     const date = this.tva.companyDateOnly(new Date(`${input.businessDate}T00:00:00.000Z`));
 
-    // Per employee per calendar month, every correction type shares one bucket
-    // of CORRECTION_MONTHLY_LIMIT. Rejected requests still count because the
-    // limit controls submissions, not approvals.
-    const [year, month] = input.businessDate.split('-').map(Number);
-    const monthStart = this.tva.companyDateOnly(new Date(Date.UTC(year, month - 1, 1)));
-    const monthEnd = this.tva.companyDateOnly(new Date(Date.UTC(year, month, 1)));
+    // Refined policy, per employee per calendar month: missing/incorrect punch
+    // corrections (all four types) share one combined bucket of
+    // PUNCH_CORRECTION_MONTHLY_LIMIT; attendance-status corrections have a
+    // separate, independent bucket of STATUS_CORRECTION_MONTHLY_LIMIT. Rejected
+    // requests still count because the limit controls submissions, not approvals.
+    const monthKey = input.businessDate.slice(0, 7);
     const statusCorrection = input.requestType === 'INCORRECT_ATTENDANCE_STATUS';
     // Count and create run in one transaction under a per-employee, per-month
     // advisory lock, so simultaneous submissions queue instead of all passing
-    // the count at the same usage.
+    // the count at the same usage. Both buckets share the lock.
     const created = await this.prisma.$transaction(async (tx: any) => {
       // $executeRaw, not $queryRaw: pg_advisory_xact_lock() returns void,
       // which Prisma cannot deserialize. See attendance-month-lock.ts.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`attendance-correction-limit:${userId}:${input.businessDate.slice(0, 7)}`}))`;
-      const usedThisMonth = await tx.attendanceRegularization.count({
-        where: {
-          userId,
-          date: { gte: monthStart, lt: monthEnd },
-          OR: [
-            { policyCorrectionType: { in: REQUEST_TYPES as any } },
-            { policyCorrectionType: null, requestType: { in: ['MISSING_PUNCH', 'LATE_CORRECTION', 'HALF_DAY_CORRECTION', 'OTHER'] as any } },
-          ],
-        },
-      });
-      if (usedThisMonth >= CORRECTION_MONTHLY_LIMIT) {
-        throw new BadRequestException('The monthly limit of ten correction requests has been reached.');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`attendance-correction-limit:${userId}:${monthKey}`}))`;
+      const bucket: CorrectionBucket = statusCorrection ? 'status' : 'punch';
+      const usedThisMonth = await this.countCorrectionsInMonth(tx, userId, monthKey, bucket);
+      const monthlyLimit = CORRECTION_MONTHLY_LIMITS[bucket];
+      if (usedThisMonth >= monthlyLimit) {
+        throw new BadRequestException(
+          statusCorrection
+            ? 'The monthly limit of four attendance-status correction requests has been reached.'
+            : 'The monthly limit of ten missing/incorrect punch correction requests has been reached.',
+        );
       }
 
       // One open request per day. A second one would give two approvers two

@@ -134,7 +134,7 @@ export function MyAttendanceInsights({ month, overview, onMonthChange, onSelect,
       <div className={s.bottomRow}>
         <button className={s.actionButton} onClick={() => setCorrectionPickerOpen(true)}><FilePenLine size={20} />Request Correction</button>
         <button className={s.actionButton} onClick={() => setCorrectionsOpen(true)}><FileLabel />My Corrections</button>
-        {correctionPickerOpen && <AttendanceDialog title="Request a Correction" onClose={() => setCorrectionPickerOpen(false)}>
+        {correctionPickerOpen && <AttendanceDialog title="Request a Correction" onClose={() => setCorrectionPickerOpen(false)} dismissPolicy="informational">
           <div className={s.correctionBody}>
             <p>Select the attendance day you want reviewed.</p>
             {correctionDays.length ? correctionDays.map(day => <button key={day.date} className={s.correctionRow} onClick={() => { setCorrectionPickerOpen(false); requestAnimationFrame(() => onRequestCorrection(day.date)); }}>
@@ -143,7 +143,7 @@ export function MyAttendanceInsights({ month, overview, onMonthChange, onSelect,
             </button>) : <p>No attendance days in this period are currently eligible for correction.</p>}
           </div>
         </AttendanceDialog>}
-        {correctionsOpen && <AttendanceDialog title="My Corrections" onClose={() => setCorrectionsOpen(false)}>
+        {correctionsOpen && <AttendanceDialog title="My Corrections" onClose={() => setCorrectionsOpen(false)} dismissPolicy="informational">
           <CorrectionList rows={requestRows} failed={corrections.isError} loading={corrections.isPending} onSelect={date => { setCorrectionsOpen(false); requestAnimationFrame(() => onSelect(date)); }} retry={() => corrections.refetch()} />
         </AttendanceDialog>}
         <details className={s.explanation}><summary><Info size={16} />About these numbers</summary><p>Counts, attendance percentage and the April-to-March financial-year range come from the attendance API. Late flags may overlap Present. No shift target, streak or payroll eligibility is calculated here. Punch-in times use your browser timezone; worked time is the separately recorded effective-work value. Missing values remain unavailable.</p></details>
@@ -163,7 +163,7 @@ function Attention({ days, incomplete, onSelect }: { days: MyAttendanceDayV2[]; 
   return <aside className={s.attention}>
     <div><h3><CircleAlert size={19} />Needs a second look</h3><p>{incomplete ? 'Review coverage is incomplete. Retry the missing months.' : ordered.length ? ordered.length + ' days have review flags.' : 'No closed-day review flags returned.'}</p><p>Check the record before requesting a change. A review flag is not an absence verdict.</p></div>
     {ordered.length > 0 && <button className={s.actionButton} onClick={() => setOpen(true)}>View all {ordered.length} flagged days <ChevronRight size={17} /></button>}
-    {open && <AttendanceDialog title="Flagged days" onClose={() => setOpen(false)}><div className={s.flaggedList}>
+    {open && <AttendanceDialog title="Flagged days" onClose={() => setOpen(false)} dismissPolicy="informational"><div className={s.flaggedList}>
       {ordered.map(day => <button key={day.date} onClick={() => { setOpen(false); requestAnimationFrame(() => onSelect(day.date)); }}><span className={s.attentionDate}>{new Date(day.date + 'T12:00:00Z').toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })}</span><span><strong>{day.exceptions.length ? exceptionCopy(day.exceptions[0]).title : 'Attendance needs review'}</strong><small>Review day details</small></span><ChevronRight size={17} /></button>)}
     </div></AttendanceDialog>}
   </aside>;

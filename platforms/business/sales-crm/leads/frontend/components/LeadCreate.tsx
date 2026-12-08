@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { BackButton, Select } from "@apex/shared-ui";
 import { Lead, LeadStage, useAuth, getDefaultCountryCode, classifyCrmError } from "@apex/sales-crm-shared";
 import DuplicatePhoneWarning, { useDuplicatePhoneCheck } from "./DuplicatePhoneWarning";
 import CountryCodeSelect from "./CountryCodeSelect";
@@ -305,17 +306,17 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
           </div>
           <div className={ui["ui-form-group"]}>
             <label className={ui["ui-label"]}>Group Owner</label>
-            <select className={ui["ui-select"]} value={groupOwner} onChange={(e) => setGroupOwner(e.target.value)}>
+            <Select className="w-full" triggerClassName={ui["ui-select"]} value={groupOwner} onChange={(e) => setGroupOwner(e.target.value)}>
               <option value="">Select group owner</option>
               {GROUP_OWNER_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
-            </select>
+            </Select>
           </div>
           <div className={ui["ui-form-group"]}>
             <label className={ui["ui-label"]}>Service Interest</label>
-            <select className={ui["ui-select"]} value={serviceInterest} onChange={(e) => setServiceInterest(e.target.value)}>
+            <Select className="w-full" triggerClassName={ui["ui-select"]} value={serviceInterest} onChange={(e) => setServiceInterest(e.target.value)}>
               <option value="">Select service interest</option>
               {SERVICE_INTEREST_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
-            </select>
+            </Select>
           </div>
           {serviceInterest === "Other" && (
             <div className={ui["ui-form-group"]}>
@@ -387,7 +388,7 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
           </div>
         </div>
         <div className={ui["ui-action-row"]}>
-          <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={onCancel}>Back to Leads</button>
+          <BackButton to="Leads" onClick={onCancel} />
           <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={handleCreate} disabled={saving}>{saving ? "Creating..." : "Create Lead"}</button>
         </div>
       </div>

@@ -2,6 +2,7 @@
 
 // SalesCRM — Role Permissions matrix editor
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import { useAuth, Role, ROLE_LABELS } from "@apex/sales-crm-shared";
 import { useSettingsStore } from "../lib/settings-store";
@@ -192,13 +193,13 @@ export default function RolePermissions() {
               </div>
               <div className={`${ui["ui-form-group"]} ui-form-group-sm ${styles["settings-flex-1"]} ${styles["settings-mb-0"]}`}>
                 <label className="ui-label-sm">Base Role</label>
-                <select className={`${ui["ui-select"]} ui-select-sm`} value={newCustomRoleBase} onChange={(e) => setNewCustomRoleBase(e.target.value as Role)} disabled={!canEdit}>
+                <Select className="w-full" triggerClassName={`${ui["ui-select"]} ui-select-sm`} value={newCustomRoleBase} onChange={(e) => setNewCustomRoleBase(e.target.value as Role)} disabled={!canEdit}>
                   {roles.map((r) => (
                     <option key={r} value={r}>
                       {ROLE_LABELS[r]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <button className={`${ui["ui-btn"]} ${ui["ui-btn-sm"]} ${ui["ui-btn-primary"]}`} onClick={handleAddCustomRole} disabled={!canEdit || !newCustomRoleName.trim()}>
                 Create Role

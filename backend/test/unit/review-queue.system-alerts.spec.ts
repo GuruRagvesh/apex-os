@@ -15,9 +15,9 @@ const person = (id: string, name: string, extra: Record<string, unknown> = {}) =
   id, employeeId: `TE-${id}`, name, avatar: null, photoUrl: null, designation: null,
   role: { name: 'EMPLOYEE' }, department: { id: 'd-ops', name: 'Operations' }, ...extra,
 });
-const VIVEK = person('vivek', 'Vivek Mehta');
-const ASHA = person('asha', 'Asha Rao');
-const RAVI = person('ravi', 'Ravi Kumar');
+const VIVEK = person('vivek', 'Vivek Example');
+const ASHA = person('asha', 'Asha Rix');
+const RAVI = person('ravi', 'Ravi Kestrel');
 
 const ACTORS: Record<string, any> = {
   hr: { id: 'hr', name: 'HR User', employeeId: 'TE-HR', isHR: true, role: { name: 'MANAGER', level: 2 }, department: null },
@@ -146,7 +146,7 @@ describe('Review queue system alerts', () => {
         generatedBy: 'ATTENDANCE_VALIDATION_ENGINE',
         requester: null,
         employee: null,
-        affectedEmployee: { id: 'asha', employeeId: 'TE-asha', name: 'Asha Rao', department: 'Operations' },
+        affectedEmployee: { id: 'asha', employeeId: 'TE-asha', name: 'Asha Rix', department: 'Operations' },
         requiresApproval: false,
         reviewActions: ['MARK_REVIEWED', 'DISMISS'],
         requestTypeLabel: 'Punch Evidence Alert',
@@ -160,8 +160,8 @@ describe('Review queue system alerts', () => {
       expect(fix).toMatchObject({
         origin: 'USER', generatedBy: null, requiresApproval: true, reviewActions: ['APPROVE', 'REJECT'],
         requestTypeLabel: 'Attendance Correction', reason: 'Forgot to punch out', status: 'PENDING',
-        employee: expect.objectContaining({ id: 'asha', name: 'Asha Rao' }),
-        requester: { id: 'asha', employeeId: 'TE-asha', name: 'Asha Rao', department: 'Operations' },
+        employee: expect.objectContaining({ id: 'asha', name: 'Asha Rix' }),
+        requester: { id: 'asha', employeeId: 'TE-asha', name: 'Asha Rix', department: 'Operations' },
       });
       expect(items.find((i) => i.id === 'l-1')).toMatchObject({ requestType: 'LEAVE_REQUEST', origin: 'USER' });
     });
@@ -203,7 +203,7 @@ describe('Review queue system alerts', () => {
       // The client searches the same field the table shows.
       const hit = items.filter((i) => (i.affectedEmployee?.name ?? '').toLowerCase().includes('vivek'));
       expect(hit).toHaveLength(1);
-      expect(hit[0].affectedEmployee!.name).toBe('Vivek Mehta');
+      expect(hit[0].affectedEmployee!.name).toBe('Vivek Example');
     });
 
     it('18. historical rows with no recorded blocker appear under the system filter', async () => {

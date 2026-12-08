@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { NotificationType, Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { SalesCrmAuditService } from './sales-crm-audit.service';
@@ -8,6 +8,17 @@ import { copyFor, targetFor } from './sales-crm-notification-copy';
 import { SalesCrmNotificationService } from './sales-crm-notification.service';
 import { SalesCrmRecipientInput, SalesCrmRecipientResolverService } from './sales-crm-recipient-resolver.service';
 import { topicsForEvent } from './sales-crm-realtime-topics';
+import { PrismaService } from '../../../../prisma/prisma.service';
+
+/**
+ * Dashboard observers are found after commit, not inside the write transaction. Finding them reads every
+ * active member's entitlement; inside the transaction that held the connection while each lookup waited for
+ * another one from the pool, so concurrent writes ran past Prisma's 5 s transaction limit (s19, 8 Dec 2026).
+ * The pending lookup rides on the returned array, hidden, so every caller's record → deliverAfterCommit stays as it is.
+ */
+const DASHBOARD_OBSERVERS = Symbol('salesCrmDashboardObservers');
+interface PendingObservers { input: SalesCrmRecipientInput; sourceEventId: string }
+type EnvelopesWithObservers = SalesCrmDeliveryEnvelope[] & { [DASHBOARD_OBSERVERS]?: PendingObservers };
 
 export interface SalesCrmLifecycleInput extends Omit<SalesCrmRecipientInput, 'eventType'> {
   eventType: SalesCrmLifecycleEventCode;
@@ -17,10 +28,13 @@ export interface SalesCrmLifecycleInput extends Omit<SalesCrmRecipientInput, 'ev
 
 @Injectable()
 export class SalesCrmEventsService {
+  private readonly logger = new Logger(SalesCrmEventsService.name);
+
   constructor(
     private readonly audit: SalesCrmAuditService,
     private readonly recipients: SalesCrmRecipientResolverService,
     private readonly notifications: SalesCrmNotificationService,
+    @Optional() private readonly prisma?: PrismaService,
   ) {}
 
   async record(tx: Prisma.TransactionClient, input: SalesCrmLifecycleInput): Promise<SalesCrmDeliveryEnvelope[]> {
@@ -66,18 +80,32 @@ export class SalesCrmEventsService {
       envelopes.push(this.notifications.actorEcho(input.actorId, sourceEventId, input.eventType));
     }
     if (topicsForEvent(input.eventType).includes('dashboard')) {
-      for (const userId of await this.recipients.dashboardObservers(tx, input)) {
-        if (!envelopes.some((envelope) => envelope.userId === userId)) {
-          envelopes.push(this.notifications.actorEcho(userId, sourceEventId, input.eventType));
-        }
-      }
+      Object.defineProperty(envelopes, DASHBOARD_OBSERVERS, { value: { input, sourceEventId } satisfies PendingObservers, enumerable: false });
     }
     return envelopes;
   }
 
-  /** Call only after the transaction resolved. Never throws. */
-  deliverAfterCommit(envelopes: SalesCrmDeliveryEnvelope[]) {
+  /**
+   * Call only after the transaction resolved. Never throws, and the returned promise never rejects: callers
+   * need not await it. Delivers the envelopes, then sends a silent refresh hint to dashboard observers.
+   */
+  deliverAfterCommit(envelopes: SalesCrmDeliveryEnvelope[]): Promise<void> {
     try { this.notifications.deliverAfterCommit(envelopes); }
     catch { /* Delivery is best effort and never fails the committed business call. */ }
+    const pending = (envelopes as EnvelopesWithObservers | null | undefined)?.[DASHBOARD_OBSERVERS];
+    if (!pending || !this.prisma) return Promise.resolve();
+    return this.refreshObservers(envelopes, pending).catch((error: any) => {
+      this.logger.warn(`Sales CRM dashboard refresh failed: ${error?.message ?? error}`);
+    });
+  }
+
+  /** One silent refresh per observer who has no envelope for this event yet (no notification row, no popup). */
+  private async refreshObservers(envelopes: SalesCrmDeliveryEnvelope[], { input, sourceEventId }: PendingObservers) {
+    const told = new Set(envelopes.map((envelope) => envelope.userId));
+    for (const userId of await this.recipients.dashboardObservers(this.prisma!, input)) {
+      if (told.has(userId)) continue;
+      told.add(userId);
+      this.notifications.deliverAfterCommit(this.notifications.actorEcho(userId, sourceEventId, input.eventType));
+    }
   }
 }

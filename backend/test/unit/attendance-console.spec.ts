@@ -869,7 +869,7 @@ describe('HC-1 roster and register report stored results', () => {
   it('30h. the export renders the same result the screen was showing', async () => {
     const { reports } = rig({
       isHr: true,
-      employees: [employee('e1', 'Ajay Singh')],
+      employees: [employee('e1', 'Anil Sampleson')],
       workingDates: ['2026-08-03', '2026-08-04'],
       records: [
         on('e1', '2026-08-03', { status: 'PRESENT' }),
@@ -888,7 +888,7 @@ describe('HC-1 roster and register report stored results', () => {
 
     // The same numbers, in the same order, in the file HR sends on.
     expect(csv).toContain(
-      `Ajay Singh,${row.daysPresent},${row.daysAbsent},${row.halfDays},${row.leaveBalance},${row.latePunchIns},50.00%`,
+      `Anil Sampleson,${row.daysPresent},${row.daysAbsent},${row.halfDays},${row.leaveBalance},${row.latePunchIns},50.00%`,
     );
   });
 
@@ -989,7 +989,7 @@ describe('HC-1 roster and register report stored results', () => {
   it('30n. the exported file carries the same balance as the screen', async () => {
     const { reports } = rig({
       isHr: true,
-      employees: [employee('e1', 'Ajay Singh')],
+      employees: [employee('e1', 'Anil Sampleson')],
       workingDates: [],
       records: [],
       leaveBalances: { e1: 7 },
@@ -1004,7 +1004,7 @@ describe('HC-1 roster and register report stored results', () => {
     ] as const);
 
     expect(screen.employees[0].leaveBalance).toBe(7);
-    expect(csv).toContain('Ajay Singh,0,0,0,7,0,—');
+    expect(csv).toContain('Anil Sampleson,0,0,0,7,0,—');
   });
 
   it('31. the register is exactly one whole, started month', async () => {

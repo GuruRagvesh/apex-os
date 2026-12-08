@@ -1,5 +1,5 @@
 /**
- * Mitali Kamble onboarding runner. LOCAL DATABASE ONLY.
+ * Sales CRM onboarding runner for one approved person (TARGET below). LOCAL DATABASE ONLY.
  *
  * DRY RUN IS THE DEFAULT. Nothing is written unless --apply is passed.
  *
@@ -7,7 +7,7 @@
  *   npx ts-node --transpile-only scripts/sales-crm-mitali-onboarding.ts --apply    # write (after approval)
  *
  * Approved target (everything else is fixed in code; there is no flag for it):
- *   mitali.kamble@technoedgels.com, "Mitali Kamble", EMPLOYEE, Sales & Delivery, joining date 2026-11-23, attendance effective
+ *   the TARGET email and name, EMPLOYEE, Sales & Delivery, joining date 2026-11-23, attendance effective
  *   2026-11-23 (open-ended), no reporting manager, no team, ACTIVE CRM membership (Sales & Delivery), one DERIVED profile with
  *   PRE_SALES only (no scope, overrides, grants, denies or dates), scope OWN (role-derived). No historical record is migrated.
  *

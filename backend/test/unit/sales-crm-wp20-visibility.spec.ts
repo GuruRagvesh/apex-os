@@ -34,7 +34,7 @@ describe('WP-20 S3 NotificationsService visibility', () => {
     const rows = [row('a'), row('b', { isRead: true })];
     for (const filters of [undefined, []] as const) {
       const { service, prisma } = notifications(rows, filters as any);
-      await expect(service.findByUser('u1')).resolves.toEqual(rows);
+      await expect(service.findByUser('u1')).resolves.toEqual(rows.map((r) => expect.objectContaining(r))) /* rows also carry their notification category */;
       expect(prisma.notification.findMany).toHaveBeenCalledTimes(1);
       expect(prisma.notification.findMany).toHaveBeenCalledWith({ where: { userId: 'u1' }, orderBy: { createdAt: 'desc' }, take: 50 });
       await service.findByUser('u1', true);
@@ -49,7 +49,7 @@ describe('WP-20 S3 NotificationsService visibility', () => {
     const rows = [row('a'), row('b'), crmRow('c')];
     const filter = { filter: jest.fn(async () => new Set<string>()) };
     const { service } = notifications(rows, [filter]);
-    await expect(service.findByUser('u1')).resolves.toEqual(rows);
+    await expect(service.findByUser('u1')).resolves.toEqual(rows.map((r) => expect.objectContaining(r))) /* rows also carry their notification category */;
     await expect(service.getUnreadCount('u1')).resolves.toEqual({ count: 3 });
   });
 

@@ -255,21 +255,21 @@ describe('quick ticket templates (PR #109, spec §8.2)', () => {
 });
 
 describe('JSON identity scrub', () => {
-  const alice = { id: 'cuid-alice-0001', email: 'Alice.Rao@Example.test', employeeId: 'EMP1001' };
+  const alice = { id: 'cuid-alice-0001', email: 'Alice.Rix@Example.test', employeeId: 'EMP1001' };
 
   it('replaces exact id, email and employee code, and only counts mentions', () => {
     const r = scrubJson(
-      { by: 'cuid-alice-0001', mail: 'alice.rao@example.test', code: 'emp1001', note: 'handed over by alice.rao@example.test', other: 'cuid-bob-0002' },
+      { by: 'cuid-alice-0001', mail: 'alice.rix@example.test', code: 'emp1001', note: 'handed over by alice.rix@example.test', other: 'cuid-bob-0002' },
       alice,
     );
-    expect(r.value).toEqual({ by: '[deleted-user]', mail: '[deleted-user]', code: '[deleted-user]', note: 'handed over by alice.rao@example.test', other: 'cuid-bob-0002' });
+    expect(r.value).toEqual({ by: '[deleted-user]', mail: '[deleted-user]', code: '[deleted-user]', note: 'handed over by alice.rix@example.test', other: 'cuid-bob-0002' });
     expect(r.replaced).toBe(3);
     expect(r.residualMentions).toBe(1);
   });
 
   it('never touches another person with the same name', () => {
-    const r = scrubJson({ targetName: 'Alice Rao', targetEmail: 'alice.rao2@example.test', targetId: 'cuid-alice-0002' }, alice);
-    expect(r.value).toEqual({ targetName: 'Alice Rao', targetEmail: 'alice.rao2@example.test', targetId: 'cuid-alice-0002' });
+    const r = scrubJson({ targetName: 'Alice Rix', targetEmail: 'alice.rix2@example.test', targetId: 'cuid-alice-0002' }, alice);
+    expect(r.value).toEqual({ targetName: 'Alice Rix', targetEmail: 'alice.rix2@example.test', targetId: 'cuid-alice-0002' });
     expect(r.replaced).toBe(0);
   });
 });
