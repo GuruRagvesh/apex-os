@@ -37,7 +37,8 @@ const history = read('frontend/components/transitions/TransferHistory.tsx');
 const compliance = read('frontend/components/transitions/ComplianceSettings.tsx');
 const payroll = read('frontend/components/attendance/PayrollMonthClose.tsx');
 const payrollApi = read('frontend/components/attendance/payroll-api.ts');
-const sidebar = read('frontend/components/layout/sidebar.tsx');
+// The menu items live in sidebar-nav.ts; the component in sidebar.tsx.
+const sidebar = read('frontend/components/layout/sidebar.tsx') + read('frontend/components/layout/sidebar-nav.ts');
 
 // 1. Idempotency keys on every exit / transfer / clearance / F&F / retention / hold mutation.
 const mutating = [...api.matchAll(/^\s+(\w+): \([^)]*\)[^=]*=>\s*r(?:<[^>]*>)?\(api\.(post|put|delete)\(/gm)].map((m) => m[1]);
