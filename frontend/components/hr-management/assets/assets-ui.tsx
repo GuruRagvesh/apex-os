@@ -100,7 +100,7 @@ export function StatePill({ state, unclear, status }: { state: AssetState; uncle
 }
 
 /** The HR dialog frame: Escape and a click outside close it (not while saving). */
-export function Dialog({ title, id, busy, onClose, children, foot, wide }: { title: string; id: string; busy?: boolean; onClose: () => void; children: ReactNode; foot: ReactNode; wide?: boolean }) {
+export function Dialog({ title, id, busy, onClose, children, foot, wide, form }: { title: string; id: string; busy?: boolean; onClose: () => void; children: ReactNode; foot: ReactNode; wide?: boolean; form?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     box.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
@@ -110,7 +110,8 @@ export function Dialog({ title, id, busy, onClose, children, foot, wide }: { tit
   }, [busy, onClose]);
   return (
     <div className={cx('mdl', 'on')} role="dialog" aria-modal="true" aria-labelledby={id} onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className={cx('mbox')} ref={box} style={wide ? { width: 'min(720px, 96vw)' } : undefined}>
+      {/* form: the design's wide form dialog (Add / Edit asset), its own width and spacing in the CSS. */}
+      <div className={cx('mbox', form && 'mform')} ref={box} style={wide && !form ? { width: 'min(720px, 96vw)' } : undefined}>
         <div className={cx('ch')}><h3 id={id}>{title}</h3></div>
         <div className={cx('bd')} style={{ maxHeight: '70vh', overflowY: 'auto' }}>{children}</div>
         <div className={cx('mfoot')}>{foot}</div>

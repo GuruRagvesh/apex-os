@@ -2244,3 +2244,62 @@
     min-width: 0;
   }
 }
+
+/* Add / Edit asset: the design's wide form dialog (.mb2x, .bd2, .fg). One two-column grid filled row by
+   row; 34px controls, 12px labels; the spec fields share one row. Phones keep two columns, as the design. */
+.as .mbox.mform {
+  width: min(680px, calc(100vw - 24px));
+}
+.as .mbox.mform .bd {
+  padding: 12px 16px;
+}
+.as .fg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 10px;
+  align-items: start;
+}
+.as .fg > *,
+.as .fg .specs > * {
+  min-width: 0;
+}
+.as .fg .fl {
+  margin-top: 0;
+  font-size: 12px;
+}
+.as .fg .fl input:not([type='checkbox']),
+.as .fg .fl select,
+.as .fg .fl button[aria-haspopup='listbox'] {
+  height: 34px;
+  margin-top: 4px;
+  padding: 0 8px;
+}
+.as .fg .fl textarea {
+  margin-top: 4px;
+}
+.as .fg .fl small {
+  font-size: 11px;
+}
+.as .fg .specs {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr .7fr 1fr 1fr;
+  column-gap: 10px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .as .fg .specs {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Requests view on phones: as the design shows it at 390px, each card's count line (and its button)
+   sits on its own line under the title instead of squeezing beside it. */
+@media (max-width: 480px) {
+  .as .ch.chs > :not(h3) {
+    flex-basis: 100%;
+  }
+}
