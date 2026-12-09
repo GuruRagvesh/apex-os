@@ -51,7 +51,8 @@ export function shouldPolicyAutoStop(
   policy: any,
   now: Date,
   currentCompanyDateStr: string,
-  sessionCompanyDateStr: string
+  sessionCompanyDateStr: string,
+  companyTimezone?: string,
 ): { shouldStop: boolean, cutoffUtc?: Date } {
   if (policy?.autoClose !== true) return { shouldStop: false };
   if (session.logoutAt !== null) return { shouldStop: false };
@@ -61,7 +62,10 @@ export function shouldPolicyAutoStop(
   // Role timing windows (resolvePolicyCutoffForUser) remain available for other
   // policy validation, but must not exempt anyone from this cutoff.
   const hhmm = policy.autoCloseTime || '23:59';
-  const timezone = policy.timezone || 'Asia/Kolkata';
+  // The cutoff must be built in the same timezone the caller used for
+  // currentCompanyDateStr: the company timezone. policy.timezone is only a
+  // fallback for callers that do not pass it.
+  const timezone = companyTimezone || policy.timezone || 'Asia/Kolkata';
   const cutoffUtc = buildCompanyDateTimeUtc(currentCompanyDateStr, hhmm, timezone);
 
   if (now.getTime() < cutoffUtc.getTime()) {
@@ -91,4 +95,21 @@ export function shouldPolicyAutoStop(
   }
 
   return { shouldStop: true, cutoffUtc };
+}
+
+/**
+ * Whether the auto-close consent prompt is due now: true from the policy's
+ * autoCloseTime on today's company date, both read in the company timezone,
+ * so the prompt appears at the same instant the scheduler would stop the day.
+ */
+export function autoCloseConsentDue(
+  now: Date,
+  policy: any,
+  companyTimezone: string,
+): { due: boolean; autoCloseTime: string | null } {
+  if (policy?.autoClose !== true) return { due: false, autoCloseTime: null };
+  const autoCloseTime = policy.autoCloseTime || '23:59';
+  const today = formatInTimeZone(now, companyTimezone, 'yyyy-MM-dd');
+  const cutoffUtc = buildCompanyDateTimeUtc(today, autoCloseTime, companyTimezone);
+  return { due: now.getTime() >= cutoffUtc.getTime(), autoCloseTime };
 }
