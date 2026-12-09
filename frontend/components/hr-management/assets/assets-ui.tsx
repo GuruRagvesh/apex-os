@@ -152,6 +152,9 @@ export function Empty({ text, h = 150 }: { text: ReactNode; h?: number }) {
 }
 
 /** The design's pill legend. */
+/** Damaged and Missing in charts: two ambers, never red. Red is only for owner thresholds (owner, 9 Dec 2026, as in #303). */
+export const AMBER = { damaged: '#E8B04B', missing: '#B7791F' } as const;
+
 export function Lg({ items, style }: { items: Array<[string, string]>; style?: React.CSSProperties }) {
   return <div className={cx('lg')} style={style}>{items.map(([n, c]) => <span key={n} style={{ ['--c' as string]: c }}>{n}</span>)}</div>;
 }
