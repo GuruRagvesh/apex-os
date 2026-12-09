@@ -9,7 +9,7 @@ import { FeatureFlagParamDto, SetFeatureFlagDto } from './feature-flags.dto';
 import { FeatureFlagsService, type FeatureFlagsView } from './feature-flags.service';
 
 /**
- *   GET   /api/feature-flags         the five switches and their last change
+ *   GET   /api/feature-flags         every switch and its last change
  *   PATCH /api/feature-flags/:flag   { enabled, reason } for ONE switch
  *
  * Super Admin only (owner's decision, 4 Dec 2026). Every handler carries

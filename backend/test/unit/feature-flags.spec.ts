@@ -54,13 +54,18 @@ function fakePrisma(stored: unknown) {
 const noDatabase = new Proxy({}, { get: () => { throw new Error('unexpected database access'); } });
 
 describe('feature switches: definitions', () => {
-  it('are exactly the five approved switches', () => {
+  it('are exactly the approved switches (HR 4 Dec, Work and Productivity and Team 9 Dec 2026)', () => {
     expect([...FEATURE_FLAGS]).toEqual([
       'analytics.hrManagement',
       'analytics.hrManagement.people',
       'analytics.hrManagement.attendance',
       'analytics.hrManagement.assets',
       'selfService.myAssets',
+      'analytics.workProductivity',
+      'analytics.workProductivity.tickets',
+      'analytics.workProductivity.workday',
+      'analytics.workProductivity.productivity',
+      'analytics.team',
     ]);
   });
 });

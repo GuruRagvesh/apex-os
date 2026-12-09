@@ -1,0 +1,177 @@
+/**
+ * Work and Productivity and Team: who may open them, whom they count, and the
+ * switches. No database. Owner decisions of 9 Dec 2026 (Step 0, Q1-Q15):
+ *  - W&P: Admin and Super Admin COMPANY; Manager and Team Lead TEAM; the HR
+ *    flag alone gives nothing (Q11); Employee and Intern 403.
+ *  - Team: Admin, Super Admin and the HR flag COMPANY; Manager and Team Lead
+ *    TEAM; Employee and Intern 403.
+ *  - Switch off (the default): 404. A W&P tab needs the parent switch too.
+ *  - A leader with no team gets an empty team, never company data.
+ */
+import 'reflect-metadata';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { JwtAuthGuard } from '../../src/shared/guards/jwt-auth.guard';
+import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope.service';
+import { TEAM_VIEWS, WP_TABS, WP_VIEWS, WorkAccessService } from '../../src/modules/platform/work-analytics/work-access.service';
+import { WorkAnalyticsService } from '../../src/modules/platform/work-analytics/work-analytics.service';
+import { TeamAnalyticsController, WorkAnalyticsController } from '../../src/modules/platform/work-analytics/work-analytics.controller';
+import { DEFINITIONS_VERSION } from '../../src/modules/platform/work-analytics/work-analytics.definitions';
+import { FEATURE_FLAGS } from '../../src/modules/platform/feature-flags/feature-flags.definitions';
+
+const user = (name: string, extra: Record<string, unknown> = {}) => ({ id: `u-${name.toLowerCase()}`, role: { name }, isHR: false, departmentId: 'd-home', ...extra });
+const SUPER = user('SUPER_ADMIN');
+const ADMIN = user('ADMIN');
+const HR_EMPLOYEE = user('EMPLOYEE', { isHR: true });
+const HR_MANAGER = user('MANAGER', { isHR: true, id: 'u-hr-manager' });
+const MANAGER = user('MANAGER');
+const TEAM_LEAD = user('TEAM_LEAD');
+const EMPLOYEE = user('EMPLOYEE');
+const INTERN = user('INTERN');
+
+type Flags = Record<(typeof FEATURE_FLAGS)[number], boolean>;
+const ALL_OFF = Object.fromEntries(FEATURE_FLAGS.map((k) => [k, false])) as Flags;
+const ALL_ON = Object.fromEntries(FEATURE_FLAGS.map((k) => [k, true])) as Flags;
+
+function hierarchy(teams: Record<string, string[]> = {}) {
+  return { visibleUserIds: jest.fn(async (viewer: any) => ({ userIds: teams[viewer.id] ?? [] })) };
+}
+const flags = (map: Flags) => ({ getAll: jest.fn(async () => map) });
+
+function build(map: Flags, teams: Record<string, string[]> = { 'u-manager': ['a', 'b'], 'u-team_lead': ['c'] }) {
+  const h = hierarchy(teams);
+  const access = new WorkAccessService(flags(map) as any, h as any, new HrScopeService(h as any));
+  // Only a read is available: any write would throw.
+  const prisma = { user: { count: jest.fn(async (_args?: unknown) => 7) } };
+  const views = new WorkAnalyticsService(access, prisma as any);
+  return { access, views, prisma, h };
+}
+
+describe('W&P and Team: switches off (the default)', () => {
+  it('nothing is visible and every view answers 404 for every role', async () => {
+    const { access, views } = build(ALL_OFF);
+    for (const viewer of [SUPER, ADMIN, HR_EMPLOYEE, MANAGER, TEAM_LEAD, EMPLOYEE, INTERN]) {
+      const a = await access.access(viewer);
+      expect(a.workProductivity.visible).toBe(false);
+      expect(a.team.visible).toBe(false);
+      await expect(views.wpView(viewer, 'tickets', 'analytics')).rejects.toBeInstanceOf(NotFoundException);
+      await expect(views.teamView(viewer, 'today')).rejects.toBeInstanceOf(NotFoundException);
+    }
+  });
+
+  it('a tab switch without the parent switch stays off', async () => {
+    const { views, access } = build({ ...ALL_OFF, 'analytics.workProductivity.tickets': true });
+    await expect(views.wpView(ADMIN, 'tickets', 'analytics')).rejects.toBeInstanceOf(NotFoundException);
+    expect((await access.access(ADMIN)).workProductivity.tabs.tickets).toBe(false);
+  });
+
+  it('tabs are released one at a time', async () => {
+    const { views, access } = build({ ...ALL_OFF, 'analytics.workProductivity': true, 'analytics.workProductivity.tickets': true });
+    await expect(views.wpView(ADMIN, 'tickets', 'analytics')).resolves.toMatchObject({ view: 'analytics' });
+    await expect(views.wpView(ADMIN, 'workday', 'overview')).rejects.toBeInstanceOf(NotFoundException);
+    expect((await access.access(ADMIN)).workProductivity.tabs).toEqual({ tickets: true, workday: false, productivity: false });
+  });
+});
+
+describe('W&P: who may open it (switches on)', () => {
+  it('Admin and Super Admin see the company', async () => {
+    const { views } = build(ALL_ON);
+    for (const viewer of [SUPER, ADMIN]) {
+      await expect(views.wpView(viewer, 'tickets', 'people')).resolves.toMatchObject({ scope: { kind: 'COMPANY', description: 'Whole company', peopleInScope: 7 } });
+    }
+  });
+
+  it('Manager and Team Lead see exactly their team', async () => {
+    const { views, h } = build(ALL_ON);
+    await expect(views.wpView(MANAGER, 'workday', 'overview')).resolves.toMatchObject({ scope: { kind: 'TEAM', description: 'Your team' } });
+    await expect(views.wpView(TEAM_LEAD, 'productivity', 'gaps')).resolves.toMatchObject({ scope: { kind: 'TEAM' } });
+    expect(h.visibleUserIds).toHaveBeenCalledTimes(2);
+  });
+
+  it('Employee, Intern and an HR-flagged employee get 403 (HR is not given W&P, Q11)', async () => {
+    const { views, access } = build(ALL_ON);
+    for (const viewer of [EMPLOYEE, INTERN, HR_EMPLOYEE]) {
+      await expect(views.wpView(viewer, 'tickets', 'analytics')).rejects.toBeInstanceOf(ForbiddenException);
+      expect((await access.access(viewer)).workProductivity.visible).toBe(false);
+    }
+  });
+
+  it('an HR-flagged manager sees only their team on W&P', async () => {
+    const { views } = build(ALL_ON, { 'u-hr-manager': ['x'] });
+    await expect(views.wpView(HR_MANAGER, 'tickets', 'analytics')).resolves.toMatchObject({ scope: { kind: 'TEAM' } });
+  });
+
+  it('unknown tabs and views answer 404 (Projects is not built)', async () => {
+    const { views } = build(ALL_ON);
+    await expect(views.wpView(ADMIN, 'projects', 'overview')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(views.wpView(ADMIN, 'tickets', 'overview')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(views.wpView(ADMIN, '__proto__', 'x')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('every listed view answers', async () => {
+    const { views } = build(ALL_ON);
+    for (const tab of WP_TABS) for (const view of WP_VIEWS[tab]) await expect(views.wpView(ADMIN, tab, view)).resolves.toMatchObject({ page: `workProductivity.${tab}`, view });
+    expect(WP_TABS).toEqual(['tickets', 'workday', 'productivity']);
+  });
+});
+
+describe('Team: who may open it (switch on)', () => {
+  it('Admin, Super Admin and the HR flag see the company', async () => {
+    const { views } = build(ALL_ON);
+    for (const viewer of [SUPER, ADMIN, HR_EMPLOYEE, HR_MANAGER]) await expect(views.teamView(viewer, 'today')).resolves.toMatchObject({ scope: { kind: 'COMPANY' } });
+  });
+
+  it('Manager and Team Lead see their team; Employee and Intern get 403', async () => {
+    const { views } = build(ALL_ON);
+    await expect(views.teamView(MANAGER, 'weekly')).resolves.toMatchObject({ scope: { kind: 'TEAM' } });
+    await expect(views.teamView(TEAM_LEAD, 'approvals')).resolves.toMatchObject({ scope: { kind: 'TEAM' } });
+    for (const viewer of [EMPLOYEE, INTERN]) await expect(views.teamView(viewer, 'today')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('a manager with no team gets an empty team and the words for it, never company data', async () => {
+    const { views, prisma } = build(ALL_ON, {});
+    prisma.user.count.mockResolvedValueOnce(0);
+    const res = await views.teamView(MANAGER, 'today');
+    expect(res.scope).toEqual({ kind: 'TEAM', description: 'No team is assigned to you', peopleInScope: 0 });
+    const where = prisma.user.count.mock.calls[0][0] as any;
+    expect(JSON.stringify(where)).toContain('"id":{"in":[]}');
+  });
+
+  it('unknown views answer 404; every listed view answers', async () => {
+    const { views } = build(ALL_ON);
+    await expect(views.teamView(ADMIN, 'history')).rejects.toBeInstanceOf(NotFoundException);
+    for (const view of TEAM_VIEWS) await expect(views.teamView(ADMIN, view)).resolves.toMatchObject({ page: 'team', view });
+  });
+
+  it('a signed-out or malformed viewer is refused', async () => {
+    const { views } = build(ALL_ON);
+    await expect(views.teamView(undefined, 'today')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(views.teamView({ role: { name: 'ADMIN' } }, 'today')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('scope filter and response frame', () => {
+  it('counts no Testing department and no system accounts; an admin top-bar department narrows the company', async () => {
+    const { views, prisma } = build(ALL_ON);
+    await views.wpView({ ...ADMIN, viewDepartmentId: 'd-sales' }, 'tickets', 'analytics');
+    const where = JSON.stringify(prisma.user.count.mock.calls[0][0]);
+    expect(where).toContain('"isSystemAccount":false');
+    expect(where).toContain('"notIn":["Testing"]');
+    expect(where).toContain('d-sales');
+  });
+
+  it('returns the time zone, rules version and an empty frame', async () => {
+    const { views } = build(ALL_ON);
+    const res = await views.wpView(ADMIN, 'tickets', 'reviews');
+    expect(res).toMatchObject({ timeZone: 'Asia/Kolkata', definitionsVersion: DEFINITIONS_VERSION, state: 'not_built', kpis: [], charts: [], rows: [] });
+    expect(Number.isNaN(Date.parse(res.snapshotAt))).toBe(false);
+  });
+});
+
+describe('route guards', () => {
+  it('both controllers require a signed-in user', () => {
+    for (const ctl of [WorkAnalyticsController, TeamAnalyticsController]) {
+      expect(Reflect.getMetadata(GUARDS_METADATA, ctl)).toEqual([JwtAuthGuard]);
+    }
+  });
+});
