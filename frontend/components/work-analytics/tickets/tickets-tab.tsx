@@ -187,7 +187,7 @@ function TicketsTabView({ fixture }: { fixture?: TicketsFixture } = {}) {
         <TicketsKpis kpis={vd?.kpis} />
       </WpHero>
 
-      <div aria-busy={query.isFetching}>
+      <div className={tx('calm')} aria-busy={query.isFetching}>
         <nav className={tx('vsw')} aria-label="Ticket views">
           {VIEW_CARDS.map((v) => (
             <button key={v.key} type="button" data-v={hashForView(v.key)} className={tx(view === v.key && 'on')} aria-pressed={view === v.key} onClick={() => show(v.key)}>

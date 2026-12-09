@@ -244,6 +244,16 @@ section.tkg.tkg {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* The design stops every animation and transition under reduced motion
+     (its global rule); this covers the views below the hero, whose chart bars
+     the People rules (.tab *, .kpis *) do not reach. */
+  .calm *,
+  .calm *::before,
+  .calm *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
   .sbar i,
   .mb5 i,
   .tfBars rect {
