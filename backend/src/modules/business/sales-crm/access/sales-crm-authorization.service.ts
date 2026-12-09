@@ -4,7 +4,7 @@ import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { NotificationsService } from '../../../operations/notifications/notifications.service';
 import { EmailService } from '../../../platform/email/email.service';
-import { NotificationType } from '@prisma/client';
+import { NotificationType, Prisma } from '@prisma/client';
 import { AccessChangeMessage, EntitlementLike, describeAccessChange, escapeHtml, frontendBaseUrl, functionLabels, toLike } from './sales-crm-access-messages';
 import { fromZonedTime } from 'date-fns-tz';
 import { crmDisplayName } from '../common/sales-crm-person';
@@ -85,11 +85,12 @@ export class SalesCrmAuthorizationService {
     return this.tva.now();
   }
 
-  async snapshot(userOrId: string | { id: string }, now: Date = this.now()): Promise<SalesCrmEntitlement> {
+  async snapshot(userOrId: string | { id: string }, now: Date = this.now(), db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<SalesCrmEntitlement> {
     const userId = typeof userOrId === 'string' ? userOrId : userOrId?.id;
     let loaded: Awaited<ReturnType<SalesCrmAuthorizationService['load']>> = null;
     try {
-      loaded = userId ? await this.load(this.prisma, userId) : null;
+      // Callers already holding row locks must reuse their transaction connection.
+      loaded = userId ? await this.load(db, userId) : null;
     } catch (error: any) {
       // Membership (or anything else the answer depends on) could not be resolved: no access, never a guess.
       this.logger.error(`Sales CRM entitlement could not be resolved; denying (${error?.message ?? 'unknown error'})`);

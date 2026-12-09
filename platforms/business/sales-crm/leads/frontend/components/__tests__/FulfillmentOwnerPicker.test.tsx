@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 import ActivityModal from "../ActivityModal";
 import FulfillmentOwnerPicker from "../FulfillmentOwnerPicker";
 import { STAGE_FORMS } from "../../../shared/types/stage-forms";
-import { chooseOption, openOptionLabels, optionLabels, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
+import { chooseOption, openOptionLabels, optionLabels, selectedLabel } from "../../__tests__/select-helpers";
 
 let mockActions: string[] = ["requirements.manage"];
 const mockOwners = jest.fn();

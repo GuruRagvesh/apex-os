@@ -1,7 +1,7 @@
 import { screen, fireEvent, waitFor } from "@testing-library/react";
 import LeadInfoPanel from "../LeadInfoPanel";
 import { STAGE_FORMS } from "../../../shared/types/stage-forms";
-import { chooseOption, getSelect } from "@apex/shared-ui/testing/select-helpers";
+import { chooseOption, getSelect } from "../../__tests__/select-helpers";
 // The New Stage drop-down shows each stage's title and reports the stage itself.
 const pickStage = (stage: string) => chooseOption(screen.getByLabelText("New Stage"), STAGE_FORMS[stage as keyof typeof STAGE_FORMS].title);
 import { ADMIN_ACTIONS, OWNER_ACTIONS, api, makeLead, renderWithQuery as render, serverError } from "../../__tests__/test-utils";
@@ -97,10 +97,13 @@ describe("LeadInfoPanel: stage change", () => {
     fireEvent.change(document.getElementById("revisitDate")!, { target: { value: "2099-02-03" } });
     fireEvent.change(document.getElementById("revisitTime")!, { target: { value: "11:15" } });
     fireEvent.change(document.getElementById("futureRequirementNote")!, { target: { value: "After budget" } });
-    fireEvent.change(screen.getByLabelText(/Stage Comment/), { target: { value: "Parked" } });
+    // Hold already asks for a reason, so there is no separate Stage Comment: the reason is the stored comment, once.
+    expect(screen.queryByLabelText(/Stage Comment/)).toBeNull();
     saveDialog();
     await waitFor(() => expect(mockApi.changeStage).toHaveBeenCalled());
-    expect((mockApi.changeStage.mock.calls[0] as unknown as [string, any])[1]).toMatchObject({ followupDueAt: "2099-02-03T11:15:00+05:30", followupNote: "After budget" });
+    const body = (mockApi.changeStage.mock.calls[0] as unknown as [string, any])[1];
+    expect(body).toMatchObject({ comment: "Budget", followupDueAt: "2099-02-03T11:15:00+05:30", followupNote: "After budget" });
+    expect(body.stageDetails).not.toHaveProperty("holdReason");
   });
 
   it("a stale stage (409) shows the server's message, keeps the dialog, and reloads the lead", async () => {
@@ -135,9 +138,10 @@ describe("LeadInfoPanel: stage change", () => {
     render(<LeadInfoPanel lead={makeLead()} onUpdate={jest.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /More/ }));
     fireEvent.click(screen.getByRole("button", { name: /Add Note/ }));
-    fireEvent.change(document.getElementById("customActivityName")!, { target: { value: "Context" } });
-    fireEvent.change(document.getElementById("customDescription")!, { target: { value: "Prefers email" } });
-    fireEvent.change(screen.getByLabelText(/Stage Comment/), { target: { value: "Prefers email contact" } });
+    // Add Note has a single Note box: no custom activity fields, no second comment.
+    expect(document.getElementById("customActivityName")).toBeNull();
+    expect(screen.queryByLabelText(/Stage Comment/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^Note/), { target: { value: "Prefers email contact" } });
     saveDialog();
     await waitFor(() => expect(mockApi.addNote).toHaveBeenCalledWith("l1", "Prefers email contact"));
     expect(mockApi.changeStage).not.toHaveBeenCalled();
@@ -146,7 +150,7 @@ describe("LeadInfoPanel: stage change", () => {
 
 describe("LeadInfoPanel: direct owner change", () => {
   const owners = [{ id: "u1", name: "Omar Owner" }, { id: "u2", name: "Tara Target" }];
-  const editPrimary = () => fireEvent.doubleClick(document.querySelector('[class*="lead-profile-card"]')!);
+  const editPrimary = () => fireEvent.click(screen.getByRole("button", { name: "Edit lead properties" }));
 
   it("is offered only with leads.reassign and a list of eligible people", () => {
     render(<LeadInfoPanel lead={makeLead()} onUpdate={jest.fn()} assignableUsers={owners} />);
@@ -161,7 +165,7 @@ describe("LeadInfoPanel: direct owner change", () => {
     render(<LeadInfoPanel lead={lead} onUpdate={onUpdate} assignableUsers={owners} />);
     editPrimary();
     fireEvent.change(screen.getByLabelText("Lead owner"), { target: { value: "u2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Primary Details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Properties" }));
     await waitFor(() => expect(mockApi.reassignOwner).toHaveBeenCalledWith("l1", "u2"));
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(lead));
   });
@@ -173,7 +177,7 @@ describe("LeadInfoPanel: direct owner change", () => {
     render(<LeadInfoPanel lead={makeLead()} onUpdate={onUpdate} assignableUsers={owners} />);
     editPrimary();
     fireEvent.change(screen.getByLabelText("Lead owner"), { target: { value: "u2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Primary Details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Properties" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("must be an active user with Sales CRM access");
     expect(onUpdate).not.toHaveBeenCalled();
   });

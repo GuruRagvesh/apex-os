@@ -35,9 +35,9 @@ describe("LeadInfoPanel direct ownership transfer", () => {
     const onUpdate = jest.fn();
     renderWithQuery(<LeadInfoPanel lead={lead} onUpdate={onUpdate} assignableUsers={owners} />);
 
-    fireEvent.doubleClick(document.querySelector('[class*="lead-profile-card"]')!);
+    fireEvent.click(screen.getByRole("button", { name: "Edit lead properties" }));
     fireEvent.change(screen.getByLabelText("Lead owner"), { target: { value: "u2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Primary Details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Properties" }));
 
     await waitFor(() => expect(mockApi.reassignOwner).toHaveBeenCalledWith("l1", "u2"));
     expect(onUpdate).toHaveBeenCalledWith(lead);

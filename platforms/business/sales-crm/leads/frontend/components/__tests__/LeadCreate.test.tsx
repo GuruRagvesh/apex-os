@@ -2,7 +2,13 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 import LeadCreate from "../LeadCreate";
 import { api, makeLead, serverError } from "../../__tests__/test-utils";
 
-const mockApi = api();
+const mockApi = {
+  ...api(),
+  checkIdentity: jest.fn(async (): Promise<{
+    duplicate: boolean;
+    matches?: Array<{ leadId: string; leadName: string; ownerName: string; stage: string }>;
+  }> => ({ duplicate: false })),
+};
 jest.mock("@apex/sales-crm-shared/api", () => ({
   salesCrmLeadsApi: new Proxy({}, { get: (_t, key: string) => (mockApi as any)[key] }),
 }));
@@ -32,6 +38,28 @@ const create = () => fireEvent.click(screen.getByRole("button", { name: /Create 
 beforeEach(() => { jest.clearAllMocks(); mockApi.checkIdentity.mockResolvedValue({ duplicate: false }); });
 
 describe("LeadCreate", () => {
+  it('shows authorised duplicate details for optional LinkedIn phone input too', async () => {
+    mockApi.checkIdentity.mockResolvedValue({ duplicate: true, matches: [{ leadId: 'l1', leadName: 'Infosys', ownerName: 'Harshal', stage: 'Level 2' }] });
+    render(<LeadCreate linkedinMode onCancel={jest.fn()} onSave={jest.fn()} existingLeads={[]} />);
+    typeInto('Phone', '8080012966');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Infosys');
+    expect(screen.getByRole('alert')).toHaveTextContent('Harshal');
+    expect(screen.getByRole('alert')).toHaveTextContent('Level 2');
+  });
+  it('checks the alternate input and keeps the original form values', async () => {
+    mockApi.checkIdentity.mockResolvedValue({ duplicate: true, matches: [] });
+    render(<LeadCreate onCancel={jest.fn()} onSave={jest.fn()} existingLeads={[]} />);
+    typeInto('POC *', 'Asha'); typeInto('Alternate No', '9000000001');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This phone number already exists.');
+    expect(field('POC *')).toHaveValue('Asha');
+    expect(field('Alternate No')).toHaveValue('9000000001');
+  });
+  it('does not reject an unrelated international number merely because its last ten digits match', async () => {
+    const onSave = jest.fn(async () => undefined);
+    render(<LeadCreate onCancel={jest.fn()} onSave={onSave} existingLeads={[makeLead({ phone: '+449000000001' })]} />);
+    fillStandard(); create();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  });
   it("needs company, POC, email and a 10-digit phone", async () => {
     const onSave = jest.fn();
     render(<LeadCreate onCancel={jest.fn()} onSave={onSave} existingLeads={[]} />);
@@ -48,8 +76,8 @@ describe("LeadCreate", () => {
     mockApi.checkIdentity.mockResolvedValue({ duplicate: true });
     render(<LeadCreate onCancel={jest.fn()} onSave={jest.fn()} existingLeads={[]} />);
     typeInto("Phone *", "9000000001");
-    expect(await screen.findByRole("alert", {}, { timeout: 2000 })).toHaveTextContent("A lead with this phone number already exists.");
-    expect(mockApi.checkIdentity).toHaveBeenCalledWith(expect.stringMatching(/9000000001$/));
+    expect(await screen.findByRole("alert", {}, { timeout: 2000 })).toHaveTextContent("This phone number already exists.");
+    expect(mockApi.checkIdentity).toHaveBeenCalledWith(expect.stringMatching(/9000000001$/), expect.any(AbortSignal));
   });
 
   it("also stops a number that matches a lead it already has loaded", () => {

@@ -124,11 +124,13 @@ export default function ColumnManager({
       >
         {/* Header */}
         <div className={ui["ui-modal-header"]}>
-          <h2 className={ui["ui-modal-title"]}>Manage Columns</h2>
+          <h2 className={ui["ui-modal-title"]}>Leads Settings</h2>
           <button
             className={ui["ui-modal-close"]}
             onClick={onClose}
             title="Close"
+            aria-label="Close Leads Settings"
+            type="button"
           >
             <X size={18} />
           </button>
@@ -140,7 +142,7 @@ export default function ColumnManager({
           <section className={styles["lead-colmgr-section"]}>
             <h3 className={styles["lead-colmgr-section-title"]}>Active Columns</h3>
             <p className={`${styles["lead-text-sm"]} ${styles["lead-text-muted"]} ${styles["lead-mb-3"]}`}>
-              Reorder columns or toggle their visibility.
+              Reorder columns or toggle their visibility. You can also drag a column's heading in the table.
             </p>
 
             <div className={styles["lead-colmgr-list"]}>

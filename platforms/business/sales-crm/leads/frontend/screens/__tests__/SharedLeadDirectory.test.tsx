@@ -198,11 +198,11 @@ describe("Shared lead detail", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/only its owner or an admin can change it/);
     expect(screen.getAllByText("werwef").length).toBeGreaterThan(0);
     expect(container.querySelector("a[href^='tel:'], a[href^='mailto:']")).toBeNull();
-    expect(screen.getByRole("button", { name: /Phone/ })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /Email/ })).toBeDisabled();
+    // The contact hand-offs stay visible but disabled for a viewer without contact access.
+    for (const name of [/^Call$/, /^Email$/, /^Message$/]) expect(screen.getByRole("button", { name })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: /More/ }));
     expect(screen.getByRole("button", { name: /Add Activity/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Message|Log Call|Add Note|Change Stage/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Message \(logged only\)|Log Call|Add Note|Change Stage/ })).not.toBeInTheDocument();
     expect(screen.queryByTestId("comm-history")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(SECRET_EMAIL);
     expect(document.body.textContent).not.toContain(SECRET_PHONE);
@@ -212,7 +212,8 @@ describe("Shared lead detail", () => {
     const own = mapBackendLead(ownedRow());
     const { container } = renderWithQuery(<LeadInfoPanel lead={own} onUpdate={jest.fn()} />);
     expect(container.querySelector("a[href='tel:+919700000001']")).not.toBeNull();
-    expect(container.querySelector("a[href='mailto:own@own.test']")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Email$/ }));
+    expect(screen.getByRole("link", { name: /Default email application/ }).getAttribute("href")).toMatch(/^mailto:own(@|%40)own\.test$/);
     expect(screen.getByTestId("comm-history")).toBeInTheDocument();
   });
 

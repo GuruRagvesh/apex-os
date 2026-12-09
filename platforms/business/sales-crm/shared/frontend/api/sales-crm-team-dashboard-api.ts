@@ -88,6 +88,39 @@ export interface ReportResponse {
   pendingMeasures?: string[];
 }
 
+/** One item of the Analytics and Reports directory (2026-12-08). Built-in items have no owner and no edit, delete, share or schedule. */
+export interface DirectoryItem {
+  id: string;
+  kind: 'report' | 'analytics';
+  key: string;
+  title: string;
+  builtIn: boolean;
+  ownerId: string | null;
+  canEdit: boolean;
+  canDelete: boolean;
+  canShare: boolean;
+  canSchedule: boolean;
+}
+
+/** The caller's own likes, pins and hidden items (item ids). */
+export interface DirectoryPreferences {
+  liked: string[];
+  pinned: string[];
+  hidden: string[];
+}
+
+export interface DirectoryResponse {
+  items: DirectoryItem[];
+  preferences: DirectoryPreferences;
+}
+
+export interface DirectoryPreferenceChange {
+  ids: string[];
+  liked?: boolean;
+  pinned?: boolean;
+  hidden?: boolean;
+}
+
 /** Only the keys that hold a value are sent. */
 function clean(params: Record<string, unknown>): Record<string, string> {
   return Object.fromEntries(Object.entries(params).filter(([, value]) => (typeof value === 'string' && value !== '') || typeof value === 'number').map(([k, v]) => [k, String(v)]));
@@ -100,4 +133,8 @@ export const salesCrmTeamDashboardApi = {
     r<TeamRecordsResponse>(api.get(`/sales-crm/dashboard/team/records/${encodeURIComponent(panel)}`, { params: clean({ ...params }), signal })),
   report: (slug: string, params: TeamFilterParams & { basis?: string; offset?: number }, signal?: AbortSignal) =>
     r<ReportResponse>(api.get(`/sales-crm/analytics/reports/${encodeURIComponent(slug)}`, { params: clean({ ...params }), signal })),
+  directory: (signal?: AbortSignal) => r<DirectoryResponse>(api.get('/sales-crm/analytics/directory', { signal })),
+  updateDirectoryPreferences: (change: DirectoryPreferenceChange) => r<DirectoryResponse>(api.patch('/sales-crm/analytics/directory/preferences', change)),
+  /** Deletes report definitions the caller owns. The server refuses built-in items; no CRM record is ever deleted. */
+  deleteDirectoryItems: (ids: string[]) => r<DirectoryResponse>(api.post('/sales-crm/analytics/directory/delete', { ids })),
 };

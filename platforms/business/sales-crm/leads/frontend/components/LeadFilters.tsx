@@ -1,4 +1,6 @@
-import { SearchableSelect, Select } from "@apex/shared-ui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, GripVertical, Settings } from "lucide-react";
+import { moveByKey } from "../api/reorder";
 import { LeadFilterState } from "../api/lead-calculations";
 import { STAGE_FORMS } from "../../shared/types/stage-forms";
 import styles from "../styles/leads.module.css";
@@ -15,11 +17,46 @@ interface LeadFiltersProps {
   onToggleOverdue?: (next: boolean) => void;
   /** Sources seen in the loaded leads, added to the standard list. */
   extraSources?: string[];
+  /** List order by last activity (the server sorts). Shown after the date when a handler is given. */
+  sortDirection?: "asc" | "desc";
+  onSortDirectionChange?: (next: "asc" | "desc") => void;
+  /** Opens Leads Settings (columns). Shown after "Overdue follow-ups only" when given. */
+  onOpenSettings?: () => void;
+}
+
+type FilterKey = "owner" | "stage" | "source" | "date" | "sort" | "overdue" | "settings";
+const DEFAULT_FILTER_ORDER: FilterKey[] = ["owner", "stage", "source", "date", "sort", "overdue", "settings"];
+const FILTER_LABELS: Record<FilterKey, string> = { owner: "Owner filter", stage: "Stage filter", source: "Source filter", date: "Created date filter", sort: "Sort order", overdue: "Overdue follow-ups filter", settings: "Leads Settings" };
+const FILTER_ORDER_STORAGE_KEY = "sales-crm.leads.filterOrder";
+
+function readFilterOrder(): FilterKey[] {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(FILTER_ORDER_STORAGE_KEY) ?? "null");
+    if (Array.isArray(saved) && saved.length === DEFAULT_FILTER_ORDER.length && DEFAULT_FILTER_ORDER.every((key) => saved.includes(key))) return saved as FilterKey[];
+  } catch { /* unreadable: use the default */ }
+  return DEFAULT_FILTER_ORDER;
 }
 
 const STAGE_CHOICES = Object.keys(STAGE_FORMS).filter((key) => key !== "Custom");
 
-export default function LeadFilters({ filters, setFilters, onClear, assignableUsers, overdueOnly = false, onToggleOverdue, extraSources = [] }: LeadFiltersProps) {
+export default function LeadFilters({ filters, setFilters, onClear, assignableUsers, overdueOnly = false, onToggleOverdue, extraSources = [], sortDirection = "desc", onSortDirectionChange, onOpenSettings }: LeadFiltersProps) {
+  // The filter boxes can be dragged by their grip into another order; this browser remembers it.
+  const [order, setOrderState] = useState<FilterKey[]>(DEFAULT_FILTER_ORDER);
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) setOrderState(readFilterOrder()); });
+    return () => { cancelled = true; };
+  }, []);
+  const dragged = useRef<FilterKey | null>(null);
+  const [dropTarget, setDropTarget] = useState<FilterKey | null>(null);
+  const endDrag = () => { dragged.current = null; setDropTarget(null); };
+  const move = (from: FilterKey, to: FilterKey) => {
+    const next = moveByKey(order, (key) => key, from, to);
+    if (next === order) return;
+    setOrderState(next);
+    try { window.localStorage.setItem(FILTER_ORDER_STORAGE_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
+  };
+
   const hasActiveFilters = filters.owner || filters.stage || filters.stages?.length || filters.source || filters.alert || filters.dateFrom || filters.kpi || overdueOnly
     || filters.inScope || filters.createdFrom || filters.overdueFollowups;
   // Filters that arrive from a team Dashboard card: shown as chips so they are visible, and each can be cleared on its own.
@@ -33,11 +70,10 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
   const baseSources = ["LinkedIn", "Referral", "Website", "Conference", "Email Campaign", "Direct", "Organic Search", "Trade Show"];
   const sourceChoices = Array.from(new Set([...baseSources, ...extraSources.filter(Boolean)]));
 
-  return (
-    <div className={styles["lead-filters-card"]}>
-      <SearchableSelect
-        className="w-full"
-        triggerClassName={`${ui["ui-select"]} max-md:min-h-[44px]`}
+  const controls: Record<FilterKey, ReactNode> = {
+    owner: (
+      <select
+        className={ui["ui-select"]}
         aria-label="Owner" value={filters.owner || ""}
         onChange={(e) => setFilters({ ...filters, owner: e.target.value })}
       >
@@ -47,30 +83,30 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
         {ownerOptions.map((u) => (
           <option key={u.id} value={u.id}>{u.name}</option>
         ))}
-      </SearchableSelect>
-
-      <Select
-        className="w-full"
-        triggerClassName={`${ui["ui-select"]} max-md:min-h-[44px]`}
+      </select>
+    ),
+    stage: (
+      <select
+        className={ui["ui-select"]}
         aria-label="Stage" value={filters.stages?.length ? "__funnel_group__" : (filters.stage || "")}
         onChange={(e) => setFilters({ ...filters, stage: e.target.value, stages: undefined })}
       >
         <option value="">All Stages</option>
         {filters.stages?.length ? <option value="__funnel_group__">Funnel: {filters.stages.join(" + ")}</option> : null}
         {STAGE_CHOICES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
-      </Select>
-
-      <SearchableSelect
-        className="w-full"
-        triggerClassName={`${ui["ui-select"]} max-md:min-h-[44px]`}
-        searchPlaceholder="Type a source…"
+      </select>
+    ),
+    source: (
+      <select
+        className={ui["ui-select"]}
         aria-label="Source" value={filters.source || ""}
         onChange={(e) => setFilters({ ...filters, source: e.target.value })}
       >
         <option value="">All Sources</option>
         {sourceChoices.map((source) => <option key={source} value={source}>{source}</option>)}
-      </SearchableSelect>
-
+      </select>
+    ),
+    date: (
       <input
         type="date"
         className={ui["ui-input"]}
@@ -78,13 +114,91 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
         value={filters.dateFrom || ""}
         onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value })}
       />
-
-      {onToggleOverdue && (
-        <label className={styles["lead-checkbox-row"]}>
+    ),
+    sort: onSortDirectionChange ? (
+      <button
+          type="button"
+          className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["lead-filter-sort-button"]}`}
+          aria-label={sortDirection === "asc" ? "Sort order: ascending, oldest activity first. Switch to descending" : "Sort order: descending, newest activity first. Switch to ascending"}
+          title={sortDirection === "asc" ? "Oldest activity first" : "Newest activity first"}
+          onClick={() => onSortDirectionChange(sortDirection === "asc" ? "desc" : "asc")}
+        >
+          {sortDirection === "asc" ? <ArrowUpNarrowWide size={16} aria-hidden="true" /> : <ArrowDownWideNarrow size={16} aria-hidden="true" />}
+          <span>{sortDirection === "asc" ? "Ascending" : "Descending"}</span>
+        </button>
+    ) : null,
+    overdue: onToggleOverdue ? (
+      <label className={styles["lead-checkbox-row"]}>
           <input type="checkbox" checked={overdueOnly} onChange={(e) => onToggleOverdue(e.target.checked)} />
           <span>Overdue follow-ups only</span>
         </label>
-      )}
+    ) : null,
+    settings: onOpenSettings ? (
+      <button
+          type="button"
+          className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["lead-filter-settings-button"]}`}
+          onClick={onOpenSettings}
+          title="Leads Settings: columns"
+        >
+          <Settings size={16} aria-hidden="true" />
+          <span>Leads Settings</span>
+        </button>
+    ) : null,
+  };
+  const shown = order.filter((key) => controls[key] !== null);
+
+  return (
+    <div className={styles["lead-filters-card"]}>
+      {shown.map((key) => (
+        <div
+          key={key}
+          className={`${styles["lead-filter-item"]} ${dropTarget === key ? styles["lead-filter-drop-target"] : ""}`}
+          data-filter-key={key}
+          onDragOver={(event) => {
+            if (!dragged.current) return;
+            event.preventDefault();
+            if (dropTarget !== key) setDropTarget(key);
+          }}
+          onDragLeave={() => { if (dropTarget === key) setDropTarget(null); }}
+          onDrop={(event) => {
+            event.preventDefault();
+            const from = dragged.current;
+            endDrag();
+            if (from) move(from, key);
+          }}
+        >
+          {/* The grip is the drag handle, so the selects and the date field keep working normally. */}
+          <span
+            role="button"
+            tabIndex={0}
+            draggable
+            data-filter-grip
+            className={styles["lead-filter-grip"]}
+            aria-label={`Move ${FILTER_LABELS[key]} (Alt+Left or Alt+Right)`}
+            title="Drag to move (or Alt+Left/Right)"
+            onDragStart={(event) => {
+              dragged.current = key;
+              try {
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("text/plain", key);
+                const item = (event.currentTarget as HTMLElement).parentElement;
+                if (item) event.dataTransfer.setDragImage(item, 12, 12);
+              } catch { /* some browsers refuse these here */ }
+            }}
+            onDragEnd={endDrag}
+            onKeyDown={(event) => {
+              if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+              event.preventDefault();
+              const index = shown.indexOf(key);
+              const neighbour = shown[event.key === "ArrowLeft" ? index - 1 : index + 1];
+              if (neighbour) move(key, neighbour);
+            }}
+          >
+            <GripVertical size={14} aria-hidden="true" />
+          </span>
+          {controls[key]}
+        </div>
+      ))}
 
       {chips.map((chip) => (
         <button

@@ -91,9 +91,9 @@ export function normalizeLeadPage<T = any>(response: unknown): SalesCrmLeadPage<
 
 export const salesCrmLeadsApi = {
   // ── list and read ───────────────────────────────────────────────────────
-  getPage: (page: number, options: SalesCrmLeadSummaryFilters & Pick<SalesCrmLeadListOptions, 'signal'> = {}) =>
+  getPage: (page: number, options: SalesCrmLeadSummaryFilters & Pick<SalesCrmLeadListOptions, 'signal'> & { sortDirection?: 'asc' | 'desc' } = {}) =>
     r(api.get('/sales-crm/leads', {
-      params: { page, pageSize: LEAD_PAGE_SIZE, sortBy: 'lastActivityDate', sortDirection: 'desc', ...leadSummaryParams(options) },
+      params: { page, pageSize: LEAD_PAGE_SIZE, sortBy: 'lastActivityDate', sortDirection: options.sortDirection === 'asc' ? 'asc' : 'desc', ...leadSummaryParams(options) },
       signal: options.signal,
     })).then((response) => normalizeLeadPage(response)),
   /** Every visible lead, fetched page by page, one after another (D10-2). */
@@ -113,7 +113,7 @@ export const salesCrmLeadsApi = {
   getSummary: (filters: SalesCrmLeadSummaryFilters = {}, signal?: AbortSignal) =>
     r<SalesCrmLeadSummary>(api.get('/sales-crm/leads/summary', { params: leadSummaryParams(filters), signal })),
   getOne: (id: string, signal?: AbortSignal) => r(api.get(`/sales-crm/leads/${id}`, { signal })),
-  checkIdentity: (phone: string) => r<{ duplicate: boolean }>(api.post('/sales-crm/leads/identity-check', { phone })),
+  checkIdentity: (phone: string, signal?: AbortSignal) => r<{ duplicate: boolean; matches: Array<{ leadId: string; leadName: string; ownerName: string; stage: string }> }>(api.post('/sales-crm/leads/identity-check', { phone }, { signal })),
 
   // ── lead record ─────────────────────────────────────────────────────────
   /** The key makes a retried create one lead (the server replays the first result). */

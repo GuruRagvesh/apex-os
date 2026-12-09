@@ -186,12 +186,12 @@
 /* ── The desktop app: a see-through window exactly the widget's size ────── */
 :global(html[data-desktop-widget]), :global(html[data-desktop-widget]) body { background: transparent !important; overflow: hidden; }
 :global(html[data-desktop-widget] [aria-label='Staging environment indicator']) { display: none; }
+/* The local development badge would sit on top of the widget's buttons in this small window. */
+:global(html[data-desktop-widget] nextjs-portal) { display: none; }
 .popped[data-host='desktop'] { min-height: 0; background: transparent; }
 .popped[data-host='desktop'] > .card { box-shadow: none; }
 .popped[data-host='desktop'] > .minimized { width: 100vw; height: 100vh; }
-/* The window is moved by its header, or anywhere on the smoke; buttons stay clickable. */
-.popped[data-host='desktop'] .header, .popped[data-host='desktop'] .restore { -webkit-app-region: drag; app-region: drag; }
-.popped[data-host='desktop'] button:not(.restore), .popped[data-host='desktop'] [role='slider'] { -webkit-app-region: no-drag; app-region: no-drag; }
+/* The desktop window is moved by dragging the header or the smoke (see useDrag), so every click still lands. */
 .hoverPop {
   position: absolute; top: -.6rem; right: 1.1rem; display: grid; place-items: center; width: 1.4rem; height: 1.4rem;
   border: 1px solid var(--border-primary); border-radius: 999px; color: var(--text-secondary); background: var(--surface-elevated);

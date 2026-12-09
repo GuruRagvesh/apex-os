@@ -3,7 +3,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import { Settings2, RefreshCw } from "lucide-react";
 import { Lead, LeadStage, ColumnConfig, useAuth, classifyCrmError, LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { SearchableSelect, Select } from "@apex/shared-ui";
@@ -34,6 +33,11 @@ const DEFAULT_COLUMNS: ColumnConfig[] = [
 
 const BULK_STAGES: LeadStage[] = ["Created", "Cold", "Level 0", "Level 1", "Level 2", "Closed", "Invalid"];
 const NOTICE_MS = 4000;
+const SORT_STORAGE_KEY = "sales-crm.leads.sortDirection";
+
+function readSortDirection(): "asc" | "desc" {
+  try { return window.localStorage.getItem(SORT_STORAGE_KEY) === "asc" ? "asc" : "desc"; } catch { return "desc"; }
+}
 
 function LeadsPageContent() {
   const router = useRouter();
@@ -78,7 +82,19 @@ function LeadsPageContent() {
 
   // The server owns search and every filter. Only pages actually brought into view are downloaded.
   const listFilters = leadListFilters(filters, overdueOnly, querySearch);
-  const leadsKey = ["sales-crm", "leads", userId, "infinite", listFilters] as const;
+  // List order by last activity; the server sorts. Kept for this browser so the choice survives a reload.
+  // Read after mount so the server render and the first client render agree.
+  const [sortDirection, setSortDirectionState] = useState<"asc" | "desc">("desc");
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) setSortDirectionState(readSortDirection()); });
+    return () => { cancelled = true; };
+  }, []);
+  const setSortDirection = (next: "asc" | "desc") => {
+    setSortDirectionState(next);
+    try { window.localStorage.setItem(SORT_STORAGE_KEY, next); } catch { /* storage unavailable: the choice lasts this visit */ }
+  };
+  const leadsKey = ["sales-crm", "leads", userId, "infinite", listFilters, sortDirection] as const;
   const leadsQuery = useInfiniteQuery({
     queryKey: leadsKey,
     enabled: Boolean(userId) && canView,
@@ -88,7 +104,7 @@ function LeadsPageContent() {
     initialPageParam: 1,
     queryFn: async ({ signal, pageParam }) => {
       const since = leadCacheSequence();
-      const page = await salesCrmLeadsApi.getPage(pageParam, { ...listFilters, signal });
+      const page = await salesCrmLeadsApi.getPage(pageParam, { ...listFilters, sortDirection, signal });
       return { ...page, items: overlayLeadPatches(userId, overdueOnly, page.items, since) };
     },
     getNextPageParam: (last) => last.page * last.pageSize < last.total ? last.page + 1 : undefined,
@@ -376,15 +392,6 @@ function LeadsPageContent() {
         {viewSwitch}
         <div className={styles["lead-list-summary-row"]}>
           <LeadStats stats={stats} active={(filters.kpi as LeadKpiCardKey | undefined) ?? "total"} onSelect={handleSelectKpi} />
-          <div className={styles["lead-list-toolbar"]}>
-            <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["lead-list-columns-button"]}`} onClick={() => void leadsQuery.refetch()} title="Refresh" aria-label="Refresh leads">
-              <RefreshCw size={18} aria-hidden="true" />
-            </button>
-            <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["lead-list-columns-button"]}`} onClick={() => setShowColumnManager(true)} title="Manage Columns">
-              <Settings2 size={18} aria-hidden="true" />
-              <span className="lead-hide-mobile">Columns</span>
-            </button>
-          </div>
         </div>
 
         <LeadFilters
@@ -395,6 +402,9 @@ function LeadsPageContent() {
           overdueOnly={overdueOnly}
           onToggleOverdue={handleToggleOverdue}
           extraSources={sourceChoices}
+          sortDirection={sortDirection}
+          onSortDirectionChange={setSortDirection}
+          onOpenSettings={() => setShowColumnManager(true)}
         />
 
         {loadingMore && (
@@ -455,6 +465,7 @@ function LeadsPageContent() {
           onToggleSelectAll={handleToggleSelectAll}
           assignableUsers={eligibleOwners}
           onArchiveLead={canSeeArchived ? handleArchiveFromList : undefined}
+          onReorderColumns={handleSetColumns}
           onQuickAddActivity={(leadId) => goTo((p) => { p.set("leadId", leadId); p.set("action", "add-activity"); })}
         />
         <div ref={loadMoreRef} aria-hidden="true" className={styles["lead-load-sentinel"]} />

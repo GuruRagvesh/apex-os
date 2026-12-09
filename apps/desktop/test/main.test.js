@@ -108,6 +108,18 @@ test('only the widget page may size or hide the window, and the window stays on 
   assert.equal(widget.isVisible(), false);
 });
 
+test('dragging the widget moves its window, only from the widget page, and never off screen', () => {
+  const { handlers, widget, from } = load();
+  handlers['apex:move'](from('https://evil.example.com/desktop-widget'), 10, 10);
+  assert.notDeepEqual(widget.getPosition(), [10, 10]);
+  handlers['apex:move'](from('https://apex.example.com/desktop-widget'), 100, 200);
+  assert.deepEqual(widget.getPosition(), [100, 200]);
+  handlers['apex:move'](from('https://apex.example.com/desktop-widget'), -500, 99999);
+  assert.deepEqual(widget.getPosition(), [0, 1040 - 280]);
+  handlers['apex:move'](from('https://apex.example.com/desktop-widget'), 'x', 5);
+  assert.deepEqual(widget.getPosition(), [0, 1040 - 280]);
+});
+
 test('other addresses open in the browser, and signing in happens in its own window', () => {
   const { widget, windows, opened, handlers, from } = load();
   const prevented = [];

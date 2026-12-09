@@ -152,9 +152,22 @@ export class LeadsService {
     return toLeadDetailView(lead, user, this.policy, new Date(), { inRecordScope: flags.record.has(id), inWriteScope: flags.write.has(id) });
   }
 
-  async checkIdentity(dto: CheckLeadIdentityDto): Promise<{ duplicate: boolean }> {
+  async checkIdentity(dto: CheckLeadIdentityDto, user?: any) {
     const rows = phoneRows(dto.phone);
-    return { duplicate: await this.phoneExists(rows.map((r) => r.normalizedPhone), [dto.phone.trim()]) };
+    const ids = await this.matchingPhoneLeadIds(rows.map(r => r.normalizedPhone));
+    const matches: Array<{ leadId: string; leadName: string; ownerName: string; stage: string }> = [];
+    if (ids.length && user?.salesCrmEntitlement?.actions?.includes('leads.view')) {
+      const scope = await this.access.buildLeadWhereForUser({}, user);
+      // Archived phones remain reserved under the existing submission policy, but archived/restricted details stay hidden.
+      const visible = await this.prisma.lead.findMany({
+        where: { AND: [scope, { id: { in: ids }, deletedAt: null }] },
+        select: { id: true, company: true, leadStage: true, owner: CRM_PERSON },
+        orderBy: { id: 'asc' },
+      });
+      for (const row of visible) matches.push({ leadId: row.id, leadName: row.company?.trim() || 'Name not recorded',
+        ownerName: crmDisplayName(row.owner) || 'Owner not recorded', stage: row.leadStage?.trim() || 'Stage not recorded' });
+    }
+    return { duplicate: ids.length > 0, matches };
   }
 
   // ── Create / update / archive ──────────────────────────────────────────────
@@ -579,7 +592,21 @@ export class LeadsService {
       where: { ...(excludeLeadId ? { id: { not: excludeLeadId } } : {}), OR: [{ phone: { in: variants } }, { alternatePhone: { in: variants } }] },
       select: { id: true },
     });
-    return Boolean(legacy);
+    if (legacy) return true;
+    return (await this.matchingPhoneLeadIds(normalized)).some(id => id !== excludeLeadId);
+  }
+
+  /** Exact canonical digits, including pre-index legacy columns; never suffix/country-code guessing. Read-only. */
+  private async matchingPhoneLeadIds(normalized: string[]): Promise<string[]> {
+    if (!normalized.length) return [];
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "leadId" AS id FROM sales_crm_lead_phones WHERE "normalizedPhone" IN (${Prisma.join(normalized)})
+      UNION
+      SELECT id FROM sales_leads
+      WHERE ('+' || regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g')) IN (${Prisma.join(normalized)})
+         OR ('+' || regexp_replace(COALESCE("alternatePhone", ''), '[^0-9]', '', 'g')) IN (${Prisma.join(normalized)})
+    `);
+    return [...new Set(rows.map(row => row.id))];
   }
 
   private isPhoneConflict(error: unknown): boolean {

@@ -229,6 +229,7 @@ describe('WP-20 S1 safe realtime envelope', () => {
         user: { findMany: jest.fn(async ({ where }: any) => (where.id?.in ?? []).map((id: string) => ({ id }))) },
       };
       const prisma: any = {
+        $queryRaw: jest.fn(async () => []),
         lead: { findFirst: jest.fn(async () => null), findUniqueOrThrow: jest.fn(async () => leadRow({ id: 'new1', ownerId: 'u2', owner: { id: 'u2', name: 'U2' } })) },
         salesCrmLeadPhone: { findFirst: jest.fn(async () => null) },
         user: { findUnique: jest.fn(async ({ where }: any) => ({ id: where.id, isActive: true, departmentId: 'd9' })) },

@@ -26,6 +26,7 @@ function build(options: { lead?: any; phoneRow?: any; legacyPhoneLead?: any; oth
     $executeRaw: jest.fn(async () => 0),
   };
   const prisma: any = {
+    $queryRaw: jest.fn(async () => options.phoneRow || options.legacyPhoneLead ? [{ id: 'match' }] : []),
     lead: {
       findMany: jest.fn(async () => [leadRow({ owner: { id: 'u1', name: 'U1' } })]),
       count: jest.fn(async () => 7),
@@ -248,9 +249,9 @@ describe('WP-09 leads service', () => {
 
   describe('identity check', () => {
     it('reports a duplicate for a stored or legacy phone and a new phone as free', async () => {
-      await expect(build({ phoneRow: { id: 'p' } }).service.checkIdentity({ phone: '+91 90000 00001' })).resolves.toEqual({ duplicate: true });
-      await expect(build({ legacyPhoneLead: { id: 'old' } }).service.checkIdentity({ phone: '9000000001' })).resolves.toEqual({ duplicate: true });
-      await expect(build().service.checkIdentity({ phone: '+91 90000 00099' })).resolves.toEqual({ duplicate: false });
+      await expect(build({ phoneRow: { id: 'p' } }).service.checkIdentity({ phone: '+91 90000 00001' })).resolves.toEqual({ duplicate: true, matches: [] });
+      await expect(build({ legacyPhoneLead: { id: 'old' } }).service.checkIdentity({ phone: '9000000001' })).resolves.toEqual({ duplicate: true, matches: [] });
+      await expect(build().service.checkIdentity({ phone: '+91 90000 00099' })).resolves.toEqual({ duplicate: false, matches: [] });
       await expect(build().service.checkIdentity({ phone: '123' })).rejects.toBeInstanceOf(BadRequestException);
     });
   });

@@ -1,7 +1,7 @@
 import { screen, fireEvent, waitFor } from "@testing-library/react";
 import LeadInfoPanel from "../LeadInfoPanel";
 import { STAGE_FORMS } from "../../../shared/types/stage-forms";
-import { chooseOption } from "@apex/shared-ui/testing/select-helpers";
+import { chooseOption } from "../../__tests__/select-helpers";
 // The New Stage drop-down shows each stage's title and reports the stage itself.
 const pickStage = (stage: string) => chooseOption(screen.getByLabelText("New Stage"), STAGE_FORMS[stage as keyof typeof STAGE_FORMS].title);
 import { OWNER_ACTIONS, api, makeLead, renderWithQuery as render, serverError } from "../../__tests__/test-utils";
