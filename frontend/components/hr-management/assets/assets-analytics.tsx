@@ -4,7 +4,7 @@
 // Inventory, Allocation, Asset health, Configuration, Lifecycle, Money and
 // Records. Rows are counted on the server; the browser only draws them. Health
 // by company, repairs by problem and the configuration explorer live in
-// assets-health.tsx; "Right laptop for the job" waits for an owner decision.
+// assets-health.tsx; "Right laptop for the job" is hidden (owner, 9 Dec 2026).
 // Clicking a type filters the page; "View in register" opens the register.
 import { useState, type ReactNode } from 'react';
 import { SendAssetFormDialog, type SendFormPrefill } from '@/app/(dashboard)/(operations)/assets/send-asset-form-dialog';
@@ -12,10 +12,11 @@ import type { AssetsTabData } from './assets-types';
 import { Chart } from '../people/people-charts';
 import { rangeLabel } from '../people/people-range';
 import { TipBody, useTip } from '../people/people-ui';
-import { Card, Cols, DASH, Empty, HBars, Lg, cx, inrShort } from './assets-ui';
-import { CompanyHealthCards, ConfigurationExplorerCard, RepairsByProblemCard, RightLaptopCard, holderStats } from './assets-health';
+import { Card, Cols, DASH, Empty, HBars, Lg, AMBER, cx, inrShort } from './assets-ui';
+import { CompanyHealthCards, ConfigurationExplorerCard, RepairsByProblemCard, holderStats } from './assets-health';
 
-const DMG = '#E07A7E';
+/** Items that left the company (not damage). */
+const LEFT = '#E07A7E';
 const AGE_COLORS = ['#BFE6D3', 'var(--s3)', 'var(--s2)', 'var(--s1)', '#0B2E22', '#C9D3CE'];
 const AGE_NAMES = ['Under 1 y', '1–2 y', '2–3 y', '3–4 y', '4+ y', 'Unknown'];
 const BOX = ['#054A37', '#0F8A63', '#57C39B', '#8FD3B6', '#3A3F3C', '#7A8580', '#B9C4BF'];
@@ -190,13 +191,13 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSen
         <Card title="Assets by type" right={<Sub>Box size = count</Sub>}>
           {T.length ? <TypeBoxes rows={T.map((t) => ({ key: t.id, name: t.label, v: t.total }))} onPick={onType} /> : nothing(260)}
         </Card>
-        <Card title="Condition by type" right={<Lg items={[['Working', 'var(--s2)'], ['Spare', 'var(--s5)'], ['In repair', 'var(--s3)'], ['Damaged', DMG], ['Missing', 'var(--alert)'], ['With leavers', 'var(--s4)']]} />}>
+        <Card title="Condition by type" right={<Lg items={[['Working', 'var(--s2)'], ['Spare', 'var(--s5)'], ['In repair', 'var(--s3)'], ['Damaged', AMBER.damaged], ['Missing', AMBER.missing], ['With leavers', 'var(--s4)']]} />}>
           {T.length ? (
             <HBars
               label="Condition by type"
               right
               onPick={onType}
-              colors={['var(--s2)', 'var(--s5)', 'var(--s3)', DMG, 'var(--alert)', 'var(--s4)']}
+              colors={['var(--s2)', 'var(--s5)', 'var(--s3)', AMBER.damaged, AMBER.missing, 'var(--s4)']}
               names={['Working', 'Spare', 'In repair', 'Damaged', 'Missing', 'With leavers']}
               rows={T.map((t) => ({ key: t.id, name: t.label, parts: [t.inUse, t.spare + t.reserved, t.inRepair, 0, 0, t.withLeavers], right: `· ${Math.round(n ? (t.total / n) * 100 : 0)}%` }))}
             />
@@ -226,12 +227,12 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSen
             />
           ) : nothing()}
         </Card>
-        <Card title="Condition by department" right={<Lg items={[['Working', 'var(--s2)'], ['In repair', 'var(--s3)'], ['Damaged', DMG], ['Missing', 'var(--alert)'], ['With leavers', 'var(--s4)']]} />}>
+        <Card title="Condition by department" right={<Lg items={[['Working', 'var(--s2)'], ['In repair', 'var(--s3)'], ['Damaged', AMBER.damaged], ['Missing', AMBER.missing], ['With leavers', 'var(--s4)']]} />}>
           {data.byDepartment.length ? (
             <HBars
               label="Condition by department"
               tot={false}
-              colors={['var(--s2)', 'var(--s3)', DMG, 'var(--alert)', 'var(--s4)']}
+              colors={['var(--s2)', 'var(--s3)', AMBER.damaged, AMBER.missing, 'var(--s4)']}
               names={['Working', 'In repair', 'Damaged', 'Missing', 'With leavers']}
               fmt={(v) => `${Math.round(v)}%`}
               rows={data.byDepartment.filter((d) => d.items).map((d) => ({ key: d.id, name: d.label, parts: [((d.items - d.inRepair - d.withLeavers) / d.items) * 100, (d.inRepair / d.items) * 100, 0, 0, (d.withLeavers / d.items) * 100] }))}
@@ -276,8 +277,8 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSen
               <div className={cx('hs')}><b>{k.needsAttention.unclear}</b><span>unclear records</span></div>
             </div>
           </div>
-          <Lg items={[['In repair', 'var(--s3)'], ['Damaged', DMG], ['Missing', 'var(--alert)'], ['With leavers', 'var(--s4)']]} style={{ margin: '4px 16px 0' }} />
-          {att.length ? <HBars label="Assets needing attention by type" colors={['var(--s3)', DMG, 'var(--alert)', 'var(--s4)']} names={['In repair', 'Damaged', 'Missing', 'With leavers']} rows={att.map((t) => ({ key: t.id, name: t.label, parts: [t.inRepair, t.damaged ?? 0, t.missing ?? 0, t.withLeavers] }))} /> : <Empty text="Nothing needs attention" h={100} />}
+          <Lg items={[['In repair', 'var(--s3)'], ['Damaged', AMBER.damaged], ['Missing', AMBER.missing], ['With leavers', 'var(--s4)']]} style={{ margin: '4px 16px 0' }} />
+          {att.length ? <HBars label="Assets needing attention by type" colors={['var(--s3)', AMBER.damaged, AMBER.missing, 'var(--s4)']} names={['In repair', 'Damaged', 'Missing', 'With leavers']} rows={att.map((t) => ({ key: t.id, name: t.label, parts: [t.inRepair, t.damaged ?? 0, t.missing ?? 0, t.withLeavers] }))} /> : <Empty text="Nothing needs attention" h={100} />}
         </Card>
         <Card title="Repair incidents by month" right={<Sub>{rng}</Sub>}>
           <Lg items={[['Repairs', 'var(--s1)']]} style={{ margin: '10px 16px 0' }} />
@@ -299,9 +300,9 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSen
           />
         </Card>
       </div>
-      <div className={cx('g2', 'mt')}>
+      {/* "Right laptop for the job" is hidden: laptop tiers were dropped (owner, 9 Dec 2026). Its code stays in assets-health.tsx. */}
+      <div className={cx('mt')}>
         <RepairsByProblemCard health={data.health} />
-        <RightLaptopCard />
       </div>
 
       <Sec title="Configuration" right="what kind of each item we have" />
@@ -319,12 +320,12 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSen
 
       <Sec title="Lifecycle" right="what came in and what left" />
       <div className={cx('g2')}>
-        <Card title="Came in and left, by year" right={<Lg items={[['Bought', 'var(--s2)'], ['Rented', 'var(--s4)'], ['Left the company', DMG]]} />}>
-          {L.byYear.length ? <Cols label="Came in and left, by year" cols={L.byYear.map((y) => ({ key: y.year, label: y.year }))} series={[L.byYear.map((y) => y.bought), L.byYear.map((y) => y.rented), L.byYear.map((y) => y.left)]} colors={['var(--s2)', 'var(--s4)', DMG]} names={['Bought', 'Rented', 'Left the company']} H={220} /> : nothing(220)}
+        <Card title="Came in and left, by year" right={<Lg items={[['Bought', 'var(--s2)'], ['Rented', 'var(--s4)'], ['Left the company', LEFT]]} />}>
+          {L.byYear.length ? <Cols label="Came in and left, by year" cols={L.byYear.map((y) => ({ key: y.year, label: y.year }))} series={[L.byYear.map((y) => y.bought), L.byYear.map((y) => y.rented), L.byYear.map((y) => y.left)]} colors={['var(--s2)', 'var(--s4)', LEFT]} names={['Bought', 'Rented', 'Left the company']} H={220} /> : nothing(220)}
         </Card>
         <Card title="Why items left" right={<Sub>{rng}</Sub>}>
-          <Lg items={[['Items', DMG]]} style={{ margin: '10px 16px 0' }} />
-          {L.whyLeft.length ? <HBars label="Why items left" colors={[DMG]} names={['Items']} rows={L.whyLeft.map((w) => ({ key: w.reason, name: w.reason, parts: [w.count] }))} /> : <Empty text="No item has left" />}
+          <Lg items={[['Items', LEFT]]} style={{ margin: '10px 16px 0' }} />
+          {L.whyLeft.length ? <HBars label="Why items left" colors={[LEFT]} names={['Items']} rows={L.whyLeft.map((w) => ({ key: w.reason, name: w.reason, parts: [w.count] }))} /> : <Empty text="No item has left" />}
         </Card>
       </div>
       <div className={cx('mt')}>
