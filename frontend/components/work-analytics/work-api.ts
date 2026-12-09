@@ -2,6 +2,8 @@
 // Goes through the app's single authenticated client.
 import { api, unwrap as r } from '@apex/shared-auth';
 import type { HrScopeKind } from '@/components/hr-management/hr-api';
+import type { TicketsFilters, TicketsOptions, TicketsViewData } from './tickets/tickets-types';
+import { ticketsParams, type TicketsServerView, type TicketsUiQuery } from './tickets/tickets-query';
 
 export type WpTab = 'tickets' | 'workday' | 'productivity';
 
@@ -11,28 +13,43 @@ export interface WorkAccess {
   team: { visible: boolean; scope: HrScopeKind };
 }
 
-/** Every view's response. PR 1 sends the frame only (state "not_built"). */
-export interface WorkView {
+/**
+ * Every view's response. "not_built" views send the frame only; "ready" views
+ * add the filters used, the filter options and the view's data (typed per page).
+ */
+export interface WorkView<T = unknown, F = unknown, O = unknown> {
   page: string;
   view: string;
   scope: { kind: 'COMPANY' | 'TEAM'; description: string; peopleInScope: number };
   timeZone: string;
   snapshotAt: string;
   definitionsVersion: string;
-  state: 'not_built';
+  state: 'not_built' | 'ready';
+  filters?: F;
+  options?: O;
+  data?: T;
   kpis: unknown[];
   charts: unknown[];
   rows: unknown[];
 }
 
+export type TicketsView = WorkView<TicketsViewData, TicketsFilters, TicketsOptions>;
+
 export const workApi = {
   getAccess: () => r<WorkAccess>(api.get('/work-analytics/access')),
   getWpView: (tab: WpTab, view: string) => r<WorkView>(api.get(`/work-analytics/${tab}/${view}`)),
   getTeamView: (view: string) => r<WorkView>(api.get(`/team-analytics/${view}`)),
+  /** One Tickets view (analytics | attention | people | reviews), worked out on the server for these filters. */
+  getTicketsView: (view: TicketsServerView, query: TicketsUiQuery) =>
+    r<TicketsView>(api.get(`/work-analytics/tickets/${view}`, { params: ticketsParams(query) })),
+  /** The Work by person table as CSV (authenticated: a plain link would 401). */
+  ticketsCsv: (query: TicketsUiQuery) =>
+    r<Blob>(api.get('/work-analytics/tickets/people/export.csv', { params: ticketsParams(query), responseType: 'blob' })),
 };
 
 export const workKeys = {
   access: ['work-analytics', 'access'] as const,
   wpView: (tab: WpTab, view: string) => ['work-analytics', tab, view] as const,
   teamView: (view: string) => ['team-analytics', view] as const,
+  ticketsView: (view: TicketsServerView, query: TicketsUiQuery) => ['work-analytics', 'tickets', view, ticketsParams(query)] as const,
 };
