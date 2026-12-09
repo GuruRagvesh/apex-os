@@ -250,3 +250,20 @@ section.tkg.tkg {
     transition: none !important;
   }
 }
+
+/* ── Filter row: the design's own rule (after its media queries, so it wins at
+   every width): the row wraps, selects keep their own width, and the search box
+   takes the rest with a 200px basis. At 820px the search wraps onto its own row;
+   at 390px the selects sit side by side at their own width and Reset stays next
+   to the search. One more class beats People's media rules of the same weight. */
+.fr.fr {
+  flex-wrap: wrap;
+}
+
+.fr.fr .sel {
+  flex: 0 1 auto;
+}
+
+.fr.fr .search {
+  flex: 1 1 200px;
+}

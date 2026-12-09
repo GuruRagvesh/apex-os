@@ -41,7 +41,19 @@ function Note({ text }: { text: string }) {
 }
 
 /** `fixture` (dev only): render this data instead of calling the server, to compare the page with the design. */
-export function TicketsTab({ fixture }: { fixture?: TicketsFixture } = {}) {
+const noSubscribe = () => () => {};
+
+/**
+ * Rendered only in the browser. The shared tooltip (TipProvider) adds its
+ * element only where `document` exists, so server HTML would never match the
+ * first client render. HR tabs avoid it by rendering it only after data loads.
+ */
+export function TicketsTab(props: { fixture?: TicketsFixture } = {}) {
+  const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
+  return inBrowser ? <TicketsTabView {...props} /> : null;
+}
+
+function TicketsTabView({ fixture }: { fixture?: TicketsFixture } = {}) {
   const [filters, setFilters] = useState<TicketsUiQuery>(EMPTY_QUERY);
   const [preset, setPreset] = useState<Preset | null>(null);
   const [searchText, setSearchText] = useState('');
