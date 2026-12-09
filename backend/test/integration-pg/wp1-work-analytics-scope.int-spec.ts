@@ -16,6 +16,8 @@ import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
 import { WorkAccessService } from '../../src/modules/platform/work-analytics/work-access.service';
 import { WorkAnalyticsService } from '../../src/modules/platform/work-analytics/work-analytics.service';
+import { WorkdayAnalyticsService } from '../../src/modules/platform/work-analytics/workday/workday-analytics.service';
+import { TVAService } from '../../src/common/services/tva.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const DA = 'd-wp1-alpha';
@@ -91,7 +93,8 @@ describe('Work and Productivity and Team scope (real PostgreSQL)', () => {
     });
 
     const hierarchy = new OperationalHierarchyScopeService(prisma);
-    views = new WorkAnalyticsService(new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy)), prisma);
+    const access = new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy));
+    views = new WorkAnalyticsService(access, prisma, new WorkdayAnalyticsService(prisma, new TVAService({ get: () => undefined } as any), access));
   });
 
   afterAll(async () => {

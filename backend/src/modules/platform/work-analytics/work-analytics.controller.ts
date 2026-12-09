@@ -1,9 +1,10 @@
-import { Controller, Get, Header, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { WorkAccessService, type WorkAccessView } from './work-access.service';
 import { WorkAnalyticsService, type WorkViewResponse } from './work-analytics.service';
+import { WorkdayQueryDto } from './workday/workday-analytics.dto';
 
 /**
  *   GET /api/work-analytics/access         what the signed-in user may see (sidebar, tabs)
@@ -36,8 +37,8 @@ export class WorkAnalyticsController {
 
   @Get(':tab/:view')
   @Header('Cache-Control', 'no-store')
-  view(@CurrentUser() user: any, @Param('tab') tab: string, @Param('view') view: string): Promise<WorkViewResponse> {
-    return this.views.wpView(user, tab, view);
+  view(@CurrentUser() user: any, @Param('tab') tab: string, @Param('view') view: string, @Query() query: WorkdayQueryDto): Promise<WorkViewResponse> {
+    return this.views.wpView(user, tab, view, query);
   }
 }
 

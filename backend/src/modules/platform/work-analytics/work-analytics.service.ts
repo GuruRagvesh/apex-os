@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { COMPANY_TIME_ZONE, DEFINITIONS_VERSION } from './work-analytics.definitions';
 import { WorkAccessService, type WorkScope } from './work-access.service';
+import { WorkdayAnalyticsService } from './workday/workday-analytics.service';
+import type { WorkdayQuery } from './workday/workday-analytics.types';
 
 /**
  * The response every Work and Productivity and Team view returns. PR 1 sends
@@ -23,8 +25,14 @@ export interface WorkViewResponse {
   /** When "now" values were read. */
   snapshotAt: string;
   definitionsVersion: string;
-  /** not_built until the view's PR lands. */
-  state: 'not_built';
+  /** not_built until the view's PR lands; ready once it sends data. */
+  state: 'not_built' | 'ready';
+  /** The filters the numbers were worked out for (ready views only). */
+  filters?: unknown;
+  /** What the filters may be set to (ready views only). */
+  options?: unknown;
+  /** The view's numbers (ready views only). Typed per page, e.g. workday/workday-analytics.types.ts. */
+  data?: unknown;
   kpis: unknown[];
   charts: unknown[];
   rows: unknown[];
@@ -35,11 +43,15 @@ export class WorkAnalyticsService {
   constructor(
     private readonly access: WorkAccessService,
     private readonly prisma: PrismaService,
+    private readonly workday: WorkdayAnalyticsService,
   ) {}
 
-  async wpView(viewer: any, tab: string, view: string): Promise<WorkViewResponse> {
+  async wpView(viewer: any, tab: string, view: string, query: WorkdayQuery = {}): Promise<WorkViewResponse> {
     const scope = await this.access.assertTab(viewer, tab, view);
-    return this.frame(`workProductivity.${tab}`, view, scope);
+    const frame = await this.frame(`workProductivity.${tab}`, view, scope);
+    if (tab !== 'workday') return frame;
+    const built = await this.workday.view(scope, view, query);
+    return { ...frame, state: 'ready', ...built };
   }
 
   async teamView(viewer: any, view: string): Promise<WorkViewResponse> {

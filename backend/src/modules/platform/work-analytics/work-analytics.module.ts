@@ -4,6 +4,7 @@ import { HrAnalyticsModule } from '../hr-analytics/hr-analytics.module';
 import { TeamAnalyticsController, WorkAnalyticsController } from './work-analytics.controller';
 import { WorkAccessService } from './work-access.service';
 import { WorkAnalyticsService } from './work-analytics.service';
+import { WorkdayAnalyticsService } from './workday/workday-analytics.service';
 
 /**
  * Analytics -> Work and Productivity (Tickets, Workday, Productivity) and
@@ -14,6 +15,6 @@ import { WorkAnalyticsService } from './work-analytics.service';
 @Module({
   imports: [FeatureFlagsModule, HrAnalyticsModule],
   controllers: [WorkAnalyticsController, TeamAnalyticsController],
-  providers: [WorkAccessService, WorkAnalyticsService],
+  providers: [WorkAccessService, WorkAnalyticsService, WorkdayAnalyticsService],
 })
 export class WorkAnalyticsModule {}

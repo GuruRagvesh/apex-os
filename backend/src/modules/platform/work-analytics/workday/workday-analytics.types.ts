@@ -1,0 +1,166 @@
+/**
+ * Work and Productivity -> Workday: what the three views return
+ * (docs/design/work-productivity/wp-workday.html). Every number is added up
+ * on the server from work-analytics.definitions.ts; the browser only draws.
+ *
+ * Missing is never 0: a number that cannot be worked out is null, and the
+ * page shows "—". Minutes are whole minutes; hours have one decimal.
+ */
+import type { AutoCloseHow, KpiState, Rate, WorkdayLiveState } from '../work-analytics.definitions';
+
+/** Months are 'YYYY-MM' in the company time zone. */
+export type MonthKey = string;
+
+export interface WorkdayQuery {
+  /** First month, 'YYYY-MM'. Default: first month of this financial year. */
+  from?: string;
+  /** Last month, 'YYYY-MM'. Default: this month. */
+  to?: string;
+  /** A department id inside the viewer's scope. */
+  departmentId?: string;
+  /** Part of a person's name. */
+  q?: string;
+}
+
+export interface WorkdayFilters {
+  from: MonthKey;
+  to: MonthKey;
+  departmentId: string | null;
+  q: string | null;
+}
+
+export interface WorkdayOptions {
+  /** Departments the viewer may pick (only those with people in scope), A to Z. */
+  departments: Array<{ id: string; name: string }>;
+  /** First month with a started workday in scope, or null when there are none. */
+  firstMonth: MonthKey | null;
+  currentMonth: MonthKey;
+  financialYearStart: MonthKey;
+}
+
+export interface NotRecorded {
+  key: 'idleMinutes' | 'workFromHome' | 'autoCloseConfirmation';
+  label: string;
+  state: Extract<KpiState, 'unavailable'>;
+  reason: string;
+}
+
+/**
+ * Auto-closed workdays are kept apart (design v2): Workday, Meeting and Break
+ * hours, the average workday and the time split count only workdays with no
+ * auto-closed session; the Auto-closed card shows their hours apart.
+ * "Workdays recorded" counts every workday.
+ */
+export interface WorkdayKpis {
+  /** people: people with a workday that is not auto-closed. */
+  workdayHours: { state: KpiState; hours: number | null; people: number };
+  /** share: meeting minutes over workday minutes. */
+  meetingHours: { state: KpiState; hours: number | null; share: Rate };
+  /** Manual breaks and calls. */
+  breakHours: { state: KpiState; hours: number | null; minutesPerWorkday: number | null };
+  /** Person-days with a started session in the dates; sessions = the sessions added up into them. */
+  workdaysRecorded: { state: KpiState; count: number | null; sessions: number | null };
+  /** Over workdays that are not auto-closed. */
+  averageWorkday: {
+    state: KpiState;
+    minutes: number | null;
+    workdays: number | null;
+    /** The six months ending at filters.to; null for a month with no such workday. */
+    lastSix: Array<{ month: MonthKey; minutes: number | null }>;
+  };
+  /** Now: people with a started, not ended session. The split may add up to less than total (a session the live rule cannot name). */
+  activeNow: { state: KpiState; total: number; working: number; inMeeting: number; onBreakOrCall: number; idle: number };
+  /** Person-days in the dates with an auto-closed session; share of workdays recorded; their hours, kept apart. */
+  autoClosed: { state: KpiState; workdays: number | null; share: Rate; hours: number | null };
+  /** Live, any date: each person-day once. endBeforeStart should be 0. */
+  needsReviewNow: { state: KpiState; total: number; openFromEarlierDay: number; over16Hours: number; endBeforeStart: number };
+  notRecorded: NotRecorded[];
+}
+
+export interface WorkdayOverviewCharts {
+  /** hours: workdays that are not auto-closed; autoClosedHours: shown apart. null for a month with no workday of that kind. */
+  hoursByMonth: Array<{ month: MonthKey; hours: number | null; autoClosedHours: number | null; partial: boolean }>;
+  /** Auto-closed workdays left out. Work outside meetings = workday hours - meeting hours; the three never overlap. */
+  timeSplit: Array<{ month: MonthKey; workOutsideMeetings: number | null; meetings: number | null; breaksAndCalls: number | null; partial: boolean }>;
+  /** Auto-closed left out. Departments with fewer than MIN_GROUP_SIZE people in scope are grouped as "Other departments". */
+  hoursByDepartment: Array<{ department: string; hours: number; people: number; workdays: number; averageWorkdayMinutes: number | null }>;
+  /** Monday first, by the company date of the workday; auto-closed left out. */
+  averageByWeekday: Array<{ weekday: string; workdays: number; averageMinutes: number | null }>;
+  /** Every workday of the month: ended by the person, auto-closed, or still open. */
+  endedByMonth: Array<{ month: MonthKey; endedByPerson: number; autoClosed: number; stillOpen: number; partial: boolean }>;
+  /** Every workday recorded. */
+  startTimes: Array<{ bucket: string; workdays: number }>;
+}
+
+export type NeedsReviewKind = 'openFromEarlierDay' | 'over16Hours' | 'endBeforeStart';
+
+/** One workday the app marks for review, live (any date). */
+export interface NeedsReviewRow {
+  kind: NeedsReviewKind;
+  userId: string;
+  person: string;
+  department: string | null;
+  /** The company date, yyyy-MM-dd. */
+  day: string;
+  /** First start of work that day (endBeforeStart: the start of the bad session), ISO. */
+  startedAt: string;
+  /** endBeforeStart: the end that is before the start, ISO. */
+  endedAt: string | null;
+  /** Work minutes recorded for the day (live for an open day). */
+  minutes: number;
+}
+
+/** One auto-closed workday in the dates. */
+export interface AutoClosedRow {
+  userId: string;
+  person: string;
+  department: string | null;
+  day: string;
+  how: AutoCloseHow;
+  /** When the system ended it (the last auto-closed session's end), ISO. */
+  closedAt: string | null;
+  /** Work minutes recorded for the day. */
+  minutes: number;
+}
+
+/** WorkdayLiveState, or NO_WORKDAY_TODAY. null for a person who has left. */
+export type WorkdayNow = WorkdayLiveState | 'NO_WORKDAY_TODAY';
+
+export interface WorkdayPersonRow {
+  userId: string;
+  name: string;
+  department: string | null;
+  isTeamLead: boolean;
+  /** null (shown "—") for everything below when the person has no workday in the dates. */
+  workdays: number | null;
+  /** Workday, meeting and break hours and the average leave out auto-closed workdays (as the cards do). */
+  hours: number | null;
+  averageWorkdayMinutes: number | null;
+  meetingHours: number | null;
+  breakHours: number | null;
+  autoClosed: number | null;
+  now: WorkdayNow | null;
+  /** Why the person is on the Needs attention list; empty when not. */
+  reasons: string[];
+}
+
+export interface WorkdayOverviewData {
+  view: 'overview';
+  kpis: WorkdayKpis;
+  charts: WorkdayOverviewCharts;
+}
+export interface WorkdayAttentionData {
+  view: 'attention';
+  kpis: WorkdayKpis;
+  /** Live, any date: open from an earlier day first, then over 16 hours, then end before start; newest day first. */
+  needsReview: NeedsReviewRow[];
+  /** In the dates, newest first. */
+  autoClosed: AutoClosedRow[];
+}
+export interface WorkdayPeopleData {
+  view: 'people';
+  kpis: WorkdayKpis;
+  rows: WorkdayPersonRow[];
+}
+
+export type WorkdayViewData = WorkdayOverviewData | WorkdayAttentionData | WorkdayPeopleData;
