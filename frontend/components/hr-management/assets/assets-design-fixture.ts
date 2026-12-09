@@ -1,6 +1,6 @@
 // DEV ONLY. The Assets tab fed with the design's own sample data (generated from
 // docs/design/hr-management/hr-assets.html by running its sample-data code), to compare
-// the page with the design. Names and items are the design's invented sample.
+// the page with the design. Names and rental vendors are synthetic (swapped from the design sample); items are the design's.
 import type { AssetsFixture } from './assets-tab';
 
 export const ASSETS_DESIGN_FIXTURE = {
@@ -92,18 +92,18 @@ export const ASSETS_DESIGN_FIXTURE = {
    "spare": 56,
    "joinersNext30": 1,
    "needsAttention": {
-    "count": 18,
+    "count": 27,
     "inRepair": 5,
     "withLeavers": 8,
     "unclear": 5,
     "longRepairs": 2,
-    "damaged": null,
-    "missing": null,
+    "damaged": 6,
+    "missing": 6,
     "alert": true
    },
    "healthRate": {
-    "pct": 90.7,
-    "healthy": 176,
+    "pct": 86.1,
+    "healthy": 167,
     "total": 194
    },
    "unassigned90": 52,
@@ -201,14 +201,14 @@ export const ASSETS_DESIGN_FIXTURE = {
    "leavers": [
     {
      "id": "l0",
-     "name": "Alok P.",
+     "name": "Pia T.",
      "department": "Corporate Training",
      "leavesOn": "2026-12-02",
      "items": 2
     },
     {
      "id": "l1",
-     "name": "Rohan D.",
+     "name": "Milo T.",
      "department": "Sales Delivery",
      "leavesOn": "2026-12-21",
      "items": 3
@@ -224,7 +224,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "spare": 4,
     "reserved": 0,
     "inRepair": 5,
-    "withLeavers": 4
+    "withLeavers": 4,
+    "damaged": 2,
+    "missing": 0
    },
    {
     "id": "type-Desktop PC",
@@ -234,7 +236,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "spare": 1,
     "reserved": 0,
     "inRepair": 0,
-    "withLeavers": 0
+    "withLeavers": 0,
+    "damaged": 0,
+    "missing": 0
    },
    {
     "id": "type-Monitor",
@@ -244,7 +248,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "spare": 4,
     "reserved": 0,
     "inRepair": 0,
-    "withLeavers": 2
+    "withLeavers": 2,
+    "damaged": 1,
+    "missing": 0
    },
    {
     "id": "type-Keyboard",
@@ -254,7 +260,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "spare": 8,
     "reserved": 0,
     "inRepair": 0,
-    "withLeavers": 0
+    "withLeavers": 0,
+    "damaged": 0,
+    "missing": 1
    },
    {
     "id": "type-Mouse",
@@ -264,7 +272,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "spare": 8,
     "reserved": 0,
     "inRepair": 0,
-    "withLeavers": 0
+    "withLeavers": 0,
+    "damaged": 1,
+    "missing": 2
    },
    {
     "id": "type-Headset",
@@ -274,7 +284,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "spare": 6,
     "reserved": 0,
     "inRepair": 0,
-    "withLeavers": 0
+    "withLeavers": 0,
+    "damaged": 1,
+    "missing": 1
    },
    {
     "id": "type-Cables",
@@ -284,7 +296,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "spare": 14,
     "reserved": 0,
     "inRepair": 0,
-    "withLeavers": 0
+    "withLeavers": 0,
+    "damaged": 0,
+    "missing": 0
    },
    {
     "id": "type-Charger",
@@ -294,7 +308,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "spare": 4,
     "reserved": 0,
     "inRepair": 0,
-    "withLeavers": 0
+    "withLeavers": 0,
+    "damaged": 0,
+    "missing": 1
    },
    {
     "id": "type-Mobile",
@@ -304,7 +320,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "spare": 2,
     "reserved": 0,
     "inRepair": 0,
-    "withLeavers": 1
+    "withLeavers": 1,
+    "damaged": 1,
+    "missing": 0
    },
    {
     "id": "type-SIM",
@@ -314,7 +332,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "spare": 5,
     "reserved": 0,
     "inRepair": 0,
-    "withLeavers": 1
+    "withLeavers": 1,
+    "damaged": 0,
+    "missing": 1
    }
   ],
   "byDepartment": [
@@ -358,8 +378,8 @@ export const ASSETS_DESIGN_FIXTURE = {
   "topHolders": [
    {
     "person": {
-     "id": "Aarav S.",
-     "name": "Aarav S.",
+     "id": "Alda T.",
+     "name": "Alda T.",
      "department": "Corporate Training"
     },
     "items": 6,
@@ -374,8 +394,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Divya G.",
-     "name": "Divya G.",
+     "id": "Kaia T.",
+     "name": "Kaia T.",
      "department": "Corporate Training"
     },
     "items": 5,
@@ -389,8 +409,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Isha V.",
-     "name": "Isha V.",
+     "id": "Nilo T.",
+     "name": "Nilo T.",
      "department": "Sales Delivery"
     },
     "items": 5,
@@ -404,8 +424,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Pooja D.",
-     "name": "Pooja D.",
+     "id": "Zeno T.",
+     "name": "Zeno T.",
      "department": "Platform"
     },
     "items": 5,
@@ -419,8 +439,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Riya G.",
-     "name": "Riya G.",
+     "id": "Edda T.",
+     "name": "Edda T.",
      "department": "Corporate Training"
     },
     "items": 5,
@@ -434,8 +454,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Salman Q.",
-     "name": "Salman Q.",
+     "id": "Hugo T.",
+     "name": "Hugo T.",
      "department": "Sales Delivery"
     },
     "items": 5,
@@ -449,8 +469,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Vikram R.",
-     "name": "Vikram R.",
+     "id": "Lark T.",
+     "name": "Lark T.",
      "department": "Corporate Training"
     },
     "items": 5,
@@ -464,8 +484,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Aditi R.",
-     "name": "Aditi R.",
+     "id": "Brin T.",
+     "name": "Brin T.",
      "department": "Corporate Training"
     },
     "items": 4,
@@ -478,8 +498,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Arjun N.",
-     "name": "Arjun N.",
+     "id": "Elio T.",
+     "name": "Elio T.",
      "department": "Sales Delivery"
     },
     "items": 4,
@@ -492,8 +512,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Asha M.",
-     "name": "Asha M.",
+     "id": "Fenna T.",
+     "name": "Fenna T.",
      "department": "Sales Delivery"
     },
     "items": 4,
@@ -506,8 +526,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Bhavna J.",
-     "name": "Bhavna J.",
+     "id": "Galen T.",
+     "name": "Galen T.",
      "department": "Sales Delivery"
     },
     "items": 4,
@@ -520,8 +540,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Karan S.",
-     "name": "Karan S.",
+     "id": "Quin T.",
+     "name": "Quin T.",
      "department": "Platform"
     },
     "items": 4,
@@ -592,25 +612,38 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Mouse",
     "reason": "UNCLEAR",
     "holder": {
-     "id": "Aarav S.",
-     "name": "Aarav S.",
+     "id": "Alda T.",
+     "name": "Alda T.",
      "department": "Corporate Training"
     },
     "since": "2026-05-27",
     "days": null
    },
    {
+    "assetId": "as8",
+    "code": "TE-LAP-003",
+    "type": "Laptop",
+    "reason": "DAMAGED",
+    "holder": {
+     "id": "Cael T.",
+     "name": "Cael T.",
+     "department": "Corporate Training"
+    },
+    "since": "2026-06-12",
+    "days": 171
+   },
+   {
     "assetId": "as11",
     "code": "TE-MS-002",
     "type": "Mouse",
-    "reason": "UNCLEAR",
+    "reason": "MISSING",
     "holder": {
-     "id": "Ananya K.",
-     "name": "Ananya K.",
+     "id": "Dara T.",
+     "name": "Dara T.",
      "department": "Corporate Training"
     },
-    "since": "2026-07-13",
-    "days": null
+    "since": "2026-10-21",
+    "days": 40
    },
    {
     "assetId": "as12",
@@ -618,12 +651,64 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Laptop",
     "reason": "IN_REPAIR",
     "holder": {
-     "id": "Arjun N.",
-     "name": "Arjun N.",
+     "id": "Elio T.",
+     "name": "Elio T.",
      "department": "Sales Delivery"
     },
     "since": "2025-11-22",
-    "days": 17
+    "days": 373
+   },
+   {
+    "assetId": "as14",
+    "code": "TE-SIM-002",
+    "type": "SIM",
+    "reason": "MISSING",
+    "holder": {
+     "id": "Elio T.",
+     "name": "Elio T.",
+     "department": "Sales Delivery"
+    },
+    "since": "2026-09-15",
+    "days": 76
+   },
+   {
+    "assetId": "as19",
+    "code": "TE-HS-002",
+    "type": "Headset",
+    "reason": "MISSING",
+    "holder": {
+     "id": "Fenna T.",
+     "name": "Fenna T.",
+     "department": "Sales Delivery"
+    },
+    "since": "2026-10-03",
+    "days": 58
+   },
+   {
+    "assetId": "as23",
+    "code": "TE-MS-003",
+    "type": "Mouse",
+    "reason": "MISSING",
+    "holder": {
+     "id": "Galen T.",
+     "name": "Galen T.",
+     "department": "Sales Delivery"
+    },
+    "since": "2026-10-12",
+    "days": 49
+   },
+   {
+    "assetId": "as25",
+    "code": "TE-CH-003",
+    "type": "Charger",
+    "reason": "MISSING",
+    "holder": {
+     "id": "Hale T.",
+     "name": "Hale T.",
+     "department": "Platform"
+    },
+    "since": "2026-09-24",
+    "days": 67
    },
    {
     "assetId": "as26",
@@ -631,12 +716,51 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Laptop",
     "reason": "IN_REPAIR",
     "holder": {
-     "id": "Deepa S.",
-     "name": "Deepa S.",
+     "id": "Ines T.",
+     "name": "Ines T.",
      "department": "Leadership"
     },
     "since": "2025-12-15",
-    "days": 6
+    "days": 350
+   },
+   {
+    "assetId": "as28",
+    "code": "TE-LAP-010",
+    "type": "Laptop",
+    "reason": "DAMAGED",
+    "holder": {
+     "id": "Joss T.",
+     "name": "Joss T.",
+     "department": "Corporate Training"
+    },
+    "since": "2026-07-25",
+    "days": 128
+   },
+   {
+    "assetId": "as32",
+    "code": "TE-MON-004",
+    "type": "Monitor",
+    "reason": "DAMAGED",
+    "holder": {
+     "id": "Kaia T.",
+     "name": "Kaia T.",
+     "department": "Corporate Training"
+    },
+    "since": "2026-03-05",
+    "days": 270
+   },
+   {
+    "assetId": "as33",
+    "code": "TE-MOB-005",
+    "type": "Mobile",
+    "reason": "DAMAGED",
+    "holder": {
+     "id": "Kaia T.",
+     "name": "Kaia T.",
+     "department": "Corporate Training"
+    },
+    "since": "2026-04-16",
+    "days": 228
    },
    {
     "assetId": "as40",
@@ -644,12 +768,25 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Laptop",
     "reason": "UNCLEAR",
     "holder": {
-     "id": "Isha V.",
-     "name": "Isha V.",
+     "id": "Nilo T.",
+     "name": "Nilo T.",
      "department": "Sales Delivery"
     },
     "since": "2026-05-25",
     "days": null
+   },
+   {
+    "assetId": "as51",
+    "code": "TE-MS-006",
+    "type": "Mouse",
+    "reason": "DAMAGED",
+    "holder": {
+     "id": "Pell T.",
+     "name": "Pell T.",
+     "department": "Sales Delivery"
+    },
+    "since": "2026-04-03",
+    "days": 241
    },
    {
     "assetId": "as55",
@@ -657,8 +794,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Keyboard",
     "reason": "UNCLEAR",
     "holder": {
-     "id": "Karan S.",
-     "name": "Karan S.",
+     "id": "Quin T.",
+     "name": "Quin T.",
      "department": "Platform"
     },
     "since": "2026-05-15",
@@ -670,12 +807,12 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Laptop",
     "reason": "IN_REPAIR",
     "holder": {
-     "id": "Manish R.",
-     "name": "Manish R.",
+     "id": "Tova T.",
+     "name": "Tova T.",
      "department": "Corporate Training"
     },
     "since": "2026-02-02",
-    "days": 4
+    "days": 301
    },
    {
     "assetId": "as95",
@@ -683,12 +820,12 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Laptop",
     "reason": "IN_REPAIR",
     "holder": {
-     "id": "Riya G.",
-     "name": "Riya G.",
+     "id": "Edda T.",
+     "name": "Edda T.",
      "department": "Corporate Training"
     },
     "since": "2025-10-12",
-    "days": 2
+    "days": 414
    },
    {
     "assetId": "as112",
@@ -696,12 +833,12 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Laptop",
     "reason": "IN_REPAIR",
     "holder": {
-     "id": "Sneha L.",
-     "name": "Sneha L.",
+     "id": "Ivo T.",
+     "name": "Ivo T.",
      "department": "Platform"
     },
     "since": "2025-11-11",
-    "days": 21
+    "days": 384
    },
    {
     "assetId": "as131",
@@ -709,12 +846,12 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Laptop",
     "reason": "WITH_LEAVER",
     "holder": {
-     "id": "Rohan D.",
-     "name": "Rohan D.",
+     "id": "Milo T.",
+     "name": "Milo T.",
      "department": "Sales Delivery"
     },
     "since": "2025-12-27",
-    "days": 38
+    "days": 338
    },
    {
     "assetId": "as132",
@@ -722,12 +859,12 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Mobile",
     "reason": "WITH_LEAVER",
     "holder": {
-     "id": "Rohan D.",
-     "name": "Rohan D.",
+     "id": "Milo T.",
+     "name": "Milo T.",
      "department": "Sales Delivery"
     },
     "since": "2026-04-06",
-    "days": 38
+    "days": 238
    },
    {
     "assetId": "as133",
@@ -735,12 +872,12 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "SIM",
     "reason": "WITH_LEAVER",
     "holder": {
-     "id": "Rohan D.",
-     "name": "Rohan D.",
+     "id": "Milo T.",
+     "name": "Milo T.",
      "department": "Sales Delivery"
     },
     "since": "2026-04-06",
-    "days": 38
+    "days": 238
    },
    {
     "assetId": "as134",
@@ -748,12 +885,12 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Laptop",
     "reason": "WITH_LEAVER",
     "holder": {
-     "id": "Shreya M.",
-     "name": "Shreya M.",
+     "id": "Nova T.",
+     "name": "Nova T.",
      "department": "Corporate Training"
     },
     "since": "2026-01-13",
-    "days": 21
+    "days": 321
    },
    {
     "assetId": "as135",
@@ -761,12 +898,12 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Monitor",
     "reason": "WITH_LEAVER",
     "holder": {
-     "id": "Shreya M.",
-     "name": "Shreya M.",
+     "id": "Nova T.",
+     "name": "Nova T.",
      "department": "Corporate Training"
     },
     "since": "2026-04-23",
-    "days": 21
+    "days": 221
    },
    {
     "assetId": "as136",
@@ -774,12 +911,12 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Laptop",
     "reason": "WITH_LEAVER",
     "holder": {
-     "id": "Nitin G.",
-     "name": "Nitin G.",
+     "id": "Odo T.",
+     "name": "Odo T.",
      "department": "Platform"
     },
     "since": "2026-01-25",
-    "days": 9
+    "days": 309
    },
    {
     "assetId": "as137",
@@ -787,12 +924,12 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Laptop",
     "reason": "WITH_LEAVER",
     "holder": {
-     "id": "Alok P.",
-     "name": "Alok P.",
+     "id": "Pia T.",
+     "name": "Pia T.",
      "department": "Corporate Training"
     },
     "since": "2025-12-13",
-    "days": 52
+    "days": 352
    },
    {
     "assetId": "as138",
@@ -800,12 +937,21 @@ export const ASSETS_DESIGN_FIXTURE = {
     "type": "Monitor",
     "reason": "WITH_LEAVER",
     "holder": {
-     "id": "Alok P.",
-     "name": "Alok P.",
+     "id": "Pia T.",
+     "name": "Pia T.",
      "department": "Corporate Training"
     },
     "since": "2026-03-23",
-    "days": 52
+    "days": 252
+   },
+   {
+    "assetId": "as148",
+    "code": "TE-KB-003",
+    "type": "Keyboard",
+    "reason": "MISSING",
+    "holder": null,
+    "since": "2026-09-06",
+    "days": 85
    }
   ],
   "repairsByMonth": [
@@ -1310,22 +1456,22 @@ export const ASSETS_DESIGN_FIXTURE = {
      "rented": 0
     },
     {
-     "vendor": "VRN Rentals",
+     "vendor": "Example Rentals",
      "bought": 0,
      "rented": 7
     },
     {
-     "vendor": "Local reseller (Pune)",
+     "vendor": "Local reseller (City)",
      "bought": 7,
      "rented": 0
     },
     {
-     "vendor": "DAD Rentals",
+     "vendor": "Sample Rentals",
      "bought": 0,
      "rented": 3
     },
     {
-     "vendor": "Apple reseller (Pune)",
+     "vendor": "Apple reseller (City)",
      "bought": 1,
      "rented": 0
     }
@@ -1333,13 +1479,13 @@ export const ASSETS_DESIGN_FIXTURE = {
   },
   "handledByAdmin": [
    {
-    "actor": "Sneha L.",
+    "actor": "Ivo T.",
     "given": 26,
     "taken": 21,
     "repairs": 14
    },
    {
-    "actor": "Ravi K.",
+    "actor": "Demi T.",
     "given": 20,
     "taken": 12,
     "repairs": 4
@@ -1418,8 +1564,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Aarav S.",
-     "name": "Aarav S.",
+     "id": "Alda T.",
+     "name": "Alda T.",
      "department": "Corporate Training"
     },
     "since": "2026-01-13",
@@ -1439,7 +1585,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2028-12-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as1",
@@ -1450,15 +1598,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": null,
     "serial": "MON2VQTV",
     "ownership": "RENTED",
-    "vendor": "VRN Rentals",
+    "vendor": "Example Rentals",
     "acquiredOn": "2025-09-01",
     "cost": null,
     "rent": 650,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Aarav S.",
-     "name": "Aarav S.",
+     "id": "Alda T.",
+     "name": "Alda T.",
      "department": "Corporate Training"
     },
     "since": "2025-12-08",
@@ -1474,7 +1622,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-09-01",
     "condition": "GOOD",
-    "entityName": null
+    "entityName": null,
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as2",
@@ -1492,8 +1642,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Aarav S.",
-     "name": "Aarav S.",
+     "id": "Alda T.",
+     "name": "Alda T.",
      "department": "Corporate Training"
     },
     "since": "2026-08-31",
@@ -1509,7 +1659,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-08-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as3",
@@ -1527,8 +1679,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Aarav S.",
-     "name": "Aarav S.",
+     "id": "Alda T.",
+     "name": "Alda T.",
      "department": "Corporate Training"
     },
     "since": "2026-09-20",
@@ -1544,7 +1696,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-08-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as4",
@@ -1562,8 +1716,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Aarav S.",
-     "name": "Aarav S.",
+     "id": "Alda T.",
+     "name": "Alda T.",
      "department": "Corporate Training"
     },
     "since": "2026-05-27",
@@ -1579,7 +1733,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-11-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as5",
@@ -1590,15 +1746,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": "i7 7th gen · 32 GB · 512 GB SSD",
     "serial": "LAPV2Q4",
     "ownership": "RENTED",
-    "vendor": "DAD Rentals",
+    "vendor": "Sample Rentals",
     "acquiredOn": "2026-03-01",
     "cost": null,
     "rent": 2500,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Aditi R.",
-     "name": "Aditi R.",
+     "id": "Brin T.",
+     "name": "Brin T.",
      "department": "Corporate Training"
     },
     "since": "2025-09-21",
@@ -1618,7 +1774,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2029-03-01",
     "condition": "GOOD",
-    "entityName": null
+    "entityName": null,
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as6",
@@ -1636,8 +1794,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Aditi R.",
-     "name": "Aditi R.",
+     "id": "Brin T.",
+     "name": "Brin T.",
      "department": "Corporate Training"
     },
     "since": "2026-09-12",
@@ -1653,7 +1811,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2024-08-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as7",
@@ -1671,15 +1831,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Aditi R.",
-     "name": "Aditi R.",
+     "id": "Brin T.",
+     "name": "Brin T.",
      "department": "Corporate Training"
     },
     "since": "2025-12-05",
     "allocationId": "al7",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -1688,7 +1848,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2025-01-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as8",
@@ -1706,15 +1868,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Akash P.",
-     "name": "Akash P.",
+     "id": "Cael T.",
+     "name": "Cael T.",
      "department": "Corporate Training"
     },
     "since": "2026-06-12",
     "allocationId": "al8",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": true,
@@ -1726,8 +1888,10 @@ export const ASSETS_DESIGN_FIXTURE = {
      "storageGb": "512"
     },
     "warrantyEndsOn": "2028-08-01",
-    "condition": "GOOD",
-    "entityName": "Company"
+    "condition": "DAMAGED",
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as9",
@@ -1745,8 +1909,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Akash P.",
-     "name": "Akash P.",
+     "id": "Cael T.",
+     "name": "Cael T.",
      "department": "Corporate Training"
     },
     "since": "2026-10-23",
@@ -1762,7 +1926,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-07-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as10",
@@ -1780,8 +1946,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Ananya K.",
-     "name": "Ananya K.",
+     "id": "Dara T.",
+     "name": "Dara T.",
      "department": "Corporate Training"
     },
     "since": "2026-04-26",
@@ -1800,7 +1966,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2026-01-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as11",
@@ -1818,8 +1986,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Ananya K.",
-     "name": "Ananya K.",
+     "id": "Dara T.",
+     "name": "Dara T.",
      "department": "Corporate Training"
     },
     "since": "2026-07-13",
@@ -1835,7 +2003,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-06-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": "2026-10-21",
+    "lastSeenNote": "Not found at the last check"
    },
    {
     "id": "as12",
@@ -1853,8 +2023,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "IN_REPAIR",
     "state": "IN_REPAIR",
     "holder": {
-     "id": "Arjun N.",
-     "name": "Arjun N.",
+     "id": "Elio T.",
+     "name": "Elio T.",
      "department": "Sales Delivery"
     },
     "since": "2025-11-22",
@@ -1873,8 +2043,10 @@ export const ASSETS_DESIGN_FIXTURE = {
      "storageGb": "512"
     },
     "warrantyEndsOn": "2026-04-01",
-    "condition": "DAMAGED",
-    "entityName": "Company"
+    "condition": "GOOD",
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as13",
@@ -1892,8 +2064,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Arjun N.",
-     "name": "Arjun N.",
+     "id": "Elio T.",
+     "name": "Elio T.",
      "department": "Sales Delivery"
     },
     "since": "2025-11-07",
@@ -1909,7 +2081,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-10-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as14",
@@ -1927,15 +2101,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Arjun N.",
-     "name": "Arjun N.",
+     "id": "Elio T.",
+     "name": "Elio T.",
      "department": "Sales Delivery"
     },
     "since": "2026-07-10",
     "allocationId": "al14",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -1944,7 +2118,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": null,
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": "2026-09-15",
+    "lastSeenNote": "Not found at the last check"
    },
    {
     "id": "as15",
@@ -1962,8 +2138,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Arjun N.",
-     "name": "Arjun N.",
+     "id": "Elio T.",
+     "name": "Elio T.",
      "department": "Sales Delivery"
     },
     "since": "2026-05-31",
@@ -1979,7 +2155,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2024-12-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as16",
@@ -1997,8 +2175,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Asha M.",
-     "name": "Asha M.",
+     "id": "Fenna T.",
+     "name": "Fenna T.",
      "department": "Sales Delivery"
     },
     "since": "2025-05-21",
@@ -2018,7 +2196,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2025-08-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as17",
@@ -2036,8 +2216,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Asha M.",
-     "name": "Asha M.",
+     "id": "Fenna T.",
+     "name": "Fenna T.",
      "department": "Sales Delivery"
     },
     "since": "2026-02-23",
@@ -2053,7 +2233,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-07-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as18",
@@ -2071,8 +2253,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Asha M.",
-     "name": "Asha M.",
+     "id": "Fenna T.",
+     "name": "Fenna T.",
      "department": "Sales Delivery"
     },
     "since": "2026-09-17",
@@ -2088,7 +2270,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2024-07-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as19",
@@ -2106,15 +2290,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Asha M.",
-     "name": "Asha M.",
+     "id": "Fenna T.",
+     "name": "Fenna T.",
      "department": "Sales Delivery"
     },
     "since": "2026-01-10",
     "allocationId": "al19",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -2122,8 +2306,10 @@ export const ASSETS_DESIGN_FIXTURE = {
     "model": "Evolve 20",
     "specs": null,
     "warrantyEndsOn": "2024-10-01",
-    "condition": "FAIR",
-    "entityName": "Company"
+    "condition": "DAMAGED",
+    "entityName": "Company",
+    "missingSince": "2026-10-03",
+    "lastSeenNote": "Not found at the last check"
    },
    {
     "id": "as20",
@@ -2141,8 +2327,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Bhavna J.",
-     "name": "Bhavna J.",
+     "id": "Galen T.",
+     "name": "Galen T.",
      "department": "Sales Delivery"
     },
     "since": "2025-10-04",
@@ -2162,7 +2348,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2024-12-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as21",
@@ -2180,8 +2368,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Bhavna J.",
-     "name": "Bhavna J.",
+     "id": "Galen T.",
+     "name": "Galen T.",
      "department": "Sales Delivery"
     },
     "since": "2026-11-08",
@@ -2197,7 +2385,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2024-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as22",
@@ -2215,8 +2405,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Bhavna J.",
-     "name": "Bhavna J.",
+     "id": "Galen T.",
+     "name": "Galen T.",
      "department": "Sales Delivery"
     },
     "since": "2026-04-26",
@@ -2232,7 +2422,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as23",
@@ -2250,15 +2442,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Bhavna J.",
-     "name": "Bhavna J.",
+     "id": "Galen T.",
+     "name": "Galen T.",
      "department": "Sales Delivery"
     },
     "since": "2026-10-07",
     "allocationId": "al23",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -2267,7 +2459,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2025-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": "2026-10-12",
+    "lastSeenNote": "Not found at the last check"
    },
    {
     "id": "as24",
@@ -2285,8 +2479,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Chirag D.",
-     "name": "Chirag D.",
+     "id": "Hale T.",
+     "name": "Hale T.",
      "department": "Platform"
     },
     "since": "2026-04-03",
@@ -2306,7 +2500,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2028-05-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as25",
@@ -2324,15 +2520,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Chirag D.",
-     "name": "Chirag D.",
+     "id": "Hale T.",
+     "name": "Hale T.",
      "department": "Platform"
     },
     "since": "2026-10-21",
     "allocationId": "al25",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -2341,7 +2537,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-06-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": "2026-09-24",
+    "lastSeenNote": "Not found at the last check"
    },
    {
     "id": "as26",
@@ -2359,8 +2557,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "IN_REPAIR",
     "state": "IN_REPAIR",
     "holder": {
-     "id": "Deepa S.",
-     "name": "Deepa S.",
+     "id": "Ines T.",
+     "name": "Ines T.",
      "department": "Leadership"
     },
     "since": "2025-12-15",
@@ -2378,8 +2576,10 @@ export const ASSETS_DESIGN_FIXTURE = {
      "ramGb": "8"
     },
     "warrantyEndsOn": "2025-03-01",
-    "condition": "DAMAGED",
-    "entityName": "Company"
+    "condition": "GOOD",
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as27",
@@ -2390,15 +2590,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": null,
     "serial": "MON3NRTO",
     "ownership": "RENTED",
-    "vendor": "VRN Rentals",
+    "vendor": "Example Rentals",
     "acquiredOn": "2026-02-01",
     "cost": null,
     "rent": 650,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Deepa S.",
-     "name": "Deepa S.",
+     "id": "Ines T.",
+     "name": "Ines T.",
      "department": "Leadership"
     },
     "since": "2026-11-09",
@@ -2414,7 +2614,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-02-01",
     "condition": null,
-    "entityName": null
+    "entityName": null,
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as28",
@@ -2432,15 +2634,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Dev T.",
-     "name": "Dev T.",
+     "id": "Joss T.",
+     "name": "Joss T.",
      "department": "Corporate Training"
     },
     "since": "2026-07-25",
     "allocationId": "al28",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": true,
@@ -2452,8 +2654,10 @@ export const ASSETS_DESIGN_FIXTURE = {
      "storageGb": "256"
     },
     "warrantyEndsOn": "2027-07-01",
-    "condition": "GOOD",
-    "entityName": "Company"
+    "condition": "DAMAGED",
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as29",
@@ -2471,8 +2675,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Dev T.",
-     "name": "Dev T.",
+     "id": "Joss T.",
+     "name": "Joss T.",
      "department": "Corporate Training"
     },
     "since": "2026-10-01",
@@ -2488,7 +2692,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-05-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as30",
@@ -2506,8 +2712,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Dev T.",
-     "name": "Dev T.",
+     "id": "Joss T.",
+     "name": "Joss T.",
      "department": "Corporate Training"
     },
     "since": "2025-11-22",
@@ -2523,7 +2729,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as31",
@@ -2534,15 +2742,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": "i5 12th gen · 16 GB · 512 GB SSD",
     "serial": "LAP3YLQB",
     "ownership": "OWNED",
-    "vendor": "Local reseller (Pune)",
+    "vendor": "Local reseller (City)",
     "acquiredOn": "2025-09-01",
     "cost": 65000,
     "rent": null,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Divya G.",
-     "name": "Divya G.",
+     "id": "Kaia T.",
+     "name": "Kaia T.",
      "department": "Corporate Training"
     },
     "since": "2026-04-09",
@@ -2562,7 +2770,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2028-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as32",
@@ -2580,15 +2790,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Divya G.",
-     "name": "Divya G.",
+     "id": "Kaia T.",
+     "name": "Kaia T.",
      "department": "Corporate Training"
     },
     "since": "2026-03-05",
     "allocationId": "al32",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -2596,8 +2806,10 @@ export const ASSETS_DESIGN_FIXTURE = {
     "model": "P2422H 24\"",
     "specs": null,
     "warrantyEndsOn": "2028-03-01",
-    "condition": "GOOD",
-    "entityName": "Company"
+    "condition": "DAMAGED",
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as33",
@@ -2615,15 +2827,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Divya G.",
-     "name": "Divya G.",
+     "id": "Kaia T.",
+     "name": "Kaia T.",
      "department": "Corporate Training"
     },
     "since": "2026-04-16",
     "allocationId": "al33",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -2631,8 +2843,10 @@ export const ASSETS_DESIGN_FIXTURE = {
     "model": "A14",
     "specs": null,
     "warrantyEndsOn": null,
-    "condition": "GOOD",
-    "entityName": "Company"
+    "condition": "DAMAGED",
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as34",
@@ -2650,8 +2864,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Divya G.",
-     "name": "Divya G.",
+     "id": "Kaia T.",
+     "name": "Kaia T.",
      "department": "Corporate Training"
     },
     "since": "2026-09-15",
@@ -2667,7 +2881,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-01-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as35",
@@ -2685,8 +2901,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Divya G.",
-     "name": "Divya G.",
+     "id": "Kaia T.",
+     "name": "Kaia T.",
      "department": "Corporate Training"
     },
     "since": "2025-11-04",
@@ -2702,7 +2918,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2024-12-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as36",
@@ -2720,8 +2938,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Farhan A.",
-     "name": "Farhan A.",
+     "id": "Lio T.",
+     "name": "Lio T.",
      "department": "Corporate Training"
     },
     "since": "2026-09-22",
@@ -2741,7 +2959,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2025-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as37",
@@ -2759,8 +2979,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Gaurav L.",
-     "name": "Gaurav L.",
+     "id": "Mira T.",
+     "name": "Mira T.",
      "department": "Corporate Training"
     },
     "since": "2026-03-08",
@@ -2780,7 +3000,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2028-08-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as38",
@@ -2791,15 +3013,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": null,
     "serial": "MON4V96G",
     "ownership": "RENTED",
-    "vendor": "VRN Rentals",
+    "vendor": "Example Rentals",
     "acquiredOn": "2026-01-01",
     "cost": null,
     "rent": 650,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Gaurav L.",
-     "name": "Gaurav L.",
+     "id": "Mira T.",
+     "name": "Mira T.",
      "department": "Corporate Training"
     },
     "since": "2026-03-23",
@@ -2815,7 +3037,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-01-01",
     "condition": "GOOD",
-    "entityName": null
+    "entityName": null,
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as39",
@@ -2833,8 +3057,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Gaurav L.",
-     "name": "Gaurav L.",
+     "id": "Mira T.",
+     "name": "Mira T.",
      "department": "Corporate Training"
     },
     "since": "2026-06-24",
@@ -2850,7 +3074,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-05-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as40",
@@ -2868,8 +3094,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Isha V.",
-     "name": "Isha V.",
+     "id": "Nilo T.",
+     "name": "Nilo T.",
      "department": "Sales Delivery"
     },
     "since": "2026-05-25",
@@ -2889,7 +3115,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2025-01-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as41",
@@ -2907,8 +3135,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Isha V.",
-     "name": "Isha V.",
+     "id": "Nilo T.",
+     "name": "Nilo T.",
      "department": "Sales Delivery"
     },
     "since": "2026-09-07",
@@ -2924,7 +3152,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-07-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as42",
@@ -2942,8 +3172,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Isha V.",
-     "name": "Isha V.",
+     "id": "Nilo T.",
+     "name": "Nilo T.",
      "department": "Sales Delivery"
     },
     "since": "2026-01-01",
@@ -2959,7 +3189,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-02-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as43",
@@ -2977,15 +3209,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Isha V.",
-     "name": "Isha V.",
+     "id": "Nilo T.",
+     "name": "Nilo T.",
      "department": "Sales Delivery"
     },
     "since": "2026-02-13",
     "allocationId": "al43",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -2994,7 +3226,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-11-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as44",
@@ -3012,8 +3246,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Isha V.",
-     "name": "Isha V.",
+     "id": "Nilo T.",
+     "name": "Nilo T.",
      "department": "Sales Delivery"
     },
     "since": "2025-11-06",
@@ -3029,7 +3263,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-08-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as45",
@@ -3047,8 +3283,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Jatin B.",
-     "name": "Jatin B.",
+     "id": "Orla T.",
+     "name": "Orla T.",
      "department": "Sales Delivery"
     },
     "since": "2025-10-24",
@@ -3068,7 +3304,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2027-11-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as46",
@@ -3086,8 +3324,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Jatin B.",
-     "name": "Jatin B.",
+     "id": "Orla T.",
+     "name": "Orla T.",
      "department": "Sales Delivery"
     },
     "since": "2025-11-16",
@@ -3103,7 +3341,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2024-11-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as47",
@@ -3121,15 +3361,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Jatin B.",
-     "name": "Jatin B.",
+     "id": "Orla T.",
+     "name": "Orla T.",
      "department": "Sales Delivery"
     },
     "since": "2025-10-20",
     "allocationId": "al47",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -3138,7 +3378,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-12-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as48",
@@ -3149,22 +3391,22 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": "i7 8th gen · 16 GB · 512 GB SSD",
     "serial": "LAP3Y3I3",
     "ownership": "OWNED",
-    "vendor": "Local reseller (Pune)",
+    "vendor": "Local reseller (City)",
     "acquiredOn": "2022-06-01",
     "cost": 75200,
     "rent": null,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Kavya N.",
-     "name": "Kavya N.",
+     "id": "Pell T.",
+     "name": "Pell T.",
      "department": "Sales Delivery"
     },
     "since": "2026-10-13",
     "allocationId": "al48",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": true,
@@ -3177,7 +3419,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2025-06-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as49",
@@ -3195,8 +3439,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Kavya N.",
-     "name": "Kavya N.",
+     "id": "Pell T.",
+     "name": "Pell T.",
      "department": "Sales Delivery"
     },
     "since": "2026-10-03",
@@ -3212,7 +3456,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-05-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as50",
@@ -3230,8 +3476,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Kavya N.",
-     "name": "Kavya N.",
+     "id": "Pell T.",
+     "name": "Pell T.",
      "department": "Sales Delivery"
     },
     "since": "2026-07-04",
@@ -3247,7 +3493,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as51",
@@ -3265,15 +3513,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Kavya N.",
-     "name": "Kavya N.",
+     "id": "Pell T.",
+     "name": "Pell T.",
      "department": "Sales Delivery"
     },
     "since": "2026-04-03",
     "allocationId": "al51",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -3281,8 +3529,10 @@ export const ASSETS_DESIGN_FIXTURE = {
     "model": "B100",
     "specs": null,
     "warrantyEndsOn": "2026-11-01",
-    "condition": "GOOD",
-    "entityName": "Company"
+    "condition": "DAMAGED",
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as52",
@@ -3300,8 +3550,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Karan S.",
-     "name": "Karan S.",
+     "id": "Quin T.",
+     "name": "Quin T.",
      "department": "Platform"
     },
     "since": "2026-03-08",
@@ -3321,7 +3571,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2029-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as53",
@@ -3332,15 +3584,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": null,
     "serial": "MON1XF5N",
     "ownership": "RENTED",
-    "vendor": "VRN Rentals",
+    "vendor": "Example Rentals",
     "acquiredOn": "2026-05-01",
     "cost": null,
     "rent": 650,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Karan S.",
-     "name": "Karan S.",
+     "id": "Quin T.",
+     "name": "Quin T.",
      "department": "Platform"
     },
     "since": "2026-07-13",
@@ -3356,7 +3608,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-05-01",
     "condition": "GOOD",
-    "entityName": null
+    "entityName": null,
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as54",
@@ -3374,8 +3628,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Karan S.",
-     "name": "Karan S.",
+     "id": "Quin T.",
+     "name": "Quin T.",
      "department": "Platform"
     },
     "since": "2026-06-03",
@@ -3391,7 +3645,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-07-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as55",
@@ -3409,8 +3665,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Karan S.",
-     "name": "Karan S.",
+     "id": "Quin T.",
+     "name": "Quin T.",
      "department": "Platform"
     },
     "since": "2026-05-15",
@@ -3426,7 +3682,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-07-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as56",
@@ -3444,8 +3702,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Kiran V.",
-     "name": "Kiran V.",
+     "id": "Rhea T.",
+     "name": "Rhea T.",
      "department": "Leadership"
     },
     "since": "2026-03-21",
@@ -3465,7 +3723,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2027-08-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as57",
@@ -3483,8 +3743,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Kiran V.",
-     "name": "Kiran V.",
+     "id": "Rhea T.",
+     "name": "Rhea T.",
      "department": "Leadership"
     },
     "since": "2026-11-07",
@@ -3500,7 +3760,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as58",
@@ -3518,8 +3780,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Komal P.",
-     "name": "Komal P.",
+     "id": "Soren T.",
+     "name": "Soren T.",
      "department": "Corporate Training"
     },
     "since": "2025-05-24",
@@ -3539,7 +3801,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2025-01-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as59",
@@ -3557,8 +3821,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Komal P.",
-     "name": "Komal P.",
+     "id": "Soren T.",
+     "name": "Soren T.",
      "department": "Corporate Training"
     },
     "since": "2026-10-15",
@@ -3574,7 +3838,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-05-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as60",
@@ -3592,8 +3858,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Komal P.",
-     "name": "Komal P.",
+     "id": "Soren T.",
+     "name": "Soren T.",
      "department": "Corporate Training"
     },
     "since": "2026-11-01",
@@ -3609,7 +3875,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2025-02-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as61",
@@ -3627,8 +3895,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "IN_REPAIR",
     "state": "IN_REPAIR",
     "holder": {
-     "id": "Manish R.",
-     "name": "Manish R.",
+     "id": "Tova T.",
+     "name": "Tova T.",
      "department": "Corporate Training"
     },
     "since": "2026-02-02",
@@ -3647,8 +3915,10 @@ export const ASSETS_DESIGN_FIXTURE = {
      "storageGb": "512"
     },
     "warrantyEndsOn": null,
-    "condition": "DAMAGED",
-    "entityName": "Company"
+    "condition": "GOOD",
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as62",
@@ -3666,8 +3936,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Manish R.",
-     "name": "Manish R.",
+     "id": "Tova T.",
+     "name": "Tova T.",
      "department": "Corporate Training"
     },
     "since": "2026-09-09",
@@ -3683,7 +3953,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-09-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as63",
@@ -3694,15 +3966,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": "i5 11th gen · 16 GB · 512 GB SSD",
     "serial": "LAP2H7OD",
     "ownership": "OWNED",
-    "vendor": "Local reseller (Pune)",
+    "vendor": "Local reseller (City)",
     "acquiredOn": "2025-03-01",
     "cost": 65200,
     "rent": null,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Meena R.",
-     "name": "Meena R.",
+     "id": "Ulla T.",
+     "name": "Ulla T.",
      "department": "Corporate Training"
     },
     "since": "2025-07-18",
@@ -3722,7 +3994,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2028-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as64",
@@ -3733,15 +4007,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": null,
     "serial": "MON3R8NM",
     "ownership": "RENTED",
-    "vendor": "VRN Rentals",
+    "vendor": "Example Rentals",
     "acquiredOn": "2025-09-01",
     "cost": null,
     "rent": 650,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Meena R.",
-     "name": "Meena R.",
+     "id": "Ulla T.",
+     "name": "Ulla T.",
      "department": "Corporate Training"
     },
     "since": "2026-06-06",
@@ -3757,7 +4031,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-09-01",
     "condition": "FAIR",
-    "entityName": null
+    "entityName": null,
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as65",
@@ -3775,8 +4051,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Meena R.",
-     "name": "Meena R.",
+     "id": "Ulla T.",
+     "name": "Ulla T.",
      "department": "Corporate Training"
     },
     "since": "2025-10-20",
@@ -3792,7 +4068,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-07-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as66",
@@ -3810,8 +4088,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Meena R.",
-     "name": "Meena R.",
+     "id": "Ulla T.",
+     "name": "Ulla T.",
      "department": "Corporate Training"
     },
     "since": "2026-10-15",
@@ -3827,7 +4105,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-11-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as67",
@@ -3845,8 +4125,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Meera J.",
-     "name": "Meera J.",
+     "id": "Vero T.",
+     "name": "Vero T.",
      "department": "Corporate Training"
     },
     "since": "2025-09-27",
@@ -3866,7 +4146,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2029-05-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as68",
@@ -3884,8 +4166,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Meera J.",
-     "name": "Meera J.",
+     "id": "Vero T.",
+     "name": "Vero T.",
      "department": "Corporate Training"
     },
     "since": "2026-05-29",
@@ -3901,7 +4183,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as69",
@@ -3919,8 +4203,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Meera J.",
-     "name": "Meera J.",
+     "id": "Vero T.",
+     "name": "Vero T.",
      "department": "Corporate Training"
     },
     "since": "2026-11-05",
@@ -3936,7 +4220,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-09-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as70",
@@ -3947,15 +4233,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": "i7 7th gen · 32 GB · 512 GB SSD",
     "serial": "LAP4SS57",
     "ownership": "RENTED",
-    "vendor": "DAD Rentals",
+    "vendor": "Sample Rentals",
     "acquiredOn": "2025-03-01",
     "cost": null,
     "rent": 2500,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Mohit C.",
-     "name": "Mohit C.",
+     "id": "Wren T.",
+     "name": "Wren T.",
      "department": "Sales Delivery"
     },
     "since": "2026-08-18",
@@ -3975,7 +4261,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2028-03-01",
     "condition": "GOOD",
-    "entityName": null
+    "entityName": null,
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as71",
@@ -3993,8 +4281,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Mohit C.",
-     "name": "Mohit C.",
+     "id": "Wren T.",
+     "name": "Wren T.",
      "department": "Sales Delivery"
     },
     "since": "2026-10-30",
@@ -4010,7 +4298,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as72",
@@ -4028,8 +4318,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Mohit C.",
-     "name": "Mohit C.",
+     "id": "Wren T.",
+     "name": "Wren T.",
      "department": "Sales Delivery"
     },
     "since": "2026-07-14",
@@ -4045,7 +4335,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-01-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as73",
@@ -4063,15 +4355,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Mohit C.",
-     "name": "Mohit C.",
+     "id": "Wren T.",
+     "name": "Wren T.",
      "department": "Sales Delivery"
     },
     "since": "2026-08-03",
     "allocationId": "al73",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -4080,7 +4372,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-11-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as74",
@@ -4098,8 +4392,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Neha P.",
-     "name": "Neha P.",
+     "id": "Xan T.",
+     "name": "Xan T.",
      "department": "Sales Delivery"
     },
     "since": "2025-10-14",
@@ -4119,7 +4413,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2027-08-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as75",
@@ -4137,8 +4433,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Neha P.",
-     "name": "Neha P.",
+     "id": "Xan T.",
+     "name": "Xan T.",
      "department": "Sales Delivery"
     },
     "since": "2026-09-06",
@@ -4154,7 +4450,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as76",
@@ -4172,8 +4470,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Neha P.",
-     "name": "Neha P.",
+     "id": "Xan T.",
+     "name": "Xan T.",
      "department": "Sales Delivery"
     },
     "since": "2026-11-05",
@@ -4189,7 +4487,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-01-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as77",
@@ -4207,8 +4507,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Nikhil A.",
-     "name": "Nikhil A.",
+     "id": "Yara T.",
+     "name": "Yara T.",
      "department": "Sales Delivery"
     },
     "since": "2025-05-16",
@@ -4228,7 +4528,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2027-08-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as78",
@@ -4246,8 +4548,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Nikhil A.",
-     "name": "Nikhil A.",
+     "id": "Yara T.",
+     "name": "Yara T.",
      "department": "Sales Delivery"
     },
     "since": "2026-05-26",
@@ -4263,7 +4565,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-12-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as79",
@@ -4281,8 +4585,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Nikhil A.",
-     "name": "Nikhil A.",
+     "id": "Yara T.",
+     "name": "Yara T.",
      "department": "Sales Delivery"
     },
     "since": "2026-01-08",
@@ -4298,7 +4602,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2024-11-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as80",
@@ -4316,8 +4622,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Nikhil A.",
-     "name": "Nikhil A.",
+     "id": "Yara T.",
+     "name": "Yara T.",
      "department": "Sales Delivery"
     },
     "since": "2026-10-13",
@@ -4333,7 +4639,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2024-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as81",
@@ -4344,15 +4652,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": "i3 11th gen · 8 GB · 256 GB SSD",
     "serial": "LAP3YGOV",
     "ownership": "OWNED",
-    "vendor": "Local reseller (Pune)",
+    "vendor": "Local reseller (City)",
     "acquiredOn": "2025-02-01",
     "cost": 34500,
     "rent": null,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Pooja D.",
-     "name": "Pooja D.",
+     "id": "Zeno T.",
+     "name": "Zeno T.",
      "department": "Platform"
     },
     "since": "2025-10-30",
@@ -4372,7 +4680,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2028-02-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as82",
@@ -4390,8 +4700,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Pooja D.",
-     "name": "Pooja D.",
+     "id": "Zeno T.",
+     "name": "Zeno T.",
      "department": "Platform"
     },
     "since": "2026-02-23",
@@ -4407,7 +4717,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2024-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as83",
@@ -4425,8 +4737,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Pooja D.",
-     "name": "Pooja D.",
+     "id": "Zeno T.",
+     "name": "Zeno T.",
      "department": "Platform"
     },
     "since": "2026-10-19",
@@ -4442,7 +4754,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2025-03-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as84",
@@ -4460,8 +4774,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Pooja D.",
-     "name": "Pooja D.",
+     "id": "Zeno T.",
+     "name": "Zeno T.",
      "department": "Platform"
     },
     "since": "2026-02-27",
@@ -4477,7 +4791,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-04-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as85",
@@ -4495,15 +4811,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Pooja D.",
-     "name": "Pooja D.",
+     "id": "Zeno T.",
+     "name": "Zeno T.",
      "department": "Platform"
     },
     "since": "2025-11-15",
     "allocationId": "al85",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -4512,7 +4828,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-12-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as86",
@@ -4530,8 +4848,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Pranav M.",
-     "name": "Pranav M.",
+     "id": "Arlo T.",
+     "name": "Arlo T.",
      "department": "Leadership"
     },
     "since": "2025-08-22",
@@ -4551,7 +4869,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2024-08-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as87",
@@ -4569,8 +4889,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Pranav M.",
-     "name": "Pranav M.",
+     "id": "Arlo T.",
+     "name": "Arlo T.",
      "department": "Leadership"
     },
     "since": "2026-05-19",
@@ -4586,7 +4906,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-11-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as88",
@@ -4604,8 +4926,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Priya S.",
-     "name": "Priya S.",
+     "id": "Bex T.",
+     "name": "Bex T.",
      "department": "Corporate Training"
     },
     "since": "2026-07-04",
@@ -4625,7 +4947,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2025-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as89",
@@ -4643,8 +4967,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Priya S.",
-     "name": "Priya S.",
+     "id": "Bex T.",
+     "name": "Bex T.",
      "department": "Corporate Training"
     },
     "since": "2025-12-15",
@@ -4660,7 +4984,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-02-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as90",
@@ -4678,8 +5004,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Rahul T.",
-     "name": "Rahul T.",
+     "id": "Cova T.",
+     "name": "Cova T.",
      "department": "Corporate Training"
     },
     "since": "2026-08-01",
@@ -4699,7 +5025,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2029-05-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as91",
@@ -4710,15 +5038,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": null,
     "serial": "MON4ALEP",
     "ownership": "RENTED",
-    "vendor": "VRN Rentals",
+    "vendor": "Example Rentals",
     "acquiredOn": "2025-03-01",
     "cost": null,
     "rent": 650,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Rahul T.",
-     "name": "Rahul T.",
+     "id": "Cova T.",
+     "name": "Cova T.",
      "department": "Corporate Training"
     },
     "since": "2026-02-24",
@@ -4734,7 +5062,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-03-01",
     "condition": "GOOD",
-    "entityName": null
+    "entityName": null,
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as92",
@@ -4752,15 +5082,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Rahul T.",
-     "name": "Rahul T.",
+     "id": "Cova T.",
+     "name": "Cova T.",
      "department": "Corporate Training"
     },
     "since": "2026-07-29",
     "allocationId": "al92",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -4769,7 +5099,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-11-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as93",
@@ -4787,8 +5119,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Ravi K.",
-     "name": "Ravi K.",
+     "id": "Demi T.",
+     "name": "Demi T.",
      "department": "Corporate Training"
     },
     "since": "2025-07-13",
@@ -4808,7 +5140,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2028-05-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as94",
@@ -4826,8 +5160,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Ravi K.",
-     "name": "Ravi K.",
+     "id": "Demi T.",
+     "name": "Demi T.",
      "department": "Corporate Training"
     },
     "since": "2026-01-26",
@@ -4843,7 +5177,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-04-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as95",
@@ -4861,15 +5197,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "IN_REPAIR",
     "state": "IN_REPAIR",
     "holder": {
-     "id": "Riya G.",
-     "name": "Riya G.",
+     "id": "Edda T.",
+     "name": "Edda T.",
      "department": "Corporate Training"
     },
     "since": "2025-10-12",
     "allocationId": "al95",
     "openRepairId": "rp95",
     "unclear": false,
-    "attention": true,
+    "attention": false,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": true,
@@ -4881,8 +5217,10 @@ export const ASSETS_DESIGN_FIXTURE = {
      "storageGb": "256"
     },
     "warrantyEndsOn": "2026-03-01",
-    "condition": "DAMAGED",
-    "entityName": "Company"
+    "condition": "GOOD",
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as96",
@@ -4900,8 +5238,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Riya G.",
-     "name": "Riya G.",
+     "id": "Edda T.",
+     "name": "Edda T.",
      "department": "Corporate Training"
     },
     "since": "2025-10-15",
@@ -4917,7 +5255,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-02-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as97",
@@ -4935,8 +5275,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Riya G.",
-     "name": "Riya G.",
+     "id": "Edda T.",
+     "name": "Edda T.",
      "department": "Corporate Training"
     },
     "since": "2026-07-11",
@@ -4952,7 +5292,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-10-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as98",
@@ -4970,8 +5312,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Riya G.",
-     "name": "Riya G.",
+     "id": "Edda T.",
+     "name": "Edda T.",
      "department": "Corporate Training"
     },
     "since": "2026-05-26",
@@ -4987,7 +5329,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-05-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as99",
@@ -5005,8 +5349,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Riya G.",
-     "name": "Riya G.",
+     "id": "Edda T.",
+     "name": "Edda T.",
      "department": "Corporate Training"
     },
     "since": "2026-08-01",
@@ -5022,7 +5366,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-07-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as100",
@@ -5040,8 +5386,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Rohit T.",
-     "name": "Rohit T.",
+     "id": "Faro T.",
+     "name": "Faro T.",
      "department": "Sales Delivery"
     },
     "since": "2025-07-26",
@@ -5061,7 +5407,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2025-06-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as101",
@@ -5079,8 +5427,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Rohit T.",
-     "name": "Rohit T.",
+     "id": "Faro T.",
+     "name": "Faro T.",
      "department": "Sales Delivery"
     },
     "since": "2026-08-17",
@@ -5096,7 +5444,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-05-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as102",
@@ -5114,15 +5464,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Rohit T.",
-     "name": "Rohit T.",
+     "id": "Faro T.",
+     "name": "Faro T.",
      "department": "Sales Delivery"
     },
     "since": "2026-04-18",
     "allocationId": "al102",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -5131,7 +5481,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-12-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as103",
@@ -5149,8 +5501,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Rohit T.",
-     "name": "Rohit T.",
+     "id": "Faro T.",
+     "name": "Faro T.",
      "department": "Sales Delivery"
     },
     "since": "2025-10-30",
@@ -5166,7 +5518,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as104",
@@ -5184,15 +5538,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Sakshi B.",
-     "name": "Sakshi B.",
+     "id": "Gia T.",
+     "name": "Gia T.",
      "department": "Sales Delivery"
     },
     "since": "2025-09-18",
     "allocationId": "al104",
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": true,
@@ -5205,7 +5559,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2025-12-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as105",
@@ -5223,8 +5579,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Sakshi B.",
-     "name": "Sakshi B.",
+     "id": "Gia T.",
+     "name": "Gia T.",
      "department": "Sales Delivery"
     },
     "since": "2026-06-10",
@@ -5240,7 +5596,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-06-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as106",
@@ -5258,8 +5616,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Sakshi B.",
-     "name": "Sakshi B.",
+     "id": "Gia T.",
+     "name": "Gia T.",
      "department": "Sales Delivery"
     },
     "since": "2026-02-21",
@@ -5275,7 +5633,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as107",
@@ -5293,8 +5653,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Salman Q.",
-     "name": "Salman Q.",
+     "id": "Hugo T.",
+     "name": "Hugo T.",
      "department": "Sales Delivery"
     },
     "since": "2026-08-15",
@@ -5314,7 +5674,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2027-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as108",
@@ -5332,8 +5694,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Salman Q.",
-     "name": "Salman Q.",
+     "id": "Hugo T.",
+     "name": "Hugo T.",
      "department": "Sales Delivery"
     },
     "since": "2026-07-03",
@@ -5349,7 +5711,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as109",
@@ -5367,8 +5731,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Salman Q.",
-     "name": "Salman Q.",
+     "id": "Hugo T.",
+     "name": "Hugo T.",
      "department": "Sales Delivery"
     },
     "since": "2025-12-12",
@@ -5384,7 +5748,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-04-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as110",
@@ -5402,8 +5768,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Salman Q.",
-     "name": "Salman Q.",
+     "id": "Hugo T.",
+     "name": "Hugo T.",
      "department": "Sales Delivery"
     },
     "since": "2025-10-25",
@@ -5419,7 +5785,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as111",
@@ -5437,8 +5805,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Salman Q.",
-     "name": "Salman Q.",
+     "id": "Hugo T.",
+     "name": "Hugo T.",
      "department": "Sales Delivery"
     },
     "since": "2026-07-05",
@@ -5454,7 +5822,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-07-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as112",
@@ -5472,8 +5842,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "IN_REPAIR",
     "state": "IN_REPAIR",
     "holder": {
-     "id": "Sneha L.",
-     "name": "Sneha L.",
+     "id": "Ivo T.",
+     "name": "Ivo T.",
      "department": "Platform"
     },
     "since": "2025-11-11",
@@ -5492,8 +5862,10 @@ export const ASSETS_DESIGN_FIXTURE = {
      "storageGb": "512"
     },
     "warrantyEndsOn": "2024-08-01",
-    "condition": "DAMAGED",
-    "entityName": "Company"
+    "condition": "GOOD",
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as113",
@@ -5511,8 +5883,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Sneha L.",
-     "name": "Sneha L.",
+     "id": "Ivo T.",
+     "name": "Ivo T.",
      "department": "Platform"
     },
     "since": "2026-07-08",
@@ -5528,7 +5900,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-02-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as114",
@@ -5546,8 +5920,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Sneha L.",
-     "name": "Sneha L.",
+     "id": "Ivo T.",
+     "name": "Ivo T.",
      "department": "Platform"
     },
     "since": "2025-10-14",
@@ -5563,7 +5937,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-01-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as115",
@@ -5581,8 +5957,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Tanvi H.",
-     "name": "Tanvi H.",
+     "id": "Juno T.",
+     "name": "Juno T.",
      "department": "Leadership"
     },
     "since": "2026-01-23",
@@ -5602,7 +5978,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2026-02-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as116",
@@ -5620,8 +5998,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Tanvi H.",
-     "name": "Tanvi H.",
+     "id": "Juno T.",
+     "name": "Juno T.",
      "department": "Leadership"
     },
     "since": "2026-10-04",
@@ -5637,7 +6015,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as117",
@@ -5655,8 +6035,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Tanvi H.",
-     "name": "Tanvi H.",
+     "id": "Juno T.",
+     "name": "Juno T.",
      "department": "Leadership"
     },
     "since": "2026-06-09",
@@ -5672,7 +6052,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-08-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as118",
@@ -5690,8 +6072,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Varun K.",
-     "name": "Varun K.",
+     "id": "Kip T.",
+     "name": "Kip T.",
      "department": "Corporate Training"
     },
     "since": "2026-01-02",
@@ -5711,7 +6093,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2025-03-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as119",
@@ -5722,15 +6106,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": null,
     "serial": "MON4RA5N",
     "ownership": "RENTED",
-    "vendor": "VRN Rentals",
+    "vendor": "Example Rentals",
     "acquiredOn": "2025-07-01",
     "cost": null,
     "rent": 650,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Varun K.",
-     "name": "Varun K.",
+     "id": "Kip T.",
+     "name": "Kip T.",
      "department": "Corporate Training"
     },
     "since": "2026-08-31",
@@ -5746,7 +6130,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-07-01",
     "condition": "FAIR",
-    "entityName": null
+    "entityName": null,
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as120",
@@ -5764,8 +6150,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Varun K.",
-     "name": "Varun K.",
+     "id": "Kip T.",
+     "name": "Kip T.",
      "department": "Corporate Training"
     },
     "since": "2026-07-23",
@@ -5781,7 +6167,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-12-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as121",
@@ -5792,15 +6180,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": "Apple M1 · 16 GB · 512 GB SSD",
     "serial": "LAP37DUL",
     "ownership": "OWNED",
-    "vendor": "Apple reseller (Pune)",
+    "vendor": "Apple reseller (City)",
     "acquiredOn": "2024-05-01",
     "cost": 94300,
     "rent": null,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Vikram R.",
-     "name": "Vikram R.",
+     "id": "Lark T.",
+     "name": "Lark T.",
      "department": "Corporate Training"
     },
     "since": "2025-06-20",
@@ -5820,7 +6208,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2027-05-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as122",
@@ -5838,8 +6228,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Vikram R.",
-     "name": "Vikram R.",
+     "id": "Lark T.",
+     "name": "Lark T.",
      "department": "Corporate Training"
     },
     "since": "2026-02-24",
@@ -5855,7 +6245,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-08-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as123",
@@ -5873,8 +6265,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Vikram R.",
-     "name": "Vikram R.",
+     "id": "Lark T.",
+     "name": "Lark T.",
      "department": "Corporate Training"
     },
     "since": "2026-02-26",
@@ -5890,7 +6282,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-05-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as124",
@@ -5908,8 +6302,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Vikram R.",
-     "name": "Vikram R.",
+     "id": "Lark T.",
+     "name": "Lark T.",
      "department": "Corporate Training"
     },
     "since": "2026-01-25",
@@ -5925,7 +6319,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-01-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as125",
@@ -5943,8 +6339,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Vikram R.",
-     "name": "Vikram R.",
+     "id": "Lark T.",
+     "name": "Lark T.",
      "department": "Corporate Training"
     },
     "since": "2026-07-02",
@@ -5960,7 +6356,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-08-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as126",
@@ -5971,15 +6369,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": "i5 14th gen · 32 GB · 954 GB SSD",
     "serial": "PC3DOF3",
     "ownership": "OWNED",
-    "vendor": "Local reseller (Pune)",
+    "vendor": "Local reseller (City)",
     "acquiredOn": "2026-11-01",
     "cost": 118000,
     "rent": null,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Aarav S.",
-     "name": "Aarav S.",
+     "id": "Alda T.",
+     "name": "Alda T.",
      "department": "Corporate Training"
     },
     "since": "2026-10-01",
@@ -5999,7 +6397,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2029-11-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as127",
@@ -6010,15 +6410,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": "i5 14th gen · 32 GB · 954 GB SSD",
     "serial": "PC4BK04",
     "ownership": "OWNED",
-    "vendor": "Local reseller (Pune)",
+    "vendor": "Local reseller (City)",
     "acquiredOn": "2026-10-01",
     "cost": 118000,
     "rent": null,
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Aditi R.",
-     "name": "Aditi R.",
+     "id": "Brin T.",
+     "name": "Brin T.",
      "department": "Corporate Training"
     },
     "since": "2026-09-01",
@@ -6038,7 +6438,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2029-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as128",
@@ -6049,7 +6451,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": "i5 14th gen · 32 GB · 954 GB SSD",
     "serial": "PC46QTC",
     "ownership": "OWNED",
-    "vendor": "Local reseller (Pune)",
+    "vendor": "Local reseller (City)",
     "acquiredOn": "2026-07-01",
     "cost": 118000,
     "rent": null,
@@ -6073,7 +6475,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2029-07-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as129",
@@ -6091,8 +6495,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Akash P.",
-     "name": "Akash P.",
+     "id": "Cael T.",
+     "name": "Cael T.",
      "department": "Corporate Training"
     },
     "since": "2026-10-01",
@@ -6112,7 +6516,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2025-07-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as130",
@@ -6130,8 +6536,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "IN_USE",
     "holder": {
-     "id": "Ananya K.",
-     "name": "Ananya K.",
+     "id": "Dara T.",
+     "name": "Dara T.",
      "department": "Corporate Training"
     },
     "since": "2026-09-01",
@@ -6151,7 +6557,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2025-07-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as131",
@@ -6169,8 +6577,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "WITH_LEAVER",
     "holder": {
-     "id": "Rohan D.",
-     "name": "Rohan D.",
+     "id": "Milo T.",
+     "name": "Milo T.",
      "department": "Sales Delivery"
     },
     "since": "2025-12-27",
@@ -6190,7 +6598,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2026-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as132",
@@ -6208,8 +6618,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "WITH_LEAVER",
     "holder": {
-     "id": "Rohan D.",
-     "name": "Rohan D.",
+     "id": "Milo T.",
+     "name": "Milo T.",
      "department": "Sales Delivery"
     },
     "since": "2026-04-06",
@@ -6225,7 +6635,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-01-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as133",
@@ -6243,8 +6655,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "WITH_LEAVER",
     "holder": {
-     "id": "Rohan D.",
-     "name": "Rohan D.",
+     "id": "Milo T.",
+     "name": "Milo T.",
      "department": "Sales Delivery"
     },
     "since": "2026-04-06",
@@ -6260,7 +6672,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-01-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as134",
@@ -6271,15 +6685,15 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specification": "i7 7th gen · 32 GB · 512 GB SSD",
     "serial": "LAP14B1K",
     "ownership": "RENTED",
-    "vendor": "DAD Rentals",
+    "vendor": "Sample Rentals",
     "acquiredOn": "2025-02-01",
     "cost": null,
     "rent": 2500,
     "status": "ALLOCATED",
     "state": "WITH_LEAVER",
     "holder": {
-     "id": "Shreya M.",
-     "name": "Shreya M.",
+     "id": "Nova T.",
+     "name": "Nova T.",
      "department": "Corporate Training"
     },
     "since": "2026-01-13",
@@ -6299,7 +6713,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2028-02-01",
     "condition": "FAIR",
-    "entityName": null
+    "entityName": null,
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as135",
@@ -6317,8 +6733,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "WITH_LEAVER",
     "holder": {
-     "id": "Shreya M.",
-     "name": "Shreya M.",
+     "id": "Nova T.",
+     "name": "Nova T.",
      "department": "Corporate Training"
     },
     "since": "2026-04-23",
@@ -6334,7 +6750,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-01-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as136",
@@ -6352,8 +6770,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "WITH_LEAVER",
     "holder": {
-     "id": "Nitin G.",
-     "name": "Nitin G.",
+     "id": "Odo T.",
+     "name": "Odo T.",
      "department": "Platform"
     },
     "since": "2026-01-25",
@@ -6373,7 +6791,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2027-07-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as137",
@@ -6391,8 +6811,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "WITH_LEAVER",
     "holder": {
-     "id": "Alok P.",
-     "name": "Alok P.",
+     "id": "Pia T.",
+     "name": "Pia T.",
      "department": "Corporate Training"
     },
     "since": "2025-12-13",
@@ -6412,7 +6832,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2026-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as138",
@@ -6430,8 +6852,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "ALLOCATED",
     "state": "WITH_LEAVER",
     "holder": {
-     "id": "Alok P.",
-     "name": "Alok P.",
+     "id": "Pia T.",
+     "name": "Pia T.",
      "department": "Corporate Training"
     },
     "since": "2026-03-23",
@@ -6447,7 +6869,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-01-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as139",
@@ -6482,7 +6906,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2028-02-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as140",
@@ -6517,7 +6943,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2027-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as141",
@@ -6552,7 +6980,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2028-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as142",
@@ -6587,7 +7017,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     },
     "warrantyEndsOn": "2027-08-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as143",
@@ -6618,7 +7050,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-05-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as144",
@@ -6649,7 +7083,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-10-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as145",
@@ -6680,7 +7116,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as146",
@@ -6702,7 +7140,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "allocationId": null,
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -6711,7 +7149,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-12-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as147",
@@ -6733,7 +7173,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "allocationId": null,
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -6742,7 +7182,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-11-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as148",
@@ -6764,7 +7206,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "allocationId": null,
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -6773,7 +7215,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-11-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": "2026-09-06",
+    "lastSeenNote": "Not found at the last check"
    },
    {
     "id": "as149",
@@ -6804,7 +7248,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-09-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as150",
@@ -6835,7 +7281,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as151",
@@ -6866,7 +7314,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as152",
@@ -6897,7 +7347,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as153",
@@ -6928,7 +7380,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-03-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as154",
@@ -6959,7 +7413,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-08-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as155",
@@ -6990,7 +7446,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as156",
@@ -7021,7 +7479,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-06-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as157",
@@ -7052,7 +7512,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-07-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as158",
@@ -7083,7 +7545,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as159",
@@ -7114,7 +7578,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-10-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as160",
@@ -7145,7 +7611,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-06-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as161",
@@ -7176,7 +7644,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as162",
@@ -7207,7 +7677,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-04-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as163",
@@ -7238,7 +7710,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as164",
@@ -7269,7 +7743,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-07-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as165",
@@ -7300,7 +7776,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as166",
@@ -7331,7 +7809,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-07-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as167",
@@ -7362,7 +7842,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-05-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as168",
@@ -7384,7 +7866,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "allocationId": null,
     "openRepairId": null,
     "unclear": false,
-    "attention": false,
+    "attention": true,
     "chargerIncluded": false,
     "notes": null,
     "hasSpecs": false,
@@ -7393,7 +7875,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-11-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as169",
@@ -7424,7 +7908,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-07-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as170",
@@ -7455,7 +7941,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-02-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as171",
@@ -7486,7 +7974,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as172",
@@ -7517,7 +8007,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as173",
@@ -7548,7 +8040,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-10-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as174",
@@ -7579,7 +8073,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-07-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as175",
@@ -7610,7 +8106,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-07-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as176",
@@ -7641,7 +8139,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as177",
@@ -7672,7 +8172,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-11-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as178",
@@ -7703,7 +8205,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-03-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as179",
@@ -7734,7 +8238,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-03-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as180",
@@ -7765,7 +8271,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-07-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as181",
@@ -7796,7 +8304,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-10-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as182",
@@ -7827,7 +8337,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-08-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as183",
@@ -7858,7 +8370,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-04-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as184",
@@ -7889,7 +8403,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-12-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as185",
@@ -7920,7 +8436,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as186",
@@ -7951,7 +8469,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-06-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as187",
@@ -7982,7 +8502,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-09-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as188",
@@ -8013,7 +8535,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2026-05-01",
     "condition": null,
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as189",
@@ -8044,7 +8568,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-10-01",
     "condition": "FAIR",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as190",
@@ -8075,7 +8601,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2027-02-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as191",
@@ -8106,7 +8634,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-02-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as192",
@@ -8137,7 +8667,9 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-01-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    },
    {
     "id": "as193",
@@ -8168,14 +8700,16 @@ export const ASSETS_DESIGN_FIXTURE = {
     "specs": null,
     "warrantyEndsOn": "2028-04-01",
     "condition": "GOOD",
-    "entityName": "Company"
+    "entityName": "Company",
+    "missingSince": null,
+    "lastSeenNote": null
    }
   ],
   "people": [
    {
     "person": {
-     "id": "Aarav S.",
-     "name": "Aarav S.",
+     "id": "Alda T.",
+     "name": "Alda T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -8238,8 +8772,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Aditi R.",
-     "name": "Aditi R.",
+     "id": "Brin T.",
+     "name": "Brin T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -8284,8 +8818,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Akash P.",
-     "name": "Akash P.",
+     "id": "Cael T.",
+     "name": "Cael T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -8321,8 +8855,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Ananya K.",
-     "name": "Ananya K.",
+     "id": "Dara T.",
+     "name": "Dara T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -8358,8 +8892,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Arjun N.",
-     "name": "Arjun N.",
+     "id": "Elio T.",
+     "name": "Elio T.",
      "department": "Sales Delivery"
     },
     "left": false,
@@ -8404,8 +8938,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Asha M.",
-     "name": "Asha M.",
+     "id": "Fenna T.",
+     "name": "Fenna T.",
      "department": "Sales Delivery"
     },
     "left": false,
@@ -8450,8 +8984,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Bhavna J.",
-     "name": "Bhavna J.",
+     "id": "Galen T.",
+     "name": "Galen T.",
      "department": "Sales Delivery"
     },
     "left": false,
@@ -8496,8 +9030,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Chirag D.",
-     "name": "Chirag D.",
+     "id": "Hale T.",
+     "name": "Hale T.",
      "department": "Platform"
     },
     "left": false,
@@ -8524,8 +9058,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Deepa S.",
-     "name": "Deepa S.",
+     "id": "Ines T.",
+     "name": "Ines T.",
      "department": "Leadership"
     },
     "left": false,
@@ -8552,8 +9086,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Dev T.",
-     "name": "Dev T.",
+     "id": "Joss T.",
+     "name": "Joss T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -8589,8 +9123,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Divya G.",
-     "name": "Divya G.",
+     "id": "Kaia T.",
+     "name": "Kaia T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -8644,8 +9178,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Farhan A.",
-     "name": "Farhan A.",
+     "id": "Lio T.",
+     "name": "Lio T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -8663,8 +9197,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Gaurav L.",
-     "name": "Gaurav L.",
+     "id": "Mira T.",
+     "name": "Mira T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -8700,8 +9234,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Isha V.",
-     "name": "Isha V.",
+     "id": "Nilo T.",
+     "name": "Nilo T.",
      "department": "Sales Delivery"
     },
     "left": false,
@@ -8755,8 +9289,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Jatin B.",
-     "name": "Jatin B.",
+     "id": "Orla T.",
+     "name": "Orla T.",
      "department": "Sales Delivery"
     },
     "left": false,
@@ -8792,8 +9326,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Kavya N.",
-     "name": "Kavya N.",
+     "id": "Pell T.",
+     "name": "Pell T.",
      "department": "Sales Delivery"
     },
     "left": false,
@@ -8838,8 +9372,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Karan S.",
-     "name": "Karan S.",
+     "id": "Quin T.",
+     "name": "Quin T.",
      "department": "Platform"
     },
     "left": false,
@@ -8884,8 +9418,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Kiran V.",
-     "name": "Kiran V.",
+     "id": "Rhea T.",
+     "name": "Rhea T.",
      "department": "Leadership"
     },
     "left": false,
@@ -8912,8 +9446,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Komal P.",
-     "name": "Komal P.",
+     "id": "Soren T.",
+     "name": "Soren T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -8949,8 +9483,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Manish R.",
-     "name": "Manish R.",
+     "id": "Tova T.",
+     "name": "Tova T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -8977,8 +9511,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Meena R.",
-     "name": "Meena R.",
+     "id": "Ulla T.",
+     "name": "Ulla T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -9023,8 +9557,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Meera J.",
-     "name": "Meera J.",
+     "id": "Vero T.",
+     "name": "Vero T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -9060,8 +9594,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Mohit C.",
-     "name": "Mohit C.",
+     "id": "Wren T.",
+     "name": "Wren T.",
      "department": "Sales Delivery"
     },
     "left": false,
@@ -9106,8 +9640,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Neha P.",
-     "name": "Neha P.",
+     "id": "Xan T.",
+     "name": "Xan T.",
      "department": "Sales Delivery"
     },
     "left": false,
@@ -9143,8 +9677,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Nikhil A.",
-     "name": "Nikhil A.",
+     "id": "Yara T.",
+     "name": "Yara T.",
      "department": "Sales Delivery"
     },
     "left": false,
@@ -9189,8 +9723,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Pooja D.",
-     "name": "Pooja D.",
+     "id": "Zeno T.",
+     "name": "Zeno T.",
      "department": "Platform"
     },
     "left": false,
@@ -9244,8 +9778,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Pranav M.",
-     "name": "Pranav M.",
+     "id": "Arlo T.",
+     "name": "Arlo T.",
      "department": "Leadership"
     },
     "left": false,
@@ -9272,8 +9806,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Priya S.",
-     "name": "Priya S.",
+     "id": "Bex T.",
+     "name": "Bex T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -9300,8 +9834,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Rahul T.",
-     "name": "Rahul T.",
+     "id": "Cova T.",
+     "name": "Cova T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -9337,8 +9871,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Ravi K.",
-     "name": "Ravi K.",
+     "id": "Demi T.",
+     "name": "Demi T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -9365,8 +9899,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Riya G.",
-     "name": "Riya G.",
+     "id": "Edda T.",
+     "name": "Edda T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -9420,8 +9954,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Rohit T.",
-     "name": "Rohit T.",
+     "id": "Faro T.",
+     "name": "Faro T.",
      "department": "Sales Delivery"
     },
     "left": false,
@@ -9466,8 +10000,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Sakshi B.",
-     "name": "Sakshi B.",
+     "id": "Gia T.",
+     "name": "Gia T.",
      "department": "Sales Delivery"
     },
     "left": false,
@@ -9503,8 +10037,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Salman Q.",
-     "name": "Salman Q.",
+     "id": "Hugo T.",
+     "name": "Hugo T.",
      "department": "Sales Delivery"
     },
     "left": false,
@@ -9558,8 +10092,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Sneha L.",
-     "name": "Sneha L.",
+     "id": "Ivo T.",
+     "name": "Ivo T.",
      "department": "Platform"
     },
     "left": false,
@@ -9595,8 +10129,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Tanvi H.",
-     "name": "Tanvi H.",
+     "id": "Juno T.",
+     "name": "Juno T.",
      "department": "Leadership"
     },
     "left": false,
@@ -9632,8 +10166,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Varun K.",
-     "name": "Varun K.",
+     "id": "Kip T.",
+     "name": "Kip T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -9669,8 +10203,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Vikram R.",
-     "name": "Vikram R.",
+     "id": "Lark T.",
+     "name": "Lark T.",
      "department": "Corporate Training"
     },
     "left": false,
@@ -9724,8 +10258,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Rohan D.",
-     "name": "Rohan D.",
+     "id": "Milo T.",
+     "name": "Milo T.",
      "department": "Sales Delivery"
     },
     "left": true,
@@ -9761,8 +10295,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Shreya M.",
-     "name": "Shreya M.",
+     "id": "Nova T.",
+     "name": "Nova T.",
      "department": "Corporate Training"
     },
     "left": true,
@@ -9789,8 +10323,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Nitin G.",
-     "name": "Nitin G.",
+     "id": "Odo T.",
+     "name": "Odo T.",
      "department": "Platform"
     },
     "left": true,
@@ -9808,8 +10342,8 @@ export const ASSETS_DESIGN_FIXTURE = {
    },
    {
     "person": {
-     "id": "Alok P.",
-     "name": "Alok P.",
+     "id": "Pia T.",
+     "name": "Pia T.",
      "department": "Corporate Training"
     },
     "left": true,
@@ -9835,7 +10369,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     ]
    }
   ],
-  "attentionCount": 17,
+  "attentionCount": 38,
   "total": 194,
   "can": {
    "register": true,
@@ -9912,8 +10446,8 @@ export const ASSETS_DESIGN_FIXTURE = {
     "code": "REQ-1043",
     "kind": "Replacement",
     "person": {
-     "id": "Farhan A.",
-     "name": "Farhan A.",
+     "id": "Lio T.",
+     "name": "Lio T.",
      "department": "Corporate Training"
     },
     "items": "Mobile",
@@ -9923,15 +10457,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "Manager approved",
     "decision": null,
     "via": "ticket",
-    "open": true
+    "open": true,
+    "kindLabel": "Replacement",
+    "next": "decide",
+    "waitingForManager": null
    },
    {
     "id": "rq1",
     "code": "REQ-1041",
     "kind": "Replacement",
     "person": {
-     "id": "Rahul T.",
-     "name": "Rahul T.",
+     "id": "Cova T.",
+     "name": "Cova T.",
      "department": "Corporate Training"
     },
     "items": "Laptop",
@@ -9941,15 +10478,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "Manager approved",
     "decision": null,
     "via": "ticket",
-    "open": true
+    "open": true,
+    "kindLabel": "Replacement",
+    "next": "decide",
+    "waitingForManager": null
    },
    {
     "id": "rq2",
     "code": "REQ-1046",
     "kind": "New",
     "person": {
-     "id": "Tanvi H.",
-     "name": "Tanvi H.",
+     "id": "Juno T.",
+     "name": "Juno T.",
      "department": "Leadership"
     },
     "items": "Laptop",
@@ -9959,15 +10499,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "Manager approved",
     "decision": null,
     "via": "ticket",
-    "open": true
+    "open": true,
+    "kindLabel": "New",
+    "next": "decide",
+    "waitingForManager": null
    },
    {
     "id": "rq3",
     "code": "REQ-1045",
     "kind": "Replacement",
     "person": {
-     "id": "Mohit C.",
-     "name": "Mohit C.",
+     "id": "Wren T.",
+     "name": "Wren T.",
      "department": "Sales Delivery"
     },
     "items": "Headset",
@@ -9977,15 +10520,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "Manager approved",
     "decision": null,
     "via": "ticket",
-    "open": true
+    "open": true,
+    "kindLabel": "Replacement",
+    "next": "decide",
+    "waitingForManager": null
    },
    {
     "id": "rq4",
     "code": "REQ-1042",
     "kind": "New",
     "person": {
-     "id": "Neha P.",
-     "name": "Neha P.",
+     "id": "Xan T.",
+     "name": "Xan T.",
      "department": "Sales Delivery"
     },
     "items": "Monitor",
@@ -9995,15 +10541,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "Submitted",
     "decision": null,
     "via": "ticket",
-    "open": true
+    "open": true,
+    "kindLabel": "New",
+    "next": "decide",
+    "waitingForManager": "Mira T."
    },
    {
     "id": "rq5",
     "code": "REQ-1040",
     "kind": "New",
     "person": {
-     "id": "Kavya N.",
-     "name": "Kavya N.",
+     "id": "Pell T.",
+     "name": "Pell T.",
      "department": "Sales Delivery"
     },
     "items": "Laptop",
@@ -10013,15 +10562,18 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "Submitted",
     "decision": null,
     "via": "ticket",
-    "open": true
+    "open": true,
+    "kindLabel": "New",
+    "next": "decide",
+    "waitingForManager": "Mira T."
    },
    {
     "id": "rq6",
     "code": "REQ-1044",
     "kind": "New",
     "person": {
-     "id": "Isha V.",
-     "name": "Isha V.",
+     "id": "Nilo T.",
+     "name": "Nilo T.",
      "department": "Sales Delivery"
     },
     "items": "SIM",
@@ -10031,7 +10583,10 @@ export const ASSETS_DESIGN_FIXTURE = {
     "status": "Submitted",
     "decision": null,
     "via": "ticket",
-    "open": true
+    "open": true,
+    "kindLabel": "New",
+    "next": "decide",
+    "waitingForManager": "Mira T."
    }
   ],
   "forms": [
@@ -10040,7 +10595,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "code": "AF-261128-034",
     "purpose": "Repair",
     "status": "SENT",
-    "recipient": "Rahul T.",
+    "recipient": "Cova T.",
     "sentOn": "2026-11-28",
     "items": 1
    },
@@ -10049,7 +10604,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "code": "AF-261125-120",
     "purpose": "Return",
     "status": "SENT",
-    "recipient": "Rohan D.",
+    "recipient": "Milo T.",
     "sentOn": "2026-11-25",
     "items": 3
    },
@@ -10058,7 +10613,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "code": "AF-261118-018",
     "purpose": "Issue",
     "status": "SIGNED",
-    "recipient": "Kavya N.",
+    "recipient": "Pell T.",
     "sentOn": "2026-11-18",
     "items": 4
    },
@@ -10067,7 +10622,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "code": "AF-261112-046",
     "purpose": "Issue",
     "status": "SIGNED",
-    "recipient": "Isha V.",
+    "recipient": "Nilo T.",
     "sentOn": "2026-11-12",
     "items": 2
    }
@@ -10078,7 +10633,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as9",
     "code": "TE-MON-002",
     "type": "Monitor",
-    "person": "Akash P.",
+    "person": "Cael T.",
     "kind": "GIVEN",
     "on": "2026-10-15"
    },
@@ -10087,7 +10642,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as21",
     "code": "TE-MOB-004",
     "type": "Mobile",
-    "person": "Bhavna J.",
+    "person": "Galen T.",
     "kind": "GIVEN",
     "on": "2026-10-15"
    },
@@ -10096,7 +10651,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as25",
     "code": "TE-CH-003",
     "type": "Charger",
-    "person": "Chirag D.",
+    "person": "Hale T.",
     "kind": "GIVEN",
     "on": "2026-10-15"
    },
@@ -10105,7 +10660,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as27",
     "code": "TE-MON-003",
     "type": "Monitor",
-    "person": "Deepa S.",
+    "person": "Ines T.",
     "kind": "GIVEN",
     "on": "2026-10-15"
    },
@@ -10114,7 +10669,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as57",
     "code": "TE-HS-005",
     "type": "Headset",
-    "person": "Kiran V.",
+    "person": "Rhea T.",
     "kind": "GIVEN",
     "on": "2026-10-15"
    },
@@ -10123,7 +10678,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as60",
     "code": "TE-MS-007",
     "type": "Mouse",
-    "person": "Komal P.",
+    "person": "Soren T.",
     "kind": "GIVEN",
     "on": "2026-10-15"
    },
@@ -10132,7 +10687,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as69",
     "code": "TE-HS-006",
     "type": "Headset",
-    "person": "Meera J.",
+    "person": "Vero T.",
     "kind": "GIVEN",
     "on": "2026-10-15"
    },
@@ -10141,7 +10696,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as71",
     "code": "TE-MOB-010",
     "type": "Mobile",
-    "person": "Mohit C.",
+    "person": "Wren T.",
     "kind": "GIVEN",
     "on": "2026-10-15"
    },
@@ -10150,7 +10705,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as76",
     "code": "TE-SIM-011",
     "type": "SIM",
-    "person": "Neha P.",
+    "person": "Xan T.",
     "kind": "GIVEN",
     "on": "2026-10-15"
    },
@@ -10159,7 +10714,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as83",
     "code": "TE-SIM-013",
     "type": "SIM",
-    "person": "Pooja D.",
+    "person": "Zeno T.",
     "kind": "GIVEN",
     "on": "2026-10-15"
    },
@@ -10168,7 +10723,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as3",
     "code": "TE-SIM-001",
     "type": "SIM",
-    "person": "Aarav S.",
+    "person": "Alda T.",
     "kind": "GIVEN",
     "on": "2026-09-15"
    },
@@ -10177,7 +10732,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as18",
     "code": "TE-SIM-003",
     "type": "SIM",
-    "person": "Asha M.",
+    "person": "Fenna T.",
     "kind": "GIVEN",
     "on": "2026-09-15"
    },
@@ -10186,7 +10741,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as21",
     "code": "TE-MOB-004",
     "type": "Mobile",
-    "person": "Sameer V.",
+    "person": "Vida T.",
     "kind": "RETURNED",
     "on": "2026-09-15"
    },
@@ -10195,7 +10750,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as23",
     "code": "TE-MS-003",
     "type": "Mouse",
-    "person": "Bhavna J.",
+    "person": "Galen T.",
     "kind": "GIVEN",
     "on": "2026-09-15"
    },
@@ -10204,7 +10759,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as25",
     "code": "TE-CH-003",
     "type": "Charger",
-    "person": "Harsh K.",
+    "person": "Rafe T.",
     "kind": "RETURNED",
     "on": "2026-09-15"
    },
@@ -10213,7 +10768,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as29",
     "code": "TE-MS-004",
     "type": "Mouse",
-    "person": "Dev T.",
+    "person": "Joss T.",
     "kind": "GIVEN",
     "on": "2026-09-15"
    },
@@ -10222,7 +10777,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as36",
     "code": "TE-LAP-012",
     "type": "Laptop",
-    "person": "Farhan A.",
+    "person": "Lio T.",
     "kind": "GIVEN",
     "on": "2026-09-15"
    },
@@ -10231,7 +10786,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as48",
     "code": "—",
     "type": "Laptop",
-    "person": "Kavya N.",
+    "person": "Pell T.",
     "kind": "GIVEN",
     "on": "2026-09-15"
    },
@@ -10240,7 +10795,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as49",
     "code": "TE-MOB-008",
     "type": "Mobile",
-    "person": "Kavya N.",
+    "person": "Pell T.",
     "kind": "GIVEN",
     "on": "2026-09-15"
    },
@@ -10249,7 +10804,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as59",
     "code": "TE-MON-007",
     "type": "Monitor",
-    "person": "Komal P.",
+    "person": "Soren T.",
     "kind": "GIVEN",
     "on": "2026-09-15"
    },
@@ -10258,7 +10813,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as60",
     "code": "TE-MS-007",
     "type": "Mouse",
-    "person": "Lata P.",
+    "person": "Sela T.",
     "kind": "RETURNED",
     "on": "2026-09-15"
    },
@@ -10267,7 +10822,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as66",
     "code": "TE-SIM-009",
     "type": "SIM",
-    "person": "Meena R.",
+    "person": "Ulla T.",
     "kind": "GIVEN",
     "on": "2026-09-15"
    },
@@ -10276,7 +10831,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as80",
     "code": "TE-MS-009",
     "type": "Mouse",
-    "person": "Nikhil A.",
+    "person": "Yara T.",
     "kind": "GIVEN",
     "on": "2026-09-15"
    },
@@ -10285,7 +10840,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as83",
     "code": "TE-SIM-013",
     "type": "SIM",
-    "person": "Kunal D.",
+    "person": "Zia T.",
     "kind": "RETURNED",
     "on": "2026-09-15"
    },
@@ -10294,7 +10849,7 @@ export const ASSETS_DESIGN_FIXTURE = {
     "assetId": "as116",
     "code": "TE-MOB-018",
     "type": "Mobile",
-    "person": "Tanvi H.",
+    "person": "Juno T.",
     "kind": "GIVEN",
     "on": "2026-09-15"
    }

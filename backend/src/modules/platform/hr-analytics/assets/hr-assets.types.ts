@@ -17,9 +17,27 @@ export interface AssetsRange {
   fyStartMonth: number;
 }
 
+export interface FilterOption {
+  id: string;
+  label: string;
+}
+
+/** The header filters' choices. Categories, companies, models and years come from the items in stock; the rest are fixed lists. */
 export interface AssetsFilterOptions {
-  departments: Array<{ id: string; label: string }>;
-  types: Array<{ id: string; label: string }>;
+  departments: FilterOption[];
+  types: FilterOption[];
+  /** The asset type's category; "none" = a type with no category. */
+  categories: FilterOption[];
+  /** The company (entity) that owns or rents the item; "none" = not recorded. */
+  entities: FilterOption[];
+  /** Brand and model as written; "none" = not recorded. */
+  models: FilterOption[];
+  statuses: FilterOption[];
+  ownerships: FilterOption[];
+  /** Financial year of the date bought or rented, else of the day it was registered ("fy2025"). */
+  years: FilterOption[];
+  warranties: FilterOption[];
+  ages: FilterOption[];
 }
 
 /**
@@ -31,7 +49,7 @@ export interface AssetsCan {
   register: boolean;
   /** Issue, return, repair, back from repair: HR flag or admin (owner's decision, question 7). */
   stockActions: boolean;
-  /** New type and deciding old-style requests (/assets/*: still admins only). */
+  /** New type, deciding old-style requests (/assets/*: still admins only), and deciding a manager step on the manager's behalf with a reason. */
   adminActions: boolean;
 }
 
@@ -63,10 +81,32 @@ export interface AssetsKpis {
   };
   /** Items needing nothing ÷ all items: in repair, with a leaver, unclear, damaged and missing are not healthy. */
   healthRate: { pct: number | null; healthy: number; total: number };
+  /** Distinct current holders of the items in use: by person, else by the holder's name (trimmed, any case) when it matches no one. */
+  inUseHolders: number;
   unassigned90: number;
-  /** null when no rent is recorded for this month yet. */
-  monthlyRent: { amount: number | null; bars: MonthAmount[] };
-  repairCost: { amount: number; bars: MonthAmount[] };
+  /** Purchase price of the unassigned 90+ days items (owned ones; rented have no price). null when none has a price. */
+  unassignedValue: ItemsWorth;
+  /** Purchase price of the spare items, as above. */
+  spareValue: ItemsWorth;
+  /**
+   * Sum of the monthly rent of the rented items in stock (null when none has a rent written down);
+   * items = rented items, missing = rented items with no rent. Bars = rent payments of the last 6 months.
+   */
+  monthlyRent: { amount: number | null; items: number; missing: number; bars: MonthAmount[] };
+  /**
+   * Repairs reported in the dates picked on the items shown: sum of the final cost, else the estimate
+   * (null when repairs exist but none has a cost; 0 when there are none). avgDaysOut: back date
+   * (or today while open) minus the reported date, cancelled left out; null when none counts.
+   */
+  repairCost: { amount: number | null; bars: MonthAmount[]; count: number; missingCost: number; avgDaysOut: number | null; completed: number; open: number };
+}
+
+export interface ItemsWorth {
+  amount: number | null;
+  /** Owned items with no purchase price. */
+  missing: number;
+  /** Rented items (no purchase price to add). */
+  rented: number;
 }
 
 export interface PersonRef {
@@ -121,6 +161,15 @@ export interface AssetsTabData {
   next30: {
     joiners: Array<{ id: string; name: string; department: string | null; joinsOn: string; items: number }>;
     leavers: Array<{ id: string; name: string; department: string | null; leavesOn: string; items: number }>;
+    /** Items due back: an open allocation's return date in the window (RETURN_DATE), or the holder's last working day (LEAVING). Earliest per item. */
+    returns: Array<{ assetId: string; code: string; type: string; person: PersonRef; dueOn: string; why: 'RETURN_DATE' | 'LEAVING' }>;
+    warranties: Array<{ assetId: string; code: string; type: string; endsOn: string }>;
+    /** Rent renewal dates written on items. */
+    renewals: Array<{ assetId: string; code: string; type: string; renewsOn: string }>;
+    /** Open repairs with an expected completion date in the window. */
+    backFromRepair: Array<{ assetId: string; code: string; type: string; expectedOn: string }>;
+    /** One point per day from today to today + 30. joiners = joiners holding nothing. */
+    days: Array<{ day: string; returns: number; joiners: number; warranties: number; renewals: number; repairs: number }>;
   };
   byType: TypeLine[];
   byDepartment: DepartmentLine[];
@@ -147,7 +196,43 @@ export interface AssetsTabData {
   completeness: Array<{ field: string; label: string; filled: number; total: number }>;
   /** Design parts shown as "Needs the approved schema change". */
   needsSchema: string[];
+  /** Health by company, repair rate by company, repairs by problem, configuration explorer, holder figures. */
+  health: AssetsHealth;
   assumptions: { waitingAlertDays: number; unassignedDays: number; longRepairDays: number };
+}
+
+/**
+ * Asset health by company (brand), repairs by problem, the configuration
+ * explorer (structured specs) and two holder figures. brand / problem null =
+ * "Not recorded": such items are counted in their own row, never dropped.
+ */
+export interface AssetsHealth {
+  /** One row per type and company, items shown today. Each item in one state: missing, in repair, damaged, with a leaver, else healthy (working or spare). */
+  byCompany: Array<{
+    typeId: string; type: string; brand: string | null; items: number;
+    healthy: number; inRepair: number; damaged: number; missing: number; withLeavers: number;
+    /** Repairs reported in the dates picked on these items, and per 10 items. */
+    repairs: number; per10: number | null;
+  }>;
+  /** Repairs reported in the dates picked, by problem; byType follows types. cost null when no repair in the row has a cost. */
+  byProblem: { types: string[]; rows: Array<{ problem: string | null; repairs: number; byType: number[]; cost: number | null }> };
+  /** Types that ask for specs. value "Not recorded" = specs without this value; "Specs not recorded" = no specs on the item. attention = items needing attention. */
+  configurations: Array<{
+    typeId: string; type: string; items: number; specsRecorded: number;
+    dims: Array<{ key: 'ramGb' | 'storageGb' | 'cpu'; label: string; values: Array<{ value: string; items: number; attention: number }> }>;
+  }>;
+  holders: {
+    /** Current people in the department picked (not left, not joining later). */
+    activePeople: number;
+    /** Of them, holding no laptop or desktop (any open allocation of a type with specs, or named laptop / desktop / PC). null with a reason when there is nobody to count. */
+    noComputer: number | null;
+    noComputerWhy: string | null;
+    /** Items in use with a holder ÷ distinct holders, 1 decimal; null with a reason when nobody holds one. */
+    inUseItems: number;
+    holders: number;
+    itemsPerHolder: number | null;
+    itemsPerHolderWhy: string | null;
+  };
 }
 
 /** Structured specs (types with hasSpecs only). Text values; anything not recorded is absent. */
@@ -255,7 +340,15 @@ export interface AssetRequestRow {
   photos: number;
   /** Manager step: waiting for this manager before HR ("Not recorded" when unnamed); null otherwise. */
   waitingForManager: string | null;
+  /** The Form button: open the form sent for it, send one (these purposes), or why not. */
+  form: RequestForm;
 }
+
+export type FormPurpose = 'ASSIGN' | 'HANDOVER';
+export type RequestForm =
+  | { kind: 'open'; id: string; code: string; status: string }
+  | { kind: 'send'; purposes: FormPurpose[] }
+  | { kind: 'none'; why: string };
 
 export interface AssetsRequestsData {
   requests: AssetRequestRow[];

@@ -6,7 +6,7 @@ jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@apex/shared-auth';
-import { AssetsRegister } from '../assets/assets-register';
+import { AssetsRegister, chipSpec } from '../assets/assets-register';
 import { AssetFormDialog, ItemDetails } from '../assets/assets-dialogs';
 import { specsLine } from '../assets/assets-ui';
 import { chooseOption, optionLabels, selectedLabel } from '../../../__tests__/helpers/select-helpers';
@@ -197,5 +197,17 @@ describe('Edit asset dialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(close).toHaveBeenCalled());
     expect(patch).not.toHaveBeenCalled();
+  });
+});
+
+describe('By person chips (pixel pass)', () => {
+  it('writes a computer as brand · processor · RAM, like the design', () => {
+    expect(chipSpec(row({ specs: { cpu: 'i5 12th gen', ramGb: '16', storageGb: '512' } }))).toBe('Acme · i5 12G · 16GB');
+    expect(chipSpec(row({ specs: { cpu: 'Core X5', ramGb: 'unknown' } }))).toBe('Acme · Core X5 · unknown');
+  });
+
+  it('falls back to the typed name when brand or processor is not recorded', () => {
+    expect(chipSpec(legacy)).toBeNull();
+    expect(chipSpec(row({ specs: null }))).toBeNull();
   });
 });

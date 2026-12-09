@@ -93,3 +93,8 @@
 .eseg button:disabled {
   cursor: not-allowed;
 }
+/* The app's base styles make svg a block; the design's icons sit inline on the baseline (taller line box), as here. */
+.etyp i svg {
+  vertical-align: baseline;
+  display: inline;
+}

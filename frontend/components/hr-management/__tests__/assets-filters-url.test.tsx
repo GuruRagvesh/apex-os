@@ -1,0 +1,122 @@
+// HR Management -> Assets header filters: every filter is live, is sent to the
+// server, round-trips through the address bar (the #view hash is kept) and
+// Reset clears them all. Synthetic data only.
+jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react')));
+jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
+jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
+jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), patch: jest.fn() }, unwrap: (p: unknown) => p }));
+// The hero is a portal into the HR shell; render it in place here.
+jest.mock('../hr-shell', () => ({ HrHero: ({ children }: { children: unknown }) => children }));
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { api } from '@apex/shared-auth';
+import { chooseOption, getSelect, selectedLabel } from '@/__tests__/helpers/select-helpers';
+import { EMPTY_FILTERS, filtersFromSearch, searchWithFilters } from '../assets/assets-api';
+import { ASSETS_DESIGN_FIXTURE } from '../assets/assets-design-fixture';
+import { AssetsTab, HEADER_FILTERS } from '../assets/assets-tab';
+import type { AssetsTabData } from '../assets/assets-types';
+
+const get = api.get as jest.Mock;
+
+function data(total?: number): AssetsTabData {
+  const d = JSON.parse(JSON.stringify(ASSETS_DESIGN_FIXTURE.analytics)) as AssetsTabData;
+  d.filters = {
+    ...d.filters,
+    categories: [{ id: 'Computers', label: 'Computers' }, { id: 'none', label: 'No category' }],
+    entities: [{ id: 'Company', label: 'Company' }, { id: 'VRN', label: 'VRN' }],
+    models: [{ id: 'Dell 5420', label: 'Dell 5420' }],
+    statuses: [{ id: 'IN_USE', label: 'Working (in use)' }, { id: 'MISSING', label: 'Missing' }],
+    ownerships: [{ id: 'OWNED', label: 'Owned' }, { id: 'RENTED', label: 'Rented' }],
+    years: [{ id: 'fy2025', label: 'Added FY 25–26' }],
+    warranties: [{ id: 'active', label: 'Warranty active' }, { id: 'soon', label: 'Ending in 60 days' }],
+    ages: [{ id: '0', label: 'Age Under 1 y' }, { id: 'unk', label: 'Age not recorded' }],
+  };
+  if (total !== undefined) d.kpis.total = total;
+  return d;
+}
+
+const answer = (total?: number) => (url: string) => Promise.resolve(url === '/hr-analytics/assets' ? data(total) : url.endsWith('/register') ? ASSETS_DESIGN_FIXTURE.register : url.endsWith('/requests') ? ASSETS_DESIGN_FIXTURE.requests : {});
+const lastParams = () => get.mock.calls.filter((c) => c[0] === '/hr-analytics/assets').at(-1)?.[1]?.params;
+
+function renderTab() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}><AssetsTab /></QueryClientProvider>);
+}
+
+beforeAll(() => {
+  (globalThis as any).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+});
+beforeEach(() => {
+  get.mockReset().mockImplementation(answer());
+  window.history.replaceState(null, '', '/analytics/hr/assets');
+});
+
+describe('the address bar helpers', () => {
+  it('round-trip every filter and keep other parameters', () => {
+    const f = { ...EMPTY_FILTERS, from: '2026-04', category: 'Computers', entity: 'Dot & Dash', model: 'Dell 5420', status: 'MISSING', ownership: 'RENTED', year: 'fy2025', warranty: 'soon', age: 'unk', search: 'asha' };
+    const qs = searchWithFilters('?keep=1', f);
+    expect(qs).toContain('keep=1');
+    expect(filtersFromSearch(qs)).toEqual(f);
+    expect(searchWithFilters(qs, EMPTY_FILTERS)).toBe('?keep=1');
+  });
+  it('drops values the server would refuse', () => {
+    expect(filtersFromSearch('?status=LEFT&age=9&entity=Other&year=2025&ownership=OWNED')).toEqual({ ...EMPTY_FILTERS, ownership: 'OWNED' });
+  });
+});
+
+describe('the header filters', () => {
+  it('none is disabled; each shows the "all" choice and its reason', async () => {
+    renderTab();
+    const bar = await screen.findByRole('search', { name: 'Assets filters' });
+    for (const h of HEADER_FILTERS) {
+      const trigger = getSelect(h.label);
+      expect(trigger).toBeEnabled();
+      expect(trigger).toHaveAttribute('title', h.why);
+      expect(selectedLabel(h.label)).toBe(h.all);
+    }
+    expect(within(bar).queryByText(/schema change/i)).not.toBeInTheDocument();
+    expect(bar.querySelector('[title*="schema change"]')).toBeNull();
+  });
+
+  it('reads the filters from the address bar on load and sends them to the server', async () => {
+    window.history.replaceState(null, '', '/analytics/hr/assets?category=Computers&status=MISSING&year=fy2025#register');
+    renderTab();
+    await screen.findByRole('search', { name: 'Assets filters' });
+    expect(lastParams()).toMatchObject({ category: 'Computers', status: 'MISSING', year: 'fy2025' });
+    expect(selectedLabel('Category')).toBe('Computers');
+    expect(selectedLabel('Status')).toBe('Missing');
+  });
+
+  it('writes a change into the address bar, keeping the #view hash', async () => {
+    window.history.replaceState(null, '', '/analytics/hr/assets#analytics');
+    renderTab();
+    await screen.findByRole('search', { name: 'Assets filters' });
+    chooseOption('Company', 'VRN');
+    chooseOption('Warranty', 'Ending in 60 days');
+    await waitFor(() => expect(window.location.search).toBe('?entity=VRN&warranty=soon'));
+    expect(window.location.hash).toBe('#analytics');
+    await waitFor(() => expect(lastParams()).toMatchObject({ entity: 'VRN', warranty: 'soon' }));
+  });
+
+  it('Reset clears every filter and the address bar', async () => {
+    window.history.replaceState(null, '', '/analytics/hr/assets?entity=VRN&ownership=RENTED&age=unk&model=Dell%205420#register');
+    renderTab();
+    await screen.findByRole('search', { name: 'Assets filters' });
+    expect(selectedLabel('Owned or rented')).toBe('Rented');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    await waitFor(() => expect(window.location.search).toBe(''));
+    expect(window.location.hash).toBe('#register');
+    for (const h of HEADER_FILTERS) expect(selectedLabel(h.label)).toBe(h.all);
+    await waitFor(() => expect(lastParams()).toEqual({}));
+  });
+
+  it('nothing matches: an empty state with Reset, not cards of zeros', async () => {
+    get.mockImplementation(answer(0));
+    window.history.replaceState(null, '', '/analytics/hr/assets?entity=VRN');
+    renderTab();
+    expect((await screen.findAllByText('No assets match these filters.')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('region', { name: 'Key numbers' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset the filters' })[0]);
+    await waitFor(() => expect(window.location.search).toBe(''));
+  });
+});
